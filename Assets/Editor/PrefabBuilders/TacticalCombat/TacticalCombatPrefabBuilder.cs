@@ -60,11 +60,6 @@ public static class TacticalCombatPrefabBuilder
         );
         panel.enabled = false;
         diagram.enabled = false;
-        RectTransform previewBackdropRect = CreateRect("Object preview backdrop", panel.transform);
-        UILayout.SetSourceRect(previewBackdropRect, 5, 4, 139, 73);
-        Image previewBackdrop = previewBackdropRect.gameObject.AddComponent<Image>();
-        previewBackdrop.color = new Color(0.015f, 0.06f, 0.025f, 1);
-        previewBackdrop.raycastTarget = false;
         RawImage objectPreview = CreateImage(
             "Object preview",
             panel.transform,
@@ -77,28 +72,27 @@ public static class TacticalCombatPrefabBuilder
         );
         objectPreview.enabled = false;
         fighterPreview.enabled = false;
-        TextMeshProUGUI selection = CreateLabel("Name", panel.transform, string.Empty, 12);
-        UILayout.SetSourceRect(selection.rectTransform, 26, 7, 97, 13);
-        selection.alignment = TextAlignmentOptions.TopLeft;
-        selection.overflowMode = TextOverflowModes.Masking;
-        selection.textWrappingMode = TextWrappingModes.NoWrap;
-        selection.gameObject.AddComponent<RectMask2D>();
-        TextMeshProUGUI assignment = CreateInspectionLabel(
+        TextMeshProUGUI selection = CreatePanelLabel(
+            "Name",
+            panel.transform,
+            new RectInt(26, 7, 97, 9)
+        );
+        TextMeshProUGUI assignment = CreatePanelLabel(
             "Assignment",
             panel.transform,
-            new RectInt(13, 66, 123, 9)
+            new RectInt(26, 52, 97, 9)
         );
-        TextMeshProUGUI orders = CreateInspectionLabel(
+        TextMeshProUGUI orders = CreatePanelLabel(
             "Orders",
             panel.transform,
             new RectInt(15, 182, 121, 9)
         );
-        TextMeshProUGUI tactics = CreateInspectionLabel(
+        TextMeshProUGUI tactics = CreatePanelLabel(
             "Tactics",
             panel.transform,
             new RectInt(15, 193, 121, 9)
         );
-        TextMeshProUGUI fighterCounts = CreateInspectionLabel(
+        TextMeshProUGUI fighterCounts = CreatePanelLabel(
             "Fighter counts",
             panel.transform,
             new RectInt(23, 146, 102, 9)
@@ -139,7 +133,6 @@ public static class TacticalCombatPrefabBuilder
         Assign(view, "_panelImage", panel);
         Assign(view, "_diagram", diagram);
         Assign(view, "_objectPreview", objectPreview);
-        Assign(view, "_objectPreviewBackdrop", previewBackdrop);
         Assign(view, "_fighterPreview", fighterPreview);
         Assign(view, "_assignment", assignment);
         Assign(view, "_orders", orders);
@@ -243,19 +236,23 @@ public static class TacticalCombatPrefabBuilder
     }
 
     /// <summary>
-    /// Authors one clipped, normal-weight inspection row at its fixed panel bounds.
+    /// Fits plain text within its authored panel bounds.
     /// </summary>
     /// <param name="name">The hierarchy name.</param>
-    /// <param name="parent">The inspection panel.</param>
+    /// <param name="parent">The owning panel.</param>
     /// <param name="bounds">The fixed panel-space rectangle.</param>
-    /// <returns>The authored white status text.</returns>
-    private static TextMeshProUGUI CreateInspectionLabel(
+    /// <param name="text">The initial label text.</param>
+    /// <param name="size">The maximum font size.</param>
+    /// <returns>The authored white panel text.</returns>
+    private static TextMeshProUGUI CreatePanelLabel(
         string name,
         Transform parent,
-        RectInt bounds
+        RectInt bounds,
+        string text = "",
+        float size = 12
     )
     {
-        TextMeshProUGUI label = CreateLabel(name, parent, string.Empty, 12);
+        TextMeshProUGUI label = CreateLabel(name, parent, text, size);
         UILayout.SetSourceRect(
             label.rectTransform,
             bounds.x,
@@ -265,14 +262,17 @@ public static class TacticalCombatPrefabBuilder
         );
         label.alignment = TextAlignmentOptions.TopLeft;
         label.fontStyle = FontStyles.Normal;
+        label.richText = false;
         label.textWrappingMode = TextWrappingModes.NoWrap;
-        label.overflowMode = TextOverflowModes.Masking;
-        label.gameObject.AddComponent<RectMask2D>();
+        label.enableAutoSizing = true;
+        label.fontSizeMin = 7;
+        label.fontSizeMax = size;
+        label.overflowMode = TextOverflowModes.Truncate;
         return label;
     }
 
     /// <summary>
-    /// Authors an automatically measured withdrawal text block at its fixed panel origin.
+    /// Keeps the withdrawal text within the panel at its fixed origin.
     /// </summary>
     /// <param name="name">The hierarchy name.</param>
     /// <param name="parent">The confirmation surface.</param>
@@ -285,14 +285,18 @@ public static class TacticalCombatPrefabBuilder
         Vector2Int origin
     )
     {
-        TextMeshProUGUI label = CreateLabel(name, parent, text, 14);
-        label.alignment = TextAlignmentOptions.TopLeft;
-        label.textWrappingMode = TextWrappingModes.NoWrap;
-        label.overflowMode = TextOverflowModes.Overflow;
-        UILayout.SetSourceRect(label.rectTransform, origin.x, origin.y, 0, 0);
-        ContentSizeFitter sizing = label.gameObject.AddComponent<ContentSizeFitter>();
-        sizing.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
-        sizing.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+        CreatePanelLabel(
+            name,
+            parent,
+            new RectInt(
+                origin.x,
+                origin.y,
+                TacticalCombatHudLayout.RightPanel.width - origin.x,
+                TacticalCombatHudLayout.RightPanel.height - origin.y
+            ),
+            text,
+            14
+        );
     }
 
     /// <summary>
@@ -325,7 +329,6 @@ public static class TacticalCombatPrefabBuilder
         Image background = rect.gameObject.AddComponent<Image>();
         background.color = Color.red;
         background.raycastTarget = false;
-        rect.gameObject.AddComponent<RectMask2D>();
         RectTransform fill = CreateRect("Value", rect);
         Image image = fill.gameObject.AddComponent<Image>();
         image.color = Color.blue;

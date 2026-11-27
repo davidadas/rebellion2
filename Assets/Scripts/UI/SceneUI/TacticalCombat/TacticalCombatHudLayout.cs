@@ -74,7 +74,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
     {
         public static readonly RectInt Viewport = new(17, 30, 439, 437);
         public static readonly RectInt RightPanel = new(482, 28, 149, 236);
-        public static readonly RectInt ObjectPreview = new(6, 21, 137, 43);
+        public static readonly RectInt ObjectPreview = new(26, 17, 96, 39);
         public static IReadOnlyList<TacticalCombatHudControl> Controls { get; } =
             Array.AsReadOnly(
                 new TacticalCombatHudControl[]
@@ -372,41 +372,41 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                     new(
                         TacticalCombatControl.PreviousObject,
                         TacticalCombatHudPanel.SingleObject,
-                        new RectInt(7, 5, 11, 13),
+                        new RectInt(7, 10, 11, 53),
                         "previous-object",
                         "Previous capital ship",
                         0,
-                        "<",
+                        null,
                         false
                     ),
                     new(
                         TacticalCombatControl.NextObject,
                         TacticalCombatHudPanel.SingleObject,
-                        new RectInt(132, 5, 11, 13),
+                        new RectInt(132, 10, 11, 53),
                         "next-object",
                         "Next capital ship",
                         0,
-                        ">",
+                        null,
                         false
                     ),
                     new(
                         TacticalCombatControl.PreviousObject,
                         TacticalCombatHudPanel.ObjectGroup,
-                        new RectInt(7, 5, 11, 13),
+                        new RectInt(7, 10, 11, 53),
                         "previous-object",
                         "Previous capital ship in task force",
                         0,
-                        "<",
+                        null,
                         false
                     ),
                     new(
                         TacticalCombatControl.NextObject,
                         TacticalCombatHudPanel.ObjectGroup,
-                        new RectInt(132, 5, 11, 13),
+                        new RectInt(132, 10, 11, 53),
                         "next-object",
                         "Next capital ship in task force",
                         0,
-                        ">",
+                        null,
                         false
                     ),
                     new(

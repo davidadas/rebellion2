@@ -1174,7 +1174,7 @@ namespace Rebellion.Tests.Tactical.Rendering
         }
 
         [UnityTest]
-        public IEnumerator SetInspection_CapitalPreview_EnlargesVisibleHullWithoutOverlappingStatus()
+        public IEnumerator SetInspection_CapitalPreview_UsesTacticalPortraitAndSourceBounds()
         {
             TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
             yield return PrepareController(encounter);
@@ -1182,40 +1182,146 @@ namespace Rebellion.Tests.Tactical.Rendering
                 !item.IsFighter && !item.IsBattleStation
             );
             view.SetPanel(TacticalCombatHudPanel.SingleObject);
-            view.SetInspection(unit, new TacticalCombatInspection(encounter).ReadUnit(unit));
+            TacticalCombatInspection inspection = new(encounter);
+            TacticalCombatInspectionData details = inspection.ReadUnit(unit);
+            view.SetInspection(unit, details);
+
             Transform panel = view.transform.Find("Canvas/Frame/Right panel");
             RawImage preview = panel.Find("Object preview").GetComponent<RawImage>();
-            RectInt bounds = assets.GetTextureContentBounds((Texture2D)preview.texture);
-            RectInt displayed = UILayout.GetSourceRect(preview.rectTransform);
-            RectInt assignment = UILayout.GetSourceRect((RectTransform)panel.Find("Assignment"));
-            RectInt hull = UILayout.GetSourceRect((RectTransform)panel.Find("Hull"));
-
-            Assert.Greater(displayed.width, bounds.width);
-            Assert.Greater(displayed.height, bounds.height);
-            Assert.LessOrEqual(displayed.yMax, assignment.yMin);
-            Assert.LessOrEqual(assignment.yMax, hull.yMin);
-            Assert.That(
-                (float)displayed.width / displayed.height,
-                Is.EqualTo((float)bounds.width / bounds.height).Within(0.05f)
+            string imageKey = "unit-preview-" + details.PreviewIndex.Value;
+            string imagePath = encounter
+                .Definition.HudImages.Single(image => image.Key == imageKey)
+                .Path;
+            Assert.AreSame(assets.GetTexture(imagePath), preview.texture);
+            Assert.AreEqual(
+                new RectInt(26, 17, 96, 39),
+                UILayout.GetSourceRect(preview.rectTransform)
             );
-            Assert.AreEqual((float)bounds.width / preview.texture.width, preview.uvRect.width);
-            Assert.AreEqual((float)bounds.height / preview.texture.height, preview.uvRect.height);
-            Assert.IsTrue(panel.Find("Object preview backdrop").gameObject.activeInHierarchy);
-            view.SetPanel(TacticalCombatHudPanel.ObjectGroup);
-            RectInt name = UILayout.GetSourceRect((RectTransform)panel.Find("Name"));
-            Assert.GreaterOrEqual(displayed.yMin, name.yMax);
-            foreach (TacticalCombatHudControl control in TacticalCombatHudLayout.Controls)
-                if (
-                    control.Panel
-                        is TacticalCombatHudPanel.SingleObject
-                            or TacticalCombatHudPanel.ObjectGroup
-                    && control.Control
-                        is TacticalCombatControl.PreviousObject
-                            or TacticalCombatControl.NextObject
-                )
-                    Assert.IsFalse(displayed.Overlaps(control.Bounds), control.Control.ToString());
+            Assert.AreEqual(
+                new RectInt(26, 52, 97, 9),
+                UILayout.GetSourceRect((RectTransform)panel.Find("Assignment"))
+            );
+
+            RectTransform hullFill = (RectTransform)panel.Find("Hull/Value");
+            Assert.That(hullFill.rect.width, Is.EqualTo(37).Within(0.01f));
+            unit.ApplyHullLoss(unit.MaximumHull / 2f);
+            view.SetInspection(unit, inspection.ReadUnit(unit));
+            Assert.That(hullFill.rect.width, Is.EqualTo(19).Within(0.01f));
+            unit.ApplyHullLoss(unit.Hull);
+            view.SetInspection(unit, inspection.ReadUnit(unit));
+            Assert.That(hullFill.rect.width, Is.Zero);
+
+            view.SetSelection("<b>Watch</b>");
+            TextMeshProUGUI name = panel.Find("Name").GetComponent<TextMeshProUGUI>();
+            Canvas.ForceUpdateCanvases();
+            name.ForceMeshUpdate();
+            Assert.Greater(name.textInfo.characterCount, 0);
+            Assert.AreEqual('<', name.textInfo.characterInfo[0].character);
+
             view.SetPanel(TacticalCombatHudPanel.FighterGroup);
-            Assert.IsFalse(panel.Find("Object preview backdrop").gameObject.activeInHierarchy);
+            Assert.IsFalse(preview.gameObject.activeInHierarchy);
+        }
+
+        [UnityTest]
+        public IEnumerator SetInspection_FactionPortrait_KeepsAspectRatioWithinOriginalSlot()
+        {
+            TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
+            yield return PrepareController(encounter);
+            CombatUnit unit = encounter.GetUnit("ALCS008");
+            TacticalCombatInspectionData details = new TacticalCombatInspection(encounter).ReadUnit(
+                unit
+            );
+            CapitalShip ship = (CapitalShip)unit.Unit;
+            view.PrepareArtwork(
+                encounter.Definition,
+                new TacticalCombatFactionDefinition
+                {
+                    HudImages = new()
+                    {
+                        new()
+                        {
+                            Key = "unit-preview-" + details.PreviewIndex.Value,
+                            Path = ship.DisplayImagePath,
+                        },
+                    },
+                },
+                assets
+            );
+            view.SetPanel(TacticalCombatHudPanel.SingleObject);
+            view.SetInspection(unit, details);
+            RawImage preview = view
+                .transform.Find("Canvas/Frame/Right panel/Object preview")
+                .GetComponent<RawImage>();
+            Assert.AreSame(assets.GetTexture(ship.DisplayImagePath), preview.texture);
+            RectInt bounds = UILayout.GetSourceRect(preview.rectTransform);
+            RectInt slot = TacticalCombatHudLayout.ObjectPreview;
+            Assert.GreaterOrEqual(bounds.xMin, slot.xMin);
+            Assert.GreaterOrEqual(bounds.yMin, slot.yMin);
+            Assert.LessOrEqual(bounds.xMax, slot.xMax);
+            Assert.LessOrEqual(bounds.yMax, slot.yMax);
+            Assert.That(
+                bounds.width / (float)bounds.height,
+                Is.EqualTo(preview.texture.width / (float)preview.texture.height).Within(0.04f)
+            );
+        }
+
+        [UnityTest]
+        public IEnumerator SetPanel_WithdrawalConfirmation_RendersCompleteText()
+        {
+            yield return PrepareController(CreateEncounter(_pack.GameData));
+            view.SetPanel(TacticalCombatHudPanel.WithdrawalConfirmation);
+            Transform panel = view.transform.Find("Canvas/Frame/WithdrawalConfirmation");
+            Canvas.ForceUpdateCanvases();
+
+            foreach (string name in new[] { "Withdrawal title", "Withdrawal question" })
+            {
+                TextMeshProUGUI label = panel.Find(name).GetComponent<TextMeshProUGUI>();
+                label.ForceMeshUpdate();
+                Assert.AreEqual(label.text.Length, label.textInfo.characterCount, name);
+                Assert.IsFalse(label.isTextTruncated, name);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator PointerClick_InspectionArrows_CyclesShipsFromLowerEnd()
+        {
+            TacticalCombatSession encounter = CreateEncounter(
+                _pack.GameData,
+                allCapitalsPlayer: true
+            );
+            encounter.IsPaused = true;
+            yield return PrepareController(encounter);
+            TacticalCombatHudButton next = SelectInspectionButton(encounter);
+            CombatUnit[] capitals = encounter
+                .Units.Where(unit =>
+                    unit.Side == encounter.PlayerSide && !unit.IsFighter && !unit.IsBattleStation
+                )
+                .OrderBy(unit => unit.Index)
+                .ToArray();
+            Assert.AreEqual(TacticalCombatSelectionKind.SingleObject, encounter.Selection.Kind);
+            Assert.AreSame(capitals[0], encounter.Selection.PrimaryUnit);
+            TacticalCombatHudButton previous =
+                view.GetComponentsInChildren<TacticalCombatHudButton>()
+                    .Single(button => button.name == nameof(TacticalCombatControl.PreviousObject));
+
+            GameObject events = new("Inspection arrow events", typeof(EventSystem));
+            try
+            {
+                yield return null;
+                Canvas.ForceUpdateCanvases();
+                EventSystem eventSystem = events.GetComponent<EventSystem>();
+                ClickHudButton(next, eventSystem, 0.1f);
+                controller.Advance(0);
+                Assert.AreSame(capitals[1], encounter.Selection.PrimaryUnit);
+
+                ClickHudButton(previous, eventSystem, 0.1f);
+                controller.Advance(0);
+                Assert.AreSame(capitals[0], encounter.Selection.PrimaryUnit);
+            }
+            finally
+            {
+                Object.Destroy(events);
+            }
         }
 
         [UnityTest]
@@ -1714,7 +1820,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                             view.GetComponentsInChildren<TacticalCombatHudButton>(true)
                                 .Single(item => item.name == control.ToString());
 
-                        ClickGroupButton(button, events.GetComponent<EventSystem>());
+                        ClickHudButton(button, events.GetComponent<EventSystem>());
                         controller.Advance(0);
 
                         Assert.AreEqual(
@@ -1768,7 +1874,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                     view.GetComponentsInChildren<TacticalCombatHudButton>(true)
                         .Single(item => item.name == nameof(TacticalCombatControl.ObjectGroup8));
 
-                ClickGroupButton(button, events.GetComponent<EventSystem>());
+                ClickHudButton(button, events.GetComponent<EventSystem>());
                 controller.Advance(0);
 
                 Assert.AreEqual(TacticalCombatSelectionKind.ObjectGroup, encounter.Selection.Kind);
@@ -1809,7 +1915,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                     view.GetComponentsInChildren<TacticalCombatHudButton>(true)
                         .Single(item => item.name == nameof(TacticalCombatControl.ObjectGroup8));
 
-                ClickGroupButton(button, events.GetComponent<EventSystem>());
+                ClickHudButton(button, events.GetComponent<EventSystem>());
                 encounter.SetAutomated(encounter.PlayerSide, false);
                 controller.Advance(0);
 
@@ -2081,7 +2187,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 TacticalCombatHudButton empty =
                     view.GetComponentsInChildren<TacticalCombatHudButton>(true)
                         .Single(item => item.name == nameof(TacticalCombatControl.ObjectGroup2));
-                ClickGroupButton(occupied, events.GetComponent<EventSystem>());
+                ClickHudButton(occupied, events.GetComponent<EventSystem>());
                 controller.Advance(0);
                 Assert.AreSame(group, encounter.Selection.Group);
 
@@ -2092,7 +2198,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                         )
                     );
                 else
-                    ClickGroupButton(empty, events.GetComponent<EventSystem>());
+                    ClickHudButton(empty, events.GetComponent<EventSystem>());
                 controller.Advance(0);
 
                 Assert.AreEqual(TacticalCombatSelectionKind.ObjectGroup, encounter.Selection.Kind);
@@ -2109,22 +2215,34 @@ namespace Rebellion.Tests.Tactical.Rendering
         /// <summary>
         /// Sends a completed mouse click through the visible control's raycast and pointer handlers.
         /// </summary>
-        /// <param name="button">The numbered category button.</param>
+        /// <param name="button">The visible HUD button.</param>
         /// <param name="events">The event system resolving the visible pointer target.</param>
-        private static void ClickGroupButton(TacticalCombatHudButton button, EventSystem events)
+        /// <param name="height">The point's vertical fraction from the button's bottom edge.</param>
+        private static void ClickHudButton(
+            TacticalCombatHudButton button,
+            EventSystem events,
+            float height = 0.5f
+        )
         {
             RectTransform rect = (RectTransform)button.transform;
+            Vector2 point = new(
+                rect.rect.center.x,
+                Mathf.Lerp(rect.rect.yMin, rect.rect.yMax, height)
+            );
             PointerEventData pointer = new(events)
             {
                 button = PointerEventData.InputButton.Left,
                 position = RectTransformUtility.WorldToScreenPoint(
                     null,
-                    rect.TransformPoint(rect.rect.center)
+                    rect.TransformPoint(point)
                 ),
             };
             List<RaycastResult> hits = new();
             events.RaycastAll(pointer, hits);
-            Assert.IsNotEmpty(hits);
+            Assert.IsNotEmpty(
+                hits,
+                $"HUD click on {button.name} at {pointer.position} in {Screen.width}x{Screen.height}."
+            );
             pointer.pointerPressRaycast = hits[0];
             GameObject pressed = ExecuteEvents.ExecuteHierarchy(
                 hits[0].gameObject,

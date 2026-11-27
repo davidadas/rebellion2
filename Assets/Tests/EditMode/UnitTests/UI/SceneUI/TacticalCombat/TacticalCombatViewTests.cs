@@ -7,6 +7,7 @@ using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using FontStyles = global::TMPro.FontStyles;
 using TextMeshProUGUI = global::TMPro.TextMeshProUGUI;
+using TextOverflowModes = global::TMPro.TextOverflowModes;
 
 namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
 {
@@ -77,13 +78,23 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
         public void AuthoredPrefab_InspectionDetails_OwnsFiveSystemRegionsAndClippedStatusRows()
         {
             Transform panel = _prefab.transform.Find("Canvas/Frame/Right panel");
+            RectTransform preview = (RectTransform)panel.Find("Object preview");
+            Assert.AreEqual(new Vector2(26, -17), preview.anchoredPosition);
+            Assert.AreEqual(new Vector2(96, 39), preview.sizeDelta);
+            foreach (string gauge in new[] { "Hull", "Shields" })
+            {
+                Transform track = panel.Find(gauge);
+                Assert.AreEqual(Color.red, track.GetComponent<Image>().color);
+                Assert.AreEqual(Color.blue, track.Find("Value").GetComponent<Image>().color);
+            }
             string[] rows = { "Name", "Assignment", "Orders", "Tactics", "Fighter counts" };
             foreach (string row in rows)
             {
                 TextMeshProUGUI label = panel.Find(row).GetComponent<TextMeshProUGUI>();
                 Assert.AreEqual(12, label.fontSize);
                 Assert.AreEqual(FontStyles.Normal, label.fontStyle);
-                Assert.IsNotNull(label.GetComponent<RectMask2D>());
+                Assert.IsTrue(label.enableAutoSizing);
+                Assert.AreEqual(TextOverflowModes.Truncate, label.overflowMode);
             }
             for (int index = 0; index < 5; index++)
             {
@@ -92,6 +103,20 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
                 Assert.AreEqual(new Vector2(22, 15), icon.sizeDelta);
                 Assert.IsNotNull(icon.GetComponent<HoverTooltipRegion>());
             }
+        }
+
+        [TestCase("SingleObject")]
+        [TestCase("ObjectGroup")]
+        public void AuthoredPrefab_InspectionArrows_UseFullSizeArtwork(string context)
+        {
+            Transform panel = _prefab.transform.Find("Canvas/Frame/" + context);
+            RectTransform previous = (RectTransform)panel.Find("PreviousObject");
+            RectTransform next = (RectTransform)panel.Find("NextObject");
+
+            Assert.AreEqual(new RectInt(7, 10, 11, 53), UILayout.GetSourceRect(previous));
+            Assert.AreEqual(new RectInt(132, 10, 11, 53), UILayout.GetSourceRect(next));
+            Assert.IsNull(previous.GetComponentInChildren<TextMeshProUGUI>(true));
+            Assert.IsNull(next.GetComponentInChildren<TextMeshProUGUI>(true));
         }
 
         [TestCase(KeyCode.PageUp)]

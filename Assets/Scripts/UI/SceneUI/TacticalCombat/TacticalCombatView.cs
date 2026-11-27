@@ -141,9 +141,6 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         private RawImage _objectPreview;
 
         [SerializeField]
-        private Image _objectPreviewBackdrop;
-
-        [SerializeField]
         private RawImage _fighterPreview;
         private TacticalCombatHudPanel _panel;
 
@@ -471,7 +468,6 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                     : TextAlignmentOptions.TopLeft;
             bool capital =
                 panel is TacticalCombatHudPanel.SingleObject or TacticalCombatHudPanel.ObjectGroup;
-            _objectPreviewBackdrop.gameObject.SetActive(capital);
             _assignment.gameObject.SetActive(capital);
             _orders.gameObject.SetActive(inspection);
             _tactics.gameObject.SetActive(inspection);
@@ -550,41 +546,31 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             }
             if (_assets != null)
             {
-                Texture2D image = Texture("unit-preview-" + data.PreviewIndex.Value);
-                SetObjectPreview(image);
+                SetObjectPreview(Texture("unit-preview-" + data.PreviewIndex.Value));
                 SetSystemIcon(0, "shield", data.Shields);
                 SetSystemIcon(1, "weapon", data.Weapons);
                 SetSystemIcon(2, "tractor", data.Tractor);
                 SetSystemIcon(3, "engine", data.Movement);
                 SetSystemIcon(4, "hyperdrive", data.Hyperdrive);
             }
-            _hullBar.rectTransform.anchorMax = new Vector2((float)unit.HullFraction, 1);
-            _shieldBar.rectTransform.anchorMax = new Vector2((float)unit.GetShieldFraction(), 1);
+            SetInspectionGauge(_hullBar, unit.HullFraction);
+            SetInspectionGauge(_shieldBar, unit.GetShieldFraction());
         }
 
         /// <summary>
-        /// Fits the visible ship pixels into the enlarged capital preview without stretching or cropping its hull.
+        /// Displays the authored tactical portrait within its original pixel slot.
         /// </summary>
-        /// <param name="image">The addressed capital-ship portrait.</param>
+        /// <param name="image">The tactical portrait from the active content pack.</param>
         private void SetObjectPreview(Texture2D image)
         {
             UILayout.SetImageTexture(_objectPreview, image);
-            if (image == null)
-                return;
-            RectInt bounds = _assets.GetTextureContentBounds(image);
             RectInt slot = TacticalCombatHudLayout.ObjectPreview;
             float scale = Mathf.Min(
-                (float)slot.width / bounds.width,
-                (float)slot.height / bounds.height
+                slot.width / (float)image.width,
+                slot.height / (float)image.height
             );
-            int width = Mathf.RoundToInt(bounds.width * scale);
-            int height = Mathf.RoundToInt(bounds.height * scale);
-            _objectPreview.uvRect = new Rect(
-                (float)bounds.x / image.width,
-                (float)bounds.y / image.height,
-                (float)bounds.width / image.width,
-                (float)bounds.height / image.height
-            );
+            int width = Mathf.Max(1, Mathf.RoundToInt(image.width * scale));
+            int height = Mathf.Max(1, Mathf.RoundToInt(image.height * scale));
             UILayout.SetSourceRect(
                 _objectPreview.rectTransform,
                 slot.x + (slot.width - width) / 2,
@@ -592,6 +578,20 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                 width,
                 height
             );
+        }
+
+        /// <summary>
+        /// Paints the original whole-percent gauge through the last filled source pixel.
+        /// </summary>
+        /// <param name="fill">The blue portion of the gauge.</param>
+        /// <param name="fraction">The current fraction of hull or shield strength.</param>
+        private static void SetInspectionGauge(Image fill, double fraction)
+        {
+            RectTransform rect = fill.rectTransform;
+            int width = (int)((RectTransform)rect.parent).rect.width;
+            int percent = fraction > 0 ? (int)Math.Min(fraction * 100, 100) : 0;
+            int filled = percent == 0 ? 0 : Math.Min(width, width * percent / 100 + 1);
+            rect.anchorMax = new Vector2(width > 0 ? (float)filled / width : 0, 1);
         }
 
         /// <summary>
@@ -633,7 +633,10 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         public void SetStationCharge(bool visible, float charge)
         {
             _stationCharge.gameObject.SetActive(visible);
-            _stationChargeBar.rectTransform.anchorMax = new Vector2(charge * 0.01f, 1);
+            _stationChargeBar.rectTransform.anchorMax = new Vector2(
+                Mathf.Clamp01(charge * 0.01f),
+                1
+            );
             foreach (ControlBinding binding in _controls)
                 if (binding.Control == TacticalCombatControl.Superlaser)
                     binding.Button.gameObject.SetActive(visible);

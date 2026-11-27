@@ -42,7 +42,6 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
             Bind<TextMeshProUGUI>(bindings, frame, "_orders");
             Bind<TextMeshProUGUI>(bindings, frame, "_tactics");
             Bind<TextMeshProUGUI>(bindings, frame, "_fighterCounts");
-            Bind<Image>(bindings, frame, "_objectPreviewBackdrop");
             Bind<Image>(bindings, Add<RectTransform>(frame, "Hull gauge"), "_hullBar");
             Bind<Image>(bindings, Add<RectTransform>(frame, "Shield gauge"), "_shieldBar");
             bindings.ApplyModifiedPropertiesWithoutUndo();
