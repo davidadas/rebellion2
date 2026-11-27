@@ -19,7 +19,12 @@ namespace Rebellion.Tactical
         public HardpointWeaponType Weapon { get; }
         public float Strength { get; }
         public int ImpactDelay { get; }
-        internal TacticalWeaponArc? Arc { get; }
+        public TacticalWeaponArc? Arc { get; }
+        public int? HardpointIndex { get; }
+        public WeaponData MountedWeapon =>
+            Arc is TacticalWeaponArc arc && HardpointIndex is int index
+                ? Source.Batteries[(int)arc].GetHardpoints()[index].Weapon
+                : null;
         public int FiringDelay => Weapon == HardpointWeaponType.IonCannon ? 1 : 0;
 
         /// <summary>
@@ -48,12 +53,14 @@ namespace Rebellion.Tactical
         /// <param name="weapon">The weapon used.</param>
         /// <param name="strength">The attack strength before target damage handling.</param>
         /// <param name="arc">The firing battery when the shot uses an installed weapon.</param>
+        /// <param name="hardpointIndex">The mount firing the projectile within the battery.</param>
         public TacticalCombatShot(
             CombatUnit source,
             CombatUnit target,
             HardpointWeaponType weapon,
             float strength,
-            TacticalWeaponArc? arc = null
+            TacticalWeaponArc? arc = null,
+            int? hardpointIndex = null
         )
         {
             Source = source;
@@ -61,6 +68,7 @@ namespace Rebellion.Tactical
             Weapon = weapon;
             Strength = strength;
             Arc = arc;
+            HardpointIndex = hardpointIndex;
             ImpactDelay = weapon
                 is HardpointWeaponType.IonCannon
                     or HardpointWeaponType.TorpedoLauncher

@@ -88,6 +88,55 @@ namespace Rebellion.Tests.Tactical
         }
 
         [Test]
+        public void Advance_SeveralWeapons_DistributesTheBatteryStrengthAcrossProjectiles()
+        {
+            CapitalShip attacker = CreateShip("a", 1000, 0);
+            attacker.HardpointGroups.Clear();
+            HardpointGroup battery = new() { Arc = TacticalWeaponArc.Forward };
+            battery
+                .GetHardpoints()
+                .Add(
+                    new()
+                    {
+                        Weapon = new()
+                        {
+                            WeaponType = HardpointWeaponType.Turbolaser,
+                            Range = 100,
+                            ShotsPerVolley = 4,
+                            FireIntervalSeconds = 0.2f,
+                            Projectile = new() { Damage = 12.5 },
+                        },
+                    }
+                );
+            battery
+                .GetHardpoints()
+                .Add(
+                    new()
+                    {
+                        Weapon = new()
+                        {
+                            WeaponType = HardpointWeaponType.Turbolaser,
+                            Range = 100,
+                            Projectile = new() { Damage = 10 },
+                        },
+                    }
+                );
+            attacker.HardpointGroups.Add(battery);
+            TacticalCombatSession session = CreateSession(attacker, CreateShip("b", 1000, 0));
+            List<TacticalCombatShot> fired = new();
+            session.ShotFired += fired.Add;
+
+            AdvanceSeconds(session, 20);
+
+            Assert.That(fired.Select(shot => shot.HardpointIndex), Is.EqualTo(new int?[] { 0, 1 }));
+            double total = fired.Sum(shot =>
+                (double)shot.Strength * shot.MountedWeapon.ShotsPerVolley
+            );
+            Assert.That(total, Is.EqualTo(16).Within(0.00001));
+            Assert.That(session.GetUnit("b").Hull, Is.EqualTo(984).Within(0.00001));
+        }
+
+        [Test]
         public void AdvanceClocked_MissingClock_RejectsImplicitTimeProvider()
         {
             TacticalCombatSession session = CreateSession(

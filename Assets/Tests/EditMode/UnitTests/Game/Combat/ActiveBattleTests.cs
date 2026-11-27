@@ -290,7 +290,7 @@ namespace Rebellion.Tests.Game.Combat
                             Weapon = new WeaponData
                             {
                                 WeaponType = HardpointWeaponType.LaserCannon,
-                                Damage = damage,
+                                Projectile = new() { Damage = damage },
                                 Range = 200,
                             },
                         }

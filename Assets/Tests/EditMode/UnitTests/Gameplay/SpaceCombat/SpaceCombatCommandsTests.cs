@@ -4799,7 +4799,7 @@ namespace Rebellion.Tests.Gameplay
                         Weapon = new WeaponData
                         {
                             WeaponType = HardpointWeaponType.Turbolaser,
-                            Damage = 12,
+                            Projectile = new() { Damage = 12 },
                             Range = 20,
                         },
                     }

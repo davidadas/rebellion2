@@ -492,7 +492,7 @@ public static class TestGameData
         foreach (PrimaryWeaponArc arc in CapitalShip.PrimaryWeaponArcs)
         {
             WeaponData mount = GetOrAddWeapon(ship, weapon, arc);
-            mount.Damage = (int)arc < ratings.Length ? ratings[(int)arc] : 0;
+            mount.Projectile.Damage = (int)arc < ratings.Length ? ratings[(int)arc] : 0;
             int rangeIndex = CapitalShip.PrimaryWeaponRangeIndex;
             mount.Range = rangeIndex < ratings.Length ? ratings[rangeIndex] : 0;
         }
@@ -510,7 +510,7 @@ public static class TestGameData
         PrimaryWeaponType weapon,
         PrimaryWeaponArc arc,
         int strength
-    ) => GetOrAddWeapon(ship, weapon, arc).Damage = strength;
+    ) => GetOrAddWeapon(ship, weapon, arc).Projectile.Damage = strength;
 
     /// <summary>
     /// Sets one weapon range across all arcs in a ship fixture.
@@ -537,7 +537,7 @@ public static class TestGameData
         foreach (HardpointGroup group in ship.HardpointGroups)
         foreach (Hardpoint mount in group.GetHardpoints())
             if (mount.Weapon != null)
-                mount.Weapon.Damage = 0;
+                mount.Weapon.Projectile.Damage = 0;
     }
 
     /// <summary>

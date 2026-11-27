@@ -296,7 +296,11 @@ namespace Rebellion.Game.Units
                                     Weapon = new WeaponData
                                     {
                                         WeaponType = GetHardpointWeaponType(weapon),
-                                        Damage = (int)arc < ratings.Length ? ratings[(int)arc] : 0,
+                                        Projectile = new()
+                                        {
+                                            Damage =
+                                                (int)arc < ratings.Length ? ratings[(int)arc] : 0,
+                                        },
                                         Range =
                                             PrimaryWeaponRangeIndex < ratings.Length
                                                 ? ratings[PrimaryWeaponRangeIndex]
@@ -693,11 +697,11 @@ namespace Rebellion.Game.Units
 
             TacticalWeaponArc batteryArc = GetBatteryArc(arc);
             HardpointWeaponType mountWeapon = GetHardpointWeaponType(weapon);
-            int strength = 0;
+            double strength = 0;
             foreach (HardpointGroup group in HardpointGroups)
                 if (group.Arc == batteryArc)
                     strength += group.GetStrength(mountWeapon);
-            return strength;
+            return (int)strength;
         }
 
         /// <summary>

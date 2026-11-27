@@ -137,7 +137,9 @@ namespace Rebellion.Tactical
                 Value = command.Value,
                 Position = command.Position,
                 Weapon = command.Shot.Weapon,
-                FiringArc = command.Kind == CommandKind.Fire ? command.Shot.Arc : null,
+                FiringArc = command.Kind is CommandKind.Fire or CommandKind.Hit
+                    ? command.Shot.Arc
+                    : null,
                 Strength = command.Shot.Strength,
                 System = command.Change.System,
                 IsRepair = command.Change.IsRepair,

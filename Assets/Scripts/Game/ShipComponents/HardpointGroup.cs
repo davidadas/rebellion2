@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using Rebellion.Util.Serialization;
 
 namespace Rebellion.Game.ShipComponents
@@ -28,12 +30,12 @@ namespace Rebellion.Game.ShipComponents
         /// </summary>
         /// <param name="weaponType">The authored weapon type that identifies the matching mounts.</param>
         /// <returns>The combined authored damage rating.</returns>
-        internal int GetStrength(HardpointWeaponType weaponType)
+        internal double GetStrength(HardpointWeaponType weaponType)
         {
-            int strength = 0;
+            double strength = 0;
             foreach (Hardpoint hardpoint in _hardpoints)
                 if (hardpoint.Weapon is { } weapon && weapon.WeaponType == weaponType)
-                    strength += weapon.Damage;
+                    strength += weapon.VolleyDamage;
             return strength;
         }
 
@@ -75,9 +77,36 @@ namespace Rebellion.Game.ShipComponents
     [PersistableObject]
     public sealed class Hardpoint : ShipComponent
     {
+        private WeaponData _weapon;
+        private string _legacyFiringSound;
         public float FiringArcDegrees { get; set; }
-        public string FiringSound { get; set; }
-        public WeaponData Weapon { get; set; }
+
+        public WeaponData Weapon
+        {
+            get => _weapon;
+            set
+            {
+                _weapon = value;
+                if (_weapon != null)
+                    _weapon.FiringSound ??= _legacyFiringSound;
+                _legacyFiringSound = null;
+            }
+        }
+
+        [PersistableMember(Name = "FiringSound")]
+        [PersistableIgnore]
+        [SuppressMessage("Roslynator", "RCS1213", Justification = "Reads older hardpoints.")]
+        private string LegacyFiringSound
+        {
+            get => null;
+            set
+            {
+                if (Weapon == null)
+                    _legacyFiringSound = value;
+                else
+                    Weapon.FiringSound ??= value;
+            }
+        }
 
         /// <summary>
         /// Creates an independent copy of the hardpoint.
@@ -88,7 +117,6 @@ namespace Rebellion.Game.ShipComponents
             Hardpoint copy = new Hardpoint
             {
                 FiringArcDegrees = FiringArcDegrees,
-                FiringSound = FiringSound,
                 Weapon = Weapon?.CreateCopy(),
             };
             CopyComponentStateTo(copy);
@@ -117,8 +145,26 @@ namespace Rebellion.Game.ShipComponents
     public sealed class WeaponData
     {
         public HardpointWeaponType WeaponType { get; set; }
-        public int Damage { get; set; }
         public double Range { get; set; }
+        public string FiringSound { get; set; }
+        public float FireIntervalSeconds { get; set; }
+        public int ShotsPerVolley { get; set; } = 1;
+        public ProjectileData Projectile { get; set; } = new();
+        internal int VolleyShots => Math.Max(1, ShotsPerVolley);
+        internal double VolleyDamage => (Projectile?.Damage ?? 0) * VolleyShots;
+
+        [PersistableMember(Name = "Damage")]
+        [PersistableIgnore]
+        [SuppressMessage("Roslynator", "RCS1213", Justification = "Reads older weapon damage.")]
+        private double LegacyDamage
+        {
+            get => 0;
+            set
+            {
+                Projectile ??= new();
+                Projectile.Damage = value;
+            }
+        }
 
         /// <summary>
         /// Creates an independent copy of the authored weapon data.
@@ -129,10 +175,44 @@ namespace Rebellion.Game.ShipComponents
             return new WeaponData
             {
                 WeaponType = WeaponType,
-                Damage = Damage,
                 Range = Range,
+                FiringSound = FiringSound,
+                FireIntervalSeconds = FireIntervalSeconds,
+                ShotsPerVolley = ShotsPerVolley,
+                Projectile = Projectile?.CreateCopy(),
             };
         }
+    }
+
+    /// <summary>
+    /// Identifies the presentation of a weapon's discharge.
+    /// </summary>
+    public enum WeaponDeliveryMode
+    {
+        Projectile,
+        Hitscan,
+    }
+
+    /// <summary>
+    /// Defines a shot's damage, appearance, travel, and impact sound.
+    /// </summary>
+    [PersistableObject]
+    public sealed class ProjectileData
+    {
+        public WeaponDeliveryMode? DeliveryMode { get; set; }
+        public double Damage { get; set; }
+        public float Speed { get; set; }
+        public float Length { get; set; }
+        public float Width { get; set; }
+        public float EffectDurationSeconds { get; set; }
+        public string ColorHex { get; set; }
+        public string ImpactSound { get; set; }
+
+        /// <summary>
+        /// Copies the settings with the weapon that fires this projectile.
+        /// </summary>
+        /// <returns>The independent projectile data.</returns>
+        internal ProjectileData CreateCopy() => (ProjectileData)MemberwiseClone();
     }
 
     /// <summary>

@@ -174,27 +174,55 @@ namespace Rebellion.Tactical
         /// <param name="factionIndex">The firing faction used by legacy content.</param>
         internal void EnqueueFiringSound(TacticalCombatShot shot, int factionIndex)
         {
+            if (!EnqueueWeaponSounds(shot, impact: false))
+                Enqueue(shot.GetDefaultFiringSound(factionIndex));
+        }
+
+        /// <summary>
+        /// Resolves authored projectile audio for each impact cue in this attack.
+        /// </summary>
+        /// <param name="shot">The attack reaching its selected target.</param>
+        /// <param name="cue">The default impact or destruction cue.</param>
+        internal void EnqueueImpactSound(TacticalCombatShot shot, TacticalCombatSound cue)
+        {
+            if (
+                cue is >= TacticalCombatSound.HeavyShieldHit and <= TacticalCombatSound.IonHullHit
+                && EnqueueWeaponSounds(shot, impact: true)
+            )
+                return;
+            Enqueue(cue);
+        }
+
+        /// <summary>
+        /// Queues the distinct sound names attached to the participating weapons or projectiles.
+        /// </summary>
+        /// <param name="shot">The attack identifying the battery and weapon type.</param>
+        /// <param name="impact">Whether to use the projectile's impact sound.</param>
+        /// <returns>Whether any sound is explicitly authored.</returns>
+        private bool EnqueueWeaponSounds(TacticalCombatShot shot, bool impact)
+        {
             HashSet<string> sounds = null;
             if (shot.Arc is TacticalWeaponArc arc && (uint)arc < (uint)shot.Source.Batteries.Count)
             {
                 foreach (Hardpoint mount in shot.Source.Batteries[(int)arc].GetHardpoints())
                 {
                     if (
-                        mount.Weapon is not { Damage: not 0 } weapon
+                        mount.Weapon is not { VolleyDamage: not 0 } weapon
                         || weapon.WeaponType != shot.Weapon
-                        || string.IsNullOrWhiteSpace(mount.FiringSound)
                     )
                         continue;
 
+                    string name = impact ? weapon.Projectile.ImpactSound : weapon.FiringSound;
+                    if (string.IsNullOrWhiteSpace(name))
+                        continue;
                     sounds ??= new(StringComparer.Ordinal);
-                    string name = mount.FiringSound.Trim();
+                    name = name.Trim();
                     if (sounds.Add(name))
                         EnqueueSound(name);
                 }
             }
 
-            if (sounds == null)
-                Enqueue(shot.GetDefaultFiringSound(factionIndex));
+            return sounds != null;
         }
 
         /// <summary>
