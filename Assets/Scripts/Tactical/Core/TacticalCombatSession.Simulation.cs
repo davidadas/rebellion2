@@ -64,6 +64,46 @@ namespace Rebellion.Tactical
         }
 
         /// <summary>
+        /// Emits each weapon participating in the allocated discharge with its per-projectile strength.
+        /// </summary>
+        /// <param name="shot">The resolved battery discharge.</param>
+        private void FireWeapons(TacticalCombatShot shot)
+        {
+            if (shot.Arc is not TacticalWeaponArc arc)
+            {
+                ShotFired?.Invoke(shot);
+                return;
+            }
+
+            double total = shot.Source.GetWeaponStrength(arc, shot.Weapon);
+            if (!(total > 0))
+            {
+                ShotFired?.Invoke(shot);
+                return;
+            }
+
+            List<Hardpoint> hardpoints = shot.Source.Batteries[(int)arc].GetHardpoints();
+            for (int index = 0; index < hardpoints.Count; index++)
+            {
+                WeaponData weapon = hardpoints[index].Weapon;
+                if (weapon?.WeaponType != shot.Weapon || weapon.VolleyDamage == 0)
+                    continue;
+
+                float strength = (float)(shot.Strength * (weapon.Projectile.Damage / total));
+                ShotFired?.Invoke(
+                    new TacticalCombatShot(
+                        shot.Source,
+                        shot.Target,
+                        shot.Weapon,
+                        strength,
+                        arc,
+                        index
+                    )
+                );
+            }
+        }
+
+        /// <summary>
         /// Queues a component mutation raised by hull damage, ion damage, or damage control.
         /// </summary>
         /// <param name="unit">The affected unit.</param>
@@ -651,7 +691,7 @@ namespace Rebellion.Tactical
                     if (IsActiveDisplayObject(source) && IsActiveDisplayObject(target))
                     {
                         Audio.EnqueueFiringSound(command.Shot, GetSide(source.Side).FactionIndex);
-                        ShotFired?.Invoke(command.Shot);
+                        FireWeapons(command.Shot);
                     }
                     break;
                 case CommandKind.Hit:
@@ -665,7 +705,7 @@ namespace Rebellion.Tactical
                             TacticalCombatMotion.GetManeuverability(source),
                             _random,
                             source.InstanceID,
-                            _queueCombatSound
+                            cue => Audio.EnqueueImpactSound(command.Shot, cue)
                         );
                         RefreshTractorContribution(target);
                         if (impact == TacticalCombatImpactKind.Destroyed)

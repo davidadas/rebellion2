@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using NUnit.Framework;
 using Rebellion.Content;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Results;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Gameplay;
+using Rebellion.Multiplayer.Tactical;
 using Rebellion.Tactical;
 using Rebellion.Tactical.Synchronization;
 using Rebellion.Util.Random;
@@ -21,14 +23,22 @@ namespace Rebellion.Tests.Tactical
             TacticalCombatSession replica = CreateReplica();
             TacticalCombatSnapshot state = authority.CaptureSnapshot(1);
             state.Effects = Array.Empty<TacticalCombatEvent>();
-            int shots = 0;
-            replica.ShotFired += _ => shots++;
+            List<TacticalCombatShot> shots = new();
+            replica.ShotFired += shots.Add;
+            TacticalCombatEvent fire = NetworkShot();
+            fire.FiringArc = TacticalWeaponArc.Forward;
+            fire.HardpointIndex = 0;
 
             replica.ApplySnapshot(state);
 
-            Assert.Zero(shots);
-            replica.ApplySynchronizedEvents(new[] { NetworkShot() });
-            Assert.AreEqual(1, shots);
+            Assert.IsEmpty(shots);
+            replica.ApplySynchronizedEvents(
+                MultiplayerTacticalSnapshotCodec.DecodeEffects(
+                    MultiplayerTacticalSnapshotCodec.EncodeEffects(new[] { fire })
+                )
+            );
+            WeaponData weapon = replica.GetUnit("empire").Batteries[0].GetHardpoints()[0].Weapon;
+            Assert.AreSame(weapon, shots.Single().MountedWeapon);
             Assert.AreEqual(
                 authority.GetUnit("empire").Position,
                 replica.GetUnit("empire").Position
@@ -60,7 +70,7 @@ namespace Rebellion.Tests.Tactical
             authority.ConfigureSynchronizedAuthority();
             replica.ConfigureSynchronizedReplica();
             CombatUnit source = authority.GetUnit("empire");
-            source.Batteries[(int)TacticalWeaponArc.Forward].GetHardpoints()[0].FiringSound =
+            source.Batteries[(int)TacticalWeaponArc.Forward].GetHardpoints()[0].Weapon.FiringSound =
                 "bow-laser";
             List<string> played = new();
             replica.Audio.Playback = (clip, _) =>

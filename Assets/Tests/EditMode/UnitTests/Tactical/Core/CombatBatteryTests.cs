@@ -460,7 +460,7 @@ namespace Rebellion.Tests.Tactical
                                 Weapon = new WeaponData
                                 {
                                     WeaponType = weapons[weapon],
-                                    Damage = strengths[arc, weapon],
+                                    Projectile = new() { Damage = strengths[arc, weapon] },
                                     Range = ranges[weapon],
                                 },
                             }

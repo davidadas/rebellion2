@@ -16,7 +16,15 @@ namespace Rebellion.Tactical.Rendering
         private readonly Func<CombatUnit, Vector3> _getPosition;
         private readonly Mesh[] _meshes;
         private readonly Material[] _materials;
+        private readonly Dictionary<Color, Material> _authoredMaterials = new();
         private readonly List<Beam> _active = new();
+        private readonly List<(
+            TacticalCombatShot Shot,
+            int Faction,
+            bool Split,
+            int Remaining,
+            float Delay
+        )> _bursts = new();
         private readonly Stack<Beam> _available = new();
 
         /// <summary>
@@ -61,6 +69,31 @@ namespace Rebellion.Tactical.Rendering
         /// <param name="split">Whether to use the split beam variant for a heavy turbolaser shot.</param>
         public void ShowShot(TacticalCombatShot shot, int factionIndex, bool split)
         {
+            ShowProjectile(shot, factionIndex, split);
+            WeaponData weapon = shot.MountedWeapon;
+            if (
+                weapon is { ShotsPerVolley: > 1, FireIntervalSeconds: > 0 }
+                && float.IsFinite(weapon.FireIntervalSeconds)
+            )
+                _bursts.Add(
+                    (
+                        shot,
+                        factionIndex,
+                        split,
+                        weapon.ShotsPerVolley - 1,
+                        weapon.FireIntervalSeconds
+                    )
+                );
+        }
+
+        /// <summary>
+        /// Renders one projectile from its gun with authored settings and legacy effect defaults.
+        /// </summary>
+        /// <param name="shot">The applied discharge.</param>
+        /// <param name="factionIndex">The firing faction's color index.</param>
+        /// <param name="split">Whether to use the split turbolaser beam geometry.</param>
+        private void ShowProjectile(TacticalCombatShot shot, int factionIndex, bool split)
+        {
             int variant = 0;
             float length;
             switch (shot.Weapon)
@@ -93,16 +126,31 @@ namespace Rebellion.Tactical.Rendering
                 HardpointWeaponType.TorpedoLauncher => 3,
                 _ => factionIndex == 1 ? 1 : 0,
             };
+            ProjectileData projectile = shot.MountedWeapon?.Projectile;
+            Material material = _materials[color];
+            if (
+                projectile?.ColorHex is string colorHex
+                && ColorUtility.TryParseHtmlString(colorHex, out Color authoredColor)
+            )
+            {
+                if (!_authoredMaterials.TryGetValue(authoredColor, out Material authored))
+                {
+                    authored = new Material(material) { color = authoredColor };
+                    _authoredMaterials.Add(authoredColor, authored);
+                }
+                material = authored;
+            }
             Beam beam = Acquire();
             beam.Configure(
                 _getPosition(shot.Source),
                 shot.Target,
                 _meshes[variant],
-                _materials[color],
+                material,
                 length,
                 shot.Weapon == HardpointWeaponType.TorpedoLauncher ? 2 : 1,
                 false,
-                null
+                null,
+                projectile
             );
         }
 
@@ -131,6 +179,22 @@ namespace Rebellion.Tactical.Rendering
                 beam.Root.SetActive(false);
                 _active.RemoveAt(index);
                 _available.Push(beam);
+            }
+            for (int index = _bursts.Count - 1; index >= 0; index--)
+            {
+                var burst = _bursts[index];
+                burst.Delay -= seconds;
+                float interval = burst.Shot.MountedWeapon.FireIntervalSeconds;
+                while (burst.Remaining > 0 && burst.Delay <= 0)
+                {
+                    ShowProjectile(burst.Shot, burst.Faction, burst.Split);
+                    burst.Remaining--;
+                    burst.Delay += interval;
+                }
+                if (burst.Remaining == 0)
+                    _bursts.RemoveAt(index);
+                else
+                    _bursts[index] = burst;
             }
         }
 
@@ -357,6 +421,9 @@ namespace Rebellion.Tactical.Rendering
                 UnityEngine.Object.Destroy(mesh);
             foreach (Material material in _materials)
                 UnityEngine.Object.Destroy(material);
+            foreach (Material material in _authoredMaterials.Values)
+                UnityEngine.Object.Destroy(material);
+            _bursts.Clear();
         }
 
         /// <summary>
@@ -374,6 +441,8 @@ namespace Rebellion.Tactical.Rendering
             private float _elapsed;
             private float _superlaserExtent;
             private bool _superlaser;
+            private float _projectileSpeed;
+            private bool _hitscan;
             public GameObject Root { get; }
 
             /// <summary>
@@ -411,6 +480,7 @@ namespace Rebellion.Tactical.Rendering
             /// <param name="duration">The presentation lifetime in seconds.</param>
             /// <param name="superlaser">Whether the effect grows from its origin instead of traveling.</param>
             /// <param name="emitter">The optional fixed focusing emitter.</param>
+            /// <param name="projectile">The gun's authored projectile settings.</param>
             public void Configure(
                 Vector3 origin,
                 CombatUnit target,
@@ -419,19 +489,30 @@ namespace Rebellion.Tactical.Rendering
                 float length,
                 float duration,
                 bool superlaser,
-                Mesh emitter
+                Mesh emitter,
+                ProjectileData projectile = null
             )
             {
                 _origin = origin;
                 _target = target;
-                _duration = duration;
+                _duration = projectile is { EffectDurationSeconds: > 0 }
+                    ? projectile.EffectDurationSeconds
+                    : duration;
+                _projectileSpeed = projectile?.Speed ?? 0;
+                _hitscan = projectile?.DeliveryMode == WeaponDeliveryMode.Hitscan;
                 _elapsed = 0;
                 _superlaserExtent = 0;
                 _superlaser = superlaser;
                 _mesh.sharedMesh = mesh;
                 _renderer.sharedMaterial = material;
                 Root.transform.localPosition = origin;
-                _mesh.transform.localScale = new Vector3(1, 1, length);
+                Vector3 delta = _getPosition(target) - origin;
+                float width = projectile is { Width: > 0 } ? projectile.Width / 0.002f : 1;
+                float extent =
+                    _hitscan ? delta.magnitude
+                    : projectile is { Length: > 0 } ? projectile.Length
+                    : length;
+                _mesh.transform.localScale = new Vector3(width, width, extent);
                 if (emitter != null)
                 {
                     if (_emitter == null)
@@ -448,7 +529,6 @@ namespace Rebellion.Tactical.Rendering
                     _emitter.GetComponent<MeshRenderer>().sharedMaterial = material;
                 }
                 _emitter?.SetActive(emitter != null);
-                Vector3 delta = _getPosition(target) - origin;
                 Root.transform.localRotation =
                     delta.sqrMagnitude > 0 ? Quaternion.LookRotation(delta) : Quaternion.identity;
             }
@@ -473,6 +553,21 @@ namespace Rebellion.Tactical.Rendering
                         _superlaserExtent = delta.magnitude;
                     _mesh.transform.localScale = new Vector3(1, 1, _superlaserExtent * _elapsed);
                 }
+                else if (_hitscan)
+                {
+                    Vector3 delta = target - _origin;
+                    if (delta.sqrMagnitude > 0)
+                        Root.transform.localRotation = Quaternion.LookRotation(delta);
+                    Vector3 scale = _mesh.transform.localScale;
+                    scale.z = delta.magnitude;
+                    _mesh.transform.localScale = scale;
+                }
+                else if (_projectileSpeed > 0)
+                    Root.transform.localPosition = Vector3.MoveTowards(
+                        _origin,
+                        target,
+                        _elapsed * _projectileSpeed
+                    );
                 else
                     Root.transform.localPosition = Vector3.LerpUnclamped(
                         _origin,

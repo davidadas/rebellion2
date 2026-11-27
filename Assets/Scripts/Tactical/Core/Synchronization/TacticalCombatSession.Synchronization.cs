@@ -46,6 +46,8 @@ namespace Rebellion.Tactical
                         TargetID = shot.Target.InstanceID,
                         Weapon = shot.Weapon,
                         Strength = shot.Strength,
+                        FiringArc = shot.Arc,
+                        HardpointIndex = shot.HardpointIndex,
                     }
                 );
             ImpactApplied += (unit, weapon, impact) =>
@@ -84,7 +86,7 @@ namespace Rebellion.Tactical
                     }
                 );
             Audio.NotificationRequested += CaptureSynchronizedNotification;
-            Audio.SoundRequested += CaptureSynchronizedFiringSound;
+            Audio.SoundRequested += CaptureSynchronizedWeaponSound;
             CombatSide remote =
                 PlayerSide == CombatSide.Attacker ? CombatSide.Defender : CombatSide.Attacker;
             _remoteNotificationBriefing = new TacticalCombatBriefingSequence(
@@ -511,15 +513,15 @@ namespace Rebellion.Tactical
             _synchronizedEvents.Add(effect);
 
         /// <summary>
-        /// Sends the hardpoint's sound name to the other combat view.
+        /// Sends the weapon or projectile's sound name to the other combat view.
         /// </summary>
-        /// <param name="name">The sound named by the firing hardpoint.</param>
-        private void CaptureSynchronizedFiringSound(string name)
+        /// <param name="name">The authored firing or impact sound.</param>
+        private void CaptureSynchronizedWeaponSound(string name)
         {
             if (_synchronizedEntryPresentation || !Audio.Notifications.Enabled)
                 return;
             RecordSynchronizedEvent(
-                new() { Kind = TacticalCombatEventKind.FiringSound, SoundName = name }
+                new() { Kind = TacticalCombatEventKind.WeaponSound, SoundName = name }
             );
         }
 

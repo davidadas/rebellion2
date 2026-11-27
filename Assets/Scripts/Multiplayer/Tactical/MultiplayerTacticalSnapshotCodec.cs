@@ -23,7 +23,7 @@ namespace Rebellion.Multiplayer.Tactical
         private const int _maximumExpandedBytes = 4 * 1024 * 1024;
         private const int _headerBytes = 18;
         private const uint _magic = 0x43543252;
-        private const byte _version = 4;
+        private const byte _version = 5;
         private static readonly Encoding _utf8 = new UTF8Encoding(false, true);
         private static readonly uint[] _checksums = CreateChecksumTable();
 
@@ -491,8 +491,13 @@ namespace Rebellion.Multiplayer.Tactical
                 _writer.Write(value.MovieID);
                 _writer.Write(value.HasRecipient);
                 _writer.Write((int)value.Recipient);
-                if (value.Kind == TacticalCombatEventKind.FiringSound)
+                if (value.Kind == TacticalCombatEventKind.WeaponSound)
                     ID(value.SoundName);
+                if (value.Kind == TacticalCombatEventKind.Shot)
+                {
+                    _writer.Write(value.FiringArc is TacticalWeaponArc arc ? (int)arc : -1);
+                    _writer.Write(value.HardpointIndex.GetValueOrDefault(-1));
+                }
             }
 
             /// <summary>
@@ -731,7 +736,7 @@ namespace Rebellion.Multiplayer.Tactical
             internal TacticalCombatEvent Effect()
             {
                 TacticalCombatEventKind kind = (TacticalCombatEventKind)_reader.ReadInt32();
-                return new TacticalCombatEvent
+                TacticalCombatEvent effect = new()
                 {
                     Kind = kind,
                     SourceID = ID(),
@@ -744,8 +749,16 @@ namespace Rebellion.Multiplayer.Tactical
                     MovieID = _reader.ReadInt32(),
                     HasRecipient = Boolean(),
                     Recipient = (CombatSide)_reader.ReadInt32(),
-                    SoundName = kind == TacticalCombatEventKind.FiringSound ? ID() : null,
+                    SoundName = kind == TacticalCombatEventKind.WeaponSound ? ID() : null,
                 };
+                if (kind == TacticalCombatEventKind.Shot)
+                {
+                    int arc = _reader.ReadInt32();
+                    int hardpoint = _reader.ReadInt32();
+                    effect.FiringArc = arc == -1 ? null : (TacticalWeaponArc)arc;
+                    effect.HardpointIndex = hardpoint == -1 ? null : hardpoint;
+                }
+                return effect;
             }
 
             /// <summary>

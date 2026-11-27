@@ -429,7 +429,10 @@ namespace Rebellion.Game.Combat
                             Weapon = new WeaponData
                             {
                                 WeaponType = HardpointWeaponType.LaserCannon,
-                                Damage = fighter.LaserCannon * fighter.MaxSquadronSize,
+                                Projectile = new()
+                                {
+                                    Damage = fighter.LaserCannon * fighter.MaxSquadronSize,
+                                },
                                 Range = fighter.LaserRange,
                             },
                         }
@@ -442,7 +445,10 @@ namespace Rebellion.Game.Combat
                             Weapon = new WeaponData
                             {
                                 WeaponType = HardpointWeaponType.IonCannon,
-                                Damage = fighter.IonCannon * fighter.MaxSquadronSize,
+                                Projectile = new()
+                                {
+                                    Damage = fighter.IonCannon * fighter.MaxSquadronSize,
+                                },
                                 Range = fighter.IonRange,
                             },
                         }
@@ -534,7 +540,7 @@ namespace Rebellion.Game.Combat
         /// <param name="arc">The requested ship-relative weapon arc.</param>
         /// <param name="weapon">The weapon type on the authored mounts.</param>
         /// <returns>The weapon strength across matching mounts.</returns>
-        public int GetWeaponStrength(TacticalWeaponArc arc, HardpointWeaponType weapon) =>
+        public double GetWeaponStrength(TacticalWeaponArc arc, HardpointWeaponType weapon) =>
             Batteries[(int)arc].GetStrength(weapon);
 
         /// <summary>

@@ -93,6 +93,58 @@ namespace Rebellion.Tests.Tactical.Rendering
         }
 
         [Test]
+        public void Advance_SeparateMountedWeapons_UseTheirOwnBurstIntervalsAndProjectileSettings()
+        {
+            TacticalCombatShot shot = CreateShot(HardpointWeaponType.LaserCannon);
+            TacticalWeaponArc arc = TacticalWeaponArc.Forward;
+            List<Hardpoint> hardpoints = shot.Source.Batteries[(int)arc].GetHardpoints();
+            hardpoints.Add(
+                new()
+                {
+                    Weapon = new()
+                    {
+                        WeaponType = shot.Weapon,
+                        ShotsPerVolley = 3,
+                        FireIntervalSeconds = 0.25f,
+                        Projectile = new()
+                        {
+                            Speed = 8,
+                            ColorHex = "#FF00FF",
+                            Length = 0.9f,
+                            Width = 0.01f,
+                        },
+                    },
+                }
+            );
+            hardpoints.Add(
+                new()
+                {
+                    Weapon = new()
+                    {
+                        WeaponType = shot.Weapon,
+                        ShotsPerVolley = 2,
+                        FireIntervalSeconds = 0.5f,
+                    },
+                }
+            );
+
+            _effects.ShowShot(new(shot.Source, shot.Target, shot.Weapon, 6, arc, 0), 0, false);
+            _effects.ShowShot(new(shot.Source, shot.Target, shot.Weapon, 4, arc, 1), 0, false);
+            Assert.AreEqual(2, _root.GetComponentsInChildren<MeshRenderer>().Length);
+            Transform beam = _root.transform.GetChild(0);
+            MeshRenderer renderer = beam.GetComponentInChildren<MeshRenderer>();
+            Assert.AreEqual(Color.magenta, renderer.sharedMaterial.color);
+            Assert.That(renderer.transform.localScale.z, Is.EqualTo(0.9f));
+            Assert.That(renderer.transform.localScale.x, Is.EqualTo(5f).Within(0.00001f));
+
+            _effects.Advance(0.25f);
+            Assert.AreEqual(Vector3.right * 2, beam.localPosition);
+            Assert.AreEqual(3, _root.GetComponentsInChildren<MeshRenderer>().Length);
+            _effects.Advance(0.25f);
+            Assert.AreEqual(5, _root.GetComponentsInChildren<MeshRenderer>().Length);
+        }
+
+        [Test]
         public void Advance_Superlaser_GrowsFromFixedEmitterTowardTarget()
         {
             TacticalCombatShot shot = CreateShot(HardpointWeaponType.Turbolaser);

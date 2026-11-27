@@ -22,6 +22,8 @@ namespace Rebellion.Tactical.Synchronization
         public bool HasRecipient;
         public CombatSide Recipient;
         public string SoundName;
+        public TacticalWeaponArc? FiringArc;
+        public int? HardpointIndex;
     }
 
     /// <summary>
@@ -40,6 +42,6 @@ namespace Rebellion.Tactical.Synchronization
         GravityWell,
         Movie,
         Notification,
-        FiringSound,
+        WeaponSound,
     }
 }

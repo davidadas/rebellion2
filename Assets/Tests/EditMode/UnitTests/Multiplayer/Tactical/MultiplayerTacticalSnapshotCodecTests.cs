@@ -92,8 +92,13 @@ namespace Rebellion.Tests.Multiplayer.Tactical
                 {
                     TacticalCombatEvent effect = CreateEffect();
                     effect.Kind = kind;
-                    if (kind == TacticalCombatEventKind.FiringSound)
+                    if (kind == TacticalCombatEventKind.WeaponSound)
                         effect.SoundName = "bow-laser";
+                    if (kind == TacticalCombatEventKind.Shot)
+                    {
+                        effect.FiringArc = TacticalWeaponArc.Port;
+                        effect.HardpointIndex = 4;
+                    }
                     return effect;
                 })
                 .ToArray();

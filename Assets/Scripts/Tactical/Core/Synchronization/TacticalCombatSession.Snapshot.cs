@@ -227,7 +227,14 @@ namespace Rebellion.Tactical
             {
                 case TacticalCombatEventKind.Shot:
                     ShotFired?.Invoke(
-                        new TacticalCombatShot(source, target, effect.Weapon, effect.Strength)
+                        new TacticalCombatShot(
+                            source,
+                            target,
+                            effect.Weapon,
+                            effect.Strength,
+                            effect.FiringArc,
+                            effect.HardpointIndex
+                        )
                     );
                     break;
                 case TacticalCombatEventKind.Impact:
@@ -258,7 +265,7 @@ namespace Rebellion.Tactical
                     if (!effect.HasRecipient || effect.Recipient == PlayerSide)
                         Audio.EnqueueNotification(effect.MessageID, effect.Enabled);
                     break;
-                case TacticalCombatEventKind.FiringSound:
+                case TacticalCombatEventKind.WeaponSound:
                     Audio.EnqueueSound(effect.SoundName);
                     break;
             }
@@ -457,7 +464,7 @@ namespace Rebellion.Tactical
                         && !Enum.IsDefined(typeof(TacticalCombatImpactKind), effect.Impact)
                     || effect.Kind == TacticalCombatEventKind.Notification
                         && (uint)effect.MessageID >= 317
-                    || effect.Kind == TacticalCombatEventKind.FiringSound
+                    || effect.Kind == TacticalCombatEventKind.WeaponSound
                         && string.IsNullOrWhiteSpace(effect.SoundName)
                     || effect.Kind == TacticalCombatEventKind.Movie && effect.MovieID <= 0
                 )
@@ -467,10 +474,27 @@ namespace Rebellion.Tactical
                     );
                 RequireSnapshotUnit(effect.SourceID);
                 RequireSnapshotUnit(effect.TargetID);
+                CombatUnit source = GetUnit(effect.SourceID);
+                if (
+                    effect.Kind == TacticalCombatEventKind.Shot
+                    && effect.HardpointIndex is int hardpoint
+                    && (
+                        source == null
+                        || effect.FiringArc is not TacticalWeaponArc arc
+                        || (uint)arc >= (uint)source.Batteries.Count
+                        || (uint)hardpoint >= (uint)source.Batteries[(int)arc].GetHardpoints().Count
+                        || source.Batteries[(int)arc].GetHardpoints()[hardpoint].Weapon?.WeaponType
+                            != effect.Weapon
+                    )
+                )
+                    throw new ArgumentException(
+                        "The firing hardpoint is invalid.",
+                        nameof(effects)
+                    );
                 if (
                     effect.Kind
                         is not TacticalCombatEventKind.Notification
-                            and not TacticalCombatEventKind.FiringSound
+                            and not TacticalCombatEventKind.WeaponSound
                             and not TacticalCombatEventKind.Movie
                         && GetUnit(effect.TargetID) == null
                     || effect.Kind
