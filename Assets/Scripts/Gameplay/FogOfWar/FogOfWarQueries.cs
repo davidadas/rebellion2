@@ -373,6 +373,28 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Returns whether an incoming facility reserves capacity at a planet owned by the viewer.
+        /// </summary>
+        /// <param name="building">The facility to inspect.</param>
+        /// <param name="destination">The planet containing the incoming facility.</param>
+        /// <param name="faction">The faction whose planet view is being built.</param>
+        /// <returns>True when the facility is currently being delivered to the faction's planet.</returns>
+        private static bool IsInboundFacilityAtOwnedPlanet(
+            Building building,
+            Planet destination,
+            Faction faction
+        )
+        {
+            return building.ManufacturingStatus == ManufacturingStatus.Delivering
+                && building.Movement != null
+                && string.Equals(
+                    destination.GetOwnerInstanceID(),
+                    faction.InstanceID,
+                    StringComparison.Ordinal
+                );
+        }
+
+        /// <summary>
         /// Creates a planet view shell with all entity lists cleared, ready to be populated
         /// by one of the three visibility branches.
         /// </summary>
@@ -466,7 +488,10 @@ namespace Rebellion.Gameplay
                 .Select(starfighter => ViewUnit(starfighter, faction));
             IEnumerable<Building> buildings = activeMasterChildren
                 .OfType<Building>()
-                .Where(building => IsVisibleWithoutManufacturingIntelligence(building, faction))
+                .Where(building =>
+                    IsVisibleWithoutManufacturingIntelligence(building, faction)
+                    || IsInboundFacilityAtOwnedPlanet(building, masterPlanet, faction)
+                )
                 .Select(building => ViewUnit(building, faction));
 
             viewPlanet.SetChildren(

@@ -6013,6 +6013,60 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void ProcessTick_DeliveringBuildingExceedsDestinationCapacity_DestroysOnArrival()
+        {
+            (GameRoot game, Planet origin, Planet destination, _, MovementCommands movement) =
+                BuildScene();
+            destination.EnergyCapacity = 2;
+            Building stationedBuilding = new Building
+            {
+                InstanceID = "stationed-building",
+                OwnerInstanceID = "empire",
+                BuildingType = BuildingType.Mine,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            Building inboundBuilding = new Building
+            {
+                InstanceID = "inbound-building",
+                OwnerInstanceID = "empire",
+                BuildingType = BuildingType.Refinery,
+                ManufacturingStatus = ManufacturingStatus.Delivering,
+                Movement = TestMovement.Create(
+                    originPosition: origin.GetPosition(),
+                    transitTicks: 1
+                ),
+            };
+            game.AttachNode(stationedBuilding, destination);
+            game.AttachNode(inboundBuilding, destination);
+            destination.EnergyCapacity = 1;
+
+            IReadOnlyList<GameResult> results = new MovementTickProcessor(movement).ProcessTick(
+                game
+            );
+
+            Assert.AreSame(
+                stationedBuilding,
+                game.GetSceneNodeByInstanceID<Building>(stationedBuilding.InstanceID)
+            );
+            Assert.IsNull(game.GetSceneNodeByInstanceID<Building>(inboundBuilding.InstanceID));
+            GameObjectDestroyedOnArrivalResult destroyed = results
+                .OfType<GameObjectDestroyedOnArrivalResult>()
+                .Single();
+            Assert.AreSame(inboundBuilding, destroyed.DestroyedObject);
+            Assert.AreSame(destination, destroyed.Context);
+            Assert.IsFalse(
+                results
+                    .OfType<UnitArrivedResult>()
+                    .Any(result => ReferenceEquals(result.Unit, inboundBuilding))
+            );
+            Assert.IsFalse(
+                results
+                    .OfType<GameObjectDeployedResult>()
+                    .Any(result => ReferenceEquals(result.GameObject, inboundBuilding))
+            );
+        }
+
+        [Test]
         public void TrySetFleetWaypointRoute_MultipleDestinations_ContinuesRouteAfterArrival()
         {
             (
