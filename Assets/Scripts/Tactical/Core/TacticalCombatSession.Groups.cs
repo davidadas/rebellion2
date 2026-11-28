@@ -57,7 +57,10 @@ namespace Rebellion.Tactical
         public void SetAutomated(CombatSide side, bool automated)
         {
             RequireSimulationAuthority();
-            GetSide(side).IsAutomated = automated;
+            TacticalCombatSide state = GetSide(side);
+            state.IsAutomated = automated;
+            if (automated)
+                state.CapitalGroupsPartitioned = false;
             foreach (TacticalCombatGroup group in _groupsByID.Values)
                 if (group.Side == side)
                     group.IsAutomated = automated;

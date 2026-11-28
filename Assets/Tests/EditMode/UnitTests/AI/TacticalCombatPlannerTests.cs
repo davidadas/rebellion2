@@ -22,18 +22,7 @@ namespace Rebellion.Tests.Tactical.Core.Automation
         public void Plan_OperationalStationWithUnorderedCharge_QueuesSuperlaser()
         {
             CombatUnit target = CreateUnit("target", CombatSide.Attacker, 1, 20, false);
-            CombatUnit station = TacticalCombatDeployment.CreateUnit(
-                new CapitalShip
-                {
-                    InstanceID = "station",
-                    CanDestroyPlanets = true,
-                    MaxHullStrength = 100000,
-                    CurrentHullStrength = 100000,
-                    ManufacturingStatus = ManufacturingStatus.Complete,
-                },
-                CombatSide.Defender,
-                1000001
-            );
+            CombatUnit station = CreateOperationalStation();
             TacticalCombatSession session = CreateAssessmentSession(new[] { target, station });
             session.BattleStation.Advance(float.NaN);
             TacticalCombatTargeting targeting = new(session);
@@ -72,6 +61,57 @@ namespace Rebellion.Tests.Tactical.Core.Automation
             TacticalCombatSession session = CreateSession(20, 0, false, 1);
             Advance(session);
             Assert.IsTrue(session.GetSide(CombatSide.Defender).IsWithdrawing);
+        }
+
+        [Test]
+        public void Plan_PlayerInObserve_LeavesWithdrawalToThePlayer()
+        {
+            TacticalCombatSession session = CreateSession(0, 20, false, 1);
+            session.Selection.QueueToggleAutomation();
+
+            Advance(session);
+
+            TacticalCombatSide player = session.GetSide(session.PlayerSide);
+            Assert.IsTrue(player.IsAutomated);
+            Assert.IsFalse(player.IsWithdrawing);
+            Assert.IsTrue(session.ConfirmPlayerWithdrawal());
+
+            Advance(session);
+
+            Assert.IsTrue(player.IsWithdrawing);
+        }
+
+        [Test]
+        public void Plan_PlayerInObserveWithoutFighters_RetreatsFromOperationalDeathStar()
+        {
+            CombatUnit fleet = CreateUnit("fleet", CombatSide.Attacker, 1, 20, false);
+            TacticalCombatSession session = CreateAssessmentSession(
+                new[] { fleet, CreateOperationalStation() },
+                attackerCanWithdraw: true
+            );
+            session.Selection.QueueToggleAutomation();
+
+            Advance(session);
+
+            Assert.IsTrue(session.GetSide(session.PlayerSide).IsWithdrawing);
+        }
+
+        [Test]
+        public void Plan_ReenteringObserve_RepartitionsPlayerCapitalGroups()
+        {
+            TacticalCombatSession session = CreateSession(20, 20, false, 1);
+            CombatUnit player = session.GetUnit("attacker");
+            session.Selection.QueueToggleAutomation();
+            Advance(session);
+            TacticalCombatGroup first = session.GetGroup(player);
+
+            session.Selection.QueueToggleAutomation();
+            session.Selection.ProcessPendingCommands();
+            session.Selection.QueueToggleAutomation();
+            Advance(session);
+
+            Assert.AreNotSame(first, session.GetGroup(player));
+            Assert.AreSame(session.GetGroup(player), session.GetObjectGroup(session.PlayerSide, 0));
         }
 
         [Test]
@@ -212,5 +252,19 @@ namespace Rebellion.Tests.Tactical.Core.Automation
 
             Assert.AreSame(preferred, group.RequestedTargets.Single());
         }
+
+        private static CombatUnit CreateOperationalStation() =>
+            TacticalCombatDeployment.CreateUnit(
+                new CapitalShip
+                {
+                    InstanceID = "station",
+                    CanDestroyPlanets = true,
+                    MaxHullStrength = 100000,
+                    CurrentHullStrength = 100000,
+                    ManufacturingStatus = ManufacturingStatus.Complete,
+                },
+                CombatSide.Defender,
+                1000001
+            );
     }
 }

@@ -142,12 +142,14 @@ namespace Rebellion.Tests.Tactical
         }
 
         /// <summary>
-        /// Creates one automated side for direct assessment without enabling withdrawal.
+        /// Creates one automated side for direct assessment.
         /// </summary>
         /// <param name="units">The captured units on both sides.</param>
+        /// <param name="attackerCanWithdraw">Whether the player has a retreat destination.</param>
         /// <returns>The isolated assessment encounter.</returns>
         internal static TacticalCombatSession CreateAssessmentSession(
-            IReadOnlyList<CombatUnit> units
+            IReadOnlyList<CombatUnit> units,
+            bool attackerCanWithdraw = false
         )
         {
             List<TacticalCombatGroup> groups = new();
@@ -163,7 +165,7 @@ namespace Rebellion.Tests.Tactical
                 CombatSide.Attacker,
                 0,
                 Vector3.UnitZ,
-                false,
+                attackerCanWithdraw,
                 0,
                 .9f,
                 null,
