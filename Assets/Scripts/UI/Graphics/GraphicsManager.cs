@@ -75,7 +75,7 @@ public sealed class GraphicsManager : IDisposable
         disabledBloomVolume.sharedProfile = _disabledBloomProfile;
 
         SceneManager.sceneLoaded += HandleSceneLoaded;
-        RenderPipelineManager.beginCameraRendering += HandleBeginCameraRendering;
+        RenderPipelineManager.beginContextRendering += HandleBeginContextRendering;
     }
 
     /// <summary>
@@ -122,7 +122,7 @@ public sealed class GraphicsManager : IDisposable
             return;
 
         SceneManager.sceneLoaded -= HandleSceneLoaded;
-        RenderPipelineManager.beginCameraRendering -= HandleBeginCameraRendering;
+        RenderPipelineManager.beginContextRendering -= HandleBeginContextRendering;
         DestroyObject(_runtimeVolumeProfile);
         DestroyObject(_disabledBloomProfile);
         DestroyObject(_runtimeVolumeObject);
@@ -144,24 +144,24 @@ public sealed class GraphicsManager : IDisposable
     }
 
     /// <summary>
-    /// Reconciles a managed camera created after the most recent settings or scene application.
+    /// Applies settings to newly encountered cameras before URP selects their renderers.
     /// </summary>
     /// <param name="context">The current scriptable render context.</param>
-    /// <param name="camera">The camera about to render.</param>
-    private void HandleBeginCameraRendering(ScriptableRenderContext context, Camera camera)
+    /// <param name="cameras">The cameras scheduled for the render context.</param>
+    private void HandleBeginContextRendering(ScriptableRenderContext context, List<Camera> cameras)
     {
-        if (
-            _disposed
-            || !_hasAppliedSettings
-            || camera == null
-            || _configuredCameraIds.Contains(camera.GetEntityId())
-            || !IsManagedCamera(camera)
-        )
-        {
+        if (_disposed || !_hasAppliedSettings)
             return;
-        }
 
-        ApplyToCamera(camera);
+        foreach (Camera camera in cameras)
+        {
+            if (
+                camera != null
+                && !_configuredCameraIds.Contains(camera.GetEntityId())
+                && IsManagedCamera(camera)
+            )
+                ApplyToCamera(camera);
+        }
     }
 
     /// <summary>
