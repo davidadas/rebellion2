@@ -5497,6 +5497,896 @@ namespace Rebellion.Input
             ]
         },
         {
+            ""name"": ""Tactical"",
+            ""id"": ""81f89cd7-4b03-424b-ab09-84fb3c5555af"",
+            ""actions"": [
+                {
+                    ""name"": ""PanLeft"",
+                    ""type"": ""Button"",
+                    ""id"": ""335b9d45-30d2-55e7-8e25-c12b77b0a270"",
+                    ""expectedControlType"": ""Button"",
+                    ""processors"": """",
+                    ""interactions"": """",
+                    ""initialStateCheck"": true,
+                    ""priority"": 0
+                },
+                {
+                    ""name"": ""PanRight"",
+                    ""type"": ""Button"",
+                    ""id"": ""774b0ee2-a14d-5046-9aff-6f4f35932472"",
+                    ""expectedControlType"": ""Button"",
+                    ""processors"": """",
+                    ""interactions"": """",
+                    ""initialStateCheck"": true,
+                    ""priority"": 0
+                },
+                {
+                    ""name"": ""PanForward"",
+                    ""type"": ""Button"",
+                    ""id"": ""bd7bcd1f-5b7e-56a7-9571-283bb7436147"",
+                    ""expectedControlType"": ""Button"",
+                    ""processors"": """",
+                    ""interactions"": """",
+                    ""initialStateCheck"": true,
+                    ""priority"": 0
+                },
+                {
+                    ""name"": ""PanBackward"",
+                    ""type"": ""Button"",
+                    ""id"": ""513d3806-6ce7-541d-9af0-3fb39aa80120"",
+                    ""expectedControlType"": ""Button"",
+                    ""processors"": """",
+                    ""interactions"": """",
+                    ""initialStateCheck"": true,
+                    ""priority"": 0
+                },
+                {
+                    ""name"": ""OrbitLeft"",
+                    ""type"": ""Button"",
+                    ""id"": ""5d709669-5195-50ee-929a-2ce9b4df21c9"",
+                    ""expectedControlType"": ""Button"",
+                    ""processors"": """",
+                    ""interactions"": """",
+                    ""initialStateCheck"": true,
+                    ""priority"": 0
+                },
+                {
+                    ""name"": ""OrbitRight"",
+                    ""type"": ""Button"",
+                    ""id"": ""65be29a1-7fa3-50b9-b577-58c21d712c37"",
+                    ""expectedControlType"": ""Button"",
+                    ""processors"": """",
+                    ""interactions"": """",
+                    ""initialStateCheck"": true,
+                    ""priority"": 0
+                },
+                {
+                    ""name"": ""OrbitUp"",
+                    ""type"": ""Button"",
+                    ""id"": ""2083b3dc-f8d6-56b4-ad30-2289b5a6524c"",
+                    ""expectedControlType"": ""Button"",
+                    ""processors"": """",
+                    ""interactions"": """",
+                    ""initialStateCheck"": true,
+                    ""priority"": 0
+                },
+                {
+                    ""name"": ""OrbitDown"",
+                    ""type"": ""Button"",
+                    ""id"": ""54ddfb6b-c82b-5ad9-ae67-93d60403fa26"",
+                    ""expectedControlType"": ""Button"",
+                    ""processors"": """",
+                    ""interactions"": """",
+                    ""initialStateCheck"": true,
+                    ""priority"": 0
+                },
+                {
+                    ""name"": ""PanBoost"",
+                    ""type"": ""Button"",
+                    ""id"": ""adc870c4-5e24-57da-abf6-9b02384ff273"",
+                    ""expectedControlType"": ""Button"",
+                    ""processors"": """",
+                    ""interactions"": """",
+                    ""initialStateCheck"": true,
+                    ""priority"": 0
+                }
+            ],
+            ""bindings"": [
+                {
+                    ""name"": ""Primary"",
+                    ""id"": ""0bcce0ca-ae05-5746-b0c3-ffb5ebe9ab69"",
+                    ""path"": ""<Keyboard>/a"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""PanLeft"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""PrimaryChord"",
+                    ""id"": ""cf544876-2ebe-5a5b-9a4c-738d254dbf3c"",
+                    ""path"": ""OneModifier(modifiersOrder=1)"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""PanLeft"",
+                    ""isComposite"": true,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""Modifier"",
+                    ""id"": ""35ce3161-52b0-5aac-a9c0-71039f8fdb68"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""PanLeft"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Binding"",
+                    ""id"": ""d7568260-e7e6-5468-b899-bf101c64f98d"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""PanLeft"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Secondary"",
+                    ""id"": ""ef07b766-f16b-55c4-a656-a96734e595f1"",
+                    ""path"": ""<Keyboard>/leftArrow"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""PanLeft"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""SecondaryChord"",
+                    ""id"": ""a7f9ff0a-b059-5b51-9efd-9675ce2f6138"",
+                    ""path"": ""OneModifier(modifiersOrder=1)"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""PanLeft"",
+                    ""isComposite"": true,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""Modifier"",
+                    ""id"": ""e25f3cdb-748a-5590-b18d-f2d428b86562"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""PanLeft"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Binding"",
+                    ""id"": ""cc6685da-cfdf-5da7-b695-9189b2ade6f6"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""PanLeft"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Primary"",
+                    ""id"": ""fc1d9ff3-b35c-53e0-839b-93aac640b048"",
+                    ""path"": ""<Keyboard>/d"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""PanRight"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""PrimaryChord"",
+                    ""id"": ""ec40ec36-aec6-5e39-8ce7-21d10f19c72f"",
+                    ""path"": ""OneModifier(modifiersOrder=1)"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""PanRight"",
+                    ""isComposite"": true,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""Modifier"",
+                    ""id"": ""ab13f6e5-54f1-5d34-9817-82ab93f38a55"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""PanRight"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Binding"",
+                    ""id"": ""0e8cb1ca-642a-5e8b-b6b5-9aed2cdac075"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""PanRight"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Secondary"",
+                    ""id"": ""60a1f3df-2b4d-58f7-9d0c-4a69e233a52e"",
+                    ""path"": ""<Keyboard>/rightArrow"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""PanRight"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""SecondaryChord"",
+                    ""id"": ""6a1a9aa5-6a70-5402-b7c1-d8408cd09ff6"",
+                    ""path"": ""OneModifier(modifiersOrder=1)"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""PanRight"",
+                    ""isComposite"": true,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""Modifier"",
+                    ""id"": ""1eb746e5-6bd9-53b6-ad13-a0839c9fc7d9"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""PanRight"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Binding"",
+                    ""id"": ""f2412cb4-f92a-529f-87cb-afb74831f42d"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""PanRight"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Primary"",
+                    ""id"": ""8bbe5638-727f-5963-8673-3d10386dd947"",
+                    ""path"": ""<Keyboard>/w"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""PanForward"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""PrimaryChord"",
+                    ""id"": ""08bd0b65-f2ee-5b46-a93c-0d70b6d0510e"",
+                    ""path"": ""OneModifier(modifiersOrder=1)"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""PanForward"",
+                    ""isComposite"": true,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""Modifier"",
+                    ""id"": ""3b57a429-9656-5ba7-9b8c-624c36859fec"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""PanForward"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Binding"",
+                    ""id"": ""5add1b9b-990b-5990-82be-c408c7ab71ce"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""PanForward"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Secondary"",
+                    ""id"": ""ee0436bd-cd80-5ed6-b653-003eaf09963a"",
+                    ""path"": ""<Keyboard>/upArrow"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""PanForward"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""SecondaryChord"",
+                    ""id"": ""7afc0b34-e06d-51de-ab35-3c91522f6c07"",
+                    ""path"": ""OneModifier(modifiersOrder=1)"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""PanForward"",
+                    ""isComposite"": true,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""Modifier"",
+                    ""id"": ""86ad0466-116a-5a45-bbd7-040073b4559a"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""PanForward"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Binding"",
+                    ""id"": ""5b027816-c4d6-5092-ac19-4be53e346b5a"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""PanForward"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Primary"",
+                    ""id"": ""ef0d54ee-ced2-53e6-acad-ad90cc142c00"",
+                    ""path"": ""<Keyboard>/s"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""PanBackward"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""PrimaryChord"",
+                    ""id"": ""17c9154c-86a7-5d81-a65b-d4890d77e16c"",
+                    ""path"": ""OneModifier(modifiersOrder=1)"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""PanBackward"",
+                    ""isComposite"": true,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""Modifier"",
+                    ""id"": ""b965d965-e581-55ce-8811-2401f09e8898"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""PanBackward"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Binding"",
+                    ""id"": ""7ca2953a-dbbe-5182-9f9e-d952a03b11af"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""PanBackward"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Secondary"",
+                    ""id"": ""5f9a554d-dd78-5922-b5c6-c7f53d4f9362"",
+                    ""path"": ""<Keyboard>/downArrow"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""PanBackward"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""SecondaryChord"",
+                    ""id"": ""ffb49539-3b3a-5d6d-b5b0-b7417dacf20a"",
+                    ""path"": ""OneModifier(modifiersOrder=1)"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""PanBackward"",
+                    ""isComposite"": true,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""Modifier"",
+                    ""id"": ""74eaf8d5-c100-559e-bf8e-090a9fe15a39"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""PanBackward"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Binding"",
+                    ""id"": ""ccc56b9a-cbb6-5e5c-ac1e-0982a14a1037"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""PanBackward"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Primary"",
+                    ""id"": ""c4f34fee-07c4-5581-8965-4e0c849cfe05"",
+                    ""path"": ""<Keyboard>/q"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""OrbitLeft"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""PrimaryChord"",
+                    ""id"": ""5f79d148-cd7d-5910-a23c-91c96e9025dd"",
+                    ""path"": ""OneModifier(modifiersOrder=1)"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""OrbitLeft"",
+                    ""isComposite"": true,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""Modifier"",
+                    ""id"": ""9bcff4eb-4de0-54a8-b7c3-d53fb0600f16"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""OrbitLeft"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Binding"",
+                    ""id"": ""a660e139-2261-5179-b38f-a8ae84f7303c"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""OrbitLeft"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Secondary"",
+                    ""id"": ""6fed4089-b670-5a05-acbf-2a61cfa84d51"",
+                    ""path"": ""<Keyboard>/numpad4"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""OrbitLeft"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""SecondaryChord"",
+                    ""id"": ""aaeeda67-8f3f-5993-b1cf-2057e0487fd0"",
+                    ""path"": ""OneModifier(modifiersOrder=1)"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""OrbitLeft"",
+                    ""isComposite"": true,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""Modifier"",
+                    ""id"": ""0f5c4d6e-01e7-55f2-87c3-f24199f70319"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""OrbitLeft"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Binding"",
+                    ""id"": ""e16b9921-4971-5c30-b32c-9be457845c01"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""OrbitLeft"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Primary"",
+                    ""id"": ""2046f1b6-c81d-523f-a6e7-ef92d01a3695"",
+                    ""path"": ""<Keyboard>/e"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""OrbitRight"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""PrimaryChord"",
+                    ""id"": ""9a083a1f-b653-56c5-8404-de257a1cfa1e"",
+                    ""path"": ""OneModifier(modifiersOrder=1)"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""OrbitRight"",
+                    ""isComposite"": true,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""Modifier"",
+                    ""id"": ""c46efb11-0a0c-5931-9763-e5d101e1cb27"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""OrbitRight"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Binding"",
+                    ""id"": ""5b166732-b03f-5776-b93d-9385ccf6adbd"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""OrbitRight"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Secondary"",
+                    ""id"": ""d75610ef-2e81-57c6-902e-41f0fcd67267"",
+                    ""path"": ""<Keyboard>/numpad6"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""OrbitRight"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""SecondaryChord"",
+                    ""id"": ""4f250dc4-082a-5ab1-9540-450b880ee14e"",
+                    ""path"": ""OneModifier(modifiersOrder=1)"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""OrbitRight"",
+                    ""isComposite"": true,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""Modifier"",
+                    ""id"": ""6fa9afb8-6142-5f8c-9f7d-c763ca03c78e"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""OrbitRight"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Binding"",
+                    ""id"": ""e5d5a51e-ab45-5bc1-8bd4-ee35e0e130a5"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""OrbitRight"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Primary"",
+                    ""id"": ""58cdaa4d-92b8-55a5-9db6-c4696b2b7fc1"",
+                    ""path"": ""<Keyboard>/numpad8"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""OrbitUp"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""PrimaryChord"",
+                    ""id"": ""934d52b1-36b6-52a1-9bd8-4842125b7c63"",
+                    ""path"": ""OneModifier(modifiersOrder=1)"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""OrbitUp"",
+                    ""isComposite"": true,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""Modifier"",
+                    ""id"": ""9fdbffab-196f-5db1-8114-b1c48238ab19"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""OrbitUp"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Binding"",
+                    ""id"": ""0b823f3b-6177-5b89-928e-c0d7c6dbd6e8"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""OrbitUp"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Secondary"",
+                    ""id"": ""2a2fb410-9262-5c76-9cae-e49e5784ef2c"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""OrbitUp"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""SecondaryChord"",
+                    ""id"": ""a92baeaa-875c-5607-8056-c719fd915b86"",
+                    ""path"": ""OneModifier(modifiersOrder=1)"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""OrbitUp"",
+                    ""isComposite"": true,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""Modifier"",
+                    ""id"": ""49da49d0-6c7d-5062-adae-894b1c14f157"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""OrbitUp"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Binding"",
+                    ""id"": ""cc10beec-e4dc-5744-a7c7-ea4f3a443611"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""OrbitUp"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Primary"",
+                    ""id"": ""95df4e57-cd59-5220-8fb0-9c6a2e0f7650"",
+                    ""path"": ""<Keyboard>/numpad2"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""OrbitDown"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""PrimaryChord"",
+                    ""id"": ""665b75f5-2314-51a8-8a72-8a40cea69193"",
+                    ""path"": ""OneModifier(modifiersOrder=1)"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""OrbitDown"",
+                    ""isComposite"": true,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""Modifier"",
+                    ""id"": ""a09c2f41-cd09-51f3-8d27-ebdc5f91fb3a"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""OrbitDown"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Binding"",
+                    ""id"": ""0418fea0-c8f0-5832-b2bf-eabcc6050077"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""OrbitDown"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Secondary"",
+                    ""id"": ""888a3707-e6a3-574c-8842-1ed87b3dc30a"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""OrbitDown"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""SecondaryChord"",
+                    ""id"": ""d692718c-49d7-50e3-96a5-ffd17553b4b9"",
+                    ""path"": ""OneModifier(modifiersOrder=1)"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""OrbitDown"",
+                    ""isComposite"": true,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""Modifier"",
+                    ""id"": ""3dbc916c-ba7a-5e3d-b79c-ae0f3e8de980"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""OrbitDown"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Binding"",
+                    ""id"": ""9000613c-2ccb-5d6b-899e-4b904c8daf06"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""OrbitDown"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Primary"",
+                    ""id"": ""9b292a65-317e-5104-813e-5c4f5f76f777"",
+                    ""path"": ""<Keyboard>/shift"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""PanBoost"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""PrimaryChord"",
+                    ""id"": ""14d93dea-f878-50fb-b0e6-2f5304b493dd"",
+                    ""path"": ""OneModifier(modifiersOrder=1)"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""PanBoost"",
+                    ""isComposite"": true,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""Modifier"",
+                    ""id"": ""da5ab6ce-630b-52c7-ba3d-201a6115b8f7"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""PanBoost"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Binding"",
+                    ""id"": ""319702a8-7e8f-5cd1-9c4b-15624637f940"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""PanBoost"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Secondary"",
+                    ""id"": ""a38da50a-c671-5006-ad85-12f58b0d1329"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""PanBoost"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""SecondaryChord"",
+                    ""id"": ""a7e7307d-99be-59f6-9d4c-4db4889e685d"",
+                    ""path"": ""OneModifier(modifiersOrder=1)"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""PanBoost"",
+                    ""isComposite"": true,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""Modifier"",
+                    ""id"": ""21bb85d0-83d5-56d2-893e-e9706c654426"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""PanBoost"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Binding"",
+                    ""id"": ""81f53ffc-8d7a-574d-8ae5-35a8535eff1b"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""PanBoost"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                }
+            ]
+        },
+        {
             ""name"": ""Window"",
             ""id"": ""00000000-0000-0000-0000-000000000019"",
             ""actions"": [
@@ -5962,6 +6852,17 @@ namespace Rebellion.Input
             m_Strategy_ShowUnitShieldGenerators = m_Strategy.FindAction("ShowUnitShieldGenerators", throwIfNotFound: true);
             m_Strategy_ShowPlanetaryShieldGenerators = m_Strategy.FindAction("ShowPlanetaryShieldGenerators", throwIfNotFound: true);
             m_Strategy_ShowPlanetaryDefenseBatteries = m_Strategy.FindAction("ShowPlanetaryDefenseBatteries", throwIfNotFound: true);
+            // Tactical
+            m_Tactical = asset.FindActionMap("Tactical", throwIfNotFound: true);
+            m_Tactical_PanLeft = m_Tactical.FindAction("PanLeft", throwIfNotFound: true);
+            m_Tactical_PanRight = m_Tactical.FindAction("PanRight", throwIfNotFound: true);
+            m_Tactical_PanForward = m_Tactical.FindAction("PanForward", throwIfNotFound: true);
+            m_Tactical_PanBackward = m_Tactical.FindAction("PanBackward", throwIfNotFound: true);
+            m_Tactical_OrbitLeft = m_Tactical.FindAction("OrbitLeft", throwIfNotFound: true);
+            m_Tactical_OrbitRight = m_Tactical.FindAction("OrbitRight", throwIfNotFound: true);
+            m_Tactical_OrbitUp = m_Tactical.FindAction("OrbitUp", throwIfNotFound: true);
+            m_Tactical_OrbitDown = m_Tactical.FindAction("OrbitDown", throwIfNotFound: true);
+            m_Tactical_PanBoost = m_Tactical.FindAction("PanBoost", throwIfNotFound: true);
             // Window
             m_Window = asset.FindActionMap("Window", throwIfNotFound: true);
             m_Window_Confirm = m_Window.FindAction("Confirm", throwIfNotFound: true);
@@ -5985,6 +6886,7 @@ namespace Rebellion.Input
         {
             UnityEngine.Debug.Assert(!m_Global.enabled, "This will cause a leak and performance issues, PlayerInputActions.Global.Disable() has not been called.");
             UnityEngine.Debug.Assert(!m_Strategy.enabled, "This will cause a leak and performance issues, PlayerInputActions.Strategy.Disable() has not been called.");
+            UnityEngine.Debug.Assert(!m_Tactical.enabled, "This will cause a leak and performance issues, PlayerInputActions.Tactical.Disable() has not been called.");
             UnityEngine.Debug.Assert(!m_Window.enabled, "This will cause a leak and performance issues, PlayerInputActions.Window.Disable() has not been called.");
             UnityEngine.Debug.Assert(!m_Cutscene.enabled, "This will cause a leak and performance issues, PlayerInputActions.Cutscene.Disable() has not been called.");
             UnityEngine.Debug.Assert(!m_UI.enabled, "This will cause a leak and performance issues, PlayerInputActions.UI.Disable() has not been called.");
@@ -6835,6 +7737,190 @@ namespace Rebellion.Input
         /// </summary>
         public StrategyActions @Strategy => new StrategyActions(this);
 
+        // Tactical
+        private readonly InputActionMap m_Tactical;
+        private List<ITacticalActions> m_TacticalActionsCallbackInterfaces = new List<ITacticalActions>();
+        private readonly InputAction m_Tactical_PanLeft;
+        private readonly InputAction m_Tactical_PanRight;
+        private readonly InputAction m_Tactical_PanForward;
+        private readonly InputAction m_Tactical_PanBackward;
+        private readonly InputAction m_Tactical_OrbitLeft;
+        private readonly InputAction m_Tactical_OrbitRight;
+        private readonly InputAction m_Tactical_OrbitUp;
+        private readonly InputAction m_Tactical_OrbitDown;
+        private readonly InputAction m_Tactical_PanBoost;
+        /// <summary>
+        /// Provides access to input actions defined in input action map "Tactical".
+        /// </summary>
+        public struct TacticalActions
+        {
+            private @PlayerInputActions m_Wrapper;
+
+            /// <summary>
+            /// Construct a new instance of the input action map wrapper class.
+            /// </summary>
+            public TacticalActions(@PlayerInputActions wrapper) { m_Wrapper = wrapper; }
+            /// <summary>
+            /// Provides access to the underlying input action "Tactical/PanLeft".
+            /// </summary>
+            public InputAction @PanLeft => m_Wrapper.m_Tactical_PanLeft;
+            /// <summary>
+            /// Provides access to the underlying input action "Tactical/PanRight".
+            /// </summary>
+            public InputAction @PanRight => m_Wrapper.m_Tactical_PanRight;
+            /// <summary>
+            /// Provides access to the underlying input action "Tactical/PanForward".
+            /// </summary>
+            public InputAction @PanForward => m_Wrapper.m_Tactical_PanForward;
+            /// <summary>
+            /// Provides access to the underlying input action "Tactical/PanBackward".
+            /// </summary>
+            public InputAction @PanBackward => m_Wrapper.m_Tactical_PanBackward;
+            /// <summary>
+            /// Provides access to the underlying input action "Tactical/OrbitLeft".
+            /// </summary>
+            public InputAction @OrbitLeft => m_Wrapper.m_Tactical_OrbitLeft;
+            /// <summary>
+            /// Provides access to the underlying input action "Tactical/OrbitRight".
+            /// </summary>
+            public InputAction @OrbitRight => m_Wrapper.m_Tactical_OrbitRight;
+            /// <summary>
+            /// Provides access to the underlying input action "Tactical/OrbitUp".
+            /// </summary>
+            public InputAction @OrbitUp => m_Wrapper.m_Tactical_OrbitUp;
+            /// <summary>
+            /// Provides access to the underlying input action "Tactical/OrbitDown".
+            /// </summary>
+            public InputAction @OrbitDown => m_Wrapper.m_Tactical_OrbitDown;
+            /// <summary>
+            /// Provides access to the underlying input action "Tactical/PanBoost".
+            /// </summary>
+            public InputAction @PanBoost => m_Wrapper.m_Tactical_PanBoost;
+            /// <summary>
+            /// Provides access to the underlying input action map instance.
+            /// </summary>
+            public InputActionMap Get() { return m_Wrapper.m_Tactical; }
+            /// <inheritdoc cref="UnityEngine.InputSystem.InputActionMap.Enable()" />
+            public void Enable() { Get().Enable(); }
+            /// <inheritdoc cref="UnityEngine.InputSystem.InputActionMap.Disable()" />
+            public void Disable() { Get().Disable(); }
+            /// <inheritdoc cref="UnityEngine.InputSystem.InputActionMap.enabled" />
+            public bool enabled => Get().enabled;
+            /// <summary>
+            /// Implicitly converts an <see ref="TacticalActions" /> to an <see ref="InputActionMap" /> instance.
+            /// </summary>
+            public static implicit operator InputActionMap(TacticalActions set) { return set.Get(); }
+            /// <summary>
+            /// Adds <see cref="InputAction.started"/>, <see cref="InputAction.performed"/> and <see cref="InputAction.canceled"/> callbacks provided via <param cref="instance" /> on all input actions contained in this map.
+            /// </summary>
+            /// <param name="instance">Callback instance.</param>
+            /// <remarks>
+            /// If <paramref name="instance" /> is <c>null</c> or <paramref name="instance"/> have already been added this method does nothing.
+            /// </remarks>
+            /// <seealso cref="TacticalActions" />
+            public void AddCallbacks(ITacticalActions instance)
+            {
+                if (instance == null || m_Wrapper.m_TacticalActionsCallbackInterfaces.Contains(instance)) return;
+                m_Wrapper.m_TacticalActionsCallbackInterfaces.Add(instance);
+                @PanLeft.started += instance.OnPanLeft;
+                @PanLeft.performed += instance.OnPanLeft;
+                @PanLeft.canceled += instance.OnPanLeft;
+                @PanRight.started += instance.OnPanRight;
+                @PanRight.performed += instance.OnPanRight;
+                @PanRight.canceled += instance.OnPanRight;
+                @PanForward.started += instance.OnPanForward;
+                @PanForward.performed += instance.OnPanForward;
+                @PanForward.canceled += instance.OnPanForward;
+                @PanBackward.started += instance.OnPanBackward;
+                @PanBackward.performed += instance.OnPanBackward;
+                @PanBackward.canceled += instance.OnPanBackward;
+                @OrbitLeft.started += instance.OnOrbitLeft;
+                @OrbitLeft.performed += instance.OnOrbitLeft;
+                @OrbitLeft.canceled += instance.OnOrbitLeft;
+                @OrbitRight.started += instance.OnOrbitRight;
+                @OrbitRight.performed += instance.OnOrbitRight;
+                @OrbitRight.canceled += instance.OnOrbitRight;
+                @OrbitUp.started += instance.OnOrbitUp;
+                @OrbitUp.performed += instance.OnOrbitUp;
+                @OrbitUp.canceled += instance.OnOrbitUp;
+                @OrbitDown.started += instance.OnOrbitDown;
+                @OrbitDown.performed += instance.OnOrbitDown;
+                @OrbitDown.canceled += instance.OnOrbitDown;
+                @PanBoost.started += instance.OnPanBoost;
+                @PanBoost.performed += instance.OnPanBoost;
+                @PanBoost.canceled += instance.OnPanBoost;
+            }
+
+            /// <summary>
+            /// Removes <see cref="InputAction.started"/>, <see cref="InputAction.performed"/> and <see cref="InputAction.canceled"/> callbacks provided via <param cref="instance" /> on all input actions contained in this map.
+            /// </summary>
+            /// <remarks>
+            /// Calling this method when <paramref name="instance" /> have not previously been registered has no side-effects.
+            /// </remarks>
+            /// <seealso cref="TacticalActions" />
+            private void UnregisterCallbacks(ITacticalActions instance)
+            {
+                @PanLeft.started -= instance.OnPanLeft;
+                @PanLeft.performed -= instance.OnPanLeft;
+                @PanLeft.canceled -= instance.OnPanLeft;
+                @PanRight.started -= instance.OnPanRight;
+                @PanRight.performed -= instance.OnPanRight;
+                @PanRight.canceled -= instance.OnPanRight;
+                @PanForward.started -= instance.OnPanForward;
+                @PanForward.performed -= instance.OnPanForward;
+                @PanForward.canceled -= instance.OnPanForward;
+                @PanBackward.started -= instance.OnPanBackward;
+                @PanBackward.performed -= instance.OnPanBackward;
+                @PanBackward.canceled -= instance.OnPanBackward;
+                @OrbitLeft.started -= instance.OnOrbitLeft;
+                @OrbitLeft.performed -= instance.OnOrbitLeft;
+                @OrbitLeft.canceled -= instance.OnOrbitLeft;
+                @OrbitRight.started -= instance.OnOrbitRight;
+                @OrbitRight.performed -= instance.OnOrbitRight;
+                @OrbitRight.canceled -= instance.OnOrbitRight;
+                @OrbitUp.started -= instance.OnOrbitUp;
+                @OrbitUp.performed -= instance.OnOrbitUp;
+                @OrbitUp.canceled -= instance.OnOrbitUp;
+                @OrbitDown.started -= instance.OnOrbitDown;
+                @OrbitDown.performed -= instance.OnOrbitDown;
+                @OrbitDown.canceled -= instance.OnOrbitDown;
+                @PanBoost.started -= instance.OnPanBoost;
+                @PanBoost.performed -= instance.OnPanBoost;
+                @PanBoost.canceled -= instance.OnPanBoost;
+            }
+
+            /// <summary>
+            /// Unregisters <param cref="instance" /> and unregisters all input action callbacks via <see cref="TacticalActions.UnregisterCallbacks(ITacticalActions)" />.
+            /// </summary>
+            /// <seealso cref="TacticalActions.UnregisterCallbacks(ITacticalActions)" />
+            public void RemoveCallbacks(ITacticalActions instance)
+            {
+                if (m_Wrapper.m_TacticalActionsCallbackInterfaces.Remove(instance))
+                    UnregisterCallbacks(instance);
+            }
+
+            /// <summary>
+            /// Replaces all existing callback instances and previously registered input action callbacks associated with them with callbacks provided via <param cref="instance" />.
+            /// </summary>
+            /// <remarks>
+            /// If <paramref name="instance" /> is <c>null</c>, calling this method will only unregister all existing callbacks but not register any new callbacks.
+            /// </remarks>
+            /// <seealso cref="TacticalActions.AddCallbacks(ITacticalActions)" />
+            /// <seealso cref="TacticalActions.RemoveCallbacks(ITacticalActions)" />
+            /// <seealso cref="TacticalActions.UnregisterCallbacks(ITacticalActions)" />
+            public void SetCallbacks(ITacticalActions instance)
+            {
+                foreach (var item in m_Wrapper.m_TacticalActionsCallbackInterfaces)
+                    UnregisterCallbacks(item);
+                m_Wrapper.m_TacticalActionsCallbackInterfaces.Clear();
+                AddCallbacks(instance);
+            }
+        }
+        /// <summary>
+        /// Provides a new <see cref="TacticalActions" /> instance referencing this action map.
+        /// </summary>
+        public TacticalActions @Tactical => new TacticalActions(this);
+
         // Window
         private readonly InputActionMap m_Window;
         private List<IWindowActions> m_WindowActionsCallbackInterfaces = new List<IWindowActions>();
@@ -7623,6 +8709,77 @@ namespace Rebellion.Input
             /// <seealso cref="UnityEngine.InputSystem.InputAction.performed" />
             /// <seealso cref="UnityEngine.InputSystem.InputAction.canceled" />
             void OnShowPlanetaryDefenseBatteries(InputAction.CallbackContext context);
+        }
+        /// <summary>
+        /// Interface to implement callback methods for all input action callbacks associated with input actions defined by "Tactical" which allows adding and removing callbacks.
+        /// </summary>
+        /// <seealso cref="TacticalActions.AddCallbacks(ITacticalActions)" />
+        /// <seealso cref="TacticalActions.RemoveCallbacks(ITacticalActions)" />
+        public interface ITacticalActions
+        {
+            /// <summary>
+            /// Method invoked when associated input action "PanLeft" is either <see cref="UnityEngine.InputSystem.InputAction.started" />, <see cref="UnityEngine.InputSystem.InputAction.performed" /> or <see cref="UnityEngine.InputSystem.InputAction.canceled" />.
+            /// </summary>
+            /// <seealso cref="UnityEngine.InputSystem.InputAction.started" />
+            /// <seealso cref="UnityEngine.InputSystem.InputAction.performed" />
+            /// <seealso cref="UnityEngine.InputSystem.InputAction.canceled" />
+            void OnPanLeft(InputAction.CallbackContext context);
+            /// <summary>
+            /// Method invoked when associated input action "PanRight" is either <see cref="UnityEngine.InputSystem.InputAction.started" />, <see cref="UnityEngine.InputSystem.InputAction.performed" /> or <see cref="UnityEngine.InputSystem.InputAction.canceled" />.
+            /// </summary>
+            /// <seealso cref="UnityEngine.InputSystem.InputAction.started" />
+            /// <seealso cref="UnityEngine.InputSystem.InputAction.performed" />
+            /// <seealso cref="UnityEngine.InputSystem.InputAction.canceled" />
+            void OnPanRight(InputAction.CallbackContext context);
+            /// <summary>
+            /// Method invoked when associated input action "PanForward" is either <see cref="UnityEngine.InputSystem.InputAction.started" />, <see cref="UnityEngine.InputSystem.InputAction.performed" /> or <see cref="UnityEngine.InputSystem.InputAction.canceled" />.
+            /// </summary>
+            /// <seealso cref="UnityEngine.InputSystem.InputAction.started" />
+            /// <seealso cref="UnityEngine.InputSystem.InputAction.performed" />
+            /// <seealso cref="UnityEngine.InputSystem.InputAction.canceled" />
+            void OnPanForward(InputAction.CallbackContext context);
+            /// <summary>
+            /// Method invoked when associated input action "PanBackward" is either <see cref="UnityEngine.InputSystem.InputAction.started" />, <see cref="UnityEngine.InputSystem.InputAction.performed" /> or <see cref="UnityEngine.InputSystem.InputAction.canceled" />.
+            /// </summary>
+            /// <seealso cref="UnityEngine.InputSystem.InputAction.started" />
+            /// <seealso cref="UnityEngine.InputSystem.InputAction.performed" />
+            /// <seealso cref="UnityEngine.InputSystem.InputAction.canceled" />
+            void OnPanBackward(InputAction.CallbackContext context);
+            /// <summary>
+            /// Method invoked when associated input action "OrbitLeft" is either <see cref="UnityEngine.InputSystem.InputAction.started" />, <see cref="UnityEngine.InputSystem.InputAction.performed" /> or <see cref="UnityEngine.InputSystem.InputAction.canceled" />.
+            /// </summary>
+            /// <seealso cref="UnityEngine.InputSystem.InputAction.started" />
+            /// <seealso cref="UnityEngine.InputSystem.InputAction.performed" />
+            /// <seealso cref="UnityEngine.InputSystem.InputAction.canceled" />
+            void OnOrbitLeft(InputAction.CallbackContext context);
+            /// <summary>
+            /// Method invoked when associated input action "OrbitRight" is either <see cref="UnityEngine.InputSystem.InputAction.started" />, <see cref="UnityEngine.InputSystem.InputAction.performed" /> or <see cref="UnityEngine.InputSystem.InputAction.canceled" />.
+            /// </summary>
+            /// <seealso cref="UnityEngine.InputSystem.InputAction.started" />
+            /// <seealso cref="UnityEngine.InputSystem.InputAction.performed" />
+            /// <seealso cref="UnityEngine.InputSystem.InputAction.canceled" />
+            void OnOrbitRight(InputAction.CallbackContext context);
+            /// <summary>
+            /// Method invoked when associated input action "OrbitUp" is either <see cref="UnityEngine.InputSystem.InputAction.started" />, <see cref="UnityEngine.InputSystem.InputAction.performed" /> or <see cref="UnityEngine.InputSystem.InputAction.canceled" />.
+            /// </summary>
+            /// <seealso cref="UnityEngine.InputSystem.InputAction.started" />
+            /// <seealso cref="UnityEngine.InputSystem.InputAction.performed" />
+            /// <seealso cref="UnityEngine.InputSystem.InputAction.canceled" />
+            void OnOrbitUp(InputAction.CallbackContext context);
+            /// <summary>
+            /// Method invoked when associated input action "OrbitDown" is either <see cref="UnityEngine.InputSystem.InputAction.started" />, <see cref="UnityEngine.InputSystem.InputAction.performed" /> or <see cref="UnityEngine.InputSystem.InputAction.canceled" />.
+            /// </summary>
+            /// <seealso cref="UnityEngine.InputSystem.InputAction.started" />
+            /// <seealso cref="UnityEngine.InputSystem.InputAction.performed" />
+            /// <seealso cref="UnityEngine.InputSystem.InputAction.canceled" />
+            void OnOrbitDown(InputAction.CallbackContext context);
+            /// <summary>
+            /// Method invoked when associated input action "PanBoost" is either <see cref="UnityEngine.InputSystem.InputAction.started" />, <see cref="UnityEngine.InputSystem.InputAction.performed" /> or <see cref="UnityEngine.InputSystem.InputAction.canceled" />.
+            /// </summary>
+            /// <seealso cref="UnityEngine.InputSystem.InputAction.started" />
+            /// <seealso cref="UnityEngine.InputSystem.InputAction.performed" />
+            /// <seealso cref="UnityEngine.InputSystem.InputAction.canceled" />
+            void OnPanBoost(InputAction.CallbackContext context);
         }
         /// <summary>
         /// Interface to implement callback methods for all input action callbacks associated with input actions defined by "Window" which allows adding and removing callbacks.

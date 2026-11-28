@@ -1781,12 +1781,12 @@ namespace Rebellion.Tests.Tactical.Rendering
                 yield return PrepareController(encounter);
                 Transform camera = view.Renderer.Camera.transform;
                 foreach (
-                    (Key key, KeyCode legacyKey, int axis, int sign) in new[]
+                    (Key key, int axis, int sign) in new[]
                     {
-                        (Key.Q, KeyCode.Q, 1, -1),
-                        (Key.E, KeyCode.E, 1, 1),
-                        (Key.Numpad8, KeyCode.Keypad8, 0, 1),
-                        (Key.Numpad2, KeyCode.Keypad2, 0, -1),
+                        (Key.Q, 1, -1),
+                        (Key.E, 1, 1),
+                        (Key.Numpad8, 0, 1),
+                        (Key.Numpad2, 0, -1),
                     }
                 )
                 {
@@ -1794,14 +1794,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                     InputSystem.Update();
                     for (int frame = 0; frame < 4; frame++)
                     {
-                        Quaternion before = camera.rotation;
                         float angle = camera.eulerAngles[axis];
-                        Assert.IsTrue(
-                            view.HandleKeyboardEvent(
-                                new Event { type = EventType.KeyDown, keyCode = legacyKey }
-                            )
-                        );
-                        Assert.AreEqual(before, camera.rotation);
                         controller.Advance(1f / 60);
                         Assert.That(
                             Mathf.DeltaAngle(angle, camera.eulerAngles[axis]),
@@ -1811,9 +1804,6 @@ namespace Rebellion.Tests.Tactical.Rendering
 
                     InputSystem.QueueStateEvent(keyboard, new KeyboardState());
                     InputSystem.Update();
-                    view.HandleKeyboardEvent(
-                        new Event { type = EventType.KeyUp, keyCode = legacyKey }
-                    );
                     Quaternion released = camera.rotation;
                     controller.Advance(1f / 60);
                     Assert.AreEqual(released, camera.rotation);
@@ -1843,27 +1833,21 @@ namespace Rebellion.Tests.Tactical.Rendering
                 Vector3 forward = Vector3.ProjectOnPlane(camera.forward, Vector3.up).normalized;
 
                 foreach (
-                    (Key key, KeyCode legacyKey, Vector3 direction) in new[]
+                    (Key key, Vector3 direction) in new[]
                     {
-                        (Key.RightArrow, KeyCode.RightArrow, camera.right),
-                        (Key.LeftArrow, KeyCode.LeftArrow, -camera.right),
-                        (Key.UpArrow, KeyCode.UpArrow, forward),
-                        (Key.DownArrow, KeyCode.DownArrow, -forward),
-                        (Key.D, KeyCode.D, camera.right),
-                        (Key.A, KeyCode.A, -camera.right),
-                        (Key.W, KeyCode.W, forward),
-                        (Key.S, KeyCode.S, -forward),
+                        (Key.RightArrow, camera.right),
+                        (Key.LeftArrow, -camera.right),
+                        (Key.UpArrow, forward),
+                        (Key.DownArrow, -forward),
+                        (Key.D, camera.right),
+                        (Key.A, -camera.right),
+                        (Key.W, forward),
+                        (Key.S, -forward),
                     }
                 )
                 {
                     InputSystem.QueueStateEvent(keyboard, new KeyboardState(key));
                     InputSystem.Update();
-                    Assert.IsTrue(
-                        view.HandleKeyboardEvent(
-                            new Event { type = EventType.KeyDown, keyCode = legacyKey }
-                        )
-                    );
-
                     Vector3 panStart = camera.position;
                     for (int frame = 0; frame < 2; frame++)
                     {
@@ -1903,6 +1887,20 @@ namespace Rebellion.Tests.Tactical.Rendering
                     controller.Advance(1f / 60);
                     Assert.AreEqual(released, camera.position);
                 }
+
+                InputAction panForward = view.GetComponent<InputManager>()
+                    .Asset.FindAction("Tactical/PanForward", true);
+                panForward.ApplyBindingOverride(0, "<Keyboard>/t");
+                Vector3 originalPosition = camera.position;
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.W));
+                InputSystem.Update();
+                controller.Advance(1f / 60);
+                Assert.AreEqual(originalPosition, camera.position);
+
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.T));
+                InputSystem.Update();
+                controller.Advance(1f / 60);
+                Assert.Greater(Vector3.Dot(camera.position - originalPosition, forward), 0);
             }
             finally
             {
@@ -3049,7 +3047,8 @@ namespace Rebellion.Tests.Tactical.Rendering
                 view,
                 complete ?? (_ => { }),
                 CancellationToken.None,
-                driver: driver
+                driver: driver,
+                inputManager: view.gameObject.AddComponent<InputManager>()
             );
             Task preparation = controller.PrepareAsync(models, assets);
             while (!preparation.IsCompleted)

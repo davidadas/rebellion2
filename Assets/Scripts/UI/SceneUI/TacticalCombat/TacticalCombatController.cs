@@ -8,6 +8,7 @@ using Rebellion.Content;
 using Rebellion.Tactical;
 using Rebellion.Tactical.Rendering;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using Stopwatch = global::System.Diagnostics.Stopwatch;
 
 namespace Rebellion.UI.SceneUI.TacticalCombat
@@ -40,6 +41,8 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         private float _hudRefresh;
         private readonly TacticalCombatInspection _inspection;
         private readonly TacticalCombatRenderSettings _videoSettings;
+        private readonly InputActionMap _tacticalInput;
+        private readonly UserInputSettings _inputSettings;
         private readonly ITacticalCombatPresentationDriver _driver;
 
         /// <summary>
@@ -51,13 +54,17 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         /// <param name="cancellationToken">The campaign screen lifetime.</param>
         /// <param name="videoSettings">The active video settings, or null to use their authored defaults for an isolated encounter.</param>
         /// <param name="driver">The shared battle's presentation driver, or null for a local encounter.</param>
+        /// <param name="inputManager">The shared action maps for camera commands.</param>
+        /// <param name="inputSettings">The current camera sensitivity settings.</param>
         public TacticalCombatController(
             TacticalCombatSession session,
             TacticalCombatView view,
             Action<TacticalCombatSession> complete,
             CancellationToken cancellationToken,
             UserVideoSettings videoSettings = null,
-            ITacticalCombatPresentationDriver driver = null
+            ITacticalCombatPresentationDriver driver = null,
+            InputManager inputManager = null,
+            UserInputSettings inputSettings = null
         )
         {
             this._session = session ?? throw new ArgumentNullException(nameof(session));
@@ -67,6 +74,8 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                     nameof(driver)
                 );
             _driver = driver;
+            _tacticalInput = inputManager?.Asset.FindActionMap("Tactical", true);
+            _inputSettings = inputSettings ?? new UserInputSettings();
             _inspection = new TacticalCombatInspection(session);
             _videoSettings = new TacticalCombatRenderSettings(
                 videoSettings ?? new UserVideoSettings()
@@ -176,6 +185,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                     _session.BeginArrival(arrival);
             }
             CaptureHeldKeys();
+            _tacticalInput?.Enable();
             _ready = true;
             RefreshHud();
             RefreshControls();
@@ -231,6 +241,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             if (_disposed)
                 return;
             _disposed = true;
+            _tacticalInput?.Disable();
             _cutscenes?.Dispose();
             _cutscenes = null;
             _moviePresentation?.Dispose();

@@ -144,6 +144,8 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         /// <param name="held">Whether the shortcut is currently held.</param>
         internal void SetKeyboardHeld(bool held)
         {
+            if (_keyboardPressed == held)
+                return;
             _keyboardPressed = held;
             DoStateTransition(currentSelectionState, false);
         }

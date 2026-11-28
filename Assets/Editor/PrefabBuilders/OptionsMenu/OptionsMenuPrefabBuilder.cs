@@ -736,17 +736,52 @@ public static class OptionsMenuPrefabBuilder
             18,
             16,
             356,
-            280,
+            218,
             0,
             0,
             342,
-            280,
+            218,
             344,
             0,
             12,
-            280,
+            218,
             out RectTransform controlsContent
         );
+        CreateOptionsSectionHeader(
+            controlsPage,
+            "TacticalCameraHeader",
+            "TACTICAL CAMERA",
+            241,
+            accent
+        );
+        string[] speedLabels = { "Pan speed", "Orbit speed", "Pan boost" };
+        NormalizedSliderView[] speedSliders = new NormalizedSliderView[speedLabels.Length];
+        TextMeshProUGUI[] speedValues = new TextMeshProUGUI[speedLabels.Length];
+        for (int index = 0; index < speedLabels.Length; index++)
+        {
+            int x = 18 + index * 118;
+            TextMeshProUGUI label = CreateTextLabel($"CameraSpeedLabel{index}", controlsPage);
+            label.text = speedLabels[index];
+            label.color = textColor;
+            label.fontSize = 10;
+            SetSourceRect(label.rectTransform, x, 258, 67, 13);
+
+            TextMeshProUGUI value = CreateTextLabel($"CameraSpeedValue{index}", controlsPage);
+            value.color = textDim;
+            value.fontSize = 10;
+            value.alignment = TextAlignmentOptions.Right;
+            SetSourceRect(value.rectTransform, x + 68, 258, 39, 13);
+            speedValues[index] = value;
+            speedSliders[index] = CreateOptionsSlider(
+                controlsPage,
+                $"CameraSpeedSlider{index}",
+                x,
+                275,
+                108
+            );
+        }
+        AssignReferenceArray(view, "_cameraSpeedSliders", speedSliders);
+        AssignReferenceArray(view, "_cameraSpeedValueFields", speedValues);
         TextMeshProUGUI primaryColumnHeader = CreateTextLabel("PrimaryColumnHeader", controlsPage);
         primaryColumnHeader.text = "PRIMARY";
         primaryColumnHeader.color = textDim;
@@ -1265,9 +1300,9 @@ public static class OptionsMenuPrefabBuilder
     }
 
     /// <summary>
-    /// Creates a volume slider.
+    /// Creates an Options slider with an authored thumb.
     /// </summary>
-    /// <param name="parent">The Audio-page container.</param>
+    /// <param name="parent">The Options page container.</param>
     /// <param name="name">The slider object name.</param>
     /// <param name="x">The source-space slider left.</param>
     /// <param name="y">The source-space slider top.</param>

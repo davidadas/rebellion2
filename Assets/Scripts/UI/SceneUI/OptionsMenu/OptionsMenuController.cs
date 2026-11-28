@@ -274,7 +274,8 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
                 _settingsSession.Analytics.IsEnabled,
                 _statusMessage,
                 _statusIsError,
-                canLoad: _allowSaveLoad
+                canLoad: _allowSaveLoad,
+                tacticalCameraSpeeds: _settingsSession.TacticalCameraSpeeds
             )
         );
     }
@@ -550,6 +551,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         target.FullScreenStepRequested += HandleFullScreenStep;
         target.GraphicsStepRequested += HandleGraphicsStep;
         target.VolumeChanged += HandleVolumeChanged;
+        target.TacticalCameraSpeedChanged += HandleTacticalCameraSpeedChanged;
         target.Destroyed += HandleViewDestroyed;
     }
 
@@ -959,7 +961,10 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
                 RequestConfirm("Reset volume to defaults?", ApplyActiveDefaults);
                 break;
             case OptionsMenuTab.Controls:
-                RequestConfirm("Reset all key bindings to their defaults?", ApplyActiveDefaults);
+                RequestConfirm(
+                    "Reset key bindings and camera speeds to defaults?",
+                    ApplyActiveDefaults
+                );
                 break;
             case OptionsMenuTab.Mods:
                 RequestConfirm(
@@ -976,10 +981,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     private void ApplyActiveDefaults()
     {
         if (_activeTab == OptionsMenuTab.Controls)
-        {
             _bindingSession.RestoreAllDefaults();
-            return;
-        }
 
         if (_activeTab == OptionsMenuTab.Mods)
         {
@@ -1298,6 +1300,17 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     }
 
     /// <summary>
+    /// Applies a staged camera sensitivity change to the shared input settings.
+    /// </summary>
+    /// <param name="index">The pan, orbit, or boost control being adjusted.</param>
+    /// <param name="value">The normalized slider value.</param>
+    private void HandleTacticalCameraSpeedChanged(int index, float value)
+    {
+        _settingsSession.SetTacticalCameraSpeed(index, value);
+        MarkDirty();
+    }
+
+    /// <summary>
     /// Clears the destroyed Options menu view.
     /// </summary>
     /// <param name="destroyed">The destroyed view.</param>
@@ -1336,6 +1349,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         destroyed.FullScreenStepRequested -= HandleFullScreenStep;
         destroyed.GraphicsStepRequested -= HandleGraphicsStep;
         destroyed.VolumeChanged -= HandleVolumeChanged;
+        destroyed.TacticalCameraSpeedChanged -= HandleTacticalCameraSpeedChanged;
         destroyed.Destroyed -= HandleViewDestroyed;
         if (ReferenceEquals(destroyed, _view))
         {

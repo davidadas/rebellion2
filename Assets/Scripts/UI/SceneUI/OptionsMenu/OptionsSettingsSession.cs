@@ -33,6 +33,7 @@ internal sealed class OptionsSettingsSession
     private UserAnalyticsConsent _snapshotAnalyticsConsent;
 
     private float[] _snapshotVolumes = Array.Empty<float>();
+    private Vector3 _snapshotTacticalCameraSpeeds;
     private int _snapshotResolutionWidth;
     private int _snapshotResolutionHeight;
     private int _snapshotFullScreenMode;
@@ -62,6 +63,9 @@ internal sealed class OptionsSettingsSession
     internal UserInterfaceSettings UserInterface => _userSettings.Settings.UserInterface;
 
     internal UserAudioSettings Audio => _userSettings.Settings.Audio;
+    private UserInputSettings Input => _userSettings.Settings.Input;
+    internal Vector3 TacticalCameraSpeeds =>
+        new(Input.TacticalPanSpeed, Input.TacticalOrbitSpeed, Input.TacticalPanBoost);
 
     internal UserAnalyticsSettings Analytics => _userSettings.Settings.Analytics;
 
@@ -121,6 +125,9 @@ internal sealed class OptionsSettingsSession
     {
         for (int channel = 0; channel < _snapshotVolumes.Length; channel++)
             SetVolumeValue(channel, _snapshotVolumes[channel]);
+        Input.TacticalPanSpeed = _snapshotTacticalCameraSpeeds.x;
+        Input.TacticalOrbitSpeed = _snapshotTacticalCameraSpeeds.y;
+        Input.TacticalPanBoost = _snapshotTacticalCameraSpeeds.z;
 
         Video.ResolutionWidth = _snapshotResolutionWidth;
         Video.ResolutionHeight = _snapshotResolutionHeight;
@@ -181,10 +188,48 @@ internal sealed class OptionsSettingsSession
                     SetVolumeValue(channel, 1f);
                 ApplyAllVolumes();
                 break;
+            case OptionsMenuTab.Controls:
+                Input.TacticalPanSpeed = 1f;
+                Input.TacticalOrbitSpeed = 1f;
+                Input.TacticalPanBoost = UserInputSettings.DefaultTacticalPanBoost;
+                break;
             default:
                 return;
         }
 
+        RefreshDirtyState();
+    }
+
+    /// <summary>
+    /// Updates one tactical camera speed from its Controls slider.
+    /// </summary>
+    /// <param name="index">The pan, orbit, or pan boost slider index.</param>
+    /// <param name="value">The normalized slider value.</param>
+    internal void SetTacticalCameraSpeed(int index, float value)
+    {
+        float speed = Mathf.Lerp(
+            UserInputSettings.MinimumTacticalCameraSpeed,
+            UserInputSettings.MaximumTacticalCameraSpeed,
+            value
+        );
+        switch (index)
+        {
+            case 0:
+                Input.TacticalPanSpeed = speed;
+                break;
+            case 1:
+                Input.TacticalOrbitSpeed = speed;
+                break;
+            case 2:
+                Input.TacticalPanBoost = Mathf.Lerp(
+                    1f,
+                    UserInputSettings.MaximumTacticalPanBoost,
+                    value
+                );
+                break;
+            default:
+                return;
+        }
         RefreshDirtyState();
     }
 
@@ -469,6 +514,7 @@ internal sealed class OptionsSettingsSession
     /// </summary>
     private void CaptureSnapshot()
     {
+        _snapshotTacticalCameraSpeeds = TacticalCameraSpeeds;
         _snapshotVolumes = GetVolumes();
         _snapshotResolutionWidth = Video.ResolutionWidth;
         _snapshotResolutionHeight = Video.ResolutionHeight;
@@ -601,7 +647,9 @@ internal sealed class OptionsSettingsSession
             return;
         }
 
-        IsDirty = _inputDiffersFromSnapshot;
+        IsDirty =
+            _inputDiffersFromSnapshot
+            || !TacticalCameraSpeeds.Equals(_snapshotTacticalCameraSpeeds);
     }
 
     /// <summary>

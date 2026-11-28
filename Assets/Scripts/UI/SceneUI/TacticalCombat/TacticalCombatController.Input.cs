@@ -12,7 +12,6 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
     public sealed partial class TacticalCombatController : IDisposable
     {
         private const float _keyboardPanSpeed = 0.35f;
-        private const float _keyboardPanBoost = 2f;
         private const float _keyboardOrbitStepsPerSecond = 10f;
         private const float _mouseOrbitStepsPerViewport = 24f;
 
@@ -79,18 +78,9 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             }
             if (TacticalCombatKeyboard.TryGetCameraControl(key, out TacticalCombatControl control))
             {
-                if (
-                    control
-                    is >= TacticalCombatControl.CameraRotateLeft
-                        and <= TacticalCombatControl.CameraTiltDown
-                )
-                    _view.SetFrameKeyboardHeld(control, pressed);
-                else
-                    _view.ApplyFrameKeyboardActivation(control, pressed);
+                _view.ApplyFrameKeyboardActivation(control, pressed);
                 return true;
             }
-            if (TacticalCombatKeyboard.IsPanKey(key))
-                return true;
             if (key == KeyCode.Tab)
             {
                 if (pressed && _inspectionKeyHeld)
@@ -161,7 +151,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                     TacticalCombatCameraCommand.TiltUp => Vector2.up,
                     _ => Vector2.down,
                 };
-                _view.Renderer.Orbit(direction * steps);
+                _view.Renderer.Orbit(direction * (steps * _inputSettings.TacticalOrbitSpeed));
             }
             else
                 _view.Renderer.ApplyCameraCommand(command);
@@ -198,9 +188,12 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             Vector2 current = _view.GetViewportPoint(eventData.position, camera);
             Vector2 drag = current - previous;
             if (eventData.button == PointerEventData.InputButton.Right)
-                _view.Renderer.Orbit(new Vector2(drag.x, -drag.y) * _mouseOrbitStepsPerViewport);
+                _view.Renderer.Orbit(
+                    new Vector2(drag.x, -drag.y)
+                        * (_mouseOrbitStepsPerViewport * _inputSettings.TacticalOrbitSpeed)
+                );
             else
-                _view.Renderer.PanViewport(-drag);
+                _view.Renderer.PanViewport(-drag * _inputSettings.TacticalPanSpeed);
         }
 
         /// <summary>
@@ -231,17 +224,51 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                     ApplyCameraCommand(command, steps);
             }
 
-            Keyboard keyboard = Keyboard.current;
-            Vector2 orbit = TacticalCombatKeyboard.GetOrbitDirection(keyboard);
-            if (orbit != Vector2.zero)
-                _view.Renderer.Orbit(orbit * (_keyboardOrbitStepsPerSecond * elapsedSeconds));
-            Vector2 direction = TacticalCombatKeyboard.GetPanDirection(keyboard);
-            if (direction != Vector2.zero)
+            if (_tacticalInput != null)
             {
-                float speed = keyboard.shiftKey.isPressed
-                    ? _keyboardPanSpeed * _keyboardPanBoost
-                    : _keyboardPanSpeed;
-                _view.Renderer.PanAcrossBattle(direction * (speed * elapsedSeconds));
+                bool left = _tacticalInput.FindAction("OrbitLeft", true).IsPressed();
+                bool right = _tacticalInput.FindAction("OrbitRight", true).IsPressed();
+                bool up = _tacticalInput.FindAction("OrbitUp", true).IsPressed();
+                bool down = _tacticalInput.FindAction("OrbitDown", true).IsPressed();
+                _view.SetFrameKeyboardHeld(TacticalCombatControl.CameraRotateLeft, left);
+                _view.SetFrameKeyboardHeld(TacticalCombatControl.CameraRotateRight, right);
+                _view.SetFrameKeyboardHeld(TacticalCombatControl.CameraTiltUp, up);
+                _view.SetFrameKeyboardHeld(TacticalCombatControl.CameraTiltDown, down);
+                Vector2 orbit = new(
+                    (right ? 1 : 0) - (left ? 1 : 0),
+                    (up ? 1 : 0) - (down ? 1 : 0)
+                );
+                if (orbit != Vector2.zero)
+                    _view.Renderer.Orbit(
+                        orbit
+                            * (
+                                _keyboardOrbitStepsPerSecond
+                                * _inputSettings.TacticalOrbitSpeed
+                                * elapsedSeconds
+                            )
+                    );
+
+                Vector2 pan = new(
+                    (_tacticalInput.FindAction("PanRight", true).IsPressed() ? 1 : 0)
+                        - (_tacticalInput.FindAction("PanLeft", true).IsPressed() ? 1 : 0),
+                    (_tacticalInput.FindAction("PanForward", true).IsPressed() ? 1 : 0)
+                        - (_tacticalInput.FindAction("PanBackward", true).IsPressed() ? 1 : 0)
+                );
+                if (pan != Vector2.zero)
+                {
+                    float boost = _tacticalInput.FindAction("PanBoost", true).IsPressed()
+                        ? _inputSettings.TacticalPanBoost
+                        : 1f;
+                    _view.Renderer.PanAcrossBattle(
+                        Vector2.ClampMagnitude(pan, 1)
+                            * (
+                                _keyboardPanSpeed
+                                * _inputSettings.TacticalPanSpeed
+                                * boost
+                                * elapsedSeconds
+                            )
+                    );
+                }
             }
             _view.Renderer.AdvanceZoom(elapsedSeconds);
         }

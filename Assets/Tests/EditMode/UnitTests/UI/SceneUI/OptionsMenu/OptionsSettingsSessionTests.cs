@@ -77,6 +77,26 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         }
 
         [Test]
+        public void SetTacticalCameraSpeed_ChangesPendingControls_RevertsAndSavesThem()
+        {
+            _session.SetTacticalCameraSpeed(0, 1);
+            _session.SetTacticalCameraSpeed(1, 0);
+            _session.SetTacticalCameraSpeed(2, 1);
+            Assert.IsTrue(_session.IsDirty);
+            Assert.AreEqual(new Vector3(2.5f, 0.25f, 4f), _session.TacticalCameraSpeeds);
+
+            _session.Revert();
+            Assert.AreEqual(new Vector3(1f, 1f, 2f), _session.TacticalCameraSpeeds);
+            Assert.IsFalse(_session.IsDirty);
+
+            _session.SetTacticalCameraSpeed(2, 1);
+            _session.Commit();
+            _userSettings.Load();
+
+            Assert.AreEqual(4f, _userSettings.Settings.Input.TacticalPanBoost);
+        }
+
+        [Test]
         public void MarkInputChanged_UnrecoverableInput_DoesNotMarkInputDirty()
         {
             InputAction action = _inputManager.Asset.FindAction("Strategy/ShowTroopers", true);

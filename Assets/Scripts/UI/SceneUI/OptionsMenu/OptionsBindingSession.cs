@@ -94,7 +94,7 @@ internal sealed class OptionsBindingSession : IDisposable
     }
 
     /// <summary>
-    /// Rebuilds the controls rows from the authored Global and Strategy binding slots.
+    /// Rebuilds the controls rows from the authored application and game-mode binding slots.
     /// </summary>
     internal void Rebuild()
     {
@@ -583,6 +583,11 @@ internal sealed class OptionsBindingSession : IDisposable
         {
             if (!IsBindableMap(map.name))
                 continue;
+            if (
+                map != rebound.actionMap
+                && (map.name == "Tactical" || rebound.actionMap.name == "Tactical")
+            )
+                continue;
             foreach (InputAction action in map.actions)
             {
                 for (int index = 0; index < action.bindings.Count; index++)
@@ -998,7 +1003,7 @@ internal sealed class OptionsBindingSession : IDisposable
     /// <returns>True when the bindable map condition is met; otherwise false.</returns>
     private static bool IsBindableMap(string map)
     {
-        return map is "Global" or "Strategy";
+        return map is "Global" or "Strategy" or "Tactical";
     }
 
     /// <summary>
@@ -1019,7 +1024,7 @@ internal sealed class OptionsBindingSession : IDisposable
     /// <returns>True when the modifier action condition is met; otherwise false.</returns>
     private static bool IsModifierAction(string actionName)
     {
-        return actionName is "MultiSelectModifier" or "RangeSelectModifier";
+        return actionName is "MultiSelectModifier" or "RangeSelectModifier" or "PanBoost";
     }
 
     /// <summary>

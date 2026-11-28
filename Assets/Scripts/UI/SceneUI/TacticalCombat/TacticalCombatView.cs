@@ -412,7 +412,6 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             )
                 return false;
             bool camera = TacticalCombatKeyboard.TryGetCameraControl(key.keyCode, out _);
-            bool pan = TacticalCombatKeyboard.IsPanKey(key.keyCode);
             bool category =
                 key.type == EventType.KeyDown
                 && TacticalCombatKeyboard.TryGetCameraCategory(key.keyCode, out _);
@@ -420,7 +419,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                 key.keyCode is KeyCode.Space or KeyCode.Tab or KeyCode.Escape
                 || TacticalCombatKeyboard.TryGetObjectCategoryControl(key.keyCode, out _);
             if (
-                (!camera && !pan && !category && !direct)
+                (!camera && !category && !direct)
                 || KeyboardRequested?.Invoke(key.keyCode, key.type == EventType.KeyDown) != true
             )
                 return false;

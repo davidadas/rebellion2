@@ -207,6 +207,7 @@ public sealed class OptionsMenuRenderData
     public bool AnalyticsEnabled { get; }
 
     public IReadOnlyList<float> Volumes { get; }
+    public Vector3 TacticalCameraSpeeds { get; }
 
     public IReadOnlyList<OptionsBindingRow> Bindings { get; }
     public IReadOnlyList<OptionsSaveSlot> SaveSlots { get; }
@@ -251,6 +252,7 @@ public sealed class OptionsMenuRenderData
     /// <param name="statusMessage">The result of the most recent settings action.</param>
     /// <param name="statusIsError">Whether the settings status represents an error.</param>
     /// <param name="canLoad">Whether the owning interaction permits saved-game loading.</param>
+    /// <param name="tacticalCameraSpeeds">The pan, orbit, and pan boost multipliers.</param>
     public OptionsMenuRenderData(
         int x,
         int y,
@@ -279,11 +281,14 @@ public sealed class OptionsMenuRenderData
         bool analyticsEnabled = false,
         string statusMessage = "",
         bool statusIsError = false,
-        bool canLoad = true
+        bool canLoad = true,
+        Vector3? tacticalCameraSpeeds = null
     )
     {
         X = x;
         Y = y;
+        TacticalCameraSpeeds =
+            tacticalCameraSpeeds ?? new Vector3(1f, 1f, UserInputSettings.DefaultTacticalPanBoost);
         ActiveTab = activeTab;
         ResolutionLabel = resolutionLabel ?? string.Empty;
         FullScreenLabel = fullScreenLabel ?? string.Empty;

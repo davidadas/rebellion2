@@ -192,6 +192,12 @@ public sealed class OptionsMenuView : MonoBehaviour, IContentInitializable
     [SerializeField]
     private TextMeshProUGUI[] _volumeValueFields = Array.Empty<TextMeshProUGUI>();
 
+    [SerializeField]
+    private NormalizedSliderView[] _cameraSpeedSliders = Array.Empty<NormalizedSliderView>();
+
+    [SerializeField]
+    private TextMeshProUGUI[] _cameraSpeedValueFields = Array.Empty<TextMeshProUGUI>();
+
     [Header("Save/Load page")]
     [SerializeField]
     private OptionsSaveListView _saveListView;
@@ -275,6 +281,7 @@ public sealed class OptionsMenuView : MonoBehaviour, IContentInitializable
     public event Action<int> FullScreenStepRequested;
     public event Action<UserGraphicsSetting, int> GraphicsStepRequested;
     public event Action<int, float> VolumeChanged;
+    public event Action<int, float> TacticalCameraSpeedChanged;
     public event Action<OptionsMenuView> Destroyed;
 
     /// <summary>
@@ -650,13 +657,26 @@ public sealed class OptionsMenuView : MonoBehaviour, IContentInitializable
     }
 
     /// <summary>
-    /// Rebuilds the read-only key-binding list: accent group headers followed by
-    /// backed rows with badged key captions.
+    /// Renders input bindings and tactical camera sensitivity controls.
     /// </summary>
     /// <param name="data">The Options menu data.</param>
     /// <param name="resetScroll">Whether the page was just entered.</param>
     private void RenderControlsPage(OptionsMenuRenderData data, bool resetScroll)
     {
+        Vector3 speeds = data.TacticalCameraSpeeds;
+        for (int index = 0; index < _cameraSpeedSliders.Length; index++)
+        {
+            float minimum = index == 2 ? 1f : UserInputSettings.MinimumTacticalCameraSpeed;
+            float maximum =
+                index == 2
+                    ? UserInputSettings.MaximumTacticalPanBoost
+                    : UserInputSettings.MaximumTacticalCameraSpeed;
+            _cameraSpeedSliders[index].Render(Mathf.InverseLerp(minimum, maximum, speeds[index]));
+            UILayout.SetTextContent(
+                _cameraSpeedValueFields[index],
+                $"{Mathf.RoundToInt(speeds[index] * 100)}%"
+            );
+        }
         RectInt rowTemplate = UILayout.GetSourceRect(_bindingRowTemplate.rectTransform);
         RectInt headerTemplate = UILayout.GetSourceRect(_bindingHeaderTemplate.rectTransform);
         RectInt actionTemplate = UILayout.GetSourceRect(_bindingActionTemplate.rectTransform);
@@ -1119,6 +1139,12 @@ public sealed class OptionsMenuView : MonoBehaviour, IContentInitializable
                         );
                     VolumeChanged?.Invoke(channel, value);
                 };
+        }
+        for (int i = 0; i < _cameraSpeedSliders.Length; i++)
+        {
+            int index = i;
+            _cameraSpeedSliders[i].ValueChanged += value =>
+                TacticalCameraSpeedChanged?.Invoke(index, value);
         }
 
         _bound = true;

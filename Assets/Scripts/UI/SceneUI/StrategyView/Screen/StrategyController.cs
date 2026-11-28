@@ -4336,7 +4336,9 @@ public sealed class StrategyController
                 completed => CompleteTacticalCombat(origin, completed, driver),
                 presentationCancellationToken,
                 AppBootstrap.Instance.GetUserSettingsManager().Settings.Video,
-                driver
+                driver,
+                AppBootstrap.Instance.GetInputManager(),
+                AppBootstrap.Instance.GetUserSettingsManager().Settings.Input
             );
             tacticalCombatController = controller;
             StopMusic();

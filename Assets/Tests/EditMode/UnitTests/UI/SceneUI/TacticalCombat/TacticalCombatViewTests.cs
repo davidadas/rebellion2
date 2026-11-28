@@ -124,10 +124,6 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
         [TestCase(KeyCode.Alpha1)]
         [TestCase(KeyCode.Alpha8)]
         [TestCase(KeyCode.Tab)]
-        [TestCase(KeyCode.A)]
-        [TestCase(KeyCode.D)]
-        [TestCase(KeyCode.W)]
-        [TestCase(KeyCode.S)]
         [TestCase(KeyCode.Escape)]
         public void HandleKeyboardEvent_RepeatedNativePresses_PreservesEveryPressAndTheRelease(
             KeyCode nativeKey
