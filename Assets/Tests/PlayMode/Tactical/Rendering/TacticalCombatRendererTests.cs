@@ -110,7 +110,8 @@ namespace Rebellion.Tests.Tactical.Rendering
             {
                 Mouse mouse = InputSystem.AddDevice<Mouse>();
                 TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
-                yield return PrepareController(encounter);
+                UserInputSettings settings = new();
+                yield return PrepareController(encounter, inputSettings: settings);
                 encounter.IsPaused = true;
                 Canvas.ForceUpdateCanvases();
                 controller.Advance(0);
@@ -157,6 +158,22 @@ namespace Rebellion.Tests.Tactical.Rendering
                 controller.Advance(0.5f);
                 Assert.That(camera.fieldOfView, Is.EqualTo(before).Within(0.001f));
                 AssertViewportPosition(camera, anchor, cursor);
+
+                settings.TacticalZoomSpeed = 2;
+                settings.TacticalInvertZoom = true;
+                view.OnScroll(pointer);
+                controller.Advance(0.5f);
+                ratio =
+                    Mathf.Tan(camera.fieldOfView * Mathf.Deg2Rad * 0.5f)
+                    / Mathf.Tan(before * Mathf.Deg2Rad * 0.5f);
+                Assert.That(ratio, Is.EqualTo(0.965f).Within(0.0001f));
+                pointer.scrollDelta = new Vector2(0, 0.5f);
+                view.OnScroll(pointer);
+                controller.Advance(0.5f);
+                Assert.That(camera.fieldOfView, Is.EqualTo(before).Within(0.001f));
+                settings.TacticalZoomSpeed = 1;
+                settings.TacticalInvertZoom = false;
+                pointer.scrollDelta = new Vector2(0, -0.5f);
 
                 float widened = camera.fieldOfView;
                 view.OnScroll(pointer);
@@ -323,7 +340,12 @@ namespace Rebellion.Tests.Tactical.Rendering
                 target.Unit.TypeID = "custom-ship";
                 target.HullDimensions = new Vector3N(2, 3, 4);
                 target.Position = Vector3N.Zero;
-                yield return PrepareController(encounter, new PresentationDriver(encounter));
+                UserInputSettings settings = new();
+                yield return PrepareController(
+                    encounter,
+                    new PresentationDriver(encounter),
+                    inputSettings: settings
+                );
                 Canvas.ForceUpdateCanvases();
                 controller.Advance(0);
                 events = CreateQueuedMouseEventSystem(5);
@@ -355,6 +377,17 @@ namespace Rebellion.Tests.Tactical.Rendering
                 SampleMouse(events, mouse, start, 0);
                 encounter.Selection.ProcessPendingCommands();
                 Assert.AreEqual(TacticalCombatSelectionKind.Empty, encounter.Selection.Kind);
+
+                settings.TacticalInvertOrbitX = true;
+                settings.TacticalInvertOrbitY = true;
+                Vector3 beforeInvertedDrag = camera.transform.eulerAngles;
+                SampleMouse(events, mouse, start, rightButton);
+                SampleMouse(events, mouse, end, rightButton);
+                Vector3 invertedAngles = camera.transform.eulerAngles;
+                Assert.Less(Mathf.DeltaAngle(beforeInvertedDrag.y, invertedAngles.y), -1);
+                Assert.Greater(Mathf.DeltaAngle(beforeInvertedDrag.x, invertedAngles.x), 1);
+                SampleMouse(events, mouse, start, rightButton);
+                SampleMouse(events, mouse, start, 0);
 
                 SampleMouse(events, mouse, start, rightButton);
                 SampleMouse(events, mouse, end, 0);
@@ -662,73 +695,77 @@ namespace Rebellion.Tests.Tactical.Rendering
         }
 
         [UnityTest]
-        public IEnumerator HandleKeyboardEvent_ReplicaView_KeepsCameraLocalAndSelectsAuthenticatedFaction()
+        public IEnumerator Bindings_ReplicaView_KeepsCameraLocalAndSelectsAuthenticatedFaction()
         {
-            TacticalCombatSession host = CreateEncounter(_pack.GameData);
-            TacticalCombatSession guest = CreateEncounter(
-                _pack.GameData,
-                playerSide: CombatSide.Defender
-            );
-            host.ConfigureSynchronizedAuthority();
-            guest.ConfigureSynchronizedReplica();
-            List<TacticalCombatCommand> commands = new();
-            guest.SynchronizedCommandRequested += commands.Add;
-            PresentationDriver driver = new(guest);
-            yield return PrepareController(guest, driver);
-            string framePath = guest
-                .Definition.HudImages.Concat(
-                    guest.Definition.Factions.Single(faction => faction.FactionIndex == 1).HudImages
-                )
-                .Last(image => image.Key == "frame")
-                .Path;
-            RawImage frame = view.GetComponentsInChildren<RawImage>(true)
-                .Single(image => image.name == "Frame");
-            Assert.AreSame(assets.GetTexture(framePath), frame.texture);
-            controller.Advance(0);
-            float field = view.Renderer.Camera.fieldOfView;
-            float unzoomedHorizontalScale = view.Renderer.Camera.projectionMatrix.m00;
+            InputTestFixture input = new();
+            input.Setup();
+            try
+            {
+                Keyboard keyboard = InputSystem.AddDevice<Keyboard>();
+                TacticalCombatSession host = CreateEncounter(_pack.GameData);
+                TacticalCombatSession guest = CreateEncounter(
+                    _pack.GameData,
+                    playerSide: CombatSide.Defender
+                );
+                host.ConfigureSynchronizedAuthority();
+                guest.ConfigureSynchronizedReplica();
+                List<TacticalCombatCommand> commands = new();
+                guest.SynchronizedCommandRequested += commands.Add;
+                PresentationDriver driver = new(guest);
+                yield return PrepareController(guest, driver);
+                string framePath = guest
+                    .Definition.HudImages.Concat(
+                        guest
+                            .Definition.Factions.Single(faction => faction.FactionIndex == 1)
+                            .HudImages
+                    )
+                    .Last(image => image.Key == "frame")
+                    .Path;
+                RawImage frame = view.GetComponentsInChildren<RawImage>(true)
+                    .Single(image => image.name == "Frame");
+                Assert.AreSame(assets.GetTexture(framePath), frame.texture);
+                controller.Advance(0);
+                float field = view.Renderer.Camera.fieldOfView;
+                float unzoomedHorizontalScale = view.Renderer.Camera.projectionMatrix.m00;
 
-            Assert.IsTrue(
-                view.HandleKeyboardEvent(
-                    new Event { type = EventType.KeyDown, keyCode = KeyCode.PageUp }
-                )
-            );
-            Assert.IsTrue(
-                view.HandleKeyboardEvent(
-                    new Event { type = EventType.KeyUp, keyCode = KeyCode.PageUp }
-                )
-            );
+                SendKeys(keyboard, Key.PageUp);
+                SendKeys(keyboard);
 
-            Assert.AreEqual(field, view.Renderer.Camera.fieldOfView);
-            controller.Advance(1f / 60);
-            Assert.Less(view.Renderer.Camera.fieldOfView, field);
-            float zoomedHorizontalScale = view.Renderer.Camera.projectionMatrix.m00;
-            Assert.Greater(zoomedHorizontalScale, unzoomedHorizontalScale);
-            Assert.IsEmpty(commands);
-            Assert.IsTrue(
-                view.HandleKeyboardEvent(
-                    new Event { type = EventType.KeyDown, keyCode = KeyCode.Alpha1 }
-                )
-            );
-            Assert.AreEqual(1, commands.Count);
-            Assert.AreEqual(TacticalCombatCommandKind.ObjectCategory, commands[0].Kind);
-            Assert.AreEqual(TacticalCombatSelectionKind.Empty, guest.Selection.Kind);
-            Assert.IsTrue(host.ApplySynchronizedCommand(CombatSide.Defender, commands[0]));
+                Assert.AreEqual(field, view.Renderer.Camera.fieldOfView);
+                controller.Advance(1f / 60);
+                Assert.Less(view.Renderer.Camera.fieldOfView, field);
+                float zoomedHorizontalScale = view.Renderer.Camera.projectionMatrix.m00;
+                Assert.Greater(zoomedHorizontalScale, unzoomedHorizontalScale);
+                Assert.IsEmpty(commands);
+                Assert.IsTrue(
+                    view.HandleKeyboardEvent(
+                        new Event { type = EventType.KeyDown, keyCode = KeyCode.Alpha1 }
+                    )
+                );
+                Assert.AreEqual(1, commands.Count);
+                Assert.AreEqual(TacticalCombatCommandKind.ObjectCategory, commands[0].Kind);
+                Assert.AreEqual(TacticalCombatSelectionKind.Empty, guest.Selection.Kind);
+                Assert.IsTrue(host.ApplySynchronizedCommand(CombatSide.Defender, commands[0]));
 
-            ApplyCapturedProjection(guest, host.CaptureSnapshot(1));
-            controller.Advance(0);
+                ApplyCapturedProjection(guest, host.CaptureSnapshot(1));
+                controller.Advance(0);
 
-            Assert.AreEqual(TacticalCombatSelectionKind.ObjectGroup, guest.Selection.Kind);
-            Assert.AreEqual(CombatSide.Defender, guest.Selection.Group.Side);
-            Assert.AreEqual(CombatSide.Defender, guest.Selection.PrimaryUnit.Side);
-            Assert.AreEqual(3, guest.SystemTime);
-            Assert.That(
-                view.Renderer.Camera.projectionMatrix.m00,
-                Is.EqualTo(zoomedHorizontalScale).Within(.0001f)
-            );
-            Assert.AreEqual(1, commands.Count);
-            host.Selection.Dispose();
-            host.Audio.Dispose();
+                Assert.AreEqual(TacticalCombatSelectionKind.ObjectGroup, guest.Selection.Kind);
+                Assert.AreEqual(CombatSide.Defender, guest.Selection.Group.Side);
+                Assert.AreEqual(CombatSide.Defender, guest.Selection.PrimaryUnit.Side);
+                Assert.AreEqual(3, guest.SystemTime);
+                Assert.That(
+                    view.Renderer.Camera.projectionMatrix.m00,
+                    Is.EqualTo(zoomedHorizontalScale).Within(0.0001f)
+                );
+                Assert.AreEqual(1, commands.Count);
+                host.Selection.Dispose();
+                host.Audio.Dispose();
+            }
+            finally
+            {
+                input.TearDown();
+            }
         }
 
         [UnityTest]
@@ -1992,43 +2029,58 @@ namespace Rebellion.Tests.Tactical.Rendering
         }
 
         [UnityTest]
-        public IEnumerator HandleKeyboardEvent_ApplicationMenuOpen_BlocksNativeCameraUntilInputOwnershipReturns()
+        public IEnumerator ReboundZoom_RespectsMenuOwnershipAndStopsAfterRelease()
         {
-            TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
-            yield return PrepareController(encounter);
-            for (int frame = 0; frame < 9; frame++)
+            InputTestFixture input = new();
+            input.Setup();
+            try
+            {
+                Keyboard keyboard = InputSystem.AddDevice<Keyboard>();
+                TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
+                yield return PrepareController(encounter);
+                for (int frame = 0; frame < 9; frame++)
+                    controller.Advance(0.5f);
+                float before = view.Renderer.Camera.fieldOfView;
+                bool pausedBefore = encounter.IsPaused;
+
+                InputAction zoomIn = view.GetComponent<InputManager>()
+                    .Asset.FindAction("Tactical/ZoomIn", true);
+                int primary = zoomIn.bindings.IndexOf(binding => binding.name == "Primary");
+                zoomIn.ApplyBindingOverride(primary, "<Keyboard>/t");
+
+                controller.SetApplicationMenuOpen(true);
+                SendKeys(keyboard, Key.T);
+                SendKeys(keyboard);
+                Assert.IsFalse(
+                    view.HandleKeyboardEvent(
+                        new Event { type = EventType.KeyDown, keyCode = KeyCode.F1 }
+                    )
+                );
+                controller.Advance(1f / 60);
+                Assert.AreEqual(before, view.Renderer.Camera.fieldOfView);
+                Assert.AreEqual(pausedBefore, encounter.IsPaused);
+                controller.SetApplicationMenuOpen(false);
+
+                SendKeys(keyboard, Key.Equals);
+                SendKeys(keyboard);
+                controller.Advance(1f / 60);
+                Assert.AreEqual(before, view.Renderer.Camera.fieldOfView);
+
+                SendKeys(keyboard, Key.T);
+                controller.Advance(1f / 60);
+                Assert.Less(view.Renderer.Camera.fieldOfView, before);
+                SendKeys(keyboard);
+
+                for (int frame = 0; frame < 60; frame++)
+                    controller.Advance(1f / 60);
+                float settled = view.Renderer.Camera.fieldOfView;
                 controller.Advance(0.5f);
-            float before = view.Renderer.Camera.fieldOfView;
-            bool pausedBefore = encounter.IsPaused;
-
-            controller.SetApplicationMenuOpen(true);
-            Assert.IsFalse(
-                view.HandleKeyboardEvent(
-                    new Event { type = EventType.KeyDown, keyCode = KeyCode.PageUp }
-                )
-            );
-            Assert.IsFalse(
-                view.HandleKeyboardEvent(
-                    new Event { type = EventType.KeyDown, keyCode = KeyCode.F1 }
-                )
-            );
-            controller.Advance(1f / 60);
-            Assert.AreEqual(before, view.Renderer.Camera.fieldOfView);
-            Assert.AreEqual(pausedBefore, encounter.IsPaused);
-            controller.SetApplicationMenuOpen(false);
-
-            Assert.IsTrue(
-                view.HandleKeyboardEvent(
-                    new Event { type = EventType.KeyDown, keyCode = KeyCode.PageUp }
-                )
-            );
-            controller.Advance(1f / 60);
-            Assert.Less(view.Renderer.Camera.fieldOfView, before);
-            Assert.IsTrue(
-                view.HandleKeyboardEvent(
-                    new Event { type = EventType.KeyUp, keyCode = KeyCode.PageUp }
-                )
-            );
+                Assert.AreEqual(settled, view.Renderer.Camera.fieldOfView, 0.0001f);
+            }
+            finally
+            {
+                input.TearDown();
+            }
         }
 
         [UnityTest]
@@ -2159,39 +2211,41 @@ namespace Rebellion.Tests.Tactical.Rendering
         }
 
         [UnityTest]
-        public IEnumerator HandleKeyboardEvent_Arrival_PreservesCameraWithoutAdmittingDirectCommands()
+        public IEnumerator Bindings_Arrival_PreservesCameraWithoutAdmittingDirectCommands()
         {
-            TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
-            yield return PrepareController(encounter);
-            controller.Advance(0);
-            Assert.IsTrue(encounter.IsArriving);
-            float before = view.Renderer.Camera.fieldOfView;
+            InputTestFixture input = new();
+            input.Setup();
+            try
+            {
+                Keyboard keyboard = InputSystem.AddDevice<Keyboard>();
+                TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
+                yield return PrepareController(encounter);
+                controller.Advance(0);
+                Assert.IsTrue(encounter.IsArriving);
+                float before = view.Renderer.Camera.fieldOfView;
 
-            Assert.IsTrue(
-                view.HandleKeyboardEvent(
-                    new Event { type = EventType.KeyDown, keyCode = KeyCode.PageUp }
-                )
-            );
-            Assert.IsTrue(
-                view.HandleKeyboardEvent(
-                    new Event { type = EventType.KeyUp, keyCode = KeyCode.PageUp }
-                )
-            );
-            Assert.IsTrue(
-                view.HandleKeyboardEvent(
-                    new Event { type = EventType.KeyDown, keyCode = KeyCode.Space }
-                )
-            );
-            Assert.IsTrue(
-                view.HandleKeyboardEvent(
-                    new Event { type = EventType.KeyDown, keyCode = KeyCode.Alpha1 }
-                )
-            );
-            controller.Advance(1f / 60);
+                SendKeys(keyboard, Key.PageUp);
+                SendKeys(keyboard);
+                Assert.IsTrue(
+                    view.HandleKeyboardEvent(
+                        new Event { type = EventType.KeyDown, keyCode = KeyCode.Space }
+                    )
+                );
+                Assert.IsTrue(
+                    view.HandleKeyboardEvent(
+                        new Event { type = EventType.KeyDown, keyCode = KeyCode.Alpha1 }
+                    )
+                );
+                controller.Advance(1f / 60);
 
-            Assert.Less(view.Renderer.Camera.fieldOfView, before);
-            Assert.AreEqual(TacticalCombatSelectionKind.Empty, encounter.Selection.Kind);
-            Assert.IsFalse(encounter.IsDirectControlEnabled);
+                Assert.Less(view.Renderer.Camera.fieldOfView, before);
+                Assert.AreEqual(TacticalCombatSelectionKind.Empty, encounter.Selection.Kind);
+                Assert.IsFalse(encounter.IsDirectControlEnabled);
+            }
+            finally
+            {
+                input.TearDown();
+            }
         }
 
         [UnityTest]
@@ -3024,16 +3078,29 @@ namespace Rebellion.Tests.Tactical.Rendering
         }
 
         /// <summary>
-        /// Prepares the real presentation controller with captured arrival metadata.
+        /// Sends one keyboard state through the input actions.
+        /// </summary>
+        /// <param name="keyboard">The test input device.</param>
+        /// <param name="keys">The held keys.</param>
+        private static void SendKeys(Keyboard keyboard, params Key[] keys)
+        {
+            InputSystem.QueueStateEvent(keyboard, new KeyboardState(keys));
+            InputSystem.Update();
+        }
+
+        /// <summary>
+        /// Prepares the battle presentation controller.
         /// </summary>
         /// <param name="encounter">The encounter to present.</param>
-        /// <param name="driver">The shared playback owner, or null for a local encounter.</param>
-        /// <param name="complete">Observes completion, or null when no completion observation is needed.</param>
+        /// <param name="driver">The shared playback owner when present.</param>
+        /// <param name="complete">The callback for battle completion.</param>
+        /// <param name="inputSettings">The settings used by the camera.</param>
         /// <returns>The asynchronous preparation sequence.</returns>
         private IEnumerator PrepareController(
             TacticalCombatSession encounter,
             ITacticalCombatPresentationDriver driver = null,
-            Action<TacticalCombatSession> complete = null
+            Action<TacticalCombatSession> complete = null,
+            UserInputSettings inputSettings = null
         )
         {
             assets = new ContentAssets(_pack.FileResolver);
@@ -3048,7 +3115,8 @@ namespace Rebellion.Tests.Tactical.Rendering
                 complete ?? (_ => { }),
                 CancellationToken.None,
                 driver: driver,
-                inputManager: view.gameObject.AddComponent<InputManager>()
+                inputManager: view.gameObject.AddComponent<InputManager>(),
+                inputSettings: inputSettings
             );
             Task preparation = controller.PrepareAsync(models, assets);
             while (!preparation.IsCompleted)

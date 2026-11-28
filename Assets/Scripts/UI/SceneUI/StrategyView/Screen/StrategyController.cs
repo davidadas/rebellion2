@@ -4362,7 +4362,8 @@ public sealed class StrategyController
                         invalidate,
                         saveGameManager,
                         showModsTab: false,
-                        allowSaveLoad: !battle.IsSynchronized
+                        allowSaveLoad: !battle.IsSynchronized,
+                        inTacticalCombat: true
                     )
             );
             tacticalOptionsHost.VisibilityChanged += HandleTacticalOptionsVisibility;

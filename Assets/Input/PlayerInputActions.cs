@@ -5589,6 +5589,56 @@ namespace Rebellion.Input
                     ""interactions"": """",
                     ""initialStateCheck"": true,
                     ""priority"": 0
+                },
+                {
+                    ""name"": ""ZoomIn"",
+                    ""type"": ""Button"",
+                    ""id"": ""a2581fb7-af87-5ebd-bd45-3997f1fa6413"",
+                    ""expectedControlType"": ""Button"",
+                    ""processors"": """",
+                    ""interactions"": """",
+                    ""initialStateCheck"": true,
+                    ""priority"": 0
+                },
+                {
+                    ""name"": ""ZoomOut"",
+                    ""type"": ""Button"",
+                    ""id"": ""81803a30-0187-54a7-8939-534803baad1d"",
+                    ""expectedControlType"": ""Button"",
+                    ""processors"": """",
+                    ""interactions"": """",
+                    ""initialStateCheck"": true,
+                    ""priority"": 0
+                },
+                {
+                    ""name"": ""FocusSelection"",
+                    ""type"": ""Button"",
+                    ""id"": ""371dec6f-bb60-5dab-924b-698165db82a2"",
+                    ""expectedControlType"": ""Button"",
+                    ""processors"": """",
+                    ""interactions"": """",
+                    ""initialStateCheck"": true,
+                    ""priority"": 0
+                },
+                {
+                    ""name"": ""SaveCamera"",
+                    ""type"": ""Button"",
+                    ""id"": ""8c629d50-ccfa-504a-9cb4-71923b8f0fa3"",
+                    ""expectedControlType"": ""Button"",
+                    ""processors"": """",
+                    ""interactions"": """",
+                    ""initialStateCheck"": true,
+                    ""priority"": 0
+                },
+                {
+                    ""name"": ""RestoreCamera"",
+                    ""type"": ""Button"",
+                    ""id"": ""bdec7231-ff7e-5ed9-b749-8b10cc4803a8"",
+                    ""expectedControlType"": ""Button"",
+                    ""processors"": """",
+                    ""interactions"": """",
+                    ""initialStateCheck"": true,
+                    ""priority"": 0
                 }
             ],
             ""bindings"": [
@@ -6383,6 +6433,501 @@ namespace Rebellion.Input
                     ""action"": ""PanBoost"",
                     ""isComposite"": false,
                     ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Primary"",
+                    ""id"": ""9e6a4407-6553-5969-baa4-d03c9256853a"",
+                    ""path"": ""<Keyboard>/equals"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""ZoomIn"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""PrimaryChord"",
+                    ""id"": ""f22bf3e2-7e3d-550f-96cb-15e0b28bed64"",
+                    ""path"": ""OneModifier(modifiersOrder=1)"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""ZoomIn"",
+                    ""isComposite"": true,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""Modifier"",
+                    ""id"": ""6f643517-0b8d-5c64-be31-4d52ffaa992f"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""ZoomIn"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Binding"",
+                    ""id"": ""0798c83c-378e-5761-90a3-4eea3f56501e"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""ZoomIn"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Secondary"",
+                    ""id"": ""78b81e08-4a9a-540b-8ee9-73535499c32f"",
+                    ""path"": ""<Keyboard>/pageUp"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""ZoomIn"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""SecondaryChord"",
+                    ""id"": ""50635b55-d9ef-513f-8b16-0670e5a6e66a"",
+                    ""path"": ""OneModifier(modifiersOrder=1)"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""ZoomIn"",
+                    ""isComposite"": true,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""Modifier"",
+                    ""id"": ""48f3bd50-06b9-5819-90aa-341a8d5d0243"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""ZoomIn"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Binding"",
+                    ""id"": ""9cee6760-5a33-5c9c-8f4f-3dfb80c7f98e"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""ZoomIn"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""PrimaryAlias"",
+                    ""id"": ""1897af04-bb2e-582e-8a61-e622594472a5"",
+                    ""path"": ""<Keyboard>/numpadPlus"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""ZoomIn"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""SecondaryAlias"",
+                    ""id"": ""2040a203-ed3b-5eb5-8c96-116350197ef2"",
+                    ""path"": ""<Keyboard>/numpad9"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""ZoomIn"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""Primary"",
+                    ""id"": ""aa11f772-3a32-5bd5-89a3-86d73616e712"",
+                    ""path"": ""<Keyboard>/minus"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""ZoomOut"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""PrimaryChord"",
+                    ""id"": ""ba400a77-5185-5ea7-af5a-72c0b305a495"",
+                    ""path"": ""OneModifier(modifiersOrder=1)"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""ZoomOut"",
+                    ""isComposite"": true,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""Modifier"",
+                    ""id"": ""81b6d87a-759a-5aa1-b3e2-d59e85b69d9e"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""ZoomOut"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Binding"",
+                    ""id"": ""41a20a49-b0dc-59a2-a44d-806f43bacd10"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""ZoomOut"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Secondary"",
+                    ""id"": ""85fead2a-f8b5-5c24-ac0c-a240b96a6367"",
+                    ""path"": ""<Keyboard>/pageDown"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""ZoomOut"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""SecondaryChord"",
+                    ""id"": ""06dfda2a-6006-56dd-a153-b7c5419b1837"",
+                    ""path"": ""OneModifier(modifiersOrder=1)"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""ZoomOut"",
+                    ""isComposite"": true,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""Modifier"",
+                    ""id"": ""f2d40f58-4487-59d0-b678-bbcd4ff49ae4"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""ZoomOut"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Binding"",
+                    ""id"": ""a05d1b61-35e8-5456-9dd2-ba65457b5d0f"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""ZoomOut"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""PrimaryAlias"",
+                    ""id"": ""ec87ba17-0cc3-5b51-a88f-9c79d7b843d2"",
+                    ""path"": ""<Keyboard>/numpadMinus"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""ZoomOut"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""SecondaryAlias"",
+                    ""id"": ""5f2510b2-44d1-53f2-b05b-bc4423f73694"",
+                    ""path"": ""<Keyboard>/numpad3"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""ZoomOut"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""Primary"",
+                    ""id"": ""30e11832-7889-5510-b88d-3941bf61e721"",
+                    ""path"": ""<Keyboard>/enter"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""FocusSelection"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""PrimaryChord"",
+                    ""id"": ""187296fb-f7bc-58a6-a2c2-4737b203a65f"",
+                    ""path"": ""OneModifier(modifiersOrder=1)"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""FocusSelection"",
+                    ""isComposite"": true,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""Modifier"",
+                    ""id"": ""60280452-145f-5e93-883f-5a90e845212a"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""FocusSelection"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Binding"",
+                    ""id"": ""33291c0d-cf16-5815-b215-618975a4c3b2"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""FocusSelection"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Secondary"",
+                    ""id"": ""db483cde-d146-59e1-bb97-01817a59a8b7"",
+                    ""path"": ""<Keyboard>/numpadEnter"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""FocusSelection"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""SecondaryChord"",
+                    ""id"": ""d8abf80c-5db1-53fa-b0e3-a1746e4983e3"",
+                    ""path"": ""OneModifier(modifiersOrder=1)"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""FocusSelection"",
+                    ""isComposite"": true,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""Modifier"",
+                    ""id"": ""6299a1e2-ddf8-56c2-95ae-bb987bf5a2ab"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""FocusSelection"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Binding"",
+                    ""id"": ""ccb5e721-da29-57a3-b223-bf15cfc71d03"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""FocusSelection"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""SecondaryAlias"",
+                    ""id"": ""0608c30a-e318-593e-b2e5-37fa7bca4c6c"",
+                    ""path"": ""<Keyboard>/numpadPeriod"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""FocusSelection"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""Primary"",
+                    ""id"": ""2edc3913-9497-5e2f-8112-d21275234c37"",
+                    ""path"": ""<Keyboard>/home"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""SaveCamera"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""PrimaryChord"",
+                    ""id"": ""553167ed-246c-56f0-887b-f026ad6db328"",
+                    ""path"": ""OneModifier(modifiersOrder=1)"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""SaveCamera"",
+                    ""isComposite"": true,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""Modifier"",
+                    ""id"": ""b3090aab-5107-5383-8263-03789c77c6e6"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""SaveCamera"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Binding"",
+                    ""id"": ""67b1da82-29da-58ad-92a9-30d264cd7ace"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""SaveCamera"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Secondary"",
+                    ""id"": ""88d3d5ea-512b-5bb1-8451-d22247cac188"",
+                    ""path"": ""<Keyboard>/numpad7"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""SaveCamera"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""SecondaryChord"",
+                    ""id"": ""3b340deb-b94c-527e-a051-cbae3bb5b421"",
+                    ""path"": ""OneModifier(modifiersOrder=1)"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""SaveCamera"",
+                    ""isComposite"": true,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""Modifier"",
+                    ""id"": ""6aba79a4-8132-57fe-bc0a-efd1138ecee1"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""SaveCamera"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Binding"",
+                    ""id"": ""9927549a-5d45-526a-9346-6895bd250aef"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""SaveCamera"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Primary"",
+                    ""id"": ""732efab5-3a63-5ac2-ac45-700736ca019b"",
+                    ""path"": ""<Keyboard>/end"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""RestoreCamera"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""PrimaryChord"",
+                    ""id"": ""1b261ec0-b3cc-57e1-a88b-49035c5600ba"",
+                    ""path"": ""OneModifier(modifiersOrder=1)"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""RestoreCamera"",
+                    ""isComposite"": true,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""Modifier"",
+                    ""id"": ""d2742f1b-395c-5d70-b807-155d931f8664"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""RestoreCamera"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Binding"",
+                    ""id"": ""bd5fab6f-cd89-5c24-8557-b2e04fed2173"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""RestoreCamera"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Secondary"",
+                    ""id"": ""83ade797-7dde-5e1a-9dec-4e0f359891f8"",
+                    ""path"": ""<Keyboard>/numpad1"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""RestoreCamera"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""SecondaryChord"",
+                    ""id"": ""9f5d5efb-e68c-51b3-aa5f-8dfef181b62c"",
+                    ""path"": ""OneModifier(modifiersOrder=1)"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""RestoreCamera"",
+                    ""isComposite"": true,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": ""Modifier"",
+                    ""id"": ""cd2caa89-cdde-59f5-8427-30aacacccae5"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""RestoreCamera"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
+                },
+                {
+                    ""name"": ""Binding"",
+                    ""id"": ""89dd28b1-49aa-5f82-bbcf-53253821e3fa"",
+                    ""path"": """",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard&Mouse"",
+                    ""action"": ""RestoreCamera"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": true
                 }
             ]
         },
@@ -6863,6 +7408,11 @@ namespace Rebellion.Input
             m_Tactical_OrbitUp = m_Tactical.FindAction("OrbitUp", throwIfNotFound: true);
             m_Tactical_OrbitDown = m_Tactical.FindAction("OrbitDown", throwIfNotFound: true);
             m_Tactical_PanBoost = m_Tactical.FindAction("PanBoost", throwIfNotFound: true);
+            m_Tactical_ZoomIn = m_Tactical.FindAction("ZoomIn", throwIfNotFound: true);
+            m_Tactical_ZoomOut = m_Tactical.FindAction("ZoomOut", throwIfNotFound: true);
+            m_Tactical_FocusSelection = m_Tactical.FindAction("FocusSelection", throwIfNotFound: true);
+            m_Tactical_SaveCamera = m_Tactical.FindAction("SaveCamera", throwIfNotFound: true);
+            m_Tactical_RestoreCamera = m_Tactical.FindAction("RestoreCamera", throwIfNotFound: true);
             // Window
             m_Window = asset.FindActionMap("Window", throwIfNotFound: true);
             m_Window_Confirm = m_Window.FindAction("Confirm", throwIfNotFound: true);
@@ -7749,6 +8299,11 @@ namespace Rebellion.Input
         private readonly InputAction m_Tactical_OrbitUp;
         private readonly InputAction m_Tactical_OrbitDown;
         private readonly InputAction m_Tactical_PanBoost;
+        private readonly InputAction m_Tactical_ZoomIn;
+        private readonly InputAction m_Tactical_ZoomOut;
+        private readonly InputAction m_Tactical_FocusSelection;
+        private readonly InputAction m_Tactical_SaveCamera;
+        private readonly InputAction m_Tactical_RestoreCamera;
         /// <summary>
         /// Provides access to input actions defined in input action map "Tactical".
         /// </summary>
@@ -7796,6 +8351,26 @@ namespace Rebellion.Input
             /// Provides access to the underlying input action "Tactical/PanBoost".
             /// </summary>
             public InputAction @PanBoost => m_Wrapper.m_Tactical_PanBoost;
+            /// <summary>
+            /// Provides access to the underlying input action "Tactical/ZoomIn".
+            /// </summary>
+            public InputAction @ZoomIn => m_Wrapper.m_Tactical_ZoomIn;
+            /// <summary>
+            /// Provides access to the underlying input action "Tactical/ZoomOut".
+            /// </summary>
+            public InputAction @ZoomOut => m_Wrapper.m_Tactical_ZoomOut;
+            /// <summary>
+            /// Provides access to the underlying input action "Tactical/FocusSelection".
+            /// </summary>
+            public InputAction @FocusSelection => m_Wrapper.m_Tactical_FocusSelection;
+            /// <summary>
+            /// Provides access to the underlying input action "Tactical/SaveCamera".
+            /// </summary>
+            public InputAction @SaveCamera => m_Wrapper.m_Tactical_SaveCamera;
+            /// <summary>
+            /// Provides access to the underlying input action "Tactical/RestoreCamera".
+            /// </summary>
+            public InputAction @RestoreCamera => m_Wrapper.m_Tactical_RestoreCamera;
             /// <summary>
             /// Provides access to the underlying input action map instance.
             /// </summary>
@@ -7849,6 +8424,21 @@ namespace Rebellion.Input
                 @PanBoost.started += instance.OnPanBoost;
                 @PanBoost.performed += instance.OnPanBoost;
                 @PanBoost.canceled += instance.OnPanBoost;
+                @ZoomIn.started += instance.OnZoomIn;
+                @ZoomIn.performed += instance.OnZoomIn;
+                @ZoomIn.canceled += instance.OnZoomIn;
+                @ZoomOut.started += instance.OnZoomOut;
+                @ZoomOut.performed += instance.OnZoomOut;
+                @ZoomOut.canceled += instance.OnZoomOut;
+                @FocusSelection.started += instance.OnFocusSelection;
+                @FocusSelection.performed += instance.OnFocusSelection;
+                @FocusSelection.canceled += instance.OnFocusSelection;
+                @SaveCamera.started += instance.OnSaveCamera;
+                @SaveCamera.performed += instance.OnSaveCamera;
+                @SaveCamera.canceled += instance.OnSaveCamera;
+                @RestoreCamera.started += instance.OnRestoreCamera;
+                @RestoreCamera.performed += instance.OnRestoreCamera;
+                @RestoreCamera.canceled += instance.OnRestoreCamera;
             }
 
             /// <summary>
@@ -7887,6 +8477,21 @@ namespace Rebellion.Input
                 @PanBoost.started -= instance.OnPanBoost;
                 @PanBoost.performed -= instance.OnPanBoost;
                 @PanBoost.canceled -= instance.OnPanBoost;
+                @ZoomIn.started -= instance.OnZoomIn;
+                @ZoomIn.performed -= instance.OnZoomIn;
+                @ZoomIn.canceled -= instance.OnZoomIn;
+                @ZoomOut.started -= instance.OnZoomOut;
+                @ZoomOut.performed -= instance.OnZoomOut;
+                @ZoomOut.canceled -= instance.OnZoomOut;
+                @FocusSelection.started -= instance.OnFocusSelection;
+                @FocusSelection.performed -= instance.OnFocusSelection;
+                @FocusSelection.canceled -= instance.OnFocusSelection;
+                @SaveCamera.started -= instance.OnSaveCamera;
+                @SaveCamera.performed -= instance.OnSaveCamera;
+                @SaveCamera.canceled -= instance.OnSaveCamera;
+                @RestoreCamera.started -= instance.OnRestoreCamera;
+                @RestoreCamera.performed -= instance.OnRestoreCamera;
+                @RestoreCamera.canceled -= instance.OnRestoreCamera;
             }
 
             /// <summary>
@@ -8780,6 +9385,41 @@ namespace Rebellion.Input
             /// <seealso cref="UnityEngine.InputSystem.InputAction.performed" />
             /// <seealso cref="UnityEngine.InputSystem.InputAction.canceled" />
             void OnPanBoost(InputAction.CallbackContext context);
+            /// <summary>
+            /// Method invoked when associated input action "ZoomIn" is either <see cref="UnityEngine.InputSystem.InputAction.started" />, <see cref="UnityEngine.InputSystem.InputAction.performed" /> or <see cref="UnityEngine.InputSystem.InputAction.canceled" />.
+            /// </summary>
+            /// <seealso cref="UnityEngine.InputSystem.InputAction.started" />
+            /// <seealso cref="UnityEngine.InputSystem.InputAction.performed" />
+            /// <seealso cref="UnityEngine.InputSystem.InputAction.canceled" />
+            void OnZoomIn(InputAction.CallbackContext context);
+            /// <summary>
+            /// Method invoked when associated input action "ZoomOut" is either <see cref="UnityEngine.InputSystem.InputAction.started" />, <see cref="UnityEngine.InputSystem.InputAction.performed" /> or <see cref="UnityEngine.InputSystem.InputAction.canceled" />.
+            /// </summary>
+            /// <seealso cref="UnityEngine.InputSystem.InputAction.started" />
+            /// <seealso cref="UnityEngine.InputSystem.InputAction.performed" />
+            /// <seealso cref="UnityEngine.InputSystem.InputAction.canceled" />
+            void OnZoomOut(InputAction.CallbackContext context);
+            /// <summary>
+            /// Method invoked when associated input action "FocusSelection" is either <see cref="UnityEngine.InputSystem.InputAction.started" />, <see cref="UnityEngine.InputSystem.InputAction.performed" /> or <see cref="UnityEngine.InputSystem.InputAction.canceled" />.
+            /// </summary>
+            /// <seealso cref="UnityEngine.InputSystem.InputAction.started" />
+            /// <seealso cref="UnityEngine.InputSystem.InputAction.performed" />
+            /// <seealso cref="UnityEngine.InputSystem.InputAction.canceled" />
+            void OnFocusSelection(InputAction.CallbackContext context);
+            /// <summary>
+            /// Method invoked when associated input action "SaveCamera" is either <see cref="UnityEngine.InputSystem.InputAction.started" />, <see cref="UnityEngine.InputSystem.InputAction.performed" /> or <see cref="UnityEngine.InputSystem.InputAction.canceled" />.
+            /// </summary>
+            /// <seealso cref="UnityEngine.InputSystem.InputAction.started" />
+            /// <seealso cref="UnityEngine.InputSystem.InputAction.performed" />
+            /// <seealso cref="UnityEngine.InputSystem.InputAction.canceled" />
+            void OnSaveCamera(InputAction.CallbackContext context);
+            /// <summary>
+            /// Method invoked when associated input action "RestoreCamera" is either <see cref="UnityEngine.InputSystem.InputAction.started" />, <see cref="UnityEngine.InputSystem.InputAction.performed" /> or <see cref="UnityEngine.InputSystem.InputAction.canceled" />.
+            /// </summary>
+            /// <seealso cref="UnityEngine.InputSystem.InputAction.started" />
+            /// <seealso cref="UnityEngine.InputSystem.InputAction.performed" />
+            /// <seealso cref="UnityEngine.InputSystem.InputAction.canceled" />
+            void OnRestoreCamera(InputAction.CallbackContext context);
         }
         /// <summary>
         /// Interface to implement callback methods for all input action callbacks associated with input actions defined by "Window" which allows adding and removing callbacks.

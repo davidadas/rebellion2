@@ -104,7 +104,8 @@ public sealed class NormalizedSliderView : MonoBehaviour
         int thumbX = Mathf.RoundToInt(
             Mathf.Clamp01(value) * Mathf.Max(0, sliderWidth - thumbWidth)
         );
-        UILayout.SetSourceRect(thumbRect, thumbX, 0, thumbWidth, thumbHeight);
+        int thumbY = Mathf.Max(0, (GetRectHeight(sliderRect) - thumbHeight) / 2);
+        UILayout.SetSourceRect(thumbRect, thumbX, thumbY, thumbWidth, thumbHeight);
     }
 
     /// <summary>

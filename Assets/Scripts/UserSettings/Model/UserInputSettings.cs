@@ -15,31 +15,32 @@ public sealed class UserInputSettings
     public float TacticalPanSpeed = 1f;
     public float TacticalOrbitSpeed = 1f;
     public float TacticalPanBoost = DefaultTacticalPanBoost;
+    public float TacticalZoomSpeed = 1f;
+    public bool TacticalInvertOrbitX;
+    public bool TacticalInvertOrbitY;
+    public bool TacticalInvertZoom;
 
     /// <summary>
     /// Restores usable camera speeds when a profile omits them or stores invalid values.
     /// </summary>
     public void Normalize()
     {
-        TacticalPanSpeed =
-            float.IsFinite(TacticalPanSpeed) && TacticalPanSpeed > 0
-                ? Math.Clamp(
-                    TacticalPanSpeed,
-                    MinimumTacticalCameraSpeed,
-                    MaximumTacticalCameraSpeed
-                )
-                : 1f;
-        TacticalOrbitSpeed =
-            float.IsFinite(TacticalOrbitSpeed) && TacticalOrbitSpeed > 0
-                ? Math.Clamp(
-                    TacticalOrbitSpeed,
-                    MinimumTacticalCameraSpeed,
-                    MaximumTacticalCameraSpeed
-                )
-                : 1f;
+        TacticalPanSpeed = NormalizeCameraSpeed(TacticalPanSpeed);
+        TacticalOrbitSpeed = NormalizeCameraSpeed(TacticalOrbitSpeed);
+        TacticalZoomSpeed = NormalizeCameraSpeed(TacticalZoomSpeed);
         TacticalPanBoost =
             float.IsFinite(TacticalPanBoost) && TacticalPanBoost > 0
                 ? Math.Clamp(TacticalPanBoost, 1f, MaximumTacticalPanBoost)
                 : DefaultTacticalPanBoost;
     }
+
+    /// <summary>
+    /// Clamps valid sensitivity and replaces invalid or missing values.
+    /// </summary>
+    /// <param name="speed">The stored sensitivity.</param>
+    /// <returns>A usable speed multiplier.</returns>
+    private static float NormalizeCameraSpeed(float speed) =>
+        float.IsFinite(speed) && speed > 0
+            ? Math.Clamp(speed, MinimumTacticalCameraSpeed, MaximumTacticalCameraSpeed)
+            : 1f;
 }

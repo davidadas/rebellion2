@@ -129,7 +129,8 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             badge.onClick.Invoke();
             _controller.RenderWindows();
             Assert.IsTrue(
-                view.GetComponentsInChildren<TextMeshProUGUI>(true).Any(text => text.text == "...")
+                view.GetComponentsInChildren<TextMeshProUGUI>(true)
+                    .Any(text => text.text == "Press key")
             );
             Assert.IsTrue(_controller.TryCancel());
             Assert.IsTrue(_controller.IsOpen);
@@ -148,7 +149,7 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
                     .GetInputManager()
                     .Asset.FindAction("Strategy/ShowTroopers", true);
                 oldAction.ApplyBindingOverride(0, "<Keyboard>/t");
-                OptionsMenuView view = OpenAndRender(OptionsMenuTab.Controls);
+                OptionsMenuView view = OpenStrategyControls();
                 TextMeshProUGUI label = view.GetComponentsInChildren<TextMeshProUGUI>(true)
                     .Single(text => text.text == "Increase Game Speed");
                 string row = label.name.Substring("BindingAction".Length);
@@ -184,7 +185,7 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
                 badge.onClick.Invoke();
                 _controller.RenderWindows();
                 Assert.AreEqual(
-                    "...",
+                    "Press key",
                     view.GetComponentsInChildren<TextMeshProUGUI>(true)
                         .Single(text => text.name == "BindingPrimaryKey" + row)
                         .text
@@ -369,7 +370,7 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
 
             tabs[(int)OptionsMenuTab.Controls].onClick.Invoke();
             _controller.RenderWindows();
-            Assert.IsTrue(GetField<GameObject>(view, "_controlsPage").activeSelf);
+            Assert.IsTrue(view.Controls.gameObject.activeSelf);
 
             tabs[(int)OptionsMenuTab.Mods].onClick.Invoke();
             _controller.RenderWindows();
@@ -1827,12 +1828,25 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         /// <returns>The settings view after recovery has rendered.</returns>
         private OptionsMenuView CreateFailedRebindView()
         {
-            OptionsMenuView view = OpenAndRender(OptionsMenuTab.Controls);
+            OptionsMenuView view = OpenStrategyControls();
             _failNextDirty = true;
             LogAssert.Expect(LogType.Error, new Regex("Shortcut rebinding failed:"));
             GetRebindBadge(view, "Increase Game Speed").onClick.Invoke();
             InputSystem.Update();
             _controller.RenderWindows();
+            return view;
+        }
+
+        /// <summary>
+        /// Opens strategy bindings through the Controls scope button.
+        /// </summary>
+        /// <returns>The active Options view.</returns>
+        private OptionsMenuView OpenStrategyControls()
+        {
+            OptionsMenuView view = OpenAndRender(OptionsMenuTab.Controls);
+            view.GetComponentsInChildren<Button>(true)
+                .Single(button => button.name == "StrategyControlsTab")
+                .onClick.Invoke();
             return view;
         }
 

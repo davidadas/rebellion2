@@ -344,7 +344,7 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
                     Assert.IsFalse(manager.TrySaveBindingOverrides(out _));
                     session.BeginRebind(row, true);
                     session.RestoreDefault(row);
-                    session.RestoreAllDefaults();
+                    session.RestoreMapDefaults("Strategy");
                     Assert.AreEqual(-1, session.ListeningRow);
                     Assert.DoesNotThrow(session.Rebuild);
                     Assert.AreEqual(
@@ -883,7 +883,7 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             session.Rebuild();
 
             OptionsBindingRow row = session.Rows.Single(row => row.Action == "Open Game Menu");
-            Assert.IsFalse(row.IsHeader);
+            Assert.AreEqual("Global", row.MapName);
             Assert.AreEqual("SHIFT+ESC", row.Primary);
             Assert.IsFalse(row.PrimaryEditable);
             int chord = FindBinding(openGameMenu, "PrimaryChord");
@@ -1169,7 +1169,7 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         }
 
         [Test]
-        public void RestoreAllDefaults_MultipleBindings_RemovesEveryOverride()
+        public void RestoreMapDefaults_Strategy_LeavesOverridesOnOtherPages()
         {
             InputAction troopers = _inputManager.Asset.FindAction("Strategy/ShowTroopers", true);
             InputAction quickSave = _inputManager.Asset.FindAction("Global/QuickSave", true);
@@ -1178,13 +1178,12 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             using OptionsBindingSession session = new OptionsBindingSession(_inputManager);
             session.Rebuild();
 
-            session.RestoreAllDefaults();
+            session.RestoreMapDefaults("Strategy");
 
-            Assert.IsFalse(
-                _inputManager
-                    .Asset.actionMaps.SelectMany(map => map.actions)
-                    .SelectMany(action => action.bindings)
-                    .Any(binding => binding.hasOverrides)
+            Assert.IsFalse(troopers.bindings.Any(binding => binding.hasOverrides));
+            Assert.AreEqual(
+                "<Keyboard>/m",
+                quickSave.bindings[FindBinding(quickSave, "Primary")].effectivePath
             );
         }
 

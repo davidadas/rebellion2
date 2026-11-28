@@ -61,32 +61,32 @@ public sealed class OptionsModRow
 /// </summary>
 public sealed class OptionsBindingRow
 {
+    public string MapName { get; }
     public string Action { get; }
     public string Primary { get; }
     public string Secondary { get; }
-    public bool IsHeader { get; }
     public bool PrimaryEditable { get; }
 
     /// <summary>
     /// Creates a binding row.
     /// </summary>
+    /// <param name="mapName">The authored input action map.</param>
     /// <param name="action">The human-readable action name.</param>
     /// <param name="primary">The primary bound keys.</param>
     /// <param name="secondary">The secondary bound keys, if any.</param>
-    /// <param name="isHeader">Whether this row is a group header rather than a bindable action.</param>
     /// <param name="primaryEditable">Whether the primary binding can be changed.</param>
     public OptionsBindingRow(
+        string mapName,
         string action,
         string primary,
         string secondary = "",
-        bool isHeader = false,
         bool primaryEditable = true
     )
     {
+        MapName = mapName;
         Action = action ?? string.Empty;
         Primary = primary ?? string.Empty;
         Secondary = secondary ?? string.Empty;
-        IsHeader = isHeader;
         PrimaryEditable = primaryEditable;
     }
 }
@@ -207,7 +207,8 @@ public sealed class OptionsMenuRenderData
     public bool AnalyticsEnabled { get; }
 
     public IReadOnlyList<float> Volumes { get; }
-    public Vector3 TacticalCameraSpeeds { get; }
+    public UserInputSettings InputSettings { get; }
+    public bool InTacticalCombat { get; }
 
     public IReadOnlyList<OptionsBindingRow> Bindings { get; }
     public IReadOnlyList<OptionsSaveSlot> SaveSlots { get; }
@@ -252,7 +253,8 @@ public sealed class OptionsMenuRenderData
     /// <param name="statusMessage">The result of the most recent settings action.</param>
     /// <param name="statusIsError">Whether the settings status represents an error.</param>
     /// <param name="canLoad">Whether the owning interaction permits saved-game loading.</param>
-    /// <param name="tacticalCameraSpeeds">The pan, orbit, and pan boost multipliers.</param>
+    /// <param name="inputSettings">The current user input settings.</param>
+    /// <param name="inTacticalCombat">Whether this menu belongs to a space battle.</param>
     public OptionsMenuRenderData(
         int x,
         int y,
@@ -282,13 +284,14 @@ public sealed class OptionsMenuRenderData
         string statusMessage = "",
         bool statusIsError = false,
         bool canLoad = true,
-        Vector3? tacticalCameraSpeeds = null
+        UserInputSettings inputSettings = null,
+        bool inTacticalCombat = false
     )
     {
         X = x;
         Y = y;
-        TacticalCameraSpeeds =
-            tacticalCameraSpeeds ?? new Vector3(1f, 1f, UserInputSettings.DefaultTacticalPanBoost);
+        InputSettings = inputSettings ?? new UserInputSettings();
+        InTacticalCombat = inTacticalCombat;
         ActiveTab = activeTab;
         ResolutionLabel = resolutionLabel ?? string.Empty;
         FullScreenLabel = fullScreenLabel ?? string.Empty;

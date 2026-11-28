@@ -27,6 +27,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     private readonly IReadOnlyList<InstalledContentPack> _availablePacks;
     private readonly bool _showModsTab;
     private readonly bool _allowSaveLoad;
+    private readonly bool _inTacticalCombat;
 
     private readonly OptionsSettingsSession _settingsSession;
     private readonly OptionsBindingSession _bindingSession;
@@ -74,6 +75,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     /// <param name="showModsTab">Whether the owning scene exposes content management.</param>
     /// <param name="getSavedGames">Lists saves through the active persistence owner's role visibility policy.</param>
     /// <param name="allowSaveLoad">Whether the owning interaction permits saved-game operations.</param>
+    /// <param name="inTacticalCombat">Whether this menu belongs to a space battle.</param>
     public OptionsMenuController(
         OptionsMenuView prefab,
         Transform windowParent,
@@ -87,7 +89,8 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         SaveGameManager saveGameManager,
         bool showModsTab = true,
         Func<IReadOnlyList<SaveGameEntry>> getSavedGames = null,
-        bool allowSaveLoad = true
+        bool allowSaveLoad = true,
+        bool inTacticalCombat = false
     )
     {
         _prefab = prefab;
@@ -104,6 +107,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
             saveGameManager ?? throw new ArgumentNullException(nameof(saveGameManager));
         _showModsTab = showModsTab;
         _allowSaveLoad = allowSaveLoad;
+        _inTacticalCombat = inTacticalCombat;
         _getSavedGames = getSavedGames ?? (() => _saveGameManager.GetSavedGames());
         _contentAssets = _bootstrap.GetContentAssets();
         _factionThemeLibrary = new FactionThemeLibrary(
@@ -275,7 +279,8 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
                 _statusMessage,
                 _statusIsError,
                 canLoad: _allowSaveLoad,
-                tacticalCameraSpeeds: _settingsSession.TacticalCameraSpeeds
+                inputSettings: _settingsSession.Input,
+                inTacticalCombat: _inTacticalCombat
             )
         );
     }
@@ -533,8 +538,8 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         target.DefaultsRequested += HandleDefaults;
         target.ConfirmAccepted += HandleConfirmAccepted;
         target.ConfirmDeclined += HandleConfirmDeclined;
-        target.RebindRequested += HandleRebindRequested;
-        target.BindingRestoreRequested += HandleBindingRestoreRequested;
+        target.Controls.RebindRequested += HandleRebindRequested;
+        target.Controls.BindingRestoreRequested += HandleBindingRestoreRequested;
         target.MainMenuRequested += HandleMainMenuRequested;
         target.QuitRequested += HandleQuitRequested;
         target.TacticalToggleRequested += HandleTacticalToggle;
@@ -551,7 +556,8 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         target.FullScreenStepRequested += HandleFullScreenStep;
         target.GraphicsStepRequested += HandleGraphicsStep;
         target.VolumeChanged += HandleVolumeChanged;
-        target.TacticalCameraSpeedChanged += HandleTacticalCameraSpeedChanged;
+        target.Controls.CameraSpeedChanged += HandleTacticalCameraSpeedChanged;
+        target.Controls.CameraInversionRequested += HandleTacticalCameraInversionRequested;
         target.Destroyed += HandleViewDestroyed;
     }
 
@@ -961,9 +967,19 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
                 RequestConfirm("Reset volume to defaults?", ApplyActiveDefaults);
                 break;
             case OptionsMenuTab.Controls:
+                string bindingMap = _view.Controls.ActiveMap;
+                bool spaceCombat = bindingMap == "Tactical";
                 RequestConfirm(
-                    "Reset key bindings and camera speeds to defaults?",
-                    ApplyActiveDefaults
+                    spaceCombat
+                        ? "Reset space combat camera settings and shortcuts?"
+                        : "Reset the shortcuts on this page?",
+                    () =>
+                    {
+                        _bindingSession.RestoreMapDefaults(bindingMap);
+                        if (spaceCombat)
+                            _settingsSession.RestoreDefaults(OptionsMenuTab.Controls);
+                        MarkDirty();
+                    }
                 );
                 break;
             case OptionsMenuTab.Mods:
@@ -980,9 +996,6 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     /// </summary>
     private void ApplyActiveDefaults()
     {
-        if (_activeTab == OptionsMenuTab.Controls)
-            _bindingSession.RestoreAllDefaults();
-
         if (_activeTab == OptionsMenuTab.Mods)
         {
             RestoreContentDefaults();
@@ -1302,11 +1315,21 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     /// <summary>
     /// Applies a staged camera sensitivity change to the shared input settings.
     /// </summary>
-    /// <param name="index">The pan, orbit, or boost control being adjusted.</param>
+    /// <param name="setting">The camera speed control being adjusted.</param>
     /// <param name="value">The normalized slider value.</param>
-    private void HandleTacticalCameraSpeedChanged(int index, float value)
+    private void HandleTacticalCameraSpeedChanged(CameraSpeedSetting setting, float value)
     {
-        _settingsSession.SetTacticalCameraSpeed(index, value);
+        _settingsSession.SetTacticalCameraSpeed(setting, value);
+        MarkDirty();
+    }
+
+    /// <summary>
+    /// Toggles one battle camera mouse direction.
+    /// </summary>
+    /// <param name="setting">The mouse axis to invert.</param>
+    private void HandleTacticalCameraInversionRequested(CameraInversionSetting setting)
+    {
+        _settingsSession.ToggleTacticalCameraInversion(setting);
         MarkDirty();
     }
 
@@ -1331,8 +1354,8 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         destroyed.DefaultsRequested -= HandleDefaults;
         destroyed.ConfirmAccepted -= HandleConfirmAccepted;
         destroyed.ConfirmDeclined -= HandleConfirmDeclined;
-        destroyed.RebindRequested -= HandleRebindRequested;
-        destroyed.BindingRestoreRequested -= HandleBindingRestoreRequested;
+        destroyed.Controls.RebindRequested -= HandleRebindRequested;
+        destroyed.Controls.BindingRestoreRequested -= HandleBindingRestoreRequested;
         destroyed.MainMenuRequested -= HandleMainMenuRequested;
         destroyed.QuitRequested -= HandleQuitRequested;
         destroyed.TacticalToggleRequested -= HandleTacticalToggle;
@@ -1349,7 +1372,8 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         destroyed.FullScreenStepRequested -= HandleFullScreenStep;
         destroyed.GraphicsStepRequested -= HandleGraphicsStep;
         destroyed.VolumeChanged -= HandleVolumeChanged;
-        destroyed.TacticalCameraSpeedChanged -= HandleTacticalCameraSpeedChanged;
+        destroyed.Controls.CameraSpeedChanged -= HandleTacticalCameraSpeedChanged;
+        destroyed.Controls.CameraInversionRequested -= HandleTacticalCameraInversionRequested;
         destroyed.Destroyed -= HandleViewDestroyed;
         if (ReferenceEquals(destroyed, _view))
         {

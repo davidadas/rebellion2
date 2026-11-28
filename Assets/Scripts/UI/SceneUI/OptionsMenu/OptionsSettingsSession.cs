@@ -2,6 +2,21 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 
+internal enum CameraSpeedSetting
+{
+    Pan,
+    Orbit,
+    Boost,
+    Zoom,
+}
+
+internal enum CameraInversionSetting
+{
+    OrbitX,
+    OrbitY,
+    Zoom,
+}
+
 /// <summary>
 /// Manages pending changes to gameplay, graphics, audio, and input settings.
 /// </summary>
@@ -33,7 +48,8 @@ internal sealed class OptionsSettingsSession
     private UserAnalyticsConsent _snapshotAnalyticsConsent;
 
     private float[] _snapshotVolumes = Array.Empty<float>();
-    private Vector3 _snapshotTacticalCameraSpeeds;
+    private (float Pan, float Orbit, float Boost, float Zoom) _snapshotCameraSpeeds;
+    private (bool OrbitX, bool OrbitY, bool Zoom) _snapshotCameraInversion;
     private int _snapshotResolutionWidth;
     private int _snapshotResolutionHeight;
     private int _snapshotFullScreenMode;
@@ -63,9 +79,16 @@ internal sealed class OptionsSettingsSession
     internal UserInterfaceSettings UserInterface => _userSettings.Settings.UserInterface;
 
     internal UserAudioSettings Audio => _userSettings.Settings.Audio;
-    private UserInputSettings Input => _userSettings.Settings.Input;
-    internal Vector3 TacticalCameraSpeeds =>
-        new(Input.TacticalPanSpeed, Input.TacticalOrbitSpeed, Input.TacticalPanBoost);
+    internal UserInputSettings Input => _userSettings.Settings.Input;
+    private (float Pan, float Orbit, float Boost, float Zoom) CameraSpeeds =>
+        (
+            Input.TacticalPanSpeed,
+            Input.TacticalOrbitSpeed,
+            Input.TacticalPanBoost,
+            Input.TacticalZoomSpeed
+        );
+    private (bool OrbitX, bool OrbitY, bool Zoom) TacticalCameraInversion =>
+        (Input.TacticalInvertOrbitX, Input.TacticalInvertOrbitY, Input.TacticalInvertZoom);
 
     internal UserAnalyticsSettings Analytics => _userSettings.Settings.Analytics;
 
@@ -125,9 +148,14 @@ internal sealed class OptionsSettingsSession
     {
         for (int channel = 0; channel < _snapshotVolumes.Length; channel++)
             SetVolumeValue(channel, _snapshotVolumes[channel]);
-        Input.TacticalPanSpeed = _snapshotTacticalCameraSpeeds.x;
-        Input.TacticalOrbitSpeed = _snapshotTacticalCameraSpeeds.y;
-        Input.TacticalPanBoost = _snapshotTacticalCameraSpeeds.z;
+        (
+            Input.TacticalPanSpeed,
+            Input.TacticalOrbitSpeed,
+            Input.TacticalPanBoost,
+            Input.TacticalZoomSpeed
+        ) = _snapshotCameraSpeeds;
+        (Input.TacticalInvertOrbitX, Input.TacticalInvertOrbitY, Input.TacticalInvertZoom) =
+            _snapshotCameraInversion;
 
         Video.ResolutionWidth = _snapshotResolutionWidth;
         Video.ResolutionHeight = _snapshotResolutionHeight;
@@ -192,6 +220,10 @@ internal sealed class OptionsSettingsSession
                 Input.TacticalPanSpeed = 1f;
                 Input.TacticalOrbitSpeed = 1f;
                 Input.TacticalPanBoost = UserInputSettings.DefaultTacticalPanBoost;
+                Input.TacticalZoomSpeed = 1f;
+                Input.TacticalInvertOrbitX = false;
+                Input.TacticalInvertOrbitY = false;
+                Input.TacticalInvertZoom = false;
                 break;
             default:
                 return;
@@ -203,29 +235,55 @@ internal sealed class OptionsSettingsSession
     /// <summary>
     /// Updates one tactical camera speed from its Controls slider.
     /// </summary>
-    /// <param name="index">The pan, orbit, or pan boost slider index.</param>
+    /// <param name="setting">The camera speed being changed.</param>
     /// <param name="value">The normalized slider value.</param>
-    internal void SetTacticalCameraSpeed(int index, float value)
+    internal void SetTacticalCameraSpeed(CameraSpeedSetting setting, float value)
     {
         float speed = Mathf.Lerp(
             UserInputSettings.MinimumTacticalCameraSpeed,
             UserInputSettings.MaximumTacticalCameraSpeed,
             value
         );
-        switch (index)
+        switch (setting)
         {
-            case 0:
+            case CameraSpeedSetting.Pan:
                 Input.TacticalPanSpeed = speed;
                 break;
-            case 1:
+            case CameraSpeedSetting.Orbit:
                 Input.TacticalOrbitSpeed = speed;
                 break;
-            case 2:
+            case CameraSpeedSetting.Boost:
                 Input.TacticalPanBoost = Mathf.Lerp(
                     1f,
                     UserInputSettings.MaximumTacticalPanBoost,
                     value
                 );
+                break;
+            case CameraSpeedSetting.Zoom:
+                Input.TacticalZoomSpeed = speed;
+                break;
+            default:
+                return;
+        }
+        RefreshDirtyState();
+    }
+
+    /// <summary>
+    /// Updates the direction of one tactical mouse gesture.
+    /// </summary>
+    /// <param name="setting">The mouse axis being changed.</param>
+    internal void ToggleTacticalCameraInversion(CameraInversionSetting setting)
+    {
+        switch (setting)
+        {
+            case CameraInversionSetting.OrbitX:
+                Input.TacticalInvertOrbitX = !Input.TacticalInvertOrbitX;
+                break;
+            case CameraInversionSetting.OrbitY:
+                Input.TacticalInvertOrbitY = !Input.TacticalInvertOrbitY;
+                break;
+            case CameraInversionSetting.Zoom:
+                Input.TacticalInvertZoom = !Input.TacticalInvertZoom;
                 break;
             default:
                 return;
@@ -514,7 +572,8 @@ internal sealed class OptionsSettingsSession
     /// </summary>
     private void CaptureSnapshot()
     {
-        _snapshotTacticalCameraSpeeds = TacticalCameraSpeeds;
+        _snapshotCameraSpeeds = CameraSpeeds;
+        _snapshotCameraInversion = TacticalCameraInversion;
         _snapshotVolumes = GetVolumes();
         _snapshotResolutionWidth = Video.ResolutionWidth;
         _snapshotResolutionHeight = Video.ResolutionHeight;
@@ -649,7 +708,8 @@ internal sealed class OptionsSettingsSession
 
         IsDirty =
             _inputDiffersFromSnapshot
-            || !TacticalCameraSpeeds.Equals(_snapshotTacticalCameraSpeeds);
+            || CameraSpeeds != _snapshotCameraSpeeds
+            || TacticalCameraInversion != _snapshotCameraInversion;
     }
 
     /// <summary>

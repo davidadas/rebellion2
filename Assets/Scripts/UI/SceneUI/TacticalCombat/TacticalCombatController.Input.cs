@@ -14,6 +14,14 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         private const float _keyboardPanSpeed = 0.35f;
         private const float _keyboardOrbitStepsPerSecond = 10f;
         private const float _mouseOrbitStepsPerViewport = 24f;
+        private static readonly (string Action, TacticalCombatControl Control)[] _cameraShortcuts =
+        {
+            ("ZoomIn", TacticalCombatControl.CameraZoomIn),
+            ("ZoomOut", TacticalCombatControl.CameraZoomOut),
+            ("FocusSelection", TacticalCombatControl.FocusCamera),
+            ("SaveCamera", TacticalCombatControl.SaveCamera),
+            ("RestoreCamera", TacticalCombatControl.RestoreCamera),
+        };
 
         private bool CanUseBattleInput =>
             _ready
@@ -76,7 +84,13 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                 }
                 return true;
             }
-            if (TacticalCombatKeyboard.TryGetCameraControl(key, out TacticalCombatControl control))
+            if (
+                _tacticalInput == null
+                && TacticalCombatKeyboard.TryGetCameraControl(
+                    key,
+                    out TacticalCombatControl control
+                )
+            )
             {
                 _view.ApplyFrameKeyboardActivation(control, pressed);
                 return true;
@@ -119,6 +133,23 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         }
 
         /// <summary>
+        /// Applies a shared shortcut transition to its camera button.
+        /// </summary>
+        /// <param name="context">The Input System action transition.</param>
+        private void HandleCameraShortcut(InputAction.CallbackContext context)
+        {
+            if (!CanUseBattleInput || (!context.performed && !context.canceled))
+                return;
+            foreach ((string action, TacticalCombatControl button) in _cameraShortcuts)
+            {
+                if (context.action.name != action)
+                    continue;
+                _view.ApplyFrameKeyboardActivation(button, context.performed);
+                return;
+            }
+        }
+
+        /// <summary>
         /// Routes primary-camera controls while retaining the selected participant's live focus.
         /// </summary>
         /// <param name="command">The requested camera operation.</param>
@@ -136,7 +167,8 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                 command is TacticalCombatCameraCommand.ZoomIn or TacticalCombatCameraCommand.ZoomOut
             )
                 _view.Renderer.QueueZoom(
-                    command == TacticalCombatCameraCommand.ZoomIn ? steps : -steps
+                    (command == TacticalCombatCameraCommand.ZoomIn ? steps : -steps)
+                        * _inputSettings.TacticalZoomSpeed
                 );
             else if (
                 command
@@ -166,7 +198,13 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             if (!CanUseBattleInput || eventData.scrollDelta.y == 0)
                 return;
             Vector2 point = _view.GetViewportPoint(eventData.position, eventData.enterEventCamera);
-            _view.Renderer.QueueZoom(point, Mathf.Clamp(eventData.scrollDelta.y, -8f, 8f));
+            float direction = _inputSettings.TacticalInvertZoom ? -1f : 1f;
+            _view.Renderer.QueueZoom(
+                point,
+                Mathf.Clamp(eventData.scrollDelta.y, -8f, 8f)
+                    * _inputSettings.TacticalZoomSpeed
+                    * direction
+            );
         }
 
         /// <summary>
@@ -188,10 +226,14 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             Vector2 current = _view.GetViewportPoint(eventData.position, camera);
             Vector2 drag = current - previous;
             if (eventData.button == PointerEventData.InputButton.Right)
+            {
+                float horizontal = _inputSettings.TacticalInvertOrbitX ? -drag.x : drag.x;
+                float vertical = _inputSettings.TacticalInvertOrbitY ? drag.y : -drag.y;
                 _view.Renderer.Orbit(
-                    new Vector2(drag.x, -drag.y)
+                    new Vector2(horizontal, vertical)
                         * (_mouseOrbitStepsPerViewport * _inputSettings.TacticalOrbitSpeed)
                 );
+            }
             else
                 _view.Renderer.PanViewport(-drag * _inputSettings.TacticalPanSpeed);
         }
@@ -218,7 +260,8 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                         or TacticalCombatCameraCommand.ZoomOut
                 )
                     _view.Renderer.ZoomHeld(
-                        command == TacticalCombatCameraCommand.ZoomIn ? steps : -steps
+                        (command == TacticalCombatCameraCommand.ZoomIn ? steps : -steps)
+                            * _inputSettings.TacticalZoomSpeed
                     );
                 else
                     ApplyCameraCommand(command, steps);

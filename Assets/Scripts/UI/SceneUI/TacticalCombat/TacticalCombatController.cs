@@ -185,7 +185,11 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                     _session.BeginArrival(arrival);
             }
             CaptureHeldKeys();
-            _tacticalInput?.Enable();
+            if (_tacticalInput != null)
+            {
+                _tacticalInput.actionTriggered += HandleCameraShortcut;
+                _tacticalInput.Enable();
+            }
             _ready = true;
             RefreshHud();
             RefreshControls();
@@ -241,7 +245,11 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             if (_disposed)
                 return;
             _disposed = true;
-            _tacticalInput?.Disable();
+            if (_tacticalInput != null)
+            {
+                _tacticalInput.actionTriggered -= HandleCameraShortcut;
+                _tacticalInput.Disable();
+            }
             _cutscenes?.Dispose();
             _cutscenes = null;
             _moviePresentation?.Dispose();
