@@ -255,5 +255,54 @@ namespace Rebellion.Tests.Managers
                 Object.DestroyImmediate(target);
             }
         }
+
+        [Test]
+        public void Apply_LateRenderTargetCamera_SelectsRendererBeforeStackRendering()
+        {
+            if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
+                Assert.Ignore("Rendering a camera stack requires a graphics device.");
+
+            _manager.Apply(new UserVideoSettings { AmbientOcclusion = true });
+            UniversalAdditionalCameraData configuredCamera =
+                _cameraObject.GetComponent<UniversalAdditionalCameraData>();
+            UniversalRenderPipelineAsset pipeline = (UniversalRenderPipelineAsset)
+                GraphicsSettings.defaultRenderPipeline;
+            int initialRenderer = System.Array.FindIndex(
+                pipeline.rendererDataList.ToArray(),
+                data =>
+                    data?.rendererFeatures.Exists(feature =>
+                        feature is ScreenSpaceAmbientOcclusion && feature.isActive
+                    ) == false
+            );
+            Assert.GreaterOrEqual(initialRenderer, 0);
+
+            GameObject lateCamera = new GameObject("Late Render Target Camera", typeof(Camera));
+            Camera camera = lateCamera.GetComponent<Camera>();
+            camera.enabled = false;
+            camera.clearFlags = CameraClearFlags.SolidColor;
+            camera.cullingMask = 0;
+            UniversalAdditionalCameraData cameraData =
+                lateCamera.AddComponent<UniversalAdditionalCameraData>();
+            cameraData.volumeLayerMask = 1 << GraphicsManager.RuntimeVolumeLayer;
+            cameraData.SetRenderer(initialRenderer);
+            RenderTexture target = new RenderTexture(16, 16, 24, RenderTextureFormat.ARGB32);
+            try
+            {
+                Assert.AreNotSame(
+                    configuredCamera.scriptableRenderer,
+                    cameraData.scriptableRenderer
+                );
+                RenderPipeline.SubmitRenderRequest(
+                    camera,
+                    new RenderPipeline.StandardRequest { destination = target }
+                );
+                Assert.AreSame(configuredCamera.scriptableRenderer, cameraData.scriptableRenderer);
+            }
+            finally
+            {
+                Object.DestroyImmediate(lateCamera);
+                Object.DestroyImmediate(target);
+            }
+        }
     }
 }
