@@ -5123,7 +5123,7 @@ public static class StrategyViewPrefabBuilder
         rowHeader.color = Color.gray;
         rowHeader.fontSize = 11;
         rowHeader.alignment = TextAlignmentOptions.TopLeft;
-        SetSourceRect(rowHeader.rectTransform, 35, 3, 330, 16);
+        SetSourceRect(rowHeader.rectTransform, 22, 3, 330, 16);
         AssignReference(rowTemplate, "hitAreaImage", rowHitArea);
         AssignReference(rowTemplate, "selectionImage", rowSelection);
         AssignReference(rowTemplate, "iconImage", rowIcon);
