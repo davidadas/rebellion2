@@ -351,7 +351,17 @@ namespace Rebellion.Tactical
                 )
             )
                 return;
-            if (Kind == TacticalCombatSelectionKind.SingleObject)
+            if (
+                Kind == TacticalCombatSelectionKind.CapitalShips
+                || Kind == TacticalCombatSelectionKind.SingleObject
+                    && CanSelectCapitalShip(_primary)
+            )
+            {
+                if (Kind == TacticalCombatSelectionKind.CapitalShips)
+                    Notify(0x77, 0xf5);
+                _session.SetCapitalShipAttackMode(_members.Where(CanSelectCapitalShip), close);
+            }
+            else if (Kind == TacticalCombatSelectionKind.SingleObject)
                 _session.CreateGroup(new[] { _primary }).SetAttackMode(close);
             else if (IsMultiSelection)
                 ApplyMultiple(group => group.SetAttackMode(close), 0x6f, 0xed);

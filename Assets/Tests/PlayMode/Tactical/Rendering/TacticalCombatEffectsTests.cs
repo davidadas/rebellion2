@@ -159,6 +159,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                         {
                             WeaponType = template.Weapon,
                             MinCooldownSeconds = 1,
+                            FireIndependently = true,
                             ShotsPerVolley = 3,
                             FireIntervalSeconds = 0.25f,
                         },

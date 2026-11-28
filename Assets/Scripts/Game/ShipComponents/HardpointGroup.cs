@@ -165,6 +165,7 @@ namespace Rebellion.Game.ShipComponents
         public string FiringSound { get; set; }
         public float FireIntervalSeconds { get; set; }
         public int ShotsPerVolley { get; set; } = 1;
+        public bool? FireIndependently { get; set; }
         public double? MinCooldownSeconds { get; set; }
         public double? MaxCooldownSeconds { get; set; }
         public double? Accuracy { get; set; }
@@ -179,11 +180,7 @@ namespace Rebellion.Game.ShipComponents
                 HardpointWeaponType.MissileLauncher or HardpointWeaponType.TorpedoLauncher => true,
                 HardpointWeaponType.LaserCannon
                 or HardpointWeaponType.Turbolaser
-                or HardpointWeaponType.IonCannon => MinCooldownSeconds.HasValue
-                    || MaxCooldownSeconds.HasValue
-                    || Accuracy.HasValue
-                    || AccuracyByTarget?.Count > 0
-                    || Projectile?.DamageMultiplierByTarget?.Count > 0,
+                or HardpointWeaponType.IonCannon => FireIndependently == true,
                 _ => false,
             };
 
@@ -213,6 +210,7 @@ namespace Rebellion.Game.ShipComponents
                 FiringSound = FiringSound,
                 FireIntervalSeconds = FireIntervalSeconds,
                 ShotsPerVolley = ShotsPerVolley,
+                FireIndependently = FireIndependently,
                 MinCooldownSeconds = MinCooldownSeconds,
                 MaxCooldownSeconds = MaxCooldownSeconds,
                 Accuracy = Accuracy,

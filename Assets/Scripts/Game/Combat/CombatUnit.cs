@@ -521,9 +521,26 @@ namespace Rebellion.Game.Combat
         /// <returns>Timers bound to the unit's independently fired weapons.</returns>
         internal IReadOnlyList<WeaponTimer> GetWeaponTimers()
         {
-            if (_weaponTimersBound || _weaponTimers != null)
+            if (_weaponTimersBound)
                 return _weaponTimers is { } saved ? saved : Array.Empty<WeaponTimer>();
             _weaponTimersBound = true;
+            if (_weaponTimers != null)
+            {
+                // A timer in a legacy battle save identifies a mount that was already firing independently.
+                foreach (WeaponTimer timer in _weaponTimers)
+                {
+                    if ((uint)timer.Arc >= (uint)Batteries.Count)
+                        continue;
+                    List<Hardpoint> hardpoints = Batteries[(int)timer.Arc].GetHardpoints();
+                    if (
+                        (uint)timer.HardpointIndex < (uint)hardpoints.Count
+                        && hardpoints[timer.HardpointIndex].Weapon
+                            is { FiresIndependently: false } weapon
+                    )
+                        weapon.FireIndependently ??= true;
+                }
+                return _weaponTimers;
+            }
             foreach (HardpointGroup battery in Batteries)
             {
                 List<Hardpoint> hardpoints = battery.GetHardpoints();

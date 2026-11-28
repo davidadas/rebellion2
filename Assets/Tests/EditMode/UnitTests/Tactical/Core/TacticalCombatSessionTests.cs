@@ -105,6 +105,7 @@ namespace Rebellion.Tests.Tactical
                             Range = 100,
                             ShotsPerVolley = 4,
                             FireIntervalSeconds = 0.2f,
+                            Accuracy = 0,
                             Projectile = new() { Damage = 12.5 },
                         },
                     }
@@ -135,6 +136,7 @@ namespace Rebellion.Tests.Tactical
             );
             Assert.That(total, Is.EqualTo(16).Within(0.00001));
             Assert.That(session.GetUnit("b").Hull, Is.EqualTo(984).Within(0.00001));
+            Assert.IsEmpty(session.GetUnit("a").GetWeaponTimers());
         }
 
         [Test]
@@ -155,6 +157,7 @@ namespace Rebellion.Tests.Tactical
                             Weapon = new()
                             {
                                 WeaponType = HardpointWeaponType.LaserCannon,
+                                FireIndependently = true,
                                 Range = 100,
                                 MinCooldownSeconds = cooldown,
                                 ShotsPerVolley = 2,
@@ -187,6 +190,19 @@ namespace Rebellion.Tests.Tactical
                 1000 - 2 * shots.Sum(weapon => weapon.Count),
                 session.GetUnit("b").Hull
             );
+
+            TacticalCombatSession coarse = CreateSession(source, target);
+            int[] coarseShots = new int[2];
+            coarse.ShotFired += shot => coarseShots[shot.HardpointIndex.Value]++;
+            coarse.Advance(5);
+            for (int time = 5; time < 5300; )
+            {
+                int frame = Math.Min(250, 5300 - time);
+                coarse.Advance(frame);
+                time += frame;
+            }
+            CollectionAssert.AreEqual(shots.Select(weapon => weapon.Count), coarseShots);
+            Assert.AreEqual(session.GetUnit("b").Hull, coarse.GetUnit("b").Hull);
         }
 
         [TestCase(0, 0)]

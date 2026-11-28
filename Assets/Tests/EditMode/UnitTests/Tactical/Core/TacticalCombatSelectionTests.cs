@@ -311,6 +311,39 @@ namespace Rebellion.Tests.Tactical
             Assert.IsTrue(playback.Loop);
         }
 
+        [Test]
+        public void RequestAttackMode_PartialCapitalFormation_KeepsOrdersForBothGroups()
+        {
+            Encounter encounter = Create(11);
+            CombatUnit[] selected = { encounter.Friendly[0], encounter.Friendly[8] };
+            CombatUnit unselected = encounter.Friendly[9];
+            TacticalCombatGroup source = encounter.Session.GetRequestedGroup(selected[0]);
+            encounter.Session.AddGroupMember(source, selected[1]);
+            encounter.Session.AddGroupMember(source, unselected);
+            encounter.Session.SetOrder(source, TacticalCombatOrder.LeftHook);
+            encounter.Session.SetTarget(source, encounter.Enemy);
+            Vector3 waypoint = new(10, 0, 10);
+            encounter.Session.SetWaypoint(source, waypoint);
+            encounter.Selection.QueueCapitalShipSelection(selected);
+            encounter.Selection.ProcessPendingCommands();
+
+            encounter.Selection.RequestAttackMode(true);
+
+            TacticalCombatGroup split = encounter.Session.GetRequestedGroup(selected[0]);
+            Assert.AreSame(split, encounter.Session.GetRequestedGroup(selected[1]));
+            Assert.AreSame(source, encounter.Session.GetRequestedGroup(unselected));
+            CollectionAssert.AreEqual(selected, split.RequestedMembers);
+            CollectionAssert.AreEqual(new[] { unselected }, source.RequestedMembers);
+            Assert.IsTrue(split.CloseAttack);
+            Assert.IsFalse(source.CloseAttack);
+            foreach (TacticalCombatGroup group in new[] { source, split })
+            {
+                Assert.AreEqual(TacticalCombatOrder.LeftHook, group.Order);
+                CollectionAssert.AreEqual(new[] { encounter.Enemy }, group.RequestedTargets);
+                CollectionAssert.AreEqual(new[] { waypoint }, group.RequestedWaypoints);
+            }
+        }
+
         [TestCase(true)]
         [TestCase(false)]
         public void CapitalShipSelection_IssueOrders_PreservesFullySelectedFormations(

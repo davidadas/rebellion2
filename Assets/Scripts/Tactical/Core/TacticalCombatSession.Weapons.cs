@@ -11,10 +11,10 @@ namespace Rebellion.Tactical
     {
         private readonly List<CombatUnit> _independentlyArmedUnits = new();
         private readonly SortedDictionary<double, Queue<Command>> _weaponCommands = new();
-        private double _weaponTimeMilliseconds;
+        private double? _weaponTimeMilliseconds;
 
         /// <summary>
-        /// Advances individually timed weapons using the active battle frame.
+        /// Processes independent weapons at each admitted millisecond of battle time.
         /// </summary>
         /// <param name="elapsedMilliseconds">Elapsed active battle time in milliseconds.</param>
         private void AdvanceIndependentWeapons(float elapsedMilliseconds)
@@ -26,8 +26,30 @@ namespace Rebellion.Tactical
             )
                 return;
 
-            _weaponTimeMilliseconds += elapsedMilliseconds;
-            DispatchWeaponCommands();
+            double previous = _weaponTimeMilliseconds.GetValueOrDefault();
+            if (!_weaponTimeMilliseconds.HasValue)
+            {
+                elapsedMilliseconds = Math.Min(
+                    elapsedMilliseconds,
+                    _scheduler.MillisecondsIntoPeriod
+                );
+                AdvanceIndependentWeaponsAt(0);
+            }
+            double end =
+                previous
+                + Math.Min(elapsedMilliseconds, TacticalCombatScheduler.PeriodMilliseconds);
+            for (double tick = Math.Floor(previous) + 1; tick <= end; tick++)
+                AdvanceIndependentWeaponsAt(tick);
+            _weaponTimeMilliseconds = end;
+        }
+
+        /// <summary>
+        /// Applies due shots and starts ready bursts at an admitted battle timestamp.
+        /// </summary>
+        /// <param name="time">The active weapon clock in milliseconds.</param>
+        private void AdvanceIndependentWeaponsAt(double time)
+        {
+            DispatchWeaponCommands(time);
             foreach (CombatUnit unit in _independentlyArmedUnits)
             {
                 if (
@@ -37,14 +59,14 @@ namespace Rebellion.Tactical
                     continue;
                 foreach (CombatUnit.WeaponTimer timer in unit.GetWeaponTimers())
                 {
-                    if (timer.FiringBurst || timer.ReadyAtMilliseconds > _weaponTimeMilliseconds)
+                    if (timer.FiringBurst || timer.ReadyAtMilliseconds > time)
                         continue;
                     Hardpoint mount = TacticalCombatShot.ResolveHardpoint(
                         unit,
                         timer.Arc,
                         timer.HardpointIndex
                     );
-                    if (mount?.Weapon is not WeaponData weapon)
+                    if (mount?.Weapon is not { FiresIndependently: true } weapon)
                         continue;
 
                     CombatUnit target = SelectWeaponTarget(unit, group, timer.Arc, mount);
@@ -59,10 +81,12 @@ namespace Rebellion.Tactical
                         timer.Arc,
                         timer.HardpointIndex
                     );
-                    FireInstalledWeapon(shot, weapon.VolleyShots, _weaponTimeMilliseconds);
+                    double fireTime =
+                        timer.ReadyAtMilliseconds > time - 1 ? timer.ReadyAtMilliseconds : time;
+                    FireInstalledWeapon(shot, weapon.VolleyShots, fireTime);
                 }
             }
-            DispatchWeaponCommands();
+            DispatchWeaponCommands(time);
         }
 
         /// <summary>
@@ -163,13 +187,13 @@ namespace Rebellion.Tactical
 
             Hardpoint mount = TacticalCombatShot.ResolveHardpoint(unit, arc, hardpointIndex);
             if (
-                mount?.Weapon is not WeaponData weapon
+                mount?.Weapon is not { FiresIndependently: true } weapon
                 || !CanFireIndependentWeapon(unit)
                 || !CanAimAt(unit, shot.Target, arc, mount)
             )
             {
                 timer.FiringBurst = false;
-                if (mount?.Weapon is WeaponData interrupted)
+                if (mount?.Weapon is { FiresIndependently: true } interrupted)
                     SetWeaponCooldown(timer, interrupted, now);
                 return;
             }
@@ -227,7 +251,8 @@ namespace Rebellion.Tactical
             (double minimum, double maximum) = TacticalCombatFireControl.GetCooldown(weapon);
             double seconds =
                 maximum > minimum ? minimum + (maximum - minimum) * _random.NextDouble() : minimum;
-            timer.ReadyAtMilliseconds = now + Math.Min(seconds, double.MaxValue / 1024) * 1000;
+            timer.ReadyAtMilliseconds =
+                now + Math.Max(1, Math.Min(seconds, double.MaxValue / 1024) * 1000);
         }
 
         /// <summary>
@@ -248,14 +273,15 @@ namespace Rebellion.Tactical
         /// <summary>
         /// Applies due weapon commands in time and insertion order.
         /// </summary>
-        private void DispatchWeaponCommands()
+        /// <param name="time">The active weapon clock in milliseconds.</param>
+        private void DispatchWeaponCommands(double time)
         {
             while (_weaponCommands.Count > 0)
             {
                 using var commands = _weaponCommands.GetEnumerator();
                 commands.MoveNext();
                 (double due, Queue<Command> bucket) = commands.Current;
-                if (due > _weaponTimeMilliseconds)
+                if (due > time)
                     return;
                 Command command = bucket.Dequeue();
                 if (bucket.Count == 0)

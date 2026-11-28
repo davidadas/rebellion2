@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Results;
@@ -162,6 +163,42 @@ namespace Rebellion.Tactical
             for (int index = 1; index < members.Count; index++)
                 AddGroupMember(group, members[index]);
             return group;
+        }
+
+        /// <summary>
+        /// Changes selected capital ships' engagement mode while preserving their current orders.
+        /// </summary>
+        /// <param name="ships">The controlled capital ships receiving the order.</param>
+        /// <param name="close">Whether the ships should close with their targets.</param>
+        internal void SetCapitalShipAttackMode(IEnumerable<CombatUnit> ships, bool close)
+        {
+            foreach (
+                IGrouping<TacticalCombatGroup, CombatUnit> selection in ships.GroupBy(
+                    GetRequestedGroup
+                )
+            )
+            {
+                TacticalCombatGroup source = selection.Key;
+                if (source?.CloseAttack == close)
+                    continue;
+                if (source?.RequestedMembers.Count == selection.Count())
+                {
+                    source.SetAttackMode(close);
+                    continue;
+                }
+
+                TacticalCombatGroup selected = CreateGroup(selection.ToArray());
+                if (source != null)
+                {
+                    if (source.Order != TacticalCombatOrder.None)
+                        SetOrder(selected, source.Order);
+                    foreach (CombatUnit target in source.RequestedTargets)
+                        SetTarget(selected, target, append: true);
+                    foreach (Vector3 waypoint in source.RequestedWaypoints)
+                        SetWaypoint(selected, waypoint, append: true);
+                }
+                selected.SetAttackMode(close);
+            }
         }
 
         /// <summary>

@@ -35,8 +35,7 @@ namespace Rebellion.Tactical
             ActiveBattle.ResumeState state = new()
             {
                 RandomState = ((LinearCongruentialRandomProvider)_random).State,
-                WeaponTimeMilliseconds =
-                    _independentlyArmedUnits.Count > 0 ? _weaponTimeMilliseconds : null,
+                WeaponTimeMilliseconds = _weaponTimeMilliseconds,
                 PlayerSide = PlayerSide,
                 BattleDepth = BattleDepth,
                 ScenerySeed = (SceneryRandom as TacticalCombatSceneryRandom)?.InitialSeed,
@@ -245,7 +244,10 @@ namespace Rebellion.Tactical
                     sources.Add(unchecked((uint)unit.Index), unit);
                 }
 
-            _weaponTimeMilliseconds = state.WeaponTimeMilliseconds ?? 0;
+            _weaponTimeMilliseconds =
+                _clockState.Progress >= ActiveBattle.ClockState.InitialSystemTime
+                    ? state.WeaponTimeMilliseconds
+                    : null;
             foreach (ActiveBattle.CommandState command in state.Commands)
                 RestoreCommand(command);
 
