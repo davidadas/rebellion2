@@ -112,7 +112,7 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Releases captured officers when their faction takes control of the planet holding them.
+        /// Releases enabled captives when their faction takes control of the planet holding them.
         /// </summary>
         /// <param name="results">The planet ownership changes to process.</param>
         /// <returns>Capture-state changes for the officers released by the ownership changes.</returns>
@@ -133,7 +133,8 @@ namespace Rebellion.Gameplay
                     Officer officer in planet
                         .GetAllOfficers()
                         .Where(officer =>
-                            officer.IsCaptured
+                            officer.IsEnabled
+                            && officer.IsCaptured
                             && !officer.IsKilled
                             && officer.GetOwnerInstanceID() == newOwnerInstanceID
                         )

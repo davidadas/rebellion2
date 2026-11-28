@@ -505,6 +505,33 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreSame(planet, release.Context);
         }
 
+        [Test]
+        public void HandleResults_OwnerRecapturesDisabledCaptivePlanet_PreservesCustody()
+        {
+            (GameRoot game, Planet planet, Officer captive, MovementCommands movement) =
+                BuildScene();
+            game.SetNodeEnabled(captive, false);
+            Faction owner = game.GetFactionByOwnerInstanceID(captive.OwnerInstanceID);
+            game.ChangeOwnership(planet, owner.InstanceID);
+            CaptiveObserver observer = CreateObserver(game, movement);
+
+            List<GameResult> results = observer.HandleResults(
+                new[]
+                {
+                    new PlanetOwnershipChangedResult
+                    {
+                        Planet = planet,
+                        NewOwner = owner,
+                        Tick = game.CurrentTick,
+                    },
+                }
+            );
+
+            Assert.IsTrue(captive.IsCaptured);
+            Assert.AreEqual("rebels", captive.CaptorInstanceID);
+            Assert.IsEmpty(results);
+        }
+
         /// <summary>
         /// Handles capture changes and applies their settled intelligence effects.
         /// </summary>

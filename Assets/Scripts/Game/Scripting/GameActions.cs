@@ -684,6 +684,16 @@ namespace Rebellion.Game.Scripting
     public sealed class SendUnitsAction : UnitTransferAction { }
 
     /// <summary>
+    /// Sends a free officer stranded on a nonfriendly planet to the nearest safe friendly planet.
+    /// </summary>
+    [PersistableObject(Name = "EvacuateStrandedOfficer")]
+    public sealed class EvacuateStrandedOfficerAction : GameAction
+    {
+        [PersistableAttribute]
+        public string OfficerInstanceID { get; set; }
+    }
+
+    /// <summary>
     /// Defines whether selected scene nodes participate in active gameplay.
     /// </summary>
     public enum SceneNodeState

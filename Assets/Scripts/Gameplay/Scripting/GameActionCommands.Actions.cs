@@ -104,6 +104,9 @@ namespace Rebellion.Gameplay.Scripting
                 case SendUnitsAction definition:
                     Execute(definition, context);
                     break;
+                case EvacuateStrandedOfficerAction definition:
+                    Execute(definition, context);
+                    break;
                 case SetNodeStateAction definition:
                     Execute(definition, context);
                     break;
@@ -1472,6 +1475,34 @@ namespace Rebellion.Gameplay.Scripting
                     ).TryRequestMove(units, destinations, sourceEventInstanceID, results);
                     return results;
                 }
+            );
+        }
+
+        /// <summary>
+        /// Requests evacuation after the event finishes updating the officer's state.
+        /// </summary>
+        /// <param name="action">The authored officer evacuation.</param>
+        /// <param name="context">The current script activation.</param>
+        private void Execute(EvacuateStrandedOfficerAction action, GameActionContext context)
+        {
+            Officer officer =
+                context.Game.GetSceneNodeByInstanceID<Officer>(
+                    action.OfficerInstanceID,
+                    includeDisabled: true
+                )
+                ?? throw new InvalidOperationException(
+                    $"EvacuateStrandedOfficer could not resolve officer '{action.OfficerInstanceID}'."
+                );
+
+            context.Defer(
+                nameof(EvacuateStrandedOfficerAction),
+                sourceEventInstanceID =>
+                    (
+                        _movementCommands
+                        ?? throw new InvalidOperationException(
+                            "Movement commands are not configured."
+                        )
+                    ).EvacuateStrandedOfficer(officer, sourceEventInstanceID)
             );
         }
 

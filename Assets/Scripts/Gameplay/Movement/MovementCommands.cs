@@ -2153,6 +2153,36 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Starts normal transit for a free officer stranded on a nonfriendly planet.
+        /// </summary>
+        /// <param name="officer">The officer to evacuate.</param>
+        /// <param name="sourceEventInstanceID">The event requesting evacuation.</param>
+        /// <returns>The movement results, if a safe friendly planet accepted the order.</returns>
+        internal List<GameResult> EvacuateStrandedOfficer(
+            Officer officer,
+            string sourceEventInstanceID
+        )
+        {
+            List<GameResult> results = new();
+            if (
+                !officer.IsActive()
+                || officer.IsKilled
+                || officer.IsCaptured
+                || ((IMovable)officer).GetTransitMovement() != null
+                || officer.GetParent() is not Planet origin
+                || origin.GetOwnerInstanceID() == officer.GetOwnerInstanceID()
+            )
+                return results;
+
+            List<ContainerNode> destinations = _queries
+                .FindSafeRelocationDestinations(officer, origin)
+                .Where(destination => destination is Planet)
+                .ToList();
+            TryRequestMove(new[] { officer }, destinations, sourceEventInstanceID, results);
+            return results;
+        }
+
+        /// <summary>
         /// Moves a unit to the nearest planet owned by its faction that accepts it.
         /// </summary>
         /// <param name="unit">The unit to evacuate.</param>
