@@ -50,6 +50,38 @@ namespace Rebellion.Tests.Tactical
             Assert.AreEqual(Vector3.Zero, group.Formation.Velocity);
         }
 
+        [TestCase(0f, 0.9f, 0.9f)]
+        [TestCase(3f, 0.9f, 0f)]
+        [TestCase(0f, 0.1f, 0f)]
+        public void GetMemberMovement_StandOff_SettlesIntoSlotWhenItBringsWeaponsIntoRange(
+            float targetX,
+            float distanceToSlot,
+            float expectedMovement
+        )
+        {
+            CombatUnit leader = CreateCapital(1, new[] { 1, 1, 1, 1, 17 });
+            CombatUnit member = CreateCapital(2, new[] { 1, 1, 1, 1, 50 });
+            member.Position = new Vector3(-12, 0, -distanceToSlot);
+            CombatUnit target = CreateCapital(
+                1000001,
+                new[] { 0, 0, 0, 0, 0 },
+                CombatSide.Defender
+            );
+            target.Position = new Vector3(targetX, 0, 47.9f);
+            TacticalCombatGroup group = new(10, new[] { leader, member }, Vector3.UnitZ);
+            group.SetTarget(target);
+            group.Refresh(new[] { leader, member, target }, 0);
+
+            group.Advance(50, 106, 0);
+
+            Assert.AreEqual(Vector3.Zero, group.Formation.Position);
+            Assert.AreEqual(Vector3.Zero, group.Formation.Velocity);
+            Assert.AreEqual(
+                new Vector3(0, 0, expectedMovement),
+                group.GetMemberMovement(member, 106, null)
+            );
+        }
+
         [Test]
         public void Advance_DistantCapitalEngagement_RetainsRangeScalarUntilStepStores()
         {
@@ -279,8 +311,13 @@ namespace Rebellion.Tests.Tactical
         /// </summary>
         /// <param name="id">The battle-local identifier.</param>
         /// <param name="weapons">The four strengths followed by their range.</param>
+        /// <param name="side">The owning combat side.</param>
         /// <returns>The captured tactical capital ship.</returns>
-        private static CombatUnit CreateCapital(int id, int[] weapons)
+        private static CombatUnit CreateCapital(
+            int id,
+            int[] weapons,
+            CombatSide side = CombatSide.Attacker
+        )
         {
             CapitalShip ship = new()
             {
@@ -289,7 +326,7 @@ namespace Rebellion.Tests.Tactical
                 CurrentHullStrength = 100,
             };
             ship.SetPrimaryWeapon(PrimaryWeaponType.LaserCannon, weapons);
-            return TacticalCombatDeployment.CreateUnit(ship, CombatSide.Attacker, id);
+            return TacticalCombatDeployment.CreateUnit(ship, side, id);
         }
 
         /// <summary>

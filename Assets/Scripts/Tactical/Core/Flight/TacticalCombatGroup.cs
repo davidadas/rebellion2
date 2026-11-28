@@ -664,9 +664,40 @@ namespace Rebellion.Tactical
                         : Vector3.Zero;
             }
             else
+            {
                 movement = Formation.GetMemberMovement(unit);
+                if (movement == Vector3.Zero && Members.Count > 1)
+                    movement = GetRemainingStandOffMovement(unit);
+            }
             unit.DesiredMovement = movement;
             return movement;
+        }
+
+        /// <summary>
+        /// Finishes reaching a stand-off slot when the final approach puts a weapon in range.
+        /// </summary>
+        private Vector3 GetRemainingStandOffMovement(CombatUnit unit)
+        {
+            CombatUnit target = PrimaryTarget;
+            if (
+                unit.IsFighter
+                || Formation.Kind != TacticalCombatFormationKind.Line
+                || Formation.Velocity != Vector3.Zero
+                || HasWaypoints
+                || ActiveOrder is TacticalCombatOrder.Stop or TacticalCombatOrder.HoldFire
+                || target?.IsTargetable != true
+                || target.Side == Side
+            )
+                return Vector3.Zero;
+
+            float range = TacticalCombatFireControl.GetMaximumRange(unit);
+            if (!(range > 0) || Vector3.Distance(unit.Position, target.Position) <= range)
+                return Vector3.Zero;
+
+            Vector3 movement = Formation.GetMemberMovement(unit, finishApproach: true);
+            return Vector3.Distance(unit.Position + movement, target.Position) <= range
+                ? movement
+                : Vector3.Zero;
         }
 
         /// <summary>
