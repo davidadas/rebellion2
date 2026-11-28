@@ -575,7 +575,6 @@ internal static class ContentEditorArtworkEffectGenerator
                 background == null ? null : CreateTexture(target, background),
                 hasSubject && !facility ? CreateTexture(target, subject) : null,
                 pieces,
-                imported ?? registeredCard,
                 variant,
                 legacyStreaks,
                 clearance,
@@ -597,7 +596,6 @@ internal static class ContentEditorArtworkEffectGenerator
         private readonly ContentEditorArtworkEffectStyle style;
         private readonly Color[] subject;
         private readonly Color[] exportBackground;
-        private readonly Color[] imported;
         private readonly int variant;
         private readonly bool legacyStreaks;
         private readonly bool useSubjectMask;
@@ -631,7 +629,6 @@ internal static class ContentEditorArtworkEffectGenerator
         /// <param name="backgroundLayer">The runtime-supplied background shown in the stack.</param>
         /// <param name="subjectLayer">The runtime-supplied unit artwork shown in the stack.</param>
         /// <param name="pieces">The independently editable effects.</param>
-        /// <param name="imported">The starting artwork, when editing an existing reference.</param>
         /// <param name="variant">The selected motion composition.</param>
         /// <param name="legacyStreaks">Whether to re-create the geometry of an earlier draft.</param>
         /// <param name="facilityClearance">The facility silhouette margin in source pixels.</param>
@@ -646,7 +643,6 @@ internal static class ContentEditorArtworkEffectGenerator
             Texture2D backgroundLayer,
             Texture2D subjectLayer,
             IReadOnlyList<Color[]> pieces,
-            Color[] imported,
             int variant,
             bool legacyStreaks,
             int facilityClearance,
@@ -658,7 +654,6 @@ internal static class ContentEditorArtworkEffectGenerator
             this.style = style;
             this.subject = subject;
             this.exportBackground = exportBackground;
-            this.imported = imported;
             this.variant = variant;
             this.legacyStreaks = legacyStreaks;
             this.useSubjectMask = useSubjectMask;
@@ -864,12 +859,7 @@ internal static class ContentEditorArtworkEffectGenerator
         {
             bool[] blocked = new bool[subject.Length];
             for (int i = 0; i < blocked.Length; i++)
-                blocked[i] =
-                    (useSubjectMask && subject[i].a > 0.1f)
-                    || (
-                        style == ContentEditorArtworkEffectStyle.PersonnelTravel
-                        && imported?[i].a < 0.9f
-                    );
+                blocked[i] = useSubjectMask && subject[i].a > 0.1f;
 
             foreach (var piece in defaults)
             {
@@ -966,7 +956,6 @@ internal static class ContentEditorArtworkEffectGenerator
             }
             if (
                 !hasSubjectLayer
-                && imported == null
                 && useSubjectMask
                 && style
                     is (
@@ -1211,10 +1200,10 @@ internal static class ContentEditorArtworkEffectGenerator
     /// Separates an authored transit card into its backing, streak bands, and foreground.
     /// </summary>
     /// <param name="source">The existing gameplay card.</param>
-    /// <param name="subject">The registered normal unit silhouette.</param>
+    /// <param name="subject">The current normal unit artwork.</param>
     /// <param name="size">The frame dimensions.</param>
     /// <param name="facility">Whether the runtime consumes a complete facility composite.</param>
-    /// <param name="background">The backing field retained beneath editable features.</param>
+    /// <param name="background">The plain personnel backing or authored facility matte.</param>
     /// <param name="layers">Receives the layers in draw order.</param>
     /// <param name="bandCount">The number of editable fields to create.</param>
     private static void SplitTransitCard(
@@ -1233,7 +1222,7 @@ internal static class ContentEditorArtworkEffectGenerator
         for (int index = 0; index < source.Length; index++)
         {
             Color pixel = source[index];
-            background[index] = pixel.a >= 1f ? Color.black : Color.clear;
+            background[index] = !facility || pixel.a >= 1f ? Color.black : Color.clear;
             if (pixel.a == 0f)
                 continue;
             bool inFacility = facility && subject[index].a >= 0.5f;
