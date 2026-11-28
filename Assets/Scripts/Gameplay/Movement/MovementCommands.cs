@@ -2153,33 +2153,44 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Starts normal transit for a free officer stranded on a nonfriendly planet.
+        /// Sends units stationed together on a nonfriendly planet to the nearest safe friendly planet.
         /// </summary>
-        /// <param name="officer">The officer to evacuate.</param>
+        /// <param name="units">The units that must travel together.</param>
         /// <param name="sourceEventInstanceID">The event requesting evacuation.</param>
-        /// <returns>The movement results, if a safe friendly planet accepted the order.</returns>
-        internal List<GameResult> EvacuateStrandedOfficer(
-            Officer officer,
-            string sourceEventInstanceID
+        /// <param name="results">The collection receiving movement results.</param>
+        internal void ReturnToFriendlyPlanet(
+            IReadOnlyList<IMovable> units,
+            string sourceEventInstanceID,
+            List<GameResult> results
         )
         {
-            List<GameResult> results = new();
+            IMovable first = units[0];
+            string owner = MovementQueries.GetMovementControlOwner(first);
             if (
-                !officer.IsActive()
-                || officer.IsKilled
-                || officer.IsCaptured
-                || ((IMovable)officer).GetTransitMovement() != null
-                || officer.GetParent() is not Planet origin
-                || origin.GetOwnerInstanceID() == officer.GetOwnerInstanceID()
+                first.GetParent() is not Planet origin
+                || string.IsNullOrEmpty(owner)
+                || origin.GetOwnerInstanceID() == owner
+                || units.Any(unit =>
+                    !unit.IsActive()
+                    || unit is Officer { IsKilled: true } or Officer { IsCaptured: true }
+                    || unit.GetTransitMovement() != null
+                    || unit.GetParent() != origin
+                    || MovementQueries.GetMovementControlOwner(unit) != owner
+                )
             )
-                return results;
+                return;
 
             List<ContainerNode> destinations = _queries
-                .FindSafeRelocationDestinations(officer, origin)
-                .Where(destination => destination is Planet)
+                .FindSafeRelocationDestinations(first, origin)
+                .Where(destination =>
+                    destination is Planet
+                    && (
+                        units.Count == 1
+                        || _queries.CanUseSafeRelocationDestination(units, destination)
+                    )
+                )
                 .ToList();
-            TryRequestMove(new[] { officer }, destinations, sourceEventInstanceID, results);
-            return results;
+            TryRequestMove(units, destinations, sourceEventInstanceID, results);
         }
 
         /// <summary>

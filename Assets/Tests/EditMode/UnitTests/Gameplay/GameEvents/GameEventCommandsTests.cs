@@ -896,8 +896,11 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             Assert.AreEqual(gameEvent.InstanceID, officer.Movement.SourceEventInstanceID);
         }
 
-        [Test]
-        public void ProcessScheduledEvents_ReactivatedOfficerOnEnemyPlanet_SendsToNearestSafePlanet()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ProcessScheduledEvents_SendUnitsReturningFromEnemyPlanet_UsesNearestSafePlanet(
+            bool sendGroup
+        )
         {
             GameRoot game = BuildGame(out Planet origin, out Planet fartherPlanet);
             fartherPlanet.PositionX = 200;
@@ -917,6 +920,17 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             game.ChangeOwnership(origin, officer.OwnerInstanceID);
             game.AttachNode(officer, origin);
             game.SetNodeEnabled(officer, false);
+            Officer escort = EntityFactory.CreateOfficer("escort", officer.OwnerInstanceID);
+            SendUnitsAction returnOrder = new SendUnitsAction
+            {
+                UnitInstanceID = officer.InstanceID,
+                ReturnToFriendlyPlanet = true,
+            };
+            if (sendGroup)
+            {
+                game.AttachNode(escort, origin);
+                returnOrder.Units.Add(new SelectOfficers { InstanceID = escort.InstanceID });
+            }
             game.ChangeOwnership(origin, enemyOwner);
             GameEvent gameEvent = new GameEvent
             {
@@ -928,7 +942,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                         InstanceID = officer.InstanceID,
                         State = SceneNodeState.Active,
                     },
-                    new EvacuateStrandedOfficerAction { OfficerInstanceID = officer.InstanceID },
+                    returnOrder,
                 },
             };
             GameEventCommands executor = new GameEventCommands(
@@ -948,11 +962,16 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             Assert.IsNotNull(officer.Movement);
             Assert.AreEqual(origin.GetPosition(), officer.Movement.OriginPosition);
             Assert.AreEqual(gameEvent.InstanceID, officer.Movement.SourceEventInstanceID);
+            if (sendGroup)
+            {
+                Assert.AreSame(nearestPlanet, escort.GetParent());
+                Assert.AreEqual(officer.Movement.MovementGroupID, escort.Movement?.MovementGroupID);
+            }
         }
 
         [TestCase(false)]
         [TestCase(true)]
-        public void ProcessScheduledEvents_EvacuationNotAvailable_LeavesOfficerInPlace(
+        public void ProcessScheduledEvents_SendUnitsReturnNotAvailable_LeavesOfficerInPlace(
             bool friendlyOrigin
         )
         {
@@ -971,7 +990,11 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 InstanceID = "return-officer",
                 Actions = new List<GameAction>
                 {
-                    new EvacuateStrandedOfficerAction { OfficerInstanceID = officer.InstanceID },
+                    new SendUnitsAction
+                    {
+                        UnitInstanceID = officer.InstanceID,
+                        ReturnToFriendlyPlanet = true,
+                    },
                 },
             };
             GameEventCommands executor = new GameEventCommands(

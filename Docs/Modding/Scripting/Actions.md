@@ -509,9 +509,13 @@ Moves active, already-placed units through normal validation and transit.
 - Destination source **[Required]:** Provide exactly one:
   - `DestinationInstanceID`: The `InstanceID` of the destination.
   - `Destination`: Selectors that must resolve exactly one destination.
+  - `ReturnToFriendlyPlanet="true"`: Sends units stationed together on a nonfriendly
+    planet to the nearest safe friendly planet. Units already on friendly planets, in
+    transit, or without an eligible destination stay in place.
 
 ```xml
 <SendUnits UnitInstanceID="DARTH_VADER" DestinationInstanceID="YAVIN"/>
+<SendUnits UnitInstanceID="LUKE_SKYWALKER" ReturnToFriendlyPlanet="true"/>
 ```
 
 Transfer actions submit requests to the normal movement rules. If no destination accepts the whole

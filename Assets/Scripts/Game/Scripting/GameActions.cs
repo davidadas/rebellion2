@@ -681,16 +681,13 @@ namespace Rebellion.Game.Scripting
     /// Sends one or more units through normal movement and transit.
     /// </summary>
     [PersistableObject(Name = "SendUnits")]
-    public sealed class SendUnitsAction : UnitTransferAction { }
-
-    /// <summary>
-    /// Sends a free officer stranded on a nonfriendly planet to the nearest safe friendly planet.
-    /// </summary>
-    [PersistableObject(Name = "EvacuateStrandedOfficer")]
-    public sealed class EvacuateStrandedOfficerAction : GameAction
+    public sealed class SendUnitsAction : UnitTransferAction
     {
+        /// <summary>
+        /// Returns units on a nonfriendly planet to the nearest safe friendly planet.
+        /// </summary>
         [PersistableAttribute]
-        public string OfficerInstanceID { get; set; }
+        public bool ReturnToFriendlyPlanet { get; set; }
     }
 
     /// <summary>
