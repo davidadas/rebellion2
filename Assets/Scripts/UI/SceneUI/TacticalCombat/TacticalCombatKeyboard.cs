@@ -40,18 +40,17 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         {
             control = key switch
             {
-                KeyCode.PageUp or KeyCode.Keypad9 or KeyCode.KeypadPlus =>
-                    TacticalCombatControl.CameraZoomIn,
-                KeyCode.PageDown or KeyCode.Keypad3 or KeyCode.KeypadMinus =>
+                KeyCode.PageUp
+                or KeyCode.Keypad9
+                or KeyCode.KeypadPlus
+                or KeyCode.Equals
+                or KeyCode.Plus => TacticalCombatControl.CameraZoomIn,
+                KeyCode.PageDown or KeyCode.Keypad3 or KeyCode.KeypadMinus or KeyCode.Minus =>
                     TacticalCombatControl.CameraZoomOut,
-                KeyCode.A or KeyCode.LeftArrow or KeyCode.Keypad4 =>
-                    TacticalCombatControl.CameraRotateLeft,
-                KeyCode.D or KeyCode.RightArrow or KeyCode.Keypad6 =>
-                    TacticalCombatControl.CameraRotateRight,
-                KeyCode.W or KeyCode.UpArrow or KeyCode.Keypad8 =>
-                    TacticalCombatControl.CameraTiltUp,
-                KeyCode.S or KeyCode.DownArrow or KeyCode.Keypad2 =>
-                    TacticalCombatControl.CameraTiltDown,
+                KeyCode.Q or KeyCode.Keypad4 => TacticalCombatControl.CameraRotateLeft,
+                KeyCode.E or KeyCode.Keypad6 => TacticalCombatControl.CameraRotateRight,
+                KeyCode.Keypad8 => TacticalCombatControl.CameraTiltUp,
+                KeyCode.Keypad2 => TacticalCombatControl.CameraTiltDown,
                 KeyCode.Home or KeyCode.Keypad7 => TacticalCombatControl.SaveCamera,
                 KeyCode.End or KeyCode.Keypad1 => TacticalCombatControl.RestoreCamera,
                 _ => TacticalCombatControl.FocusCamera,
@@ -60,20 +59,17 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                 is KeyCode.PageUp
                     or KeyCode.Keypad9
                     or KeyCode.KeypadPlus
+                    or KeyCode.Equals
+                    or KeyCode.Plus
                     or KeyCode.PageDown
                     or KeyCode.Keypad3
                     or KeyCode.KeypadMinus
-                    or KeyCode.LeftArrow
-                    or KeyCode.A
+                    or KeyCode.Minus
+                    or KeyCode.Q
                     or KeyCode.Keypad4
-                    or KeyCode.RightArrow
-                    or KeyCode.D
+                    or KeyCode.E
                     or KeyCode.Keypad6
-                    or KeyCode.UpArrow
-                    or KeyCode.W
                     or KeyCode.Keypad8
-                    or KeyCode.DownArrow
-                    or KeyCode.S
                     or KeyCode.Keypad2
                     or KeyCode.Home
                     or KeyCode.Keypad7
@@ -82,6 +78,44 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                     or KeyCode.Return
                     or KeyCode.KeypadEnter
                     or KeyCode.KeypadPeriod;
+        }
+
+        internal static bool IsPanKey(KeyCode key) =>
+            key
+                is KeyCode.A
+                    or KeyCode.D
+                    or KeyCode.W
+                    or KeyCode.S
+                    or KeyCode.LeftArrow
+                    or KeyCode.RightArrow
+                    or KeyCode.UpArrow
+                    or KeyCode.DownArrow;
+
+        internal static Vector2 GetPanDirection(Keyboard keyboard)
+        {
+            if (keyboard == null)
+                return Vector2.zero;
+
+            int horizontal =
+                (keyboard.dKey.isPressed || keyboard.rightArrowKey.isPressed ? 1 : 0)
+                - (keyboard.aKey.isPressed || keyboard.leftArrowKey.isPressed ? 1 : 0);
+            int vertical =
+                (keyboard.wKey.isPressed || keyboard.upArrowKey.isPressed ? 1 : 0)
+                - (keyboard.sKey.isPressed || keyboard.downArrowKey.isPressed ? 1 : 0);
+            return Vector2.ClampMagnitude(new Vector2(horizontal, vertical), 1);
+        }
+
+        internal static Vector2 GetOrbitDirection(Keyboard keyboard)
+        {
+            if (keyboard == null)
+                return Vector2.zero;
+
+            int yaw =
+                (keyboard.eKey.isPressed || keyboard.numpad6Key.isPressed ? 1 : 0)
+                - (keyboard.qKey.isPressed || keyboard.numpad4Key.isPressed ? 1 : 0);
+            int pitch =
+                (keyboard.numpad8Key.isPressed ? 1 : 0) - (keyboard.numpad2Key.isPressed ? 1 : 0);
+            return new Vector2(yaw, pitch);
         }
 
         /// <summary>

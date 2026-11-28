@@ -16,6 +16,7 @@ using Rebellion.Multiplayer.Tactical;
 using Rebellion.Tactical;
 using Rebellion.Tactical.Rendering;
 using Rebellion.Tactical.Synchronization;
+using Rebellion.Tests.UI.Input;
 using Rebellion.UI;
 using Rebellion.UI.SceneUI.TacticalCombat;
 using Rebellion.Util.Random;
@@ -97,6 +98,264 @@ namespace Rebellion.Tests.Tactical.Rendering
             if (_audioVolumeCaptured)
                 AudioListener.volume = _audioVolume;
             _audioVolumeCaptured = false;
+        }
+
+        [UnityTest]
+        public IEnumerator ViewportScroll_EasesFractionalZoomAtTheCursorWhilePaused()
+        {
+            InputTestFixture input = new();
+            input.Setup();
+            QueuedMouseTestEventSystem events = null;
+            try
+            {
+                Mouse mouse = InputSystem.AddDevice<Mouse>();
+                TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
+                yield return PrepareController(encounter);
+                encounter.IsPaused = true;
+                Canvas.ForceUpdateCanvases();
+                controller.Advance(0);
+                events = CreateQueuedMouseEventSystem(5);
+
+                Camera camera = view.Renderer.Camera;
+                Vector3 anchor = GetBattlePlanePoint(camera, encounter.BattleDepth);
+                Vector2 cursor = camera.WorldToViewportPoint(anchor);
+                Assert.IsFalse(view.Renderer.TryPick(cursor, out _, out _));
+                float before = camera.fieldOfView;
+                PointerEventData pointer = RaycastViewport(events, cursor);
+                QueuedMouseTestInput legacyInput = events.GetComponent<QueuedMouseTestInput>();
+                legacyInput.Scroll = new Vector2(0, 0.5f);
+                SampleMouse(events, mouse, pointer.position, 0);
+                legacyInput.Scroll = Vector2.zero;
+
+                Assert.AreEqual(before, camera.fieldOfView);
+                for (int frame = 0; frame < 6; frame++)
+                {
+                    float previous = camera.fieldOfView;
+                    SampleMouse(events, mouse, pointer.position, 0);
+                    controller.Advance(1f / 60);
+                    Assert.Less(camera.fieldOfView, previous);
+                    AssertViewportPosition(camera, anchor, cursor);
+                }
+
+                float inProgress = camera.fieldOfView;
+                controller.Advance(0.5f);
+                float narrowed = camera.fieldOfView;
+                Assert.Less(narrowed, inProgress);
+                float ratio =
+                    Mathf.Tan(narrowed * Mathf.Deg2Rad * 0.5f)
+                    / Mathf.Tan(before * Mathf.Deg2Rad * 0.5f);
+                Assert.That(ratio, Is.EqualTo(Mathf.Sqrt(0.965f)).Within(0.0001f));
+                AssertViewportPosition(camera, anchor, cursor);
+                Assert.IsTrue(encounter.IsPaused);
+
+                SampleMouse(events, mouse, pointer.position, 0);
+                controller.Advance(0.5f);
+                Assert.AreEqual(narrowed, camera.fieldOfView);
+
+                pointer.scrollDelta = new Vector2(0, -0.5f);
+                view.OnScroll(pointer);
+                controller.Advance(0.5f);
+                Assert.That(camera.fieldOfView, Is.EqualTo(before).Within(0.001f));
+                AssertViewportPosition(camera, anchor, cursor);
+
+                float widened = camera.fieldOfView;
+                view.OnScroll(pointer);
+                controller.SetApplicationMenuOpen(true);
+                view.OnScroll(pointer);
+                controller.Advance(0.5f);
+                Assert.AreEqual(widened, camera.fieldOfView);
+                controller.SetApplicationMenuOpen(false);
+
+                pointer.pointerCurrentRaycast = new RaycastResult { gameObject = view.gameObject };
+                view.OnScroll(pointer);
+                controller.Advance(0.5f);
+                Assert.AreEqual(widened, camera.fieldOfView);
+
+                pointer = RaycastViewport(events, cursor);
+                pointer.scrollDelta = new Vector2(0, 8);
+                view.OnScroll(pointer);
+                controller.Advance(1f / 60);
+                ratio =
+                    Mathf.Tan(camera.fieldOfView * Mathf.Deg2Rad * 0.5f)
+                    / Mathf.Tan(widened * Mathf.Deg2Rad * 0.5f);
+                Assert.That(ratio, Is.EqualTo(Mathf.Exp(-1.2f / 60)).Within(0.0001f));
+                AssertViewportPosition(camera, anchor, cursor);
+
+                controller.Advance(1f);
+                float settled = camera.fieldOfView;
+                controller.Advance(1f);
+                Assert.AreEqual(settled, camera.fieldOfView);
+            }
+            finally
+            {
+                DestroyQueuedMouseEventSystem(events);
+                input.TearDown();
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator ViewportMiddleDrag_PansWithoutChangingTheAngleOrZoom()
+        {
+            TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
+            yield return PrepareController(encounter);
+            encounter.IsPaused = true;
+            Canvas.ForceUpdateCanvases();
+            controller.Advance(0);
+
+            GameObject events = new("Test event system", typeof(EventSystem));
+            try
+            {
+                Camera camera = view.Renderer.Camera;
+                Vector3 anchor = GetBattlePlanePoint(camera, encounter.BattleDepth);
+                Vector2 cursor = camera.WorldToViewportPoint(anchor);
+                Vector2 destination = cursor + new Vector2(0.14f, -0.08f);
+                PointerEventData pointer = RaycastViewport(
+                    events.GetComponent<EventSystem>(),
+                    cursor
+                );
+                GameObject target = pointer.pointerPressRaycast.gameObject;
+                pointer.button = PointerEventData.InputButton.Middle;
+                pointer.position = ViewportScreenPoint(destination);
+                pointer.delta = pointer.position - ViewportScreenPoint(cursor);
+                float fieldOfView = camera.fieldOfView;
+                Quaternion rotation = camera.transform.rotation;
+                ExecuteEvents.ExecuteHierarchy(target, pointer, ExecuteEvents.dragHandler);
+
+                Assert.AreEqual(fieldOfView, camera.fieldOfView);
+                Assert.AreEqual(rotation, camera.transform.rotation);
+                AssertViewportPosition(camera, anchor, destination);
+            }
+            finally
+            {
+                Object.Destroy(events);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator PanAway_KeepsVisiblePlanetInsideTheCameraRange()
+        {
+            InputTestFixture input = new();
+            input.Setup();
+            try
+            {
+                Keyboard keyboard = InputSystem.AddDevice<Keyboard>();
+                TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
+                encounter.IsPaused = true;
+                yield return PrepareController(encounter, new PresentationDriver(encounter));
+                controller.Advance(0);
+
+                TacticalCombatRenderer renderer = view.Renderer;
+                Camera camera = renderer.Camera;
+                MeshRenderer planet = renderer
+                    .GetComponentsInChildren<MeshRenderer>()
+                    .Single(item => item.name == "Planet");
+                for (int index = 0; index < 20; index++)
+                    renderer.ApplyCameraCommand(TacticalCombatCameraCommand.RotateRight);
+                for (int index = 0; index < 5; index++)
+                    renderer.ApplyCameraCommand(TacticalCombatCameraCommand.TiltDown);
+                Vector3 position = planet.transform.localPosition;
+                renderer.Focus(new Vector3N(position.x, position.y, position.z));
+                controller.Advance(0);
+
+                float originalFarPlane = camera.farClipPlane;
+                Assert.IsTrue(
+                    GeometryUtility.TestPlanesAABB(
+                        GeometryUtility.CalculateFrustumPlanes(camera),
+                        planet.bounds
+                    )
+                );
+
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.S));
+                InputSystem.Update();
+                for (int frame = 0; frame < 36; frame++)
+                    controller.Advance(1f / 6);
+
+                Vector3 projection = camera.WorldToViewportPoint(planet.transform.position);
+                Assert.That(projection.x, Is.InRange(0.1f, 0.9f));
+                Assert.That(projection.y, Is.InRange(0.1f, 0.9f));
+                Assert.Greater(projection.z, originalFarPlane);
+                Assert.That(
+                    GeometryUtility.TestPlanesAABB(
+                        GeometryUtility.CalculateFrustumPlanes(camera),
+                        planet.bounds
+                    ),
+                    Is.True,
+                    $"Planet depth {projection.z:F1}, camera range {camera.farClipPlane:F1}."
+                );
+            }
+            finally
+            {
+                input.TearDown();
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator RightButton_DragOrbitsAndClickPicksOnRelease()
+        {
+            InputTestFixture input = new();
+            input.Setup();
+            QueuedMouseTestEventSystem events = null;
+            try
+            {
+                Mouse mouse = InputSystem.AddDevice<Mouse>();
+                TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
+                encounter.IsPaused = true;
+                CombatUnit target = encounter.GetUnit("ALCS008");
+                target.Unit.TypeID = "custom-ship";
+                target.HullDimensions = new Vector3N(2, 3, 4);
+                target.Position = Vector3N.Zero;
+                yield return PrepareController(encounter, new PresentationDriver(encounter));
+                Canvas.ForceUpdateCanvases();
+                controller.Advance(0);
+                events = CreateQueuedMouseEventSystem(5);
+
+                Vector2 point = view.Renderer.Project(target.Position);
+                Assert.IsTrue(
+                    view.Renderer.TryPickNeighborhood(point, true, out CombatUnit picked, out _)
+                );
+                Assert.AreSame(target, picked);
+                Vector2 start = RaycastViewport(events, point).position;
+                Vector2 end = ViewportScreenPoint(point + new Vector2(0.15f, 0.1f));
+                Camera camera = view.Renderer.Camera;
+                Vector3 originalAngles = camera.transform.eulerAngles;
+
+                const ushort rightButton = 2;
+                SampleMouse(events, mouse, start, rightButton);
+                encounter.Selection.ProcessPendingCommands();
+                Assert.AreEqual(TacticalCombatSelectionKind.Empty, encounter.Selection.Kind);
+
+                SampleMouse(events, mouse, end, rightButton);
+                Vector3 rotatedAngles = camera.transform.eulerAngles;
+                Assert.Greater(Mathf.DeltaAngle(originalAngles.y, rotatedAngles.y), 1);
+                Assert.Less(Mathf.DeltaAngle(originalAngles.x, rotatedAngles.x), -1);
+                SampleMouse(events, mouse, start, rightButton);
+                Assert.Greater(
+                    Mathf.DeltaAngle(rotatedAngles.x, camera.transform.eulerAngles.x),
+                    1
+                );
+                SampleMouse(events, mouse, start, 0);
+                encounter.Selection.ProcessPendingCommands();
+                Assert.AreEqual(TacticalCombatSelectionKind.Empty, encounter.Selection.Kind);
+
+                SampleMouse(events, mouse, start, rightButton);
+                SampleMouse(events, mouse, end, 0);
+                encounter.Selection.ProcessPendingCommands();
+                Assert.AreEqual(TacticalCombatSelectionKind.Empty, encounter.Selection.Kind);
+
+                Quaternion beforeClick = camera.transform.rotation;
+                SampleMouse(events, mouse, start, rightButton);
+                encounter.Selection.ProcessPendingCommands();
+                Assert.AreEqual(TacticalCombatSelectionKind.Empty, encounter.Selection.Kind);
+                SampleMouse(events, mouse, start + Vector2.right, 0);
+                encounter.Selection.ProcessPendingCommands();
+                Assert.AreSame(target, encounter.Selection.PrimaryUnit);
+                Assert.AreEqual(beforeClick, camera.transform.rotation);
+            }
+            finally
+            {
+                DestroyQueuedMouseEventSystem(events);
+                input.TearDown();
+            }
         }
 
         [UnityTest]
@@ -277,6 +536,7 @@ namespace Rebellion.Tests.Tactical.Rendering
             RawImage frame = view.GetComponentsInChildren<RawImage>(true)
                 .Single(image => image.name == "Frame");
             Assert.AreSame(assets.GetTexture(framePath), frame.texture);
+            controller.Advance(0);
             float field = view.Renderer.Camera.fieldOfView;
             float unzoomedHorizontalScale = view.Renderer.Camera.projectionMatrix.m00;
 
@@ -291,6 +551,8 @@ namespace Rebellion.Tests.Tactical.Rendering
                 )
             );
 
+            Assert.AreEqual(field, view.Renderer.Camera.fieldOfView);
+            controller.Advance(1f / 60);
             Assert.Less(view.Renderer.Camera.fieldOfView, field);
             float zoomedHorizontalScale = view.Renderer.Camera.projectionMatrix.m00;
             Assert.Greater(zoomedHorizontalScale, unzoomedHorizontalScale);
@@ -1325,23 +1587,144 @@ namespace Rebellion.Tests.Tactical.Rendering
         }
 
         [UnityTest]
-        public IEnumerator HandleKeyboardEvent_Wasd_RotatesAndTiltsBattleCamera()
+        public IEnumerator Advance_HeldOrbitKeys_RotateAndTiltEveryFrame()
         {
-            yield return PrepareController(CreateEncounter(_pack.GameData));
-            foreach (KeyCode key in new[] { KeyCode.W, KeyCode.S, KeyCode.A, KeyCode.D })
+            InputTestFixture input = new();
+            input.Setup();
+            try
             {
-                Quaternion before = view.Renderer.Camera.transform.rotation;
-                Assert.IsTrue(
-                    view.HandleKeyboardEvent(new Event { type = EventType.KeyDown, keyCode = key })
-                );
-                Assert.IsTrue(
-                    view.HandleKeyboardEvent(new Event { type = EventType.KeyUp, keyCode = key })
-                );
-                Assert.Greater(
-                    Quaternion.Angle(before, view.Renderer.Camera.transform.rotation),
-                    1,
-                    key.ToString()
-                );
+                Keyboard keyboard = InputSystem.AddDevice<Keyboard>();
+                TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
+                encounter.IsPaused = true;
+                yield return PrepareController(encounter);
+                Transform camera = view.Renderer.Camera.transform;
+                foreach (
+                    (Key key, KeyCode legacyKey, int axis, int sign) in new[]
+                    {
+                        (Key.Q, KeyCode.Q, 1, -1),
+                        (Key.E, KeyCode.E, 1, 1),
+                        (Key.Numpad8, KeyCode.Keypad8, 0, 1),
+                        (Key.Numpad2, KeyCode.Keypad2, 0, -1),
+                    }
+                )
+                {
+                    InputSystem.QueueStateEvent(keyboard, new KeyboardState(key));
+                    InputSystem.Update();
+                    for (int frame = 0; frame < 4; frame++)
+                    {
+                        Quaternion before = camera.rotation;
+                        float angle = camera.eulerAngles[axis];
+                        Assert.IsTrue(
+                            view.HandleKeyboardEvent(
+                                new Event { type = EventType.KeyDown, keyCode = legacyKey }
+                            )
+                        );
+                        Assert.AreEqual(before, camera.rotation);
+                        controller.Advance(1f / 60);
+                        Assert.That(
+                            Mathf.DeltaAngle(angle, camera.eulerAngles[axis]),
+                            Is.EqualTo(sign * 25f / 60).Within(0.001f)
+                        );
+                    }
+
+                    InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+                    InputSystem.Update();
+                    view.HandleKeyboardEvent(
+                        new Event { type = EventType.KeyUp, keyCode = legacyKey }
+                    );
+                    Quaternion released = camera.rotation;
+                    controller.Advance(1f / 60);
+                    Assert.AreEqual(released, camera.rotation);
+                }
+            }
+            finally
+            {
+                input.TearDown();
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Advance_HeldArrowsAndWasd_PanAcrossTheBattlePlane()
+        {
+            InputTestFixture input = new();
+            input.Setup();
+            try
+            {
+                Keyboard keyboard = InputSystem.AddDevice<Keyboard>();
+                TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
+                encounter.IsPaused = true;
+                yield return PrepareController(encounter);
+                controller.Advance(0);
+                Transform camera = view.Renderer.Camera.transform;
+                Quaternion rotation = camera.rotation;
+                float height = camera.position.y;
+                Vector3 forward = Vector3.ProjectOnPlane(camera.forward, Vector3.up).normalized;
+
+                foreach (
+                    (Key key, KeyCode legacyKey, Vector3 direction) in new[]
+                    {
+                        (Key.RightArrow, KeyCode.RightArrow, camera.right),
+                        (Key.LeftArrow, KeyCode.LeftArrow, -camera.right),
+                        (Key.UpArrow, KeyCode.UpArrow, forward),
+                        (Key.DownArrow, KeyCode.DownArrow, -forward),
+                        (Key.D, KeyCode.D, camera.right),
+                        (Key.A, KeyCode.A, -camera.right),
+                        (Key.W, KeyCode.W, forward),
+                        (Key.S, KeyCode.S, -forward),
+                    }
+                )
+                {
+                    InputSystem.QueueStateEvent(keyboard, new KeyboardState(key));
+                    InputSystem.Update();
+                    Assert.IsTrue(
+                        view.HandleKeyboardEvent(
+                            new Event { type = EventType.KeyDown, keyCode = legacyKey }
+                        )
+                    );
+
+                    Vector3 panStart = camera.position;
+                    for (int frame = 0; frame < 2; frame++)
+                    {
+                        Vector3 before = camera.position;
+                        controller.Advance(1f / 60);
+                        Assert.Greater(Vector3.Dot(camera.position - before, direction), 0);
+                        Assert.AreEqual(rotation, camera.rotation);
+                        Assert.AreEqual(height, camera.position.y);
+                    }
+
+                    float normalStep = Vector3.Dot(camera.position - panStart, direction) / 2;
+                    foreach (Key shift in new[] { Key.LeftShift, Key.RightShift })
+                    {
+                        InputSystem.QueueStateEvent(keyboard, new KeyboardState(key, shift));
+                        InputSystem.Update();
+                        Vector3 before = camera.position;
+                        controller.Advance(1f / 60);
+                        Assert.That(
+                            Vector3.Dot(camera.position - before, direction),
+                            Is.EqualTo(normalStep * 2).Within(0.004f)
+                        );
+                        Assert.AreEqual(height, camera.position.y);
+                    }
+
+                    InputSystem.QueueStateEvent(keyboard, new KeyboardState(key));
+                    InputSystem.Update();
+                    Vector3 shiftReleased = camera.position;
+                    controller.Advance(1f / 60);
+                    Assert.That(
+                        Vector3.Dot(camera.position - shiftReleased, direction),
+                        Is.EqualTo(normalStep).Within(0.004f)
+                    );
+
+                    InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.LeftShift));
+                    InputSystem.Update();
+                    Vector3 released = camera.position;
+                    controller.Advance(1f / 60);
+                    Assert.AreEqual(released, camera.position);
+                }
+            }
+            finally
+            {
+                input.TearDown();
             }
         }
 
@@ -1449,6 +1832,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                     new Event { type = EventType.KeyDown, keyCode = KeyCode.F1 }
                 )
             );
+            controller.Advance(1f / 60);
             Assert.AreEqual(before, view.Renderer.Camera.fieldOfView);
             Assert.AreEqual(pausedBefore, encounter.IsPaused);
             controller.SetApplicationMenuOpen(false);
@@ -1458,6 +1842,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                     new Event { type = EventType.KeyDown, keyCode = KeyCode.PageUp }
                 )
             );
+            controller.Advance(1f / 60);
             Assert.Less(view.Renderer.Camera.fieldOfView, before);
             Assert.IsTrue(
                 view.HandleKeyboardEvent(
@@ -1622,7 +2007,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                     new Event { type = EventType.KeyDown, keyCode = KeyCode.Alpha1 }
                 )
             );
-            controller.Advance(0);
+            controller.Advance(1f / 60);
 
             Assert.Less(view.Renderer.Camera.fieldOfView, before);
             Assert.AreEqual(TacticalCombatSelectionKind.Empty, encounter.Selection.Kind);
@@ -1761,27 +2146,85 @@ namespace Rebellion.Tests.Tactical.Rendering
         }
 
         [UnityTest]
-        public IEnumerator ClearKeyboardArtwork_HeldRepeatingPointer_RetainsRepeatOwnership()
+        public IEnumerator HoldCameraButtons_ContinuesAfterMovingThePointer_StopsOnRelease()
         {
-            yield return PrepareRenderer(CreateEncounter(_pack.GameData));
-            TacticalCombatHudButton button = view.GetComponentsInChildren<TacticalCombatHudButton>(
-                    true
-                )
-                .Single(item => item.name == nameof(TacticalCombatControl.CameraZoomIn));
-            button.SetRepeatInterval(10);
-            int repeats = 0;
-            button.onClick.AddListener(() => repeats++);
-            PointerEventData pointer = new(EventSystem.current)
+            InputTestFixture input = new();
+            input.Setup();
+            QueuedMouseTestEventSystem events = null;
+            try
             {
-                button = PointerEventData.InputButton.Left,
-            };
-            button.OnPointerDown(pointer);
+                Mouse mouse = InputSystem.AddDevice<Mouse>();
+                TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
+                encounter.IsPaused = true;
+                yield return PrepareController(encounter);
+                Canvas.ForceUpdateCanvases();
+                controller.Advance(0);
+                events = CreateQueuedMouseEventSystem(1);
 
-            button.ClearKeyboardArtwork();
-            yield return new WaitForSecondsRealtime(0.4f);
+                Camera camera = view.Renderer.Camera;
 
-            Assert.Greater(repeats, 0);
-            button.OnPointerUp(pointer);
+                TacticalCombatHudButton[] buttons =
+                    view.GetComponentsInChildren<TacticalCombatHudButton>(true);
+                foreach (
+                    (TacticalCombatControl control, Func<float> metric, int direction) in new[]
+                    {
+                        (
+                            TacticalCombatControl.CameraZoomIn,
+                            (Func<float>)(() => camera.fieldOfView),
+                            -1
+                        ),
+                        (
+                            TacticalCombatControl.CameraRotateRight,
+                            (Func<float>)(() => camera.transform.eulerAngles.y),
+                            1
+                        ),
+                    }
+                )
+                {
+                    TacticalCombatHudButton button = buttons.Single(item =>
+                        item.name == control.ToString()
+                    );
+                    RectTransform rect = (RectTransform)button.transform;
+                    Vector2 start = RectTransformUtility.WorldToScreenPoint(
+                        null,
+                        rect.TransformPoint(rect.rect.center)
+                    );
+                    Vector2 moved = start + Vector2.right * 3;
+                    int clicks = 0;
+                    button.onClick.AddListener(() => clicks++);
+                    SampleMouse(events, mouse, start, 0);
+                    SampleMouse(events, mouse, start, 1);
+                    float initial = metric();
+                    controller.Advance(1f / 60);
+                    Assert.Greater((metric() - initial) * direction, 0, control.ToString());
+
+                    button.ClearKeyboardArtwork();
+                    SampleMouse(events, mouse, moved, 1);
+                    float previous = metric();
+                    controller.Advance(1f / 60);
+                    Assert.Greater((metric() - previous) * direction, 0, control.ToString());
+                    SampleMouse(events, mouse, start, 1);
+                    SampleMouse(events, mouse, start, 0);
+                    Assert.AreEqual(0, clicks);
+
+                    controller.Advance(0.5f);
+                    float settled = metric();
+                    controller.Advance(0.5f);
+                    Assert.AreEqual(settled, metric());
+                    if (control == TacticalCombatControl.CameraZoomIn)
+                    {
+                        float ratio =
+                            Mathf.Tan(settled * Mathf.Deg2Rad / 2)
+                            / Mathf.Tan(initial * Mathf.Deg2Rad / 2);
+                        Assert.That(ratio, Is.EqualTo(Mathf.Pow(0.965f, 1f / 3)).Within(0.0001f));
+                    }
+                }
+            }
+            finally
+            {
+                DestroyQueuedMouseEventSystem(events);
+                input.TearDown();
+            }
         }
 
         [UnityTest]
@@ -2210,6 +2653,89 @@ namespace Rebellion.Tests.Tactical.Rendering
             {
                 Object.Destroy(events);
             }
+        }
+
+        private static QueuedMouseTestEventSystem CreateQueuedMouseEventSystem(int dragThreshold)
+        {
+            GameObject root = new(
+                "Battle mouse events",
+                typeof(QueuedMouseTestEventSystem),
+                typeof(QueuedMouseTestInput),
+                typeof(QueuedMouseInputModule)
+            );
+            QueuedMouseTestEventSystem events = root.GetComponent<QueuedMouseTestEventSystem>();
+            root.GetComponent<QueuedMouseInputModule>().inputOverride =
+                root.GetComponent<QueuedMouseTestInput>();
+            EventSystem.current = events;
+            events.pixelDragThreshold = dragThreshold;
+            events.SetFocus(true);
+            events.ProcessFrame();
+            events.ProcessFrame();
+            return events;
+        }
+
+        private static void SampleMouse(
+            QueuedMouseTestEventSystem events,
+            Mouse mouse,
+            Vector2 position,
+            ushort buttons
+        )
+        {
+            QueuedMouseTestInput legacyInput = events.GetComponent<QueuedMouseTestInput>();
+            bool primaryHeld = (buttons & 1) != 0;
+            bool primaryWasHeld = mouse.leftButton.isPressed;
+            legacyInput.Position = position;
+            legacyInput.Down = !primaryWasHeld && primaryHeld;
+            legacyInput.Up = primaryWasHeld && !primaryHeld;
+            InputSystem.QueueStateEvent(
+                mouse,
+                new MouseState { position = position, buttons = buttons }
+            );
+            InputSystem.Update();
+            events.ProcessFrame();
+        }
+
+        private static void DestroyQueuedMouseEventSystem(QueuedMouseTestEventSystem events)
+        {
+            if (events == null)
+                return;
+            events.gameObject.SetActive(false);
+            Object.Destroy(events.gameObject);
+        }
+
+        private PointerEventData RaycastViewport(EventSystem events, Vector2 normalisedPoint)
+        {
+            PointerEventData pointer = new(events)
+            {
+                position = ViewportScreenPoint(normalisedPoint),
+            };
+            List<RaycastResult> hits = new();
+            events.RaycastAll(pointer, hits);
+            Assert.IsNotEmpty(hits);
+            Assert.AreSame(view.Viewport.gameObject, hits[0].gameObject);
+            pointer.pointerCurrentRaycast = pointer.pointerPressRaycast = hits[0];
+            return pointer;
+        }
+
+        private Vector2 ViewportScreenPoint(Vector2 normalizedPoint)
+        {
+            RectTransform rect = view.Viewport;
+            Vector2 point = rect.rect.min + Vector2.Scale(rect.rect.size, normalizedPoint);
+            return RectTransformUtility.WorldToScreenPoint(null, rect.TransformPoint(point));
+        }
+
+        private static Vector3 GetBattlePlanePoint(Camera camera, float battleDepth) =>
+            camera.transform.TransformPoint(new Vector3(-0.12f, 0.11f, 1) * (battleDepth * 1.7f));
+
+        private static void AssertViewportPosition(
+            Camera camera,
+            Vector3 worldPoint,
+            Vector2 expected
+        )
+        {
+            Vector3 actual = camera.WorldToViewportPoint(worldPoint);
+            Assert.That(actual.x, Is.EqualTo(expected.x).Within(0.001f));
+            Assert.That(actual.y, Is.EqualTo(expected.y).Within(0.001f));
         }
 
         /// <summary>

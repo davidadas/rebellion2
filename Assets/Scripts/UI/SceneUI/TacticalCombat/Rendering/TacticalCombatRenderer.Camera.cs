@@ -10,6 +10,10 @@ namespace Rebellion.Tactical.Rendering
         : MonoBehaviour,
             ITacticalCombatArrivalPresentation
     {
+        private static readonly Vector2 ViewportCenter = new(0.5f, 0.5f);
+        private Vector2 _zoomFromCenter;
+        private float _zoomDepth;
+
         /// <summary>
         /// Applies one semantic camera operation independently of simulation pause.
         /// </summary>
@@ -17,8 +21,100 @@ namespace Rebellion.Tactical.Rendering
         public void ApplyCameraCommand(TacticalCombatCameraCommand command)
         {
             _cameraState.Apply(command);
-            UpdateFieldOfView();
             UpdateCamera();
+        }
+
+        /// <summary>
+        /// Queues a zoom around a viewport point.
+        /// </summary>
+        internal void QueueZoom(Vector2 point, float notches)
+        {
+            _zoomFromCenter = point - ViewportCenter;
+            if (_zoomFromCenter != Vector2.zero)
+                _zoomDepth = GetZoomDepth(point);
+            _cameraState.QueueZoom(notches);
+        }
+
+        internal void QueueZoom(float notches) => QueueZoom(ViewportCenter, notches);
+
+        internal void AdvanceZoom(float elapsedSeconds)
+        {
+            if (!_cameraState.IsZooming || elapsedSeconds <= 0)
+                return;
+
+            UpdateCamera();
+            Vector3 before = GetViewportTranslation(_zoomFromCenter, _zoomDepth);
+            _cameraState.AdvanceZoom(elapsedSeconds);
+            UpdateFieldOfView();
+            _cameraState.Pan(before - GetViewportTranslation(_zoomFromCenter, _zoomDepth));
+        }
+
+        internal void CancelZoom() => _cameraState.CancelZoom();
+
+        private float GetZoomDepth(Vector2 point)
+        {
+            Ray ray = _battleCamera.ViewportPointToRay(point);
+            float hitDistance = _battleCamera.farClipPlane;
+            CombatUnit unit = _picker.Pick(ray, ref hitDistance);
+            if (_navigation.TryPick(ray, hitDistance, out Vector3N waypoint))
+                return Project(waypoint).z;
+            return unit != null
+                ? _battleCamera.WorldToViewportPoint(ray.GetPoint(hitDistance)).z
+                : GetNavigationDepth();
+        }
+
+        internal void PanViewport(Vector2 delta)
+        {
+            float depth = GetNavigationDepth();
+            _cameraState.Pan(GetViewportTranslation(delta, depth));
+            UpdateCamera();
+        }
+
+        internal void PanAcrossBattle(Vector2 delta)
+        {
+            Transform camera = _battleCamera.transform;
+            Vector3 up = _modelRoot.up;
+            Vector3 right = Vector3.ProjectOnPlane(camera.right, up).normalized;
+            if (right == Vector3.zero)
+                right = Vector3.Cross(up, camera.forward).normalized;
+            Vector3 forward = Vector3.Cross(right, up);
+            Vector2 movement = GetViewportDistance(delta, GetNavigationDepth());
+            _cameraState.Pan(right * movement.x + forward * movement.y);
+            UpdateCamera();
+        }
+
+        internal void Orbit(Vector2 steps)
+        {
+            _cameraState.Orbit(steps);
+            UpdateCamera();
+        }
+
+        private Vector3 GetViewportTranslation(Vector2 delta, float depth) =>
+            _battleCamera.transform.TransformDirection(GetViewportDistance(delta, depth));
+
+        private Vector2 GetViewportDistance(Vector2 delta, float depth)
+        {
+            // Keep the calculation relative to the camera to preserve precision far from the scene origin.
+            Matrix4x4 projection = _battleCamera.projectionMatrix;
+            return new Vector2(
+                2 * delta.x * depth / projection.m00,
+                2 * delta.y * depth / projection.m11
+            );
+        }
+
+        private float GetNavigationDepth()
+        {
+            if (
+                _cameraState.TrackedObjectIndex is int unitIndex
+                && _visualsByIndex.TryGetValue(unitIndex, out Visual visual)
+            )
+            {
+                float depth = _battleCamera.WorldToViewportPoint(GetCameraPosition(visual)).z;
+                if (depth > _battleCamera.nearClipPlane)
+                    return depth;
+            }
+
+            return _cameraState.IsCategoryView ? _battleCamera.nearClipPlane : _distance;
         }
 
         /// <summary>
@@ -186,6 +282,7 @@ namespace Rebellion.Tactical.Rendering
             );
             _battleCamera.transform.SetPositionAndRotation(position, rotation);
             _battleCamera.nearClipPlane = _cameraState.NearPlane;
+            _battleCamera.farClipPlane = _cameraState.GetFarPlane(rotation * Vector3.forward);
             UpdateFieldOfView();
         }
     }

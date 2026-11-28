@@ -11,6 +11,19 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
 {
     public sealed partial class TacticalCombatController : IDisposable
     {
+        private const float KeyboardPanSpeed = 0.35f;
+        private const float KeyboardPanBoost = 2f;
+        private const float KeyboardOrbitStepsPerSecond = 10f;
+        private const float MouseOrbitStepsPerViewport = 24f;
+
+        private bool CanUseBattleInput =>
+            _ready
+            && !_disposed
+            && !_completing
+            && !_applicationMenuOpen
+            && !_session.IsComplete
+            && _session.PendingAttackRunMovie == null;
+
         /// <summary>
         /// Transfers battle input ownership to or from the application menu without changing pause state.
         /// </summary>
@@ -19,9 +32,13 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         {
             _applicationMenuOpen = open;
             if (open)
+            {
+                if (_ready)
+                    _view.Renderer.CancelZoom();
                 foreach (TacticalCombatHudControl definition in TacticalCombatHudLayout.Controls)
                     if (TryCameraControl(definition.Control, out _))
                         _view.ApplyFrameKeyboardActivation(definition.Control, false);
+            }
             if (!open)
                 CaptureHeldKeys();
             RefreshControls();
@@ -48,14 +65,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                 _inspectionKeyHeld = false;
             if (key == KeyCode.Escape && !pressed)
                 _escapeKeyHeld = false;
-            if (
-                !_ready
-                || _disposed
-                || _completing
-                || _applicationMenuOpen
-                || _session.IsComplete
-                || _session.PendingAttackRunMovie != null
-            )
+            if (!CanUseBattleInput)
                 return false;
             if (key == KeyCode.Escape)
             {
@@ -68,9 +78,18 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             }
             if (TacticalCombatKeyboard.TryGetCameraControl(key, out TacticalCombatControl control))
             {
-                _view.ApplyFrameKeyboardActivation(control, pressed);
+                if (
+                    control
+                    is >= TacticalCombatControl.CameraRotateLeft
+                        and <= TacticalCombatControl.CameraTiltDown
+                )
+                    _view.SetFrameKeyboardHeld(control, pressed);
+                else
+                    _view.ApplyFrameKeyboardActivation(control, pressed);
                 return true;
             }
+            if (TacticalCombatKeyboard.IsPanKey(key))
+                return true;
             if (key == KeyCode.Tab)
             {
                 if (pressed && _inspectionKeyHeld)
@@ -112,7 +131,8 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         /// Routes primary-camera controls while retaining the selected participant's live focus.
         /// </summary>
         /// <param name="command">The requested camera operation.</param>
-        private void ApplyCameraCommand(TacticalCombatCameraCommand command)
+        /// <param name="steps">One tap or the amount accumulated while a camera control is held.</param>
+        private void ApplyCameraCommand(TacticalCombatCameraCommand command, float steps = 1)
         {
             if (command == TacticalCombatCameraCommand.Focus)
             {
@@ -121,6 +141,27 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                 else
                     _view.Renderer.Focus(_session.Selection.PrimaryUnit);
             }
+            else if (
+                command is TacticalCombatCameraCommand.ZoomIn or TacticalCombatCameraCommand.ZoomOut
+            )
+                _view.Renderer.QueueZoom(
+                    command == TacticalCombatCameraCommand.ZoomIn ? steps : -steps
+                );
+            else if (
+                command
+                is >= TacticalCombatCameraCommand.RotateLeft
+                    and <= TacticalCombatCameraCommand.TiltDown
+            )
+            {
+                Vector2 direction = command switch
+                {
+                    TacticalCombatCameraCommand.RotateLeft => Vector2.left,
+                    TacticalCombatCameraCommand.RotateRight => Vector2.right,
+                    TacticalCombatCameraCommand.TiltUp => Vector2.up,
+                    _ => Vector2.down,
+                };
+                _view.Renderer.Orbit(direction * steps);
+            }
             else
                 _view.Renderer.ApplyCameraCommand(command);
         }
@@ -128,14 +169,15 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         /// <summary>
         /// Translates a screen pointer into normalized battle viewport coordinates.
         /// </summary>
-        /// <param name="eventData">The source pointer event.</param>
+        /// <param name="position">The pointer position in screen pixels.</param>
+        /// <param name="eventCamera">The camera of the input canvas.</param>
         /// <returns>The normalized point.</returns>
-        private Vector2 GetViewportPoint(PointerEventData eventData)
+        private Vector2 GetViewportPoint(Vector2 position, Camera eventCamera)
         {
             RectTransformUtility.ScreenPointToLocalPointInRectangle(
                 _view.Viewport,
-                eventData.position,
-                eventData.pressEventCamera,
+                position,
+                eventCamera,
                 out Vector2 local
             );
             Rect rect = _view.Viewport.rect;
@@ -145,26 +187,69 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             );
         }
 
-        /// <summary>
-        /// Queues pointer-down selection or contextual extension using ordered neighboring pixel picks.
-        /// </summary>
-        /// <param name="eventData">The source viewport press.</param>
-        private void HandlePointerDown(PointerEventData eventData)
+        private void HandleViewportScroll(PointerEventData eventData)
         {
+            if (!CanUseBattleInput || eventData.scrollDelta.y == 0)
+                return;
+            Vector2 point = GetViewportPoint(eventData.position, eventData.enterEventCamera);
+            _view.Renderer.QueueZoom(point, Mathf.Clamp(eventData.scrollDelta.y, -8f, 8f));
+        }
+
+        private void HandleViewportDrag(PointerEventData eventData)
+        {
+            if (!CanUseBattleInput)
+                return;
+            Camera camera = eventData.pressEventCamera;
+            Vector2 previous = GetViewportPoint(eventData.position - eventData.delta, camera);
+            Vector2 current = GetViewportPoint(eventData.position, camera);
+            Vector2 drag = current - previous;
+            if (eventData.button == PointerEventData.InputButton.Right)
+                _view.Renderer.Orbit(new Vector2(drag.x, -drag.y) * MouseOrbitStepsPerViewport);
+            else
+                _view.Renderer.PanViewport(-drag);
+        }
+
+        private void AdvanceCameraInput(float elapsedSeconds)
+        {
+            if (!CanUseBattleInput || elapsedSeconds <= 0)
+                return;
             if (
-                !_ready
-                || _applicationMenuOpen
-                || _session.IsArriving
-                || _session.IsComplete
-                || _session.PendingAttackRunMovie != null
+                _view.TryConsumeCameraHold(
+                    elapsedSeconds,
+                    out TacticalCombatControl control,
+                    out float steps
+                ) && TryCameraControl(control, out TacticalCombatCameraCommand command)
             )
+                ApplyCameraCommand(command, steps);
+
+            Keyboard keyboard = Keyboard.current;
+            Vector2 orbit = TacticalCombatKeyboard.GetOrbitDirection(keyboard);
+            if (orbit != Vector2.zero)
+                _view.Renderer.Orbit(orbit * (KeyboardOrbitStepsPerSecond * elapsedSeconds));
+            Vector2 direction = TacticalCombatKeyboard.GetPanDirection(keyboard);
+            if (direction != Vector2.zero)
+            {
+                float speed = keyboard.shiftKey.isPressed
+                    ? KeyboardPanSpeed * KeyboardPanBoost
+                    : KeyboardPanSpeed;
+                _view.Renderer.PanAcrossBattle(direction * (speed * elapsedSeconds));
+            }
+            _view.Renderer.AdvanceZoom(elapsedSeconds);
+        }
+
+        /// <summary>
+        /// Queues selection from a primary press or a completed secondary click.
+        /// </summary>
+        /// <param name="eventData">The source viewport gesture.</param>
+        private void HandleViewportSelection(PointerEventData eventData)
+        {
+            if (!CanUseBattleInput || _session.IsArriving)
                 return;
             bool right = eventData.button == PointerEventData.InputButton.Right;
-            if (!right && eventData.button != PointerEventData.InputButton.Left)
-                return;
+            Vector2 position = right ? eventData.pressPosition : eventData.position;
             bool extend = Keyboard.current?.ctrlKey.isPressed == true;
             bool hit = _view.Renderer.TryPickNeighborhood(
-                GetViewportPoint(eventData),
+                GetViewportPoint(position, eventData.pressEventCamera),
                 right,
                 out CombatUnit unit,
                 out Vector3N waypoint
@@ -191,15 +276,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         /// <param name="control">The requested control.</param>
         private void HandleControl(TacticalCombatControl control)
         {
-            if (
-                !_ready
-                || _disposed
-                || _completing
-                || _applicationMenuOpen
-                || _session.PendingAttackRunMovie != null
-            )
-                return;
-            if (_session.IsComplete)
+            if (!CanUseBattleInput)
                 return;
             if (control == TacticalCombatControl.Pause)
                 _session.IsPaused = !_session.IsPaused;

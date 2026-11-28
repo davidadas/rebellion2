@@ -24,13 +24,21 @@ namespace Rebellion.Tactical.Rendering
     /// </summary>
     public sealed class TacticalCombatCameraState
     {
+        private const float OverviewField = 0.2f;
+        private const float ZoomScalePerNotch = 0.965f;
+        private const float ZoomResponseSeconds = 0.055f;
+        private const float MaxZoomLogChangePerSecond = 1.2f;
         private readonly int _defaultYaw;
         private readonly float _distance;
         private Func<Vector3> _focus;
         private Snapshot? _saved;
         private Func<TacticalCombatCameraFocus?> _categoryFocus;
-        private float _primaryField = 0.2f;
+        private float _primaryField = OverviewField;
         private float _categoryField;
+        private float? _zoomTarget;
+        private double _zoomLevel = 5;
+        private Vector3 _primaryOffset;
+        private Vector3 _categoryOffset;
         private int? _trackedObjectIndex;
         private int? _categoryObjectIndex;
         private Quaternion _lastRotation = Quaternion.identity;
@@ -39,11 +47,12 @@ namespace Rebellion.Tactical.Rendering
         public int? Category { get; private set; }
         public bool IsCategoryView => _categoryFocus != null;
         public float Field => IsCategoryView ? _categoryField : _primaryField;
+        internal bool IsZooming => _zoomTarget.HasValue;
         public float NearPlane => IsCategoryView ? 0.1f : 1;
-        public uint ZoomLevel { get; private set; } = 5;
-        public int AngularStep { get; private set; } = 5;
-        public int Pitch { get; private set; } = 30;
-        public int Yaw { get; private set; }
+        public uint ZoomLevel => unchecked((uint)(int)_zoomLevel);
+        public int AngularStep => Math.Clamp((int)_zoomLevel, 1, 5);
+        public float Pitch { get; private set; } = 30;
+        public float Yaw { get; private set; }
 
         /// <summary>
         /// Initializes the encounter's primary camera distance and faction-facing angle.
@@ -71,7 +80,7 @@ namespace Rebellion.Tactical.Rendering
                         or TacticalCombatCameraCommand.ZoomOut
                 )
                 {
-                    ZoomCategory(command == TacticalCombatCameraCommand.ZoomIn);
+                    ZoomImmediately(command == TacticalCombatCameraCommand.ZoomIn);
                     return;
                 }
                 if (command == TacticalCombatCameraCommand.Focus)
@@ -89,24 +98,24 @@ namespace Rebellion.Tactical.Rendering
             switch (command)
             {
                 case TacticalCombatCameraCommand.ZoomIn:
-                    Zoom(true);
+                    ZoomImmediately(true);
                     break;
                 case TacticalCombatCameraCommand.ZoomOut:
-                    Zoom(false);
+                    ZoomImmediately(false);
                     break;
                 case TacticalCombatCameraCommand.RotateLeft:
-                    Yaw = unchecked(Yaw - AngularStep);
+                    Yaw -= AngularStep;
                     break;
                 case TacticalCombatCameraCommand.RotateRight:
-                    Yaw = unchecked(Yaw + AngularStep);
+                    Yaw += AngularStep;
                     break;
                 case TacticalCombatCameraCommand.TiltUp:
                     if (Pitch < 90)
-                        Pitch = unchecked(Pitch + AngularStep);
+                        Pitch += AngularStep;
                     break;
                 case TacticalCombatCameraCommand.TiltDown:
                     if (Pitch > -90)
-                        Pitch = unchecked(Pitch - AngularStep);
+                        Pitch -= AngularStep;
                     break;
                 case TacticalCombatCameraCommand.Save:
                     _saved = new Snapshot(this);
@@ -126,6 +135,8 @@ namespace Rebellion.Tactical.Rendering
         {
             if (IsCategoryView)
                 Restore();
+            CancelZoom();
+            _primaryOffset = Vector3.zero;
             _focus = position;
             _trackedObjectIndex = position == null ? null : objectIndex;
         }
@@ -140,8 +151,10 @@ namespace Rebellion.Tactical.Rendering
             if ((uint)category >= 12)
                 throw new ArgumentOutOfRangeException(nameof(category));
             _categoryFocus = focus ?? throw new ArgumentNullException(nameof(focus));
+            CancelZoom();
             Category = category;
             _categoryField = 0.02f;
+            _categoryOffset = Vector3.zero;
             _categoryObjectIndex = null;
             _saved ??= new Snapshot(this);
         }
@@ -160,19 +173,21 @@ namespace Rebellion.Tactical.Rendering
                 if (focus.HasValue)
                 {
                     GetCategoryPose(focus.Value, out position, out rotation);
+                    position += _categoryOffset;
                     _lastRotation = rotation;
                     return;
                 }
                 CloseCategory();
             }
             if (Yaw > 180)
-                Yaw = unchecked(Yaw - 360);
+                Yaw -= 360;
             if (Yaw < -180)
-                Yaw = unchecked(Yaw + 360);
+                Yaw += 360;
             rotation = Quaternion.Euler(Pitch, Yaw, 0);
             position = origin - rotation * Vector3.forward * _distance;
             if (_focus != null)
                 rotation = LookAt(position, _focus(), rotation);
+            position += _primaryOffset;
             _lastRotation = rotation;
         }
 
@@ -243,34 +258,82 @@ namespace Rebellion.Tactical.Rendering
             return length > 1e-12f ? value / length : Vector3.zero;
         }
 
-        /// <summary>
-        /// Changes the field and the angular increment together while retaining the full zoom-level counter.
-        /// </summary>
-        /// <param name="inward">Whether to narrow the viewport field.</param>
-        private void Zoom(bool inward)
+        internal void QueueZoom(float notches)
         {
-            double scaled = _primaryField * (inward ? 0.9 : 1.1);
-            _primaryField = (float)scaled;
-            if (inward && !(scaled >= 0.005f))
-                _primaryField = 0.005f;
-            else if (!inward && scaled > 1.5f)
-                _primaryField = 1.5f;
-            ZoomLevel = inward ? unchecked(ZoomLevel - 1) : unchecked(ZoomLevel + 1);
-            AngularStep = unchecked((int)ZoomLevel) < 1 ? 1 : (int)Math.Min(ZoomLevel, 5);
+            if (!float.IsFinite(notches) || notches == 0)
+                return;
+
+            float target = ClampZoomField(
+                (_zoomTarget ?? Field) * Mathf.Pow(ZoomScalePerNotch, notches)
+            );
+            _zoomTarget = target == Field ? null : target;
         }
 
-        /// <summary>
-        /// Changes only the category field, with its independent close-up bounds.
-        /// </summary>
-        /// <param name="inward">Whether to narrow the close-up field.</param>
-        private void ZoomCategory(bool inward)
+        internal void AdvanceZoom(float elapsedSeconds)
         {
-            double scaled = _categoryField * (inward ? 0.9 : 1.1);
-            _categoryField = (float)scaled;
-            if (inward && !(scaled >= 0.005f))
-                _categoryField = 0.005f;
-            else if (!inward && scaled > 0.2f)
-                _categoryField = 0.2f;
+            if (_zoomTarget is not float target || elapsedSeconds <= 0)
+                return;
+
+            float previous = Field;
+            float remaining = Mathf.Log(target / previous);
+            float weight = 1 - Mathf.Exp(-elapsedSeconds / ZoomResponseSeconds);
+            float maxChange = MaxZoomLogChangePerSecond * elapsedSeconds;
+            float change = Mathf.Clamp(remaining * weight, -maxChange, maxChange);
+            float field = previous * Mathf.Exp(change);
+            if (Mathf.Abs(field - target) <= target * 0.0001f)
+            {
+                field = target;
+                CancelZoom();
+            }
+            if (!IsCategoryView)
+                _zoomLevel += Math.Log((double)field / previous, 1 / 0.9);
+            SetField(field);
+        }
+
+        internal void CancelZoom() => _zoomTarget = null;
+
+        private void ZoomImmediately(bool inward)
+        {
+            CancelZoom();
+            SetField(ClampZoomField((float)(Field * (inward ? 0.9 : 1.1))));
+            if (!IsCategoryView)
+                _zoomLevel += inward ? -1 : 1;
+        }
+
+        private float ClampZoomField(float field) =>
+            Mathf.Clamp(field, 0.005f, IsCategoryView ? 0.2f : 1.5f);
+
+        private void SetField(float field)
+        {
+            if (IsCategoryView)
+                _categoryField = field;
+            else
+                _primaryField = field;
+        }
+
+        internal void Pan(Vector3 translation)
+        {
+            if (IsCategoryView)
+                _categoryOffset += translation;
+            else
+                _primaryOffset += translation;
+        }
+
+        internal void Orbit(Vector2 steps)
+        {
+            if (IsCategoryView)
+                return;
+            float degreesPerStep = 2.5f * Mathf.Clamp(_primaryField / OverviewField, 0.2f, 1);
+            Yaw += steps.x * degreesPerStep;
+            if (steps.y != 0)
+                Pitch = Mathf.Clamp(Pitch + steps.y * degreesPerStep, -90, 90);
+        }
+
+        internal float GetFarPlane(Vector3 forward)
+        {
+            // A backward pan puts the original view farther down the camera axis.
+            Vector3 offset = IsCategoryView ? _categoryOffset : _primaryOffset;
+            return _distance * 2.5f + Mathf.Max(0, -Vector3.Dot(offset, forward));
         }
 
         /// <summary>
@@ -278,6 +341,7 @@ namespace Rebellion.Tactical.Rendering
         /// </summary>
         private void CloseCategory()
         {
+            CancelZoom();
             _categoryFocus = null;
             _categoryObjectIndex = null;
             Category = null;
@@ -293,26 +357,27 @@ namespace Rebellion.Tactical.Rendering
             {
                 Pitch = 30;
                 Yaw = _defaultYaw;
-                _primaryField = 0.2f;
+                _primaryField = OverviewField;
+                _primaryOffset = Vector3.zero;
                 return;
             }
             Snapshot saved = _saved.Value;
             Pitch = saved.Pitch;
             Yaw = saved.Yaw;
             _primaryField = saved.Field;
-            ZoomLevel = saved.ZoomLevel;
-            AngularStep = saved.AngularStep;
+            _zoomLevel = saved.ZoomLevel;
+            _primaryOffset = saved.Offset;
             _focus = saved.Focus;
             _trackedObjectIndex = saved.TrackedObjectIndex;
         }
 
         private readonly struct Snapshot
         {
-            public int Pitch { get; }
-            public int Yaw { get; }
+            public float Pitch { get; }
+            public float Yaw { get; }
             public float Field { get; }
-            public uint ZoomLevel { get; }
-            public int AngularStep { get; }
+            public double ZoomLevel { get; }
+            public Vector3 Offset { get; }
             public Func<Vector3> Focus { get; }
             public int? TrackedObjectIndex { get; }
 
@@ -325,8 +390,8 @@ namespace Rebellion.Tactical.Rendering
                 Pitch = camera.Pitch;
                 Yaw = camera.Yaw;
                 Field = camera._primaryField;
-                ZoomLevel = camera.ZoomLevel;
-                AngularStep = camera.AngularStep;
+                ZoomLevel = camera._zoomLevel;
+                Offset = camera._primaryOffset;
                 Focus = camera._focus;
                 TrackedObjectIndex = camera._trackedObjectIndex;
             }

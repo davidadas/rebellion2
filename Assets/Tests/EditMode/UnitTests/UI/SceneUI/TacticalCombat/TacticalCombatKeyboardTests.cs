@@ -140,23 +140,20 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
                 )
             );
 
+        [TestCase(KeyCode.Equals, TacticalCombatControl.CameraZoomIn)]
+        [TestCase(KeyCode.Plus, TacticalCombatControl.CameraZoomIn)]
+        [TestCase(KeyCode.Minus, TacticalCombatControl.CameraZoomOut)]
         [TestCase(KeyCode.PageUp, TacticalCombatControl.CameraZoomIn)]
         [TestCase(KeyCode.Keypad9, TacticalCombatControl.CameraZoomIn)]
         [TestCase(KeyCode.KeypadPlus, TacticalCombatControl.CameraZoomIn)]
         [TestCase(KeyCode.PageDown, TacticalCombatControl.CameraZoomOut)]
         [TestCase(KeyCode.Keypad3, TacticalCombatControl.CameraZoomOut)]
         [TestCase(KeyCode.KeypadMinus, TacticalCombatControl.CameraZoomOut)]
-        [TestCase(KeyCode.LeftArrow, TacticalCombatControl.CameraRotateLeft)]
-        [TestCase(KeyCode.A, TacticalCombatControl.CameraRotateLeft)]
+        [TestCase(KeyCode.Q, TacticalCombatControl.CameraRotateLeft)]
         [TestCase(KeyCode.Keypad4, TacticalCombatControl.CameraRotateLeft)]
-        [TestCase(KeyCode.RightArrow, TacticalCombatControl.CameraRotateRight)]
-        [TestCase(KeyCode.D, TacticalCombatControl.CameraRotateRight)]
+        [TestCase(KeyCode.E, TacticalCombatControl.CameraRotateRight)]
         [TestCase(KeyCode.Keypad6, TacticalCombatControl.CameraRotateRight)]
-        [TestCase(KeyCode.UpArrow, TacticalCombatControl.CameraTiltUp)]
-        [TestCase(KeyCode.W, TacticalCombatControl.CameraTiltUp)]
         [TestCase(KeyCode.Keypad8, TacticalCombatControl.CameraTiltUp)]
-        [TestCase(KeyCode.DownArrow, TacticalCombatControl.CameraTiltDown)]
-        [TestCase(KeyCode.S, TacticalCombatControl.CameraTiltDown)]
         [TestCase(KeyCode.Keypad2, TacticalCombatControl.CameraTiltDown)]
         [TestCase(KeyCode.Home, TacticalCombatControl.SaveCamera)]
         [TestCase(KeyCode.Keypad7, TacticalCombatControl.SaveCamera)]
@@ -174,6 +171,19 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
                 TacticalCombatKeyboard.TryGetCameraControl(key, out TacticalCombatControl control)
             );
             Assert.AreEqual(expected, control);
+        }
+
+        [TestCase(KeyCode.LeftArrow)]
+        [TestCase(KeyCode.RightArrow)]
+        [TestCase(KeyCode.UpArrow)]
+        [TestCase(KeyCode.DownArrow)]
+        [TestCase(KeyCode.A)]
+        [TestCase(KeyCode.D)]
+        [TestCase(KeyCode.W)]
+        [TestCase(KeyCode.S)]
+        public void TryGetCameraControl_PanKey_HasNoRotationOrTiltCommand(KeyCode key)
+        {
+            Assert.IsFalse(TacticalCombatKeyboard.TryGetCameraControl(key, out _));
         }
 
         [TestCase(KeyCode.F1, 0)]

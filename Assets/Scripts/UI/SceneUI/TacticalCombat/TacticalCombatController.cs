@@ -85,7 +85,10 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                 session.GetSide(session.PlayerSide).FactionIndex == 1
                 && session.BattleStation != null;
             _hud.ReplaceContext(session.Selection.Kind);
-            view.PointerPressed += HandlePointerDown;
+            view.PointerPressed += HandleViewportSelection;
+            view.ViewportRightClicked += HandleViewportSelection;
+            view.ViewportScrolled += HandleViewportScroll;
+            view.ViewportDragged += HandleViewportDrag;
             view.KeyboardRequested += HandleKeyboardEvent;
             view.Renderer.ArrivalPresentationChanged += HandleArrivalStrobe;
             session.ShotFired += HandleShot;
@@ -199,10 +202,14 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                 return;
             }
             if (_session.PendingAttackRunMovie != null)
+            {
+                _view.Renderer.CancelZoom();
                 return;
+            }
             Vector2Int size = _view.PixelSize;
             _view.Renderer.Resize(size.x, size.y);
             _view.SetViewportTexture(_view.Renderer.Target);
+            AdvanceCameraInput(elapsedSeconds);
             _view.Renderer.AdvanceEffects(elapsedSeconds);
             _view.Renderer.RenderUnits();
             RefreshNavigationSelection();
@@ -236,7 +243,10 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             _session.Selection.WithdrawalStarting -= _hud.BeginWithdrawal;
             _session.Selection.WithdrawalDispatched -= _hud.CompleteWithdrawal;
             _session.UnitWithdrawn -= HandleStationDeparture;
-            _view.PointerPressed -= HandlePointerDown;
+            _view.PointerPressed -= HandleViewportSelection;
+            _view.ViewportRightClicked -= HandleViewportSelection;
+            _view.ViewportScrolled -= HandleViewportScroll;
+            _view.ViewportDragged -= HandleViewportDrag;
             _view.KeyboardRequested -= HandleKeyboardEvent;
             _view.Renderer.ArrivalPresentationChanged -= HandleArrivalStrobe;
             _session.ShotFired -= HandleShot;

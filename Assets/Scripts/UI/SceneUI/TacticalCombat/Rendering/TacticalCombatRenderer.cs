@@ -171,7 +171,6 @@ namespace Rebellion.Tactical.Rendering
             );
             UpdateFieldOfView();
             PrepareEnvironment(session, assets, videoSettings.ShowPlanet);
-            _battleCamera.farClipPlane = _distance * 2.5f;
             _battleCamera.nearClipPlane = 1;
             foreach (CombatUnit unit in session.Units)
             {

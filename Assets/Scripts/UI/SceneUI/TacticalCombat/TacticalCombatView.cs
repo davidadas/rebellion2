@@ -82,7 +82,13 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
     /// Exposes authored tactical controls and viewport input without owning battle rules.
     /// </summary>
     [DisallowMultipleComponent]
-    public sealed class TacticalCombatView : MonoBehaviour, IPointerDownHandler
+    public sealed class TacticalCombatView
+        : MonoBehaviour,
+            IPointerDownHandler,
+            IPointerClickHandler,
+            IScrollHandler,
+            IInitializePotentialDragHandler,
+            IDragHandler
     {
         [Serializable]
         public sealed class ControlBinding
@@ -196,6 +202,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
 
         [SerializeField]
         private ControlBinding[] _controls;
+
         public RectTransform Viewport => _viewport.rectTransform;
         public Vector2Int PixelSize =>
             new Vector2Int(
@@ -205,6 +212,9 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         public TacticalCombatRenderer Renderer => _battleRenderer;
         public event Action<TacticalCombatControl> ControlRequested;
         public event Action<PointerEventData> PointerPressed;
+        internal event Action<PointerEventData> ViewportRightClicked;
+        internal event Action<PointerEventData> ViewportScrolled;
+        internal event Action<PointerEventData> ViewportDragged;
         public event Func<KeyCode, bool, bool> KeyboardRequested;
 
         /// <summary>
@@ -312,14 +322,39 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         /// </summary>
         /// <param name="control">The addressed frame image.</param>
         /// <param name="pressed">Whether this is a key press rather than a release.</param>
-        public void ApplyFrameKeyboardActivation(TacticalCombatControl control, bool pressed)
+        public void ApplyFrameKeyboardActivation(TacticalCombatControl control, bool pressed) =>
+            GetFrameButton(control)?.ApplyKeyboardActivation(pressed);
+
+        internal void SetFrameKeyboardHeld(TacticalCombatControl control, bool pressed) =>
+            GetFrameButton(control)?.SetKeyboardHeld(pressed);
+
+        internal bool TryConsumeCameraHold(
+            float elapsedSeconds,
+            out TacticalCombatControl control,
+            out float steps
+        )
+        {
+            foreach (ControlBinding binding in _controls)
+            {
+                if (binding.Panel != TacticalCombatHudPanel.Frame)
+                    continue;
+                steps = binding.Button.ConsumeHold(elapsedSeconds);
+                if (steps == 0)
+                    continue;
+                control = binding.Control;
+                return true;
+            }
+            control = default;
+            steps = 0;
+            return false;
+        }
+
+        private TacticalCombatHudButton GetFrameButton(TacticalCombatControl control)
         {
             foreach (ControlBinding binding in _controls)
                 if (binding.Panel == TacticalCombatHudPanel.Frame && binding.Control == control)
-                {
-                    binding.Button.ApplyKeyboardActivation(pressed);
-                    return;
-                }
+                    return binding.Button;
+            return null;
         }
 
         /// <summary>
@@ -357,6 +392,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             )
                 return false;
             bool camera = TacticalCombatKeyboard.TryGetCameraControl(key.keyCode, out _);
+            bool pan = TacticalCombatKeyboard.IsPanKey(key.keyCode);
             bool category =
                 key.type == EventType.KeyDown
                 && TacticalCombatKeyboard.TryGetCameraCategory(key.keyCode, out _);
@@ -364,7 +400,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                 key.keyCode is KeyCode.Space or KeyCode.Tab or KeyCode.Escape
                 || TacticalCombatKeyboard.TryGetObjectCategoryControl(key.keyCode, out _);
             if (
-                (!camera && !category && !direct)
+                (!camera && !pan && !category && !direct)
                 || KeyboardRequested?.Invoke(key.keyCode, key.type == EventType.KeyDown) != true
             )
                 return false;
@@ -766,13 +802,14 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         }
 
         /// <summary>
-        /// Routes a press originating inside the battle viewport.
+        /// Routes a primary press originating inside the battle viewport.
         /// </summary>
         /// <param name="eventData">The viewport pointer event.</param>
         public void OnPointerDown(PointerEventData eventData)
         {
             if (
-                RectTransformUtility.RectangleContainsScreenPoint(
+                eventData.button == PointerEventData.InputButton.Left
+                && RectTransformUtility.RectangleContainsScreenPoint(
                     Viewport,
                     eventData.position,
                     eventData.pressEventCamera
@@ -780,5 +817,46 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             )
                 PointerPressed?.Invoke(eventData);
         }
+
+        public void OnPointerClick(PointerEventData eventData)
+        {
+            if (
+                eventData.button != PointerEventData.InputButton.Right
+                || eventData.dragging
+                || eventData.pointerPressRaycast.gameObject != _viewport.gameObject
+                || eventData.pointerCurrentRaycast.gameObject != _viewport.gameObject
+            )
+                return;
+
+            // Unity can receive the last position change and release in the same mouse sample.
+            float threshold = EventSystem.current?.pixelDragThreshold ?? 10;
+            float distanceSquared = (eventData.position - eventData.pressPosition).sqrMagnitude;
+            if (distanceSquared == 0 || distanceSquared < threshold * threshold)
+                ViewportRightClicked?.Invoke(eventData);
+        }
+
+        public void OnScroll(PointerEventData eventData)
+        {
+            if (eventData.pointerCurrentRaycast.gameObject == _viewport.gameObject)
+                ViewportScrolled?.Invoke(eventData);
+        }
+
+        public void OnInitializePotentialDrag(PointerEventData eventData)
+        {
+            if (!IsViewportDrag(eventData))
+                eventData.pointerDrag = null;
+        }
+
+        public void OnDrag(PointerEventData eventData)
+        {
+            if (IsViewportDrag(eventData))
+                ViewportDragged?.Invoke(eventData);
+        }
+
+        private bool IsViewportDrag(PointerEventData eventData) =>
+            eventData.button
+                is PointerEventData.InputButton.Middle
+                    or PointerEventData.InputButton.Right
+            && eventData.pointerPressRaycast.gameObject == _viewport.gameObject;
     }
 }

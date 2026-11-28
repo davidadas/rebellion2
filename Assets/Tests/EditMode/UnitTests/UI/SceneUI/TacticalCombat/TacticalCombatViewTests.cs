@@ -217,13 +217,13 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
         }
 
         [Test]
-        public void TacticalCombatView_ScrollEvent_DoesNotOwnWheelCameraInput()
+        public void TacticalCombatView_ViewportRoutesScrollToTheCombatView()
         {
-            PointerEventData pointer = new(EventSystem.current) { scrollDelta = Vector2.up };
-
-            bool handled = ExecuteEvents.Execute(_prefab, pointer, ExecuteEvents.scrollHandler);
-
-            Assert.IsFalse(handled);
+            TacticalCombatView view = _prefab.GetComponent<TacticalCombatView>();
+            Assert.AreSame(
+                _prefab,
+                ExecuteEvents.GetEventHandler<IScrollHandler>(view.Viewport.gameObject)
+            );
         }
     }
 }

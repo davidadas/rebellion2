@@ -1036,7 +1036,8 @@ public sealed class StrategyController
     /// </summary>
     internal void ResumeMusic()
     {
-        strategyMusicController.Resume();
+        if (tacticalCombatController == null)
+            strategyMusicController.Resume();
     }
 
     /// <summary>
@@ -1295,7 +1296,7 @@ public sealed class StrategyController
                 briefingSkipConfirmationOpen = false;
                 SetBriefingInteractionEnabled(true);
                 briefingEventSystem = null;
-                strategyMusicController.Resume();
+                ResumeMusic();
                 if (!skipped)
                     messagesWindowController.Open(MessagesTab.Advice);
                 completed?.Invoke();
@@ -2248,7 +2249,7 @@ public sealed class StrategyController
         windowPlacementController.RefreshMovementBounds();
         PreloadStrategySfx();
         RefreshStrategyState();
-        strategyMusicController.Resume();
+        ResumeMusic();
         RestoreWindows();
         if (!LoadingScreenController.IsLoadInProgress)
             PlayStrategyReadySound();
@@ -3583,7 +3584,7 @@ public sealed class StrategyController
 
         strategyWindowManager.DestroyWindow(window);
         if (resumeMusic)
-            strategyMusicController.Resume();
+            ResumeMusic();
 
         MarkDirty();
     }
@@ -4262,7 +4263,11 @@ public sealed class StrategyController
             active?.Dispose();
         pending?.Dispose();
         if (this != null)
+        {
             SetTacticalInteraction(false);
+            if (controller != null)
+                ResumeMusic();
+        }
     }
 
     /// <summary>
@@ -4334,6 +4339,7 @@ public sealed class StrategyController
                 driver
             );
             tacticalCombatController = controller;
+            StopMusic();
             AppBootstrap bootstrap = AppBootstrap.Instance;
             tacticalOptionsHost = new TacticalCombatOptionsHost(
                 controller,
@@ -4376,7 +4382,11 @@ public sealed class StrategyController
             tacticalCombatController = null;
             activeTacticalDriver = null;
             if (this != null)
+            {
                 SetTacticalInteraction(false);
+                if (controller != null && !presentationCancellationToken.IsCancellationRequested)
+                    ResumeMusic();
+            }
             throw;
         }
     }

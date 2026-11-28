@@ -6,7 +6,7 @@ using UnityEngine.UI;
 namespace Rebellion.UI.SceneUI.TacticalCombat
 {
     /// <summary>
-    /// Dispatches tactical image-button releases and repeats held camera controls.
+    /// Dispatches tactical image-button clicks and tracks held camera controls.
     /// </summary>
     public sealed class TacticalCombatHudButton : Button, ICanvasRaycastFilter
     {
@@ -16,8 +16,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         private bool _held;
         private bool _keyboardPressed;
         private bool _cancelPendingPointerClick;
-        private double _nextRepeat;
-        private int _repeatCounter;
+        private bool _holdHandled;
         public event Action<bool> HoverChanged;
 
         /// <summary>
@@ -64,7 +63,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         public void SetRepeatInterval(int milliseconds) => _repeatMilliseconds = milliseconds;
 
         /// <summary>
-        /// Captures a primary pointer press and begins its held-repeat delay.
+        /// Captures a primary pointer press.
         /// </summary>
         /// <param name="eventData">The button pointer event.</param>
         public override void OnPointerDown(PointerEventData eventData)
@@ -79,8 +78,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                 return;
             _cancelPendingPointerClick = false;
             _held = true;
-            _repeatCounter = 0;
-            _nextRepeat = Time.unscaledTimeAsDouble + _repeatMilliseconds * 0.001;
+            _holdHandled = false;
         }
 
         /// <summary>
@@ -89,8 +87,11 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         /// <param name="eventData">The button pointer event.</param>
         public override void OnPointerUp(PointerEventData eventData)
         {
-            _keyboardPressed = false;
-            _held = false;
+            if (eventData.button == PointerEventData.InputButton.Left)
+            {
+                _keyboardPressed = false;
+                _held = false;
+            }
             base.OnPointerUp(eventData);
         }
 
@@ -100,7 +101,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         /// <param name="eventData">The completed pointer click.</param>
         public override void OnPointerClick(PointerEventData eventData)
         {
-            if (!_cancelPendingPointerClick)
+            if (!_cancelPendingPointerClick && !_holdHandled)
                 base.OnPointerClick(eventData);
         }
 
@@ -128,7 +129,6 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             }
             else
             {
-                _repeatCounter = 0;
                 base.OnPointerUp(
                     new PointerEventData(EventSystem.current)
                     {
@@ -136,6 +136,12 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                     }
                 );
             }
+        }
+
+        internal void SetKeyboardHeld(bool held)
+        {
+            _keyboardPressed = held;
+            DoStateTransition(currentSelectionState, false);
         }
 
         /// <summary>
@@ -195,26 +201,21 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         }
 
         /// <summary>
-        /// Repeats an active held camera control at its authored unscaled interval.
+        /// Converts held time into camera steps using the authored interval. A handled hold consumes
+        /// the release click so the camera does not jump when the button is released.
         /// </summary>
-        private void Update()
+        internal float ConsumeHold(float elapsedSeconds)
         {
             if (
                 !_held
-                || _repeatMilliseconds == 0
+                || _repeatMilliseconds <= 0
                 || !IsActive()
                 || !IsInteractable()
-                || Time.unscaledTimeAsDouble < _nextRepeat
+                || elapsedSeconds <= 0
             )
-                return;
-            double now = Time.unscaledTimeAsDouble;
-            while (_held && now >= _nextRepeat)
-            {
-                _nextRepeat += _repeatMilliseconds * 0.001;
-                int previous = _repeatCounter++;
-                if (previous > 250 / _repeatMilliseconds)
-                    onClick.Invoke();
-            }
+                return 0;
+            _holdHandled = true;
+            return elapsedSeconds * 1000 / _repeatMilliseconds;
         }
     }
 }
