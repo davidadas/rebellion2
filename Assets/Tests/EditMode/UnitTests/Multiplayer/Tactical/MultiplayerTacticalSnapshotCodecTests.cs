@@ -117,6 +117,7 @@ namespace Rebellion.Tests.Multiplayer.Tactical
         [TestCase(HardpointWeaponType.IonCannon, 1)]
         [TestCase(HardpointWeaponType.Turbolaser, 2)]
         [TestCase(HardpointWeaponType.TorpedoLauncher, 3)]
+        [TestCase(HardpointWeaponType.MissileLauncher, 4)]
         public void EncodeEffects_ProjectileType_PreservesEstablishedWireCode(
             HardpointWeaponType weapon,
             int expectedCode

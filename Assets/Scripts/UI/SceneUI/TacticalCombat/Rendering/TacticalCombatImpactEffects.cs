@@ -87,7 +87,7 @@ namespace Rebellion.Tactical.Rendering
                 _ => weapon switch
                 {
                     HardpointWeaponType.IonCannon => (TacticalCombatEffectKind.IonHullHit, 16),
-                    HardpointWeaponType.TorpedoLauncher => (
+                    HardpointWeaponType.TorpedoLauncher or HardpointWeaponType.MissileLauncher => (
                         TacticalCombatEffectKind.TorpedoHullHit,
                         64
                     ),

@@ -156,7 +156,16 @@ namespace Rebellion.Tactical
                 return;
             }
             if (_scheduler.Advance(elapsedMilliseconds * 0.4f))
+            {
                 Complete();
+                return;
+            }
+            if (
+                !_completionStarted
+                && PendingAttackRunMovie == null
+                && _scheduler.Progress >= ActiveBattle.ClockState.InitialSystemTime
+            )
+                AdvanceIndependentWeapons(elapsedMilliseconds);
         }
 
         /// <summary>

@@ -99,6 +99,12 @@ namespace Rebellion.Tests.Game.Combat
                 }
             );
 
+            CombatUnit combatant = battle.GetCombatant("ship");
+            combatant.TractorCommandPending = true;
+            combatant.MovementDelay = 1e-9f;
+            battle.Resume = new ActiveBattle.ResumeState();
+            battle.Resume.Groups.Add(new ActiveBattle.GroupState { PrimaryTargetLost = true });
+
             string xml = SerializationHelper.Serialize(battle);
             Assert.That(xml, Does.Contain("<Combatants>").And.Not.Contain("<Participants>"));
 
@@ -108,6 +114,9 @@ namespace Rebellion.Tests.Game.Combat
             Assert.IsNotNull(restoredCombatant);
             Assert.AreEqual("planet", restored.PlanetInstanceID);
             Assert.AreEqual(75, ((CapitalShip)restoredCombatant.Unit).CurrentHullStrength);
+            Assert.IsTrue(restoredCombatant.TractorCommandPending);
+            Assert.AreEqual(combatant.MovementDelay, restoredCombatant.MovementDelay);
+            Assert.IsTrue(restored.Resume.Groups[0].PrimaryTargetLost);
         }
 
         [Test]

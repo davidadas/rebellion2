@@ -1293,7 +1293,7 @@ namespace Rebellion.Gameplay
                 _movement.TryRequestMove(assignment.Key, assignment.Value);
             }
 
-            _withdrawalResolver.ApplyFighterRecovery(plan.FighterRecoveryAssignments);
+            _movement.ApplyStarfighterCarrierAssignments(plan.FighterRecoveryAssignments);
         }
 
         /// <summary>
@@ -1959,7 +1959,7 @@ namespace Rebellion.Gameplay
                     displacedFighters.ToHashSet()
                 );
 
-            _withdrawalResolver.ApplyFighterRecovery(recoveryAssignments);
+            _movement.ApplyStarfighterCarrierAssignments(recoveryAssignments);
             foreach (Starfighter fighter in displacedFighters)
             {
                 if (recoveryAssignments.ContainsKey(fighter))

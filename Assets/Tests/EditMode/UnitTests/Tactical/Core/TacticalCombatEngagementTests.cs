@@ -12,6 +12,45 @@ namespace Rebellion.Tests.Tactical
     public sealed class TacticalCombatEngagementTests
     {
         [Test]
+        public void Update_AgainstFighters_UsesIonBatteryRangeInStandOffScore()
+        {
+            CapitalShip ship = new()
+            {
+                InstanceID = "capital",
+                MaxHullStrength = 100,
+                CurrentHullStrength = 100,
+                WeaponRecharge = 10,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            ship.SetPrimaryWeapon(PrimaryWeaponType.IonCannon, new[] { 10, 0, 0, 0, 35 });
+            ship.SetPrimaryWeapon(PrimaryWeaponType.Turbolaser, new[] { 10, 0, 0, 0, 50 });
+            CombatUnit capital = TacticalCombatDeployment.CreateUnit(
+                ship,
+                CombatSide.Defender,
+                1000001
+            );
+            CombatUnit fighter = TacticalCombatDeployment.CreateUnit(
+                new Starfighter
+                {
+                    InstanceID = "fighter",
+                    MaxSquadronSize = 12,
+                    CurrentSquadronSize = 12,
+                    LaserCannon = 1,
+                    LaserRange = 12,
+                    ManufacturingStatus = ManufacturingStatus.Complete,
+                },
+                CombatSide.Attacker,
+                1
+            );
+            TacticalCombatEngagement engagement = new();
+
+            engagement.Update(new[] { capital }, fighter, false);
+
+            Assert.AreEqual(12, engagement.MinimumRange);
+            Assert.AreEqual(35, engagement.MaximumRange);
+        }
+
+        [Test]
         public void GetAttackRate_CapitalAssessment_RetainsFinalDivisionUntilConsumerStore()
         {
             CombatUnit unit = CreateCapital(631, 1000, 11, 7, 13, 7);

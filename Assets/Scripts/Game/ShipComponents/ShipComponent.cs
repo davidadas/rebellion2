@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.Linq;
 using Rebellion.SceneGraph;
 using Rebellion.Util.Serialization;
 
@@ -83,6 +85,11 @@ namespace Rebellion.Game.ShipComponents
     {
         public int Capacity { get; set; }
         public int RechargeRate { get; set; }
+        public List<ShieldArc> Arcs { get; set; }
+
+        internal int TotalCapacity => Arcs?.Count > 0 ? Arcs.Sum(arc => arc.Capacity) : Capacity;
+        internal int TotalRechargeRate =>
+            Arcs?.Count > 0 ? Arcs.Sum(arc => arc.RechargeRate) : RechargeRate;
 
         /// <summary>
         /// Creates an independent copy of this shield generator.
@@ -94,10 +101,24 @@ namespace Rebellion.Game.ShipComponents
             {
                 Capacity = Capacity,
                 RechargeRate = RechargeRate,
+                Arcs = Arcs?.ConvertAll(arc => arc.CreateCopy()),
             };
             CopyComponentStateTo(copy);
             return copy;
         }
+    }
+
+    /// <summary>
+    /// Describes the shield pool covering one ship-relative direction.
+    /// </summary>
+    [PersistableObject]
+    public sealed class ShieldArc
+    {
+        public TacticalWeaponArc Arc { get; set; }
+        public int Capacity { get; set; }
+        public int RechargeRate { get; set; }
+
+        internal ShieldArc CreateCopy() => (ShieldArc)MemberwiseClone();
     }
 
     /// <summary>

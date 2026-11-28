@@ -61,8 +61,8 @@ namespace Rebellion.Tests.Tactical
             Assert.AreEqual(expected, unit.HasHyperdrive);
         }
 
-        [TestCase("custom-ship", 0, 3.6f)]
-        [TestCase("custom-ship", 21, 3.6f)]
+        [TestCase("custom-ship", 0, 3.60000014f)]
+        [TestCase("custom-ship", 21, 3.60000014f)]
         [TestCase("CSEM014", 21, 19f)]
         [TestCase("CSEM014", 37, 19f)]
         public void InitializeUnit_LegacyCapitalType_SelectsFixedCollisionBounds(

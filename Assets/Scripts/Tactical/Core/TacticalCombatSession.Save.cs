@@ -35,6 +35,8 @@ namespace Rebellion.Tactical
             ActiveBattle.ResumeState state = new()
             {
                 RandomState = ((LinearCongruentialRandomProvider)_random).State,
+                WeaponTimeMilliseconds =
+                    _independentlyArmedUnits.Count > 0 ? _weaponTimeMilliseconds : null,
                 PlayerSide = PlayerSide,
                 BattleDepth = BattleDepth,
                 ScenerySeed = (SceneryRandom as TacticalCombatSceneryRandom)?.InitialSeed,
@@ -106,6 +108,14 @@ namespace Rebellion.Tactical
                 if (CaptureCommand(bucket.Key, command) is { } savedCommand)
                     state.Commands.Add(savedCommand);
 
+            foreach (var bucket in _weaponCommands)
+            foreach (Command command in bucket.Value)
+                if (CaptureCommand(0, command) is { } savedCommand)
+                {
+                    savedCommand.DueMilliseconds = bucket.Key;
+                    state.Commands.Add(savedCommand);
+                }
+
             _battle.Resume = state;
         }
 
@@ -138,9 +148,8 @@ namespace Rebellion.Tactical
                 Value = command.Value,
                 Position = command.Position,
                 Weapon = command.Shot.Weapon,
-                FiringArc = command.Kind is CommandKind.Fire or CommandKind.Hit
-                    ? command.Shot.Arc
-                    : null,
+                FiringArc = command.Shot.Arc,
+                HardpointIndex = command.Shot.HardpointIndex,
                 Strength = command.Shot.Strength,
                 System = command.Change.System,
                 IsRepair = command.Change.IsRepair,
@@ -205,6 +214,19 @@ namespace Rebellion.Tactical
             _pendingAttackOrders.UnionWith(
                 state.PendingAttackGroupIDs.Select(id => _groupsByID[id])
             );
+            // Older saves omitted attack orders that had already assigned their first target.
+            foreach (TacticalCombatGroup group in _groupsByID.Values)
+                if (
+                    HasCategoryAttackOrder(group)
+                    && !_pendingAttackOrders.Contains(group)
+                    && !state.Commands.Exists(command =>
+                        command.Kind == CommandKind.Target
+                        && !command.Append
+                        && command.GroupID == group.ID
+                    )
+                )
+                    _pendingAttackOrders.Add(group);
+
             foreach (ActiveBattle.CarrierState carrier in state.Carriers)
                 _carriers[carrier.UnitID].RestoreState(carrier, GetUnit, _recoveries);
             foreach (CombatUnit unit in _units)
@@ -223,6 +245,7 @@ namespace Rebellion.Tactical
                     sources.Add(unchecked((uint)unit.Index), unit);
                 }
 
+            _weaponTimeMilliseconds = state.WeaponTimeMilliseconds ?? 0;
             foreach (ActiveBattle.CommandState command in state.Commands)
                 RestoreCommand(command);
 
@@ -242,36 +265,43 @@ namespace Rebellion.Tactical
             CombatUnit source = GetUnit(state.SourceID);
             CombatUnit target = GetUnit(state.TargetID);
             TacticalCombatGroup group = state.GroupID is int groupID ? _groupsByID[groupID] : null;
-            TacticalCombatShot shot = kind is CommandKind.Fire or CommandKind.Hit
-                ? new(source, target, state.Weapon, state.Strength, state.FiringArc)
+            TacticalCombatShot shot = kind
+                is CommandKind.Fire
+                    or CommandKind.FireWeapon
+                    or CommandKind.Hit
+                ? new(
+                    source,
+                    target,
+                    state.Weapon,
+                    state.Strength,
+                    state.FiringArc,
+                    state.HardpointIndex
+                )
                 : default;
             TacticalSystemEvent change =
                 state.AttackDelay is float attackDelay && state.MovementDelay is float movementDelay
                     ? new(attackDelay, movementDelay, state.DischargedArcMask)
                     : new(state.System, state.IsRepair);
             TacticalCombatAttackRunState runState = state.AttackRunState ?? default;
-            if (!_commands.TryGetValue(state.Iteration, out Queue<Command> bucket))
-            {
-                bucket = new();
-                _commands.Add(state.Iteration, bucket);
-            }
-            bucket.Enqueue(
-                new(
-                    kind,
-                    source,
-                    target,
-                    shot,
-                    change,
-                    group,
-                    state.Append,
-                    kind == CommandKind.AttackRun ? group.AttackRun : null,
-                    runState,
-                    state.Value,
-                    state.Position
-                )
+            Command command = new(
+                kind,
+                source,
+                target,
+                shot,
+                change,
+                group,
+                state.Append,
+                kind == CommandKind.AttackRun ? group.AttackRun : null,
+                runState,
+                state.Value,
+                state.Position
             );
+            if (state.DueMilliseconds is double dueMilliseconds)
+                QueueWeaponCommand(dueMilliseconds, command);
+            else
+                QueueCommandAt(state.Iteration, command);
             if (kind is CommandKind.TractorLock or CommandKind.TractorUnlock)
-                _tractorCommandsPending.Add(source);
+                source.TractorCommandPending = true;
         }
     }
 }

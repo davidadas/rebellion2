@@ -50,24 +50,18 @@ namespace Rebellion.Tests.Tactical
             Assert.AreEqual(Vector3.Zero, group.Formation.Velocity);
         }
 
-        [TestCase(0f, 0.9f, 0.9f)]
-        [TestCase(3f, 0.9f, 0f)]
-        [TestCase(0f, 0.1f, 0f)]
-        public void GetMemberMovement_StandOff_SettlesIntoSlotWhenItBringsWeaponsIntoRange(
-            float targetX,
-            float distanceToSlot,
-            float expectedMovement
-        )
+        [Test]
+        public void GetMemberMovement_StandOff_StopsWithinTheOriginalFormationTolerance()
         {
             CombatUnit leader = CreateCapital(1, new[] { 1, 1, 1, 1, 17 });
             CombatUnit member = CreateCapital(2, new[] { 1, 1, 1, 1, 50 });
-            member.Position = new Vector3(-12, 0, -distanceToSlot);
+            member.Position = new Vector3(-12, 0, -0.9f);
             CombatUnit target = CreateCapital(
                 1000001,
                 new[] { 0, 0, 0, 0, 0 },
                 CombatSide.Defender
             );
-            target.Position = new Vector3(targetX, 0, 47.9f);
+            target.Position = new Vector3(0, 0, 47.9f);
             TacticalCombatGroup group = new(10, new[] { leader, member }, Vector3.UnitZ);
             group.SetTarget(target);
             group.Refresh(new[] { leader, member, target }, 0);
@@ -76,10 +70,7 @@ namespace Rebellion.Tests.Tactical
 
             Assert.AreEqual(Vector3.Zero, group.Formation.Position);
             Assert.AreEqual(Vector3.Zero, group.Formation.Velocity);
-            Assert.AreEqual(
-                new Vector3(0, 0, expectedMovement),
-                group.GetMemberMovement(member, 106, null)
-            );
+            Assert.AreEqual(Vector3.Zero, group.GetMemberMovement(member, 106, null));
         }
 
         [Test]
@@ -122,6 +113,82 @@ namespace Rebellion.Tests.Tactical
             Assert.AreEqual(0x3ece5cb0, BitConverter.SingleToInt32Bits(group.Formation.Position.X));
             Assert.AreEqual(0x3e5c1e9a, BitConverter.SingleToInt32Bits(group.Formation.Position.Y));
             Assert.AreEqual(0x3f2bf7e9, BitConverter.SingleToInt32Bits(group.Formation.Position.Z));
+        }
+
+        [Test]
+        public void ApplyTarget_Append_OrdersRequestedAndAppliedTargetsByUnsignedRegistration()
+        {
+            CombatUnit member = CreateFighter("fighter", CombatSide.Attacker);
+            CombatUnit clickedFirst = CreateCapital(
+                unchecked((int)0x80000000),
+                new[] { 1, 1, 1, 1, 40 },
+                CombatSide.Defender
+            );
+            CombatUnit earlier = CreateCapital(
+                1000001,
+                new[] { 1, 1, 1, 1, 40 },
+                CombatSide.Defender
+            );
+            TacticalCombatGroup group = new(10, new[] { member }, Vector3.UnitZ);
+            group.SetTarget(clickedFirst);
+
+            group.RequestTarget(earlier, true);
+
+            CollectionAssert.AreEqual(new[] { earlier, clickedFirst }, group.RequestedTargets);
+            Assert.AreSame(clickedFirst, group.PrimaryTarget);
+
+            group.ApplyTarget(earlier, true);
+
+            CollectionAssert.AreEqual(new[] { earlier, clickedFirst }, group.Targets);
+            Assert.AreSame(earlier, group.PrimaryTarget);
+        }
+
+        [Test]
+        public void Advance_FighterArrivesAtWaypoint_KeepsHeadingToTheRemainingRoute()
+        {
+            CombatUnit member = CreateFighter("fighter", CombatSide.Attacker);
+            CombatUnit target = CreateFighter("target", CombatSide.Defender);
+            target.Position = new Vector3(30, 0, 0);
+            Vector3 arrived = new(0, 0, 0.5f);
+            Vector3 next = new(0, 0, 20);
+            TacticalCombatGroup group = new(10, new[] { member }, Vector3.UnitZ);
+            group.SetTarget(target);
+            group.SetWaypoint(arrived);
+            group.SetWaypoint(next, true);
+
+            group.Advance(50, 100, 0);
+
+            Assert.AreEqual(arrived, group.Formation.Position);
+            Assert.AreEqual(next, group.PrimaryWaypoint);
+            Assert.AreSame(target, group.PrimaryTarget);
+        }
+
+        [Test]
+        public void Advance_FighterLosesTarget_KeepsAppliedOrderUntilRemoval()
+        {
+            CombatUnit fighter = CreateFighter("fighter", CombatSide.Attacker);
+            CombatUnit target = CreateFighter("target", CombatSide.Defender);
+            target.Position = new Vector3(15, 0, 25);
+            TacticalCombatGroup group = new(10, new[] { fighter }, Vector3.UnitZ);
+            group.SetTarget(target);
+            group.Refresh(new[] { fighter, target }, 0);
+            target.Status = CombatUnitStatus.Destroyed;
+            int losses = 0;
+            group.TargetLost += (_, _) => losses++;
+
+            group.Advance(50, 100, 0);
+            Vector3 position = group.Formation.Position;
+            group.Advance(50, 100, 0);
+
+            Assert.AreEqual(1, losses);
+            Assert.AreSame(target, group.PrimaryTarget);
+            Assert.AreEqual(position, group.Formation.Position);
+            Assert.IsTrue(group.CaptureState(true).PrimaryTargetLost);
+
+            group.RemoveTarget(target, false);
+
+            Assert.IsNull(group.PrimaryTarget);
+            Assert.IsFalse(group.CaptureState(true).PrimaryTargetLost);
         }
 
         [TestCase(1000f, unchecked((int)0xbef9c7d2))]

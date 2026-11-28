@@ -145,6 +145,41 @@ namespace Rebellion.Tests.Tactical.Rendering
         }
 
         [Test]
+        public void Advance_IndividuallyTimedWeapon_RendersOnlyTheShotItReceives()
+        {
+            TacticalCombatShot template = CreateShot(HardpointWeaponType.LaserCannon);
+            TacticalWeaponArc arc = TacticalWeaponArc.Forward;
+            template
+                .Source.Batteries[(int)arc]
+                .GetHardpoints()
+                .Add(
+                    new()
+                    {
+                        Weapon = new()
+                        {
+                            WeaponType = template.Weapon,
+                            MinCooldownSeconds = 1,
+                            ShotsPerVolley = 3,
+                            FireIntervalSeconds = 0.25f,
+                        },
+                    }
+                );
+            TacticalCombatShot shot = new(
+                template.Source,
+                template.Target,
+                template.Weapon,
+                2,
+                arc,
+                0
+            );
+
+            _effects.ShowShot(shot, 0, false);
+            _effects.Advance(0.25f);
+
+            Assert.AreEqual(1, _root.GetComponentsInChildren<MeshRenderer>().Length);
+        }
+
+        [Test]
         public void Advance_Superlaser_GrowsFromFixedEmitterTowardTarget()
         {
             TacticalCombatShot shot = CreateShot(HardpointWeaponType.Turbolaser);

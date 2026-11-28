@@ -427,7 +427,7 @@ namespace Rebellion.Game.Units
         [PersistableIgnore]
         public int MaxShieldStrength
         {
-            get => ShieldGenerator?.Capacity ?? _maxShieldStrength;
+            get => ShieldGenerator?.TotalCapacity ?? _maxShieldStrength;
             set
             {
                 if (ShieldGenerator != null)
@@ -439,7 +439,7 @@ namespace Rebellion.Game.Units
         [PersistableIgnore]
         public int ShieldRechargeRate
         {
-            get => ShieldGenerator?.RechargeRate ?? _shieldRechargeRate;
+            get => ShieldGenerator?.TotalRechargeRate ?? _shieldRechargeRate;
             set
             {
                 if (ShieldGenerator != null)

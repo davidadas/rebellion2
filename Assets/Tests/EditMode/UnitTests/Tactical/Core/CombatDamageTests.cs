@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
 using Rebellion.Game.Combat;
+using Rebellion.Game.Results;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
@@ -78,6 +79,55 @@ namespace Rebellion.Tests.Tactical
         }
 
         [Test]
+        public void ApplyHit_DirectionalShields_DrainsAndRechargesOnlyTheImpactArc()
+        {
+            CapitalShip ship = new()
+            {
+                MaxHullStrength = 100,
+                CurrentHullStrength = 100,
+                ShieldGenerator = new()
+                {
+                    Arcs = new()
+                    {
+                        new()
+                        {
+                            Arc = TacticalWeaponArc.Forward,
+                            Capacity = 25,
+                            RechargeRate = 4,
+                        },
+                        new()
+                        {
+                            Arc = TacticalWeaponArc.Aft,
+                            Capacity = 40,
+                            RechargeRate = 6,
+                        },
+                    },
+                },
+            };
+            CombatUnit unit = TacticalCombatDeployment.CreateUnit(ship, CombatSide.Defender, 1);
+            SystemRandomProvider random = new(42);
+
+            _damage.ApplyHit(unit, HardpointWeaponType.LaserCannon, 20, 1, 1, random, "a");
+            _damage.AdvanceSystems(unit, 1000, random);
+
+            Assert.AreEqual(9, unit.GetShieldCharge(TacticalWeaponArc.Forward));
+            Assert.AreEqual(40, unit.GetShieldCharge(TacticalWeaponArc.Aft));
+            Assert.AreEqual(49, unit.Shields);
+            _damage.ApplyHit(
+                unit,
+                HardpointWeaponType.LaserCannon,
+                11,
+                1,
+                1,
+                random,
+                "a",
+                impactArc: TacticalWeaponArc.Starboard
+            );
+            Assert.AreEqual(89, unit.Hull);
+            Assert.AreEqual(49, unit.Shields);
+        }
+
+        [Test]
         public void Destroy_ChargedUnit_ClearsHullAndRetainsShieldPool()
         {
             CombatUnit systems = CreateSystems();
@@ -123,6 +173,38 @@ namespace Rebellion.Tests.Tactical
 
             Assert.AreEqual(1000, systems.Hull);
             Assert.AreEqual(0, systems.Shields);
+        }
+
+        [Test]
+        public void ApplyHit_IonSpillover_PausesMovementUntilNextSystemsUpdate()
+        {
+            CombatUnit systems = CreateSystems();
+            _damage.SystemChangeRequested += (unit, change) =>
+                unit.ApplyDisruption(change.AttackDelay.Value, change.MovementDelay.Value);
+
+            _damage.ApplyHit(
+                systems,
+                HardpointWeaponType.IonCannon,
+                101,
+                1,
+                1,
+                new SequenceRandom(3),
+                null
+            );
+            _damage.ApplyHit(
+                systems,
+                HardpointWeaponType.IonCannon,
+                1,
+                1,
+                1,
+                new SequenceRandom(3),
+                null
+            );
+
+            Assert.AreEqual(0, TacticalCombatMotion.GetMovementBudget(systems, 1, 0));
+            _damage.AdvanceSystems(systems, 1000, new SequenceRandom());
+
+            Assert.Greater(TacticalCombatMotion.GetMovementBudget(systems, 1, 0), 0);
         }
 
         [TestCase(150f, -50f)]
@@ -188,21 +270,19 @@ namespace Rebellion.Tests.Tactical
             Assert.AreEqual(100, systems.Hull);
         }
 
-        [TestCase(1, 0, 35, 0)]
-        [TestCase(2, 0, 0, 35)]
-        [TestCase(3, 1, 0, 0)]
-        [TestCase(4, 1, 0, 0)]
-        [TestCase(5, 2, 0, 0)]
-        [TestCase(6, 2, 0, 0)]
-        [TestCase(7, 4, 0, 0)]
-        [TestCase(8, 4, 0, 0)]
-        [TestCase(9, 8, 0, 0)]
-        [TestCase(10, 8, 0, 0)]
-        public void ApplyHit_IonComponentSelection_RequestsSelectedTimersAndBatteries(
+        [TestCase(1, 0)]
+        [TestCase(2, 0)]
+        [TestCase(3, 4)]
+        [TestCase(4, 4)]
+        [TestCase(5, 8)]
+        [TestCase(6, 8)]
+        [TestCase(7, 0)]
+        [TestCase(8, 0)]
+        [TestCase(9, 0)]
+        [TestCase(10, 0)]
+        public void ApplyHit_IonComponentSelection_UsesBatteriesReadByTheOriginalEvent(
             int selector,
-            int expectedMask,
-            float expectedAttackDelay,
-            float expectedMovementDelay
+            int expectedMask
         )
         {
             CombatUnit systems = CreateSystems();
@@ -216,8 +296,7 @@ namespace Rebellion.Tests.Tactical
             Assert.AreEqual(1, events.Count);
             Assert.AreEqual(TacticalSystemEventKind.Disruption, events[0].Kind);
             Assert.AreEqual(expectedMask, events[0].DischargedArcMask);
-            Assert.AreEqual(expectedAttackDelay, events[0].AttackDelay);
-            Assert.AreEqual(expectedMovementDelay, events[0].MovementDelay);
+            Assert.AreEqual(0, events[0].AttackDelay);
             CollectionAssert.AreEqual(
                 selector <= 2 ? new[] { (1, 11), (30, 51) } : new[] { (1, 11) },
                 random.Requests
@@ -225,7 +304,7 @@ namespace Rebellion.Tests.Tactical
         }
 
         [Test]
-        public void ApplyHit_MixedIonComponentSelections_PreservesDrawOrderAndEverySelectedBattery()
+        public void ApplyHit_MixedIonComponentSelections_PreservesDrawOrderAndEffectiveBatteries()
         {
             CombatUnit systems = CreateSystems();
             List<TacticalSystemEvent> events = new();
@@ -235,9 +314,8 @@ namespace Rebellion.Tests.Tactical
             _damage.ApplyHit(systems, HardpointWeaponType.IonCannon, 106, 1, 1, random, null);
 
             Assert.AreEqual(1, events.Count);
-            Assert.AreEqual(15, events[0].DischargedArcMask);
-            Assert.AreEqual(30, events[0].AttackDelay);
-            Assert.AreEqual(50, events[0].MovementDelay);
+            Assert.AreEqual(12, events[0].DischargedArcMask);
+            Assert.AreEqual(0, events[0].AttackDelay);
             CollectionAssert.AreEqual(
                 new[] { (1, 11), (30, 51), (1, 11), (30, 51), (1, 11), (1, 11), (1, 11), (1, 11) },
                 random.Requests
@@ -245,7 +323,7 @@ namespace Rebellion.Tests.Tactical
         }
 
         [Test]
-        public void ApplyHit_UnorderedIonExcess_RequestsEmptyDisruptionWithoutComponentDraws()
+        public void ApplyHit_UnorderedIonExcess_RequestsDisruptionWithoutComponentDraws()
         {
             CombatUnit systems = CreateSystems();
             List<TacticalSystemEvent> events = new();
@@ -257,31 +335,36 @@ namespace Rebellion.Tests.Tactical
             Assert.AreEqual(1, events.Count);
             Assert.AreEqual(0, events[0].DischargedArcMask);
             Assert.AreEqual(0, events[0].AttackDelay);
-            Assert.AreEqual(0, events[0].MovementDelay);
             Assert.IsEmpty(random.Requests);
         }
 
         [Test]
-        public void ApplyHit_RepeatedIonTimerSelections_AccumulatesEverySelectedDuration()
+        public void ApplyHit_RepeatedIonTimerSelections_ConsumesEveryDurationDraw()
         {
             CombatUnit systems = CreateSystems();
             List<TacticalSystemEvent> events = new();
             _damage.SystemChangeRequested += (_, change) => events.Add(change);
 
-            _damage.ApplyHit(
-                systems,
-                HardpointWeaponType.IonCannon,
-                104,
-                1,
-                1,
-                new SequenceRandom(1, 30, 1, 50, 2, 31, 2, 49),
-                null
-            );
+            SequenceRandom random = new(1, 30, 1, 50, 2, 31, 2, 49);
+            _damage.ApplyHit(systems, HardpointWeaponType.IonCannon, 104, 1, 1, random, null);
 
             Assert.AreEqual(1, events.Count);
-            Assert.AreEqual(80, events[0].AttackDelay);
-            Assert.AreEqual(80, events[0].MovementDelay);
+            Assert.AreEqual(0, events[0].AttackDelay);
             Assert.AreEqual(0, events[0].DischargedArcMask);
+            CollectionAssert.AreEqual(
+                new[]
+                {
+                    (1, 11),
+                    (30, 51),
+                    (1, 11),
+                    (30, 51),
+                    (1, 11),
+                    (30, 51),
+                    (1, 11),
+                    (30, 51),
+                },
+                random.Requests
+            );
         }
 
         [Test]

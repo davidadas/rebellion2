@@ -13,9 +13,8 @@ namespace Rebellion.Tactical
     /// </summary>
     public sealed partial class TacticalCombatGroup
     {
-        private static readonly Comparer<CombatUnit> _memberComparer = Comparer<CombatUnit>.Create(
-            CompareMembers
-        );
+        private static readonly Comparer<CombatUnit> _registrationComparer =
+            Comparer<CombatUnit>.Create(CompareRegistration);
         private readonly List<CombatUnit> _members = new();
         private readonly List<CombatUnit> _requestedMembers = new();
         private readonly List<CombatUnit> _targets = new();
@@ -24,6 +23,7 @@ namespace Rebellion.Tactical
         private readonly List<CombatUnit> _requestedTargets = new();
         private readonly List<Vector3> _requestedWaypoints = new();
         private float _orbitPhase;
+        private bool _primaryTargetLost;
         public int ID { get; }
         public CombatSide Side { get; }
         public Vector3 SideLane { get; }
@@ -60,7 +60,7 @@ namespace Rebellion.Tactical
         public CombatUnit PrimaryMember { get; private set; }
         public CombatUnit RequestedLeader { get; private set; }
         public event Action<CombatUnit> HyperspaceRequested;
-        public event Action<TacticalCombatGroup, CombatUnit> TargetRemoved;
+        internal event Action<TacticalCombatGroup, CombatUnit> TargetLost;
         public event Action<TacticalCombatGroup> NavigationCompleted;
 
         /// <summary>
@@ -152,6 +152,7 @@ namespace Rebellion.Tactical
                 ActiveCloseAttack = ActiveCloseAttack,
                 RequestedFormation = RequestedFormation,
                 OrbitPhase = _orbitPhase,
+                PrimaryTargetLost = _primaryTargetLost,
                 MinimumRange = Engagement.MinimumRange,
                 MaximumRange = Engagement.MaximumRange,
                 MovementDistance = Engagement.MovementDistance,
@@ -200,10 +201,19 @@ namespace Rebellion.Tactical
             group._requestedMembers.Clear();
             group._requestedMembers.AddRange(state.RequestedMembers.Select(session.GetUnit));
             group._targets.AddRange(state.Targets.Select(session.GetUnit));
+            CombatUnit savedPrimary = group.PrimaryTarget;
+            group._targets.Sort(_registrationComparer);
+            group._primaryTargetLost =
+                state.PrimaryTargetLost && savedPrimary == group.PrimaryTarget;
             group._requestedTargets.AddRange(state.RequestedTargets.Select(session.GetUnit));
+            group._requestedTargets.Sort(_registrationComparer);
             group._firingTargets.AddRange(state.FiringTargets.Select(session.GetUnit));
-            group._waypoints.AddRange(state.Waypoints);
-            group._requestedWaypoints.AddRange(state.RequestedWaypoints);
+            group._waypoints.AddRange(
+                state.Waypoints.OrderBy(session.Navigation.GetWaypointRegistrationIndex)
+            );
+            group._requestedWaypoints.AddRange(
+                state.RequestedWaypoints.OrderBy(session.Navigation.GetWaypointRegistrationIndex)
+            );
             group.Engagement.RestoreState(state);
             group.Formation.RestoreState(state.Formation, session.GetUnit);
             return group;
@@ -247,7 +257,7 @@ namespace Rebellion.Tactical
         {
             if (!_requestedMembers.Contains(unit))
             {
-                int index = _requestedMembers.BinarySearch(unit, _memberComparer);
+                int index = _requestedMembers.BinarySearch(unit, _registrationComparer);
                 _requestedMembers.Insert(index < 0 ? ~index : index, unit);
             }
         }
@@ -271,7 +281,7 @@ namespace Rebellion.Tactical
         {
             if (!_members.Contains(unit))
             {
-                int index = _members.BinarySearch(unit, _memberComparer);
+                int index = _members.BinarySearch(unit, _registrationComparer);
                 _members.Insert(index < 0 ? ~index : index, unit);
             }
             PrimaryMember ??= unit;
@@ -291,12 +301,12 @@ namespace Rebellion.Tactical
         }
 
         /// <summary>
-        /// Orders member traversal by unsigned battle registration identity.
+        /// Orders combatants by unsigned battle registration identity.
         /// </summary>
         /// <param name="first">The first member.</param>
         /// <param name="second">The second member.</param>
         /// <returns>The registry ordering.</returns>
-        private static int CompareMembers(CombatUnit first, CombatUnit second) =>
+        private static int CompareRegistration(CombatUnit first, CombatUnit second) =>
             ((uint)first.Index).CompareTo((uint)second.Index);
 
         /// <summary>
@@ -371,6 +381,8 @@ namespace Rebellion.Tactical
                     or TacticalCombatOrder.AttackBattleStation
             )
                 _targets.Clear();
+            if (_targets.Count == 0)
+                _primaryTargetLost = false;
             if (order == TacticalCombatOrder.HoldFire && !IsFighterGroup)
                 ApplyFormation(TacticalCombatFormationKind.Surround);
             RebuildFiringTargets(null);
@@ -398,8 +410,7 @@ namespace Rebellion.Tactical
                 throw new ArgumentNullException(nameof(target));
             if (!append)
                 _requestedTargets.Clear();
-            if (!_requestedTargets.Contains(target))
-                _requestedTargets.Add(target);
+            InsertTarget(_requestedTargets, target);
         }
 
         /// <summary>
@@ -410,10 +421,19 @@ namespace Rebellion.Tactical
         internal void ApplyTarget(CombatUnit target, bool append)
         {
             if (!append)
+            {
                 _targets.Clear();
-            if (!_targets.Contains(target))
-                _targets.Add(target);
+                _primaryTargetLost = false;
+            }
+            InsertTarget(_targets, target);
             RebuildFiringTargets(null);
+        }
+
+        private static void InsertTarget(List<CombatUnit> targets, CombatUnit target)
+        {
+            int index = targets.BinarySearch(target, _registrationComparer);
+            if (index < 0)
+                targets.Insert(~index, target);
         }
 
         /// <summary>
@@ -428,6 +448,7 @@ namespace Rebellion.Tactical
             else
             {
                 _targets.Remove(target);
+                _primaryTargetLost = false;
                 RebuildFiringTargets(null);
             }
         }
@@ -448,12 +469,16 @@ namespace Rebellion.Tactical
         /// </summary>
         /// <param name="position">The selected navigation point.</param>
         /// <param name="append">Whether to extend the requested route.</param>
-        internal void RequestWaypoint(Vector3 position, bool append)
+        /// <param name="navigation">The encounter's registered navigation points, when available.</param>
+        internal void RequestWaypoint(
+            Vector3 position,
+            bool append,
+            TacticalCombatNavigation navigation = null
+        )
         {
             if (!append)
                 _requestedWaypoints.Clear();
-            if (!_requestedWaypoints.Contains(position))
-                _requestedWaypoints.Add(position);
+            InsertWaypoint(_requestedWaypoints, position, navigation);
         }
 
         /// <summary>
@@ -461,12 +486,35 @@ namespace Rebellion.Tactical
         /// </summary>
         /// <param name="position">The selected navigation point.</param>
         /// <param name="append">Whether to extend the active route.</param>
-        internal void ApplyWaypoint(Vector3 position, bool append)
+        /// <param name="navigation">The encounter's registered navigation points, when available.</param>
+        internal void ApplyWaypoint(
+            Vector3 position,
+            bool append,
+            TacticalCombatNavigation navigation = null
+        )
         {
             if (!append)
                 _waypoints.Clear();
-            if (!_waypoints.Contains(position))
-                _waypoints.Add(position);
+            InsertWaypoint(_waypoints, position, navigation);
+        }
+
+        private static void InsertWaypoint(
+            List<Vector3> waypoints,
+            Vector3 position,
+            TacticalCombatNavigation navigation
+        )
+        {
+            if (waypoints.Contains(position))
+                return;
+            int index = -1;
+            if (navigation != null)
+            {
+                int registration = navigation.GetWaypointRegistrationIndex(position);
+                index = waypoints.FindIndex(point =>
+                    navigation.GetWaypointRegistrationIndex(point) > registration
+                );
+            }
+            waypoints.Insert(index >= 0 ? index : waypoints.Count, position);
         }
 
         /// <summary>
@@ -608,22 +656,22 @@ namespace Rebellion.Tactical
                 Vector3 heading = TacticalCombatGeometry.Normalize(point - Formation.Position);
                 if (Formation.MoveTowards(point, elapsedMilliseconds, 1, heading))
                     return;
+                if (IsFighterGroup)
+                    Formation.SetPosition(point);
                 _waypoints.RemoveAt(0);
                 _requestedWaypoints.Remove(point);
                 if (_waypoints.Count == 0)
                     NavigationCompleted?.Invoke(this);
-                if (!IsFighterGroup)
+                if (!IsFighterGroup || _waypoints.Count > 0)
                     return;
             }
             CombatUnit target = PrimaryTarget;
-            if (target == null)
+            if (target == null || IsFighterGroup && _primaryTargetLost)
                 return;
-            if (!target.IsTargetable)
+            if (!target.IsActiveDisplayObject && !_primaryTargetLost)
             {
-                _targets.RemoveAt(0);
-                _requestedTargets.Remove(target);
-                TargetRemoved?.Invoke(this, target);
-                return;
+                _primaryTargetLost = true;
+                TargetLost?.Invoke(this, target);
             }
             if (ActiveOrder == TacticalCombatOrder.Stop)
                 return;
@@ -664,40 +712,9 @@ namespace Rebellion.Tactical
                         : Vector3.Zero;
             }
             else
-            {
                 movement = Formation.GetMemberMovement(unit);
-                if (movement == Vector3.Zero && Members.Count > 1)
-                    movement = GetRemainingStandOffMovement(unit);
-            }
             unit.DesiredMovement = movement;
             return movement;
-        }
-
-        /// <summary>
-        /// Finishes reaching a stand-off slot when the final approach puts a weapon in range.
-        /// </summary>
-        private Vector3 GetRemainingStandOffMovement(CombatUnit unit)
-        {
-            CombatUnit target = PrimaryTarget;
-            if (
-                unit.IsFighter
-                || Formation.Kind != TacticalCombatFormationKind.Line
-                || Formation.Velocity != Vector3.Zero
-                || HasWaypoints
-                || ActiveOrder is TacticalCombatOrder.Stop or TacticalCombatOrder.HoldFire
-                || target?.IsTargetable != true
-                || target.Side == Side
-            )
-                return Vector3.Zero;
-
-            float range = TacticalCombatFireControl.GetMaximumRange(unit);
-            if (!(range > 0) || Vector3.Distance(unit.Position, target.Position) <= range)
-                return Vector3.Zero;
-
-            Vector3 movement = Formation.GetMemberMovement(unit, finishApproach: true);
-            return Vector3.Distance(unit.Position + movement, target.Position) <= range
-                ? movement
-                : Vector3.Zero;
         }
 
         /// <summary>

@@ -66,6 +66,28 @@ namespace Rebellion.Tests.Tactical
             Assert.AreEqual(Vector3.UnitZ, unit.Heading);
         }
 
+        [Test]
+        public void Advance_CapitalFollowingDistantSlot_UsesFullForwardSpeedAndReducedClimbSpeed()
+        {
+            CombatUnit unit = CreateCapital(1);
+            TacticalCombatGroup group = new(2, new[] { unit }, Vector3.UnitZ);
+            group.Formation.Refresh(0);
+            group.Formation.SetPosition(new Vector3(0, 10, 20));
+            TacticalCombatSpatialIndex spatial = new(new[] { unit });
+            TacticalCombatMotion motion = new();
+            float fullStep = TacticalCombatMotion.GetSpeed(unit) * 0.05f;
+
+            motion.Advance(unit, group, null, 1000, spatial, 50);
+
+            Assert.Zero(unit.Position.Z);
+            Assert.That(unit.Position.Y, Is.EqualTo(fullStep * 0.4f).Within(0.00001f));
+
+            motion.Advance(unit, group, null, 1000, spatial, 50);
+
+            Assert.That(unit.Position.Z, Is.EqualTo(fullStep).Within(0.00001f));
+            Assert.That(unit.Position.Y, Is.EqualTo(fullStep * 0.8f).Within(0.00001f));
+        }
+
         [TestCase(int.MinValue, 1, 6)]
         [TestCase(1, int.MinValue, -6)]
         public void Advance_EqualHeightCapitalWithHighBitRegistration_UsesUnsignedAvoidanceOrder(

@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Rebellion.Content;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Results;
+using Rebellion.Game.ShipComponents;
 using CommandKind = Rebellion.Game.Combat.ActiveBattle.CommandKind;
 
 namespace Rebellion.Tactical
@@ -106,6 +107,36 @@ namespace Rebellion.Tactical
             unit?.IsActiveDisplayObject == true;
 
         /// <summary>
+        /// Applies a queued system change and updates any affected tractor link.
+        /// </summary>
+        /// <param name="source">The unit receiving the system change.</param>
+        /// <param name="change">The queued disruption, damage, or repair.</param>
+        private void ApplySystemChange(CombatUnit source, TacticalSystemEvent change)
+        {
+            if (change.Kind == TacticalSystemEventKind.Disruption)
+            {
+                if (change.AttackDelay.HasValue && change.MovementDelay.HasValue)
+                    source.ApplyDisruption(change.AttackDelay.Value, change.MovementDelay.Value);
+                for (int arc = 0; arc < 4; arc++)
+                    if ((change.DischargedArcMask & (1 << arc)) != 0)
+                        source.ClearBattery((TacticalWeaponArc)arc);
+            }
+            else
+            {
+                TacticalCombatDamage.ApplyComponentEvent(source, change.System, change.IsRepair);
+                if (
+                    !change.IsRepair
+                    && change.System == TacticalShipSystem.TractorBeam
+                    && source.TractorTargetID != null
+                    && TacticalCombatMotion.GetTractorContribution(source) == 0
+                )
+                    RequestTractorUnlock(source);
+            }
+            RefreshTractorContribution(source);
+            SystemChanged?.Invoke(source, change);
+        }
+
+        /// <summary>
         /// Applies scuttling only to an active display object with ordered positive hull strength.
         /// </summary>
         /// <param name="unit">The unit addressed by the scuttling request.</param>
@@ -132,13 +163,7 @@ namespace Rebellion.Tactical
                 unit.Destroy();
             unit.Status = CombatUnitStatus.Destroyed;
             _initiallyDockedFighters.Remove(unit);
-            if (unit.TractorTargetID != null)
-            {
-                _tractorCommandsPending.Add(unit);
-                QueueCommand(
-                    new Command(CommandKind.TractorUnlock, unit, GetUnit(unit.TractorTargetID))
-                );
-            }
+            RequestTractorUnlock(unit);
             RemoveFromGroup(unit);
             _spatial.Update(unit);
             if (_carriers.TryGetValue(unit.InstanceID, out TacticalCombatCarrier carrier))
@@ -168,12 +193,65 @@ namespace Rebellion.Tactical
         }
 
         /// <summary>
+        /// Requests a tractor lock or unlock while allowing only one unresolved tractor command per ship.
+        /// </summary>
+        /// <param name="unit">The tractor source.</param>
+        /// <param name="target">The designated primary target.</param>
+        private void RequestTractorTarget(CombatUnit unit, CombatUnit target)
+        {
+            if (
+                unit.TractorCommandPending
+                || unit.TractorPower == 0
+                || float.IsNaN(unit.TractorPower)
+            )
+                return;
+            bool inRange =
+                target != null
+                && TacticalCombatMotion.GetTractorContribution(unit) > 0
+                && TacticalCombatGeometry.GetTractorDistance(unit.Position, target.Position)
+                    <= unit.TractorRange;
+            if (unit.TractorTargetID != null)
+            {
+                if (
+                    inRange
+                    && target.IsActiveDisplayObject
+                    && target.InstanceID == unit.TractorTargetID
+                )
+                    return;
+                RequestTractorUnlock(unit);
+            }
+            else if (inRange)
+            {
+                unit.TractorCommandPending = true;
+                QueueCommand(new Command(CommandKind.TractorLock, unit, target));
+            }
+        }
+
+        /// <summary>
+        /// Queues the release of a retained tractor link.
+        /// </summary>
+        /// <param name="source">The unit applying the tractor beam.</param>
+        private void RequestTractorUnlock(CombatUnit source)
+        {
+            if (source.TractorTargetID == null)
+                return;
+            source.TractorCommandPending = true;
+            QueueCommand(
+                new Command(CommandKind.TractorUnlock, source, GetUnit(source.TractorTargetID))
+            );
+        }
+
+        /// <summary>
         /// Adds a retained tractor contributor after active-object command admission.
         /// </summary>
         /// <param name="source">The unit applying the tractor beam.</param>
         /// <param name="target">The unit whose movement chain retains the source.</param>
         private void ApplyTractorLock(CombatUnit source, CombatUnit target)
         {
+            // A rejected lock leaves its original request pending.
+            if (!IsActiveDisplayObject(source) || !IsActiveDisplayObject(target))
+                return;
+            source.TractorCommandPending = false;
             if (
                 !_tractorSources.TryGetValue(target, out SortedDictionary<uint, CombatUnit> sources)
             )
@@ -198,6 +276,10 @@ namespace Rebellion.Tactical
         /// <param name="target">The resolved target whose chain is updated.</param>
         private void ApplyTractorUnlock(CombatUnit source, CombatUnit target)
         {
+            source.TractorCommandPending = false;
+            source.TractorTargetID = null;
+            if (target == null)
+                return;
             bool populated = _tractorSources.TryGetValue(
                 target,
                 out SortedDictionary<uint, CombatUnit> sources

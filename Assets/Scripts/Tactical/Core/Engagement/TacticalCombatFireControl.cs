@@ -22,28 +22,43 @@ namespace Rebellion.Tactical
         public TacticalWeaponArc? Arc { get; }
         public int? HardpointIndex { get; }
         public WeaponData MountedWeapon =>
-            Arc is TacticalWeaponArc arc && HardpointIndex is int index
-                ? Source.Batteries[(int)arc].GetHardpoints()[index].Weapon
-                : null;
+            HardpointIndex is int index ? ResolveMountedWeapon(Source, Arc, index) : null;
+        public bool IsIndependentFire => MountedWeapon?.FiresIndependently == true;
         public int FiringDelay => Weapon == HardpointWeaponType.IonCannon ? 1 : 0;
 
-        /// <summary>
-        /// Selects the original discharge cue for a weapon without an authored sound.
-        /// </summary>
-        /// <param name="factionIndex">The firing side's authored faction index.</param>
-        /// <returns>The cue requested when the discharge is applied.</returns>
-        internal TacticalCombatSound GetDefaultFiringSound(int factionIndex) =>
-            Weapon switch
-            {
-                HardpointWeaponType.LaserCannon when Source.IsFighter => factionIndex == 0
-                    ? TacticalCombatSound.AllianceFighterLaser
-                    : TacticalCombatSound.EmpireFighterLaser,
-                HardpointWeaponType.LaserCannon => TacticalCombatSound.CapitalLaser,
-                HardpointWeaponType.IonCannon => Source.IsFighter
-                    ? TacticalCombatSound.FighterIon
-                    : TacticalCombatSound.CapitalIon,
-                _ => TacticalCombatSound.HeavyWeapon,
-            };
+        internal IReadOnlyList<Hardpoint> BatteryHardpoints => GetBatteryHardpoints(Source, Arc);
+
+        internal WeaponData GetParticipatingWeapon(Hardpoint hardpoint) =>
+            hardpoint?.Weapon is { VolleyDamage: not 0, FiresIndependently: false } weapon
+            && weapon.WeaponType == Weapon
+                ? weapon
+                : null;
+
+        internal static WeaponData ResolveMountedWeapon(
+            CombatUnit source,
+            TacticalWeaponArc? arc,
+            int index
+        ) => ResolveHardpoint(source, arc, index)?.Weapon;
+
+        internal static Hardpoint ResolveHardpoint(
+            CombatUnit source,
+            TacticalWeaponArc? arc,
+            int index
+        )
+        {
+            IReadOnlyList<Hardpoint> hardpoints = GetBatteryHardpoints(source, arc);
+            return (uint)index < (uint)hardpoints.Count ? hardpoints[index] : null;
+        }
+
+        private static IReadOnlyList<Hardpoint> GetBatteryHardpoints(
+            CombatUnit source,
+            TacticalWeaponArc? arc
+        ) =>
+            source != null
+            && arc is TacticalWeaponArc direction
+            && (uint)direction < (uint)source.Batteries.Count
+                ? source.Batteries[(int)direction].GetHardpoints()
+                : Array.Empty<Hardpoint>();
 
         /// <summary>
         /// Creates a discharge after firing control selects a battery and target.
@@ -72,6 +87,7 @@ namespace Rebellion.Tactical
             ImpactDelay = weapon
                 is HardpointWeaponType.IonCannon
                     or HardpointWeaponType.TorpedoLauncher
+                    or HardpointWeaponType.MissileLauncher
                 ? 2
                 : 1;
         }
@@ -239,7 +255,7 @@ namespace Rebellion.Tactical
             int status = 2;
             if (primary != null)
             {
-                if (GetStrongestArc(unit, primary.IsFighter) == null)
+                if (GetStrongestArc(unit, primary.IsFighter, batteryOnly: true) == null)
                     return;
                 status = TryDesignatedTarget(unit, primary);
             }
@@ -253,7 +269,7 @@ namespace Rebellion.Tactical
                 if (!HasLaserBattery(unit) || status != 2)
                     return;
             }
-            spatialIndex.QueryFighters(unit, GetMaximumRange(unit), _neighbors);
+            spatialIndex.QueryFighters(unit, GetMaximumRange(unit, batteryOnly: true), _neighbors);
             if (_neighbors.Count == 0)
                 return;
             ClearScores();
@@ -279,7 +295,14 @@ namespace Rebellion.Tactical
         /// <param name="unit">The firing unit.</param>
         /// <param name="targetIsFighter">Whether the target is a squadron.</param>
         /// <returns>The strongest clockwise battery, or null when no battery can damage the target.</returns>
-        public static TacticalWeaponArc? GetStrongestArc(CombatUnit unit, bool targetIsFighter)
+        public static TacticalWeaponArc? GetStrongestArc(CombatUnit unit, bool targetIsFighter) =>
+            GetStrongestArc(unit, targetIsFighter, batteryOnly: false);
+
+        private static TacticalWeaponArc? GetStrongestArc(
+            CombatUnit unit,
+            bool targetIsFighter,
+            bool batteryOnly
+        )
         {
             TacticalWeaponArc? selected = null;
             float best = 0;
@@ -306,6 +329,8 @@ namespace Rebellion.Tactical
                         HardpointWeaponType.LaserCannon,
                         targetIsFighter
                     );
+                if (!batteryOnly)
+                    total += GetIndependentAttackRate(unit, arc, targetIsFighter);
                 if (total > best)
                 {
                     best = (float)total;
@@ -320,16 +345,31 @@ namespace Rebellion.Tactical
         /// </summary>
         /// <param name="unit">The firing unit.</param>
         /// <returns>The maximum active weapon range.</returns>
-        public static float GetMaximumRange(CombatUnit unit)
+        public static float GetMaximumRange(CombatUnit unit) =>
+            GetMaximumRange(unit, batteryOnly: false);
+
+        private static float GetMaximumRange(CombatUnit unit, bool batteryOnly)
         {
             float range = 0;
             for (int arc = 0; arc < 4; arc++)
                 foreach (HardpointWeaponType weapon in _batteryWeapons)
-                    if (unit.GetWeaponStrength((TacticalWeaponArc)arc, weapon) != 0)
+                    if (unit.GetBatteryWeaponStrength((TacticalWeaponArc)arc, weapon) != 0)
                         range = Math.Max(
                             range,
-                            unit.GetWeaponRange((TacticalWeaponArc)arc, weapon)
+                            unit.GetBatteryWeaponRange((TacticalWeaponArc)arc, weapon)
                         );
+            if (!batteryOnly)
+                foreach (CombatUnit.WeaponTimer timer in unit.GetWeaponTimers())
+                    if (
+                        TacticalCombatShot.ResolveMountedWeapon(
+                            unit,
+                            timer.Arc,
+                            timer.HardpointIndex
+                        )
+                            is { Projectile.Damage: > 0 } weapon
+                        && double.IsFinite(weapon.Range)
+                    )
+                        range = Math.Max(range, (float)Math.Min(weapon.Range, float.MaxValue));
             return range;
         }
 
@@ -347,7 +387,7 @@ namespace Rebellion.Tactical
             float squaredDistance = (float)(
                 (double)delta.X * delta.X + (double)delta.Y * delta.Y + (double)delta.Z * delta.Z
             );
-            float range = GetMaximumRange(unit);
+            float range = GetMaximumRange(unit, batteryOnly: true);
             double squaredRange = (double)range * range;
             if (double.IsNaN(squaredRange) || squaredRange < squaredDistance)
                 return 2;
@@ -359,9 +399,9 @@ namespace Rebellion.Tactical
             for (int weapon = 0; weapon < _batteryWeapons.Length; weapon++)
             {
                 HardpointWeaponType type = _batteryWeapons[weapon];
-                float weaponRange = unit.GetWeaponRange(arc, type);
+                float weaponRange = unit.GetBatteryWeaponRange(arc, type);
                 if (
-                    unit.GetWeaponStrength(arc, type) == 0
+                    unit.GetBatteryWeaponStrength(arc, type) == 0
                     || float.IsNaN(weaponRange)
                     || weaponRange < distance
                 )
@@ -406,8 +446,8 @@ namespace Rebellion.Tactical
         {
             HardpointWeaponType weapon = _batteryWeapons[lane];
             if (
-                unit.GetWeaponStrength(arc, weapon) == 0
-                || !(unit.GetWeaponRange(arc, weapon) >= distance)
+                unit.GetBatteryWeaponStrength(arc, weapon) == 0
+                || !(unit.GetBatteryWeaponRange(arc, weapon) >= distance)
             )
                 return;
             double unscaled = TacticalCombatFireControl.GetOpportunityDamage(unit, arc, weapon);
@@ -492,7 +532,14 @@ namespace Rebellion.Tactical
         /// <returns>Whether the shield and range comparisons admit an accompanying torpedo.</returns>
         private static bool CanFireTorpedo(CombatUnit unit, CombatUnit target)
         {
-            double shields = target.GetShieldFraction();
+            double shields = target.HasDirectionalShields
+                ? target.GetShieldCharge(
+                    TacticalCombatGeometry.GetWeaponArc(
+                        target.Heading,
+                        unit.Position - target.Position
+                    )
+                )
+                : target.GetShieldFraction();
             if (shields != 0 && !double.IsNaN(shields))
                 return false;
             double distance = TacticalCombatGeometry.MeasureTargetDistance(
@@ -500,6 +547,72 @@ namespace Rebellion.Tactical
             );
             return double.IsNaN(distance) || !(distance > unit.TorpedoRange);
         }
+
+        internal static double GetAccuracy(WeaponData weapon, bool againstFighter)
+        {
+            WeaponTargetClass target = GetTargetClass(againstFighter);
+            double accuracy =
+                weapon.AccuracyByTarget?.GetValueOrDefault(target, weapon.Accuracy ?? 1)
+                ?? weapon.Accuracy
+                ?? 1;
+            return double.IsFinite(accuracy) ? Math.Clamp(accuracy, 0, 1) : 1;
+        }
+
+        internal static float GetShotDamage(WeaponData weapon, bool againstFighter)
+        {
+            WeaponTargetClass target = GetTargetClass(againstFighter);
+            ProjectileData projectile = weapon.Projectile;
+            double damage =
+                (projectile?.Damage ?? 0)
+                * (projectile?.DamageMultiplierByTarget?.GetValueOrDefault(target, 1) ?? 1);
+            return damage > 0 && double.IsFinite(damage)
+                ? (float)Math.Min(damage, float.MaxValue)
+                : 0;
+        }
+
+        private static WeaponTargetClass GetTargetClass(bool isFighter) =>
+            isFighter ? WeaponTargetClass.Starfighter : WeaponTargetClass.CapitalShip;
+
+        internal static (double Minimum, double Maximum) GetCooldown(WeaponData weapon)
+        {
+            double minimum = weapon.MinCooldownSeconds ?? weapon.MaxCooldownSeconds ?? 1;
+            minimum = double.IsFinite(minimum) ? Math.Max(0, minimum) : 1;
+            double maximum = weapon.MaxCooldownSeconds ?? minimum;
+            return (minimum, double.IsFinite(maximum) ? Math.Max(minimum, maximum) : minimum);
+        }
+
+        internal static double GetIndependentAttackRate(
+            CombatUnit unit,
+            TacticalWeaponArc arc,
+            bool targetIsFighter
+        )
+        {
+            double damage = 0;
+            foreach (CombatUnit.WeaponTimer timer in unit.GetWeaponTimers())
+                if (
+                    timer.Arc == arc
+                    && TacticalCombatShot.ResolveMountedWeapon(unit, arc, timer.HardpointIndex)
+                        is WeaponData weapon
+                )
+                    damage += GetIndependentAttackRate(weapon, targetIsFighter);
+            return damage;
+        }
+
+        internal static double GetIndependentAttackRate(WeaponData weapon, bool targetIsFighter)
+        {
+            (double minimum, double maximum) = GetCooldown(weapon);
+            double cycle =
+                minimum * 0.5 + maximum * 0.5 + (weapon.VolleyShots - 1) * GetFireInterval(weapon);
+            return GetShotDamage(weapon, targetIsFighter)
+                * (double)weapon.VolleyShots
+                * GetAccuracy(weapon, targetIsFighter)
+                / Math.Max(cycle, 0.001);
+        }
+
+        internal static double GetFireInterval(WeaponData weapon) =>
+            float.IsFinite(weapon.FireIntervalSeconds)
+                ? Math.Max(0, weapon.FireIntervalSeconds)
+                : 0;
 
         /// <summary>
         /// Clears the reusable battery scores and target slots.
@@ -532,8 +645,10 @@ namespace Rebellion.Tactical
         {
             for (int arc = 0; arc < 4; arc++)
                 if (
-                    unit.GetWeaponStrength((TacticalWeaponArc)arc, HardpointWeaponType.LaserCannon)
-                    != 0
+                    unit.GetBatteryWeaponStrength(
+                        (TacticalWeaponArc)arc,
+                        HardpointWeaponType.LaserCannon
+                    ) != 0
                 )
                     return true;
             return false;
@@ -557,22 +672,19 @@ namespace Rebellion.Tactical
             if (weapon == HardpointWeaponType.IonCannon && targetIsFighter)
                 return 0;
             float targetScale = GetTargetScale(weapon, targetIsFighter);
-            return (float)((double)_shotScale * targetScale * unit.GetWeaponStrength(arc, weapon));
+            return (float)(
+                (double)_shotScale * targetScale * unit.GetBatteryWeaponStrength(arc, weapon)
+            );
         }
 
         /// <summary>
-        /// Gets the rounded per-mount scalar used before recharge and mount count are applied.
+        /// Gets the per-mount stand-off score multiplier, including ion batteries against fighters.
         /// </summary>
         /// <param name="weapon">The battery weapon.</param>
         /// <param name="targetIsFighter">Whether the designated target is a fighter squadron.</param>
         /// <returns>The single-precision lane scalar.</returns>
-        internal static float GetRangeScalar(HardpointWeaponType weapon, bool targetIsFighter)
-        {
-            if (weapon == HardpointWeaponType.IonCannon && targetIsFighter)
-                return 0;
-            float targetScale = GetTargetScale(weapon, targetIsFighter);
-            return (float)((double)_shotScale * targetScale);
-        }
+        internal static float GetRangeScalar(HardpointWeaponType weapon, bool targetIsFighter) =>
+            (float)((double)_shotScale * GetTargetScale(weapon, targetIsFighter));
 
         /// <summary>
         /// Selects the configured lane multiplier for the target category.
@@ -605,7 +717,7 @@ namespace Rebellion.Tactical
             if (weapon == HardpointWeaponType.IonCannon)
                 return 0;
             float targetScale = weapon == HardpointWeaponType.Turbolaser ? 0.5f : 1;
-            return (double)_shotScale * targetScale * unit.GetWeaponStrength(arc, weapon);
+            return (double)_shotScale * targetScale * unit.GetBatteryWeaponStrength(arc, weapon);
         }
     }
 }

@@ -23,7 +23,7 @@ namespace Rebellion.Multiplayer.Tactical
         private const int _maximumExpandedBytes = 4 * 1024 * 1024;
         private const int _headerBytes = 18;
         private const uint _magic = 0x43543252;
-        private const byte _version = 5;
+        private const byte _version = 6;
         private static readonly Encoding _utf8 = new UTF8Encoding(false, true);
         private static readonly uint[] _checksums = CreateChecksumTable();
 
@@ -34,6 +34,7 @@ namespace Rebellion.Multiplayer.Tactical
             HardpointWeaponType.IonCannon,
             HardpointWeaponType.Turbolaser,
             HardpointWeaponType.TorpedoLauncher,
+            HardpointWeaponType.MissileLauncher,
         };
 
         /// <summary>

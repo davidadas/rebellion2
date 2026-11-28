@@ -35,7 +35,6 @@ namespace Rebellion.Tactical
 
         // Index the carriers' recovery assignments by fighter for queued commands and movement.
         private readonly Dictionary<CombatUnit, TacticalCombatCarrier.Recovery> _recoveries = new();
-        private readonly HashSet<CombatUnit> _tractorCommandsPending = new();
         private readonly Dictionary<
             CombatUnit,
             SortedDictionary<uint, CombatUnit>
@@ -49,7 +48,6 @@ namespace Rebellion.Tactical
         private readonly Vector3[] _centers = new Vector3[2];
         private readonly HashSet<TacticalCombatGroup> _pendingManeuvers = new();
         private readonly HashSet<TacticalCombatGroup> _pendingAttackOrders = new();
-        private readonly List<TacticalCombatGroup> _completedAttackOrders = new();
         private readonly TacticalCombatMotion _motion = new();
         private readonly TacticalCombatSide[] _sides;
         private readonly TacticalCombatTargeting _targeting;
@@ -306,6 +304,8 @@ namespace Rebellion.Tactical
             foreach (CombatUnit unit in this._units)
             {
                 _unitsByID.Add(unit.InstanceID, unit);
+                if (!unit.IsBattleStation && unit.GetWeaponTimers().Count != 0)
+                    _independentlyArmedUnits.Add(unit);
                 if (!unit.IsBattleStation)
                     _registeredMobileUnits.Add(unit);
                 if (unit.IsBattleStation)

@@ -175,7 +175,7 @@ namespace Rebellion.Tactical
                     geometry.HullHeight,
                     geometry.HullDepth
                 );
-            unit.DesiredHeading = unit.Heading;
+            unit.DesiredHeading = Vector3.Zero;
             unit.Status =
                 isFighter && unit.CarrierID != null && !unit.HasHyperdrive ? CombatUnitStatus.Docked
                 : isUnderConstruction ? CombatUnitStatus.UnderConstruction
@@ -198,11 +198,12 @@ namespace Rebellion.Tactical
                 if (unit.IsBattleStation)
                     continue;
                 unit.Heading = forward;
-                unit.DesiredHeading = forward;
                 if (unit.Status == CombatUnitStatus.Docked)
                     continue;
                 int index = unit.IsFighter ? fighterIndex++ : capitalIndex++;
-                float x = index == 0 ? 0 : ((index + 1) / 2) * 5 * (index % 2 == 1 ? 1 : -1);
+                int offset = (index + 1) / 2;
+                int direction = index % 4 < 2 ? 1 : -1;
+                float x = offset * 5 * direction;
                 unit.Position = new Vector3(
                     x,
                     0,
@@ -315,7 +316,8 @@ namespace Rebellion.Tactical
                 if (count < 8)
                     continue;
                 List<CombatUnit> moved = new(count / 2);
-                for (int index = 0; index < count / 2; index++)
+                // The source formation keeps its lead squadron.
+                for (int index = 1; index <= count / 2; index++)
                     moved.Add(source.Members[index]);
                 foreach (CombatUnit unit in moved)
                 {

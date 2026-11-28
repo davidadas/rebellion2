@@ -216,6 +216,28 @@ namespace Rebellion.Tests.Tactical
         }
 
         [Test]
+        public void MoveTowards_TurningSurroundFormation_KeepsMemberOffsets()
+        {
+            CombatUnit unit = CreateTurningUnit(1);
+            TacticalCombatFormation formation = new(
+                TacticalCombatFormationKind.Surround,
+                new[] { unit },
+                Vector3.UnitZ
+            );
+            formation.Refresh(0);
+            Vector3 initialMovement = formation.GetMemberMovement(unit);
+
+            formation.MoveTowards(new Vector3(50, 0, 0), 1000, 0, Vector3.UnitX);
+
+            Assert.AreNotEqual(Vector3.UnitZ, formation.Heading);
+            Vector3 movementFromReference = formation.GetMemberMovement(unit) - formation.Position;
+            Assert.That(
+                Vector3.Distance(initialMovement, movementFromReference),
+                Is.LessThan(0.00001f)
+            );
+        }
+
+        [Test]
         public void MoveTowards_VerticalSurroundTravel_UsesSideLaneForHeading()
         {
             CombatUnit unit = CreateUnit();

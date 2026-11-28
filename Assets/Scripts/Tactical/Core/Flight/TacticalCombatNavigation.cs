@@ -32,6 +32,12 @@ namespace Rebellion.Tactical
                 }
         }
 
+        internal int GetWaypointRegistrationIndex(Vector3 point)
+        {
+            int index = _waypoints.IndexOf(point);
+            return index >= 0 ? index : int.MaxValue;
+        }
+
         /// <summary>
         /// Finds an authored lattice point using retained distances and a stored winning threshold.
         /// </summary>

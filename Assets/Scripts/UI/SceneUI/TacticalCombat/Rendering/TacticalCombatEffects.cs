@@ -20,6 +20,7 @@ namespace Rebellion.Tactical.Rendering
         private readonly List<Beam> _active = new();
         private readonly List<(
             TacticalCombatShot Shot,
+            WeaponData Weapon,
             int Faction,
             bool Split,
             int Remaining,
@@ -69,15 +70,17 @@ namespace Rebellion.Tactical.Rendering
         /// <param name="split">Whether to use the split beam variant for a heavy turbolaser shot.</param>
         public void ShowShot(TacticalCombatShot shot, int factionIndex, bool split)
         {
-            ShowProjectile(shot, factionIndex, split);
             WeaponData weapon = shot.MountedWeapon;
+            ShowProjectile(shot, weapon?.Projectile, factionIndex, split);
             if (
-                weapon is { ShotsPerVolley: > 1, FireIntervalSeconds: > 0 }
+                !shot.IsIndependentFire
+                && weapon is { ShotsPerVolley: > 1, FireIntervalSeconds: > 0 }
                 && float.IsFinite(weapon.FireIntervalSeconds)
             )
                 _bursts.Add(
                     (
                         shot,
+                        weapon,
                         factionIndex,
                         split,
                         weapon.ShotsPerVolley - 1,
@@ -90,9 +93,15 @@ namespace Rebellion.Tactical.Rendering
         /// Renders one projectile from its gun with authored settings and legacy effect defaults.
         /// </summary>
         /// <param name="shot">The applied discharge.</param>
+        /// <param name="projectile">The weapon's authored projectile settings, when available.</param>
         /// <param name="factionIndex">The firing faction's color index.</param>
         /// <param name="split">Whether to use the split turbolaser beam geometry.</param>
-        private void ShowProjectile(TacticalCombatShot shot, int factionIndex, bool split)
+        private void ShowProjectile(
+            TacticalCombatShot shot,
+            ProjectileData projectile,
+            int factionIndex,
+            bool split
+        )
         {
             int variant = 0;
             float length;
@@ -102,6 +111,7 @@ namespace Rebellion.Tactical.Rendering
                     length = shot.Strength >= 32 ? 1 : 0.4f;
                     variant = shot.Strength >= 32 ? 2 : 0;
                     break;
+                case HardpointWeaponType.MissileLauncher:
                 case HardpointWeaponType.TorpedoLauncher:
                     length = 0.2f;
                     variant = shot.Strength >= 12.8f ? 2 : 0;
@@ -123,10 +133,9 @@ namespace Rebellion.Tactical.Rendering
             int color = shot.Weapon switch
             {
                 HardpointWeaponType.IonCannon => 2,
-                HardpointWeaponType.TorpedoLauncher => 3,
+                HardpointWeaponType.TorpedoLauncher or HardpointWeaponType.MissileLauncher => 3,
                 _ => factionIndex == 1 ? 1 : 0,
             };
-            ProjectileData projectile = shot.MountedWeapon?.Projectile;
             Material material = _materials[color];
             if (
                 projectile?.ColorHex is string colorHex
@@ -147,7 +156,11 @@ namespace Rebellion.Tactical.Rendering
                 _meshes[variant],
                 material,
                 length,
-                shot.Weapon == HardpointWeaponType.TorpedoLauncher ? 2 : 1,
+                shot.Weapon
+                    is HardpointWeaponType.TorpedoLauncher
+                        or HardpointWeaponType.MissileLauncher
+                    ? 2
+                    : 1,
                 false,
                 null,
                 projectile
@@ -184,10 +197,10 @@ namespace Rebellion.Tactical.Rendering
             {
                 var burst = _bursts[index];
                 burst.Delay -= seconds;
-                float interval = burst.Shot.MountedWeapon.FireIntervalSeconds;
+                float interval = burst.Weapon.FireIntervalSeconds;
                 while (burst.Remaining > 0 && burst.Delay <= 0)
                 {
-                    ShowProjectile(burst.Shot, burst.Faction, burst.Split);
+                    ShowProjectile(burst.Shot, burst.Weapon.Projectile, burst.Faction, burst.Split);
                     burst.Remaining--;
                     burst.Delay += interval;
                 }

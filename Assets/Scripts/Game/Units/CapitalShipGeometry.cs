@@ -8,7 +8,8 @@ namespace Rebellion.Game.Units
     [PersistableObject]
     public sealed class CapitalShipGeometry
     {
-        internal const float DefaultCollisionRadius = 3.6f;
+        // Original default planar collision size, stored as 0x40666667.
+        internal const float DefaultCollisionRadius = 3.60000014f;
         internal const float DefaultHalfHeight = 3f;
 
         public float CollisionRadius { get; set; } = DefaultCollisionRadius;

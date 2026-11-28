@@ -112,6 +112,23 @@ namespace Rebellion.Tests.Tactical
         }
 
         [Test]
+        public void ApplySynchronizedEvents_InvalidHardpoint_RejectsEntireBatchBeforePlayback()
+        {
+            TacticalCombatSession replica = CreateReplica();
+            int shots = 0;
+            replica.ShotFired += _ => shots++;
+            TacticalCombatEvent invalid = NetworkShot();
+            invalid.FiringArc = TacticalWeaponArc.Forward;
+            invalid.HardpointIndex = int.MaxValue;
+
+            Assert.Throws<ArgumentException>(() =>
+                replica.ApplySynchronizedEvents(new[] { NetworkShot(), invalid })
+            );
+
+            Assert.Zero(shots);
+        }
+
+        [Test]
         public void ApplySnapshot_EmbeddedEffects_RejectsWithoutChangingParticipant()
         {
             TacticalCombatSession authority = CreateAuthority();

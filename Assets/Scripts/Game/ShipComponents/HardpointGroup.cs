@@ -30,11 +30,15 @@ namespace Rebellion.Game.ShipComponents
         /// </summary>
         /// <param name="weaponType">The authored weapon type that identifies the matching mounts.</param>
         /// <returns>The combined authored damage rating.</returns>
-        internal double GetStrength(HardpointWeaponType weaponType)
+        internal double GetStrength(HardpointWeaponType weaponType, bool batteryOnly = false)
         {
             double strength = 0;
             foreach (Hardpoint hardpoint in _hardpoints)
-                if (hardpoint.Weapon is { } weapon && weapon.WeaponType == weaponType)
+                if (
+                    hardpoint.Weapon is { } weapon
+                    && weapon.WeaponType == weaponType
+                    && (!batteryOnly || !weapon.FiresIndependently)
+                )
                     strength += weapon.VolleyDamage;
             return strength;
         }
@@ -44,11 +48,15 @@ namespace Rebellion.Game.ShipComponents
         /// </summary>
         /// <param name="weaponType">The authored weapon type that identifies the matching mounts.</param>
         /// <returns>The maximum range, or zero when no mount matches.</returns>
-        internal double GetRange(HardpointWeaponType weaponType)
+        internal double GetRange(HardpointWeaponType weaponType, bool batteryOnly = false)
         {
             double? range = null;
             foreach (Hardpoint hardpoint in _hardpoints)
-                if (hardpoint.Weapon is { } weapon && weapon.WeaponType == weaponType)
+                if (
+                    hardpoint.Weapon is { } weapon
+                    && weapon.WeaponType == weaponType
+                    && (!batteryOnly || !weapon.FiresIndependently)
+                )
                     range = range.HasValue
                         ? System.Math.Max(range.Value, weapon.Range)
                         : weapon.Range;
@@ -138,6 +146,12 @@ namespace Rebellion.Game.ShipComponents
         TractorBeam,
     }
 
+    public enum WeaponTargetClass
+    {
+        CapitalShip,
+        Starfighter,
+    }
+
     /// <summary>
     /// Defines the authored combat characteristics of a weapon.
     /// </summary>
@@ -149,9 +163,27 @@ namespace Rebellion.Game.ShipComponents
         public string FiringSound { get; set; }
         public float FireIntervalSeconds { get; set; }
         public int ShotsPerVolley { get; set; } = 1;
+        public double? MinCooldownSeconds { get; set; }
+        public double? MaxCooldownSeconds { get; set; }
+        public double? Accuracy { get; set; }
+        public Dictionary<WeaponTargetClass, double> AccuracyByTarget { get; set; }
         public ProjectileData Projectile { get; set; } = new();
         internal int VolleyShots => Math.Max(1, ShotsPerVolley);
         internal double VolleyDamage => (Projectile?.Damage ?? 0) * VolleyShots;
+
+        internal bool FiresIndependently =>
+            WeaponType switch
+            {
+                HardpointWeaponType.MissileLauncher or HardpointWeaponType.TorpedoLauncher => true,
+                HardpointWeaponType.LaserCannon
+                or HardpointWeaponType.Turbolaser
+                or HardpointWeaponType.IonCannon => MinCooldownSeconds.HasValue
+                    || MaxCooldownSeconds.HasValue
+                    || Accuracy.HasValue
+                    || AccuracyByTarget?.Count > 0
+                    || Projectile?.DamageMultiplierByTarget?.Count > 0,
+                _ => false,
+            };
 
         [PersistableMember(Name = "Damage")]
         [PersistableIgnore]
@@ -179,6 +211,10 @@ namespace Rebellion.Game.ShipComponents
                 FiringSound = FiringSound,
                 FireIntervalSeconds = FireIntervalSeconds,
                 ShotsPerVolley = ShotsPerVolley,
+                MinCooldownSeconds = MinCooldownSeconds,
+                MaxCooldownSeconds = MaxCooldownSeconds,
+                Accuracy = Accuracy,
+                AccuracyByTarget = AccuracyByTarget == null ? null : new(AccuracyByTarget),
                 Projectile = Projectile?.CreateCopy(),
             };
         }
@@ -201,6 +237,7 @@ namespace Rebellion.Game.ShipComponents
     {
         public WeaponDeliveryMode? DeliveryMode { get; set; }
         public double Damage { get; set; }
+        public Dictionary<WeaponTargetClass, double> DamageMultiplierByTarget { get; set; }
         public float Speed { get; set; }
         public float Length { get; set; }
         public float Width { get; set; }
@@ -212,7 +249,13 @@ namespace Rebellion.Game.ShipComponents
         /// Copies the settings with the weapon that fires this projectile.
         /// </summary>
         /// <returns>The independent projectile data.</returns>
-        internal ProjectileData CreateCopy() => (ProjectileData)MemberwiseClone();
+        internal ProjectileData CreateCopy()
+        {
+            ProjectileData copy = (ProjectileData)MemberwiseClone();
+            copy.DamageMultiplierByTarget =
+                DamageMultiplierByTarget == null ? null : new(DamageMultiplierByTarget);
+            return copy;
+        }
     }
 
     /// <summary>

@@ -8,6 +8,10 @@ namespace Rebellion.Tactical
 {
     internal sealed class TacticalCombatDamage
     {
+        // A positive delay stops movement until the next systems update. A nanosecond
+        // preserves this pause when several hits arrive together, using a normal float.
+        private const float IonMovementPauseSeconds = 1e-9f;
+
         internal event Action<CombatUnit, TacticalSystemEvent> SystemChangeRequested;
         internal event Action<CombatUnit, string> LethalHit;
         internal event Action<
@@ -81,12 +85,14 @@ namespace Rebellion.Tactical
                 unit.ShieldRechargeSample = (float)recharge;
                 return recharge;
             }
-            float scaled = unit.ScaleByHull(unit.ShieldRechargeSample);
+            return GetCapitalShieldRecharge(unit, unit.ShieldRechargeSample);
+        }
+
+        private static double GetCapitalShieldRecharge(CombatUnit unit, float rechargeRate)
+        {
+            float scaled = unit.ScaleByHull(rechargeRate);
             double remaining =
-                scaled
-                - (double)unit.ShieldRechargeSample
-                    * 0.25f
-                    * unit.GetDamage(TacticalShipSystem.Shields);
+                scaled - (double)rechargeRate * 0.25f * unit.GetDamage(TacticalShipSystem.Shields);
             return double.IsNaN(remaining) || remaining < 0 ? 0 : remaining;
         }
 
@@ -122,11 +128,29 @@ namespace Rebellion.Tactical
                 unit.ShieldLimit = (float)limit;
                 unit.Shields = (float)(limit > unit.Shields ? unit.Shields : limit);
             }
-            double recharge = GetShieldRecharge(unit) * seconds;
-            if (unit.ShieldLimit - unit.Shields > 0)
+            if (unit.HasDirectionalShields && unit.Unit is Rebellion.Game.Units.CapitalShip ship)
             {
-                double charged = recharge + unit.Shields;
-                unit.Shields = (float)(charged >= unit.ShieldLimit ? unit.ShieldLimit : charged);
+                foreach (ShieldArc arc in ship.ShieldGenerator.Arcs)
+                {
+                    float current = unit.GetShieldCharge(arc.Arc);
+                    if (current < arc.Capacity)
+                    {
+                        double charged =
+                            current + GetCapitalShieldRecharge(unit, arc.RechargeRate) * seconds;
+                        unit.SetShieldCharge(arc.Arc, (float)Math.Min(charged, arc.Capacity));
+                    }
+                }
+            }
+            else
+            {
+                double recharge = GetShieldRecharge(unit) * seconds;
+                if (unit.ShieldLimit - unit.Shields > 0)
+                {
+                    double charged = recharge + unit.Shields;
+                    unit.Shields = (float)(
+                        charged >= unit.ShieldLimit ? unit.ShieldLimit : charged
+                    );
+                }
             }
             if (unit.IsFighter)
                 return;
@@ -177,7 +201,9 @@ namespace Rebellion.Tactical
             float attackerTurnBudget,
             IRandomNumberProvider random,
             string attackerInstanceID,
-            Action<TacticalCombatSound> playSound = null
+            Action<TacticalCombatSound> playSound = null,
+            TacticalWeaponArc impactArc = TacticalWeaponArc.Forward,
+            bool useAuthoredDamage = false
         )
         {
             if (!unit.IsAlive)
@@ -187,19 +213,26 @@ namespace Rebellion.Tactical
             }
 
             float previousHull = unit.Hull;
-            float previousShields = unit.Shields;
+            float previousShields = unit.GetShieldCharge(impactArc);
             double applied = damage;
-            if (unit.IsFighter && weapon != HardpointWeaponType.TorpedoLauncher)
+            if (!useAuthoredDamage)
             {
-                float ratio = (float)((double)ownTurnBudget / attackerTurnBudget);
-                applied /= Math.Max(ratio, 0.1f);
+                if (unit.IsFighter && weapon != HardpointWeaponType.TorpedoLauncher)
+                {
+                    float ratio = (float)((double)ownTurnBudget / attackerTurnBudget);
+                    applied /= Math.Max(ratio, 0.1f);
+                }
+                applied = Math.Max(applied, 1);
             }
-            applied = Math.Max(applied, 1);
             double remainingShields = (double)previousShields - applied;
-            unit.Shields = (float)remainingShields;
-            if (!(remainingShields >= 0))
+            bool absorbed = remainingShields >= 0;
+            float shieldCharge = absorbed ? (float)remainingShields : 0;
+            if (unit.HasDirectionalShields)
+                unit.SetShieldCharge(impactArc, shieldCharge);
+            else
+                unit.Shields = shieldCharge;
+            if (!absorbed)
             {
-                unit.Shields = 0;
                 if (weapon == HardpointWeaponType.IonCannon)
                 {
                     playSound?.Invoke(TacticalCombatAudio.GetImpactSound(weapon, true));
@@ -231,7 +264,7 @@ namespace Rebellion.Tactical
             if (!unit.IsFighter)
             {
                 double progress =
-                    100.0 / previousShields * ((double)previousShields - unit.Shields);
+                    100.0 / previousShields * ((double)previousShields - shieldCharge);
                 float chance = progress < 1 ? 1 : (float)progress;
                 if (!(random.NextInt(0, 101) > chance))
                     SystemChangeRequested?.Invoke(
@@ -275,7 +308,7 @@ namespace Rebellion.Tactical
         }
 
         /// <summary>
-        /// Requests accumulated attack and movement delays and the selected batteries after ion damage.
+        /// Requests the battery disruptions applied by the original ion event reader.
         /// </summary>
         /// <param name="unit">The affected battle unit.</param>
         /// <param name="excessDamage">The ion strength past the shields.</param>
@@ -286,23 +319,21 @@ namespace Rebellion.Tactical
             IRandomNumberProvider random
         )
         {
-            float attackDelay = 0;
-            float movementDelay = 0;
             int arcs = 0;
             while (excessDamage > 0)
             {
                 int component = random.NextInt(1, 11);
-                if (component == 1)
-                    attackDelay = (float)((double)random.NextInt(30, 51) + attackDelay);
-                else if (component == 2)
-                    movementDelay = (float)((double)random.NextInt(30, 51) + movementDelay);
-                else
-                    arcs |= 1 << ((component - 3) >> 1);
+                // The original event reader starts two words early. It misses the generated
+                // timers and reads the first two battery flags as aft and port.
+                if (component <= 2)
+                    random.NextInt(30, 51);
+                else if (component <= 6)
+                    arcs |= 1 << ((int)TacticalWeaponArc.Aft + ((component - 3) >> 1));
                 excessDamage = (float)((double)excessDamage - 1);
             }
             SystemChangeRequested?.Invoke(
                 unit,
-                new TacticalSystemEvent(attackDelay, movementDelay, arcs)
+                new TacticalSystemEvent(0, IonMovementPauseSeconds, arcs)
             );
         }
 

@@ -79,6 +79,22 @@ namespace Rebellion.Game.Combat
         [PersistableMember(Name = "BatteryRechargeCount")]
         private int _batteryRechargeCount;
 
+        [PersistableMember(Name = "WeaponTimers")]
+        private List<WeaponTimer> _weaponTimers;
+        private bool _weaponTimersBound;
+
+        [PersistableObject]
+        internal sealed class WeaponTimer
+        {
+            public TacticalWeaponArc Arc { get; set; }
+            public int HardpointIndex { get; set; }
+            public double ReadyAtMilliseconds { get; set; }
+            public bool FiringBurst { get; set; }
+        }
+
+        [PersistableMember(Name = "ShieldChargeByArc")]
+        private float[] _shieldChargeByArc;
+
         private IReadOnlyList<HardpointGroup> _batteries;
 
         [PersistableIgnore]
@@ -222,6 +238,10 @@ namespace Rebellion.Game.Combat
         public float MaximumTurnRate { get; internal set; }
         public int Index { get; internal set; }
         public string TractorTargetID { get; internal set; }
+
+        [PersistableMember]
+        internal bool TractorCommandPending { get; set; }
+
         public Vector3 DesiredMovement { get; internal set; }
         public Vector3 DesiredHeading { get; internal set; }
         public float TurnRate { get; internal set; }
@@ -305,6 +325,20 @@ namespace Rebellion.Game.Combat
         public float Hull { get; internal set; }
         public float Shields { get; internal set; }
         public float MaximumShields => _shieldLimit;
+        internal bool HasDirectionalShields => _shieldChargeByArc != null;
+
+        internal float GetShieldCharge(TacticalWeaponArc arc) =>
+            HasDirectionalShields ? _shieldChargeByArc[(int)arc] : Shields;
+
+        internal void SetShieldCharge(TacticalWeaponArc arc, float value)
+        {
+            _shieldChargeByArc[(int)arc] = value;
+            float total = 0;
+            foreach (float charge in _shieldChargeByArc)
+                total += charge;
+            Shields = total;
+        }
+
         public float AttackDelay { get; internal set; }
         public float MovementDelay { get; internal set; }
         public bool IsAlive => Hull > 0;
@@ -472,6 +506,27 @@ namespace Rebellion.Game.Combat
         }
 
         /// <summary>
+        /// Binds one live timer to each independently configured weapon on the detached ship.
+        /// </summary>
+        internal IReadOnlyList<WeaponTimer> GetWeaponTimers()
+        {
+            if (_weaponTimersBound || _weaponTimers != null)
+                return _weaponTimers is { } saved ? saved : Array.Empty<WeaponTimer>();
+            _weaponTimersBound = true;
+            foreach (HardpointGroup battery in Batteries)
+            {
+                List<Hardpoint> hardpoints = battery.GetHardpoints();
+                for (int index = 0; index < hardpoints.Count; index++)
+                    if (hardpoints[index]?.Weapon?.FiresIndependently == true)
+                    {
+                        _weaponTimers ??= new();
+                        _weaponTimers.Add(new() { Arc = battery.Arc, HardpointIndex = index });
+                    }
+            }
+            return _weaponTimers is { } timers ? timers : Array.Empty<WeaponTimer>();
+        }
+
+        /// <summary>
         /// Reads a battery by its recharge queue position.
         /// </summary>
         /// <param name="index">The zero-based queue position.</param>
@@ -529,9 +584,9 @@ namespace Rebellion.Game.Combat
         /// <returns>The battery's recharge target.</returns>
         public float GetBatteryCapacity(TacticalWeaponArc arc) =>
             (float)(
-                (double)GetWeaponStrength(arc, HardpointWeaponType.LaserCannon)
-                + GetWeaponStrength(arc, HardpointWeaponType.IonCannon)
-                + GetWeaponStrength(arc, HardpointWeaponType.Turbolaser)
+                GetBatteryWeaponStrength(arc, HardpointWeaponType.LaserCannon)
+                + GetBatteryWeaponStrength(arc, HardpointWeaponType.IonCannon)
+                + GetBatteryWeaponStrength(arc, HardpointWeaponType.Turbolaser)
             );
 
         /// <summary>
@@ -552,6 +607,14 @@ namespace Rebellion.Game.Combat
         public float GetWeaponRange(TacticalWeaponArc arc, HardpointWeaponType weapon) =>
             (float)Batteries[(int)arc].GetRange(weapon);
 
+        internal double GetBatteryWeaponStrength(
+            TacticalWeaponArc arc,
+            HardpointWeaponType weapon
+        ) => Batteries[(int)arc].GetStrength(weapon, batteryOnly: true);
+
+        internal float GetBatteryWeaponRange(TacticalWeaponArc arc, HardpointWeaponType weapon) =>
+            (float)Batteries[(int)arc].GetRange(weapon, batteryOnly: true);
+
         /// <summary>
         /// Consumes the authored strength of a fired lane and schedules its battery for recharge.
         /// All valid lanes on a selected battery may discharge during the same firing command.
@@ -562,7 +625,7 @@ namespace Rebellion.Game.Combat
         {
             int index = (int)arc;
             _batteryCharge[index] = (float)(
-                (double)_batteryCharge[index] - GetWeaponStrength(arc, weapon)
+                (double)_batteryCharge[index] - GetBatteryWeaponStrength(arc, weapon)
             );
             _batteryReady[index] = 0;
             QueueRecharge(index);
@@ -624,6 +687,26 @@ namespace Rebellion.Game.Combat
             Hull = currentHull;
             _shieldLimit = maximumShields;
             Shields = maximumShields;
+            if (Unit is CapitalShip { ShieldGenerator.Arcs: { Count: > 0 } arcs })
+            {
+                _shieldChargeByArc = new float[4];
+                int seen = 0;
+                foreach (ShieldArc arc in arcs)
+                {
+                    int index = (int)arc.Arc;
+                    if (
+                        (uint)index >= 4
+                        || (seen & (1 << index)) != 0
+                        || arc.Capacity < 0
+                        || arc.RechargeRate < 0
+                    )
+                        throw new InvalidOperationException(
+                            "Directional shields require distinct arcs and nonnegative capacity and recharge."
+                        );
+                    seen |= 1 << index;
+                    SetShieldCharge(arc.Arc, arc.Capacity);
+                }
+            }
             _weaponRecharge = weaponRechargeRate;
             _shieldRecharge = shieldRechargeRate;
             _movementBudget = movementBudget;

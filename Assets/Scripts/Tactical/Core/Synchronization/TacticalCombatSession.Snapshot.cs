@@ -459,6 +459,7 @@ namespace Rebellion.Tactical
                                 or HardpointWeaponType.IonCannon
                                 or HardpointWeaponType.Turbolaser
                                 or HardpointWeaponType.TorpedoLauncher
+                                or HardpointWeaponType.MissileLauncher
                             )
                     || effect.Kind == TacticalCombatEventKind.Impact
                         && !Enum.IsDefined(typeof(TacticalCombatImpactKind), effect.Impact)
@@ -478,14 +479,9 @@ namespace Rebellion.Tactical
                 if (
                     effect.Kind == TacticalCombatEventKind.Shot
                     && effect.HardpointIndex is int hardpoint
-                    && (
-                        source == null
-                        || effect.FiringArc is not TacticalWeaponArc arc
-                        || (uint)arc >= (uint)source.Batteries.Count
-                        || (uint)hardpoint >= (uint)source.Batteries[(int)arc].GetHardpoints().Count
-                        || source.Batteries[(int)arc].GetHardpoints()[hardpoint].Weapon?.WeaponType
-                            != effect.Weapon
-                    )
+                    && TacticalCombatShot
+                        .ResolveMountedWeapon(source, effect.FiringArc, hardpoint)
+                        ?.WeaponType != effect.Weapon
                 )
                     throw new ArgumentException(
                         "The firing hardpoint is invalid.",

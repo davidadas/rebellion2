@@ -312,10 +312,7 @@ namespace Rebellion.Tactical
         /// </summary>
         /// <param name="unit">The moving member.</param>
         /// <returns>The displacement toward its formation position, or a direct flight velocity.</returns>
-        public Vector3 GetMemberMovement(CombatUnit unit) =>
-            GetMemberMovement(unit, finishApproach: false);
-
-        internal Vector3 GetMemberMovement(CombatUnit unit, bool finishApproach)
+        public Vector3 GetMemberMovement(CombatUnit unit)
         {
             if (!_members.TryGetValue(unit, out Member member))
                 return Vector3.Zero;
@@ -326,8 +323,7 @@ namespace Rebellion.Tactical
                 member.Offset,
                 unit.Position,
                 Velocity,
-                Kind == TacticalCombatFormationKind.Direct,
-                finishApproach
+                Kind == TacticalCombatFormationKind.Direct
             );
         }
 
@@ -416,7 +412,8 @@ namespace Rebellion.Tactical
                     elapsedMilliseconds,
                     out float turn
                 );
-                RotateOffsets(turn);
+                if (Kind == TacticalCombatFormationKind.Line)
+                    RotateOffsets(turn);
             }
             else if (Velocity == Vector3.Zero)
                 Velocity = Vector3.UnitY;
@@ -642,15 +639,13 @@ namespace Rebellion.Tactical
         /// <param name="unit">The member position.</param>
         /// <param name="velocity">The fallback velocity for a direct formation.</param>
         /// <param name="direct">Whether the formation uses the direct threshold.</param>
-        /// <param name="finishApproach">Whether to use the remaining displacement inside the arrival tolerance.</param>
         /// <returns>The admitted displacement or the fallback movement.</returns>
         internal static Vector3 MemberTarget(
             Vector3 marker,
             Vector3 offset,
             Vector3 unit,
             Vector3 velocity,
-            bool direct,
-            bool finishApproach = false
+            bool direct
         )
         {
             float x = (float)((double)marker.X - offset.X - unit.X);
@@ -663,9 +658,7 @@ namespace Rebellion.Tactical
                 return squared > 4 ? new Vector3(x, storedY, z) : velocity;
             }
             double otherSquared = (double)x * x + (double)z * z + y * y;
-            return finishApproach || otherSquared > 1
-                ? new Vector3(x, (float)y, z)
-                : Vector3.Zero;
+            return otherSquared > 1 ? new Vector3(x, (float)y, z) : Vector3.Zero;
         }
 
         /// <summary>
