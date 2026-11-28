@@ -217,7 +217,7 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
         }
 
         [Test]
-        public void TacticalCombatView_ViewportRoutesScrollToTheCombatView()
+        public void TacticalCombatView_ViewportScroll_RoutesToCombatView()
         {
             TacticalCombatView view = _prefab.GetComponent<TacticalCombatView>();
             Assert.AreSame(

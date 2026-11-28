@@ -2838,6 +2838,11 @@ namespace Rebellion.Tests.Tactical.Rendering
             }
         }
 
+        /// <summary>
+        /// Sets up the queued mouse module for deterministic viewport input.
+        /// </summary>
+        /// <param name="dragThreshold">Drag threshold in screen pixels.</param>
+        /// <returns>The event system for the test scene.</returns>
         private static QueuedMouseTestEventSystem CreateQueuedMouseEventSystem(int dragThreshold)
         {
             GameObject root = new(
@@ -2857,6 +2862,13 @@ namespace Rebellion.Tests.Tactical.Rendering
             return events;
         }
 
+        /// <summary>
+        /// Submits a mouse state and advances input processing.
+        /// </summary>
+        /// <param name="events">Test event system.</param>
+        /// <param name="mouse">Mouse receiving the state.</param>
+        /// <param name="position">Screen position of the sample.</param>
+        /// <param name="buttons">Buttons pressed for this sample.</param>
         private static void SampleMouse(
             QueuedMouseTestEventSystem events,
             Mouse mouse,
@@ -2878,6 +2890,10 @@ namespace Rebellion.Tests.Tactical.Rendering
             events.ProcessFrame();
         }
 
+        /// <summary>
+        /// Disposes the event system created by the input fixture.
+        /// </summary>
+        /// <param name="events">Event system to destroy.</param>
         private static void DestroyQueuedMouseEventSystem(QueuedMouseTestEventSystem events)
         {
             if (events == null)
@@ -2886,6 +2902,12 @@ namespace Rebellion.Tests.Tactical.Rendering
             Object.Destroy(events.gameObject);
         }
 
+        /// <summary>
+        /// Finds the UI object hit at the given position in the test viewport.
+        /// </summary>
+        /// <param name="events">Test event system.</param>
+        /// <param name="normalisedPoint">Normalized viewport point.</param>
+        /// <returns>The object selected by the UI raycast.</returns>
         private PointerEventData RaycastViewport(EventSystem events, Vector2 normalisedPoint)
         {
             PointerEventData pointer = new(events)
@@ -2900,6 +2922,11 @@ namespace Rebellion.Tests.Tactical.Rendering
             return pointer;
         }
 
+        /// <summary>
+        /// Converts a normalized fixture position into a screen point.
+        /// </summary>
+        /// <param name="normalizedPoint">Normalized position within the test viewport.</param>
+        /// <returns>The corresponding screen point.</returns>
         private Vector2 ViewportScreenPoint(Vector2 normalizedPoint)
         {
             RectTransform rect = view.Viewport;
@@ -2907,9 +2934,21 @@ namespace Rebellion.Tests.Tactical.Rendering
             return RectTransformUtility.WorldToScreenPoint(null, rect.TransformPoint(point));
         }
 
+        /// <summary>
+        /// Finds the point on the battle plane beneath the test pointer.
+        /// </summary>
+        /// <param name="camera">Camera viewing the battle.</param>
+        /// <param name="battleDepth">Depth of the reference plane.</param>
+        /// <returns>The test point at the selected depth.</returns>
         private static Vector3 GetBattlePlanePoint(Camera camera, float battleDepth) =>
             camera.transform.TransformPoint(new Vector3(-0.12f, 0.11f, 1) * (battleDepth * 1.7f));
 
+        /// <summary>
+        /// Checks where a world point projects in the test viewport.
+        /// </summary>
+        /// <param name="camera">Camera viewing the battle.</param>
+        /// <param name="worldPoint">World point to check.</param>
+        /// <param name="expected">Expected normalized viewport position.</param>
         private static void AssertViewportPosition(
             Camera camera,
             Vector3 worldPoint,

@@ -24,17 +24,17 @@ namespace Rebellion.Tactical.Rendering
     /// </summary>
     public sealed class TacticalCombatCameraState
     {
-        private const float OverviewField = 0.2f;
-        private const float ZoomScalePerNotch = 0.965f;
-        private const float ZoomResponseSeconds = 0.055f;
-        private const float MaxBufferedZoomNotches = 2.5f;
-        private const float MaxZoomLogChangePerSecond = 1.2f;
+        private const float _overviewField = 0.2f;
+        private const float _zoomScalePerNotch = 0.965f;
+        private const float _zoomResponseSeconds = 0.055f;
+        private const float _maxBufferedZoomNotches = 2.5f;
+        private const float _maxZoomLogChangePerSecond = 1.2f;
         private readonly int _defaultYaw;
         private readonly float _distance;
         private Func<Vector3> _focus;
         private Snapshot? _saved;
         private Func<TacticalCombatCameraFocus?> _categoryFocus;
-        private float _primaryField = OverviewField;
+        private float _primaryField = _overviewField;
         private float _categoryField;
         private float? _zoomTarget;
         private double _zoomLevel = 5;
@@ -259,6 +259,10 @@ namespace Rebellion.Tactical.Rendering
             return length > 1e-12f ? value / length : Vector3.zero;
         }
 
+        /// <summary>
+        /// Accumulates bounded wheel input for smooth zoom.
+        /// </summary>
+        /// <param name="notches">Signed wheel input in notches.</param>
         internal void QueueZoom(float notches)
         {
             if (!float.IsFinite(notches) || notches == 0)
@@ -268,10 +272,10 @@ namespace Rebellion.Tactical.Rendering
             float pending = _zoomTarget ?? field;
             if (notches > 0 ? pending > field : pending < field)
                 pending = field;
-            float range = Mathf.Pow(ZoomScalePerNotch, MaxBufferedZoomNotches);
+            float range = Mathf.Pow(_zoomScalePerNotch, _maxBufferedZoomNotches);
             float target = ClampZoomField(
                 Mathf.Clamp(
-                    pending * Mathf.Pow(ZoomScalePerNotch, notches),
+                    pending * Mathf.Pow(_zoomScalePerNotch, notches),
                     field * range,
                     field / range
                 )
@@ -279,6 +283,10 @@ namespace Rebellion.Tactical.Rendering
             _zoomTarget = target == field ? null : target;
         }
 
+        /// <summary>
+        /// Moves the field toward the buffered zoom target.
+        /// </summary>
+        /// <param name="elapsedSeconds">Elapsed presentation time in seconds.</param>
         internal void AdvanceZoom(float elapsedSeconds)
         {
             if (_zoomTarget is not float target || elapsedSeconds <= 0)
@@ -286,8 +294,8 @@ namespace Rebellion.Tactical.Rendering
 
             float previous = Field;
             float remaining = Mathf.Log(target / previous);
-            float weight = 1 - Mathf.Exp(-elapsedSeconds / ZoomResponseSeconds);
-            float maxChange = MaxZoomLogChangePerSecond * elapsedSeconds;
+            float weight = 1 - Mathf.Exp(-elapsedSeconds / _zoomResponseSeconds);
+            float maxChange = _maxZoomLogChangePerSecond * elapsedSeconds;
             float change = Mathf.Clamp(remaining * weight, -maxChange, maxChange);
             float field = previous * Mathf.Exp(change);
             if (Mathf.Abs(field - target) <= target * 0.0001f)
@@ -298,12 +306,20 @@ namespace Rebellion.Tactical.Rendering
             ApplyZoomField(field);
         }
 
+        /// <summary>
+        /// Applies held zoom input for the current frame.
+        /// </summary>
+        /// <param name="notches">Signed zoom change in notch units.</param>
         internal void ZoomHeld(float notches)
         {
             CancelZoom();
-            ApplyZoomField(ClampZoomField(Field * Mathf.Pow(ZoomScalePerNotch, notches)));
+            ApplyZoomField(ClampZoomField(Field * Mathf.Pow(_zoomScalePerNotch, notches)));
         }
 
+        /// <summary>
+        /// Applies the field and updates the overview detail scale.
+        /// </summary>
+        /// <param name="field">New camera field.</param>
         private void ApplyZoomField(float field)
         {
             if (!IsCategoryView)
@@ -311,8 +327,15 @@ namespace Rebellion.Tactical.Rendering
             SetField(field);
         }
 
+        /// <summary>
+        /// Clears buffered wheel zoom.
+        /// </summary>
         internal void CancelZoom() => _zoomTarget = null;
 
+        /// <summary>
+        /// Applies one discrete zoom command.
+        /// </summary>
+        /// <param name="inward">Whether the command zooms inward.</param>
         private void ZoomImmediately(bool inward)
         {
             CancelZoom();
@@ -321,9 +344,18 @@ namespace Rebellion.Tactical.Rendering
                 _zoomLevel += inward ? -1 : 1;
         }
 
+        /// <summary>
+        /// Restricts the field to the current camera view's zoom limits.
+        /// </summary>
+        /// <param name="field">Proposed field.</param>
+        /// <returns>The nearest allowed field.</returns>
         private float ClampZoomField(float field) =>
             Mathf.Clamp(field, 0.005f, IsCategoryView ? 0.2f : 1.5f);
 
+        /// <summary>
+        /// Stores the field for the active camera view.
+        /// </summary>
+        /// <param name="field">New camera field.</param>
         private void SetField(float field)
         {
             if (IsCategoryView)
@@ -332,6 +364,10 @@ namespace Rebellion.Tactical.Rendering
                 _primaryField = field;
         }
 
+        /// <summary>
+        /// Offsets the active camera view in battle space.
+        /// </summary>
+        /// <param name="translation">World-space translation.</param>
         internal void Pan(Vector3 translation)
         {
             if (IsCategoryView)
@@ -340,16 +376,25 @@ namespace Rebellion.Tactical.Rendering
                 _primaryOffset += translation;
         }
 
+        /// <summary>
+        /// Changes the overview camera orientation at a zoom-dependent rate.
+        /// </summary>
+        /// <param name="steps">Signed yaw and pitch steps.</param>
         internal void Orbit(Vector2 steps)
         {
             if (IsCategoryView)
                 return;
-            float degreesPerStep = 2.5f * Mathf.Clamp(_primaryField / OverviewField, 0.2f, 1);
+            float degreesPerStep = 2.5f * Mathf.Clamp(_primaryField / _overviewField, 0.2f, 1);
             Yaw += steps.x * degreesPerStep;
             if (steps.y != 0)
                 Pitch = Mathf.Clamp(Pitch + steps.y * degreesPerStep, -90, 90);
         }
 
+        /// <summary>
+        /// Determines the far clip distance after camera translation.
+        /// </summary>
+        /// <param name="forward">Camera forward direction.</param>
+        /// <returns>The depth needed to retain the battle after a backward pan.</returns>
         internal float GetFarPlane(Vector3 forward)
         {
             // A backward pan puts the original view farther down the camera axis.
@@ -378,7 +423,7 @@ namespace Rebellion.Tactical.Rendering
             {
                 Pitch = 30;
                 Yaw = _defaultYaw;
-                _primaryField = OverviewField;
+                _primaryField = _overviewField;
                 _primaryOffset = Vector3.zero;
                 return;
             }

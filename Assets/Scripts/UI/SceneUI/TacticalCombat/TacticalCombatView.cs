@@ -328,9 +328,21 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         public void ApplyFrameKeyboardActivation(TacticalCombatControl control, bool pressed) =>
             GetFrameButton(control)?.ApplyKeyboardActivation(pressed);
 
+        /// <summary>
+        /// Forwards held keyboard input to its camera frame button.
+        /// </summary>
+        /// <param name="control">Camera frame control.</param>
+        /// <param name="pressed">Whether the shortcut is currently held.</param>
         internal void SetFrameKeyboardHeld(TacticalCombatControl control, bool pressed) =>
             GetFrameButton(control)?.SetKeyboardHeld(pressed);
 
+        /// <summary>
+        /// Reads one held camera control for the current frame.
+        /// </summary>
+        /// <param name="elapsedSeconds">Elapsed presentation time in seconds.</param>
+        /// <param name="control">Control with pending repeat input.</param>
+        /// <param name="steps">Steps produced by the held control.</param>
+        /// <returns>Whether a frame control produced input.</returns>
         internal bool TryConsumeCameraHold(
             float elapsedSeconds,
             out TacticalCombatControl control,
@@ -352,6 +364,11 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             return false;
         }
 
+        /// <summary>
+        /// Finds the button bound to a camera frame control.
+        /// </summary>
+        /// <param name="control">Frame control to look up.</param>
+        /// <returns>The corresponding button, if bound.</returns>
         private TacticalCombatHudButton GetFrameButton(TacticalCombatControl control)
         {
             foreach (ControlBinding binding in _controls)
@@ -804,6 +821,12 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             _background.color = texture != null ? Color.white : Color.black;
         }
 
+        /// <summary>
+        /// Converts a screen position to normalized viewport coordinates.
+        /// </summary>
+        /// <param name="position">Screen position of the pointer.</param>
+        /// <param name="eventCamera">Camera associated with the pointer event.</param>
+        /// <returns>The point relative to the viewport rectangle.</returns>
         internal Vector2 GetViewportPoint(Vector2 position, Camera eventCamera)
         {
             RectTransformUtility.ScreenPointToLocalPointInRectangle(
@@ -816,6 +839,10 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             return (local - rect.min) / rect.size;
         }
 
+        /// <summary>
+        /// Completes a left-button selection when the viewport press is released.
+        /// </summary>
+        /// <param name="eventData">Pointer release event.</param>
         public void OnPointerUp(PointerEventData eventData)
         {
             if (eventData.button != PointerEventData.InputButton.Left)
@@ -833,6 +860,10 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                 ViewportClicked?.Invoke(eventData);
         }
 
+        /// <summary>
+        /// Routes a right click originating and ending in the combat viewport.
+        /// </summary>
+        /// <param name="eventData">Pointer click event.</param>
         public void OnPointerClick(PointerEventData eventData)
         {
             if (
@@ -846,12 +877,20 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             ViewportClicked?.Invoke(eventData);
         }
 
+        /// <summary>
+        /// Routes wheel input over the combat viewport.
+        /// </summary>
+        /// <param name="eventData">Pointer scroll event.</param>
         public void OnScroll(PointerEventData eventData)
         {
             if (eventData.pointerCurrentRaycast.gameObject == _viewport.gameObject)
                 ViewportScrolled?.Invoke(eventData);
         }
 
+        /// <summary>
+        /// Starts selection tracking for a left press originating in the viewport.
+        /// </summary>
+        /// <param name="eventData">Pointer data at the start of the gesture.</param>
         public void OnInitializePotentialDrag(PointerEventData eventData)
         {
             bool viewportPress = eventData.pointerPressRaycast.gameObject == _viewport.gameObject;
@@ -861,12 +900,20 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                 _selectingInViewport = viewportPress;
         }
 
+        /// <summary>
+        /// Forwards drags originating in the viewport.
+        /// </summary>
+        /// <param name="eventData">Pointer drag event.</param>
         public void OnDrag(PointerEventData eventData)
         {
             if (eventData.pointerPressRaycast.gameObject == _viewport.gameObject)
                 ViewportDragged?.Invoke(eventData);
         }
 
+        /// <summary>
+        /// Draws the active selection rectangle over the viewport.
+        /// </summary>
+        /// <param name="eventData">Pointer data for the current drag.</param>
         internal void ShowSelectionBox(PointerEventData eventData)
         {
             if (!_selectingInViewport)
@@ -892,6 +939,9 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             _selectionBox.gameObject.SetActive(true);
         }
 
+        /// <summary>
+        /// Clears the active selection gesture and hides its rectangle.
+        /// </summary>
         internal void CancelViewportSelection()
         {
             _selectingInViewport = false;
@@ -899,8 +949,17 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                 _selectionBox.gameObject.SetActive(false);
         }
 
+        /// <summary>
+        /// Clears the selection gesture when the Unity view is disabled.
+        /// </summary>
         private void OnDisable() => CancelViewportSelection();
 
+        /// <summary>
+        /// Adds one stretched border to the selection rectangle.
+        /// </summary>
+        /// <param name="min">Minimum normalized anchor.</param>
+        /// <param name="max">Maximum normalized anchor.</param>
+        /// <param name="size">Border size adjustment.</param>
         private void AddSelectionEdge(Vector2 min, Vector2 max, Vector2 size)
         {
             Image edge = new GameObject("Border", typeof(Image)).GetComponent<Image>();
@@ -915,6 +974,11 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             edge.raycastTarget = false;
         }
 
+        /// <summary>
+        /// Clips the current drag rectangle to the viewport.
+        /// </summary>
+        /// <param name="eventData">Pointer data carrying the press and current positions.</param>
+        /// <returns>The rectangle in normalized viewport coordinates.</returns>
         private Rect GetSelectionBounds(PointerEventData eventData)
         {
             Camera camera = eventData.pressEventCamera;
@@ -928,6 +992,11 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             );
         }
 
+        /// <summary>
+        /// Checks if the gesture exceeded the event system's drag threshold.
+        /// </summary>
+        /// <param name="eventData">Pointer data for the gesture.</param>
+        /// <returns>Whether the gesture qualifies as a drag.</returns>
         private static bool IsDrag(PointerEventData eventData)
         {
             // The final position change can arrive in the same sample as the release.

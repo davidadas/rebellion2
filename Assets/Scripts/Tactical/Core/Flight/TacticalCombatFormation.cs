@@ -33,6 +33,11 @@ namespace Rebellion.Tactical
         public int StableUpdates { get; private set; }
         public IReadOnlyList<CombatUnit> Members { get; }
 
+        /// <summary>
+        /// Measures the space occupied by the formation around its center.
+        /// </summary>
+        /// <param name="vertical">Whether to measure height instead of horizontal reach.</param>
+        /// <returns>The maximum half-span including member hulls.</returns>
         internal float GetHalfSpan(bool vertical)
         {
             float span = 0;

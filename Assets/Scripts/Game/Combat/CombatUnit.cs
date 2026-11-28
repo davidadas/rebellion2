@@ -327,18 +327,6 @@ namespace Rebellion.Game.Combat
         public float MaximumShields => _shieldLimit;
         internal bool HasDirectionalShields => _shieldChargeByArc != null;
 
-        internal float GetShieldCharge(TacticalWeaponArc arc) =>
-            HasDirectionalShields ? _shieldChargeByArc[(int)arc] : Shields;
-
-        internal void SetShieldCharge(TacticalWeaponArc arc, float value)
-        {
-            _shieldChargeByArc[(int)arc] = value;
-            float total = 0;
-            foreach (float charge in _shieldChargeByArc)
-                total += charge;
-            Shields = total;
-        }
-
         public float AttackDelay { get; internal set; }
         public float MovementDelay { get; internal set; }
         public bool IsAlive => Hull > 0;
@@ -402,6 +390,28 @@ namespace Rebellion.Game.Combat
         /// Creates a battle unit for deserialization.
         /// </summary>
         public CombatUnit() { }
+
+        /// <summary>
+        /// Reads the current shield charge in the incoming direction.
+        /// </summary>
+        /// <param name="arc">Incoming direction.</param>
+        /// <returns>The directional charge or the shared shield charge.</returns>
+        internal float GetShieldCharge(TacticalWeaponArc arc) =>
+            HasDirectionalShields ? _shieldChargeByArc[(int)arc] : Shields;
+
+        /// <summary>
+        /// Updates one directional shield and recalculates the ship's total charge.
+        /// </summary>
+        /// <param name="arc">Shield facing.</param>
+        /// <param name="value">New charge for the facing.</param>
+        internal void SetShieldCharge(TacticalWeaponArc arc, float value)
+        {
+            _shieldChargeByArc[(int)arc] = value;
+            float total = 0;
+            foreach (float charge in _shieldChargeByArc)
+                total += charge;
+            Shields = total;
+        }
 
         /// <summary>
         /// Copies the campaign unit and its starting carrier association.
@@ -508,6 +518,7 @@ namespace Rebellion.Game.Combat
         /// <summary>
         /// Binds one live timer to each independently configured weapon on the detached ship.
         /// </summary>
+        /// <returns>Timers bound to the unit's independently fired weapons.</returns>
         internal IReadOnlyList<WeaponTimer> GetWeaponTimers()
         {
             if (_weaponTimersBound || _weaponTimers != null)
@@ -607,11 +618,23 @@ namespace Rebellion.Game.Combat
         public float GetWeaponRange(TacticalWeaponArc arc, HardpointWeaponType weapon) =>
             (float)Batteries[(int)arc].GetRange(weapon);
 
+        /// <summary>
+        /// Totals the legacy battery mounts of one weapon type in the given direction.
+        /// </summary>
+        /// <param name="arc">Battery direction.</param>
+        /// <param name="weapon">Weapon type to include.</param>
+        /// <returns>The combined volley damage.</returns>
         internal double GetBatteryWeaponStrength(
             TacticalWeaponArc arc,
             HardpointWeaponType weapon
         ) => Batteries[(int)arc].GetStrength(weapon, batteryOnly: true);
 
+        /// <summary>
+        /// Finds the longest range among legacy battery mounts of one weapon type.
+        /// </summary>
+        /// <param name="arc">Battery direction.</param>
+        /// <param name="weapon">Weapon type to include.</param>
+        /// <returns>The maximum range of the matching mounts.</returns>
         internal float GetBatteryWeaponRange(TacticalWeaponArc arc, HardpointWeaponType weapon) =>
             (float)Batteries[(int)arc].GetRange(weapon, batteryOnly: true);
 

@@ -29,6 +29,7 @@ namespace Rebellion.Game.ShipComponents
         /// Totals the damage ratings of mounts in this battery that use one weapon type.
         /// </summary>
         /// <param name="weaponType">The authored weapon type that identifies the matching mounts.</param>
+        /// <param name="batteryOnly">Whether to exclude independently fired weapons.</param>
         /// <returns>The combined authored damage rating.</returns>
         internal double GetStrength(HardpointWeaponType weaponType, bool batteryOnly = false)
         {
@@ -47,6 +48,7 @@ namespace Rebellion.Game.ShipComponents
         /// Finds the maximum range among mounts with the given weapon type.
         /// </summary>
         /// <param name="weaponType">The authored weapon type that identifies the matching mounts.</param>
+        /// <param name="batteryOnly">Whether to exclude independently fired weapons.</param>
         /// <returns>The maximum range, or zero when no mount matches.</returns>
         internal double GetRange(HardpointWeaponType weaponType, bool batteryOnly = false)
         {

@@ -13,7 +13,7 @@ namespace Rebellion.Tactical
     /// </summary>
     public sealed partial class TacticalCombatGroup
     {
-        private const float FiringLaneTolerance = 5;
+        private const float _firingLaneTolerance = 5;
         private static readonly Comparer<CombatUnit> _registrationComparer =
             Comparer<CombatUnit>.Create(CompareRegistration);
         private readonly List<CombatUnit> _members = new();
@@ -446,6 +446,11 @@ namespace Rebellion.Tactical
             RebuildFiringTargets(null);
         }
 
+        /// <summary>
+        /// Inserts the target in registration order.
+        /// </summary>
+        /// <param name="targets">Ordered target list.</param>
+        /// <param name="target">Combat unit to insert.</param>
         private static void InsertTarget(List<CombatUnit> targets, CombatUnit target)
         {
             int index = targets.BinarySearch(target, _registrationComparer);
@@ -517,6 +522,12 @@ namespace Rebellion.Tactical
             InsertWaypoint(_waypoints, position, navigation);
         }
 
+        /// <summary>
+        /// Inserts the waypoint in navigation registration order.
+        /// </summary>
+        /// <param name="waypoints">Ordered waypoint list.</param>
+        /// <param name="position">Waypoint to insert.</param>
+        /// <param name="navigation">Navigation lattice used to break ties.</param>
         private static void InsertWaypoint(
             List<Vector3> waypoints,
             Vector3 position,
@@ -894,7 +905,7 @@ namespace Rebellion.Tactical
                         && buffered <= Engagement.MaximumRange
                         && depth >= 0
                         && (-delta - _attackApproachDirection * depth).LengthSquared()
-                            <= FiringLaneTolerance * FiringLaneTolerance
+                            <= _firingLaneTolerance * _firingLaneTolerance
                     )
                         Formation.Stop();
                     else

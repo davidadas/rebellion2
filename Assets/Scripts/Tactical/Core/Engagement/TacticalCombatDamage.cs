@@ -10,7 +10,7 @@ namespace Rebellion.Tactical
     {
         // A positive delay stops movement until the next systems update. A nanosecond
         // preserves this pause when several hits arrive together, using a normal float.
-        private const float IonMovementPauseSeconds = 1e-9f;
+        private const float _ionMovementPauseSeconds = 1e-9f;
 
         internal event Action<CombatUnit, TacticalSystemEvent> SystemChangeRequested;
         internal event Action<CombatUnit, string> LethalHit;
@@ -88,6 +88,12 @@ namespace Rebellion.Tactical
             return GetCapitalShieldRecharge(unit, unit.ShieldRechargeSample);
         }
 
+        /// <summary>
+        /// Calculates how much shield charge the ship can recover this update.
+        /// </summary>
+        /// <param name="unit">Ship receiving the recharge.</param>
+        /// <param name="rechargeRate">Authored recharge rating.</param>
+        /// <returns>The charge available for this update.</returns>
         private static double GetCapitalShieldRecharge(CombatUnit unit, float rechargeRate)
         {
             float scaled = unit.ScaleByHull(rechargeRate);
@@ -192,6 +198,8 @@ namespace Rebellion.Tactical
         /// <param name="random">The battle's random-number stream.</param>
         /// <param name="attackerInstanceID">The firing unit's identity for a lethal impact report.</param>
         /// <param name="playSound">The encounter audio callback, when playback is available.</param>
+        /// <param name="impactArc">Direction of the incoming shot for directional shields.</param>
+        /// <param name="useAuthoredDamage">Whether to apply the projectile's damage directly.</param>
         /// <returns>The affected surface, destruction, or no impact for an inactive target.</returns>
         internal TacticalCombatImpactKind ApplyHit(
             CombatUnit unit,
@@ -333,7 +341,7 @@ namespace Rebellion.Tactical
             }
             SystemChangeRequested?.Invoke(
                 unit,
-                new TacticalSystemEvent(0, IonMovementPauseSeconds, arcs)
+                new TacticalSystemEvent(0, _ionMovementPauseSeconds, arcs)
             );
         }
 

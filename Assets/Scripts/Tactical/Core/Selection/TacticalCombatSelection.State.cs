@@ -141,6 +141,10 @@ namespace Rebellion.Tactical
                 _members.Add(unit);
         }
 
+        /// <summary>
+        /// Replaces the current selection with the surviving eligible capital ships.
+        /// </summary>
+        /// <param name="ships">Requested capital ships.</param>
         private void SelectCapitalShips(CombatUnit[] ships)
         {
             if (!_session.IsSideDirectControlEnabled(_side))

@@ -253,6 +253,10 @@ namespace Rebellion.Tests.Tactical.Core.Automation
             Assert.AreSame(preferred, group.RequestedTargets.Single());
         }
 
+        /// <summary>
+        /// Creates a functioning battle station for a tactical planner fixture.
+        /// </summary>
+        /// <returns>The station assigned to the defender.</returns>
         private static CombatUnit CreateOperationalStation() =>
             TacticalCombatDeployment.CreateUnit(
                 new CapitalShip

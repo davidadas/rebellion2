@@ -14,6 +14,8 @@ namespace Rebellion.Tactical
         /// <summary>
         /// Gives selected formations a shared target and separate firing positions.
         /// </summary>
+        /// <param name="groups">Selected formations receiving the shared attack order.</param>
+        /// <param name="target">Hostile capital ship being targeted.</param>
         internal void SetCoordinatedTarget(
             IReadOnlyList<TacticalCombatGroup> groups,
             CombatUnit target
@@ -38,6 +40,12 @@ namespace Rebellion.Tactical
                 SetTarget(group, target, false, positions.GetValueOrDefault(group));
         }
 
+        /// <summary>
+        /// Spreads formations with a shared target across the approach space.
+        /// </summary>
+        /// <param name="formations">Eligible formations and their firing distances.</param>
+        /// <param name="target">World position of the shared target.</param>
+        /// <returns>Target-relative positions for formations that can share an approach.</returns>
         private static Dictionary<TacticalCombatGroup, Vector3> GetFiringPositions(
             List<(TacticalCombatGroup Group, float Range)> formations,
             Vector3 target
@@ -467,6 +475,11 @@ namespace Rebellion.Tactical
             group.SetOrder(order);
         }
 
+        /// <summary>
+        /// Checks for a command category that should acknowledge its attack order.
+        /// </summary>
+        /// <param name="group">Group receiving a target order.</param>
+        /// <returns>Whether the group belongs to such a category.</returns>
         private static bool HasCategoryAttackOrder(TacticalCombatGroup group) =>
             group.ActiveOrder
                 is TacticalCombatOrder.AttackFighters

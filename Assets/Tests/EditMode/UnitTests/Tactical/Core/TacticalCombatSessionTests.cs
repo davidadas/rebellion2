@@ -1972,7 +1972,7 @@ namespace Rebellion.Tests.Tactical
 
         [TestCase(CombatSide.Attacker)]
         [TestCase(CombatSide.Defender)]
-        public void SynchronizedTargetLoss_FightersMoveOnForEitherHostSide(CombatSide host)
+        public void SynchronizedTargetLoss_EitherHostSide_FightersMoveOn(CombatSide host)
         {
             CombatUnit fighter = TacticalCombatDeployment.CreateUnit(
                 new Starfighter

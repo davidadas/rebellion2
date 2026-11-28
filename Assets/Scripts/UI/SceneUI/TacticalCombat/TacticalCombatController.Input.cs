@@ -11,10 +11,10 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
 {
     public sealed partial class TacticalCombatController : IDisposable
     {
-        private const float KeyboardPanSpeed = 0.35f;
-        private const float KeyboardPanBoost = 2f;
-        private const float KeyboardOrbitStepsPerSecond = 10f;
-        private const float MouseOrbitStepsPerViewport = 24f;
+        private const float _keyboardPanSpeed = 0.35f;
+        private const float _keyboardPanBoost = 2f;
+        private const float _keyboardOrbitStepsPerSecond = 10f;
+        private const float _mouseOrbitStepsPerViewport = 24f;
 
         private bool CanUseBattleInput =>
             _ready
@@ -167,6 +167,10 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                 _view.Renderer.ApplyCameraCommand(command);
         }
 
+        /// <summary>
+        /// Queues bounded zoom input at the pointer position.
+        /// </summary>
+        /// <param name="eventData">Scroll event from the viewport.</param>
         private void HandleViewportScroll(PointerEventData eventData)
         {
             if (!CanUseBattleInput || eventData.scrollDelta.y == 0)
@@ -175,6 +179,10 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             _view.Renderer.QueueZoom(point, Mathf.Clamp(eventData.scrollDelta.y, -8f, 8f));
         }
 
+        /// <summary>
+        /// Updates box selection or pans the camera for the active drag.
+        /// </summary>
+        /// <param name="eventData">Drag event from the viewport.</param>
         private void HandleViewportDrag(PointerEventData eventData)
         {
             if (!CanUseBattleInput)
@@ -190,11 +198,15 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             Vector2 current = _view.GetViewportPoint(eventData.position, camera);
             Vector2 drag = current - previous;
             if (eventData.button == PointerEventData.InputButton.Right)
-                _view.Renderer.Orbit(new Vector2(drag.x, -drag.y) * MouseOrbitStepsPerViewport);
+                _view.Renderer.Orbit(new Vector2(drag.x, -drag.y) * _mouseOrbitStepsPerViewport);
             else
                 _view.Renderer.PanViewport(-drag);
         }
 
+        /// <summary>
+        /// Applies held camera controls and advances smooth zoom for one frame.
+        /// </summary>
+        /// <param name="elapsedSeconds">Elapsed presentation time in seconds.</param>
         private void AdvanceCameraInput(float elapsedSeconds)
         {
             if (!CanUseBattleInput || elapsedSeconds <= 0)
@@ -222,13 +234,13 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             Keyboard keyboard = Keyboard.current;
             Vector2 orbit = TacticalCombatKeyboard.GetOrbitDirection(keyboard);
             if (orbit != Vector2.zero)
-                _view.Renderer.Orbit(orbit * (KeyboardOrbitStepsPerSecond * elapsedSeconds));
+                _view.Renderer.Orbit(orbit * (_keyboardOrbitStepsPerSecond * elapsedSeconds));
             Vector2 direction = TacticalCombatKeyboard.GetPanDirection(keyboard);
             if (direction != Vector2.zero)
             {
                 float speed = keyboard.shiftKey.isPressed
-                    ? KeyboardPanSpeed * KeyboardPanBoost
-                    : KeyboardPanSpeed;
+                    ? _keyboardPanSpeed * _keyboardPanBoost
+                    : _keyboardPanSpeed;
                 _view.Renderer.PanAcrossBattle(direction * (speed * elapsedSeconds));
             }
             _view.Renderer.AdvanceZoom(elapsedSeconds);
@@ -266,6 +278,10 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             _hudRefresh = 0;
         }
 
+        /// <summary>
+        /// Queues a selection of controlled capital ships within the rectangle.
+        /// </summary>
+        /// <param name="bounds">Selection bounds in normalized viewport coordinates.</param>
         private void HandleViewportBoxSelection(Rect bounds)
         {
             if (!CanUseBattleInput || !_session.IsDirectControlEnabled)

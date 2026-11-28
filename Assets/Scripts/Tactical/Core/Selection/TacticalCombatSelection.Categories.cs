@@ -101,6 +101,11 @@ namespace Rebellion.Tactical
             ApplyToSelectedGroups(apply);
         }
 
+        /// <summary>
+        /// Resolves the recipients of a joint order and applies it to each requested group.
+        /// </summary>
+        /// <param name="apply">Operation issued to each recipient group.</param>
+        /// <param name="except">Selected unit to omit, if any.</param>
         private void ApplyToSelectedGroups(
             Action<TacticalCombatGroup> apply,
             CombatUnit except = null

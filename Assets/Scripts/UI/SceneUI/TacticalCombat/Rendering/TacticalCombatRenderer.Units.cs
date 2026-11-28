@@ -300,6 +300,11 @@ namespace Rebellion.Tactical.Rendering
                 AddTargetBoxes(selection, selection.Targets);
         }
 
+        /// <summary>
+        /// Collects the visible targets for the current selection's order recipients.
+        /// </summary>
+        /// <param name="selection">Selection whose target orders are displayed.</param>
+        /// <param name="targets">Target highlights to update.</param>
         private void AddTargetBoxes(
             TacticalCombatSelection selection,
             IReadOnlyList<CombatUnit> targets

@@ -16,6 +16,7 @@ namespace Rebellion.Tactical
         /// <summary>
         /// Advances individually timed weapons using the active battle frame.
         /// </summary>
+        /// <param name="elapsedMilliseconds">Elapsed active battle time in milliseconds.</param>
         private void AdvanceIndependentWeapons(float elapsedMilliseconds)
         {
             if (
@@ -64,6 +65,11 @@ namespace Rebellion.Tactical
             DispatchWeaponCommands();
         }
 
+        /// <summary>
+        /// Checks the unit and its current orders for fire restrictions.
+        /// </summary>
+        /// <param name="unit">Unit preparing to fire.</param>
+        /// <returns>Whether the unit may fire an independent weapon.</returns>
         private bool CanFireIndependentWeapon(CombatUnit unit) =>
             unit.IsTargetable
             && unit.Status != CombatUnitStatus.PreparingHyperspace
@@ -71,6 +77,14 @@ namespace Rebellion.Tactical
             && !(unit.AttackDelay > 0)
             && GetGroup(unit) is { ActiveOrder: not TacticalCombatOrder.HoldFire };
 
+        /// <summary>
+        /// Chooses the designated target or the first candidate the mount can reach.
+        /// </summary>
+        /// <param name="source">Firing unit.</param>
+        /// <param name="group">Group supplying target priorities.</param>
+        /// <param name="arc">Battery direction.</param>
+        /// <param name="mount">Mount preparing to fire.</param>
+        /// <returns>The target that the mount can engage, if any.</returns>
         private static CombatUnit SelectWeaponTarget(
             CombatUnit source,
             TacticalCombatGroup group,
@@ -86,6 +100,14 @@ namespace Rebellion.Tactical
             return null;
         }
 
+        /// <summary>
+        /// Checks target eligibility, range, and the hardpoint's firing sector.
+        /// </summary>
+        /// <param name="source">Firing unit.</param>
+        /// <param name="target">Proposed target.</param>
+        /// <param name="arc">Battery direction.</param>
+        /// <param name="mount">Mount whose aim is being checked.</param>
+        /// <returns>Whether the mount can fire at the target.</returns>
         private static bool CanAimAt(
             CombatUnit source,
             CombatUnit target,
@@ -121,6 +143,9 @@ namespace Rebellion.Tactical
         /// <summary>
         /// Fires one projectile and schedules the next shot or the end of the burst's cooldown.
         /// </summary>
+        /// <param name="shot">The firing mount and its locked target.</param>
+        /// <param name="remaining">Number of shots left in the burst including this shot.</param>
+        /// <param name="now">Scheduled time of this shot in milliseconds.</param>
         private void FireInstalledWeapon(TacticalCombatShot shot, int remaining, double now)
         {
             CombatUnit unit = shot.Source;
@@ -191,6 +216,12 @@ namespace Rebellion.Tactical
             SetWeaponCooldown(timer, weapon, now);
         }
 
+        /// <summary>
+        /// Starts the mount's next cooldown from the scheduled end of its burst.
+        /// </summary>
+        /// <param name="timer">Timer for the firing mount.</param>
+        /// <param name="weapon">Authored cooldown settings.</param>
+        /// <param name="now">Scheduled time of burst completion in milliseconds.</param>
         private void SetWeaponCooldown(CombatUnit.WeaponTimer timer, WeaponData weapon, double now)
         {
             (double minimum, double maximum) = TacticalCombatFireControl.GetCooldown(weapon);
@@ -199,6 +230,11 @@ namespace Rebellion.Tactical
             timer.ReadyAtMilliseconds = now + Math.Min(seconds, double.MaxValue / 1024) * 1000;
         }
 
+        /// <summary>
+        /// Enqueues a shot or impact on the independent weapon clock.
+        /// </summary>
+        /// <param name="time">Due time in milliseconds.</param>
+        /// <param name="command">Weapon command to enqueue.</param>
         private void QueueWeaponCommand(double time, Command command)
         {
             if (!_weaponCommands.TryGetValue(time, out Queue<Command> bucket))
@@ -209,6 +245,9 @@ namespace Rebellion.Tactical
             bucket.Enqueue(command);
         }
 
+        /// <summary>
+        /// Applies due weapon commands in time and insertion order.
+        /// </summary>
         private void DispatchWeaponCommands()
         {
             while (_weaponCommands.Count > 0)

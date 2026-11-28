@@ -313,7 +313,9 @@ namespace Rebellion.Tests.Tactical
 
         [TestCase(true)]
         [TestCase(false)]
-        public void CapitalShipSelection_OrdersPreserveFullySelectedFormations(bool fullCategories)
+        public void CapitalShipSelection_IssueOrders_PreservesFullySelectedFormations(
+            bool fullCategories
+        )
         {
             Encounter encounter = Create(11);
             CombatUnit firstShip = encounter.Friendly[0];

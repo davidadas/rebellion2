@@ -27,6 +27,8 @@ namespace Rebellion.Tactical.Rendering
         /// <summary>
         /// Queues a zoom around a viewport point.
         /// </summary>
+        /// <param name="point">Cursor location in normalized viewport coordinates.</param>
+        /// <param name="notches">Signed wheel input in notches.</param>
         internal void QueueZoom(Vector2 point, float notches)
         {
             _zoomFromCenter = point - ViewportCenter;
@@ -35,14 +37,26 @@ namespace Rebellion.Tactical.Rendering
             _cameraState.QueueZoom(notches);
         }
 
+        /// <summary>
+        /// Queues wheel zoom using the default navigation depth.
+        /// </summary>
+        /// <param name="notches">Signed wheel input in notches.</param>
         internal void QueueZoom(float notches) => QueueZoom(ViewportCenter, notches);
 
+        /// <summary>
+        /// Applies held zoom and updates the rendered camera.
+        /// </summary>
+        /// <param name="notches">Signed zoom change in notch units.</param>
         internal void ZoomHeld(float notches)
         {
             _cameraState.ZoomHeld(notches);
             UpdateCamera();
         }
 
+        /// <summary>
+        /// Smooths wheel zoom and preserves the point under the cursor.
+        /// </summary>
+        /// <param name="elapsedSeconds">Elapsed presentation time in seconds.</param>
         internal void AdvanceZoom(float elapsedSeconds)
         {
             if (!_cameraState.IsZooming || elapsedSeconds <= 0)
@@ -55,8 +69,16 @@ namespace Rebellion.Tactical.Rendering
             _cameraState.Pan(before - GetViewportTranslation(_zoomFromCenter, _zoomDepth));
         }
 
+        /// <summary>
+        /// Clears pending renderer zoom input.
+        /// </summary>
         internal void CancelZoom() => _cameraState.CancelZoom();
 
+        /// <summary>
+        /// Finds the depth under the cursor to anchor wheel zoom.
+        /// </summary>
+        /// <param name="point">Cursor location in normalized viewport coordinates.</param>
+        /// <returns>The picked contact or navigation depth.</returns>
         private float GetZoomDepth(Vector2 point)
         {
             Ray ray = _battleCamera.ViewportPointToRay(point);
@@ -69,6 +91,10 @@ namespace Rebellion.Tactical.Rendering
                 : GetNavigationDepth();
         }
 
+        /// <summary>
+        /// Moves the camera parallel to its viewport plane.
+        /// </summary>
+        /// <param name="delta">Normalized viewport displacement.</param>
         internal void PanViewport(Vector2 delta)
         {
             float depth = GetNavigationDepth();
@@ -76,6 +102,10 @@ namespace Rebellion.Tactical.Rendering
             UpdateCamera();
         }
 
+        /// <summary>
+        /// Translates the camera along the battle plane.
+        /// </summary>
+        /// <param name="delta">Signed right and forward movement in viewport units.</param>
         internal void PanAcrossBattle(Vector2 delta)
         {
             Transform camera = _battleCamera.transform;
@@ -89,15 +119,31 @@ namespace Rebellion.Tactical.Rendering
             UpdateCamera();
         }
 
+        /// <summary>
+        /// Rotates the camera by the requested yaw and pitch steps.
+        /// </summary>
+        /// <param name="steps">Signed yaw and pitch steps.</param>
         internal void Orbit(Vector2 steps)
         {
             _cameraState.Orbit(steps);
             UpdateCamera();
         }
 
+        /// <summary>
+        /// Converts a viewport displacement into a world-space translation.
+        /// </summary>
+        /// <param name="delta">Normalized viewport displacement.</param>
+        /// <param name="depth">Camera-space depth.</param>
+        /// <returns>The world-space displacement.</returns>
         private Vector3 GetViewportTranslation(Vector2 delta, float depth) =>
             _battleCamera.transform.TransformDirection(GetViewportDistance(delta, depth));
 
+        /// <summary>
+        /// Measures how much camera-space motion a viewport displacement represents.
+        /// </summary>
+        /// <param name="delta">Normalized viewport displacement.</param>
+        /// <param name="depth">Camera-space depth.</param>
+        /// <returns>The horizontal and vertical displacement at that depth.</returns>
         private Vector2 GetViewportDistance(Vector2 delta, float depth)
         {
             // Keep the calculation relative to the camera to preserve precision far from the scene origin.
@@ -108,6 +154,10 @@ namespace Rebellion.Tactical.Rendering
             );
         }
 
+        /// <summary>
+        /// Finds a reference depth for camera movement.
+        /// </summary>
+        /// <returns>The tracked unit's depth or the current view's reference depth.</returns>
         private float GetNavigationDepth()
         {
             if (

@@ -134,6 +134,10 @@ namespace Rebellion.Tactical
                 _pointers.Enqueue(new PointerCommand(null, null, false));
         }
 
+        /// <summary>
+        /// Queues replacement of the current selection with eligible capital ships.
+        /// </summary>
+        /// <param name="ships">Capital ships within the selection gesture.</param>
         internal void QueueCapitalShipSelection(CombatUnit[] ships)
         {
             if (!_session.IsSideDirectControlEnabled(_side))
@@ -151,9 +155,19 @@ namespace Rebellion.Tactical
             _pointers.Enqueue(new PointerCommand(null, null, false, ships));
         }
 
+        /// <summary>
+        /// Checks that the combat unit is a capital ship controlled by this side.
+        /// </summary>
+        /// <param name="unit">Unit to check.</param>
+        /// <returns>Whether it is a capital ship owned by this selection.</returns>
         internal bool OwnsCapitalShip(CombatUnit unit) =>
             unit?.Side == _side && unit.Unit is CapitalShip && !unit.IsBattleStation;
 
+        /// <summary>
+        /// Checks that a controlled capital ship is still eligible for selection.
+        /// </summary>
+        /// <param name="unit">Unit to check.</param>
+        /// <returns>Whether the unit can be included in the selection.</returns>
         internal bool CanSelectCapitalShip(CombatUnit unit) =>
             OwnsCapitalShip(unit) && unit.Status == CombatUnitStatus.Active && unit.IsAlive;
 

@@ -14,7 +14,7 @@ namespace Rebellion.Tests.Tactical
     public sealed class TacticalCombatDeploymentTests
     {
         [Test]
-        public void FighterDeployment_SplitsFollowingSquadronsAndKeepsOriginalLeader()
+        public void FighterDeployment_FollowingSquadrons_SplitAndKeepOriginalLeader()
         {
             CombatUnit[] fighters = new CombatUnit[12];
             for (int index = 0; index < fighters.Length; index++)
@@ -44,7 +44,7 @@ namespace Rebellion.Tests.Tactical
         }
 
         [Test]
-        public void PlaceUnits_SetsFacingBeforeTheFirstSteeringUpdate()
+        public void PlaceUnits_InitialPlacement_SetsFacingBeforeFirstSteeringUpdate()
         {
             CombatUnit unit = CreateUnit(1, 12);
 

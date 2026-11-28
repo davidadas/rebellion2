@@ -39,6 +39,11 @@ namespace Rebellion.Tactical
         private void QueueCommand(Command command, int delay = 0) =>
             QueueCommandAt(SystemTime + delay, command);
 
+        /// <summary>
+        /// Schedules a command at the given tactical clock tick.
+        /// </summary>
+        /// <param name="time">Battle clock tick when the command is due.</param>
+        /// <param name="command">Command to enqueue.</param>
         private void QueueCommandAt(int time, Command command)
         {
             if (!_commands.TryGetValue(time, out Queue<Command> bucket))
@@ -551,6 +556,7 @@ namespace Rebellion.Tactical
         /// Applies one queued mutation after resolving its current participation guards.
         /// </summary>
         /// <param name="command">The due command.</param>
+        /// <param name="dueMilliseconds">Scheduled time for a command on the independent weapon clock.</param>
         private void ApplyCommand(Command command, double dueMilliseconds = 0)
         {
             CombatUnit source = command.Source;

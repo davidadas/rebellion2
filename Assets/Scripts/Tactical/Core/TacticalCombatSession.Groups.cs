@@ -243,6 +243,13 @@ namespace Rebellion.Tactical
         public void SetTarget(TacticalCombatGroup group, CombatUnit target, bool append = false) =>
             SetTarget(group, target, append, Vector3.Zero);
 
+        /// <summary>
+        /// Queues a target with an optional target-relative firing position.
+        /// </summary>
+        /// <param name="group">Group receiving the order.</param>
+        /// <param name="target">Combat unit to target.</param>
+        /// <param name="append">Whether to append to the existing target list.</param>
+        /// <param name="relativeFiringPosition">Approach position relative to the target, or zero for the normal approach.</param>
         private void SetTarget(
             TacticalCombatGroup group,
             CombatUnit target,
@@ -430,6 +437,11 @@ namespace Rebellion.Tactical
             );
         }
 
+        /// <summary>
+        /// Removes a destroyed or departed target from a group's target list.
+        /// </summary>
+        /// <param name="group">Group that was tracking the target.</param>
+        /// <param name="target">Unit that is no longer available.</param>
         private void RemoveLostTarget(TacticalCombatGroup group, CombatUnit target)
         {
             if (group.Side == PlayerSide || _synchronizationAuthority)

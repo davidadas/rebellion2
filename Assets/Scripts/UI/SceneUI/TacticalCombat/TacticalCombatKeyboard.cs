@@ -80,6 +80,11 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                     or KeyCode.KeypadPeriod;
         }
 
+        /// <summary>
+        /// Recognizes a key used for continuous battle-plane movement.
+        /// </summary>
+        /// <param name="key">Key to check.</param>
+        /// <returns>Whether this key controls panning.</returns>
         internal static bool IsPanKey(KeyCode key) =>
             key
                 is KeyCode.A
@@ -91,6 +96,11 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                     or KeyCode.UpArrow
                     or KeyCode.DownArrow;
 
+        /// <summary>
+        /// Reads the current battle-plane movement keys.
+        /// </summary>
+        /// <param name="keyboard">Keyboard providing the key states.</param>
+        /// <returns>Signed lateral and forward input.</returns>
         internal static Vector2 GetPanDirection(Keyboard keyboard)
         {
             if (keyboard == null)
@@ -105,6 +115,11 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             return Vector2.ClampMagnitude(new Vector2(horizontal, vertical), 1);
         }
 
+        /// <summary>
+        /// Reads the current held orbit keys.
+        /// </summary>
+        /// <param name="keyboard">Keyboard providing the key states.</param>
+        /// <returns>Signed yaw input.</returns>
         internal static Vector2 GetOrbitDirection(Keyboard keyboard)
         {
             if (keyboard == null)

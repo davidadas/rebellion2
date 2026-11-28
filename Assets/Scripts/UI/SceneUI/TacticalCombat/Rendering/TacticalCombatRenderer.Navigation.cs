@@ -23,6 +23,11 @@ namespace Rebellion.Tactical.Rendering
         public void UpdateNavigationSelection(IReadOnlyList<TacticalCombatGroup> groups) =>
             _navigation.UpdateSelection(groups);
 
+        /// <summary>
+        /// Finds displayed capital ship centers within the drag rectangle.
+        /// </summary>
+        /// <param name="bounds">Selection bounds in normalized viewport coordinates.</param>
+        /// <returns>Capital ships within the bounds.</returns>
         internal CombatUnit[] GetCapitalShipsInViewport(Rect bounds)
         {
             List<CombatUnit> ships = new();

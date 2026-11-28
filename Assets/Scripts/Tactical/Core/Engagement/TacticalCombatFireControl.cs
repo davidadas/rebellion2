@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
-using Rebellion.Content;
 using Rebellion.Game.Combat;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
@@ -28,18 +27,37 @@ namespace Rebellion.Tactical
 
         internal IReadOnlyList<Hardpoint> BatteryHardpoints => GetBatteryHardpoints(Source, Arc);
 
+        /// <summary>
+        /// Checks whether the mount contributes to this battery discharge.
+        /// </summary>
+        /// <param name="hardpoint">Mount in the firing battery.</param>
+        /// <returns>The contributing weapon, or null when it did not fire.</returns>
         internal WeaponData GetParticipatingWeapon(Hardpoint hardpoint) =>
             hardpoint?.Weapon is { VolleyDamage: not 0, FiresIndependently: false } weapon
             && weapon.WeaponType == Weapon
                 ? weapon
                 : null;
 
+        /// <summary>
+        /// Looks up the weapon installed at a hardpoint.
+        /// </summary>
+        /// <param name="source">Firing unit.</param>
+        /// <param name="arc">Battery direction.</param>
+        /// <param name="index">Zero-based mount index in the battery.</param>
+        /// <returns>The installed weapon, if present.</returns>
         internal static WeaponData ResolveMountedWeapon(
             CombatUnit source,
             TacticalWeaponArc? arc,
             int index
         ) => ResolveHardpoint(source, arc, index)?.Weapon;
 
+        /// <summary>
+        /// Looks up a mount by battery direction and index.
+        /// </summary>
+        /// <param name="source">Firing unit.</param>
+        /// <param name="arc">Battery direction.</param>
+        /// <param name="index">Zero-based mount index in the battery.</param>
+        /// <returns>The matching hardpoint, if present.</returns>
         internal static Hardpoint ResolveHardpoint(
             CombatUnit source,
             TacticalWeaponArc? arc,
@@ -50,6 +68,12 @@ namespace Rebellion.Tactical
             return (uint)index < (uint)hardpoints.Count ? hardpoints[index] : null;
         }
 
+        /// <summary>
+        /// Returns the mounts for the selected battery direction.
+        /// </summary>
+        /// <param name="source">Firing unit.</param>
+        /// <param name="arc">Battery direction, if known.</param>
+        /// <returns>The mounts in their registered order.</returns>
         private static IReadOnlyList<Hardpoint> GetBatteryHardpoints(
             CombatUnit source,
             TacticalWeaponArc? arc
@@ -298,6 +322,13 @@ namespace Rebellion.Tactical
         public static TacticalWeaponArc? GetStrongestArc(CombatUnit unit, bool targetIsFighter) =>
             GetStrongestArc(unit, targetIsFighter, batteryOnly: false);
 
+        /// <summary>
+        /// Chooses the battery with the highest estimated damage against the target class.
+        /// </summary>
+        /// <param name="unit">Firing unit.</param>
+        /// <param name="targetIsFighter">Whether the target is a starfighter.</param>
+        /// <param name="batteryOnly">Whether to exclude independently fired weapons.</param>
+        /// <returns>The direction of the strongest battery.</returns>
         private static TacticalWeaponArc? GetStrongestArc(
             CombatUnit unit,
             bool targetIsFighter,
@@ -348,6 +379,12 @@ namespace Rebellion.Tactical
         public static float GetMaximumRange(CombatUnit unit) =>
             GetMaximumRange(unit, batteryOnly: false);
 
+        /// <summary>
+        /// Finds the longest usable weapon range across all battery directions.
+        /// </summary>
+        /// <param name="unit">Firing unit.</param>
+        /// <param name="batteryOnly">Whether to exclude independently fired weapons.</param>
+        /// <returns>The maximum range for the eligible weapons.</returns>
         private static float GetMaximumRange(CombatUnit unit, bool batteryOnly)
         {
             float range = 0;
@@ -548,6 +585,12 @@ namespace Rebellion.Tactical
             return double.IsNaN(distance) || !(distance > unit.TorpedoRange);
         }
 
+        /// <summary>
+        /// Resolves the hit probability for the target class.
+        /// </summary>
+        /// <param name="weapon">Authored weapon settings.</param>
+        /// <param name="againstFighter">Whether the target is a starfighter.</param>
+        /// <returns>The probability that a shot hits.</returns>
         internal static double GetAccuracy(WeaponData weapon, bool againstFighter)
         {
             WeaponTargetClass target = GetTargetClass(againstFighter);
@@ -558,6 +601,12 @@ namespace Rebellion.Tactical
             return double.IsFinite(accuracy) ? Math.Clamp(accuracy, 0, 1) : 1;
         }
 
+        /// <summary>
+        /// Applies the target-class damage multiplier to the projectile's base damage.
+        /// </summary>
+        /// <param name="weapon">Authored weapon settings.</param>
+        /// <param name="againstFighter">Whether the target is a starfighter.</param>
+        /// <returns>The damage of one successful shot.</returns>
         internal static float GetShotDamage(WeaponData weapon, bool againstFighter)
         {
             WeaponTargetClass target = GetTargetClass(againstFighter);
@@ -570,9 +619,19 @@ namespace Rebellion.Tactical
                 : 0;
         }
 
+        /// <summary>
+        /// Maps combat unit kind to an authored weapon target class.
+        /// </summary>
+        /// <param name="isFighter">Whether the unit is a starfighter.</param>
+        /// <returns>The class used for weapon damage and accuracy overrides.</returns>
         private static WeaponTargetClass GetTargetClass(bool isFighter) =>
             isFighter ? WeaponTargetClass.Starfighter : WeaponTargetClass.CapitalShip;
 
+        /// <summary>
+        /// Resolves the minimum and maximum delay after a burst.
+        /// </summary>
+        /// <param name="weapon">Authored weapon settings.</param>
+        /// <returns>The nonnegative cooldown bounds in seconds.</returns>
         internal static (double Minimum, double Maximum) GetCooldown(WeaponData weapon)
         {
             double minimum = weapon.MinCooldownSeconds ?? weapon.MaxCooldownSeconds ?? 1;
@@ -581,6 +640,13 @@ namespace Rebellion.Tactical
             return (minimum, double.IsFinite(maximum) ? Math.Max(minimum, maximum) : minimum);
         }
 
+        /// <summary>
+        /// Estimates the sustained damage rate for independently fired mounts in a battery.
+        /// </summary>
+        /// <param name="unit">Firing unit.</param>
+        /// <param name="arc">Battery direction.</param>
+        /// <param name="targetIsFighter">Whether the target is a starfighter.</param>
+        /// <returns>The combined expected damage per second.</returns>
         internal static double GetIndependentAttackRate(
             CombatUnit unit,
             TacticalWeaponArc arc,
@@ -598,6 +664,12 @@ namespace Rebellion.Tactical
             return damage;
         }
 
+        /// <summary>
+        /// Estimates sustained damage from one independently fired weapon.
+        /// </summary>
+        /// <param name="weapon">Authored weapon settings.</param>
+        /// <param name="targetIsFighter">Whether the target is a starfighter.</param>
+        /// <returns>The expected damage per second across repeated bursts.</returns>
         internal static double GetIndependentAttackRate(WeaponData weapon, bool targetIsFighter)
         {
             (double minimum, double maximum) = GetCooldown(weapon);
@@ -609,6 +681,11 @@ namespace Rebellion.Tactical
                 / Math.Max(cycle, 0.001);
         }
 
+        /// <summary>
+        /// Normalizes the authored delay between shots of a burst.
+        /// </summary>
+        /// <param name="weapon">Authored weapon settings.</param>
+        /// <returns>The nonnegative interval in seconds.</returns>
         internal static double GetFireInterval(WeaponData weapon) =>
             float.IsFinite(weapon.FireIntervalSeconds)
                 ? Math.Max(0, weapon.FireIntervalSeconds)

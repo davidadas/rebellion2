@@ -138,6 +138,10 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             }
         }
 
+        /// <summary>
+        /// Tracks the held state of the button's keyboard shortcut.
+        /// </summary>
+        /// <param name="held">Whether the shortcut is currently held.</param>
         internal void SetKeyboardHeld(bool held)
         {
             _keyboardPressed = held;
@@ -204,6 +208,8 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         /// Converts held time into camera steps using the authored interval. A handled hold consumes
         /// the release click so the camera does not jump when the button is released.
         /// </summary>
+        /// <param name="elapsedSeconds">Elapsed presentation time in seconds.</param>
+        /// <returns>The number of repeat steps to apply this frame.</returns>
         internal float ConsumeHold(float elapsedSeconds)
         {
             if (

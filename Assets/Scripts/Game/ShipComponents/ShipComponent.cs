@@ -118,6 +118,10 @@ namespace Rebellion.Game.ShipComponents
         public int Capacity { get; set; }
         public int RechargeRate { get; set; }
 
+        /// <summary>
+        /// Copies the authored directional shield ratings.
+        /// </summary>
+        /// <returns>An independent copy of the shield facing.</returns>
         internal ShieldArc CreateCopy() => (ShieldArc)MemberwiseClone();
     }
 

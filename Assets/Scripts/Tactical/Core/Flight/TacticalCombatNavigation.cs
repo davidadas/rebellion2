@@ -32,6 +32,11 @@ namespace Rebellion.Tactical
                 }
         }
 
+        /// <summary>
+        /// Reads a waypoint's stable position in the navigation lattice.
+        /// </summary>
+        /// <param name="point">Waypoint to look up.</param>
+        /// <returns>Its registration index, or the maximum integer when absent.</returns>
         internal int GetWaypointRegistrationIndex(Vector3 point)
         {
             int index = _waypoints.IndexOf(point);
