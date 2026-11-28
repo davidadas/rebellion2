@@ -5057,7 +5057,7 @@ public static class StrategyViewPrefabBuilder
             messagesTheme?.ChatButton?.UpImagePath,
             messagesTheme?.AdviceButton?.UpImagePath,
         };
-        int[] messageTabSourceX = { 0, 38, 76, 114, 151, 189, 227, 263, 301, 338 };
+        int[] messageTabSourceX = { 0, 38, 76, 114, 151, 189, 227, 264, 301, 338 };
         int[] messageTabSourceWidth = { 36, 36, 36, 36, 36, 36, 36, 36, 36, 37 };
         List<RawImage> tabSlots = new List<RawImage>();
         for (int i = 0; i < messageTabPreviewPaths.Length; i++)
@@ -5123,7 +5123,7 @@ public static class StrategyViewPrefabBuilder
         rowHeader.color = Color.gray;
         rowHeader.fontSize = 11;
         rowHeader.alignment = TextAlignmentOptions.TopLeft;
-        SetSourceRect(rowHeader.rectTransform, 35, 3, 330, 16);
+        SetSourceRect(rowHeader.rectTransform, 22, 3, 330, 16);
         AssignReference(rowTemplate, "hitAreaImage", rowHitArea);
         AssignReference(rowTemplate, "selectionImage", rowSelection);
         AssignReference(rowTemplate, "iconImage", rowIcon);
