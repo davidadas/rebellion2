@@ -1,4 +1,6 @@
 using System;
+using System.Xml.Linq;
+using UnityEngine;
 
 /// <summary>
 /// Identifies the authored horizontal and vertical fields that place one interface image.
@@ -21,6 +23,51 @@ internal sealed class ContentEditorArtworkPlacement
     {
         XField = xField ?? throw new ArgumentNullException(nameof(xField));
         YField = yField ?? throw new ArgumentNullException(nameof(yField));
+    }
+
+    /// <summary>
+    /// Creates position bindings that attach a complete rectangle only when the author moves it.
+    /// </summary>
+    /// <param name="record">The theme that owns the position.</param>
+    /// <param name="owner">The control receiving a layout.</param>
+    /// <param name="member">The layout property name.</param>
+    /// <param name="bounds">The currently rendered source rectangle.</param>
+    /// <returns>The horizontal and vertical fields used by drag, keyboard, and numeric editing.</returns>
+    internal static ContentEditorArtworkPlacement CreateRectangle(
+        ContentPackEditorRecord record,
+        XElement owner,
+        string member,
+        RectInt bounds
+    )
+    {
+        XElement layout = new(
+            member,
+            new XElement(nameof(SourceRectLayout.X), bounds.x),
+            new XElement(nameof(SourceRectLayout.Y), bounds.y),
+            new XElement(nameof(SourceRectLayout.Width), bounds.width),
+            new XElement(nameof(SourceRectLayout.Height), bounds.height)
+        );
+        Action attach = () =>
+        {
+            if (layout.Parent == null)
+                owner.Add(layout);
+        };
+        return new ContentEditorArtworkPlacement(
+            ContentPackEditorField.CreateOptional(
+                record,
+                layout,
+                nameof(SourceRectLayout.X),
+                typeof(int),
+                attachOwner: attach
+            ),
+            ContentPackEditorField.CreateOptional(
+                record,
+                layout,
+                nameof(SourceRectLayout.Y),
+                typeof(int),
+                attachOwner: attach
+            )
+        );
     }
 }
 

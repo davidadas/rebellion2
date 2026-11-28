@@ -65,6 +65,18 @@ public sealed class EncyclopediaDetailPanelView : MonoBehaviour, IContentInitial
 
     private int renderedSelectedIndex = -1;
     private bool renderedAnyLines;
+    private Vector2Int? previousButtonOrigin;
+    private Vector2Int? nextButtonOrigin;
+
+    /// <summary>
+    /// Gets the rendered previous-entry control for interface authoring.
+    /// </summary>
+    public RawImage PreviousButtonImage => previousButtonImage;
+
+    /// <summary>
+    /// Gets the rendered next-entry control for interface authoring.
+    /// </summary>
+    public RawImage NextButtonImage => nextButtonImage;
 
     /// <summary>
     /// Raised when the next Encyclopedia entry is requested.
@@ -75,6 +87,26 @@ public sealed class EncyclopediaDetailPanelView : MonoBehaviour, IContentInitial
     /// Raised when the previous Encyclopedia entry is requested.
     /// </summary>
     public event Action PreviousRequested;
+
+    /// <summary>
+    /// Applies shared entry-navigation positions, restoring prefab positions for unset controls.
+    /// </summary>
+    /// <param name="layout">The optional pack-wide arrow positions.</param>
+    public void ApplyLayout(EncyclopediaWindowLayout layout)
+    {
+        previousButtonOrigin ??= UILayout.GetSourceRect(previousButtonImage.rectTransform).position;
+        nextButtonOrigin ??= UILayout.GetSourceRect(nextButtonImage.rectTransform).position;
+        Vector2Int previous =
+            layout?.PreviousButton == null
+                ? previousButtonOrigin.Value
+                : new Vector2Int(layout.PreviousButton.X, layout.PreviousButton.Y);
+        Vector2Int next =
+            layout?.NextButton == null
+                ? nextButtonOrigin.Value
+                : new Vector2Int(layout.NextButton.X, layout.NextButton.Y);
+        UILayout.SetSourcePosition(previousButtonImage.rectTransform, previous.x, previous.y);
+        UILayout.SetSourcePosition(nextButtonImage.rectTransform, next.x, next.y);
+    }
 
     /// <summary>
     /// Validates authored references and binds controls.

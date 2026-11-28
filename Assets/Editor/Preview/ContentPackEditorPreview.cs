@@ -30,16 +30,23 @@ public static class ContentPackEditorPreview
             .OrderBy(path => path, StringComparer.Ordinal)
             .First(path => File.Exists(Path.Combine(path, "pack.xml")));
         string sourceID = XDocument.Load(Path.Combine(folder, "pack.xml")).Root.Element("ID").Value;
-        string workingFolder = Path.Combine(
-            Path.GetTempPath(),
-            "editor-preview-" + Guid.NewGuid().ToString("N")
-        );
+        string[] arguments = Environment.GetCommandLineArgs();
+        int projectPathIndex = Array.IndexOf(arguments, "-previewProjectPath");
+        if (projectPathIndex == arguments.Length - 1)
+            throw new ArgumentException("A working folder must follow -previewProjectPath.");
+        string workingFolder =
+            projectPathIndex >= 0
+                ? arguments[projectPathIndex + 1]
+                : Path.Combine(
+                    Path.GetTempPath(),
+                    "editor-preview-" + Guid.NewGuid().ToString("N")
+                );
         using ContentPackEditorProject project = ContentPackEditorStorage.CreateInFolder(
             contentRoot,
             sourceID,
             workingFolder,
             "editor-preview-" + Guid.NewGuid().ToString("N"),
-            "Preview pack",
+            arguments.Contains("-previewInterfaces") ? "Interface review" : "Preview pack",
             "1.0.0"
         );
         using ContentAssets assets = ContentPackEditorStorage.CreateAssets(project);
@@ -72,6 +79,11 @@ public static class ContentPackEditorPreview
                 new ContentPackEditorWorkspaceController(view);
             view.Initialize(new[] { project.Definition }, contentRoot);
             workspace.RenderProject(project, assets);
+            if (arguments.Contains("-previewInterfaces"))
+            {
+                ExportInterfaceWorkspace(preview, root, view);
+                return;
+            }
             if (Environment.GetCommandLineArgs().Contains("-previewMessages"))
             {
                 ExportFactionMessages(preview, root, view, project);
@@ -96,8 +108,94 @@ public static class ContentPackEditorPreview
         finally
         {
             preview.Cleanup();
-            if (Directory.Exists(workingFolder))
+            if (projectPathIndex < 0 && Directory.Exists(workingFolder))
                 Directory.Delete(workingFolder, true);
+        }
+    }
+
+    /// <summary>
+    /// Captures the interface workspace and its explicit faction-editing scopes.
+    /// </summary>
+    /// <param name="preview">The active preview renderer.</param>
+    /// <param name="root">The live workspace canvas.</param>
+    /// <param name="view">The functional editor workspace.</param>
+    private static void ExportInterfaceWorkspace(
+        PreviewRenderUtility preview,
+        GameObject root,
+        ContentPackEditorView view
+    )
+    {
+        view.SetColorMode(ContentEditorColorMode.Dark);
+        view.GetComponentsInChildren<Button>()
+            .Single(button => button.name == "CollapseAll")
+            .onClick.Invoke();
+        TMP_InputField search = view.GetComponentsInChildren<TMP_InputField>(true)
+            .Single(input => input.name == "Search");
+        foreach (
+            string category in new[]
+            {
+                "Defense window",
+                "Encyclopedia",
+                "Facilities and construction",
+                "Common controls",
+                "Planet sector",
+            }
+        )
+        {
+            search.text = category;
+            search.onValueChanged.Invoke(category);
+            view.GetComponentsInChildren<ContentEditorRecordRowView>()
+                .Single(row =>
+                    row.Node?.Key == ContentEditorContentSections.GetInterfacePageKey(category)
+                )
+                .OnPointerDown(
+                    new PointerEventData(EventSystem.current)
+                    {
+                        button = PointerEventData.InputButton.Left,
+                    }
+                );
+            TMP_Dropdown scope = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceScope");
+            scope.value = scope.options.FindIndex(option => option.text == "Empire");
+            search.text = string.Empty;
+            search.onValueChanged.Invoke(string.Empty);
+            SavePreview(
+                preview,
+                root,
+                "_screenshots/ContentEditor/Interfaces-" + category.Replace(' ', '-') + ".png"
+            );
+            if (category == "Encyclopedia")
+            {
+                TMP_Dropdown panels = view.GetComponentsInChildren<TMP_Dropdown>()
+                    .Single(control => control.name == "InterfacePanel");
+                panels.value = panels.options.FindIndex(option => option.text == "Article");
+                SavePreview(
+                    preview,
+                    root,
+                    "_screenshots/ContentEditor/Interfaces-Encyclopedia-article.png"
+                );
+                TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                    .Single(control => control.name == "InterfaceElement");
+                elements.value = elements.options.FindIndex(option =>
+                    option.text == "Next button (shared)"
+                );
+                SavePreview(
+                    preview,
+                    root,
+                    "_screenshots/ContentEditor/Interfaces-Shared-navigation.png"
+                );
+            }
+            if (category == "Facilities and construction")
+            {
+                TMP_Dropdown panels = view.GetComponentsInChildren<TMP_Dropdown>()
+                    .Single(control => control.name == "InterfacePanel");
+                panels.value = panels.options.FindIndex(option => option.text == "Construction");
+                SavePreview(
+                    preview,
+                    root,
+                    "_screenshots/ContentEditor/Interfaces-Construction.png"
+                );
+            }
         }
     }
 

@@ -56,6 +56,7 @@ internal static class ContentEditorContentSections
     {
         "Advisor",
         "Combat",
+        "Common controls",
         "Defense window",
         "Encyclopedia",
         "Facilities and construction",
@@ -64,9 +65,15 @@ internal static class ContentEditorContentSections
         "Messages",
         "Missions",
         "Planet sector",
-        "Shell artwork",
         "Status window",
         "Strategy view",
+    };
+
+    internal static readonly string[] NeutralArtworkCategories =
+    {
+        "Galaxy map icons",
+        "Other artwork",
+        FacilityResearchIconsArtworkCategory,
     };
 
     internal const string NeutralThemePageKey = "factions/neutral-theme";
@@ -265,7 +272,15 @@ internal static class ContentEditorContentSections
         && !IsFactionBackgroundField(field)
         && !IsUnusedUnitTileField(field)
         && !IsRemovedMixedPlanetMarker(field)
-        && (neutral ? IsNeutralInterfaceArtwork(field) : IsFactionOwnedArtworkAddress(field.Value));
+        && (!neutral || IsNeutralInterfaceArtwork(field));
+
+    /// <summary>
+    /// Gets the stable navigation key for a window's interface editor.
+    /// </summary>
+    /// <param name="category">The interface surface name.</param>
+    /// <returns>The corresponding interface page key.</returns>
+    internal static string GetInterfacePageKey(string category) =>
+        "interfaces/surfaces/" + category.ToLowerInvariant().Replace(' ', '-');
 
     /// <summary>
     /// Selects the artwork for interfaces that use the neutral theme instead of the player's theme.
@@ -299,16 +314,6 @@ internal static class ContentEditorContentSections
             is nameof(StrategyAdvisorTheme.ProtocolSourceLayout)
                 or nameof(StrategyAdvisorTheme.DroidSourceLayout)
         && field.XmlElement.Parent.Parent?.Name.LocalName == nameof(FactionTheme.StrategyAdvisor);
-
-    /// <summary>
-    /// Reports whether an image address belongs to one faction instead of shared or application
-    /// content.
-    /// </summary>
-    /// <param name="address">The authored content address.</param>
-    /// <returns>True only for faction-scoped pack artwork.</returns>
-    internal static bool IsFactionOwnedArtworkAddress(string address) =>
-        !string.IsNullOrWhiteSpace(address)
-        && address.StartsWith("Pack/Factions/", StringComparison.Ordinal);
 
     /// <summary>
     /// Identifies serialized unit-tile images that have no interface consumer.
@@ -588,7 +593,7 @@ internal static class ContentEditorContentSections
                 or nameof(FactionTheme.StrategyCheckboxTheme)
                 or nameof(FactionTheme.WindowTitleTheme)
         )
-            return "Shell artwork";
+            return "Common controls";
         return "Other artwork";
     }
 
@@ -636,6 +641,9 @@ internal static class ContentEditorContentSections
             nameof(FactionTheme.MissionIcons) => MissionIconArtworkHeading(field),
             nameof(FactionTheme.StrategyWindows) => StrategyWindowArtworkHeading(field),
             nameof(FactionTheme.TacticalHUDLayout) => "Strategy view controls",
+            nameof(FactionTheme.StrategyCheckboxTheme) => "Checkboxes",
+            nameof(FactionTheme.WindowTitleTheme) => "Window title bars",
+            nameof(FactionTheme.SavedGameSlotIconImagePath) => "Save slots",
             _ => CollapseArtworkHeading(field.SectionPath, 0),
         };
         return string.IsNullOrWhiteSpace(heading) ? Array.Empty<string>() : new[] { heading };
@@ -806,8 +814,8 @@ internal static class ContentEditorContentSections
             "Galactic information" =>
                 "Galactic-information categories, frames, close controls, and finder artwork.",
             "Advisor" => "Advisor animations, reports, objectives, and briefing artwork.",
-            "Shell artwork" =>
-                "Faction-owned save-slot icons, checkboxes, and window title artwork.",
+            "Common controls" =>
+                "Window title bars, checkboxes, and saved-game slot icons, shown with their current artwork.",
             "Default backgrounds" =>
                 "The default officer, capital-ship, and starfighter backgrounds used when a unit does not provide an override.",
             _ => "Interface artwork outside the previews.",

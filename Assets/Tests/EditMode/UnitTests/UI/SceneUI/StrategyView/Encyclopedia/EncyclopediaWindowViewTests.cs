@@ -48,6 +48,53 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Encyclopedia
         }
 
         [Test]
+        public void ApplyLayout_SharedArrowPositions_PersistThroughRenderingAndRestoreWhenCleared()
+        {
+            RawImage previous = _detailPanel
+                .GetComponentsInChildren<RawImage>(true)
+                .Single(image => image.name == "DetailPreviousButtonImage");
+            RawImage next = _detailPanel
+                .GetComponentsInChildren<RawImage>(true)
+                .Single(image => image.name == "DetailNextButtonImage");
+            Vector2Int originalPrevious = UILayout.GetSourceRect(previous.rectTransform).position;
+            Vector2Int originalNext = UILayout.GetSourceRect(next.rectTransform).position;
+
+            _view.ApplyLayout(
+                new EncyclopediaWindowLayout
+                {
+                    PreviousButton = new SourcePointLayout { X = 42, Y = 24 },
+                    NextButton = new SourcePointLayout { X = 350, Y = 29 },
+                }
+            );
+            _view.Render(
+                CreateRenderData(
+                    true,
+                    CreateFrame(false),
+                    CreateIndex(Array.Empty<EncyclopediaWindowRowRenderData>()),
+                    CreateDetail()
+                )
+            );
+
+            Assert.That(
+                UILayout.GetSourceRect(previous.rectTransform).position,
+                Is.EqualTo(new Vector2Int(42, 24))
+            );
+            Assert.That(
+                UILayout.GetSourceRect(next.rectTransform).position,
+                Is.EqualTo(new Vector2Int(350, 29))
+            );
+            _view.ApplyLayout(null);
+            Assert.That(
+                UILayout.GetSourceRect(previous.rectTransform).position,
+                Is.EqualTo(originalPrevious)
+            );
+            Assert.That(
+                UILayout.GetSourceRect(next.rectTransform).position,
+                Is.EqualTo(originalNext)
+            );
+        }
+
+        [Test]
         public void Render_NullData_ThrowsArgumentNullException()
         {
             Assert.Throws<ArgumentNullException>(() => _view.Render(null));

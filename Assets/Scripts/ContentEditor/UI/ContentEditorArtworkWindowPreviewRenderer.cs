@@ -16,11 +16,13 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
     /// <param name="content">The representative records and artwork for the selected pack.</param>
     /// <param name="theme">The selected faction theme.</param>
     /// <param name="assets">The working pack's resolved artwork.</param>
+    /// <param name="selectedField">The artwork whose control should be displayed.</param>
     internal static void Render(
         RectTransform window,
         ContentEditorArtworkPreviewContent content,
         FactionTheme theme,
-        ContentAssets assets
+        ContentAssets assets,
+        ContentPackEditorField selectedField = null
     )
     {
         Texture2D title = GetFactionMask(
@@ -53,7 +55,26 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
             var personnel = content.GetEntities("Officer", 2).ToList();
             if (personnel.Count < 2)
                 personnel.AddRange(content.GetEntities("SpecialForce", 2 - personnel.Count));
-            DefenseWindowTab activeTab = DefenseWindowTab.Personnel;
+            string control = selectedField?.XmlElement.Parent?.Name.LocalName;
+            DefenseWindowTab activeTab = control switch
+            {
+                "TroopTab" => DefenseWindowTab.Regiments,
+                "FighterTab" => DefenseWindowTab.Starfighters,
+                "ShieldTab" => DefenseWindowTab.Shields,
+                "BatteryTab" => DefenseWindowTab.Batteries,
+                _ => DefenseWindowTab.Personnel,
+            };
+            if (activeTab is DefenseWindowTab.Shields or DefenseWindowTab.Batteries)
+                personnel.Clear();
+            else if (activeTab != DefenseWindowTab.Personnel)
+                personnel = content
+                    .GetEntities(
+                        activeTab == DefenseWindowTab.Regiments ? "Regiment"
+                            : activeTab == DefenseWindowTab.Starfighters ? "Starfighter"
+                            : "Building",
+                        2
+                    )
+                    .ToList();
             DefenseWindowTabRenderData[] tabs = DefenseWindowRenderData
                 .OrderedTabs.Select(tab =>
                 {
@@ -77,7 +98,7 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                     title,
                     "Preview system",
                     activeTab,
-                    "Personnel",
+                    activeTab.ToString(),
                     string.Empty,
                     tabs,
                     personnel
@@ -112,7 +133,20 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                 "CapitalShip",
                 2
             );
-            FleetWindowTab activeTab = FleetWindowTab.CapitalShips;
+            FleetWindowTab activeTab = selectedField?.XmlElement.Parent?.Name.LocalName switch
+            {
+                "Starfighters" => FleetWindowTab.Starfighters,
+                "Regiments" => FleetWindowTab.Regiments,
+                "Officers" => FleetWindowTab.Personnel,
+                _ => FleetWindowTab.CapitalShips,
+            };
+            if (activeTab != FleetWindowTab.CapitalShips)
+                ships = content.GetEntities(
+                    activeTab == FleetWindowTab.Starfighters ? "Starfighter"
+                        : activeTab == FleetWindowTab.Regiments ? "Regiment"
+                        : "Officer",
+                    2
+                );
             Texture2D detailBackground = GetTexture(assets, windowTheme?.DetailBackgroundImagePath);
             Texture2D banner = GetTexture(assets, windowTheme?.BannerImagePath);
             Texture2D detailSelection = GetFactionMask(
@@ -542,6 +576,11 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
         {
             MessagesWindowTheme windowTheme = theme.StrategyWindows?.Messages;
             ContentEditorArtworkPreviewEntity officer = content.GetFirst("Officer");
+            string backgroundKey = selectedField?.XmlElement.Parent?.Element("Key")?.Value;
+            Texture2D messageImage =
+                backgroundKey != null
+                    ? GetTexture(assets, windowTheme?.GetDetailImagePath(backgroundKey))
+                    : officer.MessageTexture;
             MessagesCommandButtonRenderData close = CreateMessageButton(
                 windowTheme?.CloseButton,
                 assets
@@ -565,7 +604,7 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                         "preview-message-1",
                         officer.Name,
                         "Representative authored message artwork from the selected faction.",
-                        officer.MessageTexture,
+                        messageImage,
                         null,
                         GetTexture(assets, windowTheme?.GetIconImagePath(MessageType.Mission)),
                         true,
@@ -656,7 +695,20 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
             );
             bool showTopic =
                 window.name == ContentEditorArtworkWindowPreview.EncyclopediaDetailWindowName;
-            const EncyclopediaWindowTab activeTab = EncyclopediaWindowTab.AllDatabases;
+            EncyclopediaWindowTab activeTab = selectedField
+                ?.XmlElement
+                .Parent
+                ?.Name
+                .LocalName switch
+            {
+                "SystemsButton" => EncyclopediaWindowTab.Systems,
+                "FacilityButton" => EncyclopediaWindowTab.Facilities,
+                "PersonnelButton" => EncyclopediaWindowTab.Personnel,
+                "ShipButton" => EncyclopediaWindowTab.Ships,
+                "TroopButton" => EncyclopediaWindowTab.Troops,
+                "MissionsButton" => EncyclopediaWindowTab.Missions,
+                _ => EncyclopediaWindowTab.AllDatabases,
+            };
             encyclopedia.Render(
                 new EncyclopediaWindowRenderData(
                     showTopic,

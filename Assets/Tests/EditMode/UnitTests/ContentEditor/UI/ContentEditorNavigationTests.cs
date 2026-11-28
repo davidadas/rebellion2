@@ -162,8 +162,59 @@ namespace Rebellion.Tests.ContentEditor.UI
                     "Planet Window Header",
                     "Confirmation Window",
                 },
-                navigation.Find("interfaces").Children.Select(node => node.Caption)
+                navigation
+                    .Find("interfaces")
+                    .Children.Where(node => node.InterfaceCategory == null)
+                    .Select(node => node.Caption)
             );
+        }
+
+        [Test]
+        public void Render_InterfaceSurface_ContainsOnlyFieldsForThatWindow()
+        {
+            ContentPackEditorProject project = ContentEditorTestData.CreateProject(directory);
+            ContentPackEditorRecord theme = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.Kind == nameof(FactionTheme));
+            XDocument document = XDocument.Parse(theme.Catalog.Document.Text);
+            document
+                .Descendants(nameof(FactionTheme))
+                .First()
+                .Add(
+                    new XElement(
+                        "StrategyWindows",
+                        new XElement(
+                            "Defense",
+                            new XElement(
+                                "PersonnelTab",
+                                new XElement("ActiveImagePath", "Pack/Shared/personnel")
+                            )
+                        )
+                    )
+                );
+            project.SetDocumentText(theme.Catalog.Document, document.ToString());
+            string before = theme.Catalog.Document.Text;
+            ContentEditorNavigation navigation = new();
+
+            navigation.Render(project.GetCatalogs());
+
+            ContentEditorTreeNode page = navigation.Find(
+                ContentEditorContentSections.GetInterfacePageKey("Defense window")
+            );
+            Assert.That(page, Is.Not.Null);
+            Assert.That(page.Fields, Is.Not.Empty);
+            Assert.That(
+                page.Fields.All(field =>
+                    ContentEditorContentSections.FactionArtworkCategory(field) == "Defense window"
+                ),
+                Is.True
+            );
+            Assert.That(
+                page.RelatedRecords.All(record => record.Kind == nameof(FactionTheme)),
+                Is.True
+            );
+            Assert.That(theme.Catalog.Document.Text, Is.EqualTo(before));
         }
 
         [Test]

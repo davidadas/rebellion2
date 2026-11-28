@@ -49,6 +49,8 @@ public sealed class ContentEditorArtworkEditTarget
     private bool hovered;
     private bool requiresPress;
     private bool selectionOnly;
+    private bool editorSelected;
+
     private bool moving;
     private Vector2 movementOrigin;
     private Vector2 sizeOrigin;
@@ -79,12 +81,24 @@ public sealed class ContentEditorArtworkEditTarget
     /// </summary>
     internal bool CanMove => placements.Count > 0;
 
+    internal IReadOnlyList<ContentEditorArtworkPlacement> Placements => placements;
+
     private bool IsSelected => EventSystem.current?.currentSelectedGameObject == gameObject;
     private bool UsesAuthoredHitArea => placementText != null || interactionArea != null;
 
     internal bool IsGalaxyBackdrop =>
         releasedField?.MemberName == nameof(GalaxyBackground.ImagePath)
         && releasedField.Group == nameof(FactionTheme.GalaxyBackground);
+
+    /// <summary>
+    /// Keeps the edited control outlined while focus is in its property panel.
+    /// </summary>
+    /// <param name="selected">Whether the inspector is editing this control.</param>
+    internal void SetEditorSelection(bool selected)
+    {
+        editorSelected = selected;
+        SetHovered(hovered);
+    }
 
     /// <summary>
     /// Suppresses hover effects across previews for the duration of a pointer drag.
@@ -455,8 +469,33 @@ public sealed class ContentEditorArtworkEditTarget
     /// <param name="eventData">The completed pointer gesture.</param>
     public void OnPointerClick(PointerEventData eventData)
     {
+        if (
+            eventData.button == PointerEventData.InputButton.Left
+            && eventData.clickCount == 1
+            && GetComponentInParent<ContentEditorSectorPreview>()
+                is { SelectOnSingleClick: true } sector
+            && sector.TrySelectArtwork(Field)
+        )
+        {
+            eventData.Use();
+            return;
+        }
         if (IsPreviewDragging)
             return;
+        if (
+            eventData?.button == PointerEventData.InputButton.Left
+            && GetComponentInParent<ContentEditorArtworkWindowPreview>()
+                is { SelectOnSingleClick: true } editor
+            && !UsesAuthoredHitArea
+        )
+        {
+            Select(this);
+            if (editor.TrySelectArtwork(Field))
+            {
+                eventData.Use();
+                return;
+            }
+        }
         if (
             UsesAuthoredHitArea
             && GetComponentInParent<ContentEditorArtworkWindowPreview>() is { } preview
@@ -547,7 +586,8 @@ public sealed class ContentEditorArtworkEditTarget
         if (hoverTexture != null && GetComponent<Graphic>() is RawImage image)
             image.texture = hovered ? hoverTexture : releasedTexture;
         bool showFrame =
-            (hovered || (selected ?? IsSelected)) && (placementText == null || hasTextInk);
+            (hovered || editorSelected || (selected ?? IsSelected))
+            && (placementText == null || hasTextInk);
         if (showFrame)
         {
             if (hoverClip == null)
@@ -682,6 +722,7 @@ public sealed class ContentEditorArtworkEditTarget
         interactionArea = null;
         hovered = false;
         selectionOnly = false;
+        editorSelected = false;
         opened = null;
         placements = Array.Empty<ContentEditorArtworkPlacement>();
         dimensions = null;
@@ -737,7 +778,8 @@ public sealed class ContentEditorArtworkEditTarget
         if (hoverFrame?.gameObject.activeSelf != true)
             return;
         ClipHoverFrame();
-        float alpha = IsSelected ? 1f : 0.88f + Mathf.Sin(Time.unscaledTime * 5f) * 0.1f;
+        float alpha =
+            IsSelected || editorSelected ? 1f : 0.88f + Mathf.Sin(Time.unscaledTime * 5f) * 0.1f;
         foreach (Image border in hoverFrame.GetComponentsInChildren<Image>())
             border.color = new Color(_accentColor.r, _accentColor.g, _accentColor.b, alpha);
     }

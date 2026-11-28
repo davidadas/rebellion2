@@ -647,6 +647,7 @@ public static class ContentPackEditorStorage
             MainMenuLayout = source.MainMenuLayout,
             PlanetSectorWindowLayout = source.PlanetSectorWindowLayout,
             PlanetWindowHeaderLayout = source.PlanetWindowHeaderLayout,
+            EncyclopediaWindowLayout = source.EncyclopediaWindowLayout,
             ConfirmationMessageArea = source.ConfirmationMessageArea,
             ConfirmationWindowArtwork = source.ConfirmationWindowArtwork,
             GameConfigPath = source.GameConfigPath,

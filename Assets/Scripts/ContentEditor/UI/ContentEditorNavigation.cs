@@ -232,6 +232,52 @@ public sealed class ContentEditorNavigation
                     )
                 );
             roots.Add(interfaces);
+            ContentPackEditorRecord[] interfaceThemes = catalogs
+                .SelectMany(catalog => catalog.Records)
+                .Where(record => record.Kind == nameof(FactionTheme))
+                .ToArray();
+            ContentPackEditorField[] interfaceFields = interfaceThemes
+                .SelectMany(theme => theme.GetFields())
+                .ToArray();
+            foreach (
+                string category in ContentEditorContentSections
+                    .FactionArtworkCategories.Concat(
+                        ContentEditorContentSections.NeutralArtworkCategories
+                    )
+                    .OrderBy(name => name, StringComparer.Ordinal)
+            )
+            {
+                ContentPackEditorField[] categoryFields = interfaceFields
+                    .Where(field =>
+                        ContentEditorContentSections.IsFactionInterfaceField(
+                            field,
+                            FactionThemes.IsNeutral(
+                                field.Record.Element.Element("FactionInstanceID")?.Value
+                            )
+                        )
+                        && ContentEditorContentSections.FactionArtworkCategory(
+                            field,
+                            FactionThemes.IsNeutral(
+                                field.Record.Element.Element("FactionInstanceID")?.Value
+                            )
+                        ) == category
+                    )
+                    .ToArray();
+                if (categoryFields.Length == 0)
+                    continue;
+                interfaces.Children.Add(
+                    new ContentEditorTreeNode(
+                        ContentEditorContentSections.GetInterfacePageKey(category),
+                        category,
+                        1,
+                        pack.DocumentRecord,
+                        pack,
+                        categoryFields,
+                        interfaceThemes,
+                        interfaceCategory: category
+                    )
+                );
+            }
             ContentEditorTreeNode factions = roots.FirstOrDefault(node => node.Key == "factions");
             if (factions == null)
             {
@@ -1104,6 +1150,7 @@ public sealed class ContentEditorTreeNode
     public ContentPackEditorRecord CreationParent { get; }
     public string CreationFactionInstanceID { get; }
     public string MissionID { get; }
+    internal string InterfaceCategory { get; }
     internal ContentPackEditorCatalog MissionArticleCatalog { get; }
     internal IReadOnlyList<ContentEditorTreeNode> MissionPages { get; set; } =
         Array.Empty<ContentEditorTreeNode>();
@@ -1132,6 +1179,7 @@ public sealed class ContentEditorTreeNode
     /// <param name="creationParent">The optional parent receiving a nested record.</param>
     /// <param name="creationFactionInstanceID">The optional faction selected by a unit creation action.</param>
     /// <param name="missionArticleCatalog">The destination for an absent faction mission article.</param>
+    /// <param name="interfaceCategory">The interface surface edited across faction themes.</param>
     public ContentEditorTreeNode(
         string key,
         string caption,
@@ -1144,7 +1192,8 @@ public sealed class ContentEditorTreeNode
         ContentPackEditorCatalog creationCatalog = null,
         ContentPackEditorRecord creationParent = null,
         string creationFactionInstanceID = null,
-        ContentPackEditorCatalog missionArticleCatalog = null
+        ContentPackEditorCatalog missionArticleCatalog = null,
+        string interfaceCategory = null
     )
     {
         Key = key;
@@ -1155,6 +1204,7 @@ public sealed class ContentEditorTreeNode
         Fields = fields;
         RelatedRecords = relatedRecords ?? Array.Empty<ContentPackEditorRecord>();
         MissionID = missionID;
+        InterfaceCategory = interfaceCategory;
         MissionArticleCatalog = missionArticleCatalog;
         CreationCatalog = creationCatalog;
         CreationParent = creationParent;

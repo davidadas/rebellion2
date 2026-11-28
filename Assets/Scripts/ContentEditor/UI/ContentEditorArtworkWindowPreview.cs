@@ -46,10 +46,11 @@ public sealed class ContentEditorArtworkWindowPreview
         ["Defense window"] = new[] { "DefenseWindow" },
         ["Fleet window"] = new[] { "FleetWindow" },
         ["Missions"] = new[] { "MissionsWindow", "MissionCreateWindow" },
-        ["Facilities and construction"] = new[] { "FacilityWindow" },
+        ["Facilities and construction"] = new[] { "FacilityWindow", "ConstructionWindow" },
         ["Status window"] = new[] { "StatusWindow" },
         ["Messages"] = new[] { "MessagesWindow" },
         ["Combat"] = new[] { "BattleAlertWindow" },
+        ["Common controls"] = new[] { "CommonControlsPreview" },
         [ConfirmationCategory] = new[] { "ConfirmationDialog" },
         [PlanetHeaderCategory] = new[] { PlanetHeaderWindowName },
         ["Encyclopedia"] = new[] { "EncyclopediaWindow", EncyclopediaDetailWindowName },
@@ -86,7 +87,12 @@ public sealed class ContentEditorArtworkWindowPreview
     private bool pointerInPreview;
     private Vector2 pointerPosition;
     private Camera pointerCamera;
-    internal bool CanZoom => activeCategory == "Strategy view" && zoomToolbar != null;
+    internal bool CanZoom =>
+        (activeCategory == "Strategy view" || AllowZoom) && zoomToolbar != null;
+
+    internal bool AllowZoom { get; set; }
+    internal bool SelectOnSingleClick { get; set; }
+    private string activeWindowName;
 
     private string activeCategory;
     private Vector2Int artworkDragDelta;
@@ -119,6 +125,30 @@ public sealed class ContentEditorArtworkWindowPreview
     public bool Supports(string category) => GetWindows(category).Count > 0;
 
     /// <summary>
+    /// Lists the panels available for a window's editing preview.
+    /// </summary>
+    /// <param name="category">The interface category.</param>
+    /// <returns>The authored panel names.</returns>
+    internal IReadOnlyList<string> GetWindowNames(string category) =>
+        _windowNames.TryGetValue(category, out string[] names) ? names : Array.Empty<string>();
+
+    /// <summary>
+    /// Selects artwork immediately when the preview is used as an interface editor.
+    /// </summary>
+    /// <param name="field">The image represented by the selected control.</param>
+    /// <returns>Whether the editor handled this selection.</returns>
+    internal bool TrySelectArtwork(ContentPackEditorField field)
+    {
+        if (
+            !SelectOnSingleClick
+            || field?.Record.Kind is not (nameof(FactionTheme) or "ContentPack")
+        )
+            return false;
+        ArtworkOpened?.Invoke(field);
+        return true;
+    }
+
+    /// <summary>
     /// Binds the Strategy view's own zoom controls.
     /// </summary>
     protected override void Awake()
@@ -140,10 +170,12 @@ public sealed class ContentEditorArtworkWindowPreview
     /// </summary>
     /// <param name="top">The toolbar's top offset in the inspector.</param>
     /// <param name="width">The available inspector width.</param>
-    internal void PlaceZoomControls(int top, int width)
+    /// <param name="parent">The optional fixed toolbar parent.</param>
+    internal void PlaceZoomControls(int top, int width, Transform parent = null)
     {
         if (!CanZoom)
             return;
+        zoomToolbar.SetParent(parent ?? transform.parent, false);
         const int toolbarWidth = 254;
         UILayout.SetSourceRect(
             zoomToolbar,
@@ -342,6 +374,8 @@ public sealed class ContentEditorArtworkWindowPreview
     /// <param name="themeRecord">The working theme document that owns the layouts.</param>
     /// <param name="state">The interaction state to project across compatible controls.</param>
     /// <param name="headerLayout">The working pack's shared planet window header overrides.</param>
+    /// <param name="windowName">The individual panel to display, or null for every panel.</param>
+    /// <param name="selectedField">The control whose preview content should be displayed.</param>
     public void Render(
         string category,
         ContentPackEditorProject project,
@@ -351,7 +385,9 @@ public sealed class ContentEditorArtworkWindowPreview
         IReadOnlyList<ContentPackEditorField> surfaceFields,
         ContentPackEditorRecord themeRecord,
         ContentEditorArtworkPreviewState state = ContentEditorArtworkPreviewState.Default,
-        PlanetWindowHeaderLayout headerLayout = null
+        PlanetWindowHeaderLayout headerLayout = null,
+        string windowName = null,
+        ContentPackEditorField selectedField = null
     )
     {
         if (project == null)
@@ -366,6 +402,8 @@ public sealed class ContentEditorArtworkWindowPreview
             throw new ArgumentNullException(nameof(surfaceFields));
 
         Clear();
+        activeCategory = category;
+        activeWindowName = windowName;
         ContentEditorArtworkPreviewContent content = new(project, theme, assets);
         IReadOnlyList<RectTransform> windows = GetWindows(category);
         gameObject.SetActive(windows.Count > 0);
@@ -387,7 +425,13 @@ public sealed class ContentEditorArtworkWindowPreview
             {
                 binding.Apply(theme, assets);
             }
-            ContentEditorArtworkWindowPreviewRenderer.Render(window, content, theme, assets);
+            ContentEditorArtworkWindowPreviewRenderer.Render(
+                window,
+                content,
+                theme,
+                assets,
+                selectedField
+            );
             if (window.TryGetComponent(out PlanetWindowHeader header))
                 header.Apply(headerLayout, assets);
             DisableGameplayInput(window);
@@ -552,6 +596,7 @@ public sealed class ContentEditorArtworkWindowPreview
             zoomToolbar.gameObject.SetActive(false);
         renderedFields.Clear();
         activeCategory = null;
+        activeWindowName = null;
         RefreshCursor();
         foreach (Transform child in transform)
             child.gameObject.SetActive(false);
@@ -595,6 +640,12 @@ public sealed class ContentEditorArtworkWindowPreview
 
         foreach (string windowName in names)
         {
+            if (
+                category == activeCategory
+                && activeWindowName != null
+                && windowName != activeWindowName
+            )
+                continue;
             if (transform.Find(windowName) is RectTransform window)
                 windows.Add(window);
         }
@@ -746,15 +797,33 @@ public sealed class ContentEditorArtworkWindowPreview
             Texture hoverTexture = ResolveFieldTexture(hoverField, assets) ?? authoredHoverTexture;
             if (visual != null && hoverTexture != null)
                 visual.SetTextures(releasedTexture, hoverTexture);
+            IReadOnlyList<ContentEditorArtworkPlacement> placements =
+                advisorPlacement == null
+                    ? ResolvePlacementFields(releasedField, hoverField, themeFields)
+                    : new[] { advisorPlacement };
+            XElement owner = releasedField?.XmlElement.Parent;
+            if (
+                placements.Count == 0
+                && window.GetComponent<EncyclopediaWindowView>() != null
+                && owner?.Name.LocalName is "CloseButton" or "TopicButton" or "IndexButton"
+                && owner.Element(nameof(WindowButtonImageTheme.SourceLayout)) == null
+            )
+                placements = new[]
+                {
+                    ContentEditorArtworkPlacement.CreateRectangle(
+                        releasedField.Record,
+                        owner,
+                        nameof(WindowButtonImageTheme.SourceLayout),
+                        UILayout.GetSourceRect(image.rectTransform)
+                    ),
+                };
             BindArtwork(
                 image,
                 releasedField,
                 hoverField,
                 assets,
                 hoverTexture,
-                advisorPlacement == null
-                    ? ResolvePlacementFields(releasedField, hoverField, themeFields)
-                    : new[] { advisorPlacement },
+                placements,
                 ResolveInteractionArea(image, window)
             );
         }
@@ -1140,7 +1209,8 @@ public sealed class ContentEditorArtworkWindowPreview
             return;
         UpdatePointerTarget(eventData);
         ContentEditorArtworkEditTarget.Select(hoveredTarget);
-        hoveredTarget?.TryOpen(eventData);
+        if (!TrySelectArtwork(hoveredTarget?.Field))
+            hoveredTarget?.TryOpen(eventData);
     }
 
     /// <summary>

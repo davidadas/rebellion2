@@ -171,6 +171,12 @@ public sealed class EncyclopediaWindowView : MonoBehaviour
     }
 
     /// <summary>
+    /// Applies the pack's shared Encyclopedia arrow positions.
+    /// </summary>
+    /// <param name="layout">The optional shared navigation layout.</param>
+    public void ApplyLayout(EncyclopediaWindowLayout layout) => detailPanel.ApplyLayout(layout);
+
+    /// <summary>
     /// Binds authored controls and focused child panels to semantic handlers.
     /// </summary>
     private void BindControls()
