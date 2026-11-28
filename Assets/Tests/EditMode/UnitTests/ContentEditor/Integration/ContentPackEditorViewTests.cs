@@ -1303,6 +1303,15 @@ namespace Rebellion.Tests.ContentEditor.Integration
                             .Where(field => field != null)
                             .Select(field => field.MemberName)
                     );
+                else if (section == "Messages")
+                    CollectionAssert.AreEquivalent(
+                        fields
+                            .Select(field => field.MemberName)
+                            .Append("BackgroundImageKey")
+                            .Distinct(),
+                        view.GetComponentsInChildren<ContentEditorFieldView>()
+                            .Select(field => field.Field.MemberName)
+                    );
                 else
                     Assert.AreEqual(
                         fields.Length,

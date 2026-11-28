@@ -295,6 +295,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             || stateBackgroundToggle == null
         )
             throw new MissingReferenceException(name + " has incomplete form references.");
+        BindMessageBrowser();
         bound = true;
         generationTask.onValueChanged.AddListener(SelectGenerationTask);
         fieldScroll.WidthChanged += HandleWidthChanged;
@@ -333,6 +334,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     {
         if (!bound)
             return;
+        messageSearch.onValueChanged.RemoveListener(SearchMessages);
+        messageList.Clear();
         generationTask.onValueChanged.RemoveListener(SelectGenerationTask);
         fieldScroll.WidthChanged -= HandleWidthChanged;
         addMessageButton.onClick.RemoveListener(RequestAddMessage);
@@ -406,6 +409,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             showStateArtworkBackground = true;
             artworkStateSize = 0;
         }
+        if (value != project || page?.Key != selectedPage?.Key)
+            messageSearch.SetTextWithoutNotify(string.Empty);
         project = value;
         assets = contentAssets;
         selectedRecord = record;
@@ -472,6 +477,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// </summary>
     public void Clear()
     {
+        HideMessageBrowser();
+        messageSearch.SetTextWithoutNotify(string.Empty);
         videoStills?.Clear();
         videoResolutions = null;
         ClearMainMenuPreview();
@@ -558,6 +565,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         if (item != null && selectedCollection != item)
         {
             selectedCollection = item;
+            if (IsFactionMessages)
+                messageSearch.SetTextWithoutNotify(string.Empty);
             RenderFields(true);
         }
         ContentEditorFieldView row = fieldViews.SingleOrDefault(item =>
@@ -826,7 +835,12 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <summary>
     /// Publishes a committed field without owning workspace selection.
     /// </summary>
-    private void HandleFieldChanged() => Changed?.Invoke();
+    private void HandleFieldChanged()
+    {
+        if (IsFactionMessages)
+            RenderMessageList();
+        Changed?.Invoke();
+    }
 
     /// <summary>
     /// Requests application-owned file selection for a media field.
@@ -878,6 +892,9 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             videoStills?.Clear();
             videoResolutions = null;
         }
+        if (!IsFactionMessages)
+            HideMessageBrowser();
+        messagePreviewSlot.gameObject.SetActive(false);
         bool mainMenu =
             selectedPage?.Key == ContentEditorMainMenuSettings.PageKey && section == "General";
         if (!mainMenu)
@@ -990,6 +1007,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 RenderFactionColors();
             else if (section == "Default backgrounds")
                 RenderFactionDefaultBackgrounds();
+            else if (section == "Messages")
+                RenderFactionMessages();
             else
                 RenderCombinedPage();
             return;
@@ -5274,15 +5293,14 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             imageIndex = 0;
         bool collection =
             selectedPage.Key.StartsWith("factions/", StringComparison.Ordinal)
-            && section is "Messages" or "Ship names";
-        string itemName = section == "Messages" ? "Message" : "NamePool";
+            && section == "Ship names";
         if (collection)
         {
             collectionItems = selectedPage
                 .Fields.Select(field =>
                     field
                         .XmlElement.AncestorsAndSelf()
-                        .FirstOrDefault(element => element.Name.LocalName == itemName)
+                        .FirstOrDefault(element => element.Name.LocalName == "NamePool")
                 )
                 .Where(item => item != null)
                 .Distinct()
@@ -5290,17 +5308,13 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             if (!collectionItems.Contains(selectedCollection))
                 selectedCollection = collectionItems.FirstOrDefault();
             addMessageButton.gameObject.SetActive(true);
-            addMessageButton.GetComponentInChildren<TMP_Text>().text =
-                section == "Messages" ? "Add starting message" : "Add ship name pool";
-            addMessageButton.gameObject.name =
-                section == "Messages" ? "AddFactionMessage" : "AddShipNamePool";
+            addMessageButton.GetComponentInChildren<TMP_Text>().text = "Add ship name pool";
+            addMessageButton.gameObject.name = "AddShipNamePool";
             UILayout.SetSourceRect((RectTransform)addMessageButton.transform, 4, 0, 190, 32);
             y =
                 44
                 + PlaceLabel(
-                    section == "Messages"
-                        ? "Messages shown when a new game starts."
-                        : "Select a pool to edit its ship names.",
+                    "Select a pool to edit its ship names.",
                     headingIndex++,
                     4,
                     44,
@@ -5313,15 +5327,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 collectionDropdown.ClearOptions();
                 collectionDropdown.AddOptions(
                     collectionItems
-                        .Select(item =>
-                            itemName == "Message"
-                                ? (
-                                    item.Element("Title")?.Value is { Length: > 0 } title
-                                        ? title
-                                        : "Untitled message"
-                                )
-                                : "Pool " + item.Element("NamePoolID")?.Value
-                        )
+                        .Select(item => "Pool " + item.Element("NamePoolID")?.Value)
                         .ToList()
                 );
                 collectionDropdown.SetValueWithoutNotify(
@@ -5332,24 +5338,14 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                     (RectTransform)collectionDropdown.transform,
                     4,
                     y,
-                    Mathf.RoundToInt(width - (section == "Messages" ? 152 : 8)),
-                    34
-                );
-                removeMessageButton.gameObject.SetActive(section == "Messages");
-                UILayout.SetSourceRect(
-                    (RectTransform)removeMessageButton.transform,
-                    Mathf.RoundToInt(width - 140),
-                    y,
-                    132,
+                    Mathf.RoundToInt(width - 8),
                     34
                 );
                 y += 50;
             }
             else
                 y += PlaceLabel(
-                    section == "Messages"
-                        ? "No starting messages. Add one to get started."
-                        : "No ship name pools. Add one to get started.",
+                    "No ship name pools. Add one to get started.",
                     headingIndex++,
                     4,
                     y,
@@ -5458,7 +5454,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                     stacked ? 0 : Mathf.Min(280, width * 0.45f)
                 );
             }
-            if (collection && itemName == "NamePool")
+            if (collection)
                 y = PlaceShipNameAssignment(
                     record,
                     y + 12,

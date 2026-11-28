@@ -579,6 +579,7 @@ public static class ContentPackEditorPrefabBuilder
         );
         removeMessage.gameObject.SetActive(false);
         Assign(form, "removeMessageButton", removeMessage);
+        BuildMessageBrowser(fields, form);
         LineChartGraphic curve = Layer("ProbabilityCurve", fields.ScrollArea.ContentRoot)
             .gameObject.AddComponent<LineChartGraphic>();
         BindColor(curve, ContentEditorColorRole.Accent);
@@ -766,6 +767,84 @@ public static class ContentPackEditorPrefabBuilder
         Assign(row, "thumbnailSlot", thumbnailSlot);
         Assign(row, "thumbnail", thumbnail);
         return row;
+    }
+
+    /// <summary>
+    /// Authors the starting-message browser using shared search, scrolling, and selectable rows.
+    /// </summary>
+    /// <param name="fields">The inspector's scroll layout.</param>
+    /// <param name="form">The owner of message selection and editing.</param>
+    private static void BuildMessageBrowser(ScrollAreaLayout fields, ContentEditorFormView form)
+    {
+        RectTransform browser = Layer("MessageBrowser", fields.transform);
+        Rect(browser, 0, 0, 300, 500);
+        TextMeshProUGUI count = Label("MessageCount", browser, "Messages", 14, true);
+        TMP_InputField search = Input("MessageSearch", browser, "Search messages...");
+        ScrollAreaLayout list = Scroll("MessageList", browser);
+        RectTransform root = Layer("MessageTemplate", list.ScrollArea.ContentRoot);
+        Rect(root, 0, 0, 280, 84);
+        RawImage hit = root.gameObject.AddComponent<RawImage>();
+        BindColor(hit, ContentEditorColorRole.Panel);
+        hit.canvasRenderer.cullTransparentMesh = false;
+        ContentEditorMessageRowView row =
+            root.gameObject.AddComponent<ContentEditorMessageRowView>();
+        RectTransform slot = Layer("Background", root);
+        Rect(slot, 8, 10, 84, 64);
+        RawImage image = Layer("Thumbnail", slot).gameObject.AddComponent<RawImage>();
+        Stretch(image.rectTransform);
+        image.raycastTarget = false;
+        image.gameObject.AddComponent<AspectRatioFitter>().aspectMode = AspectRatioFitter
+            .AspectMode
+            .FitInParent;
+        TextMeshProUGUI empty = Label("NoBackground", slot, "No image", 11, true);
+        Stretch(empty.rectTransform);
+        TextMeshProUGUI title = Label("Title", root, "Message", 14);
+        Stretch(title.rectTransform, 104, 8, 10, 26);
+        title.alignment = TextAlignmentOptions.TopLeft;
+        title.textWrappingMode = TextWrappingModes.Normal;
+        title.maxVisibleLines = 2;
+        title.overflowMode = TextOverflowModes.Ellipsis;
+        title.raycastTarget = false;
+        TextMeshProUGUI category = Label("Category", root, "Advice", 12, true);
+        Stretch(category.rectTransform, 104, 58, 10, 8);
+        category.alignment = TextAlignmentOptions.MidlineLeft;
+        category.raycastTarget = false;
+        Assign(row, "hitArea", hit);
+        Assign(row, "thumbnail", image);
+        Assign(row, "emptyImage", empty);
+        Assign(row, "title", title);
+        Assign(row, "category", category);
+        root.gameObject.SetActive(false);
+        browser.gameObject.SetActive(false);
+        Image previewSlot = Surface(
+            "MessageBackgroundPreview",
+            fields.ScrollArea.ContentRoot,
+            ContentEditorColorRole.Panel
+        );
+        RawImage preview = Layer("Background", previewSlot.transform)
+            .gameObject.AddComponent<RawImage>();
+        Stretch(preview.rectTransform);
+        preview.raycastTarget = false;
+        preview.gameObject.AddComponent<AspectRatioFitter>().aspectMode = AspectRatioFitter
+            .AspectMode
+            .FitInParent;
+        TextMeshProUGUI previewEmpty = Label(
+            "NoBackground",
+            previewSlot.transform,
+            "Background unavailable",
+            13,
+            true
+        );
+        Stretch(previewEmpty.rectTransform);
+        previewSlot.gameObject.SetActive(false);
+        Assign(form, "messagePreviewEmpty", previewEmpty);
+        Assign(form, "messageBrowser", browser);
+        Assign(form, "messageSearch", search);
+        Assign(form, "messageCount", count);
+        Assign(form, "messageListScroll", list);
+        Assign(form, "messageRowTemplate", row);
+        Assign(form, "messagePreviewSlot", previewSlot.rectTransform);
+        Assign(form, "messagePreview", preview);
     }
 
     /// <summary>

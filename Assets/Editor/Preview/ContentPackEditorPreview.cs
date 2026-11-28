@@ -72,6 +72,11 @@ public static class ContentPackEditorPreview
                 new ContentPackEditorWorkspaceController(view);
             view.Initialize(new[] { project.Definition }, contentRoot);
             workspace.RenderProject(project, assets);
+            if (Environment.GetCommandLineArgs().Contains("-previewMessages"))
+            {
+                ExportFactionMessages(preview, root, view, project);
+                return;
+            }
             ContentPackEditorRecord officer = project
                 .GetCatalogs()
                 .SelectMany(catalog => catalog.Records)
@@ -93,6 +98,65 @@ public static class ContentPackEditorPreview
             preview.Cleanup();
             if (Directory.Exists(workingFolder))
                 Directory.Delete(workingFolder, true);
+        }
+    }
+
+    /// <summary>
+    /// Captures both factions' starting-message workflows at normal and enlarged zoom.
+    /// </summary>
+    /// <param name="preview">The active preview renderer.</param>
+    /// <param name="root">The live workspace canvas.</param>
+    /// <param name="view">The workspace presentation.</param>
+    /// <param name="project">The temporary derived project.</param>
+    private static void ExportFactionMessages(
+        PreviewRenderUtility preview,
+        GameObject root,
+        ContentPackEditorView view,
+        ContentPackEditorProject project
+    )
+    {
+        view.SetColorMode(ContentEditorColorMode.Dark);
+        foreach (
+            ContentPackEditorRecord faction in project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .Where(record =>
+                    record.Kind == "Faction" && record.Element.Element("FactionDataPath") != null
+                )
+        )
+        {
+            TMP_InputField search = view.GetComponentsInChildren<TMP_InputField>(true)
+                .Single(input => input.name == "Search");
+            search.text = faction.Name;
+            search.onValueChanged.Invoke(faction.Name);
+            view.GetComponentsInChildren<ContentEditorRecordRowView>()
+                .Single(row => row.Node?.Key == "factions/" + faction.Catalog.Faction)
+                .OnPointerDown(
+                    new PointerEventData(EventSystem.current)
+                    {
+                        button = PointerEventData.InputButton.Left,
+                    }
+                );
+            SelectSection(view, "Messages");
+            SavePreview(
+                preview,
+                root,
+                "_screenshots/ContentEditor/Faction-messages-" + faction.Name + ".png"
+            );
+            view.ApplySettings(
+                new ContentEditorSettings { ColorMode = ContentEditorColorMode.Dark, Zoom = 1.5f }
+            );
+            Canvas.ForceUpdateCanvases();
+            search.onValueChanged.Invoke(search.text);
+            SelectSection(view, "Messages");
+            SavePreview(
+                preview,
+                root,
+                "_screenshots/ContentEditor/Faction-messages-" + faction.Name + "-zoom.png"
+            );
+            view.ApplySettings(
+                new ContentEditorSettings { ColorMode = ContentEditorColorMode.Dark, Zoom = 1 }
+            );
         }
     }
 

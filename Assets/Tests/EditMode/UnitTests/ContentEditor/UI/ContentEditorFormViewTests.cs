@@ -1624,7 +1624,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         [Test]
         public void FocusField_FieldBelowViewport_AlignsRowWithViewportTop()
         {
-            ScrollAreaLayout fields = view.GetComponentsInChildren<ScrollAreaLayout>(true).Single();
+            ScrollAreaLayout fields = view.GetComponent<ScrollAreaLayout>();
             ((RectTransform)fields.transform).SetSizeWithCurrentAnchors(
                 RectTransform.Axis.Vertical,
                 120
@@ -2157,24 +2157,259 @@ namespace Rebellion.Tests.ContentEditor.UI
             navigation.Render(project.GetCatalogs());
             SelectPage(navigation.Find("factions/Alliance"));
             RenderSection("Messages");
-            TMP_Dropdown selector = view.GetComponentsInChildren<TMP_Dropdown>()
-                .Single(control => control.name == "CollectionSelection");
-            Assert.Greater(selector.options.Count, 1);
-            Assert.AreEqual(
-                1,
-                view.GetComponentsInChildren<ContentEditorFieldView>()
-                    .Count(control => control.Field.MemberName == "Title")
-            );
+            ContentEditorMessageRowView[] rows =
+                view.GetComponentsInChildren<ContentEditorMessageRowView>();
+            Assert.Greater(rows.Length, 1);
+            string title = rows[1].Message.Element("Title").Value;
 
-            selector.value = 1;
+            rows[1]
+                .OnPointerDown(
+                    new PointerEventData(EventSystem.current)
+                    {
+                        button = PointerEventData.InputButton.Left,
+                    }
+                );
 
-            Assert.AreEqual(
-                selector.options[1].text,
-                view.GetComponentsInChildren<ContentEditorFieldView>()
-                    .Single(control => control.Field.MemberName == "Title")
-                    .Field.Value
+            ContentEditorFieldView[] titles = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Where(control => control.Field.MemberName == "Title")
+                .ToArray();
+            Assert.That(titles.Length, Is.EqualTo(1));
+            Assert.That(titles[0].Field.Value, Is.EqualTo(title));
+            Assert.That(project.IsDirty, Is.False);
+        }
+
+        [TestCase("Alliance")]
+        [TestCase("Empire")]
+        public void Render_StartingMessages_ShowsResolvedFactionBackgroundInEveryRow(string faction)
+        {
+            ContentEditorTreeNode page = ConfigureMessageTheme(faction);
+            string before = page.Record.Catalog.Document.Text;
+            SelectPage(page);
+            RenderSection("Messages");
+            MessagesWindowTheme theme = ContentEditorPresentation
+                .GetFactionTheme(
+                    page.RelatedRecords.Single(record => record.Kind == nameof(FactionTheme))
+                )
+                .StrategyWindows.Messages;
+
+            foreach (
+                ContentEditorMessageRowView row in view.GetComponentsInChildren<ContentEditorMessageRowView>()
+            )
+            {
+                string key = row.Message.Element("BackgroundImageKey")?.Value ?? "advice";
+                RawImage thumbnail = row.GetComponentsInChildren<RawImage>()
+                    .Single(image => image.name == "Thumbnail");
+                Assert.That(
+                    thumbnail.texture,
+                    Is.SameAs(assets.GetTexture(theme.GetDetailImagePath(key)))
+                );
+                Assert.That(thumbnail.enabled, Is.True);
+            }
+            Assert.That(page.Record.Catalog.Document.Text, Is.EqualTo(before));
+        }
+
+        [TestCase(434)]
+        [TestCase(800)]
+        [TestCase(1200)]
+        public void Render_StartingMessages_FitsBrowserAndEditorWithoutOverlapping(int width)
+        {
+            ((RectTransform)view.transform).sizeDelta = new Vector2(width, 650);
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find("factions/Alliance"));
+            RenderSection("Messages");
+            Canvas.ForceUpdateCanvases();
+            RectTransform browser = (RectTransform)view.transform.Find("MessageBrowser");
+            ScrollAreaView editor = view.GetComponent<ScrollAreaLayout>().ScrollArea;
+            RectInt browserBounds = UILayout.GetSourceRect(browser);
+            RectInt viewport = UILayout.GetSourceRect(editor.ScrollRoot);
+
+            Assert.That(browserBounds.Overlaps(viewport), Is.False);
+            Assert.That(browserBounds.xMax, Is.LessThanOrEqualTo(width));
+            Assert.That(browserBounds.yMax, Is.LessThanOrEqualTo(650));
+            Assert.That(viewport.xMax, Is.LessThanOrEqualTo(width));
+            Assert.That(viewport.yMax, Is.LessThanOrEqualTo(650));
+            ScrollAreaView list = browser.GetComponentInChildren<ScrollAreaView>();
+            Assert.That(
+                (
+                    (RectTransform)
+                        browser.GetComponentInChildren<ContentEditorMessageRowView>().transform
+                )
+                    .rect
+                    .width,
+                Is.EqualTo(Mathf.Floor(list.ViewportWidth))
             );
-            Assert.IsFalse(project.IsDirty);
+        }
+
+        [Test]
+        public void Render_StartingMessages_SearchPreservesTheSelectedBodyDraft()
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find("factions/Alliance"));
+            RenderSection("Messages");
+            ContentEditorFieldView body = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Single(control => control.Field.MemberName == "Body");
+            TMP_InputField input = body.GetComponentInChildren<TMP_InputField>();
+            string original = body.Field.Value;
+            input.text = "An unfinished message body";
+            TMP_InputField search = view.GetComponentsInChildren<TMP_InputField>()
+                .Single(control => control.name == "MessageSearch");
+
+            search.text = "Second advice";
+
+            Assert.That(
+                view.GetComponentsInChildren<ContentEditorMessageRowView>().Length,
+                Is.EqualTo(1)
+            );
+            Assert.That(input.text, Is.EqualTo("An unfinished message body"));
+            Assert.That(body.Field.Value, Is.EqualTo(original));
+            Assert.That(project.IsDirty, Is.False);
+        }
+
+        [Test]
+        public void Render_StartingMessages_BackgroundSelectionRefreshesThumbnailAndCanBeUndone()
+        {
+            ContentEditorTreeNode page = ConfigureMessageTheme("Alliance");
+            SelectPage(page);
+            RenderSection("Messages");
+            MessagesWindowTheme theme = ContentEditorPresentation
+                .GetFactionTheme(
+                    page.RelatedRecords.Single(record => record.Kind == nameof(FactionTheme))
+                )
+                .StrategyWindows.Messages;
+            ContentEditorFieldView field = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Single(control => control.Field.MemberName == "BackgroundImageKey");
+            TMP_Dropdown choices = field.GetComponentInChildren<TMP_Dropdown>();
+            string original = field.Field.Value;
+            int index = choices.options.FindIndex(option =>
+                option.text == ContentPackEditorField.FormatName("ships arrived")
+            );
+            Assert.That(index, Is.GreaterThanOrEqualTo(0));
+
+            choices.value = index;
+
+            ContentEditorMessageRowView row =
+                view.GetComponentsInChildren<ContentEditorMessageRowView>().First();
+            Assert.That(
+                row.Message.Element("BackgroundImageKey").Value,
+                Is.EqualTo("ships_arrived")
+            );
+            Assert.That(
+                row.GetComponentsInChildren<RawImage>()
+                    .Single(image => image.name == "Thumbnail")
+                    .texture,
+                Is.SameAs(assets.GetTexture(theme.GetDetailImagePath("ships_arrived")))
+            );
+            Assert.That(project.Undo(), Is.True);
+            RenderForm();
+            Assert.That(
+                view.GetComponentsInChildren<ContentEditorMessageRowView>()
+                    .First()
+                    .Message.Element("BackgroundImageKey")
+                    ?.Value
+                    ?? string.Empty,
+                Is.EqualTo(original)
+            );
+        }
+
+        [TestCase("")]
+        [TestCase("not-configured")]
+        public void Render_StartingMessages_BackgroundDefaultsAndMissingKeysRemainEditable(
+            string key
+        )
+        {
+            ContentEditorTreeNode page = ConfigureMessageTheme("Alliance");
+            ContentPackEditorField title = page.Fields.First(field => field.MemberName == "Title");
+            ContentPackEditorField background = ContentPackEditorField.CreateOptional(
+                title.Record,
+                title.XmlElement.Parent,
+                "BackgroundImageKey",
+                typeof(string)
+            );
+            project.SetField(background, key);
+            string before = background.Record.Catalog.Document.Text;
+            SelectPage(page);
+            RenderSection("Messages");
+
+            ContentEditorMessageRowView row =
+                view.GetComponentsInChildren<ContentEditorMessageRowView>().First();
+            RawImage thumbnail = row.GetComponentsInChildren<RawImage>()
+                .Single(image => image.name == "Thumbnail");
+            if (key.Length == 0)
+            {
+                MessagesWindowTheme theme = ContentEditorPresentation
+                    .GetFactionTheme(
+                        page.RelatedRecords.Single(record => record.Kind == nameof(FactionTheme))
+                    )
+                    .StrategyWindows.Messages;
+                Assert.That(
+                    thumbnail.texture,
+                    Is.SameAs(assets.GetTexture(theme.GetDetailImagePath("advice")))
+                );
+            }
+            else
+            {
+                Assert.That(thumbnail.enabled, Is.False);
+                Assert.That(
+                    row.GetComponentsInChildren<TMP_Text>().Any(text => text.text == "No image"),
+                    Is.True
+                );
+                Assert.That(
+                    view.GetComponentsInChildren<ContentEditorFieldView>()
+                        .Single(control => control.Field.MemberName == "BackgroundImageKey")
+                        .Field.Value,
+                    Is.EqualTo(key)
+                );
+            }
+            Assert.That(background.Record.Catalog.Document.Text, Is.EqualTo(before));
+        }
+
+        [Test]
+        public void Render_StartingMessages_ExplicitDisplayImageOverridesTheThemeBackground()
+        {
+            ContentEditorTreeNode page = ConfigureMessageTheme("Alliance");
+            ContentPackEditorField title = page.Fields.First(field => field.MemberName == "Title");
+            MessagesWindowTheme theme = ContentEditorPresentation
+                .GetFactionTheme(
+                    page.RelatedRecords.Single(record => record.Kind == nameof(FactionTheme))
+                )
+                .StrategyWindows.Messages;
+            string address = theme.GetDetailImagePath("ships_arrived");
+            ContentPackEditorField image = ContentPackEditorField.CreateOptional(
+                title.Record,
+                title.XmlElement.Parent,
+                "DisplayImagePath",
+                typeof(string)
+            );
+            project.SetField(image, address);
+            SelectPage(page);
+            RenderSection("Messages");
+
+            RawImage thumbnail = view.GetComponentsInChildren<ContentEditorMessageRowView>()
+                .First()
+                .GetComponentsInChildren<RawImage>()
+                .Single(item => item.name == "Thumbnail");
+
+            Assert.That(thumbnail.texture, Is.SameAs(assets.GetTexture(address)));
+        }
+
+        [Test]
+        public void Render_StartingMessages_LeavingPageRestoresFullInspectorViewport()
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find("factions/Alliance"));
+            RenderSection("Messages");
+
+            RenderSection("Ship names");
+
+            RectInt rect = UILayout.GetSourceRect(
+                view.GetComponent<ScrollAreaLayout>().ScrollArea.ScrollRoot
+            );
+            Assert.That(rect.x, Is.Zero);
+            Assert.That(rect.y, Is.Zero);
+            Assert.That(view.GetComponentsInChildren<ContentEditorMessageRowView>(), Is.Empty);
         }
 
         [Test]
@@ -3890,7 +4125,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .First(record => record.Kind == kind && record.Catalog.Faction == "Alliance");
             SelectRecord(unit);
             RenderSection("Artwork");
-            ScrollAreaLayout fields = view.GetComponentsInChildren<ScrollAreaLayout>(true).Single();
+            ScrollAreaLayout fields = view.GetComponent<ScrollAreaLayout>();
             ((RectTransform)fields.transform).SetSizeWithCurrentAnchors(
                 RectTransform.Axis.Vertical,
                 240
@@ -5105,8 +5340,7 @@ namespace Rebellion.Tests.ContentEditor.UI
 
                     Assert.AreSame(expected, opened, target.name);
                     Canvas.ForceUpdateCanvases();
-                    ScrollAreaLayout fields = view.GetComponentsInChildren<ScrollAreaLayout>(true)
-                        .Single();
+                    ScrollAreaLayout fields = view.GetComponent<ScrollAreaLayout>();
                     if (expected.Group == nameof(FactionTheme.ColorScheme))
                     {
                         ContentEditorColorPickerView picker =
@@ -6838,6 +7072,58 @@ namespace Rebellion.Tests.ContentEditor.UI
                 ?? page.Fields?.FirstOrDefault()?.Record;
             section = "General";
             RenderForm();
+        }
+
+        /// <summary>
+        /// Gives the small authoring fixture explicit message artwork for the selected faction.
+        /// </summary>
+        /// <param name="faction">The recipient faction.</param>
+        /// <returns>The refreshed faction page.</returns>
+        private ContentEditorTreeNode ConfigureMessageTheme(string faction)
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            ContentEditorTreeNode page = navigation.Find("factions/" + faction);
+            ContentPackEditorRecord theme = page.RelatedRecords.Single(record =>
+                record.Kind == nameof(FactionTheme)
+            );
+            XDocument xml = XDocument.Parse(theme.Catalog.Document.Text);
+            XElement root = xml.Descendants(nameof(FactionTheme)).Single();
+            XElement windows = root.Element("StrategyWindows");
+            if (windows == null)
+            {
+                windows = new XElement("StrategyWindows");
+                root.Add(windows);
+            }
+            windows.Add(
+                new XElement(
+                    "Messages",
+                    new XElement(
+                        "DetailImages",
+                        new XElement(
+                            "MessageDetailImageTheme",
+                            new XElement("Key", "advice"),
+                            new XElement(
+                                "ImagePath",
+                                "Pack/Factions/" + faction + "/Strategy/Messages/Images/advice"
+                            )
+                        ),
+                        new XElement(
+                            "MessageDetailImageTheme",
+                            new XElement("Key", "ships_arrived"),
+                            new XElement(
+                                "ImagePath",
+                                "Pack/Factions/"
+                                    + faction
+                                    + "/Strategy/Messages/Images/units-arrive"
+                            )
+                        )
+                    )
+                )
+            );
+            project.SetDocumentText(theme.Catalog.Document, xml.ToString());
+            navigation.Render(project.GetCatalogs());
+            return navigation.Find("factions/" + faction);
         }
 
         /// <summary>
