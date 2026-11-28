@@ -209,6 +209,13 @@ namespace Rebellion.Tactical
                 CreateCategory(free);
                 return;
             }
+            if (Kind == TacticalCombatSelectionKind.CapitalShips && !extend && !unit.IsFighter)
+            {
+                List<TacticalCombatGroup> groups = new();
+                ApplyToSelectedGroups(groups.Add);
+                _session.SetCoordinatedTarget(groups, unit);
+                return;
+            }
             ApplyToSelectedGroups(group =>
                 SetEnemyTarget(group, unit, extend, false, 0x3b, 0xb5, notify: false)
             );

@@ -483,7 +483,7 @@ namespace Rebellion.Tactical
             /// <param name="run">The optional fighter attack sequence.</param>
             /// <param name="runState">The requested fighter attack phase.</param>
             /// <param name="value">The requested group behavior.</param>
-            /// <param name="position">The requested navigation point.</param>
+            /// <param name="position">The navigation point or firing position relative to the target.</param>
             public Command(
                 CommandKind kind,
                 CombatUnit source,

@@ -13,6 +13,7 @@ namespace Rebellion.Tactical
     /// </summary>
     public sealed partial class TacticalCombatGroup
     {
+        private const float FiringLaneTolerance = 5;
         private static readonly Comparer<CombatUnit> _registrationComparer =
             Comparer<CombatUnit>.Create(CompareRegistration);
         private readonly List<CombatUnit> _members = new();
@@ -24,6 +25,7 @@ namespace Rebellion.Tactical
         private readonly List<Vector3> _requestedWaypoints = new();
         private float _orbitPhase;
         private bool _primaryTargetLost;
+        private Vector3 _attackApproachDirection;
         public int ID { get; }
         public CombatSide Side { get; }
         public Vector3 SideLane { get; }
@@ -153,6 +155,8 @@ namespace Rebellion.Tactical
                 RequestedFormation = RequestedFormation,
                 OrbitPhase = _orbitPhase,
                 PrimaryTargetLost = _primaryTargetLost,
+                AttackApproachDirection =
+                    _attackApproachDirection == Vector3.Zero ? null : _attackApproachDirection,
                 MinimumRange = Engagement.MinimumRange,
                 MaximumRange = Engagement.MaximumRange,
                 MovementDistance = Engagement.MovementDistance,
@@ -196,6 +200,7 @@ namespace Rebellion.Tactical
                 ActiveCloseAttack = state.ActiveCloseAttack,
                 RequestedFormation = state.RequestedFormation,
                 _orbitPhase = state.OrbitPhase,
+                _attackApproachDirection = state.AttackApproachDirection ?? Vector3.Zero,
             };
             group._members.AddRange(state.Members.Select(session.GetUnit));
             group._requestedMembers.Clear();
@@ -367,6 +372,8 @@ namespace Rebellion.Tactical
         /// <param name="order">The due behavior order.</param>
         internal void ApplyOrder(TacticalCombatOrder order)
         {
+            if (order != TacticalCombatOrder.None)
+                _attackApproachDirection = Vector3.Zero;
             if (ActiveOrder == TacticalCombatOrder.HoldFire)
                 _targets.Clear();
             ActiveOrder = order;
@@ -418,14 +425,24 @@ namespace Rebellion.Tactical
         /// </summary>
         /// <param name="target">The designated target.</param>
         /// <param name="append">Whether to extend the active list.</param>
-        internal void ApplyTarget(CombatUnit target, bool append)
+        /// <param name="relativeFiringPosition">The firing position relative to the target.</param>
+        internal void ApplyTarget(
+            CombatUnit target,
+            bool append,
+            Vector3 relativeFiringPosition = default
+        )
         {
+            CombatUnit previous = PrimaryTarget;
             if (!append)
             {
                 _targets.Clear();
                 _primaryTargetLost = false;
             }
             InsertTarget(_targets, target);
+            if (!append)
+                _attackApproachDirection = TacticalCombatGeometry.Normalize(relativeFiringPosition);
+            else if (PrimaryTarget != previous)
+                _attackApproachDirection = Vector3.Zero;
             RebuildFiringTargets(null);
         }
 
@@ -447,6 +464,8 @@ namespace Rebellion.Tactical
                 _requestedTargets.Remove(target);
             else
             {
+                if (target == PrimaryTarget)
+                    _attackApproachDirection = Vector3.Zero;
                 _targets.Remove(target);
                 _primaryTargetLost = false;
                 RebuildFiringTargets(null);
@@ -678,7 +697,7 @@ namespace Rebellion.Tactical
             if (IsFighterGroup)
                 AdvanceFighterEngagement(target, elapsedMilliseconds);
             else
-                AdvanceCapitalEngagement(target, elapsedMilliseconds, appliedGroups);
+                AdvanceCapitalEngagement(target, elapsedMilliseconds, battleDepth, appliedGroups);
         }
 
         /// <summary>
@@ -832,10 +851,12 @@ namespace Rebellion.Tactical
         /// </summary>
         /// <param name="target">The designated opposing unit.</param>
         /// <param name="elapsedMilliseconds">The continuous movement interval.</param>
+        /// <param name="battleDepth">The span used to bound the formation's approach.</param>
         /// <param name="appliedGroups">The encounter's applied group membership.</param>
         private void AdvanceCapitalEngagement(
             CombatUnit target,
             float elapsedMilliseconds,
+            float battleDepth,
             IReadOnlyDictionary<CombatUnit, TacticalCombatGroup> appliedGroups
         )
         {
@@ -850,6 +871,37 @@ namespace Rebellion.Tactical
                 heading = TacticalCombatGeometry.NormalizeWithStoredScale(delta);
             float distance = TacticalCombatGeometry.GetMovementLength(delta);
             double buffered = (double)distance + 2;
+            if (
+                _attackApproachDirection != Vector3.Zero
+                && !ActiveCloseAttack
+                && !IsAutomated
+                && target.IsTargetable
+                && Engagement.FiringPositionRange > 0
+            )
+            {
+                Vector3 point =
+                    target.Position + _attackApproachDirection * Engagement.FiringPositionRange;
+                float bound = battleDepth * 0.6666667f;
+                if (
+                    Math.Abs(point.X) <= bound
+                    && Math.Abs(point.Y) <= bound
+                    && Math.Abs(point.Z) <= bound
+                )
+                {
+                    float depth = Vector3.Dot(-delta, _attackApproachDirection);
+                    if (
+                        buffered >= Engagement.MinimumRange
+                        && buffered <= Engagement.MaximumRange
+                        && depth >= 0
+                        && (-delta - _attackApproachDirection * depth).LengthSquared()
+                            <= FiringLaneTolerance * FiringLaneTolerance
+                    )
+                        Formation.Stop();
+                    else
+                        Formation.MoveTowards(point, elapsedMilliseconds, 1, heading);
+                    return;
+                }
+            }
             if (buffered >= Engagement.MinimumRange && buffered <= Engagement.MaximumRange)
             {
                 Formation.Stop();

@@ -33,6 +33,20 @@ namespace Rebellion.Tactical
         public int StableUpdates { get; private set; }
         public IReadOnlyList<CombatUnit> Members { get; }
 
+        internal float GetHalfSpan(bool vertical)
+        {
+            float span = 0;
+            foreach ((CombatUnit unit, Member member) in _members)
+                span = Math.Max(
+                    span,
+                    vertical
+                        ? Math.Abs(member.Offset.Y) + unit.HalfHeight
+                        : new Vector2(member.Offset.X, member.Offset.Z).Length()
+                            + unit.CollisionRadius
+                );
+            return span;
+        }
+
         /// <summary>
         /// Restores the visible marker without integrating local movement or collision recovery.
         /// </summary>

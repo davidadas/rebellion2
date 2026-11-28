@@ -240,7 +240,15 @@ namespace Rebellion.Tactical
         /// <param name="group">The attacking group.</param>
         /// <param name="target">The designated encounter unit.</param>
         /// <param name="append">Whether to append to the existing target list.</param>
-        public void SetTarget(TacticalCombatGroup group, CombatUnit target, bool append = false)
+        public void SetTarget(TacticalCombatGroup group, CombatUnit target, bool append = false) =>
+            SetTarget(group, target, append, Vector3.Zero);
+
+        private void SetTarget(
+            TacticalCombatGroup group,
+            CombatUnit target,
+            bool append,
+            Vector3 relativeFiringPosition
+        )
         {
             ValidateGroup(group);
             if (
@@ -254,7 +262,14 @@ namespace Rebellion.Tactical
                 );
             group.RequestTarget(target, append);
             QueueCommand(
-                new Command(CommandKind.Target, null, target, group: group, append: append)
+                new Command(
+                    CommandKind.Target,
+                    null,
+                    target,
+                    group: group,
+                    append: append,
+                    position: relativeFiringPosition
+                )
             );
         }
 

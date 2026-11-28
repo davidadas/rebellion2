@@ -51,6 +51,40 @@ namespace Rebellion.Tests.Tactical
         }
 
         [Test]
+        public void Advance_AssignedFiringLane_ApproachesAndHoldsAtRange()
+        {
+            CombatUnit member = CreateCapital(1, new[] { 1, 1, 1, 1, 35 });
+            member.Position = new Vector3(0, 0, -30);
+            CombatUnit target = CreateCapital(
+                1000001,
+                new[] { 0, 0, 0, 0, 0 },
+                CombatSide.Defender
+            );
+            TacticalCombatGroup group = new(10, new[] { member }, Vector3.UnitZ);
+            Vector3 firingPosition = new(0, 10, -30);
+            group.ApplyTarget(target, false, firingPosition);
+            group.Refresh(new[] { member, target }, 0);
+
+            group.Advance(1000, 100, 0);
+
+            Assert.Greater(group.Formation.Position.Y, 0);
+            Vector3 settled =
+                Vector3.Normalize(firingPosition) * group.Engagement.FiringPositionRange;
+            group.Formation.SetPosition(settled);
+            target.Position = new Vector3(0, 0, -3);
+
+            group.Advance(1000, 100, 0);
+
+            Assert.AreEqual(settled, group.Formation.Position);
+            Assert.AreEqual(Vector3.Zero, group.Formation.Velocity);
+            Assert.IsTrue(group.CaptureState(true).AttackApproachDirection.HasValue);
+
+            group.RemoveTarget(target, requested: false);
+
+            Assert.IsNull(group.CaptureState(true).AttackApproachDirection);
+        }
+
+        [Test]
         public void GetMemberMovement_StandOff_StopsWithinTheOriginalFormationTolerance()
         {
             CombatUnit leader = CreateCapital(1, new[] { 1, 1, 1, 1, 17 });

@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Results;
 using Rebellion.Tactical.Synchronization;
@@ -9,6 +11,120 @@ namespace Rebellion.Tactical
 {
     public sealed partial class TacticalCombatSession
     {
+        /// <summary>
+        /// Gives selected formations a shared target and separate firing positions.
+        /// </summary>
+        internal void SetCoordinatedTarget(
+            IReadOnlyList<TacticalCombatGroup> groups,
+            CombatUnit target
+        )
+        {
+            TacticalCombatEngagement engagement = new();
+            List<(TacticalCombatGroup Group, float Range)> formations = new();
+            foreach (TacticalCombatGroup group in groups)
+            {
+                SetOrder(group, TacticalCombatOrder.None);
+                if (group.CloseAttack)
+                    continue;
+                engagement.Update(group.RequestedMembers, target, false);
+                if (engagement.FiringPositionRange > 0)
+                    formations.Add((group, engagement.FiringPositionRange));
+            }
+            Dictionary<TacticalCombatGroup, Vector3> positions = GetFiringPositions(
+                formations,
+                target.Position
+            );
+            foreach (TacticalCombatGroup group in groups)
+                SetTarget(group, target, false, positions.GetValueOrDefault(group));
+        }
+
+        private static Dictionary<TacticalCombatGroup, Vector3> GetFiringPositions(
+            List<(TacticalCombatGroup Group, float Range)> formations,
+            Vector3 target
+        )
+        {
+            Dictionary<TacticalCombatGroup, Vector3> positions = new();
+            if (formations.Count < 2)
+                return positions;
+
+            Vector3 center = Vector3.Zero;
+            foreach (var entry in formations)
+                center += entry.Group.Formation.Position;
+            center /= formations.Count;
+            Vector3 bearing = center - target;
+            bearing.Y = 0;
+            if (bearing == Vector3.Zero)
+                return positions;
+            bearing = Vector3.Normalize(bearing);
+            if (
+                formations.Any(entry =>
+                    Vector3.Dot(entry.Group.Formation.Position - target, bearing) < 0
+                )
+            )
+                return positions;
+
+            Vector3 across = Vector3.Cross(Vector3.UnitY, bearing);
+            float horizontalSpread = formations.Max(entry =>
+                Math.Abs(Vector3.Dot(entry.Group.Formation.Position - center, across))
+            );
+            float verticalSpread = formations.Max(entry =>
+                Math.Abs(entry.Group.Formation.Position.Y - center.Y)
+            );
+            bool vertical = verticalSpread > horizontalSpread;
+            Vector3 axis = vertical ? Vector3.UnitY : across;
+            var ordered = formations
+                .Select(entry =>
+                    (
+                        entry.Group,
+                        entry.Range,
+                        Preferred: Vector3.Dot(entry.Group.Formation.Position - center, axis)
+                    )
+                )
+                .OrderBy(entry => entry.Preferred)
+                .ThenBy(entry => entry.Group.ID)
+                .ToArray();
+
+            float[] offsets = new float[ordered.Length];
+            float lastEdge = float.NegativeInfinity;
+            double totalShift = 0;
+            for (int index = 0; index < ordered.Length; index++)
+            {
+                var entry = ordered[index];
+                float halfSpan = entry.Group.Formation.GetHalfSpan(vertical) + 0.75f;
+                float offset = Math.Max(entry.Preferred, lastEdge + halfSpan);
+                offsets[index] = offset;
+                lastEdge = offset + halfSpan;
+                totalShift += offset - entry.Preferred;
+            }
+
+            float centerShift = (float)(totalShift / ordered.Length);
+            float scale = 1;
+            bool duplicatePosition = false;
+            HashSet<(float Range, float Offset)> occupied = new();
+            for (int index = 0; index < ordered.Length; index++)
+            {
+                float offset = offsets[index] - centerShift;
+                float distance = Math.Abs(offset);
+                float limit = 0.75f * ordered[index].Range;
+                if (distance > limit)
+                    scale = Math.Min(scale, limit / distance);
+                if (!occupied.Add((ordered[index].Range, Math.Clamp(offset, -limit, limit))))
+                    duplicatePosition = true;
+            }
+
+            // Compress the spread together if the firing radius would put two groups in one spot.
+            for (int index = 0; index < ordered.Length; index++)
+            {
+                var entry = ordered[index];
+                float offset = offsets[index] - centerShift;
+                float limit = 0.75f * entry.Range;
+                offset = duplicatePosition ? offset * scale : Math.Clamp(offset, -limit, limit);
+                float depth = MathF.Sqrt(entry.Range * entry.Range - offset * offset);
+                positions.Add(entry.Group, bearing * depth + axis * offset);
+            }
+            return positions;
+        }
+
         /// <summary>
         /// Checks withdrawal eligibility against the live battle's gravity wells and movement systems.
         /// </summary>

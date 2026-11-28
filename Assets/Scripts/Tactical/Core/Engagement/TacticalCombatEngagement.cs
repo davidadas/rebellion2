@@ -10,6 +10,7 @@ namespace Rebellion.Tactical
     /// </summary>
     public sealed class TacticalCombatEngagement
     {
+        private const float UnarmedMaximumRange = 999999;
         private static readonly HardpointWeaponType[] _attackOrder =
         {
             HardpointWeaponType.IonCannon,
@@ -27,6 +28,10 @@ namespace Rebellion.Tactical
         public float MinimumRange { get; private set; }
         public float MaximumRange { get; private set; }
         public float MovementDistance { get; private set; } = 5;
+        internal float FiringPositionRange =>
+            MaximumRange < UnarmedMaximumRange && MaximumRange >= MinimumRange && MaximumRange > 2
+                ? Math.Max(MinimumRange, MaximumRange - 0.75f) - 2
+                : 0;
 
         /// <summary>
         /// Restores the engagement window that was last calculated during a system update.
@@ -107,7 +112,7 @@ namespace Rebellion.Tactical
                 float fallback = Math.Max(targetRange * 1.2f, 10);
                 MovementDistance = fallback;
                 MinimumRange = fallback;
-                MaximumRange = 999999;
+                MaximumRange = UnarmedMaximumRange;
             }
             if (MaximumRange == 0)
                 MaximumRange = 10;

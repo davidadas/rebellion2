@@ -653,7 +653,7 @@ namespace Rebellion.Tactical
                     {
                         if (command.Kind == CommandKind.Target)
                         {
-                            registered.ApplyTarget(target, command.Append);
+                            registered.ApplyTarget(target, command.Append, command.Position);
                             if (!command.Append && HasCategoryAttackOrder(registered))
                                 _pendingAttackOrders.Add(registered);
                         }
