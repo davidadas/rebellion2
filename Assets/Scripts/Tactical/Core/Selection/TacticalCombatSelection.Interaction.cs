@@ -14,6 +14,15 @@ namespace Rebellion.Tactical
         /// <param name="command">The captured panel object and traversal direction.</param>
         private void ApplyDisplayMode(DisplayModeCommand command)
         {
+            if (Kind == TacticalCombatSelectionKind.CapitalShips)
+            {
+                int current = _members.IndexOf(command.Unit);
+                if (current >= 0)
+                    _inspected = _members[
+                        (current + (command.Next ? 1 : _members.Count - 1)) % _members.Count
+                    ];
+                return;
+            }
             List<CombatUnit> candidates = new();
             bool category = Kind == TacticalCombatSelectionKind.ObjectGroup;
             if (category)
@@ -79,6 +88,7 @@ namespace Rebellion.Tactical
                     HandleSingleObject(unit, extend);
                     break;
                 case TacticalCombatSelectionKind.MultipleObjects:
+                case TacticalCombatSelectionKind.CapitalShips:
                     HandleMultipleObject(unit, extend);
                     break;
                 case TacticalCombatSelectionKind.ObjectGroup:
@@ -147,6 +157,11 @@ namespace Rebellion.Tactical
             {
                 if (extend)
                 {
+                    if (
+                        Kind == TacticalCombatSelectionKind.CapitalShips
+                        && !CanSelectCapitalShip(unit)
+                    )
+                        return;
                     bool removed = _members.Remove(unit);
                     if (!removed)
                         AddObject(_members, unit);
@@ -158,7 +173,7 @@ namespace Rebellion.Tactical
                 }
                 if (!CanDesignateFriendly(unit))
                     return;
-                int category = FindFreeCategory();
+                int category = FindOrderCategory();
                 if (category >= 0)
                 {
                     if (_members.Any(member => member.Index == (unit.Index != 0 ? 1 : 0)))
@@ -170,7 +185,15 @@ namespace Rebellion.Tactical
                         return;
                     }
                 }
-                Inspect(unit);
+                else
+                    ApplyToSelectedGroups(
+                        group =>
+                        {
+                            _session.SetTarget(group, unit);
+                            _session.SetOrder(group, TacticalCombatOrder.HoldFire);
+                        },
+                        except: unit
+                    );
                 return;
             }
             if (!CanDesignateEnemy(unit))
@@ -178,7 +201,7 @@ namespace Rebellion.Tactical
                 Inspect(unit);
                 return;
             }
-            int free = FindFreeCategory();
+            int free = FindOrderCategory();
             if (free >= 0)
             {
                 Notify(0x3c + free, 0xb6 + free);
@@ -186,11 +209,9 @@ namespace Rebellion.Tactical
                 CreateCategory(free);
                 return;
             }
-            CombatUnit first = _members[0];
-            Notify(0x84, 0x102);
-            foreach (CombatUnit member in _members)
-                _session.SetTarget(_session.CreateGroup(new[] { member }), unit, true);
-            Inspect(first);
+            ApplyToSelectedGroups(group =>
+                SetEnemyTarget(group, unit, extend, false, 0x3b, 0xb5, notify: false)
+            );
         }
 
         /// <summary>
@@ -226,7 +247,7 @@ namespace Rebellion.Tactical
             }
             if (group.RequestedMembers.Contains(unit))
             {
-                int free = FindFreeCategory();
+                int free = FindOrderCategory();
                 if (free >= 0)
                 {
                     _members.Clear();
@@ -286,13 +307,15 @@ namespace Rebellion.Tactical
         /// <param name="fighter">Whether this is a proximity-category operation.</param>
         /// <param name="allianceMessage">The Alliance acknowledgment base.</param>
         /// <param name="empireMessage">The Empire acknowledgment base.</param>
+        /// <param name="notify">Whether to acknowledge this group individually.</param>
         private void SetEnemyTarget(
             TacticalCombatGroup group,
             CombatUnit unit,
             bool extend,
             bool fighter,
             int allianceMessage,
-            int empireMessage
+            int empireMessage,
+            bool notify = true
         )
         {
             if (extend && group.RequestedTargets.Contains(unit))
@@ -301,7 +324,8 @@ namespace Rebellion.Tactical
                 return;
             }
             if (
-                (!extend || group.RequestedTargets.Count == 0)
+                notify
+                && (!extend || group.RequestedTargets.Count == 0)
                 && group.RequestedWaypoints.Count == 0
             )
             {
@@ -341,9 +365,9 @@ namespace Rebellion.Tactical
                 }
                 return;
             }
-            if (Kind == TacticalCombatSelectionKind.MultipleObjects)
+            if (IsMultiSelection)
             {
-                int free = FindFreeCategory();
+                int free = FindOrderCategory();
                 if (free >= 0)
                 {
                     Notify(0x22 + free, 0x9c + free);
@@ -352,11 +376,17 @@ namespace Rebellion.Tactical
                 }
                 else
                 {
-                    CombatUnit first = _members[0];
-                    Notify(0x84, 0x102);
-                    foreach (CombatUnit unit in _members)
-                        _session.SetWaypoint(_session.CreateGroup(new[] { unit }), point, true);
-                    Inspect(first);
+                    ApplyToSelectedGroups(group =>
+                    {
+                        if (extend && group.RequestedWaypoints.Contains(point))
+                            _session.RemoveWaypoint(group, point);
+                        else
+                        {
+                            if (!extend)
+                                _session.SetOrder(group, TacticalCombatOrder.None);
+                            _session.SetWaypoint(group, point, extend);
+                        }
+                    });
                 }
                 return;
             }

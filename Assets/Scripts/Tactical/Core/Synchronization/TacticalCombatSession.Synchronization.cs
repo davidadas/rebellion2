@@ -231,6 +231,24 @@ namespace Rebellion.Tactical
                     case TacticalCombatCommandKind.Waypoint:
                         selection.QueueWaypoint(command.Waypoint.ToVector(), command.Extend);
                         break;
+                    case TacticalCombatCommandKind.SelectCapitalShips:
+                        if (
+                            !IsSideDirectControlEnabled(authenticatedSide)
+                            || command.UnitIndices == null
+                            || command.UnitIndices.Length > _units.Count
+                        )
+                            return false;
+                        HashSet<int> indices = new(command.UnitIndices);
+                        CombatUnit[] ships = _units
+                            .Where(unit => indices.Remove(unit.Index))
+                            .ToArray();
+                        if (
+                            ships.Length != command.UnitIndices.Length
+                            || ships.Any(unit => !selection.OwnsCapitalShip(unit))
+                        )
+                            return false;
+                        selection.QueueCapitalShipSelection(ships);
+                        break;
                     case TacticalCombatCommandKind.Clear:
                         selection.QueueClear();
                         break;

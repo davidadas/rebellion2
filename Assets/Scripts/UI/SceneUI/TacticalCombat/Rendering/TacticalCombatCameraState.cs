@@ -27,6 +27,7 @@ namespace Rebellion.Tactical.Rendering
         private const float OverviewField = 0.2f;
         private const float ZoomScalePerNotch = 0.965f;
         private const float ZoomResponseSeconds = 0.055f;
+        private const float MaxBufferedZoomNotches = 2.5f;
         private const float MaxZoomLogChangePerSecond = 1.2f;
         private readonly int _defaultYaw;
         private readonly float _distance;
@@ -263,10 +264,19 @@ namespace Rebellion.Tactical.Rendering
             if (!float.IsFinite(notches) || notches == 0)
                 return;
 
+            float field = Field;
+            float pending = _zoomTarget ?? field;
+            if (notches > 0 ? pending > field : pending < field)
+                pending = field;
+            float range = Mathf.Pow(ZoomScalePerNotch, MaxBufferedZoomNotches);
             float target = ClampZoomField(
-                (_zoomTarget ?? Field) * Mathf.Pow(ZoomScalePerNotch, notches)
+                Mathf.Clamp(
+                    pending * Mathf.Pow(ZoomScalePerNotch, notches),
+                    field * range,
+                    field / range
+                )
             );
-            _zoomTarget = target == Field ? null : target;
+            _zoomTarget = target == field ? null : target;
         }
 
         internal void AdvanceZoom(float elapsedSeconds)
@@ -285,8 +295,19 @@ namespace Rebellion.Tactical.Rendering
                 field = target;
                 CancelZoom();
             }
+            ApplyZoomField(field);
+        }
+
+        internal void ZoomHeld(float notches)
+        {
+            CancelZoom();
+            ApplyZoomField(ClampZoomField(Field * Mathf.Pow(ZoomScalePerNotch, notches)));
+        }
+
+        private void ApplyZoomField(float field)
+        {
             if (!IsCategoryView)
-                _zoomLevel += Math.Log((double)field / previous, 1 / 0.9);
+                _zoomLevel += Math.Log((double)field / Field, 1 / 0.9);
             SetField(field);
         }
 

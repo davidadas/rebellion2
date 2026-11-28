@@ -101,6 +101,51 @@ namespace Rebellion.Tests.Tactical
         }
 
         [Test]
+        public void QueueCapitalShipSelection_Replica_SelectsAndOrdersExactlyItsOwnShips()
+        {
+            TacticalCombatSession authority = CreateAuthority(additionalDefender: true);
+            TacticalCombatSession replica = CreateReplica(additionalDefender: true);
+            CombatUnit first = replica.GetUnit("alliance");
+            CombatUnit second = replica.GetUnit("alliance-wing");
+            CombatUnit hostFirst = authority.GetUnit(first.InstanceID);
+            CombatUnit hostSecond = authority.GetUnit(second.InstanceID);
+            TacticalCombatGroup firstFormation = authority.GetRequestedGroup(hostFirst);
+            TacticalCombatGroup secondFormation = authority.GetRequestedGroup(hostSecond);
+            CombatUnit enemy = authority.GetUnit("empire");
+            TacticalCombatGroup enemyGroup = authority.GetRequestedGroup(enemy);
+            TacticalCombatCommand request = null;
+            replica.SynchronizedCommandRequested += command => request = command;
+
+            replica.Selection.QueueCapitalShipSelection(new[] { second, first });
+            Assert.IsEmpty(replica.Selection.Members);
+            request = JsonUtility.FromJson<TacticalCombatCommand>(JsonUtility.ToJson(request));
+            Assert.IsTrue(authority.ApplySynchronizedCommand(CombatSide.Defender, request));
+            Assert.IsFalse(
+                authority.ApplySynchronizedCommand(
+                    CombatSide.Defender,
+                    new()
+                    {
+                        Kind = TacticalCombatCommandKind.SelectCapitalShips,
+                        UnitIndices = new[] { first.Index, enemy.Index },
+                    }
+                )
+            );
+            replica.ApplySnapshot(authority.CaptureSnapshot(1));
+            Assert.AreEqual(TacticalCombatSelectionKind.CapitalShips, replica.Selection.Kind);
+            CollectionAssert.AreEqual(new[] { first, second }, replica.Selection.Members);
+            Assert.IsEmpty(authority.Selection.Members);
+
+            replica.Selection.RequestOrder(TacticalCombatOrder.AttackCapitalShips);
+            Assert.IsTrue(authority.ApplySynchronizedCommand(CombatSide.Defender, request));
+            Assert.AreSame(firstFormation, authority.GetRequestedGroup(hostFirst));
+            Assert.AreSame(secondFormation, authority.GetRequestedGroup(hostSecond));
+            Assert.AreEqual(TacticalCombatOrder.AttackCapitalShips, firstFormation.Order);
+            Assert.AreEqual(TacticalCombatOrder.AttackCapitalShips, secondFormation.Order);
+            Assert.AreSame(enemyGroup, authority.GetRequestedGroup(enemy));
+            Assert.AreEqual(TacticalCombatOrder.None, enemyGroup.Order);
+        }
+
+        [Test]
         public void ApplySnapshot_RemoteSelection_RestoresLocalFactionContextWithoutAdvancingRandom()
         {
             TacticalCombatSession authority = CreateAuthority();

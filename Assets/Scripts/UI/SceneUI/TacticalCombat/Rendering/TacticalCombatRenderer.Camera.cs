@@ -37,6 +37,12 @@ namespace Rebellion.Tactical.Rendering
 
         internal void QueueZoom(float notches) => QueueZoom(ViewportCenter, notches);
 
+        internal void ZoomHeld(float notches)
+        {
+            _cameraState.ZoomHeld(notches);
+            UpdateCamera();
+        }
+
         internal void AdvanceZoom(float elapsedSeconds)
         {
             if (!_cameraState.IsZooming || elapsedSeconds <= 0)

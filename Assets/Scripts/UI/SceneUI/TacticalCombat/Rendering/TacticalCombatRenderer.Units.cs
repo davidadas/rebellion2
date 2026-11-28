@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Rebellion.Game.Combat;
 using Rebellion.UI;
 using UnityEngine;
@@ -271,27 +272,41 @@ namespace Rebellion.Tactical.Rendering
                             if (!ReferenceEquals(unit, primary) && selection.IsDisplayObject(unit))
                                 _factionBoxes.Add(unit);
                     break;
+                case TacticalCombatSelectionKind.MultipleObjects:
+                case TacticalCombatSelectionKind.CapitalShips:
                 case TacticalCombatSelectionKind.ObjectGroup:
                 case TacticalCombatSelectionKind.FighterGroup:
                     foreach (CombatUnit unit in selection.Members)
                         if (selection.IsDisplayObject(unit))
                         {
                             bool yellow =
-                                selection.Kind == TacticalCombatSelectionKind.ObjectGroup
+                                selection.Kind != TacticalCombatSelectionKind.FighterGroup
                                 && ReferenceEquals(unit, primary);
                             (yellow ? _yellowBoxes : _factionBoxes).Add(unit);
                         }
-                    break;
-                case TacticalCombatSelectionKind.MultipleObjects:
-                    _yellowBoxes.UnionWith(selection.Members);
                     break;
                 case TacticalCombatSelectionKind.EnemyInspection
                     when selection.IsDisplayObject(primary):
                     _factionBoxes.Add(primary);
                     break;
             }
+
+            if (selection.IsMultiSelection)
+            {
+                foreach (TacticalCombatGroup group in selection.Groups)
+                    AddTargetBoxes(selection, group.RequestedTargets);
+            }
+            else
+                AddTargetBoxes(selection, selection.Targets);
+        }
+
+        private void AddTargetBoxes(
+            TacticalCombatSelection selection,
+            IReadOnlyList<CombatUnit> targets
+        )
+        {
             bool first = true;
-            foreach (CombatUnit target in selection.Targets)
+            foreach (CombatUnit target in targets)
             {
                 if (!selection.IsDisplayObject(target))
                     continue;

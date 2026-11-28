@@ -33,6 +33,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             _applicationMenuOpen = open;
             if (open)
             {
+                _view.CancelViewportSelection();
                 if (_ready)
                     _view.Renderer.CancelZoom();
                 foreach (TacticalCombatHudControl definition in TacticalCombatHudLayout.Controls)
@@ -166,32 +167,11 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                 _view.Renderer.ApplyCameraCommand(command);
         }
 
-        /// <summary>
-        /// Translates a screen pointer into normalized battle viewport coordinates.
-        /// </summary>
-        /// <param name="position">The pointer position in screen pixels.</param>
-        /// <param name="eventCamera">The camera of the input canvas.</param>
-        /// <returns>The normalized point.</returns>
-        private Vector2 GetViewportPoint(Vector2 position, Camera eventCamera)
-        {
-            RectTransformUtility.ScreenPointToLocalPointInRectangle(
-                _view.Viewport,
-                position,
-                eventCamera,
-                out Vector2 local
-            );
-            Rect rect = _view.Viewport.rect;
-            return new Vector2(
-                (local.x - rect.xMin) / rect.width,
-                (local.y - rect.yMin) / rect.height
-            );
-        }
-
         private void HandleViewportScroll(PointerEventData eventData)
         {
             if (!CanUseBattleInput || eventData.scrollDelta.y == 0)
                 return;
-            Vector2 point = GetViewportPoint(eventData.position, eventData.enterEventCamera);
+            Vector2 point = _view.GetViewportPoint(eventData.position, eventData.enterEventCamera);
             _view.Renderer.QueueZoom(point, Mathf.Clamp(eventData.scrollDelta.y, -8f, 8f));
         }
 
@@ -199,9 +179,15 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         {
             if (!CanUseBattleInput)
                 return;
+            if (eventData.button == PointerEventData.InputButton.Left)
+            {
+                if (_session.IsDirectControlEnabled)
+                    _view.ShowSelectionBox(eventData);
+                return;
+            }
             Camera camera = eventData.pressEventCamera;
-            Vector2 previous = GetViewportPoint(eventData.position - eventData.delta, camera);
-            Vector2 current = GetViewportPoint(eventData.position, camera);
+            Vector2 previous = _view.GetViewportPoint(eventData.position - eventData.delta, camera);
+            Vector2 current = _view.GetViewportPoint(eventData.position, camera);
             Vector2 drag = current - previous;
             if (eventData.button == PointerEventData.InputButton.Right)
                 _view.Renderer.Orbit(new Vector2(drag.x, -drag.y) * MouseOrbitStepsPerViewport);
@@ -220,7 +206,18 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                     out float steps
                 ) && TryCameraControl(control, out TacticalCombatCameraCommand command)
             )
-                ApplyCameraCommand(command, steps);
+            {
+                if (
+                    command
+                    is TacticalCombatCameraCommand.ZoomIn
+                        or TacticalCombatCameraCommand.ZoomOut
+                )
+                    _view.Renderer.ZoomHeld(
+                        command == TacticalCombatCameraCommand.ZoomIn ? steps : -steps
+                    );
+                else
+                    ApplyCameraCommand(command, steps);
+            }
 
             Keyboard keyboard = Keyboard.current;
             Vector2 orbit = TacticalCombatKeyboard.GetOrbitDirection(keyboard);
@@ -238,7 +235,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         }
 
         /// <summary>
-        /// Queues selection from a primary press or a completed secondary click.
+        /// Queues selection or orders from a completed viewport click.
         /// </summary>
         /// <param name="eventData">The source viewport gesture.</param>
         private void HandleViewportSelection(PointerEventData eventData)
@@ -246,10 +243,9 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             if (!CanUseBattleInput || _session.IsArriving)
                 return;
             bool right = eventData.button == PointerEventData.InputButton.Right;
-            Vector2 position = right ? eventData.pressPosition : eventData.position;
             bool extend = Keyboard.current?.ctrlKey.isPressed == true;
             bool hit = _view.Renderer.TryPickNeighborhood(
-                GetViewportPoint(position, eventData.pressEventCamera),
+                _view.GetViewportPoint(eventData.pressPosition, eventData.pressEventCamera),
                 right,
                 out CombatUnit unit,
                 out Vector3N waypoint
@@ -267,6 +263,16 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                 else
                     _session.Selection.QueueWaypoint(waypoint, extend);
             }
+            _hudRefresh = 0;
+        }
+
+        private void HandleViewportBoxSelection(Rect bounds)
+        {
+            if (!CanUseBattleInput || !_session.IsDirectControlEnabled)
+                return;
+            _session.Selection.QueueCapitalShipSelection(
+                _view.Renderer.GetCapitalShipsInViewport(bounds)
+            );
             _hudRefresh = 0;
         }
 
@@ -358,7 +364,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                 TacticalCombatSelectionKind kind = _session.Selection.Kind;
                 if (
                     _session.GetObjectGroup(_session.PlayerSide, category) != null
-                    || kind == TacticalCombatSelectionKind.MultipleObjects
+                    || _session.Selection.IsMultiSelection
                     || kind == TacticalCombatSelectionKind.SingleObject
                         && _session.IsDirectControlEnabled
                 )
@@ -378,18 +384,11 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         }
 
         /// <summary>
-        /// Resolves the current requested owner without promoting copied highlights into command membership.
+        /// Reads the inspected ship's requested orders when the selection has no shared category.
         /// </summary>
-        /// <returns>The context's requested owner, or null for a temporary multi-selection.</returns>
+        /// <returns>The requested owner of the category or inspected ship.</returns>
         private TacticalCombatGroup SelectedRequestedGroup() =>
-            _session.Selection.Kind == TacticalCombatSelectionKind.MultipleObjects
-                ? null
-                : _session.Selection.Group
-                    ?? (
-                        _session.Selection.PrimaryUnit is CombatUnit unit
-                            ? _session.GetRequestedGroup(unit)
-                            : null
-                    );
+            _session.Selection.Group ?? _session.GetRequestedGroup(_session.Selection.PrimaryUnit);
 
         /// <summary>
         /// Commits only the editor's confirmed mission, maneuver, and engagement choices.
@@ -402,11 +401,15 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             {
                 TacticalCombatGroup group = SelectedRequestedGroup();
                 TacticalCombatOrder order = _hud.GetPendingManeuver();
-                if (_hud.HasManeuverChanges && (group?.Order ?? TacticalCombatOrder.None) != order)
+                bool multiple = _session.Selection.IsMultiSelection;
+                if (
+                    _hud.HasManeuverChanges
+                    && (multiple || (group?.Order ?? TacticalCombatOrder.None) != order)
+                )
                     _session.Selection.RequestOrder(order);
                 if (
                     _hud.HasAttackModeChanges
-                    && (group == null || group.CloseAttack != _hud.PendingCloseAttack)
+                    && (multiple || group == null || group.CloseAttack != _hud.PendingCloseAttack)
                 )
                     _session.Selection.RequestAttackMode(_hud.PendingCloseAttack);
             }

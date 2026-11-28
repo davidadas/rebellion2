@@ -84,7 +84,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
     [DisallowMultipleComponent]
     public sealed class TacticalCombatView
         : MonoBehaviour,
-            IPointerDownHandler,
+            IPointerUpHandler,
             IPointerClickHandler,
             IScrollHandler,
             IInitializePotentialDragHandler,
@@ -188,6 +188,9 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         [SerializeField]
         private RawImage _viewport;
 
+        private RectTransform _selectionBox;
+        private bool _selectingInViewport;
+
         [SerializeField]
         private RawImage _background;
 
@@ -211,8 +214,8 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             );
         public TacticalCombatRenderer Renderer => _battleRenderer;
         public event Action<TacticalCombatControl> ControlRequested;
-        public event Action<PointerEventData> PointerPressed;
-        internal event Action<PointerEventData> ViewportRightClicked;
+        internal event Action<PointerEventData> ViewportClicked;
+        internal event Action<Rect> ViewportBoxSelected;
         internal event Action<PointerEventData> ViewportScrolled;
         internal event Action<PointerEventData> ViewportDragged;
         public event Func<KeyCode, bool, bool> KeyboardRequested;
@@ -801,38 +804,46 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             _background.color = texture != null ? Color.white : Color.black;
         }
 
-        /// <summary>
-        /// Routes a primary press originating inside the battle viewport.
-        /// </summary>
-        /// <param name="eventData">The viewport pointer event.</param>
-        public void OnPointerDown(PointerEventData eventData)
+        internal Vector2 GetViewportPoint(Vector2 position, Camera eventCamera)
         {
-            if (
-                eventData.button == PointerEventData.InputButton.Left
-                && RectTransformUtility.RectangleContainsScreenPoint(
-                    Viewport,
-                    eventData.position,
-                    eventData.pressEventCamera
-                )
-            )
-                PointerPressed?.Invoke(eventData);
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(
+                Viewport,
+                position,
+                eventCamera,
+                out Vector2 local
+            );
+            Rect rect = Viewport.rect;
+            return (local - rect.min) / rect.size;
+        }
+
+        public void OnPointerUp(PointerEventData eventData)
+        {
+            if (eventData.button != PointerEventData.InputButton.Left)
+                return;
+
+            // The input module clears click eligibility before releasing a canceled press.
+            bool complete = _selectingInViewport && eventData.eligibleForClick;
+            CancelViewportSelection();
+            if (!complete)
+                return;
+
+            if (IsDrag(eventData))
+                ViewportBoxSelected?.Invoke(GetSelectionBounds(eventData));
+            else if (eventData.pointerCurrentRaycast.gameObject == _viewport.gameObject)
+                ViewportClicked?.Invoke(eventData);
         }
 
         public void OnPointerClick(PointerEventData eventData)
         {
             if (
                 eventData.button != PointerEventData.InputButton.Right
-                || eventData.dragging
                 || eventData.pointerPressRaycast.gameObject != _viewport.gameObject
                 || eventData.pointerCurrentRaycast.gameObject != _viewport.gameObject
+                || IsDrag(eventData)
             )
                 return;
 
-            // Unity can receive the last position change and release in the same mouse sample.
-            float threshold = EventSystem.current?.pixelDragThreshold ?? 10;
-            float distanceSquared = (eventData.position - eventData.pressPosition).sqrMagnitude;
-            if (distanceSquared == 0 || distanceSquared < threshold * threshold)
-                ViewportRightClicked?.Invoke(eventData);
+            ViewportClicked?.Invoke(eventData);
         }
 
         public void OnScroll(PointerEventData eventData)
@@ -843,20 +854,87 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
 
         public void OnInitializePotentialDrag(PointerEventData eventData)
         {
-            if (!IsViewportDrag(eventData))
+            bool viewportPress = eventData.pointerPressRaycast.gameObject == _viewport.gameObject;
+            if (!viewportPress)
                 eventData.pointerDrag = null;
+            if (eventData.button == PointerEventData.InputButton.Left)
+                _selectingInViewport = viewportPress;
         }
 
         public void OnDrag(PointerEventData eventData)
         {
-            if (IsViewportDrag(eventData))
+            if (eventData.pointerPressRaycast.gameObject == _viewport.gameObject)
                 ViewportDragged?.Invoke(eventData);
         }
 
-        private bool IsViewportDrag(PointerEventData eventData) =>
-            eventData.button
-                is PointerEventData.InputButton.Middle
-                    or PointerEventData.InputButton.Right
-            && eventData.pointerPressRaycast.gameObject == _viewport.gameObject;
+        internal void ShowSelectionBox(PointerEventData eventData)
+        {
+            if (!_selectingInViewport)
+                return;
+            if (_selectionBox == null)
+            {
+                Image fill = new GameObject("Selection Box", typeof(Image)).GetComponent<Image>();
+                _selectionBox = fill.rectTransform;
+                _selectionBox.SetParent(Viewport, false);
+                _selectionBox.sizeDelta = Vector2.zero;
+                fill.raycastTarget = false;
+                fill.color = new Color(0.3f, 0.8f, 1f, 0.12f);
+                AddSelectionEdge(Vector2.zero, Vector2.right, new Vector2(0, 1.5f));
+                AddSelectionEdge(Vector2.up, Vector2.one, new Vector2(0, 1.5f));
+                AddSelectionEdge(Vector2.zero, Vector2.up, new Vector2(1.5f, 0));
+                AddSelectionEdge(Vector2.right, Vector2.one, new Vector2(1.5f, 0));
+            }
+
+            Rect bounds = GetSelectionBounds(eventData);
+            _selectionBox.anchorMin = bounds.min;
+            _selectionBox.anchorMax = bounds.max;
+            _selectionBox.anchoredPosition = Vector2.zero;
+            _selectionBox.gameObject.SetActive(true);
+        }
+
+        internal void CancelViewportSelection()
+        {
+            _selectingInViewport = false;
+            if (_selectionBox != null)
+                _selectionBox.gameObject.SetActive(false);
+        }
+
+        private void OnDisable() => CancelViewportSelection();
+
+        private void AddSelectionEdge(Vector2 min, Vector2 max, Vector2 size)
+        {
+            Image edge = new GameObject("Border", typeof(Image)).GetComponent<Image>();
+            RectTransform rect = edge.rectTransform;
+            rect.SetParent(_selectionBox, false);
+            rect.anchorMin = min;
+            rect.anchorMax = max;
+            rect.pivot = min;
+            rect.sizeDelta = size;
+            rect.anchoredPosition = Vector2.zero;
+            edge.color = new Color(0.4f, 0.85f, 1f, 0.9f);
+            edge.raycastTarget = false;
+        }
+
+        private Rect GetSelectionBounds(PointerEventData eventData)
+        {
+            Camera camera = eventData.pressEventCamera;
+            Vector2 start = GetViewportPoint(eventData.pressPosition, camera);
+            Vector2 end = GetViewportPoint(eventData.position, camera);
+            return Rect.MinMaxRect(
+                Mathf.Clamp01(Mathf.Min(start.x, end.x)),
+                Mathf.Clamp01(Mathf.Min(start.y, end.y)),
+                Mathf.Clamp01(Mathf.Max(start.x, end.x)),
+                Mathf.Clamp01(Mathf.Max(start.y, end.y))
+            );
+        }
+
+        private static bool IsDrag(PointerEventData eventData)
+        {
+            // The final position change can arrive in the same sample as the release.
+            float threshold = EventSystem.current?.pixelDragThreshold ?? 10;
+            float distanceSquared = (eventData.position - eventData.pressPosition).sqrMagnitude;
+            return eventData.dragging
+                || distanceSquared > 0 && distanceSquared >= threshold * threshold;
+        }
     }
 }

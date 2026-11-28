@@ -311,22 +311,58 @@ namespace Rebellion.Tests.Tactical
             Assert.IsTrue(playback.Loop);
         }
 
-        [Test]
-        public void QueueObject_MultiSelectionAndFullCategories_AssignsIndividualTargets()
+        [TestCase(true)]
+        [TestCase(false)]
+        public void CapitalShipSelection_OrdersPreserveFullySelectedFormations(bool fullCategories)
         {
-            Encounter encounter = Create(9);
-            SelectMultiple(encounter);
+            Encounter encounter = Create(11);
+            CombatUnit firstShip = encounter.Friendly[0];
+            CombatUnit wing = encounter.Friendly[8];
+            CombatUnit secondShip = encounter.Friendly[9];
+            CombatUnit unselected = encounter.Friendly[10];
+            TacticalCombatGroup formation = encounter.Session.GetRequestedGroup(firstShip);
+            TacticalCombatGroup unselectedGroup = encounter.Session.GetRequestedGroup(unselected);
+            encounter.Session.AddGroupMember(formation, wing);
+            encounter.Session.AddGroupMember(unselectedGroup, secondShip);
+            if (!fullCategories)
+                encounter.Session.SetObjectGroup(CombatSide.Attacker, 7, null);
+            TacticalCombatGroup slot = encounter.Session.GetObjectGroup(CombatSide.Attacker, 7);
+            CombatUnit[] selected = { firstShip, wing, secondShip };
+            encounter.Selection.QueueCapitalShipSelection(selected);
             encounter.Selection.QueueObject(encounter.Enemy);
 
             encounter.Selection.ProcessPendingCommands();
 
-            TacticalCombatGroup first = encounter.Session.GetRequestedGroup(encounter.Friendly[0]);
-            TacticalCombatGroup second = encounter.Session.GetRequestedGroup(encounter.Friendly[1]);
-            Assert.AreNotSame(first, second);
-            Assert.AreEqual(TacticalCombatGroupKind.Command, first.Kind);
+            TacticalCombatGroup first = encounter.Session.GetRequestedGroup(firstShip);
+            TacticalCombatGroup second = encounter.Session.GetRequestedGroup(secondShip);
+            Assert.AreSame(formation, first);
+            Assert.AreSame(first, encounter.Session.GetRequestedGroup(wing));
+            Assert.AreNotSame(unselectedGroup, second);
+            CollectionAssert.AreEqual(new[] { firstShip, wing }, first.RequestedMembers);
+            CollectionAssert.AreEqual(new[] { secondShip }, second.RequestedMembers);
             CollectionAssert.AreEqual(new[] { encounter.Enemy }, first.RequestedTargets);
             CollectionAssert.AreEqual(new[] { encounter.Enemy }, second.RequestedTargets);
-            Assert.AreEqual(TacticalCombatSelectionKind.SingleObject, encounter.Selection.Kind);
+            CollectionAssert.AreEqual(new[] { unselected }, unselectedGroup.RequestedMembers);
+            Assert.IsEmpty(unselectedGroup.RequestedTargets);
+
+            Vector3 waypoint = encounter.Session.Navigation.Waypoints[0];
+            encounter.Selection.QueueDisplayMode(true);
+            encounter.Selection.QueueWaypoint(waypoint);
+            encounter.Selection.ProcessPendingCommands();
+            encounter.Selection.RequestAttackMode(true);
+
+            Assert.AreSame(first, encounter.Session.GetRequestedGroup(firstShip));
+            Assert.AreSame(second, encounter.Session.GetRequestedGroup(secondShip));
+            CollectionAssert.AreEqual(new[] { waypoint }, first.RequestedWaypoints);
+            CollectionAssert.AreEqual(new[] { waypoint }, second.RequestedWaypoints);
+            Assert.IsTrue(first.CloseAttack);
+            Assert.IsTrue(second.CloseAttack);
+            Assert.IsEmpty(unselectedGroup.RequestedWaypoints);
+            Assert.IsFalse(unselectedGroup.CloseAttack);
+            Assert.AreEqual(TacticalCombatSelectionKind.CapitalShips, encounter.Selection.Kind);
+            Assert.AreSame(wing, encounter.Selection.PrimaryUnit);
+            Assert.AreSame(slot, encounter.Session.GetObjectGroup(CombatSide.Attacker, 7));
+            CollectionAssert.AreEqual(selected, encounter.Selection.Members);
         }
 
         [Test]

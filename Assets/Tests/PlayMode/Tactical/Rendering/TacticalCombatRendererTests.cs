@@ -181,10 +181,29 @@ namespace Rebellion.Tests.Tactical.Rendering
                 Assert.That(ratio, Is.EqualTo(Mathf.Exp(-1.2f / 60)).Within(0.0001f));
                 AssertViewportPosition(camera, anchor, cursor);
 
-                controller.Advance(1f);
+                for (int frame = 0; frame < 8; frame++)
+                {
+                    view.OnScroll(pointer);
+                    controller.Advance(1f / 60);
+                }
+                float released = camera.fieldOfView;
+                controller.Advance(0.5f);
                 float settled = camera.fieldOfView;
+                ratio =
+                    Mathf.Tan(settled * Mathf.Deg2Rad * 0.5f)
+                    / Mathf.Tan(released * Mathf.Deg2Rad * 0.5f);
+                Assert.That(ratio, Is.InRange(0.92f, 1f));
                 controller.Advance(1f);
                 Assert.AreEqual(settled, camera.fieldOfView);
+                AssertViewportPosition(camera, anchor, cursor);
+
+                view.OnScroll(pointer);
+                controller.Advance(1f / 60);
+                float beforeReversal = camera.fieldOfView;
+                pointer.scrollDelta = new Vector2(0, -0.5f);
+                view.OnScroll(pointer);
+                controller.Advance(1f / 60);
+                Assert.Greater(camera.fieldOfView, beforeReversal);
             }
             finally
             {
@@ -350,6 +369,135 @@ namespace Rebellion.Tests.Tactical.Rendering
                 encounter.Selection.ProcessPendingCommands();
                 Assert.AreSame(target, encounter.Selection.PrimaryUnit);
                 Assert.AreEqual(beforeClick, camera.transform.rotation);
+            }
+            finally
+            {
+                DestroyQueuedMouseEventSystem(events);
+                input.TearDown();
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator LeftButton_BoxSelectsCapitalShipsAndHudOrdersReachEverySelectedShip()
+        {
+            InputTestFixture input = new();
+            input.Setup();
+            QueuedMouseTestEventSystem events = null;
+            try
+            {
+                Mouse mouse = InputSystem.AddDevice<Mouse>();
+                TacticalCombatSession encounter = CreateEncounter(
+                    _pack.GameData,
+                    allCapitalsPlayer: true
+                );
+                encounter.IsPaused = true;
+                CombatUnit first = encounter.GetUnit("ALCS008");
+                CombatUnit second = encounter.GetUnit("CSEM006");
+                CombatUnit outside = encounter.GetUnit("CSAL009");
+                TacticalCombatGroup firstFormation = encounter.GetRequestedGroup(first);
+                TacticalCombatGroup secondFormation = encounter.GetRequestedGroup(second);
+                foreach (CombatUnit unit in encounter.Units.Where(unit => !unit.IsFighter))
+                    unit.Unit.TypeID = "custom-ship";
+
+                yield return PrepareController(encounter, new PresentationDriver(encounter));
+                Canvas.ForceUpdateCanvases();
+                controller.Advance(0);
+                Camera camera = view.Renderer.Camera;
+                float depth = view.Renderer.Project(Vector3N.Zero).z;
+                PlaceAt(first, 0.43f, 0.43f, depth);
+                PlaceAt(second, 0.56f, 0.57f, depth);
+                PlaceAt(encounter.GetUnit("fighter"), 0.51f, 0.48f, depth);
+                PlaceAt(outside, 0.81f, 0.48f, depth);
+                PlaceAt(encounter.GetUnit("CSEM015"), 0.48f, 0.53f, -depth);
+                controller.Advance(0);
+                events = CreateQueuedMouseEventSystem(5);
+
+                Vector2 start = RaycastViewport(events, new Vector2(0.34f, 0.32f)).position;
+                Vector2 end = RaycastViewport(events, new Vector2(0.66f, 0.68f)).position;
+
+                SampleMouse(events, mouse, start, 1);
+                SampleMouse(events, mouse, end, 1);
+                encounter.Selection.ProcessPendingCommands();
+                Assert.IsEmpty(encounter.Selection.Members);
+                GameObject box = view.Viewport.Find("Selection Box").gameObject;
+                Assert.IsTrue(box.activeSelf);
+                events.SetFocus(false);
+                events.ProcessFrame();
+                Assert.IsFalse(box.activeSelf);
+                encounter.Selection.ProcessPendingCommands();
+                Assert.IsEmpty(encounter.Selection.Members);
+                SampleMouse(events, mouse, end, 0);
+                events.SetFocus(true);
+                events.ProcessFrame();
+
+                SampleMouse(events, mouse, end, 1);
+                SampleMouse(events, mouse, (start + end) * 0.5f, 1);
+                SampleMouse(events, mouse, start, 0);
+                Assert.IsFalse(box.activeSelf);
+                encounter.Selection.ProcessPendingCommands();
+                controller.Advance(0);
+                CollectionAssert.AreEqual(new[] { first, second }, encounter.Selection.Members);
+                Assert.AreSame(first, encounter.Selection.PrimaryUnit);
+                foreach (
+                    (CombatUnit ship, Color color) in new[]
+                    {
+                        (first, Color.yellow),
+                        (second, Color.red),
+                    }
+                )
+                {
+                    Transform root = view
+                        .Renderer.GetComponentsInChildren<Transform>(true)
+                        .Single(item => item.name == ship.InstanceID);
+                    GameObject outline = root.Find("Selection box").gameObject;
+                    Assert.IsTrue(outline.activeInHierarchy);
+                    Assert.AreEqual(
+                        color,
+                        outline.GetComponent<MeshRenderer>().sharedMaterial.color
+                    );
+                }
+
+                yield return null;
+                Click(TacticalCombatControl.OpenOrders);
+                yield return null;
+                Click(TacticalCombatControl.AttackCapitalShips);
+                Click(TacticalCombatControl.ConfirmPanel);
+                encounter.Selection.ProcessPendingCommands();
+
+                Assert.AreSame(firstFormation, encounter.GetRequestedGroup(first));
+                Assert.AreSame(secondFormation, encounter.GetRequestedGroup(second));
+                Assert.AreEqual(TacticalCombatOrder.AttackCapitalShips, firstFormation.Order);
+                Assert.AreEqual(TacticalCombatOrder.AttackCapitalShips, secondFormation.Order);
+
+                yield return null;
+                Click(TacticalCombatControl.OpenTactics);
+                yield return null;
+                Click(TacticalCombatControl.Stop);
+                Click(TacticalCombatControl.ConfirmPanel);
+
+                Assert.AreEqual(TacticalCombatOrder.Stop, firstFormation.Order);
+                Assert.AreEqual(TacticalCombatOrder.Stop, secondFormation.Order);
+                Assert.AreEqual(
+                    TacticalCombatOrder.None,
+                    encounter.GetRequestedGroup(outside).Order
+                );
+
+                void Click(TacticalCombatControl control)
+                {
+                    Canvas.ForceUpdateCanvases();
+                    TacticalCombatHudButton button =
+                        view.GetComponentsInChildren<TacticalCombatHudButton>()
+                            .Single(item => item.name == control.ToString());
+                    Assert.IsTrue(button.interactable, control.ToString());
+                    ClickHudButton(button, events);
+                }
+
+                void PlaceAt(CombatUnit unit, float x, float y, float distance)
+                {
+                    Vector3 point = camera.ViewportToWorldPoint(new Vector3(x, y, distance));
+                    point = view.Renderer.transform.InverseTransformPoint(point);
+                    unit.Position = new Vector3N(point.x, point.y, point.z);
+                }
             }
             finally
             {
@@ -1190,6 +1338,40 @@ namespace Rebellion.Tests.Tactical.Rendering
             view.Renderer.RenderUnits();
 
             Assert.IsFalse(box.activeSelf);
+        }
+
+        [UnityTest]
+        public IEnumerator RenderUnits_BoxSelectedFormations_HighlightTheirDesignatedEnemy()
+        {
+            TacticalCombatSession encounter = CreateEncounter(
+                _pack.GameData,
+                playerSide: CombatSide.Defender
+            );
+            CombatUnit first = encounter.GetUnit("CSEM006");
+            CombatUnit second = encounter.GetUnit("CSAL009");
+            CombatUnit enemy = encounter.GetUnit("ALCS008");
+            yield return PrepareRenderer(encounter);
+            GameObject outline = view
+                .Renderer.GetComponentsInChildren<Transform>(true)
+                .Single(item => item.name == enemy.InstanceID)
+                .Find("Selection box")
+                .gameObject;
+
+            encounter.Selection.QueueCapitalShipSelection(new[] { first, second });
+            encounter.Selection.QueueObject(enemy);
+            encounter.Selection.ProcessPendingCommands();
+            view.Renderer.RenderUnits();
+
+            Assert.AreSame(enemy, encounter.GetRequestedGroup(first).RequestedTargets.Single());
+            Assert.AreSame(enemy, encounter.GetRequestedGroup(second).RequestedTargets.Single());
+            Assert.IsTrue(outline.activeInHierarchy);
+            Assert.AreEqual(Color.white, outline.GetComponent<MeshRenderer>().sharedMaterial.color);
+
+            encounter.Selection.QueueClear();
+            encounter.Selection.ProcessPendingCommands();
+            view.Renderer.RenderUnits();
+
+            Assert.IsFalse(outline.activeSelf);
         }
 
         [UnityTest]
@@ -2207,8 +2389,9 @@ namespace Rebellion.Tests.Tactical.Rendering
                     SampleMouse(events, mouse, start, 0);
                     Assert.AreEqual(0, clicks);
 
-                    controller.Advance(0.5f);
                     float settled = metric();
+                    controller.Advance(1f / 60);
+                    Assert.AreEqual(settled, metric());
                     controller.Advance(0.5f);
                     Assert.AreEqual(settled, metric());
                     if (control == TacticalCombatControl.CameraZoomIn)

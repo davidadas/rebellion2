@@ -76,6 +76,7 @@ namespace Rebellion.Game.Combat
         ObjectGroup,
         FighterGroup,
         StationTarget,
+        CapitalShips,
     }
 
     /// <summary>

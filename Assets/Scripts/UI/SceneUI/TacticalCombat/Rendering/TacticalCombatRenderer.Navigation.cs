@@ -23,6 +23,31 @@ namespace Rebellion.Tactical.Rendering
         public void UpdateNavigationSelection(IReadOnlyList<TacticalCombatGroup> groups) =>
             _navigation.UpdateSelection(groups);
 
+        internal CombatUnit[] GetCapitalShipsInViewport(Rect bounds)
+        {
+            List<CombatUnit> ships = new();
+            foreach (Visual visual in _visuals)
+            {
+                if (
+                    !_session.Selection.CanSelectCapitalShip(visual.Unit)
+                    || !visual.Root.activeInHierarchy
+                )
+                    continue;
+                Transform root = visual.Root.transform;
+                Vector3 center = root.TransformPoint(
+                    visual.SelectionBox?.Bounds.center ?? Vector3.zero
+                );
+                Vector3 point = _battleCamera.WorldToViewportPoint(center);
+                if (
+                    point.z >= _battleCamera.nearClipPlane
+                    && point.z <= _battleCamera.farClipPlane
+                    && bounds.Contains((Vector2)point)
+                )
+                    ships.Add(visual.Unit);
+            }
+            return ships.ToArray();
+        }
+
         /// <summary>
         /// Resolves the nearest visible unit or navigation marker under the pointer.
         /// </summary>

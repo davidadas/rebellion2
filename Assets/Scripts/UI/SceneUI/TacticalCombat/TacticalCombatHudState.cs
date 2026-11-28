@@ -188,6 +188,8 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         /// </summary>
         public void CloseEditor()
         {
+            if (Panel is not (TacticalCombatHudPanel.Orders or TacticalCombatHudPanel.Tactics))
+                return;
             IsLocked = false;
             Select(_previous);
         }
@@ -216,7 +218,8 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                 {
                     TacticalCombatSelectionKind.SingleObject
                     or TacticalCombatSelectionKind.EnemyInspection
-                    or TacticalCombatSelectionKind.MultipleObjects =>
+                    or TacticalCombatSelectionKind.MultipleObjects
+                    or TacticalCombatSelectionKind.CapitalShips =>
                         TacticalCombatHudPanel.SingleObject,
                     TacticalCombatSelectionKind.ObjectGroup => TacticalCombatHudPanel.ObjectGroup,
                     TacticalCombatSelectionKind.FighterGroup => TacticalCombatHudPanel.FighterGroup,

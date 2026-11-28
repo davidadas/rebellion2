@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Numerics;
 using Rebellion.Game.Combat;
 
@@ -26,6 +27,7 @@ namespace Rebellion.Tactical
                     Kind
                     is TacticalCombatSelectionKind.SingleObject
                         or TacticalCombatSelectionKind.MultipleObjects
+                        or TacticalCombatSelectionKind.CapitalShips
                 )
                     CreateCategory(category);
                 else if (
@@ -86,7 +88,7 @@ namespace Rebellion.Tactical
             int empireMessage
         )
         {
-            int free = FindFreeCategory();
+            int free = FindOrderCategory();
             if (free >= 0)
             {
                 TacticalCombatGroup group = _session.CreateGroup(_members.ToArray());
@@ -96,19 +98,53 @@ namespace Rebellion.Tactical
                 SelectGroup(group, free, false);
                 return;
             }
-            CombatUnit first = _members[0];
+            ApplyToSelectedGroups(apply);
+        }
+
+        private void ApplyToSelectedGroups(
+            Action<TacticalCombatGroup> apply,
+            CombatUnit except = null
+        )
+        {
+            if (Kind == TacticalCombatSelectionKind.CapitalShips)
+            {
+                Notify(0x77, 0xf5);
+                foreach (
+                    var recipients in _members
+                        .Where(unit => !ReferenceEquals(unit, except) && CanSelectCapitalShip(unit))
+                        .GroupBy(_session.GetRequestedGroup)
+                )
+                {
+                    TacticalCombatGroup group = recipients.Key;
+                    if (group?.RequestedMembers.Count == recipients.Count())
+                        apply(group);
+                    else
+                        foreach (CombatUnit unit in recipients)
+                            apply(_session.CreateGroup(new[] { unit }));
+                }
+                return;
+            }
             Notify(0x84, 0x102);
             foreach (CombatUnit unit in _members)
-                apply(_session.CreateGroup(new[] { unit }));
-            Inspect(first);
+                if (!ReferenceEquals(unit, except))
+                {
+                    TacticalCombatGroup group = _session.GetRequestedGroup(unit);
+                    apply(
+                        group?.RequestedMembers.Count == 1
+                            ? group
+                            : _session.CreateGroup(new[] { unit })
+                    );
+                }
         }
 
         /// <summary>
-        /// Finds the first reusable object category in fixed slot order.
+        /// Finds an available slot for an order that implicitly creates a category.
         /// </summary>
-        /// <returns>The free slot, or minus one when all eight are occupied.</returns>
-        private int FindFreeCategory()
+        /// <returns>The free slot, or minus one when the order uses the current owners.</returns>
+        private int FindOrderCategory()
         {
+            if (Kind == TacticalCombatSelectionKind.CapitalShips)
+                return -1;
             for (int index = 0; index < 8; index++)
                 if (_session.GetObjectGroup(_side, index) == null)
                     return index;

@@ -11,6 +11,7 @@ namespace Rebellion.Tactical.Synchronization
     {
         public TacticalCombatCommandKind Kind;
         public string UnitID;
+        public int[] UnitIndices;
         public TacticalCombatSnapshotVector Waypoint;
         public bool Extend;
         public bool Next;
@@ -41,5 +42,6 @@ namespace Rebellion.Tactical.Synchronization
         StationTarget,
         Pause,
         ImmediateResult,
+        SelectCapitalShips,
     }
 }

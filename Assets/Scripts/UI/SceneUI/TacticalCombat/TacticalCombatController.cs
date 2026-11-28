@@ -85,8 +85,8 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                 session.GetSide(session.PlayerSide).FactionIndex == 1
                 && session.BattleStation != null;
             _hud.ReplaceContext(session.Selection.Kind);
-            view.PointerPressed += HandleViewportSelection;
-            view.ViewportRightClicked += HandleViewportSelection;
+            view.ViewportClicked += HandleViewportSelection;
+            view.ViewportBoxSelected += HandleViewportBoxSelection;
             view.ViewportScrolled += HandleViewportScroll;
             view.ViewportDragged += HandleViewportDrag;
             view.KeyboardRequested += HandleKeyboardEvent;
@@ -203,6 +203,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             }
             if (_session.PendingAttackRunMovie != null)
             {
+                _view.CancelViewportSelection();
                 _view.Renderer.CancelZoom();
                 return;
             }
@@ -243,8 +244,8 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             _session.Selection.WithdrawalStarting -= _hud.BeginWithdrawal;
             _session.Selection.WithdrawalDispatched -= _hud.CompleteWithdrawal;
             _session.UnitWithdrawn -= HandleStationDeparture;
-            _view.PointerPressed -= HandleViewportSelection;
-            _view.ViewportRightClicked -= HandleViewportSelection;
+            _view.ViewportClicked -= HandleViewportSelection;
+            _view.ViewportBoxSelected -= HandleViewportBoxSelection;
             _view.ViewportScrolled -= HandleViewportScroll;
             _view.ViewportDragged -= HandleViewportDrag;
             _view.KeyboardRequested -= HandleKeyboardEvent;
