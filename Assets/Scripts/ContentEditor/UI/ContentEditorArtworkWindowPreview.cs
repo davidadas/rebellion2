@@ -98,7 +98,7 @@ public sealed class ContentEditorArtworkWindowPreview
     private Vector2Int artworkDragDelta;
     private Vector2 artworkDragOrigin;
     private ContentEditorArtworkEditTarget draggedTarget;
-    private RectTransform draggedWindow;
+    private RectTransform dragSpace;
     private ContentEditorArtworkEditTarget hoveredTarget;
     private readonly List<ContentPackEditorField> renderedFields = new();
 
@@ -236,6 +236,7 @@ public sealed class ContentEditorArtworkWindowPreview
         target?.CanMove == true
         && (
             !target.IsGalaxyBackdrop
+            || target.IsEditorSelected
             || Input.GetKey(KeyCode.LeftAlt)
             || Input.GetKey(KeyCode.RightAlt)
         );
@@ -804,6 +805,39 @@ public sealed class ContentEditorArtworkWindowPreview
             XElement owner = releasedField?.XmlElement.Parent;
             if (
                 placements.Count == 0
+                && releasedField?.Group == nameof(FactionTheme.GalaxyBackground)
+                && releasedField.MemberName == nameof(GalaxyBackground.ImagePath)
+            )
+            {
+                XElement position =
+                    owner.Element(nameof(GalaxyBackground.SourcePosition))
+                    ?? new XElement(nameof(GalaxyBackground.SourcePosition));
+                ContentPackEditorField x = ContentPackEditorField.CreateOptional(
+                    releasedField.Record,
+                    position,
+                    "X",
+                    typeof(int),
+                    attachOwner: () =>
+                    {
+                        if (position.Parent == null)
+                            owner.Add(position);
+                    }
+                );
+                ContentPackEditorField y = ContentPackEditorField.CreateOptional(
+                    releasedField.Record,
+                    position,
+                    "Y",
+                    typeof(int),
+                    attachOwner: () =>
+                    {
+                        if (position.Parent == null)
+                            owner.Add(position);
+                    }
+                );
+                placements = new[] { new ContentEditorArtworkPlacement(x, y) };
+            }
+            if (
+                placements.Count == 0
                 && window.GetComponent<EncyclopediaWindowView>() != null
                 && owner?.Name.LocalName is "CloseButton" or "TopicButton" or "IndexButton"
                 && owner.Element(nameof(WindowButtonImageTheme.SourceLayout)) == null
@@ -1263,11 +1297,13 @@ public sealed class ContentEditorArtworkWindowPreview
             return;
         RectTransform window = GetWindows(activeCategory)
             .FirstOrDefault(candidate => target?.transform.IsChildOf(candidate) == true);
+        RectTransform coordinates = target?.transform.parent as RectTransform;
         if (
             target == null
             || window == null
+            || coordinates == null
             || !target.BeginMove(eventData)
-            || !TryGetSourcePoint(window, eventData, out artworkDragOrigin, fromPress: true)
+            || !TryGetSourcePoint(coordinates, eventData, out artworkDragOrigin, fromPress: true)
         )
         {
             target?.CancelMove();
@@ -1278,14 +1314,14 @@ public sealed class ContentEditorArtworkWindowPreview
         ContentEditorArtworkEditTarget.SetPreviewDragging(this, true);
         ResetHover();
         ContentEditorArtworkEditTarget.Select(target);
-        draggedWindow = window;
+        dragSpace = coordinates;
         artworkDragDelta = Vector2Int.zero;
         RefreshCursor();
         eventData.Use();
     }
 
     /// <summary>
-    /// Moves grabbed artwork in the preview using the Strategy surface's source-coordinate scale.
+    /// Moves grabbed artwork in the coordinate space of its layout parent.
     /// </summary>
     /// <param name="eventData">The current drag event.</param>
     public void OnDrag(PointerEventData eventData)
@@ -1300,9 +1336,9 @@ public sealed class ContentEditorArtworkWindowPreview
         }
         if (
             draggedTarget == null
-            || draggedWindow == null
+            || dragSpace == null
             || eventData?.button != PointerEventData.InputButton.Left
-            || !TryGetSourcePoint(draggedWindow, eventData, out Vector2 point)
+            || !TryGetSourcePoint(dragSpace, eventData, out Vector2 point)
         )
             return;
         artworkDragDelta = new Vector2Int(
@@ -1338,7 +1374,7 @@ public sealed class ContentEditorArtworkWindowPreview
             artworkDragDelta
         );
         draggedTarget = null;
-        draggedWindow = null;
+        dragSpace = null;
         artworkDragDelta = Vector2Int.zero;
         if (changes.Count > 0)
             ArtworkMoved?.Invoke(changes);
@@ -1449,7 +1485,7 @@ public sealed class ContentEditorArtworkWindowPreview
         ContentEditorArtworkEditTarget.SetPreviewDragging(this, false);
         draggedTarget?.CancelMove();
         draggedTarget = null;
-        draggedWindow = null;
+        dragSpace = null;
         artworkDragDelta = Vector2Int.zero;
     }
 
@@ -1474,6 +1510,13 @@ public sealed class ContentEditorArtworkWindowPreview
                 })
                 .Where(candidate => candidate.Hit)
                 .OrderByDescending(candidate => candidate.DirectPlacement)
+                .ThenBy(candidate =>
+                {
+                    if (!candidate.Target.IsContentRegion)
+                        return 0f;
+                    Rect area = ((RectTransform)candidate.Target.transform).rect;
+                    return area.width * area.height;
+                })
                 .ThenByDescending(candidate => candidate.Target.GetComponent<Graphic>().depth)
                 .ThenBy(candidate =>
                 {

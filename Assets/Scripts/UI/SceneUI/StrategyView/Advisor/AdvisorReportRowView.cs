@@ -26,6 +26,27 @@ public sealed class AdvisorReportRowView : MonoBehaviour
     public int Height => UILayout.GetSourceRect(transform as RectTransform).height;
 
     /// <summary>
+    /// Fits the report's text columns to the configured viewport width.
+    /// </summary>
+    /// <param name="width">The available source width.</param>
+    internal void SetAvailableWidth(float width)
+    {
+        RectTransform root = (RectTransform)transform;
+        foreach (TextMeshProUGUI text in new[] { primaryTextField, secondaryTextField })
+        {
+            if (text == null)
+                continue;
+            RectInt area = UILayout.GetSourceRect(text.rectTransform);
+            float inset = root.rect.width - area.xMax;
+            text.rectTransform.SetSizeWithCurrentAnchors(
+                RectTransform.Axis.Horizontal,
+                Mathf.Max(1, width - area.x - inset)
+            );
+        }
+        root.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, Mathf.Max(1, width));
+    }
+
+    /// <summary>
     /// Applies one projected report row to the authored image and text fields.
     /// </summary>
     /// <param name="data">The immutable row presentation.</param>

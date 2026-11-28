@@ -254,7 +254,7 @@ namespace Rebellion.Tests.ContentEditor.UI
 
         [TestCase("facility-research", true)]
         [TestCase("diplomacy", false)]
-        public void IsFactionInterfaceField_NeutralMissionArtwork_FollowsTheSharedKeys(
+        public void IsFactionInterfaceField_NeutralMissionArtwork_LeavesIconsWithMissions(
             string asset,
             bool shared
         )
@@ -275,8 +275,12 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .Single(item => item.Value == "Pack/Shared/" + asset);
 
             Assert.AreEqual(
-                shared,
+                false,
                 ContentEditorContentSections.IsFactionInterfaceField(field, neutral: true)
+            );
+            Assert.AreEqual(
+                shared,
+                ContentEditorContentSections.IsFactionArtworkField(field, neutral: true)
             );
         }
 

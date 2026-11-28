@@ -68,6 +68,33 @@ public sealed class EncyclopediaDetailPanelView : MonoBehaviour, IContentInitial
     private Vector2Int? previousButtonOrigin;
     private Vector2Int? nextButtonOrigin;
 
+    private readonly Dictionary<RectTransform, RectInt> layoutDefaults = new();
+    private readonly Dictionary<
+        TMP_Text,
+        (TextOverflowModes Overflow, TextWrappingModes Wrapping)
+    > textDefaults = new();
+    private float? lineRightInset;
+
+    /// <summary>
+    /// Gets the editable content regions in window source coordinates.
+    /// </summary>
+    public IReadOnlyDictionary<string, RectInt> LayoutRegions =>
+        new Dictionary<string, RectInt>
+        {
+            [nameof(EncyclopediaContentLayout.ArticleTitleArea)] = UILayout.GetSourceRect(
+                titleTextField.rectTransform,
+                transform.parent
+            ),
+            [nameof(EncyclopediaContentLayout.ArticleTextArea)] = UILayout.GetSourceRect(
+                (RectTransform)linesScrollArea.transform,
+                transform.parent
+            ),
+            [nameof(EncyclopediaContentLayout.ArticleImageArea)] = UILayout.GetSourceRect(
+                cardImage.rectTransform,
+                transform.parent
+            ),
+        };
+
     /// <summary>
     /// Gets the rendered previous-entry control for interface authoring.
     /// </summary>
@@ -106,6 +133,46 @@ public sealed class EncyclopediaDetailPanelView : MonoBehaviour, IContentInitial
                 : new Vector2Int(layout.NextButton.X, layout.NextButton.Y);
         UILayout.SetSourcePosition(previousButtonImage.rectTransform, previous.x, previous.y);
         UILayout.SetSourcePosition(nextButtonImage.rectTransform, next.x, next.y);
+    }
+
+    /// <summary>
+    /// Applies optional content regions independently of the shared navigation controls.
+    /// </summary>
+    /// <param name="layout">The selected faction's content layout.</param>
+    public void ApplyContentLayout(EncyclopediaContentLayout layout)
+    {
+        lineRightInset ??=
+            linesScrollArea.ViewportWidth
+            - UILayout.GetSourceRect(lineTextTemplate.rectTransform).xMax;
+        UILayout.ApplyTextLayout(
+            titleTextField,
+            layout?.ArticleTitleArea,
+            layoutDefaults,
+            textDefaults,
+            transform.parent
+        );
+        linesScrollArea.ApplySourceLayout(layout?.ArticleTextArea);
+        UILayout.ApplySourceLayout(
+            cardImage.rectTransform,
+            layout?.ArticleImageArea,
+            layoutDefaults,
+            transform.parent
+        );
+        RectInt line = UILayout.ApplySourceLayout(
+            lineTextTemplate.rectTransform,
+            null,
+            layoutDefaults
+        );
+        lineTextTemplate.rectTransform.SetSizeWithCurrentAnchors(
+            RectTransform.Axis.Horizontal,
+            Mathf.Max(1, linesScrollArea.ViewportWidth - line.x - lineRightInset.Value)
+        );
+        UILayout.ApplySourceLayout(
+            cardBackgroundImage.rectTransform,
+            layout?.ArticleImageArea,
+            layoutDefaults,
+            transform.parent
+        );
     }
 
     /// <summary>

@@ -862,7 +862,7 @@ namespace Rebellion.Tests.ContentEditor.Integration
         }
 
         [Test]
-        public void RenderProject_MissionPages_SeparateFactionPresentationFromSharedRules()
+        public void RenderProject_MissionPages_GroupsArtworkWithRulesAndRetainsFactionArticles()
         {
             ContentEditorNavigation navigation = new ContentEditorNavigation();
             navigation.Render(project.GetCatalogs());
@@ -887,9 +887,16 @@ namespace Rebellion.Tests.ContentEditor.Integration
             ContentEditorTreeNode diplomacy = pages.Single(page => page.MissionID == "Diplomacy");
             Assert.IsTrue(diplomacy.Fields.Any(field => field.SectionPath.Contains("Diplomacy")));
             Assert.IsTrue(
-                diplomacy.Fields.All(field =>
-                    field.Record.Kind == "GameConfig" && field.Group != "AI"
-                )
+                diplomacy
+                    .Fields.Where(field => field.Record.Kind == "GameConfig")
+                    .All(field => field.Group != "AI")
+            );
+            CollectionAssert.AreEquivalent(
+                new[] { "Alliance", "Empire" },
+                diplomacy
+                    .Fields.Where(ContentEditorContentSections.IsFactionMissionIcon)
+                    .Select(field => field.Record.Catalog.Faction)
+                    .Distinct()
             );
             foreach (string faction in new[] { "Alliance", "Empire" })
             {
@@ -1202,13 +1209,8 @@ namespace Rebellion.Tests.ContentEditor.Integration
             ContentEditorNavigation navigation = new();
             navigation.Render(project.GetCatalogs());
             SelectPage(navigation.Find(ContentEditorContentSections.NeutralThemePageKey));
-            SelectPage(
-                navigation.Find(
-                    ContentEditorContentSections.GetInterfacePageKey("Galaxy map icons")
-                )
-            );
-            TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
-                .Single(control => control.name == "InterfaceElement");
+            ContentEditorTreeNode page = navigation.Find("galaxy/map-icons");
+            SelectPage(page);
             string[] members =
             {
                 nameof(PlanetIcons.Small),
@@ -1216,19 +1218,26 @@ namespace Rebellion.Tests.ContentEditor.Integration
                 nameof(PlanetIcons.Large),
                 nameof(PlanetIcons.XL),
             };
-            Assert.That(elements.options, Has.Count.EqualTo(members.Length));
-            foreach (string member in members)
-            {
-                elements.value = elements.options.FindIndex(option =>
-                    option.text == ContentPackEditorField.FormatName(member)
-                );
-                Assert.That(
-                    view.GetComponentsInChildren<ContentEditorFieldView>()
-                        .Single()
-                        .Field.MemberName,
-                    Is.EqualTo(member)
-                );
-            }
+            CollectionAssert.AreEquivalent(
+                members,
+                view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Select(field => field.Field.MemberName)
+            );
+            view.ShowField(
+                page.Fields.Single(field => field.MemberName == nameof(PlanetIcons.Large)),
+                "Check this marker."
+            );
+            CollectionAssert.AreEquivalent(
+                members,
+                view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Select(field => field.Field.MemberName)
+            );
+            Assert.That(
+                view.GetComponentsInChildren<TMP_Text>()
+                    .Single(text => text.name == "RecordName")
+                    .text,
+                Is.EqualTo("Map icons")
+            );
         }
 
         [Test]
@@ -2072,8 +2081,8 @@ namespace Rebellion.Tests.ContentEditor.Integration
                     .Single(row => row.Node.Key == "galaxy");
             Assert.IsTrue(
                 galaxy
-                    .Node.Children.Where(node => node.Record != null)
-                    .All(node => node.Depth == 1 && node.Record.Kind == "PlanetSector")
+                    .Node.Children.Where(node => node.Record?.Kind == "PlanetSector")
+                    .All(node => node.Depth == 1)
             );
             galaxy.OnPointerDown(
                 new PointerEventData(EventSystem.current)

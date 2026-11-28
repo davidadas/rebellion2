@@ -176,6 +176,9 @@ public sealed class EncyclopediaWindowController
 
         EncyclopediaWindowSession session = GetSession(view);
         UIContext uiContext = GetRequiredUIContext();
+        view.ApplyContentLayout(
+            uiContext.GetPlayerFactionTheme()?.StrategyWindows?.Encyclopedia?.Layout
+        );
         view.Render(
             EncyclopediaWindowProjector.CreateRenderData(
                 uiContext,

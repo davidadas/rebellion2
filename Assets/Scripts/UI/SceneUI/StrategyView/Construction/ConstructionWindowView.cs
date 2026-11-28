@@ -199,6 +199,84 @@ public sealed class ConstructionWindowView
 
     public event Action<ConstructionWindowView, string> BuildCountSubmitted;
 
+    private readonly Dictionary<RectTransform, RectInt> layoutDefaults = new();
+    private readonly Dictionary<
+        TMP_Text,
+        (TextOverflowModes Overflow, TextWrappingModes Wrapping)
+    > textDefaults = new();
+
+    /// <summary>
+    /// Gets the effective bounds of the window's editable controls.
+    /// </summary>
+    public IReadOnlyDictionary<string, RectInt> LayoutRegions =>
+        new Dictionary<string, RectInt>
+        {
+            [nameof(ConstructionWindowLayout.ItemImageArea)] = UILayout.GetSourceRect(
+                selectedItemImage.rectTransform,
+                transform
+            ),
+            [nameof(ConstructionWindowLayout.NameArea)] = UILayout.GetSourceRect(
+                selectedNameTextField.rectTransform,
+                transform
+            ),
+            [nameof(ConstructionWindowLayout.CountLabelArea)] = UILayout.GetSourceRect(
+                buildCountLabelTextField.rectTransform,
+                transform
+            ),
+            [nameof(ConstructionWindowLayout.CountInputArea)] = UILayout.GetSourceRect(
+                (RectTransform)buildCountInputField.transform,
+                transform
+            ),
+            [nameof(ConstructionWindowLayout.IncrementButtonArea)] = UILayout.GetSourceRect(
+                incrementButtonImage.rectTransform,
+                transform
+            ),
+            [nameof(ConstructionWindowLayout.DecrementButtonArea)] = UILayout.GetSourceRect(
+                decrementButtonImage.rectTransform,
+                transform
+            ),
+            [nameof(ConstructionWindowLayout.ConstructionCostArea)] = UILayout.GetSourceRect(
+                constructionCostTextField.rectTransform,
+                transform
+            ),
+            [nameof(ConstructionWindowLayout.MaintenanceCostArea)] = UILayout.GetSourceRect(
+                maintenanceCostTextField.rectTransform,
+                transform
+            ),
+            [nameof(ConstructionWindowLayout.CompletionLabelArea)] = UILayout.GetSourceRect(
+                completionLabelTextField.rectTransform,
+                transform
+            ),
+            [nameof(ConstructionWindowLayout.CompletionValueArea)] = UILayout.GetSourceRect(
+                completionValueTextField.rectTransform,
+                transform
+            ),
+            [nameof(ConstructionWindowLayout.DeploymentLabelArea)] = UILayout.GetSourceRect(
+                deploymentLabelTextField.rectTransform,
+                transform
+            ),
+            [nameof(ConstructionWindowLayout.DeploymentValueArea)] = UILayout.GetSourceRect(
+                deploymentValueTextField.rectTransform,
+                transform
+            ),
+            [nameof(ConstructionWindowLayout.DropdownButtonArea)] = UILayout.GetSourceRect(
+                dropdownButtonImage.rectTransform,
+                transform
+            ),
+            [nameof(ConstructionWindowLayout.InfoButtonArea)] = UILayout.GetSourceRect(
+                infoButtonImage.rectTransform,
+                transform
+            ),
+            [nameof(ConstructionWindowLayout.OkButtonArea)] = UILayout.GetSourceRect(
+                okButtonImage.rectTransform,
+                transform
+            ),
+            [nameof(ConstructionWindowLayout.CancelButtonArea)] = UILayout.GetSourceRect(
+                cancelButtonImage.rectTransform,
+                transform
+            ),
+        };
+
     /// <summary>
     /// Occurs when a cancel request is raised.
     /// </summary>
@@ -243,6 +321,118 @@ public sealed class ConstructionWindowView
     /// Occurs when a toggle dropdown request is raised.
     /// </summary>
     public event Action<ConstructionWindowView> ToggleDropdownRequested;
+
+    /// <summary>
+    /// Applies optional content bounds and restores authored defaults for unset controls.
+    /// </summary>
+    /// <param name="layout">The owning theme's optional window layout.</param>
+    public void ApplyLayout(ConstructionWindowLayout layout)
+    {
+        UILayout.ApplySourceLayout(
+            selectedItemImage.rectTransform,
+            layout?.ItemImageArea,
+            layoutDefaults,
+            transform
+        );
+        UILayout.ApplyTextLayout(
+            selectedNameTextField,
+            layout?.NameArea,
+            layoutDefaults,
+            textDefaults,
+            transform
+        );
+        UILayout.ApplyTextLayout(
+            buildCountLabelTextField,
+            layout?.CountLabelArea,
+            layoutDefaults,
+            textDefaults,
+            transform
+        );
+        UILayout.ApplySourceLayout(
+            (RectTransform)buildCountInputField.transform,
+            layout?.CountInputArea,
+            layoutDefaults,
+            transform
+        );
+        UILayout.ApplySourceLayout(
+            incrementButtonImage.rectTransform,
+            layout?.IncrementButtonArea,
+            layoutDefaults,
+            transform
+        );
+        UILayout.ApplySourceLayout(
+            decrementButtonImage.rectTransform,
+            layout?.DecrementButtonArea,
+            layoutDefaults,
+            transform
+        );
+        UILayout.ApplyTextLayout(
+            constructionCostTextField,
+            layout?.ConstructionCostArea,
+            layoutDefaults,
+            textDefaults,
+            transform
+        );
+        UILayout.ApplyTextLayout(
+            maintenanceCostTextField,
+            layout?.MaintenanceCostArea,
+            layoutDefaults,
+            textDefaults,
+            transform
+        );
+        UILayout.ApplyTextLayout(
+            completionLabelTextField,
+            layout?.CompletionLabelArea,
+            layoutDefaults,
+            textDefaults,
+            transform
+        );
+        UILayout.ApplyTextLayout(
+            completionValueTextField,
+            layout?.CompletionValueArea,
+            layoutDefaults,
+            textDefaults,
+            transform
+        );
+        UILayout.ApplyTextLayout(
+            deploymentLabelTextField,
+            layout?.DeploymentLabelArea,
+            layoutDefaults,
+            textDefaults,
+            transform
+        );
+        UILayout.ApplyTextLayout(
+            deploymentValueTextField,
+            layout?.DeploymentValueArea,
+            layoutDefaults,
+            textDefaults,
+            transform
+        );
+        UILayout.ApplySourceLayout(
+            dropdownButtonImage.rectTransform,
+            layout?.DropdownButtonArea,
+            layoutDefaults,
+            transform
+        );
+        UILayout.ApplySourceLayout(
+            infoButtonImage.rectTransform,
+            layout?.InfoButtonArea,
+            layoutDefaults,
+            transform
+        );
+        UILayout.ApplySourceLayout(
+            okButtonImage.rectTransform,
+            layout?.OkButtonArea,
+            layoutDefaults,
+            transform
+        );
+        UILayout.ApplySourceLayout(
+            cancelButtonImage.rectTransform,
+            layout?.CancelButtonArea,
+            layoutDefaults,
+            transform
+        );
+    }
 
     /// <summary>
     /// Verifies authored references and binds local input listeners.

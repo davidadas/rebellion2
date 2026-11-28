@@ -1496,7 +1496,7 @@ namespace Rebellion.Tests.Gameplay
         public void RequestMove_WhenDestinationRejectsUnit_LeavesUnitAtOriginWithoutMovement()
         {
             // Destination ownership changes after scene setup (e.g. enemy captures the planet).
-            // RequestMove must not propagate the SceneAccessException — the unit stays at origin.
+            // RequestMove must not propagate the SceneAccessException; the unit stays at origin.
             (
                 GameRoot game,
                 Planet origin,
@@ -2965,7 +2965,7 @@ namespace Rebellion.Tests.Gameplay
 
             movement.RequestMove(regiment, destination);
 
-            // Evacuation results are pending — flush via ProcessTick
+            // Evacuation results are pending; flush via ProcessTick
             IReadOnlyList<GameResult> results = new MovementTickProcessor(movement).ProcessTick(
                 game
             );
@@ -5348,7 +5348,7 @@ namespace Rebellion.Tests.Gameplay
             // Fleet moves to planet C the tick before officer would arrive
             movement.RequestMove(fleet, planetC);
 
-            // Tick once more — officer would have arrived at old position
+            // Tick once more; officer would have arrived at old position
             new MovementTickProcessor(movement).ProcessTick(game);
 
             // Officer should still be en route because the fleet moved

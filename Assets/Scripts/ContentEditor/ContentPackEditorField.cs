@@ -23,6 +23,11 @@ public sealed class ContentPackEditorField
     private readonly Action detach;
     private readonly XElement parentOverride;
     private readonly XName legacyMemberName;
+    private readonly Type containerTypeOverride;
+
+    internal Type ContainerType =>
+        containerTypeOverride
+        ?? ContentPackEditorFieldSchema.GetValueType(record.Element, Container ?? record.Element);
 
     public string Name { get; }
     public string Caption { get; }
@@ -134,6 +139,7 @@ public sealed class ContentPackEditorField
     /// <param name="type">The declared scalar value type.</param>
     /// <param name="caption">The optional label shown in the inspector.</param>
     /// <param name="attachOwner">The optional action that attaches the detached owner.</param>
+    /// <param name="containerTypeOverride">The declared type of a detached optional owner.</param>
     /// <returns>The existing or optional field for this member.</returns>
     internal static ContentPackEditorField CreateOptional(
         ContentPackEditorRecord record,
@@ -141,7 +147,8 @@ public sealed class ContentPackEditorField
         string member,
         Type type,
         string caption = null,
-        Action attachOwner = null
+        Action attachOwner = null,
+        Type containerTypeOverride = null
     )
     {
         XElement element =
@@ -161,7 +168,8 @@ public sealed class ContentPackEditorField
             },
             valueTypeOverride: type,
             caption: caption,
-            parentOverride: owner
+            parentOverride: owner,
+            containerTypeOverride: containerTypeOverride
         );
     }
 
@@ -182,6 +190,7 @@ public sealed class ContentPackEditorField
     /// <param name="itemNameOverride">The serialized item name for a detached optional collection.</param>
     /// <param name="parentOverride">The containing object for an absent optional member.</param>
     /// <param name="legacyMemberName">The deprecated member represented by an absent canonical field.</param>
+    /// <param name="containerTypeOverride">The declared type of a detached containing object.</param>
     internal ContentPackEditorField(
         ContentPackEditorRecord record,
         XElement element,
@@ -196,7 +205,8 @@ public sealed class ContentPackEditorField
         Action detach = null,
         XName itemNameOverride = null,
         XElement parentOverride = null,
-        XName legacyMemberName = null
+        XName legacyMemberName = null,
+        Type containerTypeOverride = null
     )
     {
         this.record = record;
@@ -206,6 +216,7 @@ public sealed class ContentPackEditorField
         this.detach = detach;
         this.parentOverride = parentOverride;
         this.legacyMemberName = legacyMemberName;
+        this.containerTypeOverride = containerTypeOverride;
         this.groupOverride = groupOverride;
         valueType =
             valueTypeOverride

@@ -40,34 +40,77 @@ internal sealed class ContentEditorArtworkPlacement
         RectInt bounds
     )
     {
-        XElement layout = new(
-            member,
-            new XElement(nameof(SourceRectLayout.X), bounds.x),
-            new XElement(nameof(SourceRectLayout.Y), bounds.y),
-            new XElement(nameof(SourceRectLayout.Width), bounds.width),
-            new XElement(nameof(SourceRectLayout.Height), bounds.height)
-        );
+        ContentPackEditorField[] fields = CreateRectangleFields(record, owner, member, bounds);
+        return new ContentEditorArtworkPlacement(fields[0], fields[1]);
+    }
+
+    /// <summary>
+    /// Binds a rectangle's coordinates and size, attaching optional owners only on an edit.
+    /// </summary>
+    /// <param name="record">The owning content record.</param>
+    /// <param name="owner">The layout containing the region.</param>
+    /// <param name="member">The region property name.</param>
+    /// <param name="bounds">The effective source rectangle before an override.</param>
+    /// <param name="attachOwner">Attaches a missing layout to its owning window.</param>
+    /// <returns>The X, Y, width, and height fields, in that order.</returns>
+    internal static ContentPackEditorField[] CreateRectangleFields(
+        ContentPackEditorRecord record,
+        XElement owner,
+        string member,
+        RectInt bounds,
+        Action attachOwner = null
+    )
+    {
+        XElement layout =
+            owner.Element(member)
+            ?? new(
+                member,
+                new XElement(nameof(SourceRectLayout.X), bounds.x),
+                new XElement(nameof(SourceRectLayout.Y), bounds.y),
+                new XElement(nameof(SourceRectLayout.Width), bounds.width),
+                new XElement(nameof(SourceRectLayout.Height), bounds.height)
+            );
         Action attach = () =>
         {
+            attachOwner?.Invoke();
             if (layout.Parent == null)
                 owner.Add(layout);
         };
-        return new ContentEditorArtworkPlacement(
+        return new[]
+        {
             ContentPackEditorField.CreateOptional(
                 record,
                 layout,
                 nameof(SourceRectLayout.X),
                 typeof(int),
-                attachOwner: attach
+                attachOwner: attach,
+                containerTypeOverride: typeof(SourceRectLayout)
             ),
             ContentPackEditorField.CreateOptional(
                 record,
                 layout,
                 nameof(SourceRectLayout.Y),
                 typeof(int),
-                attachOwner: attach
-            )
-        );
+                attachOwner: attach,
+                containerTypeOverride: typeof(SourceRectLayout)
+            ),
+            ContentPackEditorField.CreateOptional(
+                record,
+                layout,
+                nameof(SourceRectLayout.Width),
+                typeof(int),
+                attachOwner: attach,
+                containerTypeOverride: typeof(SourceRectLayout)
+            ),
+            ContentPackEditorField.CreateOptional(
+                record,
+                layout,
+                nameof(SourceRectLayout.Height),
+                typeof(int),
+                attachOwner: attach,
+                containerTypeOverride: typeof(SourceRectLayout)
+            ),
+        };
     }
 }
 

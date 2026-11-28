@@ -23,6 +23,7 @@ public sealed class ContentEditorArtworkEditTarget
         IDeselectHandler,
         ICanvasRaycastFilter
 {
+    private const int _outlineSortingOrder = 29998;
     private static readonly Color _accentColor = new(1f, 0.72f, 0.15f, 1f);
     private static Component previewDragOwner;
 
@@ -80,6 +81,10 @@ public sealed class ContentEditorArtworkEditTarget
     /// Gets whether this image has authored source coordinates that can be moved.
     /// </summary>
     internal bool CanMove => placements.Count > 0;
+
+    internal bool IsEditorSelected => editorSelected;
+
+    internal bool IsContentRegion { get; set; }
 
     internal IReadOnlyList<ContentEditorArtworkPlacement> Placements => placements;
 
@@ -271,13 +276,26 @@ public sealed class ContentEditorArtworkEditTarget
     /// <param name="position">The fields storing the rectangle's source position.</param>
     /// <param name="size">The fields storing its width and height.</param>
     /// <param name="bounds">The editable bounds in the same source coordinates.</param>
+    /// <param name="selectionField">The region field used to select its inspector.</param>
+    /// <param name="onOpened">Opens the region's property inspector.</param>
     internal void BindResizableArea(
         ContentEditorArtworkPlacement position,
         ContentEditorArtworkPlacement size,
-        RectInt bounds
+        RectInt? bounds,
+        ContentPackEditorField selectionField = null,
+        Action<ContentPackEditorField> onOpened = null
     )
     {
-        Bind(null, null, null, default, default, null, new[] { position }, bounds: bounds);
+        Bind(
+            selectionField,
+            selectionField,
+            onOpened,
+            default,
+            default,
+            null,
+            new[] { position },
+            bounds: bounds
+        );
         dimensions = size;
         if (resizeHandle == null)
         {
@@ -388,8 +406,13 @@ public sealed class ContentEditorArtworkEditTarget
     /// <returns>The drag that the editable rectangle can apply.</returns>
     private Vector2Int ConstrainAreaDrag(Vector2Int delta)
     {
-        if (movementBounds is not RectInt bounds || delta == Vector2Int.zero)
+        if (delta == Vector2Int.zero)
             return delta;
+        if (movementBounds is not RectInt bounds)
+            return dragPlacements[0] == dimensions
+                ? Vector2Int.Max(Vector2Int.one, Vector2Int.RoundToInt(sizeOrigin) + delta)
+                    - Vector2Int.RoundToInt(sizeOrigin)
+                : delta;
 
         Vector2Int origin = Vector2Int.RoundToInt(new Vector2(movementOrigin.x, -movementOrigin.y));
         Vector2Int size = Vector2Int.RoundToInt(sizeOrigin);
@@ -723,6 +746,7 @@ public sealed class ContentEditorArtworkEditTarget
         hovered = false;
         selectionOnly = false;
         editorSelected = false;
+        IsContentRegion = false;
         opened = null;
         placements = Array.Empty<ContentEditorArtworkPlacement>();
         dimensions = null;
@@ -822,7 +846,7 @@ public sealed class ContentEditorArtworkEditTarget
         rect.pivot = new Vector2(0.5f, 0.5f);
         Canvas canvas = root.GetComponent<Canvas>();
         canvas.overrideSorting = true;
-        canvas.sortingOrder = 30000;
+        canvas.sortingOrder = _outlineSortingOrder;
         CreateBorder("Top", rect);
         CreateBorder("Right", rect);
         CreateBorder("Bottom", rect);

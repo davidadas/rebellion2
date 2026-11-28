@@ -72,6 +72,26 @@ public sealed class FleetListRowView : MonoBehaviour, IStrategyStatusDoubleClick
     internal TextMeshProUGUI NameTextField => nameTextField;
 
     /// <summary>
+    /// Fits the row's label and pointer area to its configured list viewport.
+    /// </summary>
+    /// <param name="width">The available source width.</param>
+    internal void SetAvailableWidth(float width)
+    {
+        RectTransform root = (RectTransform)transform;
+        RectInt label = UILayout.GetSourceRect(nameTextField.rectTransform);
+        float inset = root.rect.width - label.xMax;
+        root.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, Mathf.Max(1, width));
+        nameTextField.rectTransform.SetSizeWithCurrentAnchors(
+            RectTransform.Axis.Horizontal,
+            Mathf.Max(1, width - label.x - inset)
+        );
+        hitAreaImage.rectTransform.SetSizeWithCurrentAnchors(
+            RectTransform.Axis.Horizontal,
+            Mathf.Max(1, width)
+        );
+    }
+
+    /// <summary>
     /// Verifies the complete authored row hierarchy.
     /// </summary>
     private void Awake()

@@ -2547,7 +2547,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             tab.gameObject.SetActive(generation);
         Button[] tabs =
             generation ? generationTabs.Concat(new[] { advancedTab }).ToArray()
-            : neutral ? new[] { artworkTab, colorsTab, defaultBackgroundsTab, advancedTab }
+            : neutral ? new[] { colorsTab, defaultBackgroundsTab, artworkTab, advancedTab }
             : faction
                 ? new[]
                 {
@@ -2558,9 +2558,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                     factionMessagesTab,
                     missionPresentationTab,
                     cutscenesTab,
-                    artworkTab,
                     defaultBackgroundsTab,
                     referenceTab,
+                    artworkTab,
                     advancedTab,
                 }
             : new[]
@@ -2579,7 +2579,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                 ? ContentEditorContentSections
                     .GenerationSections.Concat(new[] { "Advanced" })
                     .ToArray()
-            : neutral ? new[] { "Interfaces", "Colors", "Default backgrounds", "Advanced" }
+            : neutral ? new[] { "Colors", "Default backgrounds", "Interfaces", "Advanced" }
             : faction
                 ? new[]
                 {
@@ -2590,9 +2590,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                     "Messages",
                     "Mission presentation",
                     ContentEditorContentSections.CutscenesSection,
-                    "Interfaces",
                     "Default backgrounds",
                     "Encyclopedia",
+                    "Interfaces",
                     "Advanced",
                 }
             : new[]
@@ -3741,6 +3741,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             return ContentEditorContentSections.CutscenesSection;
         if (page?.MissionID != null)
             return field.Record.Kind == "GameConfig" ? "Rules" : "General";
+        if (page?.Key == "galaxy/map-icons")
+            return "General";
         if (ContentEditorPlanetArtwork.IsImageField(field))
             return ContentEditorPlanetArtwork.GetSection(field);
         if (

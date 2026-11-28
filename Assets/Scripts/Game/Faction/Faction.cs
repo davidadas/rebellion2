@@ -767,7 +767,7 @@ namespace Rebellion.Game.Factions
 
         /// <summary>
         /// Creates a new fleet with the given capital ships.
-        /// Returns a detached fleet — caller must attach to scene graph via game.AttachNode().
+        /// Returns a detached fleet; caller must attach to scene graph via game.AttachNode().
         /// Capital ships must be detached (no parent) before passing in.
         /// </summary>
         /// <param name="capitalShips">The capital ships.</param>

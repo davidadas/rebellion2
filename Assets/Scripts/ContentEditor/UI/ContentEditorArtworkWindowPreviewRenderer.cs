@@ -52,16 +52,17 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
         if (window.TryGetComponent(out DefenseWindowView defense))
         {
             DefenseWindowTheme windowTheme = theme.StrategyWindows?.Defense;
+            defense.ApplyLayout(windowTheme?.Layout);
             var personnel = content.GetEntities("Officer", 2).ToList();
             if (personnel.Count < 2)
                 personnel.AddRange(content.GetEntities("SpecialForce", 2 - personnel.Count));
             string control = selectedField?.XmlElement.Parent?.Name.LocalName;
             DefenseWindowTab activeTab = control switch
             {
-                "TroopTab" => DefenseWindowTab.Regiments,
-                "FighterTab" => DefenseWindowTab.Starfighters,
-                "ShieldTab" => DefenseWindowTab.Shields,
-                "BatteryTab" => DefenseWindowTab.Batteries,
+                "TroopTab" or "TroopTabArea" => DefenseWindowTab.Regiments,
+                "FighterTab" or "FighterTabArea" => DefenseWindowTab.Starfighters,
+                "ShieldTab" or "ShieldTabArea" => DefenseWindowTab.Shields,
+                "BatteryTab" or "BatteryTabArea" => DefenseWindowTab.Batteries,
                 _ => DefenseWindowTab.Personnel,
             };
             if (activeTab is DefenseWindowTab.Shields or DefenseWindowTab.Batteries)
@@ -128,6 +129,7 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
         if (window.TryGetComponent(out FleetWindowView fleet))
         {
             FleetWindowTheme windowTheme = theme.StrategyWindows?.Fleet;
+            fleet.ApplyLayout(windowTheme?.Layout);
             UnitTileIcons icons = theme.PlanetOverlayTheme?.UnitTileIcons;
             IReadOnlyList<ContentEditorArtworkPreviewEntity> ships = content.GetEntities(
                 "CapitalShip",
@@ -135,9 +137,9 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
             );
             FleetWindowTab activeTab = selectedField?.XmlElement.Parent?.Name.LocalName switch
             {
-                "Starfighters" => FleetWindowTab.Starfighters,
-                "Regiments" => FleetWindowTab.Regiments,
-                "Officers" => FleetWindowTab.Personnel,
+                "Starfighters" or "StarfightersTabArea" => FleetWindowTab.Starfighters,
+                "Regiments" or "RegimentsTabArea" => FleetWindowTab.Regiments,
+                "Officers" or "PersonnelTabArea" => FleetWindowTab.Personnel,
                 _ => FleetWindowTab.CapitalShips,
             };
             if (activeTab != FleetWindowTab.CapitalShips)
@@ -225,6 +227,7 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
         if (window.TryGetComponent(out FacilityWindowView facility))
         {
             FacilityWindowTheme windowTheme = theme.StrategyWindows?.Facility;
+            facility.ApplyLayout(windowTheme?.Layout);
             ContentEditorArtworkPreviewEntity ship = content.GetFirst("CapitalShip");
             ContentEditorArtworkPreviewEntity regiment = content.GetFirst("Regiment");
             IReadOnlyList<ContentEditorArtworkPreviewEntity> buildings = content.GetEntities(
@@ -254,44 +257,56 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                 theme,
                 FactionMaskColor.InactiveBuildingPaneColorHex
             );
+            FacilityWindowTab facilityTab = selectedField?.XmlElement.Parent?.Name.LocalName switch
+            {
+                "InventoryArea" or "InventoryTitleArea" or "ShipyardTabArea" =>
+                    FacilityWindowTab.Shipyards,
+                "TroopTabArea" => FacilityWindowTab.Training,
+                "ConstructionTabArea" => FacilityWindowTab.Construction,
+                "RefineryTabArea" => FacilityWindowTab.Refineries,
+                "MineTabArea" => FacilityWindowTab.Mines,
+                _ => FacilityWindowTab.Manufacturing,
+            };
             facility.Render(
                 new FacilityWindowRenderData(
                     0,
                     0,
                     title,
                     "Preview system",
-                    FacilityWindowTab.Manufacturing,
+                    facilityTab,
                     FacilityWindowRenderData
                         .OrderedTabs.Select(tab => new FacilityWindowTabRenderData(
                             tab,
-                            tab == FacilityWindowTab.Manufacturing
+                            tab == facilityTab
                                 ? FacilityWindowTabState.Active
                                 : FacilityWindowTabState.Inactive
                         ))
                         .ToArray(),
                     controlNormal,
                     controlPressed ?? controlNormal,
-                    new[]
-                    {
-                        CreateManufacturingLane(
-                            activeLane,
-                            ship.SmallTexture,
-                            "Shipyards",
-                            ship.Name
-                        ),
-                        CreateManufacturingLane(
-                            inactiveLane,
-                            regiment.SmallTexture,
-                            "Training facilities",
-                            regiment.Name
-                        ),
-                        CreateManufacturingLane(
-                            inactiveLane,
-                            building.SmallTexture,
-                            "Construction yards",
-                            building.Name
-                        ),
-                    },
+                    facilityTab == FacilityWindowTab.Manufacturing
+                        ? new[]
+                        {
+                            CreateManufacturingLane(
+                                activeLane,
+                                ship.SmallTexture,
+                                "Shipyards",
+                                ship.Name
+                            ),
+                            CreateManufacturingLane(
+                                inactiveLane,
+                                regiment.SmallTexture,
+                                "Training facilities",
+                                regiment.Name
+                            ),
+                            CreateManufacturingLane(
+                                inactiveLane,
+                                building.SmallTexture,
+                                "Construction yards",
+                                building.Name
+                            ),
+                        }
+                        : System.Array.Empty<ManufacturingLaneCardRenderData>(),
                     "Inventory",
                     buildings
                         .Select(
@@ -312,6 +327,7 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
 
         if (window.TryGetComponent(out ConstructionWindowView construction))
         {
+            construction.ApplyLayout(theme.StrategyWindows?.Facility?.ConstructionLayout);
             IReadOnlyList<ContentEditorArtworkPreviewEntity> buildings = content.GetEntities(
                 "Building",
                 3
@@ -347,6 +363,20 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
         if (window.TryGetComponent(out MissionsWindowView missions))
         {
             MissionsWindowTheme windowTheme = theme.StrategyWindows?.Missions;
+            missions.ApplyLayout(windowTheme?.Layout);
+            ContentPackEditorRecord targetPlanet = content
+                .GetPlanetSectors()
+                .SelectMany(sector => sector.Planets)
+                .FirstOrDefault();
+            Texture2D targetTexture = GetTexture(
+                assets,
+                targetPlanet?.Element.Element("PlanetIconPath")?.Value
+            );
+            MissionParticipantRole activeRole = selectedField?.XmlElement.Parent?.Name.LocalName
+                is "DecoysTab"
+                    or "DecoysTabArea"
+                ? MissionParticipantRole.Decoy
+                : MissionParticipantRole.Agent;
             IReadOnlyList<ContentEditorArtworkPreviewEntity> officers = content.GetEntities(
                 "Officer",
                 2
@@ -371,11 +401,11 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                     0,
                     title,
                     "Preview system",
-                    MissionParticipantRole.Agent,
+                    activeRole,
                     0,
                     true,
-                    "Mission target",
-                    missionIcon,
+                    targetPlanet?.Name ?? string.Empty,
+                    targetTexture,
                     new[]
                     {
                         new MissionListRowRenderData("Diplomatic mission", missionIcon, selection),
@@ -394,7 +424,7 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                                     : windowTheme?.DecoysTab;
                             Texture2D normal = GetTexture(
                                 assets,
-                                role == MissionParticipantRole.Agent
+                                role == activeRole
                                     ? tabTheme?.ActiveImagePath
                                     : tabTheme?.InactiveImagePath
                             );
@@ -510,6 +540,7 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
         if (window.TryGetComponent(out StatusWindowView status))
         {
             StatusWindowTheme windowTheme = theme.StrategyWindows?.Status;
+            status.ApplyLayout(windowTheme?.Layout);
             ContentEditorArtworkPreviewEntity ship = content.GetFirst("CapitalShip");
             status.Render(
                 new StatusWindowRenderData(
@@ -536,6 +567,7 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
         if (window.TryGetComponent(out BattleAlertWindowView battleAlert))
         {
             BattleAlertWindowTheme windowTheme = theme.StrategyWindows?.BattleAlert;
+            battleAlert.ApplyLayout(windowTheme?.Layout);
             IReadOnlyList<ContentEditorArtworkPreviewEntity> ships = content.GetEntities(
                 "CapitalShip",
                 3
@@ -553,7 +585,9 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                     CreateBattleButton(windowTheme?.SystemAssetsButton, assets),
                 },
                 new BattleAlertPendingRenderData(
-                    BattleAlertPanel.FirstForces,
+                    selectedField?.XmlElement.Parent?.Name.LocalName == "SummaryArea"
+                        ? BattleAlertPanel.Summary
+                        : BattleAlertPanel.FirstForces,
                     "Battle at Preview system",
                     "Friendly forces",
                     "Choose how these forces should respond.",
@@ -575,6 +609,7 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
         if (window.TryGetComponent(out MessagesWindowView messages))
         {
             MessagesWindowTheme windowTheme = theme.StrategyWindows?.Messages;
+            messages.ApplyLayout(windowTheme?.Layout);
             ContentEditorArtworkPreviewEntity officer = content.GetFirst("Officer");
             string backgroundKey = selectedField?.XmlElement.Parent?.Element("Key")?.Value;
             Texture2D messageImage =
@@ -608,7 +643,11 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                         null,
                         GetTexture(assets, windowTheme?.GetIconImagePath(MessageType.Mission)),
                         true,
-                        true
+                        true,
+                        selectedField?.XmlElement.Parent?.Name.LocalName
+                            is nameof(MessagesWindowLayout.MissionChoiceTextArea)
+                                or nameof(MessagesWindowLayout.ContinueButtonArea)
+                                or nameof(MessagesWindowLayout.AbortButtonArea)
                     )
                 )
             );
@@ -688,6 +727,7 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
         if (window.TryGetComponent(out EncyclopediaWindowView encyclopedia))
         {
             EncyclopediaWindowTheme windowTheme = theme.StrategyWindows?.Encyclopedia;
+            encyclopedia.ApplyContentLayout(windowTheme?.Layout);
             ContentEditorArtworkPreviewEntity entry = content.GetFirst(
                 "CapitalShip",
                 "Officer",
@@ -784,6 +824,7 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
         if (window.TryGetComponent(out AdvisorReportWindowView advisor))
         {
             AdvisorReportWindowTheme windowTheme = theme.StrategyWindows?.AdvisorReport;
+            advisor.ApplyLayout(windowTheme?.Layout);
             Texture2D galaxy = GetTexture(assets, windowTheme?.GalaxyImagePath);
             advisor.Render(
                 new AdvisorReportWindowRenderData(

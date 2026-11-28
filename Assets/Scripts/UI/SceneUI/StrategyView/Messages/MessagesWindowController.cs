@@ -349,6 +349,7 @@ public sealed class MessagesWindowController
             playerFaction?.InstanceID,
             selectedMessage
         );
+        view.ApplyLayout(uiContext.GetPlayerFactionTheme()?.StrategyWindows?.Messages?.Layout);
         view.Render(
             MessagesWindowProjector.Project(
                 uiContext,

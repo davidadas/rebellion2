@@ -59,6 +59,40 @@ public sealed class AdvisorReportWindowView : MonoBehaviour, IContentInitializab
     private AdvisorReportMode? renderedMode;
     private int renderedRowCount = -1;
 
+    private readonly Dictionary<RectTransform, RectInt> layoutDefaults = new();
+    private readonly Dictionary<
+        TMP_Text,
+        (TextOverflowModes Overflow, TextWrappingModes Wrapping)
+    > textDefaults = new();
+
+    /// <summary>
+    /// Gets the effective bounds of the window's editable controls.
+    /// </summary>
+    public IReadOnlyDictionary<string, RectInt> LayoutRegions =>
+        new Dictionary<string, RectInt>
+        {
+            [nameof(AdvisorReportWindowLayout.HeaderArea)] = UILayout.GetSourceRect(
+                titleTextField.rectTransform,
+                transform
+            ),
+            [nameof(AdvisorReportWindowLayout.ReportArea)] = UILayout.GetSourceRect(
+                (RectTransform)rowsScrollArea.transform,
+                transform
+            ),
+            [nameof(AdvisorReportWindowLayout.GalaxyImageArea)] = UILayout.GetSourceRect(
+                galaxyImage.rectTransform,
+                transform
+            ),
+            [nameof(AdvisorReportWindowLayout.InfoButtonArea)] = UILayout.GetSourceRect(
+                infoButtonImage.rectTransform,
+                transform
+            ),
+            [nameof(AdvisorReportWindowLayout.CloseButtonArea)] = UILayout.GetSourceRect(
+                closeButtonImage.rectTransform,
+                transform
+            ),
+        };
+
     /// <summary>
     /// Occurs when the authored close control is activated.
     /// </summary>
@@ -68,6 +102,40 @@ public sealed class AdvisorReportWindowView : MonoBehaviour, IContentInitializab
     /// Occurs when this view is destroyed so its controller can release the session.
     /// </summary>
     public event Action<AdvisorReportWindowView> Destroyed;
+
+    /// <summary>
+    /// Applies optional content bounds and restores authored defaults for unset controls.
+    /// </summary>
+    /// <param name="layout">The owning theme's optional window layout.</param>
+    public void ApplyLayout(AdvisorReportWindowLayout layout)
+    {
+        UILayout.ApplyTextLayout(
+            titleTextField,
+            layout?.HeaderArea,
+            layoutDefaults,
+            textDefaults,
+            transform
+        );
+        rowsScrollArea.ApplySourceLayout(layout?.ReportArea);
+        UILayout.ApplySourceLayout(
+            galaxyImage.rectTransform,
+            layout?.GalaxyImageArea,
+            layoutDefaults,
+            transform
+        );
+        UILayout.ApplySourceLayout(
+            infoButtonImage.rectTransform,
+            layout?.InfoButtonArea,
+            layoutDefaults,
+            transform
+        );
+        UILayout.ApplySourceLayout(
+            closeButtonImage.rectTransform,
+            layout?.CloseButtonArea,
+            layoutDefaults,
+            transform
+        );
+    }
 
     /// <summary>
     /// Verifies authored references and binds the close command before runtime use.
@@ -156,7 +224,9 @@ public sealed class AdvisorReportWindowView : MonoBehaviour, IContentInitializab
         for (int i = 0; i < rows.Count; i++)
         {
             AdvisorReportRowRenderData row = rows[i];
-            GetRowView(rowViews, rowTemplate, i).Render(row);
+            AdvisorReportRowView view = GetRowView(rowViews, rowTemplate, i);
+            view.SetAvailableWidth(rowsScrollArea.ViewportWidth);
+            view.Render(row);
         }
 
         HideRows(rowViews, rows.Count);

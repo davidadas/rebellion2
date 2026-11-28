@@ -107,7 +107,7 @@ public sealed class ContentEditorImageCropView
         artwork.uvRect = new Rect(0, 0, 1, 1);
         artwork.GetComponent<AspectRatioFitter>().aspectRatio = (float)source.width / source.height;
         preview.GetComponent<AspectRatioFitter>().aspectRatio = (float)size.x / size.y;
-        description.text = Path.GetFileName(path) + " — the original image stays unchanged.";
+        description.text = Path.GetFileName(path) + " (original image stays unchanged).";
         dimensions.text = $"{size.x} × {size.y} preview";
         error.text = string.Empty;
         ResetCrop();

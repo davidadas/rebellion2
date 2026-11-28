@@ -135,6 +135,26 @@ public sealed class MissionListRowView : MonoBehaviour, IStrategyStatusDoubleCli
     }
 
     /// <summary>
+    /// Fits the row's name and pointer area to its containing list.
+    /// </summary>
+    /// <param name="width">The available viewport width.</param>
+    internal void SetAvailableWidth(float width)
+    {
+        RectTransform root = (RectTransform)transform;
+        RectInt label = UILayout.GetSourceRect(nameTextField.rectTransform);
+        float rightInset = root.rect.width - label.xMax;
+        root.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, Mathf.Max(1, width));
+        nameTextField.rectTransform.SetSizeWithCurrentAnchors(
+            RectTransform.Axis.Horizontal,
+            Mathf.Max(1, width - label.x - rightInset)
+        );
+        hitAreaImage.rectTransform.SetSizeWithCurrentAnchors(
+            RectTransform.Axis.Horizontal,
+            Mathf.Max(1, width)
+        );
+    }
+
+    /// <summary>
     /// Applies one complete mission-row presentation snapshot.
     /// </summary>
     /// <param name="data">The immutable row snapshot.</param>

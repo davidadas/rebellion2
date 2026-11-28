@@ -3968,7 +3968,7 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.IsTrue(
                 spy.IsCaptured,
-                "Only one random decoy should be rolled, not all — weak decoy picked first should fail"
+                "Only one random decoy should be rolled, not all; weak decoy picked first should fail"
             );
         }
 

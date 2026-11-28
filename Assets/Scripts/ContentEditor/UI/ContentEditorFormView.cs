@@ -558,7 +558,13 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         interfaceThemes = Array.Empty<ContentPackEditorRecord>();
         interfaceThemeKey = null;
         interfaceElements = Array.Empty<ContentPackEditorField[]>();
-        interfaceSharedControls = Array.Empty<(RawImage, ContentEditorArtworkPlacement)>();
+        interfaceSharedControls = Array.Empty<(Graphic, ContentEditorArtworkPlacement)>();
+        interfaceRegions = Array.Empty<(string, string, RectInt, ContentPackEditorField[])>();
+        foreach (ContentEditorArtworkEditTarget target in interfaceRegionTargets)
+        {
+            target.Clear();
+            target.gameObject.SetActive(false);
+        }
         interfaceSelectionOwner = null;
         probabilityGrid = null;
     }
@@ -1059,6 +1065,11 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         if (selectedRecord.Kind == "GameGenerationConfig")
         {
             RenderGenerationSettings();
+            return;
+        }
+        if (selectedPage?.MissionID != null && section == "General")
+        {
+            RenderCombinedPage();
             return;
         }
         if (
@@ -4153,10 +4164,6 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         IEnumerable<string> categoryNames = ContentEditorContentSections.FactionArtworkCategories;
         if (workspace)
             categoryNames = new[] { selectedPage.InterfaceCategory };
-        else if (neutral)
-            categoryNames = categoryNames
-                .Concat(ContentEditorContentSections.NeutralArtworkCategories)
-                .OrderBy(name => name, StringComparer.Ordinal);
         var categories = categoryNames
             .Select(name => new
             {
@@ -5415,6 +5422,12 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                     ? (selectedPage.MissionID == null ? record.Name : record.Catalog.Faction)
                         + " encyclopedia"
                 : record.Kind == "GameConfig" ? "Mission rules"
+                : record.Kind == "FactionTheme" && selectedPage.MissionID != null
+                    ? FactionThemes.IsNeutral(record.Element.Element("FactionInstanceID")?.Value)
+                            ? "Default artwork"
+                        : record.Catalog.Faction + " artwork"
+                : record.Kind == "FactionTheme" && selectedPage.Key == "galaxy/map-icons"
+                    ? "Map icons"
                 : record.Kind == "FactionTheme" ? "Theme settings"
                 : record.Element.Element("FactionDataPath") != null ? "Content files"
                 : section;
@@ -5482,7 +5495,11 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                         false,
                         field.HelpText
                     );
-                if (section is "Artwork" or "Default backgrounds")
+                if (
+                    section is "Artwork" or "Default backgrounds"
+                    || record.Kind == nameof(FactionTheme)
+                        && field.MediaType == ContentPackEditorMediaType.Image
+                )
                     y = PlaceArtworkImagePreview(field, y, width, ref imageIndex, ref headingIndex);
                 y += PlaceField(
                     field,

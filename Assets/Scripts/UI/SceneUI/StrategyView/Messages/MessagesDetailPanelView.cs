@@ -127,6 +127,61 @@ public sealed class MessagesDetailPanelView : MonoBehaviour, IContentInitializab
     private bool renderedAnyDetailLines;
     private string renderedMessageId = string.Empty;
     private RectInt overlayTemplateRect;
+    private readonly Dictionary<RectTransform, RectInt> layoutDefaults = new();
+    private SourceRectLayout missionChoiceTextArea;
+    private float? lineRightInset;
+    private bool boundCardArea;
+    private bool boundOverlayArea;
+    private TextOverflowModes? headerOverflow;
+
+    /// <summary>
+    /// Gets the source rectangles defining message details and navigation.
+    /// </summary>
+    public IReadOnlyDictionary<string, RectInt> LayoutRegions =>
+        new Dictionary<string, RectInt>
+        {
+            [nameof(MessagesWindowLayout.DetailImageArea)] = cardTemplateRect,
+            [nameof(MessagesWindowLayout.OverlayImageArea)] = overlayTemplateRect,
+            [nameof(MessagesWindowLayout.HeaderArea)] = UILayout.GetSourceRect(
+                headerTextField.rectTransform,
+                transform
+            ),
+            [nameof(MessagesWindowLayout.TextArea)] = linesScrollAreaTemplateRect,
+            [nameof(MessagesWindowLayout.IconArea)] = UILayout.GetSourceRect(
+                iconImage.rectTransform,
+                transform
+            ),
+            [nameof(MessagesWindowLayout.NextButtonArea)] = UILayout.GetSourceRect(
+                nextButtonImage.rectTransform,
+                transform
+            ),
+            [nameof(MessagesWindowLayout.PreviousButtonArea)] = UILayout.GetSourceRect(
+                previousButtonImage.rectTransform,
+                transform
+            ),
+            [nameof(MessagesWindowLayout.ContinueButtonArea)] = UILayout.GetSourceRect(
+                missionContinueButtonImage.rectTransform,
+                transform
+            ),
+            [nameof(MessagesWindowLayout.AbortButtonArea)] = UILayout.GetSourceRect(
+                missionAbortButtonImage.rectTransform,
+                transform
+            ),
+            [nameof(MessagesWindowLayout.MissionChoiceTextArea)] =
+                missionChoiceTextArea == null
+                    ? new RectInt(
+                        _missionChoiceLinesX,
+                        _missionChoiceLinesY,
+                        _missionChoiceLinesWidth,
+                        _missionChoiceLinesHeight
+                    )
+                    : new RectInt(
+                        missionChoiceTextArea.X,
+                        missionChoiceTextArea.Y,
+                        missionChoiceTextArea.Width,
+                        missionChoiceTextArea.Height
+                    ),
+        };
 
     /// <summary>
     /// Raised when the next message is requested.
@@ -211,6 +266,118 @@ public sealed class MessagesDetailPanelView : MonoBehaviour, IContentInitializab
     }
 
     /// <summary>
+    /// Reports whether a text or choice region is displayed for the selected message.
+    /// </summary>
+    /// <param name="member">The layout member to inspect.</param>
+    /// <returns>Whether the corresponding controls are visible.</returns>
+    public bool IsRegionVisible(string member) =>
+        member switch
+        {
+            nameof(MessagesWindowLayout.TextArea) => !missionContinueButton.gameObject.activeSelf,
+            nameof(MessagesWindowLayout.MissionChoiceTextArea)
+            or nameof(MessagesWindowLayout.ContinueButtonArea)
+            or nameof(MessagesWindowLayout.AbortButtonArea) => missionContinueButton
+                .gameObject
+                .activeSelf,
+            _ => true,
+        };
+
+    /// <summary>
+    /// Applies optional message-region bounds and updates the templates used by text and image fitting.
+    /// </summary>
+    /// <param name="layout">The faction's optional message layout.</param>
+    public void ApplyLayout(MessagesWindowLayout layout)
+    {
+        EnsureInitialized();
+        headerOverflow ??= headerTextField.overflowMode;
+        headerTextField.overflowMode =
+            layout?.HeaderArea == null ? headerOverflow.Value : TextOverflowModes.Ellipsis;
+        RectInt previousTextArea = linesScrollAreaTemplateRect;
+        int previousWrapWidth = lineTextTemplateRect.width;
+        if (!layoutDefaults.ContainsKey(cardImage.rectTransform))
+        {
+            layoutDefaults.Add(cardImage.rectTransform, cardTemplateRect);
+            layoutDefaults.Add(overlayImage.rectTransform, overlayTemplateRect);
+        }
+        cardTemplateRect = UILayout.ApplySourceLayout(
+            cardImage.rectTransform,
+            layout?.DetailImageArea,
+            layoutDefaults
+        );
+        overlayTemplateRect = UILayout.ApplySourceLayout(
+            overlayImage.rectTransform,
+            layout?.OverlayImageArea,
+            layoutDefaults
+        );
+        UILayout.ApplySourceLayout(
+            headerTextField.rectTransform,
+            layout?.HeaderArea,
+            layoutDefaults
+        );
+        UILayout.ApplySourceLayout(iconImage.rectTransform, layout?.IconArea, layoutDefaults);
+        UILayout.ApplySourceLayout(
+            nextButtonImage.rectTransform,
+            layout?.NextButtonArea,
+            layoutDefaults
+        );
+        UILayout.ApplySourceLayout(
+            previousButtonImage.rectTransform,
+            layout?.PreviousButtonArea,
+            layoutDefaults
+        );
+        UILayout.ApplySourceLayout(
+            missionContinueButtonImage.rectTransform,
+            layout?.ContinueButtonArea,
+            layoutDefaults
+        );
+        UILayout.ApplySourceLayout(
+            missionAbortButtonImage.rectTransform,
+            layout?.AbortButtonArea,
+            layoutDefaults
+        );
+        lineRightInset ??= linesViewportTemplateRect.width - lineTextTemplateRect.xMax;
+        RectInt originalLine = UILayout.ApplySourceLayout(
+            lineTextTemplate.rectTransform,
+            null,
+            layoutDefaults
+        );
+        linesScrollArea.ApplySourceLayout(layout?.TextArea);
+        linesScrollAreaTemplateRect = UILayout.GetSourceRect(
+            (RectTransform)linesScrollArea.transform
+        );
+        linesViewportTemplateRect = UILayout.GetSourceRect(linesScrollArea.ViewportRoot);
+        linesScrollbarTemplateRect = UILayout.GetSourceRect(
+            (RectTransform)linesScrollArea.GetComponentInChildren<Scrollbar>(true).transform
+        );
+        lineTextTemplateRect = new RectInt(
+            originalLine.x,
+            originalLine.y,
+            Mathf.Max(
+                1,
+                Mathf.RoundToInt(
+                    linesScrollArea.ViewportWidth - originalLine.x - lineRightInset.Value
+                )
+            ),
+            originalLine.height
+        );
+        UILayout.SetSourceRect(
+            lineTextTemplate.rectTransform,
+            lineTextTemplateRect.x,
+            lineTextTemplateRect.y,
+            lineTextTemplateRect.width,
+            lineTextTemplateRect.height
+        );
+        missionChoiceTextArea = layout?.MissionChoiceTextArea;
+        boundCardArea = layout?.DetailImageArea != null;
+        boundOverlayArea = layout?.OverlayImageArea != null;
+        if (
+            previousTextArea != linesScrollAreaTemplateRect
+            || previousWrapWidth != lineTextTemplateRect.width
+        )
+            renderedAnyDetailLines = false;
+    }
+
+    /// <summary>
     /// Applies a complete message-detail presentation snapshot.
     /// </summary>
     /// <param name="data">The projected detail presentation.</param>
@@ -222,8 +389,8 @@ public sealed class MessagesDetailPanelView : MonoBehaviour, IContentInitializab
             throw new ArgumentNullException(nameof(data));
 
         SetImageAtAuthoredRect(stripImage, stripTexture);
-        RenderScaledImage(cardImage, data.CardTexture, cardTemplateRect);
-        RenderScaledImage(overlayImage, data.OverlayTexture, overlayTemplateRect);
+        RenderScaledImage(cardImage, data.CardTexture, cardTemplateRect, boundCardArea);
+        RenderScaledImage(overlayImage, data.OverlayTexture, overlayTemplateRect, boundOverlayArea);
         SetImageAtAuthoredRect(bodyImage, bodyTexture);
         SetImageAtAuthoredRect(iconImage, data.IconTexture);
         headerTextField.richText = !data.PlainText && headerTemplateRichText;
@@ -369,6 +536,7 @@ public sealed class MessagesDetailPanelView : MonoBehaviour, IContentInitializab
         headerTemplateRichText = headerTextField.richText;
         lineTemplateRichText = lineTextTemplate.richText;
         lineTextTemplateRect = UILayout.GetSourceRect(lineTextTemplate.rectTransform);
+        linesScrollArea.ApplySourceLayout(null);
         nextButton.onClick.AddListener(RequestNext);
         previousButton.onClick.AddListener(RequestPrevious);
         missionContinueButton.onClick.AddListener(RequestMissionContinue);
@@ -426,12 +594,7 @@ public sealed class MessagesDetailPanelView : MonoBehaviour, IContentInitializab
         RectInt lineRect = lineTextTemplateRect;
         if (visible)
         {
-            scrollAreaRect = new RectInt(
-                _missionChoiceLinesX,
-                _missionChoiceLinesY,
-                _missionChoiceLinesWidth,
-                _missionChoiceLinesHeight
-            );
+            scrollAreaRect = LayoutRegions[nameof(MessagesWindowLayout.MissionChoiceTextArea)];
             int viewportWidth = Mathf.Max(
                 1,
                 scrollAreaRect.width - linesScrollbarTemplateRect.width
@@ -574,7 +737,13 @@ public sealed class MessagesDetailPanelView : MonoBehaviour, IContentInitializab
     /// <param name="image">The authored artwork image.</param>
     /// <param name="texture">The displayed artwork.</param>
     /// <param name="template">The authored artwork slot.</param>
-    private static void RenderScaledImage(RawImage image, Texture texture, RectInt template)
+    /// <param name="fitArea">Whether the complete configured rectangle bounds the fitted image.</param>
+    private static void RenderScaledImage(
+        RawImage image,
+        Texture texture,
+        RectInt template,
+        bool fitArea = false
+    )
     {
         if (texture == null)
         {
@@ -582,7 +751,9 @@ public sealed class MessagesDetailPanelView : MonoBehaviour, IContentInitializab
             return;
         }
 
-        RectInt rect = GetScaledImageRect(texture, template);
+        RectInt rect = fitArea
+            ? UILayout.GetFittedImageRect(new Vector2Int(texture.width, texture.height), template)
+            : GetScaledImageRect(texture, template);
         image.uvRect = new Rect(0f, 0f, 1f, 1f);
         UILayout.SetImage(image, texture, rect.x, rect.y, rect.width, rect.height);
     }

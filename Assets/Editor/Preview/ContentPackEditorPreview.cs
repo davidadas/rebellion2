@@ -139,11 +139,19 @@ public static class ContentPackEditorPreview
                 "Facilities and construction",
                 "Common controls",
                 "Planet sector",
+                "Status window",
+                "Missions",
+                "Messages",
+                "Advisor",
+                "Fleet window",
+                "Combat",
+                "Strategy view",
             }
         )
         {
-            search.text = category;
-            search.onValueChanged.Invoke(category);
+            string query = ContentEditorContentSections.InterfaceName(category);
+            search.text = query;
+            search.onValueChanged.Invoke(query);
             view.GetComponentsInChildren<ContentEditorRecordRowView>()
                 .Single(row =>
                     row.Node?.Key == ContentEditorContentSections.GetInterfacePageKey(category)
@@ -159,11 +167,56 @@ public static class ContentPackEditorPreview
             scope.value = scope.options.FindIndex(option => option.text == "Empire");
             search.text = string.Empty;
             search.onValueChanged.Invoke(string.Empty);
+            string region = category switch
+            {
+                "Status window" => "Text area",
+                "Missions" => "Mission list area",
+                "Messages" => "Text area",
+                "Advisor" => "Report area",
+                "Fleet window" => "Fleet list area",
+                "Combat" => "Header area",
+                "Encyclopedia" => "Search area",
+                "Facilities and construction" => "Shipyard tab area",
+                "Strategy view" => "Galaxy background",
+                _ => null,
+            };
+            if (region != null)
+            {
+                TMP_Dropdown regions = view.GetComponentsInChildren<TMP_Dropdown>()
+                    .Single(control => control.name == "InterfaceElement");
+                int index = regions.options.FindIndex(option => option.text == region);
+                if (index < 0)
+                    throw new InvalidOperationException("Missing interface region: " + region);
+                regions.value = index;
+            }
             SavePreview(
                 preview,
                 root,
                 "_screenshots/ContentEditor/Interfaces-" + category.Replace(' ', '-') + ".png"
             );
+            string extra = category switch
+            {
+                "Status window" => "Name area",
+                "Messages" => "Next button area",
+                "Fleet window" => "Capital ships",
+                _ => null,
+            };
+            if (extra != null)
+            {
+                TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                    .Single(control => control.name == "InterfaceElement");
+                int index = elements.options.FindIndex(option => option.text == extra);
+                if (index < 0)
+                    throw new InvalidOperationException("Missing interface control: " + extra);
+                elements.value = index;
+                SavePreview(
+                    preview,
+                    root,
+                    "_screenshots/ContentEditor/Interfaces-"
+                        + category.Replace(' ', '-')
+                        + "-control.png"
+                );
+            }
             if (category == "Encyclopedia")
             {
                 TMP_Dropdown panels = view.GetComponentsInChildren<TMP_Dropdown>()
@@ -190,6 +243,11 @@ public static class ContentPackEditorPreview
                 TMP_Dropdown panels = view.GetComponentsInChildren<TMP_Dropdown>()
                     .Single(control => control.name == "InterfacePanel");
                 panels.value = panels.options.FindIndex(option => option.text == "Construction");
+                TMP_Dropdown regions = view.GetComponentsInChildren<TMP_Dropdown>()
+                    .Single(control => control.name == "InterfaceElement");
+                regions.value = regions.options.FindIndex(option =>
+                    option.text == "Count input area"
+                );
                 SavePreview(
                     preview,
                     root,
