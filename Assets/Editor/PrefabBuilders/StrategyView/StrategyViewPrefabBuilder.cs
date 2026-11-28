@@ -5057,7 +5057,7 @@ public static class StrategyViewPrefabBuilder
             messagesTheme?.ChatButton?.UpImagePath,
             messagesTheme?.AdviceButton?.UpImagePath,
         };
-        int[] messageTabSourceX = { 0, 38, 76, 114, 151, 189, 227, 263, 301, 338 };
+        int[] messageTabSourceX = { 0, 38, 76, 114, 151, 189, 227, 264, 301, 338 };
         int[] messageTabSourceWidth = { 36, 36, 36, 36, 36, 36, 36, 36, 36, 37 };
         List<RawImage> tabSlots = new List<RawImage>();
         for (int i = 0; i < messageTabPreviewPaths.Length; i++)
