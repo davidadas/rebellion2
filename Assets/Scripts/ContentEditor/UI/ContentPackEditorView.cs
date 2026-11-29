@@ -156,6 +156,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     private Button artworkTab;
 
     [SerializeField]
+    private Button modelTab;
+
+    [SerializeField]
     private Button defaultBackgroundsTab;
 
     [SerializeField]
@@ -509,6 +512,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             || propertiesTab == null
             || artworkTab == null
             || cutscenesTab == null
+            || modelTab == null
             || defaultBackgroundsTab == null
             || colorsTab == null
             || audioTab == null
@@ -548,7 +552,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         )
             throw new MissingReferenceException(name + " has incomplete workspace references.");
         initialized = true;
-        form.WidthChanged += HandleFieldAreaResize;
+        form.LayoutChanged += HandleFieldAreaResize;
         workbenchLayout.Changed += HandleWorkbenchChanged;
         fileButton.onClick.AddListener(ShowFileMenu);
         browseButton.onClick.AddListener(RequestBrowse);
@@ -580,6 +584,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         cutscenesTab.onClick.AddListener(() =>
             ShowSection(ContentEditorContentSections.CutscenesSection)
         );
+        modelTab.onClick.AddListener(() => ShowSection(ContentEditorContentSections.ModelSection));
         advancedTab.onClick.AddListener(() => ShowSection("Advanced"));
         encyclopediaTab.onClick.AddListener(() => ShowSection("Encyclopedia"));
         rulesTab.onClick.AddListener(() => ShowSection("Rules"));
@@ -687,7 +692,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             xml.ApplyRequested -= ApplyXmlDraft;
             xml.DiscardRequested -= RequestDiscardXml;
             xml.ScopeRequested -= RequestXmlScope;
-            form.WidthChanged -= HandleFieldAreaResize;
+            form.LayoutChanged -= HandleFieldAreaResize;
             form.AddMessageRequested -= ShowAddMessageMenu;
             form.MissionReportOverrideRequested -= ForwardMissionReportOverride;
             form.AddNamePoolRequested -= RequestNamePool;
@@ -2389,6 +2394,10 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             selectedRecord.Kind != "PlanetSectors"
                 && fields.Any(field => field.MediaType == ContentPackEditorMediaType.Audio)
         );
+        modelTab.gameObject.SetActive(
+            selectedPage?.Fields == null
+                && ContentEditorContentSections.FindUnitModel(selectedRecord, catalogs) != null
+        );
         if (selectedPage?.Fields != null)
         {
             encyclopediaTab.gameObject.SetActive(false);
@@ -2488,6 +2497,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                 propertiesTab,
                 encyclopediaTab,
                 artworkTab,
+                modelTab,
                 audioTab,
                 cutscenesTab,
                 rulesTab,
@@ -2520,6 +2530,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                 "General",
                 "Encyclopedia",
                 "Artwork",
+                ContentEditorContentSections.ModelSection,
                 "Audio",
                 ContentEditorContentSections.CutscenesSection,
                 "Rules",

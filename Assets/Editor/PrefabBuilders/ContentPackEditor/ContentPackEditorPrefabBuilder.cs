@@ -347,6 +347,7 @@ public static class ContentPackEditorPrefabBuilder
             "Colors",
             "Mission presentation",
             "Cutscenes",
+            ContentEditorContentSections.ModelSection,
         };
         Button[] tabButtons = new Button[sections.Length];
         for (int i = 0; i < sections.Length; i++)
@@ -378,6 +379,9 @@ public static class ContentPackEditorPrefabBuilder
         Assign(view, "missionPresentationTab", tabButtons[11]);
         tabButtons[12].name = "CutscenesTab";
         Assign(view, "cutscenesTab", tabButtons[12]);
+        tabButtons[13].name = "ModelTab";
+        Assign(view, "modelTab", tabButtons[13]);
+        tabButtons[13].gameObject.SetActive(false);
         Button[] generationTabs = ContentPackEditorView
             .GenerationSections.Select(
                 (caption, index) =>
@@ -406,6 +410,7 @@ public static class ContentPackEditorPrefabBuilder
         Assign(view, "form", form);
         Assign(form, "previewPane", preview.gameObject);
         Assign(form, "previewImage", image);
+        BuildModelWorkspace(form, fields.ScrollArea.ContentRoot, root.transform);
         Stretch((RectTransform)fields.transform, 0, 136, 0, 0);
         preview.SetParent(fields.ScrollArea.ContentRoot, false);
         Rect(preview, 0, 0, 280, 160);
@@ -417,14 +422,10 @@ public static class ContentPackEditorPrefabBuilder
         );
         colorPickerTemplate.gameObject.SetActive(false);
         Assign(form, "colorPickerTemplate", colorPickerTemplate);
-        RawImage artworkPanelTemplate = Layer("ArtworkPanelTemplate", fields.ScrollArea.ContentRoot)
-            .gameObject.AddComponent<RawImage>();
-        artworkPanelTemplate.raycastTarget = false;
-        BindColor(artworkPanelTemplate, ContentEditorColorRole.Panel);
-        Outline artworkPanelOutline = artworkPanelTemplate.gameObject.AddComponent<Outline>();
-        artworkPanelOutline.effectColor = new Color32(88, 88, 90, 255);
-        artworkPanelOutline.effectDistance = new Vector2(1, -1);
-        artworkPanelTemplate.gameObject.AddComponent<ContentEditorCardView>();
+        RawImage artworkPanelTemplate = BuildInspectorCard(
+            "ArtworkPanelTemplate",
+            fields.ScrollArea.ContentRoot
+        );
         artworkPanelTemplate.gameObject.SetActive(false);
         Assign(form, "artworkPanelTemplate", artworkPanelTemplate);
         UICheckboxView outputBackgroundToggle = Checkbox(fields.ScrollArea.ContentRoot);
@@ -727,6 +728,123 @@ public static class ContentPackEditorPrefabBuilder
         projectWorkspace.gameObject.SetActive(false);
         project.gameObject.SetActive(false);
         publish.gameObject.SetActive(false);
+    }
+
+    /// <summary>
+    /// Builds the model viewer toolbar, status line, and file editing controls.
+    /// </summary>
+    /// <param name="form">The inspector that binds the selected model.</param>
+    /// <param name="parent">The scroll content owning the model controls.</param>
+    /// <param name="root">The editor root owning the renderer.</param>
+    private static void BuildModelWorkspace(
+        ContentEditorFormView form,
+        Transform parent,
+        Transform root
+    )
+    {
+        RawImage panel = BuildInspectorCard("ModelCard", parent);
+        ContentEditorCardView card = panel.GetComponent<ContentEditorCardView>();
+        Assign(form, "modelCard", card);
+
+        TextMeshProUGUI fileName = Label("ModelFilename", card.transform, string.Empty, 18);
+        fileName.fontStyle = FontStyles.Bold;
+        fileName.textWrappingMode = TextWrappingModes.NoWrap;
+        fileName.raycastTarget = true;
+        fileName.gameObject.AddComponent<OverflowTextTooltip>().Configure(fileName);
+        Assign(form, "modelFileName", fileName);
+
+        Image viewport = Surface("ModelViewport", card.transform, ContentEditorColorRole.Input);
+        Assign(form, "modelViewport", viewport.rectTransform);
+        RawImage image = Layer("ModelImage", viewport.transform)
+            .gameObject.AddComponent<RawImage>();
+        Stretch(image.rectTransform);
+        image.raycastTarget = false;
+        ContentEditorModelPreview modelPreview =
+            image.gameObject.AddComponent<ContentEditorModelPreview>();
+        Assign(modelPreview, "camera", BuildModelPreviewCamera(root));
+        Assign(modelPreview, "previewShader", Shader.Find("Shader Graphs/glTF-unlit"));
+        Assign(form, "modelPreview", modelPreview);
+        Assign(form, "modelImage", image);
+
+        TextMeshProUGUI status = Label(
+            "ModelStatus",
+            viewport.transform,
+            string.Empty,
+            15,
+            muted: true
+        );
+        status.raycastTarget = false;
+        status.alignment = TextAlignmentOptions.Center;
+        Stretch(status.rectTransform, 12, 8, 12, 8);
+        Assign(form, "modelStatus", status);
+
+        TextMeshProUGUI help = Label(
+            "ModelHelp",
+            card.transform,
+            "Drag to rotate. Scroll to zoom.",
+            15,
+            muted: true
+        );
+        help.raycastTarget = false;
+        help.textWrappingMode = TextWrappingModes.NoWrap;
+        Assign(form, "modelHelp", help);
+
+        TextMeshProUGUI zoom = Label("ModelZoom", card.transform, string.Empty, 15, muted: true);
+        zoom.alignment = TextAlignmentOptions.MidlineRight;
+        zoom.raycastTarget = false;
+        Assign(form, "modelZoomLabel", zoom);
+
+        RectTransform actions = ActionRow(card.transform, 0, 32);
+        actions.name = "ModelActions";
+        Assign(form, "modelActions", actions);
+        Assign(form, "resetModelViewButton", Button("ResetModelView", actions, "Reset view"));
+        Button change = Button("ChangeModel", actions, "Change model...");
+        Assign(form, "changeModelButton", change);
+        Assign(form, "changeModelLabel", change.GetComponentInChildren<TMP_Text>());
+        panel.gameObject.SetActive(false);
+    }
+
+    /// <summary>
+    /// Builds the shared card surface for inspector media.
+    /// </summary>
+    /// <param name="name">The card object name.</param>
+    /// <param name="parent">The inspector content root.</param>
+    /// <returns>The authored card surface.</returns>
+    private static RawImage BuildInspectorCard(string name, Transform parent)
+    {
+        RawImage panel = Layer(name, parent).gameObject.AddComponent<RawImage>();
+        panel.raycastTarget = false;
+        BindColor(panel, ContentEditorColorRole.Panel);
+        Outline outline = panel.gameObject.AddComponent<Outline>();
+        outline.effectColor = new Color32(88, 88, 90, 255);
+        outline.effectDistance = new Vector2(1, -1);
+        panel.gameObject.AddComponent<ContentEditorCardView>();
+        return panel;
+    }
+
+    /// <summary>
+    /// Configures an isolated camera and lighting for the optional ship preview.
+    /// </summary>
+    /// <param name="parent">The standalone editor root.</param>
+    /// <returns>The inactive preview camera.</returns>
+    private static Camera BuildModelPreviewCamera(Transform parent)
+    {
+        GameObject rig = new GameObject("ModelPreview");
+        rig.transform.SetParent(parent, false);
+        rig.transform.localPosition = new Vector3(0, -2000, 0);
+        int layer = LayerMask.NameToLayer("LoadingPresentation");
+        GameObject cameraObject = new GameObject("ModelPreviewCamera");
+        cameraObject.layer = layer;
+        cameraObject.transform.SetParent(rig.transform, false);
+        Camera camera = cameraObject.AddComponent<Camera>();
+        camera.enabled = false;
+        camera.orthographic = true;
+        camera.cullingMask = 1 << layer;
+        camera.backgroundColor = new Color32(23, 26, 31, 255);
+        camera.clearFlags = CameraClearFlags.SolidColor;
+        camera.nearClipPlane = 0.01f;
+        UrpRenderTargetBuilder.ConfigureCamera(camera);
+        return camera;
     }
 
     /// <summary>

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Xml.Linq;
 using Rebellion.Game;
@@ -24,6 +25,42 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
 
     [SerializeField]
     private RawImage previewImage;
+
+    [SerializeField]
+    private ContentEditorModelPreview modelPreview;
+
+    [SerializeField]
+    private ContentEditorCardView modelCard;
+
+    [SerializeField]
+    private RectTransform modelViewport;
+
+    [SerializeField]
+    private RawImage modelImage;
+
+    [SerializeField]
+    private TMP_Text modelStatus;
+
+    [SerializeField]
+    private TMP_Text modelHelp;
+
+    [SerializeField]
+    private RectTransform modelActions;
+
+    [SerializeField]
+    private TMP_Text modelZoomLabel;
+
+    [SerializeField]
+    private Button resetModelViewButton;
+
+    [SerializeField]
+    private TMP_Text modelFileName;
+
+    [SerializeField]
+    private Button changeModelButton;
+
+    [SerializeField]
+    private TMP_Text changeModelLabel;
 
     [SerializeField]
     private Button addMessageButton;
@@ -200,7 +237,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     public event Action PresentationChanged;
     public event Action<ContentPackEditorField, IReadOnlyList<string>> FieldSubmitted;
     public event Action<ContentPackEditorField> FieldValidationRequested;
-    public event Action WidthChanged;
+    public event Action LayoutChanged;
     public event Action<Button> AddMessageRequested;
     internal event Action<
         ContentPackEditorRecord,
@@ -297,7 +334,14 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             throw new MissingReferenceException(name + " has incomplete form references.");
         bound = true;
         generationTask.onValueChanged.AddListener(SelectGenerationTask);
+        if (modelPreview != null && resetModelViewButton != null)
+        {
+            modelPreview.ZoomChanged += UpdateModelZoom;
+            resetModelViewButton.onClick.AddListener(modelPreview.ResetView);
+            changeModelButton.onClick.AddListener(ImportCurrentModel);
+        }
         fieldScroll.WidthChanged += HandleWidthChanged;
+        fieldScroll.HeightChanged += HandleHeightChanged;
         addMessageButton.onClick.AddListener(RequestAddMessage);
         collectionDropdown.onValueChanged.AddListener(SelectCollectionItem);
         shipDesignDropdown.onValueChanged.AddListener(SelectShipNameDesign);
@@ -334,7 +378,14 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         if (!bound)
             return;
         generationTask.onValueChanged.RemoveListener(SelectGenerationTask);
+        if (modelPreview != null && resetModelViewButton != null)
+        {
+            modelPreview.ZoomChanged -= UpdateModelZoom;
+            resetModelViewButton.onClick.RemoveListener(modelPreview.ResetView);
+            changeModelButton.onClick.RemoveListener(ImportCurrentModel);
+        }
         fieldScroll.WidthChanged -= HandleWidthChanged;
+        fieldScroll.HeightChanged -= HandleHeightChanged;
         addMessageButton.onClick.RemoveListener(RequestAddMessage);
         collectionDropdown.onValueChanged.RemoveListener(SelectCollectionItem);
         shipDesignDropdown.onValueChanged.RemoveListener(SelectShipNameDesign);
@@ -434,6 +485,9 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <returns>The distinct inheritable fields with local values in the active section.</returns>
     public IReadOnlyList<ContentPackEditorField> GetOverriddenFields()
     {
+        if (section == ContentEditorContentSections.ModelSection)
+            return GetModelFields().Where(field => field.CanResetToDefault).ToArray();
+
         IEnumerable<ContentPackEditorField> fields = fieldViews
             .Where(view => view.gameObject.activeSelf && view.Field != null)
             .Select(view => view.Field);
@@ -460,6 +514,21 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     {
         if (!Commit())
             return false;
+        if (section == ContentEditorContentSections.ModelSection)
+        {
+            try
+            {
+                foreach (
+                    ContentPackEditorField field in GetModelFields().Where(field => field.IsMedia)
+                )
+                    ValidateField(field);
+            }
+            catch (ArgumentException exception)
+            {
+                ReportValidationError(exception.Message);
+                return false;
+            }
+        }
         foreach (
             ContentEditorFieldView field in fieldViews.Where(field => field.gameObject.activeSelf)
         )
@@ -497,6 +566,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         stateBackgroundToggle.gameObject.SetActive(false);
         activeArtworkPanel = null;
         HidePreview();
+        HideModelControls();
         addMessageButton.gameObject.SetActive(false);
         collectionDropdown.gameObject.SetActive(false);
         shipDesignDropdown.gameObject.SetActive(false);
@@ -529,6 +599,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// </summary>
     public void HidePreview()
     {
+        modelPreview?.Clear();
         previewImage.texture = null;
         previewPane.SetActive(false);
     }
@@ -602,7 +673,16 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <summary>
     /// Requests responsive layout after the form's viewport changes.
     /// </summary>
-    private void HandleWidthChanged() => WidthChanged?.Invoke();
+    private void HandleWidthChanged() => LayoutChanged?.Invoke();
+
+    /// <summary>
+    /// Reflows the model viewport when the window height changes.
+    /// </summary>
+    private void HandleHeightChanged()
+    {
+        if (section == ContentEditorContentSections.ModelSection)
+            LayoutChanged?.Invoke();
+    }
 
     /// <summary>
     /// Requests a starting-message category menu at its authored control.
@@ -883,6 +963,11 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         if (!mainMenu)
             ClearMainMenuPreview();
         artworkTheme = null;
+        if (selectedRecord == null || section != ContentEditorContentSections.ModelSection)
+        {
+            modelPreview?.Clear();
+            HideModelControls();
+        }
         ClearSetupControls();
         ClearArtworkViewControls();
         addMessageButton.gameObject.SetActive(false);
@@ -929,6 +1014,11 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         if (section == ContentEditorContentSections.CutscenesSection)
         {
             RenderCutsceneFields();
+            return;
+        }
+        if (section == ContentEditorContentSections.ModelSection)
+        {
+            RenderModelFields(rebind);
             return;
         }
         if (mainMenu)
@@ -1297,6 +1387,168 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             y = bottom;
         }
         return y;
+    }
+
+    /// <summary>
+    /// Finds the selected capital ship's model fields.
+    /// </summary>
+    /// <returns>The fields available to the model inspector.</returns>
+    private IReadOnlyList<ContentPackEditorField> GetModelFields() =>
+        ContentEditorContentSections.ModelFields(
+            ContentEditorContentSections.FindUnitModel(selectedRecord, catalogs)
+        );
+
+    /// <summary>
+    /// Sizes the model card and loads the selected file without moving its controls.
+    /// </summary>
+    /// <param name="resetScroll">Whether to return the inspector to its top.</param>
+    private void RenderModelFields(bool resetScroll)
+    {
+        previewPane.SetActive(false);
+        ContentPackEditorField model = GetModelFields().FirstOrDefault();
+        if (model == null)
+        {
+            modelPreview.Clear();
+            HideModelControls();
+            fieldScroll.SetContentHeight(0, resetScroll);
+            return;
+        }
+
+        const int left = 4;
+        const int top = 6;
+        const int bottom = 8;
+        const int titleHeight = 26;
+        const int gap = 10;
+        const int actionHeight = 32;
+        const int inset = ContentEditorCardView.ContentInset;
+        const int cardChromeHeight = 2 * inset + titleHeight + 2 * gap + actionHeight;
+        string address = string.IsNullOrWhiteSpace(model.Value)
+            ? null
+            : model.GetMediaAddress(model.Value);
+        float width = Mathf.Max(
+            2 * inset + 1,
+            Mathf.Floor(fieldScroll.ScrollArea.ViewportWidth - 2 * left)
+        );
+        int previewWidth = (int)width - 2 * inset;
+        int previewHeight =
+            address == null
+                ? 108
+                : Mathf.Max(
+                    144,
+                    Mathf.FloorToInt(fieldScroll.ScrollArea.ViewportHeight)
+                        - top
+                        - bottom
+                        - cardChromeHeight
+                );
+        modelCard.Begin(left, top, width);
+        modelCard.Complete(cardChromeHeight + previewHeight);
+        modelCard.SetChildRect(
+            modelFileName.rectTransform,
+            new Rect(inset, inset, previewWidth, titleHeight)
+        );
+        modelFileName.text = address == null ? "No model assigned" : GetModelFileName(address);
+        int previewTop = inset + titleHeight + gap;
+        modelCard.SetChildRect(
+            modelViewport,
+            new Rect(inset, previewTop, previewWidth, previewHeight)
+        );
+        modelPreview.ResizeViewport(previewWidth, previewHeight);
+        modelPreview.Show(assets, address, () => RenderFields(false), ShowModelPreviewError);
+
+        Texture texture = modelPreview.Texture;
+        bool ready = texture != null;
+        modelImage.texture = texture;
+        modelImage.enabled = ready;
+        modelStatus.gameObject.SetActive(!ready);
+        modelStatus.text =
+            address == null ? "Import a GLB to preview this ship."
+            : modelPreview.LoadFailed ? "Could not open this model. Choose another GLB."
+            : "Loading model...";
+        changeModelLabel.text = address == null ? "Import GLB..." : "Change model...";
+        resetModelViewButton.interactable = ready;
+
+        LayoutModelActions(previewWidth, previewTop + previewHeight + gap, actionHeight, ready);
+        fieldScroll.SetContentHeight(top + cardChromeHeight + previewHeight + bottom, resetScroll);
+    }
+
+    /// <summary>
+    /// Keeps the preview readout and actions aligned with other inspector controls.
+    /// </summary>
+    /// <param name="width">The card's usable width.</param>
+    /// <param name="top">The action row's top edge.</param>
+    /// <param name="height">The shared control height.</param>
+    /// <param name="ready">Whether the model supports rotation and zoom.</param>
+    private void LayoutModelActions(int width, int top, int height, bool ready)
+    {
+        const int inset = ContentEditorCardView.ContentInset;
+        const int spacing = 16;
+        const int zoomWidth = 52;
+        int actionsWidth = Mathf.Min(264, width);
+        int resetWidth = Mathf.Max(1, (actionsWidth - spacing) * 2 / 5);
+        int changeWidth = Mathf.Max(1, actionsWidth - spacing - resetWidth);
+        ((RectTransform)resetModelViewButton.transform).sizeDelta = new Vector2(resetWidth, height);
+        ((RectTransform)changeModelButton.transform).sizeDelta = new Vector2(changeWidth, height);
+        int actionsX = inset + width - actionsWidth;
+        modelCard.SetChildRect(modelActions, new Rect(actionsX, top, actionsWidth, height));
+
+        int zoomX = actionsX - spacing - zoomWidth;
+        modelZoomLabel.gameObject.SetActive(ready && zoomX >= inset);
+        if (modelZoomLabel.gameObject.activeSelf)
+        {
+            modelCard.SetChildRect(
+                modelZoomLabel.rectTransform,
+                new Rect(zoomX, top, zoomWidth, height)
+            );
+            UpdateModelZoom();
+        }
+        int helpWidth = zoomX - inset - spacing;
+        modelHelp.gameObject.SetActive(ready && helpWidth >= 210);
+        if (modelHelp.gameObject.activeSelf)
+            modelCard.SetChildRect(
+                modelHelp.rectTransform,
+                new Rect(inset, top, helpWidth, height)
+            );
+    }
+
+    /// <summary>
+    /// Opens the ordinary media picker for the selected ship model.
+    /// </summary>
+    private void ImportCurrentModel()
+    {
+        if (GetModelFields().FirstOrDefault() is { } model)
+            RequestImport(model);
+    }
+
+    /// <summary>
+    /// Updates magnification while scrolling the preview.
+    /// </summary>
+    private void UpdateModelZoom() =>
+        modelZoomLabel.text = Mathf.RoundToInt(modelPreview.Zoom * 100) + "%";
+
+    /// <summary>
+    /// Displays the selected model's actual filename.
+    /// </summary>
+    /// <param name="address">The selected content address.</param>
+    /// <returns>The basename with its GLB extension.</returns>
+    private static string GetModelFileName(string address)
+    {
+        string file = Path.GetFileName(address.Replace('\\', '/'));
+        return file.EndsWith(".glb", StringComparison.OrdinalIgnoreCase) ? file : file + ".glb";
+    }
+
+    /// <summary>
+    /// Hides the complete model card when another section is selected.
+    /// </summary>
+    private void HideModelControls() => modelCard?.gameObject.SetActive(false);
+
+    /// <summary>
+    /// Shows the load failure through the editor's standard notification.
+    /// </summary>
+    /// <param name="message">The model loader's error.</param>
+    private void ShowModelPreviewError(string message)
+    {
+        ReportValidationError(message);
+        RenderFields(false);
     }
 
     /// <summary>

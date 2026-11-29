@@ -471,6 +471,7 @@ public static class ContentPackEditorStorage
         AddDocumentAddress(addresses, definition.PlanetSectorsPath);
         AddDocumentAddress(addresses, definition.BuildingsPath);
         AddDocumentAddress(addresses, definition.OfficerTraitsPath);
+        AddDocumentAddress(addresses, definition.TacticalCombatPath);
         AddDocumentAddress(addresses, definition.GameEventsPath);
         AddDocumentAddress(addresses, definition.MessageDefinitionsPath);
         AddDocumentAddress(addresses, definition.EncyclopediaEntriesPath);

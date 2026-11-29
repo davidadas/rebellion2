@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
+using Rebellion.Content;
 using Rebellion.Util.Logging;
 using UnityEngine;
 
@@ -612,9 +613,12 @@ public sealed class ContentPackEditorController : MonoBehaviour
             if (project == null || !view.CommitFields())
                 return;
             string source = ContentEditorFileDialog.OpenFile(
-                field.MediaType == ContentPackEditorMediaType.Image
-                    ? GetImageImportDirectory()
-                    : GetAssetPickerDirectory(field),
+                field.MediaType switch
+                {
+                    ContentPackEditorMediaType.Image => GetImageImportDirectory(),
+                    ContentPackEditorMediaType.Model => project.PackRootPath,
+                    _ => GetAssetPickerDirectory(field),
+                },
                 field.MediaExtensions
             );
             if (!string.IsNullOrEmpty(source))
@@ -757,6 +761,24 @@ public sealed class ContentPackEditorController : MonoBehaviour
     {
         if (project == null)
             return;
+        bool shipModel =
+            field.Record.Kind == nameof(TacticalCombatUnitDefinition)
+            && field.MemberName == nameof(TacticalCombatUnitDefinition.ModelPath);
+        if (shipModel)
+        {
+            using (project.BeginEdit("Change ship model"))
+            {
+                string address = field.Value;
+                if (replace)
+                    ContentPackEditorStorage.ReplaceAsset(project, source, field);
+                else
+                    address = ContentPackEditorStorage.ImportAsset(project, source, field);
+                project.SetUnitModel(field.Record, address);
+            }
+            OpenProject(project);
+            return;
+        }
+
         if (replace)
         {
             ContentPackEditorStorage.ReplaceAsset(project, source, field);
