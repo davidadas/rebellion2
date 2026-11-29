@@ -96,8 +96,6 @@ public sealed class ContentEditorNavigation
                     && catalog.Name is not "Scenarios" and not "Interface" and not "Asset preloads"
                 )
                 .GroupBy(catalog => catalog.Name)
-                .OrderBy(group => GetCategoryOrder(group.Key))
-                .ThenBy(group => group.Key, StringComparer.Ordinal)
         )
         {
             if (category.Key == "Galaxy map")
@@ -235,12 +233,7 @@ public sealed class ContentEditorNavigation
             ContentPackEditorField[] interfaceFields = interfaceThemes
                 .SelectMany(theme => theme.GetFields())
                 .ToArray();
-            foreach (
-                string category in ContentEditorContentSections.FactionArtworkCategories.OrderBy(
-                    name => name,
-                    StringComparer.Ordinal
-                )
-            )
+            foreach (string category in ContentEditorContentSections.FactionArtworkCategories)
             {
                 ContentPackEditorField[] categoryFields = interfaceFields
                     .Where(field =>
@@ -261,8 +254,7 @@ public sealed class ContentEditorNavigation
                 bool planetSector = category == ContentEditorContentSections.PlanetSectorCategory;
                 if (categoryFields.Length == 0 && !planetSector)
                     continue;
-                interfaces.Children.Insert(
-                    planetSector ? 1 : interfaces.Children.Count,
+                interfaces.Children.Add(
                     new ContentEditorTreeNode(
                         ContentEditorContentSections.GetInterfacePageKey(category),
                         ContentEditorContentSections.InterfaceName(category),
@@ -284,17 +276,12 @@ public sealed class ContentEditorNavigation
             ContentPackEditorRecord neutral = ContentEditorPresentation.GetNeutralThemeRecord(
                 catalogs
             );
-            ContentPackEditorField[] mapIcons =
-                neutral
-                    ?.GetFields()
-                    .Where(field =>
-                        ContentEditorContentSections.IsFactionArtworkField(field, neutral: true)
-                        && ContentEditorContentSections.FactionArtworkCategory(field, neutral: true)
-                            == "Galaxy map icons"
-                        && field.MemberName != nameof(PlanetIcons.Mixed)
-                    )
-                    .ToArray()
-                ?? Array.Empty<ContentPackEditorField>();
+            ContentPackEditorRecord[] markerThemes = interfaceThemes
+                .OrderByDescending(theme => theme.Key == neutral?.Key)
+                .ToArray();
+            ContentPackEditorField[] mapIcons = markerThemes
+                .SelectMany(ContentEditorContentSections.MapMarkerFields)
+                .ToArray();
             if (mapIcons.Length > 0)
             {
                 ContentEditorTreeNode galaxy = roots.FirstOrDefault(node => node.Key == "galaxy");
@@ -303,16 +290,15 @@ public sealed class ContentEditorNavigation
                     galaxy = new ContentEditorTreeNode("galaxy", "Galaxy", 0);
                     roots.Add(galaxy);
                 }
-                galaxy.Children.Insert(
-                    0,
+                galaxy.Children.Add(
                     new ContentEditorTreeNode(
-                        "galaxy/map-icons",
-                        "Map icons",
+                        ContentEditorContentSections.MapMarkersPageKey,
+                        "Map markers",
                         1,
                         pack.DocumentRecord,
                         pack,
                         mapIcons,
-                        new[] { neutral }
+                        markerThemes
                     )
                 );
             }
@@ -358,14 +344,7 @@ public sealed class ContentEditorNavigation
         );
         if (missions.Children.Count > 0)
             roots.Add(missions);
-        roots.Sort(
-            (left, right) =>
-            {
-                int order = GetCategoryOrder(left.Caption)
-                    .CompareTo(GetCategoryOrder(right.Caption));
-                return order != 0 ? order : StringComparer.Ordinal.Compare(left.Key, right.Key);
-            }
-        );
+        SortRows(roots);
     }
 
     /// <summary>
@@ -391,7 +370,6 @@ public sealed class ContentEditorNavigation
                     )
                 )
                 .GroupBy(ContentPackEditorFieldMetadata.RuleCategory)
-                .OrderBy(group => group.Key, StringComparer.Ordinal)
         )
             root.Children.Add(
                 new ContentEditorTreeNode(
@@ -651,7 +629,6 @@ public sealed class ContentEditorNavigation
             .Concat(missionArticles.Select(article => article.ID))
             .Concat(iconKeys)
             .Distinct(StringComparer.Ordinal)
-            .OrderBy(id => id, StringComparer.Ordinal)
             .ToArray();
         foreach (string id in missionIDs)
         {
@@ -740,9 +717,8 @@ public sealed class ContentEditorNavigation
             throw new ArgumentNullException(nameof(field));
         string artworkPage =
             ContentEditorContentSections.IsFactionMissionIcon(field) ? "missions/"
-            : ContentEditorContentSections.FactionArtworkCategory(field, neutral: true)
-            == "Galaxy map icons"
-                ? "galaxy/map-icons"
+            : ContentPackEditorFieldMetadata.IsMapMarker(field)
+                ? ContentEditorContentSections.MapMarkersPageKey
             : null;
         return GetRowsForAll()
             .FirstOrDefault(node =>
@@ -902,12 +878,7 @@ public sealed class ContentEditorNavigation
             );
         ContentEditorTreeNode group = new ContentEditorTreeNode(key, caption, depth);
         bool factions = catalogs.Any(catalog => catalog.Faction != "Shared");
-        foreach (
-            ContentPackEditorCatalog catalog in catalogs.OrderBy(
-                catalog => catalog.Faction,
-                StringComparer.Ordinal
-            )
-        )
+        foreach (ContentPackEditorCatalog catalog in catalogs)
         {
             ContentEditorTreeNode target = group;
             if (factions)
@@ -919,12 +890,7 @@ public sealed class ContentEditorNavigation
                 );
                 group.Children.Add(target);
             }
-            foreach (
-                ContentPackEditorRecord record in catalog.Records.OrderBy(
-                    record => record.Name,
-                    StringComparer.Ordinal
-                )
-            )
+            foreach (ContentPackEditorRecord record in catalog.Records)
                 target.Children.Add(RecordNode(record, target.Depth + 1));
             if (catalog.Records.Count == 0)
                 target.Children.Add(
@@ -980,9 +946,6 @@ public sealed class ContentEditorNavigation
                 )
             )
             .Distinct()
-            .OrderBy(faction => faction.FactionInstanceID == null && faction.Caption == "Shared")
-            .ThenBy(faction => faction.Caption, StringComparer.Ordinal)
-            .ThenBy(faction => faction.FactionInstanceID, StringComparer.Ordinal)
             .ToArray();
         foreach (var faction in factions)
         {
@@ -1001,9 +964,9 @@ public sealed class ContentEditorNavigation
                 depth + 1
             );
             foreach (
-                ContentPackEditorRecord record in records
-                    .Where(record => GetUnitScope(record) == faction)
-                    .OrderBy(record => record.Name, StringComparer.Ordinal)
+                ContentPackEditorRecord record in records.Where(record =>
+                    GetUnitScope(record) == faction
+                )
             )
                 branch.Children.Add(RecordNode(record, depth + 2));
             foreach (ContentPackEditorCatalog destination in destinations)
@@ -1116,23 +1079,56 @@ public sealed class ContentEditorNavigation
     }
 
     /// <summary>
-    /// Orders the authoring categories around units, maps, setup, and presentation.
+    /// Sorts sidebar rows by priority and then by displayed name.
     /// </summary>
-    /// <param name="name">The category caption.</param>
-    /// <returns>The stable category order.</returns>
-    private static int GetCategoryOrder(string name)
+    /// <param name="rows">The sibling rows in the content tree.</param>
+    private static void SortRows(List<ContentEditorTreeNode> rows)
     {
-        return name switch
+        rows.Sort(
+            (left, right) =>
+            {
+                int priority = GetRowPriority(left).CompareTo(GetRowPriority(right));
+                if (priority != 0)
+                    return priority;
+
+                int captionOrder = StringComparer.OrdinalIgnoreCase.Compare(
+                    left.Caption,
+                    right.Caption
+                );
+                return captionOrder != 0
+                    ? captionOrder
+                    : StringComparer.Ordinal.Compare(left.Key, right.Key);
+            }
+        );
+        foreach (ContentEditorTreeNode row in rows)
+            SortRows(row.Children);
+    }
+
+    /// <summary>
+    /// Keeps the main sections in workflow order and pins the Galaxy settings above its sectors.
+    /// </summary>
+    /// <param name="row">The sidebar row to order.</param>
+    /// <returns>The row's priority among its siblings.</returns>
+    private static int GetRowPriority(ContentEditorTreeNode row)
+    {
+        if (row.Depth > 0)
+        {
+            if (row.Key == ContentEditorContentSections.MapMarkersPageKey)
+                return 0;
+            return row.CreationCatalog == null ? 1 : 2;
+        }
+
+        return row.Caption switch
         {
             "Factions" => 0,
-            "Galaxy" or "Galaxy map" => 1,
+            "Galaxy" => 1,
             "Units" => 2,
             "Officer traits" => 3,
             "Buildings" => 4,
             "Missions" => 5,
             "Game events" => 6,
-            "Rules" or "Game rules" => 7,
-            "Reference" or "Encyclopedia entries" => 8,
+            "Game rules" => 7,
+            "Reference" => 8,
             "Starting setup" => 10,
             "Pack settings" => 11,
             _ => 9,

@@ -1248,40 +1248,98 @@ namespace Rebellion.Tests.ContentEditor.Integration
         }
 
         [Test]
-        public void SelectPage_NeutralGalaxyMapIcons_ShowsEditableStarMarkers()
+        public void SelectPage_MapMarkers_ShowsTheSelectedFactionsImages()
         {
             ContentEditorNavigation navigation = new();
             navigation.Render(project.GetCatalogs());
-            SelectPage(navigation.Find(ContentEditorContentSections.NeutralThemePageKey));
-            ContentEditorTreeNode page = navigation.Find("galaxy/map-icons");
+            ContentEditorTreeNode page = navigation.Find(
+                ContentEditorContentSections.MapMarkersPageKey
+            );
             SelectPage(page);
+            TMP_Dropdown scope = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceScope");
+            CollectionAssert.AreEquivalent(
+                new[] { "Neutral", "Alliance", "Empire" },
+                scope.options.Select(option => option.text)
+            );
+            scope.value = scope.options.FindIndex(option => option.text == "Alliance");
             string[] members =
             {
                 nameof(PlanetIcons.Small),
                 nameof(PlanetIcons.Medium),
                 nameof(PlanetIcons.Large),
                 nameof(PlanetIcons.XL),
+                nameof(GalaxyBackground.UnexploredPlanetIconPath),
+                nameof(PlanetOverlayTheme.GalaxyHeadquartersImagePath),
             };
             CollectionAssert.AreEquivalent(
                 members,
                 view.GetComponentsInChildren<ContentEditorFieldView>()
                     .Select(field => field.Field.MemberName)
             );
+            Assert.That(
+                view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Select(field => field.Field.Record.Catalog.Faction),
+                Is.All.EqualTo("Alliance")
+            );
+            Assert.IsFalse(
+                view.GetComponentsInChildren<TMP_Dropdown>()
+                    .Any(control => control.name == "InterfaceElement")
+            );
+            Assert.That(view.GetComponentsInChildren<GalaxyMapView>(), Has.Length.EqualTo(1));
+
             view.ShowField(
-                page.Fields.Single(field => field.MemberName == nameof(PlanetIcons.Large)),
+                page.Fields.Single(field =>
+                    field.MemberName == nameof(PlanetIcons.Large)
+                    && field.Record.Catalog.Faction == "Empire"
+                ),
                 "Check this marker."
             );
-            CollectionAssert.AreEquivalent(
-                members,
+            Assert.That(scope.captionText.text, Is.EqualTo("Empire"));
+            Assert.That(
                 view.GetComponentsInChildren<ContentEditorFieldView>()
-                    .Select(field => field.Field.MemberName)
+                    .Select(field => field.Field.Record.Catalog.Faction),
+                Is.All.EqualTo("Empire")
             );
             Assert.That(
                 view.GetComponentsInChildren<TMP_Text>()
                     .Single(text => text.name == "RecordName")
                     .text,
-                Is.EqualTo("Map icons")
+                Is.EqualTo("Map markers")
             );
+        }
+
+        [Test]
+        public void SelectPage_MapMarkersFactionChanged_KeepsMapPosition()
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find(ContentEditorContentSections.MapMarkersPageKey));
+            TMP_Dropdown scope = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceScope");
+            scope.value = scope.options.FindIndex(option => option.text == "Alliance");
+            GalaxyMapView map = view.GetComponentInChildren<GalaxyMapView>();
+            RectInt bounds = UILayout.GetSourceRect(map.Background);
+
+            scope.value = scope.options.FindIndex(option => option.text == "Empire");
+
+            Assert.That(UILayout.GetSourceRect(map.Background), Is.EqualTo(bounds));
+            Assert.That(UILayout.GetSourceRect(map.PlanetSectorClusters), Is.EqualTo(bounds));
+        }
+
+        [Test]
+        public void RenderProject_MapMarkersSelected_RestoresTheFactionAfterRefresh()
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find(ContentEditorContentSections.MapMarkersPageKey));
+            TMP_Dropdown scope = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceScope");
+            scope.value = scope.options.FindIndex(option => option.text == "Empire");
+
+            workspace.RenderProject(project, assets);
+
+            Assert.That(scope.captionText.text, Is.EqualTo("Empire"));
         }
 
         [Test]

@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Xml.Linq;
 using NUnit.Framework;
 
 namespace Rebellion.Tests.ContentEditor.UI
@@ -30,6 +31,51 @@ namespace Rebellion.Tests.ContentEditor.UI
         public void TearDown()
         {
             Directory.Delete(folder, true);
+        }
+
+        [TestCase(
+            nameof(PlanetIcons.XL),
+            nameof(FactionTheme.GalaxyBackground),
+            nameof(GalaxyBackground.PlanetIcons)
+        )]
+        [TestCase(
+            nameof(GalaxyBackground.UnexploredPlanetIconPath),
+            nameof(FactionTheme.GalaxyBackground),
+            null
+        )]
+        [TestCase(
+            nameof(PlanetOverlayTheme.GalaxyHeadquartersImagePath),
+            nameof(FactionTheme.PlanetOverlayTheme),
+            null
+        )]
+        public void MapMarkerFields_MissingArtwork_AttachesOnlyTheEditedImage(
+            string member,
+            string group,
+            string nestedGroup
+        )
+        {
+            ContentPackEditorRecord theme = Catalog(
+                "theme",
+                "<FactionThemes><FactionTheme><FactionInstanceID>FNEMP1</FactionInstanceID></FactionTheme></FactionThemes>"
+            )
+                .Records.Single();
+            ContentPackEditorField[] fields = ContentEditorContentSections
+                .MapMarkerFields(theme)
+                .ToArray();
+            Assert.That(
+                fields.Select(field => field.MediaType),
+                Is.All.EqualTo(ContentPackEditorMediaType.Image)
+            );
+            Assert.IsFalse(theme.Catalog.Document.IsDirty);
+
+            fields.Single(field => field.MemberName == member).SetValue("Pack/test-marker");
+
+            XElement owner = theme.Element.Element(group);
+            if (nestedGroup != null)
+                owner = owner.Element(nestedGroup);
+            XElement marker = owner.Elements().Single();
+            Assert.That(marker.Name.LocalName, Is.EqualTo(member));
+            Assert.That(marker.Value, Is.EqualTo("Pack/test-marker"));
         }
 
         [Test]

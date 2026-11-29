@@ -906,6 +906,10 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         FinishMapEdit();
         string selectedKey = project == value ? selectedRecord?.Key : null;
         string pageKey = project == value ? selectedPage?.Key : null;
+        string restoredScope =
+            pageKey == ContentEditorContentSections.MapMarkersPageKey
+                ? form.InterfaceScopeKey
+                : null;
         string sectorKey = project == value ? mapSector?.Key : null;
         string restoredSection = project == value ? section : "General";
         if (project != value)
@@ -943,6 +947,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         ContentEditorTreeNode restoredPage = navigation.Find(pageKey);
         if (restoredPage?.Fields != null)
         {
+            if (restoredScope != null)
+                form.SetInterfaceScope(restoredScope);
             SelectRecord(restoredPage.Record, restoredPage);
             if (restoredSection != "General")
                 ShowSection(restoredSection);
@@ -2504,6 +2510,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         artworkLabel.offsetMax = new Vector2(faction ? -26 : -8, artworkLabel.offsetMax.y);
         propertiesTab.GetComponentInChildren<TMP_Text>().text =
             planetSector ? "Shared layout"
+            : selectedPage?.Key == ContentEditorContentSections.MapMarkersPageKey ? "Artwork"
             : selectedPage?.InterfaceCategory != null ? "Appearance"
             : faction ? "Faction"
             : selectedPage?.IsMissionPresentation == true ? "Presentation"
@@ -3687,7 +3694,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         searchInput.SetTextWithoutNotify(string.Empty);
         navigation.Render(catalogs);
         ContentEditorTreeNode page = navigation.FindFieldPage(field);
-        if (
+        if (page?.Key == ContentEditorContentSections.MapMarkersPageKey)
+            form.SetInterfaceScope(field.Record.Key);
+        else if (
             field.Record.Kind == nameof(FactionTheme)
             && ContentEditorContentSections.IsFactionInterfaceField(
                 field,
@@ -3756,7 +3765,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             return ContentEditorContentSections.CutscenesSection;
         if (page?.MissionID != null)
             return field.Record.Kind == "GameConfig" ? "Rules" : "General";
-        if (page?.Key == "galaxy/map-icons")
+        if (page?.Key == ContentEditorContentSections.MapMarkersPageKey)
             return "General";
         if (page?.Key == ContentEditorContentSections.PlanetSectorWindowPageKey)
             return field.Record.Kind == nameof(FactionTheme) ? "Artwork" : "General";

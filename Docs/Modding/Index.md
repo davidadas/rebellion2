@@ -322,8 +322,8 @@ movable artwork directly, or hold Alt (Option on Mac) and drag to move a custom
 galaxy background. **Fit to view** restores the full scene.
 
 Open a faction's **Messages** tab to find and edit its starting messages.
-Use **Factions > Neutral** for the neutral theme, **Galaxy > Map icons** for neutral star
-markers, and the corresponding page under **Missions** for mission and research artwork.
+In **Galaxy > Map markers**, choose a theme to edit the galaxy stars, unexplored marker, and
+faction headquarters badge. Find mission and research artwork under **Missions**.
 
 ### Unit artwork
 

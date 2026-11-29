@@ -75,6 +75,8 @@ public sealed partial class ContentEditorFormView
     internal string LastInterfaceCategory =>
         interfaceSelectionOwner == null ? null : selectedFactionArtworkCategory;
 
+    internal string InterfaceScopeKey => interfaceThemeKey;
+
     /// <summary>
     /// Restores ordinary form ownership when leaving the fixed interface workspace.
     /// </summary>
@@ -92,6 +94,97 @@ public sealed partial class ContentEditorFormView
         interfaceAssetPreview.texture = null;
         fieldScroll.ScrollArea.ScrollRoot.gameObject.SetActive(true);
         fieldScroll.SetViewportInset(Vector2.zero);
+    }
+
+    /// <summary>
+    /// Shows the selected theme's marker images beside the complete galaxy map.
+    /// </summary>
+    private void RenderMapMarkers()
+    {
+        previewPane.SetActive(false);
+        ContentPackEditorRecord theme = GetInterfaceTheme();
+        if (theme == null)
+            return;
+        BindInterfaceScope(theme, fieldScroll.ScrollArea.ContentRoot);
+        UILayout.SetSourceRect(interfaceScopeGroup, 4, 4, 244, 36);
+
+        const int mapTop = 52;
+        const int gap = 16;
+        const int markerWidth = 120;
+        const int markerHeight = 76;
+        const int galleryWidth = 2 * markerWidth + gap;
+        int width = Mathf.Max(1, Mathf.FloorToInt(fieldScroll.ScrollArea.ViewportWidth) - 8);
+        bool besideMap = width >= 760;
+        int mapWidth = besideMap ? width - galleryWidth - gap : width;
+        const string category = ContentEditorArtworkWindowPreview.GalaxyMapCategory;
+        int mapHeight = artworkWindowPreview.GetPreferredSize(category, mapWidth, 520).y;
+        UILayout.SetSourceRect(
+            (RectTransform)artworkWindowPreview.transform,
+            4,
+            mapTop,
+            mapWidth,
+            mapHeight
+        );
+        ContentPackEditorField[] fields = selectedPage
+            .Fields.Where(field => field.Record.Key == theme.Key)
+            .ToArray();
+        artworkWindowPreview.Render(
+            category,
+            project,
+            ContentEditorPresentation.GetFactionTheme(theme),
+            assets,
+            fields,
+            fields,
+            theme
+        );
+
+        int cardsWidth = besideMap ? galleryWidth : width;
+        int cardWidth = Mathf.Min(cardsWidth, markerWidth);
+        int columns = Mathf.Max(1, (cardsWidth + gap) / (cardWidth + gap));
+        int cardsLeft = besideMap ? 4 + mapWidth + gap : 4;
+        int labelIndex = 0;
+        int fieldIndex = 0;
+        int imageIndex = 0;
+        int rowTop = besideMap ? mapTop + 12 : mapTop + mapHeight + gap;
+        int rowBottom = rowTop;
+        foreach (ContentPackEditorField field in fields)
+        {
+            int x = cardsLeft + fieldIndex % columns * (cardWidth + gap);
+            artworkFieldTops[field.XmlElement] = rowTop;
+            int previewTop =
+                rowTop + PlaceLabel(field.Caption, labelIndex++, x, rowTop, cardWidth, false) + 4;
+            PlaceArtworkComposition(
+                "MapMarker-" + field.MemberName,
+                x,
+                previewTop,
+                cardWidth,
+                markerHeight,
+                new Vector2Int(cardWidth, markerHeight),
+                null,
+                ResolveArtworkTexture(field),
+                Array.Empty<Texture2D>(),
+                ref imageIndex,
+                fitEntity: true,
+                dropField: field
+            );
+            int actionsTop = previewTop + markerHeight + 4;
+            int actionsHeight = PlaceField(
+                field,
+                fieldIndex++,
+                x,
+                actionsTop,
+                cardWidth,
+                0,
+                artworkAction: true
+            );
+            rowBottom = Mathf.Max(rowBottom, actionsTop + actionsHeight);
+            if (fieldIndex % columns == 0)
+                rowTop = rowBottom + gap;
+        }
+        fieldScroll.SetContentHeight(
+            Mathf.Max(mapTop + mapHeight, rowBottom) + gap,
+            !reflowingFields
+        );
     }
 
     /// <summary>
@@ -181,15 +274,7 @@ public sealed partial class ContentEditorFormView
             Mathf.Max(0, interfaceElements.Length - 1)
         );
         interfaceWorkspace.gameObject.SetActive(true);
-        interfaceThemes = GetInterfaceThemes().ToArray();
-        interfaceThemeKey = theme.Key;
-        interfaceScopeSelector.ClearOptions();
-        interfaceScopeSelector.AddOptions(interfaceThemes.Select(GetInterfaceScopeName).ToList());
-        interfaceScopeSelector.SetValueWithoutNotify(
-            Array.FindIndex(interfaceThemes, record => record.Key == theme.Key)
-        );
-        interfaceScopeSelector.RefreshShownValue();
-        interfaceScopeSelector.gameObject.SetActive(true);
+        BindInterfaceScope(theme, interfaceToolbar);
         IReadOnlyList<string> panels = GetInterfacePanels();
         if (!panels.Contains(interfaceWindowName))
             interfaceWindowName = panels.FirstOrDefault();
@@ -1063,6 +1148,7 @@ public sealed partial class ContentEditorFormView
     /// <returns>The selected theme or the page's first available theme.</returns>
     private ContentPackEditorRecord GetInterfaceTheme() =>
         selectedPage?.InterfaceCategory != null
+        || selectedPage?.Key == ContentEditorContentSections.MapMarkersPageKey
             ? GetInterfaceThemes().FirstOrDefault(record => record.Key == interfaceThemeKey)
                 ?? GetInterfaceThemes().FirstOrDefault()
             : selectedPage?.RelatedRecords.FirstOrDefault(record =>
@@ -1329,6 +1415,26 @@ public sealed partial class ContentEditorFormView
                 )
                 ?.Name
             ?? theme.Catalog.Faction;
+    }
+
+    /// <summary>
+    /// Places the faction picker in the active workspace and restores its selected theme.
+    /// </summary>
+    /// <param name="theme">The owner of the fields currently being edited.</param>
+    /// <param name="parent">The workspace hosting the picker.</param>
+    private void BindInterfaceScope(ContentPackEditorRecord theme, RectTransform parent)
+    {
+        interfaceScopeGroup.SetParent(parent, false);
+        interfaceThemes = GetInterfaceThemes().ToArray();
+        interfaceThemeKey = theme.Key;
+        interfaceScopeSelector.ClearOptions();
+        interfaceScopeSelector.AddOptions(interfaceThemes.Select(GetInterfaceScopeName).ToList());
+        interfaceScopeSelector.SetValueWithoutNotify(
+            Array.FindIndex(interfaceThemes, record => record.Key == theme.Key)
+        );
+        interfaceScopeSelector.RefreshShownValue();
+        interfaceScopeGroup.gameObject.SetActive(true);
+        interfaceScopeSelector.gameObject.SetActive(true);
     }
 
     /// <summary>

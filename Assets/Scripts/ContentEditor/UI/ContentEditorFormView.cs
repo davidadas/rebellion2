@@ -881,6 +881,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             RenderMessageList();
         if (selectedPage?.InterfaceCategory != null)
             RefreshInterfacePreview();
+        else if (selectedPage?.Key == ContentEditorContentSections.MapMarkersPageKey)
+            RenderFields(false);
         Changed?.Invoke();
     }
 
@@ -998,6 +1000,11 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         if (mainMenu)
         {
             RenderMainMenu();
+            return;
+        }
+        if (selectedPage?.Key == ContentEditorContentSections.MapMarkersPageKey)
+        {
+            RenderMapMarkers();
             return;
         }
         if (sharedSectorLayout)
@@ -5315,6 +5322,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         artworkFieldTops.Clear();
         mainMenuThumbnails.Clear();
         artworkViewSelector.gameObject.SetActive(false);
+        interfaceScopeGroup.gameObject.SetActive(false);
         interfaceScopeSelector.gameObject.SetActive(false);
         interfaceWorkspace.gameObject.SetActive(false);
         interfaceOpenButton.gameObject.SetActive(false);
@@ -5429,8 +5437,6 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                     ? FactionThemes.IsNeutral(record.Element.Element("FactionInstanceID")?.Value)
                             ? "Default artwork"
                         : record.Catalog.Faction + " artwork"
-                : record.Kind == "FactionTheme" && selectedPage.Key == "galaxy/map-icons"
-                    ? "Map icons"
                 : record.Kind == "FactionTheme" ? "Theme settings"
                 : record.Element.Element("FactionDataPath") != null ? "Content files"
                 : section;

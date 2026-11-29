@@ -75,6 +75,7 @@ internal static class ContentEditorContentSections
     };
 
     internal const string NeutralThemePageKey = "factions/neutral-theme";
+    internal const string MapMarkersPageKey = "galaxy/map-icons";
     internal const string PlanetSectorCategory = "Planet sector";
     internal const string PlanetSectorWindowPageKey = "interfaces/window-controls";
     internal const string PlanetWindowHeaderPageKey = "interfaces/planet-window-header";
@@ -445,6 +446,74 @@ internal static class ContentEditorContentSections
     }
 
     /// <summary>
+    /// Offers the galaxy markers for a theme, attaching missing artwork settings on the first edit.
+    /// </summary>
+    /// <param name="theme">The faction or neutral theme that owns the markers.</param>
+    /// <returns>The regular stars, unexplored planet, and faction headquarters images.</returns>
+    internal static IEnumerable<ContentPackEditorField> MapMarkerFields(
+        ContentPackEditorRecord theme
+    )
+    {
+        XElement background =
+            theme.Element.Element(nameof(FactionTheme.GalaxyBackground))
+            ?? new XElement(nameof(FactionTheme.GalaxyBackground));
+        XElement icons =
+            background.Element(nameof(GalaxyBackground.PlanetIcons))
+            ?? new XElement(nameof(GalaxyBackground.PlanetIcons));
+        foreach (
+            string member in new[]
+            {
+                nameof(PlanetIcons.Small),
+                nameof(PlanetIcons.Medium),
+                nameof(PlanetIcons.Large),
+                nameof(PlanetIcons.XL),
+            }
+        )
+            yield return ContentPackEditorField.CreateOptional(
+                theme,
+                icons,
+                member,
+                typeof(string),
+                member == nameof(PlanetIcons.XL) ? "Extra large" : member,
+                attachOwner: () =>
+                {
+                    if (background.Parent == null)
+                        theme.Element.Add(background);
+                    if (icons.Parent == null)
+                        background.Add(icons);
+                },
+                containerTypeOverride: typeof(PlanetIcons)
+            );
+
+        yield return ContentPackEditorField.CreateOptional(
+            theme,
+            background,
+            nameof(GalaxyBackground.UnexploredPlanetIconPath),
+            typeof(string),
+            "Unexplored",
+            containerTypeOverride: typeof(GalaxyBackground)
+        );
+        if (
+            FactionThemes.IsNeutral(
+                theme.Element.Element(nameof(FactionTheme.FactionInstanceID))?.Value
+            )
+        )
+            yield break;
+
+        XElement overlays =
+            theme.Element.Element(nameof(FactionTheme.PlanetOverlayTheme))
+            ?? new XElement(nameof(FactionTheme.PlanetOverlayTheme));
+        yield return ContentPackEditorField.CreateOptional(
+            theme,
+            overlays,
+            nameof(PlanetOverlayTheme.GalaxyHeadquartersImagePath),
+            typeof(string),
+            "Headquarters",
+            containerTypeOverride: typeof(PlanetOverlayTheme)
+        );
+    }
+
+    /// <summary>
     /// Projects colors and their optional primary-color links from a common editable scheme.
     /// </summary>
     /// <param name="theme">The theme owning the scheme.</param>
@@ -561,6 +630,8 @@ internal static class ContentEditorContentSections
     {
         if (field.Group == nameof(FactionTheme.ArtworkDefaults))
             return "Default backgrounds";
+        if (ContentPackEditorFieldMetadata.IsMapMarker(field))
+            return "Galaxy map icons";
         XElement top = field
             .XmlElement.AncestorsAndSelf()
             .FirstOrDefault(element => element.Parent == field.Record.Element);
@@ -575,16 +646,11 @@ internal static class ContentEditorContentSections
                     ?.Name.LocalName
                 : null;
         if (root == nameof(FactionTheme.GalaxyBackground))
-            return neutral
-                && field.XmlElement.Parent?.Name.LocalName == nameof(GalaxyBackground.PlanetIcons)
-                    ? "Galaxy map icons"
-                : field.MemberName == nameof(GalaxyBackground.DestroyedPlanetIconPath)
-                    ? "Planet sector"
+            return field.MemberName == nameof(GalaxyBackground.DestroyedPlanetIconPath)
+                ? "Planet sector"
                 : "Strategy view";
         if (root == nameof(FactionTheme.PlanetOverlayTheme))
         {
-            if (field.MemberName == nameof(PlanetOverlayTheme.GalaxyHeadquartersImagePath))
-                return "Strategy view";
             if (
                 field
                     .XmlElement.Ancestors()
@@ -839,7 +905,7 @@ internal static class ContentEditorContentSections
         {
             "Planet sector" =>
                 "Destroyed planets, the composed planet-sector window, map overlays, and bookmarks.",
-            "Galaxy map icons" => "Star markers for neutral planets on the galaxy map.",
+            "Galaxy map icons" => "Planet and headquarters markers on the galaxy map.",
             "Strategy view" =>
                 "The complete strategy interface, including its frame, controls, speed indicators, message notifications, and context menus.",
             "Defense window" =>

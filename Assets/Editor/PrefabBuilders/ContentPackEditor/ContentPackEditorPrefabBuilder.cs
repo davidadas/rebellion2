@@ -525,6 +525,12 @@ public static class ContentPackEditorPrefabBuilder
         ContentEditorArtworkWindowPreview artworkWindowPreview =
             artworkWindowSurface.gameObject.AddComponent<ContentEditorArtworkWindowPreview>();
         StrategyViewPrefabBuilder.CreateArtworkWindowPreviews(artworkWindowSurface.transform);
+        GalaxyMapView galaxyMapPreview = Object.Instantiate(
+            artworkWindowSurface.GetComponentInChildren<GalaxyMapView>(true),
+            artworkWindowSurface.transform
+        );
+        galaxyMapPreview.name = ContentEditorArtworkWindowPreview.GalaxyMapWindowName;
+        galaxyMapPreview.gameObject.SetActive(false);
         BuildCommonControlsPreview(artworkWindowSurface.transform);
         StrategyViewPrefabBuilder.CreatePlanetWindowHeaderPreview(artworkWindowSurface.transform);
         CommonUIPrefabBuilder.CreateConfirmationArtworkPreview(artworkWindowSurface.transform);

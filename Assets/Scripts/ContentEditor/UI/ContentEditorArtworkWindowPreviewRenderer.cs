@@ -25,6 +25,12 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
         ContentPackEditorField selectedField = null
     )
     {
+        if (window.TryGetComponent(out GalaxyMapView map))
+        {
+            RenderGalaxyMap(map, content, theme, content.GetNeutralGalaxyBackground(), assets);
+            return;
+        }
+
         Texture2D title = GetFactionMask(
             assets,
             theme.WindowTitleTheme?.ActiveImagePath,
@@ -39,6 +45,7 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                 window.GetComponentInChildren<GalaxyMapView>(true),
                 content,
                 theme,
+                theme.GalaxyBackground,
                 assets
             );
             RenderStrategyAdvisors(window, theme.StrategyAdvisor, assets);
@@ -955,25 +962,27 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
     /// <param name="map">The nested gameplay galaxy map.</param>
     /// <param name="content">The working pack's representative content.</param>
     /// <param name="theme">The selected faction theme.</param>
+    /// <param name="mapBackground">The artwork and placement of the galaxy backdrop.</param>
     /// <param name="assets">The working pack's resolved artwork.</param>
     private static void RenderGalaxyMap(
         GalaxyMapView map,
         ContentEditorArtworkPreviewContent content,
         FactionTheme theme,
+        GalaxyBackground mapBackground,
         ContentAssets assets
     )
     {
         if (map == null)
             return;
-        GalaxyBackground background = theme.GalaxyBackground;
-        PlanetIcons icons = background?.PlanetIcons;
-        Texture2D backgroundTexture = GetTexture(assets, background?.ImagePath);
+        GalaxyBackground factionBackground = theme.GalaxyBackground;
+        PlanetIcons icons = factionBackground?.PlanetIcons;
+        Texture2D backgroundTexture = GetTexture(assets, mapBackground?.ImagePath);
         RectInt? backgroundBounds =
             backgroundTexture == null
                 ? null
                 : new RectInt(
-                    background?.SourcePosition?.X ?? 0,
-                    background?.SourcePosition?.Y ?? 0,
+                    mapBackground?.SourcePosition?.X ?? 0,
+                    mapBackground?.SourcePosition?.Y ?? 0,
                     UILayout.ToSourceUnits(backgroundTexture.width),
                     UILayout.ToSourceUnits(backgroundTexture.height)
                 );
@@ -987,9 +996,8 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
             GetFactionMask(assets, icons?.Medium, theme, FactionMaskColor.PlanetMarkerColorHex),
             GetFactionMask(assets, icons?.Large, theme, FactionMaskColor.PlanetMarkerColorHex),
             GetFactionMask(assets, icons?.XL, theme, FactionMaskColor.PlanetMarkerColorHex),
-            GetTexture(assets, background?.UnexploredPlanetIconPath),
+            GetTexture(assets, factionBackground?.UnexploredPlanetIconPath),
         };
-        Texture2D defaultMarker = markerStates[0];
         int planetIndex = 0;
         GalaxyMapClusterRenderData[] clusters = content
             .GetPlanetSectors()
@@ -998,8 +1006,8 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                 GalaxyMapStarRenderData[] stars = sector
                     .Planets.Select(planet =>
                     {
-                        int stateIndex = planetIndex < markerStates.Length ? planetIndex : 0;
-                        Texture2D marker = markerStates[stateIndex] ?? defaultMarker;
+                        Texture2D marker =
+                            markerStates[planetIndex % markerStates.Length] ?? markerStates[0];
                         Texture2D headquartersMarker = planetIndex == 0 ? headquarters : null;
                         planetIndex++;
                         return new GalaxyMapStarRenderData(

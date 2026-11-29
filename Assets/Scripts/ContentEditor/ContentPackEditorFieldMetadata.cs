@@ -588,22 +588,33 @@ internal static class ContentPackEditorFieldMetadata
     }
 
     /// <summary>
+    /// Identifies artwork displayed as a marker on the galaxy map.
+    /// </summary>
+    /// <param name="field">The authored or optional member.</param>
+    /// <returns>Whether the field supplies a galaxy marker image.</returns>
+    internal static bool IsMapMarker(ContentPackEditorField field) =>
+        field.Record.Kind == nameof(FactionTheme)
+        && (
+            field.ContainerType == typeof(PlanetIcons)
+                && field.MemberName
+                    is nameof(PlanetIcons.Small)
+                        or nameof(PlanetIcons.Medium)
+                        or nameof(PlanetIcons.Large)
+                        or nameof(PlanetIcons.XL)
+            || field.ContainerType == typeof(GalaxyBackground)
+                && field.MemberName == nameof(GalaxyBackground.UnexploredPlanetIconPath)
+            || field.ContainerType == typeof(PlanetOverlayTheme)
+                && field.MemberName == nameof(PlanetOverlayTheme.GalaxyHeadquartersImagePath)
+        );
+
+    /// <summary>
     /// Classifies a serialized asset field for file selection, previews, and validation.
     /// </summary>
     /// <param name="field">The authored member.</param>
     /// <returns>The supported media category.</returns>
     internal static ContentPackEditorMediaType GetMediaType(ContentPackEditorField field)
     {
-        if (
-            field.XmlElement.Parent?.Name.LocalName == nameof(GalaxyBackground.PlanetIcons)
-            && field.XmlElement.Parent.Parent?.Name.LocalName
-                == nameof(FactionTheme.GalaxyBackground)
-            && field.MemberName
-                is nameof(PlanetIcons.Small)
-                    or nameof(PlanetIcons.Medium)
-                    or nameof(PlanetIcons.Large)
-                    or nameof(PlanetIcons.XL)
-        )
+        if (IsMapMarker(field))
             return ContentPackEditorMediaType.Image;
 
         string ancestry = string.Join(

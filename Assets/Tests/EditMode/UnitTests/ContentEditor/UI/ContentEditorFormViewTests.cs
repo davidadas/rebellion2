@@ -2576,7 +2576,7 @@ namespace Rebellion.Tests.ContentEditor.UI
 
         [TestCase("missions/Diplomacy", "Mission setup icon")]
         [TestCase("missions/ResearchFacilityDesign", "Default artwork")]
-        [TestCase("galaxy/map-icons", "Map icons")]
+        [TestCase(ContentEditorContentSections.MapMarkersPageKey, "Small")]
         public void Render_ArtworkNavigation_ShowsEditableFieldsInGeneral(string key, string label)
         {
             ContentPackEditorRecord neutral = ContentEditorPresentation.GetNeutralThemeRecord(
