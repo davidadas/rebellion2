@@ -1536,6 +1536,12 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         SelectNode(page);
         if (page.Key.StartsWith("factions/", StringComparison.Ordinal))
             ShowSection("Colors");
+        else if (
+            page.Key == ContentEditorContentSections.PlanetSectorWindowPageKey
+            && selectedPage?.Key == page.Key
+            && page.InterfaceCategory != null
+        )
+            ShowSection("Artwork");
     }
 
     /// <summary>
@@ -2438,8 +2444,11 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     {
         if (selectedRecord == null)
             return;
+        bool planetSector =
+            selectedPage?.Key == ContentEditorContentSections.PlanetSectorWindowPageKey;
         advancedTab.gameObject.SetActive(
-            selectedRecord.Kind != "PlanetSectors" && selectedPage?.InterfaceCategory == null
+            selectedRecord.Kind != "PlanetSectors"
+                && (selectedPage?.InterfaceCategory == null || planetSector)
         );
         IReadOnlyList<ContentPackEditorField> fields = ContentEditorInspectorLayout.GetFields(
             selectedRecord
@@ -2486,12 +2495,16 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             selectedPage?.MissionID != null
             && selectedPage.Fields.Count > 0
             && selectedPage.Fields.All(field => field.Record.Kind == "GameConfig");
-        artworkTab.GetComponentInChildren<TMP_Text>().text = faction ? "Interfaces" : "Artwork";
+        artworkTab.GetComponentInChildren<TMP_Text>().text =
+            faction ? "Interfaces"
+            : planetSector ? "Faction artwork"
+            : "Artwork";
         interfaceLinkIcon.gameObject.SetActive(faction);
         RectTransform artworkLabel = artworkTab.GetComponentInChildren<TMP_Text>().rectTransform;
         artworkLabel.offsetMax = new Vector2(faction ? -26 : -8, artworkLabel.offsetMax.y);
         propertiesTab.GetComponentInChildren<TMP_Text>().text =
-            selectedPage?.InterfaceCategory != null ? "Appearance"
+            planetSector ? "Shared layout"
+            : selectedPage?.InterfaceCategory != null ? "Appearance"
             : faction ? "Faction"
             : selectedPage?.IsMissionPresentation == true ? "Presentation"
             : "General";
@@ -2503,6 +2516,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                     ContentEditorContentSections.IsFactionInterfaceField(field, neutral)
                 )
             );
+        else if (planetSector)
+            artworkTab.gameObject.SetActive(selectedPage.InterfaceCategory != null);
         defaultBackgroundsTab.gameObject.SetActive(
             faction
                 && selectedPage.Fields.Any(ContentEditorContentSections.IsFactionBackgroundField)
@@ -3743,6 +3758,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             return field.Record.Kind == "GameConfig" ? "Rules" : "General";
         if (page?.Key == "galaxy/map-icons")
             return "General";
+        if (page?.Key == ContentEditorContentSections.PlanetSectorWindowPageKey)
+            return field.Record.Kind == nameof(FactionTheme) ? "Artwork" : "General";
         if (ContentEditorPlanetArtwork.IsImageField(field))
             return ContentEditorPlanetArtwork.GetSection(field);
         if (

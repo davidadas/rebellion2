@@ -211,10 +211,6 @@ public sealed class ContentEditorNavigation
                 (string key, string title) in new[]
                 {
                     (
-                        ContentEditorContentSections.PlanetSectorWindowPageKey,
-                        "Planet sector window"
-                    ),
-                    (
                         ContentEditorContentSections.PlanetWindowHeaderPageKey,
                         "Planet window header"
                     ),
@@ -262,9 +258,11 @@ public sealed class ContentEditorNavigation
                         ) == category
                     )
                     .ToArray();
-                if (categoryFields.Length == 0)
+                bool planetSector = category == ContentEditorContentSections.PlanetSectorCategory;
+                if (categoryFields.Length == 0 && !planetSector)
                     continue;
-                interfaces.Children.Add(
+                interfaces.Children.Insert(
+                    planetSector ? 1 : interfaces.Children.Count,
                     new ContentEditorTreeNode(
                         ContentEditorContentSections.GetInterfacePageKey(category),
                         ContentEditorContentSections.InterfaceName(category),
@@ -273,7 +271,7 @@ public sealed class ContentEditorNavigation
                         pack,
                         categoryFields,
                         interfaceThemes,
-                        interfaceCategory: category
+                        interfaceCategory: categoryFields.Length == 0 ? null : category
                     )
                 );
             }

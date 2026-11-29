@@ -936,7 +936,10 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         }
         if (!IsFactionMessages)
             HideMessageBrowser();
-        if (selectedPage?.InterfaceCategory == null)
+        bool sharedSectorLayout =
+            selectedPage?.Key == ContentEditorContentSections.PlanetSectorWindowPageKey
+            && section == "General";
+        if (sharedSectorLayout || selectedPage?.InterfaceCategory == null)
             HideInterfaceWorkspace();
         messagePreviewSlot.gameObject.SetActive(false);
         bool mainMenu =
@@ -997,7 +1000,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             RenderMainMenu();
             return;
         }
-        if (selectedPage?.Key == ContentEditorContentSections.PlanetSectorWindowPageKey)
+        if (sharedSectorLayout)
         {
             RenderPlanetSectorWindow();
             return;
@@ -4470,7 +4473,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         int y = 4;
         y +=
             PlaceLabel(
-                "Click Swap or Close to select it. Drag or use the arrow keys or WASD to move it.",
+                "Applies to all factions. Drag Swap or Close to move it, or select it and use the arrow keys.",
                 label++,
                 4,
                 y,

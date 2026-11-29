@@ -75,6 +75,7 @@ internal static class ContentEditorContentSections
     };
 
     internal const string NeutralThemePageKey = "factions/neutral-theme";
+    internal const string PlanetSectorCategory = "Planet sector";
     internal const string PlanetSectorWindowPageKey = "interfaces/window-controls";
     internal const string PlanetWindowHeaderPageKey = "interfaces/planet-window-header";
     internal const string ConfirmationWindowPageKey = "interfaces/confirmation-window";
@@ -301,7 +302,9 @@ internal static class ContentEditorContentSections
     /// <param name="category">The interface surface name.</param>
     /// <returns>The corresponding interface page key.</returns>
     internal static string GetInterfacePageKey(string category) =>
-        "interfaces/surfaces/" + category.ToLowerInvariant().Replace(' ', '-');
+        category == PlanetSectorCategory
+            ? PlanetSectorWindowPageKey
+            : "interfaces/surfaces/" + category.ToLowerInvariant().Replace(' ', '-');
 
     /// <summary>
     /// Selects the artwork for interfaces that use the neutral theme instead of the player's theme.

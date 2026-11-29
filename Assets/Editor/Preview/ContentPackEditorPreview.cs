@@ -162,6 +162,12 @@ public static class ContentPackEditorPreview
                         button = PointerEventData.InputButton.Left,
                     }
                 );
+            if (category == ContentEditorContentSections.PlanetSectorCategory)
+                view.GetComponentsInChildren<Button>()
+                    .Single(button =>
+                        button.GetComponentInChildren<TMP_Text>()?.text == "Faction artwork"
+                    )
+                    .onClick.Invoke();
             TMP_Dropdown scope = view.GetComponentsInChildren<TMP_Dropdown>()
                 .Single(control => control.name == "InterfaceScope");
             scope.value = scope.options.FindIndex(option => option.text == "Empire");

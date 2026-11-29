@@ -164,7 +164,10 @@ namespace Rebellion.Tests.ContentEditor.UI
                 },
                 navigation
                     .Find("interfaces")
-                    .Children.Where(node => node.InterfaceCategory == null)
+                    .Children.Where(node =>
+                        node.InterfaceCategory == null
+                        || node.Key == ContentEditorContentSections.PlanetSectorWindowPageKey
+                    )
                     .Select(node => node.Caption)
             );
         }

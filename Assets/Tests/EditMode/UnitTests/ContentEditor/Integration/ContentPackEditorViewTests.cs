@@ -1151,6 +1151,50 @@ namespace Rebellion.Tests.ContentEditor.Integration
         }
 
         [Test]
+        public void SelectPage_PlanetSectorWindow_OffersBothScopesFromOneEntry()
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            ContentEditorTreeNode page = navigation
+                .Find("interfaces")
+                .Children.Single(node => node.Caption == "Planet sector window");
+            SelectPage(page);
+
+            Button shared = view.GetComponentsInChildren<Button>()
+                .Single(button =>
+                    button.GetComponentInChildren<TMP_Text>()?.text == "Shared layout"
+                );
+            Button artwork = view.GetComponentsInChildren<Button>()
+                .Single(button =>
+                    button.GetComponentInChildren<TMP_Text>()?.text == "Faction artwork"
+                );
+            Assert.IsTrue(shared.transform.Find("Selection").gameObject.activeSelf);
+            ContentEditorSectorPreview preview =
+                view.GetComponentInChildren<ContentEditorSectorPreview>();
+            Assert.IsTrue(
+                preview.GetWindowControls().All(control => control.gameObject.activeInHierarchy)
+            );
+
+            artwork.onClick.Invoke();
+
+            Assert.IsTrue(artwork.transform.Find("Selection").gameObject.activeSelf);
+            Assert.IsTrue(
+                view.GetComponentsInChildren<TMP_Dropdown>()
+                    .Any(control => control.name == "InterfaceScope")
+            );
+            Assert.IsTrue(
+                preview.GetWindowControls().All(control => !control.gameObject.activeInHierarchy)
+            );
+
+            shared.onClick.Invoke();
+
+            Assert.IsTrue(shared.transform.Find("Selection").gameObject.activeSelf);
+            Assert.IsTrue(
+                preview.GetWindowControls().All(control => control.gameObject.activeInHierarchy)
+            );
+        }
+
+        [Test]
         public void SelectPage_NeutralTheme_OpensTheEditableSectorPreview()
         {
             ContentEditorNavigation navigation = new();
