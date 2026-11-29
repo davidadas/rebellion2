@@ -102,22 +102,20 @@ internal static class ContentEditorContentSections
             : _factionCutsceneMembers.Select(theme.GetField);
 
     /// <summary>
-    /// Finds the authored hardpoint group containing a capital ship field.
+    /// Finds the installed mount containing a capital ship field.
     /// </summary>
     /// <param name="field">The field to route to its inspector tab.</param>
-    /// <returns>The owning group, or null for other ship fields.</returns>
-    internal static XElement GetHardpointGroup(ContentPackEditorField field)
+    /// <returns>The owning hardpoint, if any.</returns>
+    internal static XElement GetHardpoint(ContentPackEditorField field)
     {
-        if (
-            field.Record.Kind != nameof(CapitalShip)
-            || field.Group != nameof(CapitalShip.HardpointGroups)
-        )
+        if (field.Record.Kind != nameof(CapitalShip) || field.Group != "Hardpoints")
             return null;
         return field
             .XmlElement.AncestorsAndSelf()
             .FirstOrDefault(element =>
-                element.Name.LocalName == nameof(HardpointGroup)
-                && element.Parent?.Parent == field.Record.Element
+                element.Name.LocalName == nameof(Hardpoint)
+                && element.Parent?.Name.LocalName == "Hardpoints"
+                && element.Parent.Parent == field.Record.Element
             );
     }
 

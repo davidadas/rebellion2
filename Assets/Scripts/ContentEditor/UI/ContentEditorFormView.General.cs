@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Xml.Linq;
-using Rebellion.Game.ShipComponents;
 using UnityEngine;
 
 public sealed partial class ContentEditorFormView
@@ -144,93 +142,30 @@ public sealed partial class ContentEditorFormView
     }
 
     /// <summary>
-    /// Groups the selected ship's weapon mounts under their authored arcs.
+    /// Displays each installed mount on the selected ship.
     /// </summary>
-    /// <param name="fields">The existing fields inside the ship's hardpoint groups.</param>
+    /// <param name="fields">The installed mount fields.</param>
     private void RenderHardpoints(ContentPackEditorField[] fields)
     {
-        collectionItems = fields
-            .Select(ContentEditorContentSections.GetHardpointGroup)
-            .Distinct()
-            .ToArray();
-        if (!collectionItems.Contains(selectedCollection))
-            selectedCollection = collectionItems.FirstOrDefault();
-        if (selectedCollection == null)
-        {
-            fieldScroll.SetContentHeight(0);
-            return;
-        }
-
         float width = fieldScroll.ScrollArea.ViewportWidth;
         int top = 6;
         int cardIndex = 0;
         int fieldIndex = 0;
         int labelIndex = 0;
-        int mount = 0;
-        if (collectionItems.Length > 1)
+        foreach (var mount in fields.GroupBy(ContentEditorContentSections.GetHardpoint))
         {
-            collectionDropdown.ClearOptions();
-            string[] arcs = collectionItems
-                .Select(item => (string)item.Element(nameof(HardpointGroup.Arc)))
-                .ToArray();
-            collectionDropdown.AddOptions(
-                arcs.Select(
-                        (arc, index) =>
-                        {
-                            if (string.IsNullOrWhiteSpace(arc))
-                                return $"Group {index + 1}";
-                            string caption = ContentPackEditorField.FormatName(arc);
-                            return arcs.Count(other => other == arc) > 1
-                                ? $"{caption} (group {index + 1})"
-                                : caption;
-                        }
-                    )
-                    .ToList()
-            );
-            collectionDropdown.SetValueWithoutNotify(
-                Array.IndexOf(collectionItems, selectedCollection)
-            );
-            SetFormRect(
-                (RectTransform)collectionDropdown.transform,
-                _inspectorCardLeft,
-                top,
-                Mathf.Min(320, width - 8),
-                34
-            );
-            collectionDropdown.gameObject.SetActive(true);
-            top += 48;
-        }
-
-        foreach (
-            IGrouping<XElement, ContentPackEditorField> group in fields
-                .Where(field =>
-                    ContentEditorContentSections.GetHardpointGroup(field) == selectedCollection
-                )
-                .GroupBy(field =>
-                    field
-                        .XmlElement.AncestorsAndSelf()
-                        .FirstOrDefault(element =>
-                            element.Name.LocalName == nameof(Hardpoint)
-                            && element.Parent?.Parent == selectedCollection
-                        )
-                )
-        )
-        {
-            string name = group.Key == null ? "Firing arc" : $"Hardpoint {++mount}";
+            string name = $"Hardpoint {cardIndex + 1}";
             int y = BeginInspectorCard(ref cardIndex, "HardpointCard-" + name, top, width);
             GetInspectorContentBounds(width, out float left, out float contentWidth);
             y += PlaceLabel(name, labelIndex++, left, y, contentWidth, true);
             y = PlaceInspectorRows(
-                group,
+                mount,
                 left,
                 y,
                 contentWidth,
                 ref fieldIndex,
                 ref labelIndex,
-                sectionDepth: (group.Key ?? selectedCollection)
-                    .AncestorsAndSelf()
-                    .TakeWhile(element => element != selectedRecord.Element)
-                    .Count()
+                sectionDepth: 2
             );
             top = CompleteInspectorCard(top, y);
         }

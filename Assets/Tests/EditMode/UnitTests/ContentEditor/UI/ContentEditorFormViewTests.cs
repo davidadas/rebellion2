@@ -2065,50 +2065,53 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void Render_HardpointFields_AreEditableInTheirOwnGroupAndRevealTheCorrectArc()
+        public void Render_HardpointFields_EditPositionAndFacingOnEachMount()
         {
             ContentPackEditorRecord ship = project
                 .GetCatalogs()
                 .First(catalog => catalog.Name == "Capital ships")
                 .Records.First();
-            ship.Element.Element("HardpointGroups")?.Remove();
+            ship.Element.SetElementValue("Hardpoints", null);
             ship.Element.Add(
                 XElement.Parse(
-                    "<HardpointGroups>"
-                        + "<HardpointGroup><Arc>Fore</Arc><Hardpoints><Hardpoint><Weapon><Range>19</Range>"
-                        + "</Weapon></Hardpoint></Hardpoints></HardpointGroup>"
-                        + "<HardpointGroup><Arc>Aft</Arc><Hardpoints><Hardpoint><Weapon><Range>27</Range>"
-                        + "<Projectile><Damage>6.6666666666666667</Damage></Projectile>"
-                        + "</Weapon></Hardpoint></Hardpoints></HardpointGroup>"
-                        + "</HardpointGroups>"
+                    "<Hardpoints>"
+                        + "<Hardpoint><Position X=\"0\" Y=\"0\" Z=\"1\"/><FacingDegrees>0</FacingDegrees>"
+                        + "<Weapon><Range>19</Range></Weapon></Hardpoint>"
+                        + "<Hardpoint><Position X=\"1\" Y=\"0\" Z=\"0\"/><FacingDegrees>90</FacingDegrees>"
+                        + "<Weapon><Range>27</Range><Projectile><Damage>6.6666666666666667</Damage></Projectile>"
+                        + "</Weapon></Hardpoint></Hardpoints>"
                 )
             );
             SelectRecord(ship);
             Assert.IsFalse(
                 view.GetComponentsInChildren<ContentEditorFieldView>()
-                    .Any(field =>
-                        ContentEditorContentSections.GetHardpointGroup(field.Field) != null
-                    )
+                    .Any(field => ContentEditorContentSections.GetHardpoint(field.Field) != null)
             );
 
             RenderSection(ContentEditorContentSections.HardpointsSection);
-            Assert.AreEqual(
-                "19",
-                view.GetComponentsInChildren<ContentEditorFieldView>()
-                    .Single(field => field.Field.MemberName == "Range")
-                    .Field.Value
+            ContentEditorFieldView[] fields =
+                view.GetComponentsInChildren<ContentEditorFieldView>();
+            CollectionAssert.AreEqual(
+                new[] { "19", "27" },
+                fields
+                    .Where(field => field.Field.MemberName == "Range")
+                    .Select(field => field.Field.Value)
             );
-            ContentPackEditorField aftRange = ship.GetFields()
-                .Single(field => field.MemberName == "Range" && field.Value == "27");
-            Assert.IsTrue(view.FocusField(aftRange));
-            ContentEditorFieldView range = view.GetComponentsInChildren<ContentEditorFieldView>()
-                .Single(field => field.Field.MemberName == "Range");
-            Assert.AreSame(aftRange.XmlElement, range.Field.XmlElement);
-
-            range.GetComponentInChildren<TMP_InputField>().text = "28";
-            range.Commit();
-            Assert.AreEqual("28", aftRange.Value);
-            TMP_InputField damage = view.GetComponentsInChildren<ContentEditorFieldView>()
+            ContentEditorFieldView starboardX = fields.Single(field =>
+                field.Field.MemberName == "X" && field.Field.Value == "1"
+            );
+            Assert.IsTrue(starboardX.Field.IsNumber);
+            Assert.IsTrue(view.FocusField(starboardX.Field));
+            starboardX.GetComponentInChildren<TMP_InputField>().text = "1.25";
+            starboardX.Commit();
+            Assert.AreEqual("1.25", starboardX.Field.Value);
+            CollectionAssert.AreEqual(
+                new[] { "0", "90" },
+                fields
+                    .Where(field => field.Field.MemberName == "FacingDegrees")
+                    .Select(field => field.Field.Value)
+            );
+            TMP_InputField damage = fields
                 .Single(field => field.Field.MemberName == "Damage")
                 .GetComponentInChildren<TMP_InputField>();
             Assert.AreEqual("6.6666666666666667", damage.text);

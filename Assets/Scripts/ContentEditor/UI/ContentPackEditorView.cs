@@ -2407,9 +2407,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         );
         hardpointsTab.gameObject.SetActive(
             selectedPage?.Fields == null
-                && fields.Any(field =>
-                    ContentEditorContentSections.GetHardpointGroup(field) != null
-                )
+                && fields.Any(field => ContentEditorContentSections.GetHardpoint(field) != null)
         );
         if (selectedPage?.Fields != null)
         {
@@ -3669,7 +3667,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             return field.Record.Kind == "GameConfig" ? "Rules" : "General";
         if (ContentEditorPlanetArtwork.IsImageField(field))
             return ContentEditorPlanetArtwork.GetSection(field);
-        if (ContentEditorContentSections.GetHardpointGroup(field) != null)
+        if (ContentEditorContentSections.GetHardpoint(field) != null)
             return ContentEditorContentSections.HardpointsSection;
         if (
             record.Element != field.Record.Element

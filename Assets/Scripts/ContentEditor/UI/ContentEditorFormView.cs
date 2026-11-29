@@ -623,12 +623,9 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 RenderFields(true);
             }
         }
-        XElement item =
-            section == ContentEditorContentSections.HardpointsSection
-                ? ContentEditorContentSections.GetHardpointGroup(field)
-                : field
-                    .XmlElement.AncestorsAndSelf()
-                    .FirstOrDefault(element => element.Name.LocalName is "Message" or "NamePool");
+        XElement item = field
+            .XmlElement.AncestorsAndSelf()
+            .FirstOrDefault(element => element.Name.LocalName is "Message" or "NamePool");
         if (item != null && selectedCollection != item)
         {
             selectedCollection = item;
@@ -1707,8 +1704,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         if (selectedRecord.Kind == "PlanetSector" && field.Group == "Planets")
             return false;
         if (section == ContentEditorContentSections.HardpointsSection)
-            return ContentEditorContentSections.GetHardpointGroup(field) != null;
-        if (ContentEditorContentSections.GetHardpointGroup(field) != null)
+            return ContentEditorContentSections.GetHardpoint(field) != null;
+        if (ContentEditorContentSections.GetHardpoint(field) != null)
             return false;
         if (ContentEditorPlanetArtwork.IsImageField(field))
             return section == ContentEditorPlanetArtwork.GetSection(field);
