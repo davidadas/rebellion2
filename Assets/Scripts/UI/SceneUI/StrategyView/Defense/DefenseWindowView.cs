@@ -57,6 +57,7 @@ public sealed class DefenseWindowView : MonoBehaviour, IPointerClickHandler, IDr
     private DefenseWindowTab renderedActiveTab = DefenseWindowTab.Personnel;
     private bool renderedAnyItems;
     private bool scrollEventsBound;
+    private int? authoredItemColumnCount;
     private UnityAction[] tabListeners = Array.Empty<UnityAction>();
 
     private readonly Dictionary<RectTransform, RectInt> layoutDefaults = new();
@@ -168,7 +169,23 @@ public sealed class DefenseWindowView : MonoBehaviour, IPointerClickHandler, IDr
     /// <param name="layout">The owning faction's optional window layout.</param>
     public void ApplyLayout(DefenseWindowLayout layout)
     {
-        itemsScrollArea.ApplySourceLayout(layout?.UnitListArea);
+        SourceRectLayout unitList = layout?.UnitListArea;
+        RectInt template = UILayout.GetSourceRect((RectTransform)itemCardTemplate.transform);
+        int cardWidth = Mathf.Max(
+            itemCardTemplate.GetSelectionBounds().xMax - template.x,
+            UILayout.GetSourceRect(itemCardTemplate.NameTextField.rectTransform).xMax
+        );
+        float columnStride = itemsGridLayout.cellSize.x + itemsGridLayout.spacing.x;
+        int padding = itemsGridLayout.padding.horizontal;
+        itemsScrollArea.ApplySourceLayout(unitList, cardWidth + padding);
+        authoredItemColumnCount ??= itemsGridLayout.constraintCount;
+        itemsGridLayout.constraintCount =
+            unitList == null
+                ? authoredItemColumnCount.Value
+                : 1
+                    + Mathf.FloorToInt(
+                        (itemsScrollArea.ViewportWidth - padding - cardWidth) / columnStride
+                    );
         UILayout.ApplyTextLayout(
             tabTitleTextField,
             layout?.TabTitleArea,

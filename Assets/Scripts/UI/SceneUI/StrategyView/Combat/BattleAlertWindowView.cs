@@ -708,8 +708,16 @@ public sealed class BattleAlertWindowView : MonoBehaviour
         int rowHeight = rowTemplate.Height;
         rowsScrollArea.SetContentHeight(rows.Count * rowHeight, rowHeight, resetRowsScroll);
 
+        float viewportWidth = rowsScrollArea.ViewportWidth;
         for (int i = 0; i < rows.Count; i++)
-            GetRowView(i).Render(rows[i]);
+        {
+            BattleAlertRowView row = GetRowView(i);
+            ((RectTransform)row.transform).SetSizeWithCurrentAnchors(
+                RectTransform.Axis.Horizontal,
+                viewportWidth
+            );
+            row.Render(rows[i]);
+        }
 
         for (int i = rows.Count; i < rowViews.Count; i++)
             rowViews[i].gameObject.SetActive(false);

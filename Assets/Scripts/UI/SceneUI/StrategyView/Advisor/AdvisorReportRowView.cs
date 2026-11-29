@@ -20,29 +20,29 @@ public sealed class AdvisorReportRowView : MonoBehaviour
     [SerializeField]
     private TextMeshProUGUI secondaryTextField;
 
+    private float? trailingTextInset;
+
     /// <summary>
     /// Gets the authored source-space row height.
     /// </summary>
     public int Height => UILayout.GetSourceRect(transform as RectTransform).height;
 
     /// <summary>
-    /// Fits the report's text columns to the configured viewport width.
+    /// Fits the final text column to the configured viewport width.
     /// </summary>
     /// <param name="width">The available source width.</param>
     internal void SetAvailableWidth(float width)
     {
         RectTransform root = (RectTransform)transform;
-        foreach (TextMeshProUGUI text in new[] { primaryTextField, secondaryTextField })
-        {
-            if (text == null)
-                continue;
-            RectInt area = UILayout.GetSourceRect(text.rectTransform);
-            float inset = root.rect.width - area.xMax;
-            text.rectTransform.SetSizeWithCurrentAnchors(
-                RectTransform.Axis.Horizontal,
-                Mathf.Max(1, width - area.x - inset)
-            );
-        }
+        RectTransform text = (
+            secondaryTextField != null ? secondaryTextField : primaryTextField
+        ).rectTransform;
+        RectInt area = UILayout.GetSourceRect(text);
+        trailingTextInset ??= root.rect.width - area.xMax;
+        text.SetSizeWithCurrentAnchors(
+            RectTransform.Axis.Horizontal,
+            Mathf.Max(1, width - area.x - trailingTextInset.Value)
+        );
         root.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, Mathf.Max(1, width));
     }
 

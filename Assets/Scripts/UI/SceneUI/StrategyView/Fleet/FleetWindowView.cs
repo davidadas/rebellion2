@@ -249,7 +249,10 @@ public sealed class FleetWindowView : MonoBehaviour, IPointerClickHandler, IDrop
     public void ApplyLayout(FleetWindowLayout layout)
     {
         fleetListScrollArea.ApplySourceLayout(layout?.FleetListArea);
-        detailItemsScrollArea.ApplySourceLayout(layout?.UnitListArea);
+        detailItemsScrollArea.ApplySourceLayout(
+            layout?.UnitListArea,
+            UILayout.GetSourceRect((RectTransform)detailItemTemplate.transform).width
+        );
         UILayout.ApplyTextLayout(
             fleetNameTextField,
             layout?.NameArea,
@@ -271,12 +274,20 @@ public sealed class FleetWindowView : MonoBehaviour, IPointerClickHandler, IDrop
             textDefaults,
             transform
         );
-        UILayout.ApplySourceLayout(
-            bannerImage.rectTransform,
-            layout?.BannerArea,
-            layoutDefaults,
-            transform
-        );
+        foreach (
+            RawImage layer in new[]
+            {
+                bannerImage,
+                bannerEnrouteOverlayImage,
+                bannerDamagedOverlayImage,
+            }
+        )
+            UILayout.ApplySourceLayout(
+                layer.rectTransform,
+                layout?.BannerArea,
+                layoutDefaults,
+                transform
+            );
         UILayout.ApplySourceLayout(
             tabImages[0].rectTransform,
             layout?.CapitalShipsTabArea,
