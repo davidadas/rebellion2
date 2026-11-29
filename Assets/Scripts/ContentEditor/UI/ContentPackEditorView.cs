@@ -286,10 +286,13 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     private GameDifficulty previewDifficulty = GameDifficulty.Medium;
     private string previewScenario;
 
-    public event Action<string, string, string, string, string> CreateRequested;
+    public event Action<string, string, string, string, string, bool> CreateRequested;
     public event Action OpenRequested;
     public event Action<string> BrowseFolderRequested;
     public event Action<ContentPackEditorField> ImportRequested;
+    internal event Action<ContentPackEditorField> MediaReplacementRequested;
+    internal event Action<ContentPackEditorField, int> AudioClipRemovalRequested;
+    internal event Action<ContentPackEditorField> OfficerStatusArtworkRequested;
     public event Action<
         ContentPackEditorField,
         IReadOnlyList<ContentPackEditorField>
@@ -299,12 +302,18 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         ContentEditorArtworkEffect,
         bool
     > ArtworkEffectRequested;
+    internal event Action<
+        ContentPackEditorRecord,
+        ArtworkEffectPreviewFrame
+    > GameplayArtworkRequested;
     public event Action SaveRequested;
     public event Action ValidateRequested;
+    internal event Action<ContentEditorModRule> ModRuleRequested;
     public event Action<ContentEditorMapLayout> MapLayoutRequested;
     public event Action UndoRequested;
     public event Action RedoRequested;
     public event Action ExportRequested;
+    public event Action ConvertToModRequested;
     internal event Action PublishingRequested;
     internal event Action ProjectsRequested;
     internal ContentEditorProjectsView Projects => projects;
@@ -553,7 +562,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         testButton.onClick.AddListener(ShowTestMenu);
         foreach (MenuBarHeadingView heading in menuHeadings)
             heading.Hovered += HoverMenu;
-        newPackButton.onClick.AddListener(ShowNewPackDialog);
+        newPackButton.onClick.AddListener(ShowNewProjectMenu);
         openPackButton.onClick.AddListener(RequestOpenPack);
         searchInput.onValueChanged.AddListener(HandleSearchChanged);
         clearSearchButton.onClick.AddListener(ClearSearch);
@@ -604,8 +613,12 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         form.CollectionRemoveRequested += ConfirmCollectionRemove;
         form.FieldValidationRequested += ValidateField;
         form.ImportRequested += ImportMedia;
+        form.MediaReplacementRequested += RequestMediaReplacement;
+        form.AudioClipRemovalRequested += RequestAudioClipRemoval;
+        form.OfficerStatusArtworkRequested += RequestOfficerStatusArtwork;
         form.ArtworkCutsRequested += RequestArtworkCuts;
         form.ArtworkEffectRequested += RequestArtworkEffect;
+        form.GameplayArtworkRequested += RequestGameplayArtwork;
         form.PreviewRequested += PreviewMedia;
         form.AssetEditRequested += OpenAssetEditor;
         form.SectionRequested += ShowSection;
@@ -690,8 +703,12 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             form.CollectionRemoveRequested -= ConfirmCollectionRemove;
             form.FieldValidationRequested -= ValidateField;
             form.ImportRequested -= ImportMedia;
+            form.MediaReplacementRequested -= RequestMediaReplacement;
+            form.AudioClipRemovalRequested -= RequestAudioClipRemoval;
+            form.OfficerStatusArtworkRequested -= RequestOfficerStatusArtwork;
             form.ArtworkCutsRequested -= RequestArtworkCuts;
             form.ArtworkEffectRequested -= RequestArtworkEffect;
+            form.GameplayArtworkRequested -= RequestGameplayArtwork;
             form.PreviewRequested -= PreviewMedia;
             form.AssetEditRequested -= OpenAssetEditor;
             form.SectionRequested -= ShowSection;
@@ -871,7 +888,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         InitializeControls();
         if (value.IsInstalled)
             throw new InvalidOperationException(
-                "Create a new content pack instead of editing installed content."
+                "Create a project to edit a copy of installed content."
             );
         modManager.Hide();
         editingProject = true;
@@ -970,7 +987,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             xml.Hide();
             duplicateButton.interactable = false;
             deleteButton.interactable = false;
-            recordTitle.text = value.Definition.DisplayName;
+            recordTitle.text = value.DisplayName;
             recordSubtitle.text = "Choose an entry from the content tree to edit.";
             RenderRecords();
         }
@@ -983,7 +1000,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     {
         if (project != null)
             projectLabel.text =
-                project.Definition.DisplayName + (project.IsDirty ? "  /  Unsaved changes" : "");
+                project.DisplayName
+                + (project.Mod == null ? "  /  Game pack" : "  /  Mod")
+                + (project.IsDirty ? "  /  Unsaved changes" : "");
         if (selectedRecord == null)
             return;
         recordTitle.text =
@@ -1177,32 +1196,28 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// </summary>
     private void ShowFileMenu()
     {
-        ShowMenu(
-            fileButton,
+        var commands = new List<ContentEditorMenuCommand>
+        {
+            new ContentEditorMenuCommand("New", children: NewProjectCommands()),
             new ContentEditorMenuCommand(
-                "New content pack...",
-                ShowNewPackDialog,
-                shortcut: ShortcutModifier + "+N"
-            ),
-            new ContentEditorMenuCommand(
-                "Open content pack...",
+                "Open project...",
                 RequestOpenPack,
                 shortcut: ShortcutModifier + "+O"
             ),
             new ContentEditorMenuCommand(
-                "Save pack",
+                "Save",
                 () => SaveRequested?.Invoke(),
                 project != null,
                 shortcut: ShortcutModifier + "+S"
             ),
             new ContentEditorMenuCommand(
-                "Validate pack",
+                "Validate",
                 () => ValidateRequested?.Invoke(),
                 project != null,
                 shortcut: ShortcutModifier + "+Shift+V"
             ),
             new ContentEditorMenuCommand(
-                "Export pack...",
+                "Export...",
                 () => ExportRequested?.Invoke(),
                 project != null
             ),
@@ -1212,7 +1227,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                 project?.IsInstalled == false
             ),
             new ContentEditorMenuCommand(
-                "Close pack",
+                "Close project",
                 () => CloseRequested?.Invoke(),
                 project != null,
                 shortcut: ShortcutModifier + "+W"
@@ -1221,18 +1236,111 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                 "Exit",
                 () => ExitRequested?.Invoke(),
                 isApplicationCommand: true
-            )
-        );
+            ),
+        };
+        if (
+            project is { IsInstalled: false, Mod: null }
+            && !string.IsNullOrWhiteSpace(project.Definition.BasePackID)
+        )
+            commands.Insert(
+                5,
+                new ContentEditorMenuCommand(
+                    "Convert to Mod...",
+                    () => ConvertToModRequested?.Invoke()
+                )
+            );
+        if (project?.Mod != null)
+            commands.Insert(
+                4,
+                new ContentEditorMenuCommand(
+                    "Mod settings",
+                    children: new[]
+                    {
+                        new ContentEditorMenuCommand(
+                            "Required mods...",
+                            () => ModRuleRequested?.Invoke(ContentEditorModRule.Requires)
+                        ),
+                        new ContentEditorMenuCommand(
+                            "Load before...",
+                            () => ModRuleRequested?.Invoke(ContentEditorModRule.LoadBefore)
+                        ),
+                        new ContentEditorMenuCommand(
+                            "Load after...",
+                            () => ModRuleRequested?.Invoke(ContentEditorModRule.LoadAfter)
+                        ),
+                    }
+                )
+            );
+        ShowMenu(fileButton, commands.ToArray());
     }
 
     /// <summary>
-    /// Requests the name, working folder, and inheritance source for a new pack.
+    /// Opens a searchable selection for the mod's author rules.
     /// </summary>
-    public void ShowNewPackDialog()
+    /// <param name="title">The rule described by the picker.</param>
+    /// <param name="choices">The installed, compatible mods.</param>
+    /// <param name="selected">The existing rule targets.</param>
+    /// <param name="apply">The confirmed targets.</param>
+    internal void ShowModRuleChoices(
+        string title,
+        IReadOnlyDictionary<string, string> choices,
+        IEnumerable<string> selected,
+        Action<IEnumerable<string>> apply
+    ) =>
+        selectionDialog.Show(
+            title,
+            choices,
+            selected
+                .Distinct(StringComparer.Ordinal)
+                .ToDictionary(id => id, _ => 1, StringComparer.Ordinal),
+            selection => apply(selection.Keys),
+            compact: true
+        );
+
+    /// <summary>
+    /// Opens the project type menu from the Projects button or keyboard shortcut.
+    /// </summary>
+    private void ShowNewProjectMenu()
+    {
+        if (packageOperationActive)
+            return;
+        Button anchor = newPackButton.gameObject.activeInHierarchy ? newPackButton : fileButton;
+        ShowMenu(anchor, NewProjectCommands());
+    }
+
+    /// <summary>
+    /// Supplies the same ordered project types to the File menu and Projects button.
+    /// </summary>
+    /// <returns>The two creation commands.</returns>
+    private ContentEditorMenuCommand[] NewProjectCommands() =>
+        new[]
+        {
+            new ContentEditorMenuCommand(
+                ContentEditorPackDialogView.ModProjectLabel,
+                ShowNewModDialog
+            ),
+            new ContentEditorMenuCommand("Game pack", ShowNewGamePackDialog),
+        };
+
+    /// <summary>
+    /// Opens the creation form for a selectable game pack derived from an installed game pack.
+    /// </summary>
+    public void ShowNewGamePackDialog() => ShowProjectCreationDialog(asMod: false);
+
+    /// <summary>
+    /// Opens the creation form for a stackable mod.
+    /// </summary>
+    private void ShowNewModDialog() => ShowProjectCreationDialog(asMod: true);
+
+    /// <summary>
+    /// Opens the shared project form for the selected publication type.
+    /// </summary>
+    /// <param name="asMod">Whether to create a stackable mod.</param>
+    private void ShowProjectCreationDialog(bool asMod)
     {
         if (!TryUseProjects() || !CommitFields())
             return;
-        packDialog.Show();
+        packDialog.Show(asMod);
     }
 
     /// <summary>
@@ -1252,7 +1360,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     public void ConfirmUnsaved(Action save, Action discard)
     {
         confirmation.Show(
-            "Save changes to " + project.Definition.DisplayName + "?",
+            "Save changes to " + project.DisplayName + "?",
             "Save",
             save,
             "Discard",
@@ -1268,6 +1376,31 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     {
         confirmation.Show("Discard unsaved changes?", "Discard", discard);
     }
+
+    /// <summary>
+    /// Confirms the one-way conversion before creating the separate mod project.
+    /// </summary>
+    /// <param name="convert">The operation to start after confirmation.</param>
+    internal void ConfirmConvertToMod(Action convert) =>
+        confirmation.Show(
+            "This creates a separate mod and keeps your original game pack. The converted mod cannot be converted back to a game pack.",
+            "Convert to Mod",
+            convert,
+            title: "Convert to Mod"
+        );
+
+    /// <summary>
+    /// Asks the author to identify a project whose manifest has no recognized type.
+    /// </summary>
+    /// <param name="choose">The action that records the selected type and opens the project.</param>
+    internal void ChoosePackageType(Action<ContentPackageType> choose) =>
+        confirmation.Show(
+            "The project’s type is missing or unrecognized. Choose its type to open it.",
+            "Game pack",
+            () => choose(ContentPackageType.GamePack),
+            ContentEditorPackDialogView.ModProjectLabel,
+            () => choose(ContentPackageType.Mod)
+        );
 
     /// <summary>
     /// Asks whether a selected media file should replace the current pack file or be imported separately.
@@ -1341,9 +1474,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         resetSectionButton.gameObject.SetActive(false);
         xml.Hide();
         duplicateButton.interactable = deleteButton.interactable = false;
-        recordTitle.text = "Create or open a content pack";
-        recordSubtitle.text = "File / New / Content pack";
-        projectLabel.text = "No content pack open";
+        recordTitle.text = "Create or open a project";
+        recordSubtitle.text = string.Empty;
+        projectLabel.text = "No project open";
         addUnitButton.gameObject.SetActive(false);
     }
 
@@ -1722,9 +1855,10 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// Confirms removal using the toolkit's existing action dialog.
     /// </summary>
     /// <param name="message">The selected package and consequences.</param>
+    /// <param name="label">The action named on the confirmation button.</param>
     /// <param name="remove">The confirmed operation.</param>
-    internal void ConfirmModRemoval(string message, Action remove) =>
-        confirmation.Show(message, "Uninstall", remove);
+    internal void ConfirmModRemoval(string message, string label, Action remove) =>
+        confirmation.Show(message, label, remove, noteText: "Saves will not be deleted.");
 
     /// <summary>
     /// Presents the one-time alpha compatibility notice with an explicit acknowledgement.
@@ -1732,7 +1866,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <param name="confirmed">Persists the user's acknowledgement.</param>
     public void ShowAlphaNotice(Action confirmed) =>
         confirmation.Show(
-            "This editor is in alpha.\n\nContent packs are not guaranteed to work between versions during the alpha.",
+            "This editor is in alpha.\n\nProjects may require updates between releases.",
             "Confirm",
             confirmed,
             allowCancel: false,
@@ -1807,7 +1941,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                 if (hasNext)
                     ShowValidationWarning(warnings, index + 1);
             },
-            title: $"Content pack warning {index + 1} of {warnings.Count}"
+            title: $"Project warning {index + 1} of {warnings.Count}"
         );
     }
 
@@ -1867,7 +2001,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             KeyCode.S => () => SaveRequested?.Invoke(),
             KeyCode.V when key.shift && project != null => () => ValidateRequested?.Invoke(),
             KeyCode.O => RequestOpenPack,
-            KeyCode.N => ShowNewPackDialog,
+            KeyCode.N => ShowNewProjectMenu,
             KeyCode.W => () => CloseRequested?.Invoke(),
             KeyCode.Equals or KeyCode.Plus or KeyCode.KeypadPlus => () => ZoomContent(0.1f),
             KeyCode.Minus or KeyCode.KeypadMinus => () => ZoomContent(-0.1f),
@@ -1878,7 +2012,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             return false;
         bool applicationCommand =
             key.keyCode
-            is KeyCode.Equals
+            is KeyCode.N
+                or KeyCode.Equals
                 or KeyCode.Plus
                 or KeyCode.KeypadPlus
                 or KeyCode.Minus
@@ -1955,7 +2090,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         {
             ShowMenu(
                 testButton,
-                new ContentEditorMenuCommand("Open a content pack first", enabled: false)
+                new ContentEditorMenuCommand("Open a project first", enabled: false)
             );
             return;
         }
@@ -2238,6 +2373,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         );
         artworkTab.gameObject.SetActive(
             selectedRecord.Kind != "PlanetSectors"
+                && selectedRecord.Kind != "EncyclopediaEntry"
                 && fields.Any(field =>
                     field.IsMedia
                     && field.MediaType != ContentPackEditorMediaType.Audio
@@ -2246,6 +2382,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                         || field.MediaType != ContentPackEditorMediaType.Video
                     )
                     && !ContentEditorContentSections.IsEncyclopediaField(field)
+                    && !ContentEditorPlanetArtwork.IsImageField(field)
                 )
         );
         audioTab.gameObject.SetActive(
@@ -2633,6 +2770,12 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         );
 
     /// <summary>
+    /// Retains the active artwork card and viewport across a media-store refresh.
+    /// </summary>
+    /// <returns>The action that restores the refreshed artwork workspace, when available.</returns>
+    internal Action CaptureArtworkReopen() => artworkWorkspace.CaptureReopen();
+
+    /// <summary>
     /// Guards native window closure while a draft has unsaved edits.
     /// </summary>
     /// <param name="next">Resumes closing after the artwork decision.</param>
@@ -2725,6 +2868,63 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     }
 
     /// <summary>
+    /// Forwards an explicit request to share one status image across all officers.
+    /// </summary>
+    /// <param name="field">The selected officer status image.</param>
+    private void RequestOfficerStatusArtwork(ContentPackEditorField field) =>
+        OfficerStatusArtworkRequested?.Invoke(field);
+
+    /// <summary>
+    /// Presents the image role and full scope before replacing individual officer assignments.
+    /// </summary>
+    /// <param name="source">The status slot supplying the image and its role.</param>
+    /// <param name="count">The number of officers across the pack's factions.</param>
+    /// <param name="apply">Applies the shared image as one undoable edit.</param>
+    internal void ConfirmOfficerStatusArtwork(
+        ContentPackEditorField source,
+        int count,
+        Action apply
+    )
+    {
+        string artwork =
+            ContentEditorUnitArtworkLayout.GetOfficerStatusArtworkName(source)
+            ?? throw new ArgumentException("Choose an officer status image.", nameof(source));
+        confirmation.Show(
+            $"Apply this {artwork} image to all {count} officers across every faction? Their existing {artwork} images will be replaced.",
+            "Apply to all",
+            apply
+        );
+    }
+
+    /// <summary>
+    /// Confirms applying the current effect to every card size for the selected ship type.
+    /// </summary>
+    /// <param name="source">The ship whose card artwork is being edited.</param>
+    /// <param name="effect">The damage or hyperspace effect being copied.</param>
+    /// <param name="apply">Applies the card variants after confirmation.</param>
+    internal void ConfirmShipArtworkCards(
+        ContentPackEditorRecord source,
+        string effect,
+        Action apply
+    ) =>
+        confirmation.Show(
+            $"Apply these {effect} layers to every card for {source.Name}? "
+                + $"This replaces its small, large and battle-report {effect} artwork.",
+            "Apply to all cards",
+            apply
+        );
+
+    /// <summary>
+    /// Opens the combined linked artwork in the shared layer workspace.
+    /// </summary>
+    /// <param name="record">The unit whose drawing order is edited.</param>
+    /// <param name="frame">The combined preview's textures and bounds.</param>
+    private void RequestGameplayArtwork(
+        ContentPackEditorRecord record,
+        ArtworkEffectPreviewFrame frame
+    ) => GameplayArtworkRequested?.Invoke(record, frame);
+
+    /// <summary>
     /// Requests an effect preview for the selected unit artwork.
     /// </summary>
     /// <param name="field">The state image and preview size selected by the author.</param>
@@ -2768,6 +2968,24 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         if (CommitFields())
             ImportRequested?.Invoke(field);
     }
+
+    /// <summary>
+    /// Commits the form before requesting replacement of a shared image file.
+    /// </summary>
+    /// <param name="field">The shared image being replaced.</param>
+    private void RequestMediaReplacement(ContentPackEditorField field)
+    {
+        if (CommitFields())
+            MediaReplacementRequested?.Invoke(field);
+    }
+
+    /// <summary>
+    /// Forwards an explicit audio-list removal to the project-owning workspace.
+    /// </summary>
+    /// <param name="field">The owning audio list.</param>
+    /// <param name="index">The selected stored entry index.</param>
+    private void RequestAudioClipRemoval(ContentPackEditorField field, int index) =>
+        AudioClipRemovalRequested?.Invoke(field, index);
 
     /// <summary>
     /// Routes a dropped image to the visible artwork draft or image slot at the drop position.
@@ -2843,13 +3061,15 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <param name="displayName">The entered display name.</param>
     /// <param name="version">The entered version.</param>
     /// <param name="folder">The complete working-pack directory.</param>
+    /// <param name="asMod">Whether to create a stackable mod.</param>
     private void ForwardCreateRequest(
         string basePackID,
         string packID,
         string displayName,
         string version,
-        string folder
-    ) => CreateRequested?.Invoke(basePackID, packID, displayName, version, folder);
+        string folder,
+        bool asMod
+    ) => CreateRequested?.Invoke(basePackID, packID, displayName, version, folder, asMod);
 
     /// <summary>
     /// Requests application-owned native folder selection for the creation form.
@@ -2946,7 +3166,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <param name="confirmed">The operation to invoke after acknowledgement.</param>
     internal void ConfirmAdditionalFaction(Action confirmed) =>
         confirmation.Show(
-            "Content packs with three or more factions have not been tested and are not guaranteed to work.",
+            "Projects with three or more factions have not been tested and are not guaranteed to work.",
             "Add faction",
             confirmed,
             title: "Warning"
@@ -3421,6 +3641,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             return ContentEditorContentSections.CutscenesSection;
         if (page?.MissionID != null)
             return field.Record.Kind == "GameConfig" ? "Rules" : "General";
+        if (ContentEditorPlanetArtwork.IsImageField(field))
+            return ContentEditorPlanetArtwork.GetSection(field);
         if (
             record.Element != field.Record.Element
             || ContentEditorContentSections.HasEncyclopedia(record)

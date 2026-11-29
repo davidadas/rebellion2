@@ -3,17 +3,16 @@ Shader "Rebellion/Tactical fighter"
     Properties { _MainTex ("Fighter image", 2D) = "white" {} _Color ("Tint", Color) = (1,1,1,1) }
     SubShader
     {
-        Tags { "RenderPipeline" = "HDRenderPipeline" "RenderType" = "TransparentCutout" "Queue" = "AlphaTest" }
+        Tags { "RenderPipeline" = "UniversalPipeline" "RenderType" = "TransparentCutout" "Queue" = "AlphaTest" }
         Pass
         {
-            Tags { "LightMode" = "ForwardOnly" }
+            Tags { "LightMode" = "SRPDefaultUnlit" }
             Cull Off
             ZWrite On
             HLSLPROGRAM
             #pragma vertex Vert
             #pragma fragment Frag
-            #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Common.hlsl"
-            #include "Packages/com.unity.render-pipelines.high-definition/Runtime/ShaderLibrary/ShaderVariables.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             TEXTURE2D(_MainTex);
             SAMPLER(sampler_MainTex);
             CBUFFER_START(UnityPerMaterial)
@@ -24,7 +23,7 @@ Shader "Rebellion/Tactical fighter"
             Varyings Vert(Attributes input)
             {
                 Varyings output;
-                output.position = TransformWorldToHClip(TransformObjectToWorld(input.position));
+                output.position = TransformObjectToHClip(input.position);
                 output.uv = input.uv;
                 return output;
             }

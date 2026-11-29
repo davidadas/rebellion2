@@ -1814,6 +1814,9 @@ namespace Rebellion.Gameplay
                 return;
             }
 
+            if (TryRejectOverCapacityFacilityArrival(movable, destinationPlanet, results))
+                return;
+
             try
             {
                 CompleteArrival(movable, destination, destinationPlanet, results);
@@ -1900,6 +1903,43 @@ namespace Rebellion.Gameplay
             return ownershipChanged
                 && (movable is Building || !string.IsNullOrEmpty(destinationOwner))
                 && !MovementQueries.CanEnterHostileOrbit(movable, destination);
+        }
+
+        /// <summary>
+        /// Destroys a delivered facility when its reserved destination no longer has capacity.
+        /// </summary>
+        /// <param name="movable">The unit completing arrival.</param>
+        /// <param name="destinationPlanet">The planet receiving the unit.</param>
+        /// <param name="results">The collection receiving the facility-loss result.</param>
+        /// <returns>True when the facility was destroyed; otherwise false.</returns>
+        private bool TryRejectOverCapacityFacilityArrival(
+            IMovable movable,
+            Planet destinationPlanet,
+            ICollection<GameResult> results
+        )
+        {
+            if (
+                movable
+                    is not Building { ManufacturingStatus: ManufacturingStatus.Delivering } building
+                || destinationPlanet.GetEnergyUsed() <= destinationPlanet.GetEnergyCapacity()
+            )
+            {
+                return false;
+            }
+
+            _game.DeleteNode(building);
+            GameLogger.Log(
+                $"{building.GetDisplayName()} destroyed on arrival at full {destinationPlanet.GetDisplayName()}."
+            );
+            results.Add(
+                new GameObjectDestroyedOnArrivalResult
+                {
+                    DestroyedObject = building,
+                    Context = destinationPlanet,
+                    Tick = _game.CurrentTick,
+                }
+            );
+            return true;
         }
 
         /// <summary>

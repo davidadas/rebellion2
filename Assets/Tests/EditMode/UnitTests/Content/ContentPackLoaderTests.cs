@@ -448,6 +448,51 @@ namespace Rebellion.Tests.Content
         }
 
         [Test]
+        public void OpenActive_InvalidAppliedRules_RecoversToTheCleanPack()
+        {
+            string directory = Path.Combine(Path.GetTempPath(), "startup-mod-" + Guid.NewGuid());
+            try
+            {
+                ContentPack original = TestPackFixture.Install(Path.Combine(directory, "Content"));
+                string mod = Path.Combine(directory, "Mods", "invalid-rules");
+                string rules = Path.Combine(mod, "Content", "Application", "Rules");
+                Directory.CreateDirectory(rules);
+                File.WriteAllText(
+                    Path.Combine(mod, "mod.xml"),
+                    "<ContentModDefinition><ID>invalid-rules</ID><Version>1.0.0</Version>"
+                        + "<DisplayName>Invalid rules</DisplayName>"
+                        + $"<BasePackID>{original.Definition.ID}</BasePackID>"
+                        + $"<BasePackVersion>{original.Definition.Version}</BasePackVersion></ContentModDefinition>"
+                );
+                File.WriteAllText(
+                    Path.Combine(rules, "game.xml"),
+                    "<GameConfig Inherit='true'><Combat><Bombardment>"
+                        + "<StrikeRollMinimum>3</StrikeRollMinimum><StrikeRollMaximum>2</StrikeRollMaximum>"
+                        + "</Bombardment></Combat></GameConfig>"
+                );
+                string recovery = null;
+
+                ContentPack recovered = ContentPackLoader.OpenActive(
+                    original.ContentRootPath,
+                    original.Definition.ID,
+                    original.Scenario.ID,
+                    getModLoadOrder: _ => new[] { "invalid-rules" },
+                    reportRecovery: message => recovery = message,
+                    getModVersions: _ => new[] { "1.0.0" }
+                );
+
+                Assert.That(recovered.FileResolver.Mods, Is.Empty);
+                Assert.That(recovered.Definition.ID, Is.EqualTo(original.Definition.ID));
+                Assert.That(recovery, Does.Contain("strike roll minimum must not exceed"));
+            }
+            finally
+            {
+                if (Directory.Exists(directory))
+                    Directory.Delete(directory, true);
+            }
+        }
+
+        [Test]
         public void CreatePackResolver_AuthoredPackInMods_UsesLocalOverridesAndInheritedFiles()
         {
             string directory = Path.Combine(
@@ -477,6 +522,53 @@ namespace Rebellion.Tests.Content
                     "base officers",
                     File.ReadAllText(Path.Combine(baseRoot, "Data", "officers.xml"))
                 );
+            }
+            finally
+            {
+                Directory.Delete(directory, true);
+            }
+        }
+
+        [Test]
+        public void CreatePackResolver_PublishedGrandparentVersion_UsesRetainedRelease()
+        {
+            string directory = Path.Combine(Path.GetTempPath(), "pinned-packs-" + Guid.NewGuid());
+            string contentRoot = Path.Combine(directory, "Content");
+            string grandparent = WritePackDefinition(
+                contentRoot,
+                "Grandparent",
+                "grandparent",
+                null
+            );
+            string parent = WritePackDefinition(contentRoot, "Parent", "parent", "grandparent");
+            string child = WritePackDefinition(contentRoot, "Child", "child", "parent");
+            var manifest = XDocument.Load(Path.Combine(child, "pack.xml"));
+            manifest.Root.Add(
+                XElement.Parse(
+                    "<InheritedPacks><Pack ID='parent' Version='1.0.0'/>"
+                        + "<Pack ID='grandparent' Version='1.0.0'/></InheritedPacks>"
+                )
+            );
+            manifest.Save(Path.Combine(child, "pack.xml"));
+            string retained = Path.Combine(directory, "Mods", ".versions", "grandparent-1.0.0");
+            Directory.CreateDirectory(Path.GetDirectoryName(retained));
+            Directory.Move(grandparent, retained);
+            WritePackDefinition(contentRoot, "Grandparent", "grandparent", null);
+            string update = Path.Combine(grandparent, "pack.xml");
+            var updatedManifest = XDocument.Load(update);
+            updatedManifest.Root.SetElementValue("Version", "1.1.0");
+            updatedManifest.Save(update);
+            string original = WriteFile(retained, "Data/ships.xml", "old ships");
+            WriteFile(grandparent, "Data/ships.xml", "new ships");
+            try
+            {
+                ContentFileResolver resolver = ContentPackLoader.CreatePackResolver(
+                    contentRoot,
+                    "child"
+                );
+
+                Assert.That(resolver.PackRootPaths, Is.EqualTo(new[] { child, parent, retained }));
+                Assert.That(resolver.ResolveFile("Pack/Data/ships.xml"), Is.EqualTo(original));
             }
             finally
             {
@@ -1113,6 +1205,113 @@ namespace Rebellion.Tests.Content
             {
                 if (Directory.Exists(contentRoot))
                     Directory.Delete(contentRoot, true);
+            }
+        }
+
+        [TestCase("Application/Rules/game.xml")]
+        [TestCase("Application/Schemas/game-config.xsd")]
+        [TestCase("Pack/Shared/Data/game-events.xml")]
+        [TestCase("Pack/Factions/Empire/Data/capital-ships.xml")]
+        [TestCase("Pack/Scenarios/Standard/scenario.xml")]
+        [TestCase("Pack/pack.xml")]
+        public void OpenExact_ClientOnlyGameplayOverride_RejectsContent(string address)
+        {
+            WithClientOnlyMod(
+                (pack, root) =>
+                {
+                    WriteFile(root, address, "forbidden");
+
+                    Assert.Throws<InvalidDataException>(() =>
+                        ContentPackLoader.OpenExact(
+                            pack.ContentRootPath,
+                            pack.Definition.ID,
+                            pack.Scenario.ID,
+                            null
+                        )
+                    );
+                }
+            );
+        }
+
+        [TestCase("Pack/image.png")]
+        [TestCase("Application/sound.ogg")]
+        [TestCase("Pack/movie.mp4")]
+        [TestCase("Pack/model.glb")]
+        public void OpenExact_ClientOnlyMedia_ResolvesLocalAsset(string address)
+        {
+            WithClientOnlyMod(
+                (pack, root) =>
+                {
+                    string localFile = WriteFile(root, address, "local");
+
+                    ContentPack local = ContentPackLoader.OpenExact(
+                        pack.ContentRootPath,
+                        pack.Definition.ID,
+                        pack.Scenario.ID,
+                        null
+                    );
+
+                    Assert.That(local.FileResolver.ResolveFile(address), Is.EqualTo(localFile));
+                    Assert.That(local.CreateDefaultGameSummary().ModIDs, Is.Empty);
+                }
+            );
+        }
+
+        [Test]
+        public void OpenExact_ClientOnlyTheme_AppliesLocalTheme()
+        {
+            WithClientOnlyMod(
+                (pack, root) =>
+                {
+                    WriteFile(
+                        root,
+                        "Pack/Factions/Empire/Strategy/UI/theme.xml",
+                        "<FactionThemes Inherit='true'><FactionTheme><FactionInstanceID>FNEMP1</FactionInstanceID><FactionPrimaryColorHex>ABCDEF</FactionPrimaryColorHex></FactionTheme></FactionThemes>"
+                    );
+
+                    ContentPack local = ContentPackLoader.OpenExact(
+                        pack.ContentRootPath,
+                        pack.Definition.ID,
+                        pack.Scenario.ID,
+                        null
+                    );
+
+                    Assert.That(
+                        local
+                            .GameData.FactionThemes.Single(theme =>
+                                theme.FactionInstanceID == "FNEMP1"
+                            )
+                            .FactionPrimaryColorHex,
+                        Is.EqualTo("ABCDEF")
+                    );
+                }
+            );
+        }
+
+        /// <summary>
+        /// Installs an isolated pack and an enabled local presentation mod for a loader assertion.
+        /// </summary>
+        /// <param name="assertion">The behavior to check against the pack and mod content root.</param>
+        private static void WithClientOnlyMod(Action<ContentPack, string> assertion)
+        {
+            string directory = Path.Combine(
+                Path.GetTempPath(),
+                "client-mod-" + Guid.NewGuid().ToString("N")
+            );
+            try
+            {
+                ContentPack pack = TestPackFixture.Install(Path.Combine(directory, "Content"));
+                string root = Path.Combine(directory, "Mods", "local");
+                WriteFile(
+                    root,
+                    "mod.xml",
+                    $"<ContentModDefinition><ID>local</ID><Version>1.0.0</Version><DisplayName>Local artwork</DisplayName><BasePackID>{pack.Definition.ID}</BasePackID><BasePackVersion>{pack.Definition.Version}</BasePackVersion><ClientOnly>true</ClientOnly></ContentModDefinition>"
+                );
+                assertion(pack, Path.Combine(root, "Content"));
+            }
+            finally
+            {
+                Directory.Delete(directory, true);
             }
         }
 

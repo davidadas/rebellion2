@@ -8,7 +8,7 @@ using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// Authors the tactical battle screen, isolated HDRP rig, and semantic command controls.
+/// Authors the tactical battle screen, isolated URP rig, and semantic command controls.
 /// </summary>
 public static class TacticalCombatPrefabBuilder
 {
@@ -357,11 +357,9 @@ public static class TacticalCombatPrefabBuilder
         camera.nearClipPlane = 0.1f;
         camera.farClipPlane = 3000;
         camera.fieldOfView = 45;
-        HdrpRenderTargetBuilder.ConfigureCamera(camera, includeFlatAmbientLighting: true);
-        HdrpRenderTargetBuilder.AddIsolatedVolume(rig.transform);
-        HdrpRenderTargetBuilder.AddFlatAmbientVolume(
-            rig.transform,
-            new Color(0.212f, 0.227f, 0.259f).linear
+        UrpRenderTargetBuilder.ConfigureCamera(
+            camera,
+            ambientColor: new Color(0.212f, 0.227f, 0.259f).linear
         );
         GameObject lightObject = new GameObject("KeyLight", typeof(Light));
         lightObject.transform.SetParent(rig.transform, false);
@@ -370,7 +368,7 @@ public static class TacticalCombatPrefabBuilder
         light.type = LightType.Directional;
         light.cullingMask = 1 << PresentationLayers.TacticalCombat;
         light.shadows = LightShadows.None;
-        HdrpRenderTargetBuilder.ConfigureLight(light, Mathf.PI * 0.75f);
+        UrpRenderTargetBuilder.ConfigureLight(light, 0.75f);
         TacticalCombatRenderer renderer = rig.GetComponent<TacticalCombatRenderer>();
         Assign(renderer, "_battleCamera", camera);
         Assign(renderer, "_modelRoot", models.transform);

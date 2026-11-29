@@ -178,6 +178,7 @@ namespace Rebellion.Game.Messages
         public MessageResultOutcome Outcome { get; set; }
         public MessagePlanetOwnership PlanetOwnership { get; set; }
         public MessageType MessageType { get; set; }
+        public MessageType? AboardShipMessageType { get; set; }
         public string MissionTypeID { get; set; }
         public MissionCompletionReason MissionCompletionReason { get; set; }
         public BuildingType BuildingType { get; set; }
@@ -208,5 +209,13 @@ namespace Rebellion.Game.Messages
         public Dictionary<string, string> BackgroundAudioPaths { get; set; } =
             new Dictionary<string, string>();
         public string OfficerVoicePath { get; set; }
+
+        /// <summary>
+        /// Selects the category for a unit based on its immediate attachment.
+        /// </summary>
+        /// <param name="parent">The parent of the unit being reported.</param>
+        /// <returns>The configured category for the unit's placement.</returns>
+        internal MessageType GetMessageType(ISceneNode parent) =>
+            parent is CapitalShip ? AboardShipMessageType ?? MessageType : MessageType;
     }
 }

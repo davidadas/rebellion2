@@ -2005,9 +2005,10 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             );
 
             MessageDeliveredResult delivery = results.OfType<MessageDeliveredResult>().Single();
+            MessageType configuredType = GetInformantReportType(gameEvent, recipient);
             Assert.AreSame(recipient, delivery.Recipient);
             Assert.AreEqual(gameEvent.InstanceID, delivery.SourceEventInstanceID);
-            Assert.AreEqual(MessageType.Advice, delivery.Message.Type);
+            Assert.AreEqual(configuredType, delivery.Message.Type);
             Assert.AreEqual("Informants Provide Information", delivery.Message.Title);
             Assert.AreEqual(
                 "Informants have provided us with information about Alderaan.",
@@ -2016,7 +2017,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             Assert.AreEqual("informants", delivery.Message.BackgroundImageKey);
             Assert.AreEqual(planet.InstanceID, delivery.Message.EventLocationInstanceID);
             Assert.AreEqual(planet.InstanceID, delivery.Message.NavigationTargetInstanceID);
-            Assert.AreSame(delivery.Message, recipient.Messages[MessageType.Advice].Single());
+            Assert.AreSame(delivery.Message, recipient.Messages[configuredType].Single());
         }
 
         [TestCase("FNALL1", "FNEMP1", 0)]
@@ -2043,8 +2044,13 @@ namespace Rebellion.Tests.Gameplay.GameEvents
         )
         {
             SequenceRNG random = new SequenceRNG(intValues: new[] { 30, 0, outcomeIndex, 30 });
-            (GameEventCommands commands, GameEvent _, Planet planet, Faction _, Faction recipient) =
-                CreatePlanetInformantsScenario(ownerInstanceID, recipientInstanceID, 0, random);
+            (
+                GameEventCommands commands,
+                GameEvent gameEvent,
+                Planet planet,
+                Faction _,
+                Faction recipient
+            ) = CreatePlanetInformantsScenario(ownerInstanceID, recipientInstanceID, 0, random);
             planet.IsColonized = true;
             GameResultBus bus = new GameResultBus();
             FogOfWarQueries queries = new FogOfWarQueries(_game);
@@ -2086,7 +2092,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 notifications[0].AdvisorNotification.Preset
             );
             Assert.AreSame(
-                recipient.Messages[MessageType.Advice].Single(),
+                recipient.Messages[GetInformantReportType(gameEvent, recipient)].Single(),
                 notifications[0].Message
             );
         }
@@ -2127,7 +2133,10 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 results.OfType<IntelligenceRevealedResult>().Count()
             );
             Assert.AreEqual(expectsLeak ? 1 : 0, results.OfType<MessageDeliveredResult>().Count());
-            Assert.AreEqual(expectsLeak ? 1 : 0, recipient.Messages[MessageType.Advice].Count);
+            Assert.AreEqual(
+                expectsLeak ? 1 : 0,
+                recipient.Messages[GetInformantReportType(gameEvent, recipient)].Count
+            );
             GameEventState targetState = _game
                 .EventRuntime.GetState(gameEvent.InstanceID)
                 .ScopedStates[planet.InstanceID];
@@ -2160,7 +2169,10 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             Assert.AreEqual(1, first.OfType<MessageDeliveredResult>().Count());
             Assert.IsEmpty(early);
             Assert.AreEqual(1, second.OfType<MessageDeliveredResult>().Count());
-            Assert.AreEqual(2, recipient.Messages[MessageType.Advice].Count);
+            Assert.AreEqual(
+                2,
+                recipient.Messages[GetInformantReportType(gameEvent, recipient)].Count
+            );
             GameEventState eventState = _game.EventRuntime.GetState(gameEvent.InstanceID);
             GameEventState targetState = eventState.ScopedStates[planet.InstanceID];
             Assert.AreEqual(2, targetState.ActivationCount);
@@ -4253,6 +4265,20 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             );
             return (commands, gameEvent, planet, owner, recipient);
         }
+
+        /// <summary>
+        /// Reads the category configured for a recipient's informant report.
+        /// </summary>
+        /// <param name="gameEvent">The informant event definition.</param>
+        /// <param name="recipient">The faction receiving the report.</param>
+        /// <returns>The recipient's configured message category.</returns>
+        private static MessageType GetInformantReportType(GameEvent gameEvent, Faction recipient) =>
+            gameEvent
+                .Actions.OfType<IfAction>()
+                .SelectMany(action => action.Actions)
+                .OfType<SendMessageAction>()
+                .Single(action => action.RecipientFactionInstanceID == recipient.InstanceID)
+                .MessageType;
 
         /// <summary>
         /// Creates an event that queues a message before changing its subject's display name.
