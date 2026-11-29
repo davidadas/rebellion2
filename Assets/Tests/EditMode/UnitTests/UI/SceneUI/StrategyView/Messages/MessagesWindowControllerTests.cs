@@ -527,7 +527,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
         }
 
         [Test]
-        public void GetRows_AllMessages_ReturnsMessagesAcrossBucketsInChronologicalOrder()
+        public void GetRows_AllMessages_ReturnsNonAdviceMessagesInChronologicalOrder()
         {
             Message fleet = new StatusMessage(MessageType.Fleet, "Fleet", "Fleet")
             {
@@ -541,14 +541,23 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
             {
                 CreatedTick = 10,
             };
+            Message uncategorized = new StatusMessage(MessageType.Uncategorized, "Notice", "Notice")
+            {
+                CreatedTick = 25,
+            };
             Faction faction = new Faction();
-            faction.Messages[MessageType.Fleet] = new List<Message> { fleet };
-            faction.Messages[MessageType.Mission] = new List<Message> { mission };
-            faction.Messages[MessageType.Advice] = new List<Message> { advice };
+            faction.AddMessage(mission);
+            faction.AddMessage(advice);
+            faction.AddMessage(uncategorized);
+            faction.AddMessage(fleet);
 
             List<Message> rows = MessagesWindowController.GetRows(faction, MessagesTab.All);
 
-            CollectionAssert.AreEqual(new[] { advice, fleet, mission }, rows);
+            CollectionAssert.AreEqual(new[] { fleet, uncategorized, mission }, rows);
+            CollectionAssert.AreEqual(
+                new[] { advice },
+                MessagesWindowController.GetRows(faction, MessagesTab.Advice)
+            );
         }
 
         [Test]

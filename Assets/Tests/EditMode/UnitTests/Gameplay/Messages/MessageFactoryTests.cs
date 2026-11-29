@@ -874,6 +874,65 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void CreateMessages_GroupedUnitsWithDifferentCategories_ReturnsSeparateReports()
+        {
+            (GameRoot game, Faction alliance, _, Planet destination) = BuildMessageScene();
+            Fleet fleet = new Fleet { OwnerInstanceID = alliance.InstanceID };
+            CapitalShip carrier = new CapitalShip
+            {
+                OwnerInstanceID = alliance.InstanceID,
+                StarfighterCapacity = 1,
+            };
+            Regiment regiment = new Regiment
+            {
+                DisplayName = "Infantry Regiment",
+                OwnerInstanceID = alliance.InstanceID,
+            };
+            Starfighter fighter = new Starfighter
+            {
+                DisplayName = "X-wing Squadron",
+                OwnerInstanceID = alliance.InstanceID,
+            };
+            game.AttachNode(fleet, destination);
+            game.AttachNode(carrier, fleet);
+            game.AttachNode(regiment, destination);
+            game.AttachNode(fighter, carrier);
+            MessageDefinition definition = Definition(
+                MessageResultType.UnitsArrived,
+                MessageType.Defense,
+                "Units Arrive at {system}",
+                "{units}"
+            );
+            definition.AboardShipMessageType = MessageType.Fleet;
+
+            List<MessageDelivery> deliveries = CreateMessages(
+                game,
+                new[] { definition },
+                new UnitArrivedResult
+                {
+                    Unit = regiment,
+                    Destination = destination,
+                    MovementGroupID = "group-1",
+                },
+                new UnitArrivedResult
+                {
+                    Unit = fighter,
+                    Destination = destination,
+                    MovementGroupID = "group-1",
+                }
+            );
+
+            CollectionAssert.AreEquivalent(
+                new[]
+                {
+                    (MessageType.Defense, "Infantry Regiment"),
+                    (MessageType.Fleet, "X-wing Squadron"),
+                },
+                deliveries.Select(delivery => (delivery.Message.Type, delivery.Message.Body))
+            );
+        }
+
+        [Test]
         public void CreateMessages_HeadquartersArrival_UsesSpecialReport()
         {
             (GameRoot game, Faction alliance, _, Planet destination) = BuildMessageScene();
@@ -1188,8 +1247,9 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNull(message.OverlayImagePath);
         }
 
-        [Test]
-        public void CreateMessages_StarfighterRepaired_ReportsSquadronAndAttachment()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void CreateMessages_StarfighterRepaired_ReportsSquadronAndAttachment(bool aboardShip)
         {
             (GameRoot game, Faction alliance, Planet origin, _) = BuildMessageScene();
             Fleet fleet = new Fleet
@@ -1214,21 +1274,20 @@ namespace Rebellion.Tests.Gameplay
             };
             game.AttachNode(fleet, origin);
             game.AttachNode(carrier, fleet);
-            game.AttachNode(fighter, carrier);
+            game.AttachNode(fighter, aboardShip ? (ISceneNode)carrier : origin);
+            MessageDefinition definition = Definition(
+                MessageResultType.StarfighterRepaired,
+                MessageType.Defense,
+                "full",
+                "body:{item}:{attachment}",
+                imageKey: "starfighter_repaired"
+            );
+            definition.AboardShipMessageType = MessageType.Fleet;
 
             Message message = FirstMessageFor(
                 CreateMessages(
                     game,
-                    new[]
-                    {
-                        Definition(
-                            MessageResultType.StarfighterRepaired,
-                            MessageType.Fleet,
-                            "full",
-                            "body:{item}:{attachment}",
-                            imageKey: "starfighter_repaired"
-                        ),
-                    },
+                    new[] { definition },
                     new FighterDamageResult
                     {
                         Fighter = fighter,
@@ -1239,9 +1298,10 @@ namespace Rebellion.Tests.Gameplay
                 alliance
             );
 
-            Assert.AreEqual(MessageType.Fleet, message.Type);
+            Assert.AreEqual(aboardShip ? MessageType.Fleet : MessageType.Defense, message.Type);
             Assert.AreEqual("full", message.Title);
-            Assert.AreEqual("body:X-Wing Squadron:Carrier", message.Body);
+            string attachmentName = aboardShip ? carrier.DisplayName : origin.DisplayName;
+            Assert.AreEqual($"body:X-Wing Squadron:{attachmentName}", message.Body);
             Assert.AreEqual("starfighter_repaired", message.BackgroundImageKey);
             Assert.AreEqual("fighter-message-image", message.DisplayImagePath);
             Assert.IsNull(message.OverlayImagePath);
@@ -1469,6 +1529,71 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(
                 AdvisorNotificationType.None,
                 DeliveryFor(messages[3]).NotificationType
+            );
+        }
+
+        [Test]
+        public void CreateMessages_DeploymentsWithDifferentCategories_ReturnsSeparateReports()
+        {
+            (GameRoot game, Faction alliance, Planet origin, _) = BuildMessageScene();
+            Fleet fleet = new Fleet { OwnerInstanceID = alliance.InstanceID };
+            CapitalShip carrier = new CapitalShip
+            {
+                OwnerInstanceID = alliance.InstanceID,
+                RegimentCapacity = 1,
+                StarfighterCapacity = 1,
+            };
+            Regiment garrison = new Regiment
+            {
+                DisplayName = "Planet Regiment",
+                OwnerInstanceID = alliance.InstanceID,
+            };
+            Regiment embarked = new Regiment
+            {
+                DisplayName = "Ship Regiment",
+                OwnerInstanceID = alliance.InstanceID,
+            };
+            Starfighter fighter = new Starfighter
+            {
+                DisplayName = "Ship Squadron",
+                OwnerInstanceID = alliance.InstanceID,
+            };
+            game.AttachNode(fleet, origin);
+            game.AttachNode(carrier, fleet);
+            game.AttachNode(garrison, origin);
+            game.AttachNode(embarked, carrier);
+            game.AttachNode(fighter, carrier);
+            MessageDefinition regimentDefinition = Definition(
+                MessageResultType.RegimentDeployed,
+                MessageType.Defense,
+                "Regiments deployed",
+                "{items}"
+            );
+            regimentDefinition.AboardShipMessageType = MessageType.Fleet;
+            MessageDefinition fighterDefinition = Definition(
+                MessageResultType.StarfighterDeployed,
+                MessageType.Defense,
+                "Squadron deployed",
+                "{item}"
+            );
+            fighterDefinition.AboardShipMessageType = MessageType.Fleet;
+
+            List<MessageDelivery> deliveries = CreateMessages(
+                game,
+                new[] { regimentDefinition, fighterDefinition },
+                new GameObjectDeployedResult { GameObject = garrison },
+                new GameObjectDeployedResult { GameObject = embarked },
+                new GameObjectDeployedResult { GameObject = fighter }
+            );
+
+            CollectionAssert.AreEquivalent(
+                new[]
+                {
+                    (MessageType.Defense, "Planet Regiment"),
+                    (MessageType.Fleet, "Ship Regiment"),
+                    (MessageType.Fleet, "Ship Squadron"),
+                },
+                deliveries.Select(delivery => (delivery.Message.Type, delivery.Message.Body))
             );
         }
 
