@@ -19,9 +19,6 @@ public sealed class OptionsControlsView : MonoBehaviour
     private ScrollAreaView _scrollArea;
 
     [SerializeField]
-    private int _maximumViewportHeight;
-
-    [SerializeField]
     private Button[] _scopeButtons;
 
     [SerializeField]
@@ -176,15 +173,7 @@ public sealed class OptionsControlsView : MonoBehaviour
             _rows[index].Root.gameObject.SetActive(false);
 
         int contentHeight = visibleCount == 0 ? top : top - (rowStride - rowBounds.height);
-        _scrollArea.SetViewportHeight(Mathf.Min(contentHeight, _maximumViewportHeight));
         _scrollArea.SetContentHeight(contentHeight, rowStride, resetScroll);
-        int bottom = UILayout.GetSourceRect((RectTransform)_scrollArea.transform).yMax;
-        RectTransform page = (RectTransform)transform;
-        if (!Mathf.Approximately(page.rect.height, bottom))
-        {
-            page.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, bottom);
-            LayoutRebuilder.MarkLayoutForRebuild((RectTransform)page.parent);
-        }
     }
 
     /// <summary>

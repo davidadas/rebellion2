@@ -619,24 +619,40 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         [TestCase(OptionsMenuTab.UserInterface, "UserInterfacePage")]
         [TestCase(OptionsMenuTab.Controls, "ControlsPage")]
         [TestCase(OptionsMenuTab.Mods, "ModsPage")]
-        public void Render_SettingsPage_UsesSharedGapAboveActions(OptionsMenuTab tab, string name)
+        public void Render_SettingsPage_KeepsFooterAndContentBoundsFixed(
+            OptionsMenuTab tab,
+            string name
+        )
         {
+            _view.Render(CreateRenderDataForTab(OptionsMenuTab.Graphics));
+
+            RectTransform footer = (RectTransform)
+                GetField<GameObject>("_settingsActions").transform;
+            RectTransform pane = (RectTransform)footer.parent;
+            RectTransform apply = (RectTransform)GetField<Button>("_applyButton").transform;
+            RectTransform defaults = (RectTransform)GetField<Button>("_defaultsButton").transform;
+            RectInt applyBounds = UILayout.GetSourceRect(apply, pane);
+            RectInt defaultsBounds = UILayout.GetSourceRect(defaults, pane);
+            RectInt contentBounds = UILayout.GetSourceRect(
+                (RectTransform)pane.Find("GraphicsPage")
+            );
+
             _view.Render(CreateRenderDataForTab(tab, statusMessage: "Settings applied."));
 
-            GameObject footer = GetField<GameObject>("_settingsActions");
-            RectTransform pane = (RectTransform)footer.transform.parent;
-            RectInt page = UILayout.GetSourceRect((RectTransform)pane.Find(name));
-            RectInt actions = UILayout.GetSourceRect((RectTransform)footer.transform);
-            RectInt apply = UILayout.GetSourceRect(
-                (RectTransform)GetField<Button>("_applyButton").transform
-            );
+            RectTransform currentPage = (RectTransform)pane.Find(name);
+            RectInt page = UILayout.GetSourceRect(currentPage);
             RectInt status = UILayout.GetSourceRect(
-                GetField<TextMeshProUGUI>("_settingsStatusTextField").rectTransform
+                GetField<TextMeshProUGUI>("_settingsStatusTextField").rectTransform,
+                pane
             );
-
-            Assert.AreEqual(12, actions.y + apply.y - page.yMax);
-            Assert.Greater(status.y, apply.yMax);
-            Assert.LessOrEqual(actions.yMax, pane.rect.height);
+            Assert.AreEqual(339, applyBounds.y);
+            Assert.AreEqual(applyBounds, UILayout.GetSourceRect(apply, pane));
+            Assert.AreEqual(defaultsBounds, UILayout.GetSourceRect(defaults, pane));
+            Assert.AreEqual(contentBounds, page);
+            foreach (ScrollAreaView scroll in currentPage.GetComponentsInChildren<ScrollAreaView>())
+                Assert.AreEqual(page.yMax, UILayout.GetSourceRect(scroll.ViewportRoot, pane).yMax);
+            Assert.AreEqual(12, status.y - page.yMax);
+            Assert.Less(status.yMax, applyBounds.y);
         }
 
         [Test]

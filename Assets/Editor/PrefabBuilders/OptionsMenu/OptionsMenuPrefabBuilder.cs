@@ -20,14 +20,16 @@ public static class OptionsMenuPrefabBuilder
         3 * _navigationRowHeight + 2 * _navigationRowSpacing;
     private const int _optionsPageWidth = 382;
     private const int _optionsPageHeight = 365;
-    private const int _settingsActionGap = 12;
-    private const int _settingsActionHeight = 22;
-    private const int _settingsStatusGap = 4;
+    private const int _settingsFooterGap = 12;
     private const int _settingsStatusHeight = 32;
-    private const int _settingsFooterHeight =
-        _settingsActionHeight + _settingsStatusGap + _settingsStatusHeight;
+    private const int _settingsStatusGap = 6;
+    private const int _settingsActionHeight = 22;
+    private const int _settingsBottomInset = 4;
+    private const int _settingsActionTop =
+        _settingsFooterGap + _settingsStatusHeight + _settingsStatusGap;
+    private const int _settingsFooterHeight = _settingsActionTop + _settingsActionHeight;
     private const int _settingsContentHeight =
-        _optionsPageHeight - _settingsActionGap - _settingsFooterHeight - 4;
+        _optionsPageHeight - _settingsFooterHeight - _settingsBottomInset;
     private const int _optionsPageTopInset = 16;
     private const int _optionsPageBottomInset = 10;
     private const int _optionsContentInset = 20;
@@ -96,14 +98,6 @@ public static class OptionsMenuPrefabBuilder
 
         RectTransform settingsPane = CreateChildLayer("SettingsPane", contentRoot);
         SetSourceRect(settingsPane, 228, 69, _optionsPageWidth, _optionsPageHeight);
-        VerticalLayoutGroup settingsLayout =
-            settingsPane.gameObject.AddComponent<VerticalLayoutGroup>();
-        settingsLayout.spacing = _settingsActionGap;
-        settingsLayout.childControlWidth = false;
-        settingsLayout.childControlHeight = false;
-        settingsLayout.childForceExpandWidth = false;
-        settingsLayout.childForceExpandHeight = false;
-
         RectTransform gameplayPage = CreateOptionsPage("GameplayPage", settingsPane);
         RectTransform userInterfacePage = CreateOptionsPage("UserInterfacePage", settingsPane);
         RectTransform graphicsPage = CreateOptionsPage("GraphicsPage", settingsPane);
@@ -132,16 +126,7 @@ public static class OptionsMenuPrefabBuilder
 
         OptionsControlsView controls = BuildControlsPage(controlsPage, accent, textColor, textDim);
         BuildModsPage(view, modsPage, accent, textDim);
-        userInterfacePage.SetSizeWithCurrentAnchors(
-            RectTransform.Axis.Vertical,
-            GetContentBottom(userInterfacePage)
-        );
-        audioPage.SetSizeWithCurrentAnchors(
-            RectTransform.Axis.Vertical,
-            GetContentBottom(audioPage)
-        );
         BuildFooter(view, contentRoot, settingsPane, textColor, textDim);
-        LayoutRebuilder.ForceRebuildLayoutImmediate(settingsPane);
         AssignReference(view, "_legalDocumentsView", CreateLegalDocumentsView(window.transform));
 
         AssignReference(view, "_backgroundImage", background);
@@ -265,7 +250,13 @@ public static class OptionsMenuPrefabBuilder
         Color textDim
     )
     {
-        CreateOptionsSectionHeader(modsPage, "ContentPackHeader", "CONTENT PACK", 16, accent);
+        CreateOptionsSectionHeader(
+            modsPage,
+            "ContentPackHeader",
+            "CONTENT PACK",
+            _optionsPageTopInset,
+            accent
+        );
         TextMeshProUGUI packValue = CreateOptionsFieldRow(
             modsPage,
             "ContentPack",
@@ -321,7 +312,6 @@ public static class OptionsMenuPrefabBuilder
         AssignReference(view, "_contentPackPrevButton", packPrev);
         AssignReference(view, "_contentPackNextButton", packNext);
         AssignReference(view, "_modsScrollArea", modsScrollArea);
-        AssignInt(view, "_modsViewportHeight", viewportHeight);
         AssignReference(view, "_modRowTemplate", rowTemplate);
     }
 
@@ -355,7 +345,13 @@ public static class OptionsMenuPrefabBuilder
             out RectTransform gameplayContent
         );
         AssignReference(view, "_gameplayScrollArea", gameplayScrollArea);
-        CreateOptionsSectionHeader(gameplayContent, "SavingHeader", "SAVING", 16, accent);
+        CreateOptionsSectionHeader(
+            gameplayContent,
+            "SavingHeader",
+            "SAVING",
+            _optionsPageTopInset,
+            accent
+        );
         OptionsToggleRowView autosaveRow = CreateOptionsToggleRow(
             gameplayContent,
             "GameplayAutosaveEnabled",
@@ -646,7 +642,7 @@ public static class OptionsMenuPrefabBuilder
             userInterfacePage,
             "GalaxyViewHeader",
             "GALAXY VIEW",
-            16,
+            _optionsPageTopInset,
             accent
         );
         TMP_Dropdown idleBarLocationDropdown = CreateOptionsDropdownRow(
@@ -740,7 +736,13 @@ public static class OptionsMenuPrefabBuilder
         Color textColor
     )
     {
-        CreateOptionsSectionHeader(audioPage, "VolumeHeader", "VOLUME", 16, accent);
+        CreateOptionsSectionHeader(
+            audioPage,
+            "VolumeHeader",
+            "VOLUME",
+            _optionsPageTopInset,
+            accent
+        );
         string[] volumeLabels = { "Master", "Music", "Sound Effects", "Ambience", "Video" };
         NormalizedSliderView[] volumeSliders = new NormalizedSliderView[volumeLabels.Length];
         TextMeshProUGUI[] volumeValues = new TextMeshProUGUI[volumeLabels.Length];
@@ -802,7 +804,7 @@ public static class OptionsMenuPrefabBuilder
     )
     {
         const int width = 342;
-        const int viewportTop = 50;
+        const int viewportTop = _optionsPageTopInset + 26 + 10;
         const int viewportHeight = _settingsContentHeight - viewportTop;
         OptionsControlsView view = EnableRuntimeComponent(
             page.gameObject.AddComponent<OptionsControlsView>()
@@ -813,20 +815,26 @@ public static class OptionsMenuPrefabBuilder
         Image[] scopeSurfaces = new Image[scopeLabels.Length];
         for (int index = 0; index < scopeLabels.Length; index++)
         {
-            int x = 18 + index * 116;
+            int x = _optionsContentInset + index * 116;
             scopeButtons[index] = CreateMenuNavigationRow(
                 scopeNames[index] + "ControlsTab",
                 page,
                 scopeLabels[index],
                 x,
-                14,
+                _optionsPageTopInset,
                 textColor,
                 out TextMeshProUGUI label,
                 out scopeSurfaces[index],
                 TextAlignmentOptions.Midline
             );
             label.fontSize = 11;
-            SetSourceRect((RectTransform)scopeButtons[index].transform, x, 14, 110, 26);
+            SetSourceRect(
+                (RectTransform)scopeButtons[index].transform,
+                x,
+                _optionsPageTopInset,
+                110,
+                26
+            );
         }
         AssignReferenceArray(view, "_scopeButtons", scopeButtons);
         AssignReferenceArray(view, "_scopeSurfaces", scopeSurfaces);
@@ -834,7 +842,7 @@ public static class OptionsMenuPrefabBuilder
         ScrollAreaView scrollArea = CreateScrollAreaView(
             page,
             "ControlsScrollArea",
-            18,
+            _optionsContentInset,
             viewportTop,
             356,
             viewportHeight,
@@ -853,7 +861,6 @@ public static class OptionsMenuPrefabBuilder
         BuildBattleCameraSettings(view, cameraSection, accent, textColor, textDim);
         AssignReference(view, "_cameraSection", cameraSection);
         AssignReference(view, "_scrollArea", scrollArea);
-        AssignInt(view, "_maximumViewportHeight", viewportHeight);
 
         RectTransform header = CreateChildLayer("KeyBindingsHeader", content);
         SetSourceRect(header, 0, 0, width, 62);
@@ -1171,7 +1178,25 @@ public static class OptionsMenuPrefabBuilder
             out _
         );
         RectTransform settingsActions = CreateChildLayer("SettingsActions", settingsPane);
-        SetSourceRect(settingsActions, 0, 0, _optionsPageWidth, _settingsFooterHeight);
+        SetSourceRect(
+            settingsActions,
+            0,
+            _settingsContentHeight,
+            _optionsPageWidth,
+            _settingsFooterHeight
+        );
+        RectTransform divider = CreateChildLayer("SettingsDivider", settingsActions);
+        SetSourceRect(
+            divider,
+            _optionsContentInset,
+            _settingsFooterGap / 2,
+            _optionsPageWidth - 2 * _optionsContentInset,
+            1
+        );
+        Image dividerImage = divider.gameObject.AddComponent<Image>();
+        dividerImage.color = new Color(textDim.r, textDim.g, textDim.b, 0.35f);
+        dividerImage.raycastTarget = false;
+
         TextMeshProUGUI settingsStatus = CreateTextLabel(
             "SettingsStatusTextField",
             settingsActions
@@ -1179,13 +1204,13 @@ public static class OptionsMenuPrefabBuilder
         settingsStatus.text = string.Empty;
         settingsStatus.color = textDim;
         settingsStatus.fontSize = 10;
-        settingsStatus.alignment = TextAlignmentOptions.Top;
+        settingsStatus.alignment = TextAlignmentOptions.Bottom;
         settingsStatus.textWrappingMode = TextWrappingModes.Normal;
         settingsStatus.overflowMode = TextOverflowModes.Ellipsis;
         SetSourceRect(
             settingsStatus.rectTransform,
             _optionsContentInset,
-            _settingsActionHeight + _settingsStatusGap,
+            _settingsFooterGap,
             _optionsPageWidth - 2 * _optionsContentInset,
             _settingsStatusHeight
         );
@@ -1204,8 +1229,8 @@ public static class OptionsMenuPrefabBuilder
             196,
             textColor
         );
-        UILayout.SetSourcePosition((RectTransform)defaultsButton.transform, 72, 0);
-        UILayout.SetSourcePosition((RectTransform)applyButton.transform, 196, 0);
+        UILayout.SetSourcePosition((RectTransform)defaultsButton.transform, 72, _settingsActionTop);
+        UILayout.SetSourcePosition((RectTransform)applyButton.transform, 196, _settingsActionTop);
         ConfirmationDialogView confirmDialog = CommonUIPrefabBuilder.InstantiateConfirmationDialog(
             contentRoot
         );

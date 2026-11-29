@@ -195,9 +195,6 @@ public sealed class OptionsMenuView : MonoBehaviour, IContentInitializable
     private ScrollAreaView _modsScrollArea;
 
     [SerializeField]
-    private int _modsViewportHeight;
-
-    [SerializeField]
     private OptionsToggleRowView _modRowTemplate;
 
     [SerializeField]
@@ -347,9 +344,6 @@ public sealed class OptionsMenuView : MonoBehaviour, IContentInitializable
         }
         _previousTab = data.ActiveTab;
         gameObject.SetActive(true);
-        LayoutRebuilder.ForceRebuildLayoutImmediate(
-            (RectTransform)_settingsActions.transform.parent
-        );
     }
 
     /// <summary>
@@ -611,22 +605,7 @@ public sealed class OptionsMenuView : MonoBehaviour, IContentInitializable
         for (int index = data.Mods.Count; index < _modRows.Count; index++)
             _modRows[index].gameObject.SetActive(false);
 
-        bool hasMods = data.Mods.Count > 0;
-        _modsScrollArea.gameObject.SetActive(hasMods);
-        int bottom = UILayout.GetSourceRect(_modsStatusTextField.rectTransform).yMax;
-        if (hasMods)
-        {
-            RectTransform list = (RectTransform)_modsScrollArea.transform;
-            int rowHeight = UILayout.GetSourceRect((RectTransform)_modRowTemplate.transform).height;
-            int contentHeight = (data.Mods.Count - 1) * rowStride + rowHeight;
-            _modsScrollArea.SetViewportHeight(Mathf.Min(contentHeight, _modsViewportHeight));
-            _modsScrollArea.SetContentHeight(contentHeight, rowStride, resetScroll);
-            bottom = UILayout.GetSourceRect(list).yMax;
-        }
-        ((RectTransform)_modsPage.transform).SetSizeWithCurrentAnchors(
-            RectTransform.Axis.Vertical,
-            bottom
-        );
+        _modsScrollArea.SetContentHeight(data.Mods.Count * rowStride, rowStride, resetScroll);
     }
 
     /// <summary>
