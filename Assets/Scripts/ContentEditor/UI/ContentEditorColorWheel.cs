@@ -81,11 +81,14 @@ public sealed class ContentEditorColorWheel
     /// </summary>
     /// <param name="valueHue">The normalized hue.</param>
     /// <param name="valueSaturation">The normalized saturation.</param>
-    public void SetValueWithoutNotify(float valueHue, float valueSaturation)
+    /// <param name="hasColor">Whether a tint is selected.</param>
+    public void SetValueWithoutNotify(float valueHue, float valueSaturation, bool hasColor = true)
     {
         hue = Mathf.Repeat(valueHue, 1f);
         saturation = Mathf.Clamp01(valueSaturation);
         EnsureInitialized();
+        if (selector != null)
+            selector.gameObject.SetActive(hasColor);
         UpdateSelector();
     }
 
@@ -182,6 +185,8 @@ public sealed class ContentEditorColorWheel
             return;
         hue = Mathf.Repeat(Mathf.Atan2(centered.y, centered.x) / (Mathf.PI * 2f), 1f);
         saturation = Mathf.Clamp01(centered.magnitude / radius);
+        if (selector != null)
+            selector.gameObject.SetActive(true);
         UpdateSelector();
         previewed?.Invoke(hue, saturation);
     }

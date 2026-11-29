@@ -147,8 +147,14 @@ public sealed class ContentEditorFieldView : MonoBehaviour
     /// <param name="bounds">The content-space field bounds.</param>
     /// <param name="labelWidth">The space reserved for its label, or zero for a skill value cell.</param>
     /// <param name="showMediaName">Whether a media row needs its filename beside the preview controls.</param>
+    /// <param name="compact">Whether the row is part of a grouped inspector.</param>
     /// <returns>The row height, including the complete wrapped caption.</returns>
-    public int SetLayout(Rect bounds, float labelWidth, bool showMediaName = true)
+    public int SetLayout(
+        Rect bounds,
+        float labelWidth,
+        bool showMediaName = true,
+        bool compact = false
+    )
     {
         mediaNameVisible = showMediaName;
         if (presentation.MediaChoices != null || IsAudioList(field))
@@ -159,12 +165,13 @@ public sealed class ContentEditorFieldView : MonoBehaviour
         int helpSize = Mathf.RoundToInt(helpRect.rect.width);
         float captionWidth = Mathf.Max(0, labelWidth - 12 - (hasHelp ? helpSize + 4 : 0));
         float valueLeft = Mathf.Max(4, labelWidth);
+        int minimumLabelHeight = compact ? 34 : 32;
         label.textWrappingMode = TextWrappingModes.Normal;
         label.overflowMode = TextOverflowModes.Overflow;
         int labelHeight =
             labelWidth > 0
                 ? Mathf.Max(
-                    32,
+                    minimumLabelHeight,
                     Mathf.CeilToInt(
                         label
                             .GetPreferredValues(
@@ -176,33 +183,32 @@ public sealed class ContentEditorFieldView : MonoBehaviour
                     ) + 2
                 )
                 : 0;
-        float labelExtra = Mathf.Max(0, labelHeight - 32) * 0.5f;
+        float labelExtra = Mathf.Max(0, labelHeight - minimumLabelHeight) * 0.5f;
         lastLabelWidth = labelWidth;
         int height = Mathf.Max(
             Mathf.CeilToInt(
                 (bounds.height > 0 ? bounds.height : PreferredHeight(bounds.width, labelWidth))
                     + labelExtra
             ),
-            labelHeight + 24
+            labelHeight + (compact ? 10 : 24)
         );
         bool compactMedia = IsCompactMedia(field);
         bool multiline = field.IsMultiline || field.IsList && input.gameObject.activeSelf;
         int bodyHeight = height;
+        bool narrowFeedback = compact && bounds.width - valueLeft < 188;
+        float errorWidth = Mathf.Max(1, bounds.width - valueLeft - (narrowFeedback ? 8 : 88));
         int errorHeight = HasError
             ? Mathf.Max(
                 32,
                 Mathf.CeilToInt(
-                    error
-                        .GetPreferredValues(
-                            error.text,
-                            Mathf.Max(1, bounds.width - valueLeft - 88),
-                            float.PositiveInfinity
-                        )
-                        .y
+                    error.GetPreferredValues(error.text, errorWidth, float.PositiveInfinity).y
                 )
             )
             : 0;
-        bounds.height = height + (HasError ? errorHeight + 8 : 0);
+        int feedbackHeight = HasError ? errorHeight + 8 : 0;
+        if (narrowFeedback && HasError && canRevertError)
+            feedbackHeight += 36;
+        bounds.height = height + feedbackHeight;
         RectTransform root = (RectTransform)transform;
         UILayout.SetSourceRect(
             root,
@@ -305,18 +311,19 @@ public sealed class ContentEditorFieldView : MonoBehaviour
         revertButton.gameObject.SetActive(HasError && canRevertError);
         if (HasError)
         {
+            int errorTop = compact ? bodyHeight : bodyHeight - 8;
             UILayout.SetSourceRect(
                 error.rectTransform,
                 Mathf.RoundToInt(valueLeft),
-                bodyHeight - 8,
-                Mathf.Max(1, Mathf.RoundToInt(bounds.width - valueLeft - 88)),
+                errorTop,
+                Mathf.RoundToInt(errorWidth),
                 errorHeight
             );
             UILayout.SetSourceRect(
                 (RectTransform)revertButton.transform,
-                Mathf.RoundToInt(bounds.width - 76),
-                bodyHeight - 8,
-                68,
+                Mathf.RoundToInt(narrowFeedback ? valueLeft : bounds.width - 76),
+                narrowFeedback ? errorTop + errorHeight + 4 : errorTop,
+                narrowFeedback ? Mathf.Min(68, Mathf.RoundToInt(errorWidth)) : 68,
                 32
             );
         }

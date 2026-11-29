@@ -282,8 +282,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     private bool mapDragging;
     private Button menuAnchor;
     private TextInputHistory textRedoTarget;
-    private ContentPackEditorField noticeField;
-    private string noticeFieldError;
+    private ContentEditorValidationIssue noticeIssue;
     private bool navigatingValidationIssue;
     private GameSize previewSize = GameSize.Large;
     private GameDifficulty previewDifficulty = GameDifficulty.Medium;
@@ -369,10 +368,11 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     internal event Action<
         ContentPackEditorRecord,
         ContentEditorTreeNode,
-        ContentPackEditorRecord
+        ContentPackEditorRecord,
+        string
     > SelectionRequested;
     internal event Action<string> SectionRequested;
-    internal event Action<ContentPackEditorField, string> ErrorFieldRequested;
+    internal event Action<ContentEditorValidationIssue> ValidationIssueRequested;
 
     public ContentEditorColorMode ColorMode => appearance.Mode;
     public bool IsPreviewAudioPlaying => previewAudio && previewAudio.isPlaying;
@@ -634,7 +634,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         packDialog.CreateRequested += ForwardCreateRequest;
         packDialog.BrowseRequested += ForwardBrowseRequest;
         dismissNoticeButton.onClick.AddListener(HideNotice);
-        noticeLinkButton.onClick.AddListener(RequestErrorField);
+        noticeLinkButton.onClick.AddListener(RequestValidationIssue);
         noticeLinkButton.gameObject.SetActive(false);
         validationToggleButton.onClick.AddListener(ToggleValidationIssues);
         validationToggleButton.gameObject.SetActive(false);
@@ -732,7 +732,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             packDialog.BrowseRequested -= ForwardBrowseRequest;
             resetSectionButton.onClick.RemoveListener(RequestSectionReset);
             dismissNoticeButton.onClick.RemoveListener(HideNotice);
-            noticeLinkButton.onClick.RemoveListener(RequestErrorField);
+            noticeLinkButton.onClick.RemoveListener(RequestValidationIssue);
             validationToggleButton.onClick.RemoveListener(ToggleValidationIssues);
         }
     }
@@ -1086,8 +1086,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             publishing.ShowStatus(message, isError);
             return;
         }
-        noticeField = null;
-        noticeFieldError = null;
+        noticeIssue = null;
         HideValidationIssues();
         noticeLinkButton.gameObject.SetActive(false);
         if (isError && packDialog.IsOpen)
@@ -1149,32 +1148,35 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     ) => selectionDialog.Show("Choose dependencies", choices, current, accepted);
 
     /// <summary>
-    /// Presents a pack-wide validation failure with navigation to its authored field.
+    /// Presents a pack-wide validation failure with a link to its authoring location.
     /// </summary>
-    /// <param name="message">The contextual validation failure.</param>
-    /// <param name="field">The rejected field.</param>
-    /// <param name="fieldError">The concise failure to display beside the field.</param>
-    internal void RenderFieldError(string message, ContentPackEditorField field, string fieldError)
+    /// <param name="issue">The failure and its correction link.</param>
+    internal void RenderValidationIssue(ContentEditorValidationIssue issue)
     {
-        RenderStatus(message, true);
-        if (packDialog.IsOpen || field == null)
+        RenderStatus(issue.Message, true);
+        if (packDialog.IsOpen || publishing.IsOpen || connection.IsOpen)
             return;
-        noticeField = field;
-        noticeFieldError = fieldError;
+        noticeIssue = issue;
+        noticeLinkButton
+            .GetComponent<HelpTooltipView>()
+            ?.Configure(
+                issue.Field != null ? "Go to the field that needs attention."
+                : issue.Section == null ? "Open the authored XML."
+                : "Open starting setup."
+            );
         noticeLinkButton.gameObject.SetActive(true);
     }
 
     /// <summary>
-    /// Forwards the field currently attached to the validation link.
+    /// Forwards the issue currently attached to the validation link.
     /// </summary>
-    private void RequestErrorField()
+    private void RequestValidationIssue()
     {
-        ContentPackEditorField field = noticeField;
-        if (field == null)
+        ContentEditorValidationIssue issue = noticeIssue;
+        if (issue == null)
             return;
-        string fieldError = noticeFieldError;
         HideNotice();
-        ErrorFieldRequested?.Invoke(field, fieldError);
+        ValidationIssueRequested?.Invoke(issue);
     }
 
     /// <summary>
@@ -1182,8 +1184,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// </summary>
     private void HideNotice()
     {
-        noticeField = null;
-        noticeFieldError = null;
+        noticeIssue = null;
         noticeLinkButton.gameObject.SetActive(false);
         HideValidationIssues();
         notice.SetActive(false);
@@ -1718,13 +1719,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             new ContentEditorMenuCommand(
                 "Duplicate",
                 DuplicateRecord,
-                selectedRecord?.Catalog.CanDuplicate == true
+                duplicateButton.interactable
             ),
-            new ContentEditorMenuCommand(
-                "Delete",
-                ConfirmDeleteRecord,
-                selectedRecord?.Kind == "Faction" || selectedRecord?.Catalog.CanDuplicate == true
-            )
+            new ContentEditorMenuCommand("Delete", ConfirmDeleteRecord, deleteButton.interactable)
         );
     }
 
@@ -1964,10 +1961,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         string count =
             issues.Count == 1 ? "1 validation error." : $"{issues.Count} validation errors.";
         RenderStatus(count, true);
-        validationList.Show(
-            issues,
-            issue => ErrorFieldRequested?.Invoke(issue.Field, issue.FieldError)
-        );
+        validationList.Show(issues, issue => ValidationIssueRequested?.Invoke(issue));
         validationToggleButton.gameObject.SetActive(true);
         SetValidationIssuesExpanded(true);
     }
@@ -2229,7 +2223,12 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// </summary>
     /// <param name="record">The selected record.</param>
     /// <param name="page">The optional logical inspector page.</param>
-    private void SelectRecord(ContentPackEditorRecord record, ContentEditorTreeNode page = null)
+    /// <param name="tab">The requested tab, or null to use the ordinary selection rules.</param>
+    private void SelectRecord(
+        ContentPackEditorRecord record,
+        ContentEditorTreeNode page = null,
+        string tab = null
+    )
     {
         ContentPackEditorRecord sector = record?.Kind switch
         {
@@ -2237,7 +2236,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             "Planet" => ContentPackEditorProjector.GetParentSector(record),
             _ => null,
         };
-        ShowRecord(record, page, sector);
+        ShowRecord(record, page, sector, tab);
     }
 
     /// <summary>
@@ -2246,19 +2245,21 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <param name="record">The selected definition.</param>
     /// <param name="page">The optional logical inspector page.</param>
     /// <param name="sector">The sector to open, or null to retain the galaxy overview.</param>
+    /// <param name="tab">The requested tab, or null to use the ordinary selection rules.</param>
     private void ShowRecord(
         ContentPackEditorRecord record,
         ContentEditorTreeNode page,
-        ContentPackEditorRecord sector
+        ContentPackEditorRecord sector,
+        string tab = null
     )
     {
         FinishMapEdit();
-        if (!ResolveXmlDraft(() => ShowRecord(record, page, sector)))
+        if (!ResolveXmlDraft(() => ShowRecord(record, page, sector, tab)))
             return;
         StopAudioPreview();
         if (!CommitFields())
             return;
-        SelectionRequested?.Invoke(record, page, sector);
+        SelectionRequested?.Invoke(record, page, sector, tab);
     }
 
     /// <summary>
@@ -2288,14 +2289,17 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         navigation.Reveal(record, page?.Key);
         xml.Hide();
         bool isMap = record?.Catalog.IsMap == true;
+        bool advanced = section == "Advanced";
         mapSector = sector;
         form.HidePreview();
-        map.gameObject.SetActive(isMap);
+        map.gameObject.SetActive(isMap && !advanced);
         tabRoot.gameObject.SetActive(record != null);
-        form.gameObject.SetActive(record != null);
+        form.gameObject.SetActive(record != null && !advanced);
         resetSectionButton.gameObject.SetActive(false);
         duplicateButton.interactable =
-            page?.IsMissionPresentation != true && record?.Catalog.CanDuplicate == true;
+            page?.IsMissionPresentation != true
+            && record?.Element.Parent != null
+            && record.Catalog.CanDuplicate;
         deleteButton.interactable = record?.Kind == "Faction" || duplicateButton.interactable;
         if (record == null)
         {
@@ -2311,7 +2315,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             return;
         }
         RectTransform fieldRect = (RectTransform)form.transform;
-        if (isMap)
+        if (isMap && !advanced)
         {
             fieldRect.anchorMin = new Vector2(1, 0);
             fieldRect.anchorMax = Vector2.one;
@@ -2540,9 +2544,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             audioTab.gameObject.SetActive(false);
         }
         rulesTab.gameObject.SetActive(
-            faction && !neutral
-                || selectedPage?.MissionID != null
-                    && selectedPage.Fields.Any(field => field.Record.Kind == "GameConfig")
+            selectedPage?.MissionID != null
+                && selectedPage.Fields.Any(field => field.Record.Kind == "GameConfig")
         );
         shipNamesTab.gameObject.SetActive(
             faction
@@ -2575,7 +2578,6 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                 {
                     propertiesTab,
                     colorsTab,
-                    rulesTab,
                     shipNamesTab,
                     factionMessagesTab,
                     missionPresentationTab,
@@ -2607,7 +2609,6 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                 {
                     "General",
                     "Colors",
-                    "Rules",
                     "Ship names",
                     "Messages",
                     "Mission presentation",
@@ -3646,15 +3647,51 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// </summary>
     /// <param name="record">The updated definition.</param>
     /// <param name="index">The previously visible XML scope.</param>
-    internal void ShowAppliedXml(ContentPackEditorRecord record, int index)
+    /// <param name="isAuthoredDocument">Whether the edit was made to the source file.</param>
+    internal void ShowAppliedXml(ContentPackEditorRecord record, int index, bool isAuthoredDocument)
     {
         selectedRecord = record;
         RenderProject(project, assets);
-        if (selectedRecord.Kind != "GameEvent")
+        if (isAuthoredDocument)
+            ShowValidationDocument(record.Catalog, null);
+        else if (selectedRecord.Kind != "GameEvent")
         {
             ShowSection("Advanced");
             xml.SelectScope(Mathf.Min(index, xml.ScopeCount - 1));
         }
+    }
+
+    /// <summary>
+    /// Opens a correction link to a setup tab or to the raw XML behind the effective content.
+    /// </summary>
+    /// <param name="catalog">The current document to open.</param>
+    /// <param name="tab">The setup tab, or null to open the source file.</param>
+    internal void ShowValidationDocument(ContentPackEditorCatalog catalog, string tab)
+    {
+        if (!ResolveXmlDraft(() => ShowValidationDocument(catalog, tab)) || !CommitFields())
+            return;
+        searchInput.SetTextWithoutNotify(string.Empty);
+        ContentPackEditorRecord record = catalog.DocumentRecord;
+        SelectRecord(record, tab: tab ?? "Advanced");
+        if (tab == "Galaxy")
+            form.SelectGenerationTask(0);
+        if (tab != null)
+            return;
+        recordTitle.text = catalog.Name;
+        recordSubtitle.text = catalog.Document.DisplayName;
+        tabRoot.gameObject.SetActive(false);
+        xml.BindScopes(
+            new[]
+            {
+                new ContentEditorXmlScope(
+                    record,
+                    XElement.Parse(catalog.Document.AuthoredText),
+                    catalog.Document.DisplayName,
+                    isAuthoredDocument: true
+                ),
+            }
+        );
+        xml.Show();
     }
 
     /// <summary>

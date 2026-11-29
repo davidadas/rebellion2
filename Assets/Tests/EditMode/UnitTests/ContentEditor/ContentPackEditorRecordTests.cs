@@ -248,7 +248,7 @@ namespace Rebellion.Tests.ContentEditor
                 "<Factions><Faction><InstanceID>TEST</InstanceID><HQInstanceID>HOME</HQInstanceID><DisallowedMissionTypeIDs><string>Diplomacy</string></DisallowedMissionTypeIDs></Faction></Factions>"
             );
             ContentPackEditorField headquarters = catalog.Records[0].GetField("HQInstanceID");
-            Assert.AreEqual("HQ Instance ID", headquarters.Caption);
+            Assert.AreEqual("Headquarters planet", headquarters.Caption);
             StringAssert.Contains("headquarters", headquarters.HelpText);
             ContentPackEditorField missions = catalog
                 .Records[0]

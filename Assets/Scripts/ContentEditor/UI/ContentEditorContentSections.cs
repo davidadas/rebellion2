@@ -125,10 +125,8 @@ internal static class ContentEditorContentSections
         : IsFactionArtworkField(field) ? "Interfaces"
         : field.IsMediaDirectory ? "Advanced"
         : field.Record.Element.Element("FactionDataPath") != null ? "Advanced"
-        : field.MemberName == "DisallowedMissionTypeIDs" ? "Rules"
         : field.Group switch
         {
-            "Settings" => "Rules",
             "ShipNamePools" => "Ship names",
             "Messages" => "Messages",
             _ => "General",

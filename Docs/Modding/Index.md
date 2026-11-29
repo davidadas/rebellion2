@@ -296,8 +296,8 @@ The **Advanced** tab lets you edit the layout XML. Zero offsets restore the gene
 ### Shared interfaces
 
 In **Interfaces > Planet sector window**, use **Shared layout** to place the Swap and Close
-buttons and set the background color. Use **Faction artwork** to edit the sector icons and
-overlays for the selected theme.
+buttons and set a solid color or background image. Use **Faction artwork** to edit the
+sector icons and overlays for the selected theme.
 
 **Planet window header** and **Confirmation window** also apply to all factions. Drag a control
 in the preview to move it, or select it and use the arrow keys or WASD.

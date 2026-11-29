@@ -1218,6 +1218,37 @@ namespace Rebellion.Tests.ContentEditor.Integration
         }
 
         [Test]
+        public void SelectPage_PlanetSectorBackgroundImageRemoved_RestoresSolidColor()
+        {
+            const string address = "Pack/Shared/Strategy/UI/Shell/galaxy-background";
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find(ContentEditorContentSections.PlanetSectorWindowPageKey));
+            RawImage background = view.GetComponentInChildren<ContentEditorSectorPreview>()
+                .GetComponentsInChildren<RawImage>()
+                .Single(image => image.name == "DimPanelImage");
+            Color solidColor = background.color;
+            ContentEditorFieldView imageField =
+                view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Single(field =>
+                        field.Field.MemberName
+                        == nameof(PlanetSectorWindowLayout.BackgroundImagePath)
+                    );
+            project.SetField(imageField.Field, address);
+            workspace.RenderProject(project, assets);
+            Assert.That(background.texture, Is.SameAs(assets.GetTexture(address)));
+
+            view.GetComponentsInChildren<Button>()
+                .Single(button =>
+                    button.GetComponentInChildren<TMP_Text>()?.text == "Use solid color"
+                )
+                .onClick.Invoke();
+
+            Assert.That(background.texture, Is.Null);
+            Assert.That(background.color, Is.EqualTo(solidColor));
+        }
+
+        [Test]
         public void SelectPage_NeutralThemeWithHud_HidesPlayerStrategyView()
         {
             ContentPackEditorRecord neutral = ContentEditorPresentation.GetNeutralThemeRecord(
@@ -1425,7 +1456,6 @@ namespace Rebellion.Tests.ContentEditor.Integration
                 {
                     ("General", "Tab0"),
                     ("Colors", "Tab10"),
-                    ("Rules", "Tab5"),
                     ("Ship names", "Tab6"),
                     ("Messages", "Tab7"),
                     ("Interfaces", "Tab1"),
@@ -1441,6 +1471,12 @@ namespace Rebellion.Tests.ContentEditor.Integration
                 view.GetComponentsInChildren<Button>()
                     .Single(button => button.name == tab)
                     .onClick.Invoke();
+                if (section == "General")
+                    Assert.IsFalse(
+                        view.GetComponentsInChildren<Button>(true)
+                            .Single(button => button.name == "Tab5")
+                            .gameObject.activeSelf
+                    );
                 ContentPackEditorField[] fields = page
                     .Fields.Where(field =>
                         ContentEditorContentSections.FactionSection(field) == section

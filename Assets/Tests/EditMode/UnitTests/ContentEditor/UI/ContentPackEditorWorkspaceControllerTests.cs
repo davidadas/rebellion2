@@ -19,7 +19,7 @@ namespace Rebellion.Tests.ContentEditor.UI
     public sealed class ContentPackEditorWorkspaceControllerTests : ContentEditorViewTestBase
     {
         [Test]
-        public void SelectRecord_DuplicateAuthoredTypeID_PreservesFormAndShowsValidationError()
+        public void SelectRecord_DuplicateAuthoredTypeID_LinksToEditableSourceXml()
         {
             project = ContentEditorTestData.CreateLoadableProject(
                 Path.Combine(folder, "InheritedContent")
@@ -77,10 +77,62 @@ namespace Rebellion.Tests.ContentEditor.UI
                         && text.text.Contains(ship.Catalog.Document.Address)
                     )
             );
+
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "OpenInvalidField")
+                .onClick.Invoke();
+            ContentEditorXmlView xml = view.GetComponentInChildren<ContentEditorXmlView>();
+            XElement authored = XElement.Parse(xml.Text);
+            XElement[] copies = authored.Elements("CapitalShip").ToArray();
+            Assert.AreEqual(2, copies.Length);
+            copies[0].Add(copies[1].Element("ResearchOrder"));
+            copies[1].Remove();
+            xml.GetComponentInChildren<TMP_InputField>().text = authored.ToString();
+            xml.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "ApplyXml")
+                .onClick.Invoke();
+
+            Assert.IsTrue(project.IsDirty);
+            ContentPackEditorStorage.Save(project);
+            Assert.DoesNotThrow(() => ContentEditorPackValidator.ValidateFields(project));
+            Assert.AreEqual(
+                1,
+                XElement.Parse(duplicate.Catalog.Document.AuthoredText).Elements().Count()
+            );
         }
 
         [Test]
-        public void RenderFieldError_SnapshotInvalidChoice_RevealsAndFocusesItsDropdown()
+        public async Task RenderValidationIssue_MissingFactionSetup_OpensTheFactionSetupFormAsync()
+        {
+            project = ContentEditorTestData.CreateLoadableProject(
+                Path.Combine(folder, "InheritedContent")
+            );
+            project.AddFaction();
+            ContentPackEditorStorage.Save(project);
+            workspace.RenderProject(project, assets);
+            ContentEditorValidationIssue issue = null;
+            try
+            {
+                await ContentEditorPackValidator.ValidateAsync(project);
+            }
+            catch (InvalidDataException exception)
+            {
+                issue = ContentEditorValidationIssue.FromException(exception);
+            }
+            Assert.IsNotNull(issue);
+
+            view.RenderValidationIssue(issue);
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "OpenInvalidField")
+                .onClick.Invoke();
+
+            TMP_Dropdown task = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(dropdown => dropdown.name == "SetupTask");
+            Assert.AreEqual("Faction setup", task.options[task.value].text);
+        }
+
+        [Test]
+        public void RenderValidationIssue_SnapshotInvalidChoice_RevealsAndFocusesItsDropdown()
         {
             GameObject eventSystem = new GameObject("EventSystem");
             eventSystem.AddComponent<EditModeEventSystem>();
@@ -95,10 +147,14 @@ namespace Rebellion.Tests.ContentEditor.UI
                     new XElement(officer.Element)
                 );
                 ContentPackEditorField rank = snapshot.GetField("CurrentRank");
-                view.RenderFieldError(
-                    "Officers/OFAL005/Current rank: Choose a listed value.",
-                    rank,
-                    "Choose a listed value."
+                view.RenderValidationIssue(
+                    new ContentEditorValidationIssue(
+                        new ArgumentException(
+                            "Officers/OFAL005/Current rank: Choose a listed value."
+                        ),
+                        rank,
+                        "Choose a listed value."
+                    )
                 );
                 Button link = view.GetComponentsInChildren<Button>(true)
                     .Single(button => button.name == "OpenInvalidField");
@@ -139,17 +195,19 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void RenderStatus_AfterFieldError_HidesTheValidationLink()
+        public void RenderStatus_AfterValidationIssue_HidesTheValidationLink()
         {
             ContentPackEditorField field = project
                 .GetCatalogs()
                 .First(catalog => catalog.Name == "Officers")
                 .Records.First()
                 .GetField("CurrentRank");
-            view.RenderFieldError(
-                "Officers/OFAL001/Current rank: Choose a listed value.",
-                field,
-                "Choose a listed value."
+            view.RenderValidationIssue(
+                new ContentEditorValidationIssue(
+                    new ArgumentException("Officers/OFAL001/Current rank: Choose a listed value."),
+                    field,
+                    "Choose a listed value."
+                )
             );
             Button link = view.GetComponentsInChildren<Button>(true)
                 .Single(button => button.name == "OpenInvalidField");

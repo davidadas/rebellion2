@@ -1123,6 +1123,16 @@ public sealed class ContentPackEditorProject : IDisposable
             );
         if (XNode.DeepEquals(scope.Element, replacement))
             return source;
+        if (scope.IsAuthoredDocument)
+        {
+            ContentPackEditorDocument document = source.Catalog.Document;
+            using (BeginEdit(document.DisplayName))
+            {
+                document.RestoreText(text);
+                catalogs = null;
+            }
+            return GetCatalogs().Single(catalog => catalog.Document == document).DocumentRecord;
+        }
         XDocument candidate = XDocument.Parse(source.Catalog.Document.Text);
         XElement owner = ContentEditorXmlScope.FindInCopy(source.Element, candidate);
         XElement target = ContentEditorXmlScope.FindInCopy(scope.Element, candidate);

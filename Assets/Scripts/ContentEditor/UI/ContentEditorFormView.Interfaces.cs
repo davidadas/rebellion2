@@ -577,7 +577,8 @@ public sealed partial class ContentEditorFormView
                     ? null
                     : ContentDefinitionSerializer.DeserializeText<PlanetSectorWindowLayout>(
                         layout.ToString(SaveOptions.DisableFormatting)
-                    )
+                    ),
+                assets
             );
             ContentPackEditorRecord sample = GetInterfacePreviewSector();
             if (sample != null)

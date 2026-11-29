@@ -14,7 +14,6 @@ using Rebellion.Game.Units;
 internal static class ContentEditorPackValidator
 {
     private const int _mediaFrameBudgetMilliseconds = 8;
-    private static readonly object _fieldDataKey = new object();
 
     /// <summary>
     /// Checks authored references, campaign startup, and media decoding while keeping authoring responsive.
@@ -38,12 +37,34 @@ internal static class ContentEditorPackValidator
             progress?.Invoke(
                 $"Checking scenario: {check.Pack.Scenario.ID} ({check.Summary.PlayerFactionID}, {check.Summary.GalaxySize}, {check.Summary.Difficulty}, {check.Summary.ResourceAvailability})"
             );
-            CampaignContentValidator.ValidateStartup(check.Pack, check.Summary);
+            ValidateStartup(check.Pack, check.Summary);
             await Task.Yield();
         }
         await ValidateMediaAsync(project, progress, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         return warnings.Distinct(StringComparer.Ordinal).ToArray();
+    }
+
+    /// <summary>
+    /// Checks one game launch and links a failed startup to its scenario rules.
+    /// </summary>
+    /// <param name="pack">The composed pack and selected scenario.</param>
+    /// <param name="summary">The launch settings being checked.</param>
+    internal static void ValidateStartup(ContentPack pack, GameSummary summary)
+    {
+        try
+        {
+            CampaignContentValidator.ValidateStartup(pack, summary);
+        }
+        catch (InvalidDataException exception)
+        {
+            new ContentEditorValidationIssue(
+                exception,
+                "Pack/" + pack.Scenario.GenerationConfigPath.Replace('\\', '/'),
+                "Galaxy"
+            ).AttachToException();
+            throw;
+        }
     }
 
     /// <summary>
@@ -124,18 +145,35 @@ internal static class ContentEditorPackValidator
             foreach (string candidate in addresses)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                string file =
-                    resolver.ResolveFile(candidate, field.MediaExtensions)
-                    ?? throw new FileNotFoundException("Media not found: " + candidate);
-                if (!checkedFiles.Add(file))
-                    continue;
-                progress?.Invoke("Checking media: " + candidate);
-                await ContentEditorMediaValidator.ValidateAsync(
-                    resolver,
-                    candidate,
-                    field.MediaType,
-                    cancellationToken
-                );
+                try
+                {
+                    string file =
+                        resolver.ResolveFile(candidate, field.MediaExtensions)
+                        ?? throw new FileNotFoundException("Media not found: " + candidate);
+                    if (!checkedFiles.Add(file))
+                        continue;
+                    progress?.Invoke("Checking media: " + candidate);
+                    await ContentEditorMediaValidator.ValidateAsync(
+                        resolver,
+                        candidate,
+                        field.MediaType,
+                        cancellationToken
+                    );
+                }
+                catch (Exception exception)
+                    when (exception
+                            is IOException
+                                or InvalidDataException
+                                or UnauthorizedAccessException
+                    )
+                {
+                    new ContentEditorValidationIssue(
+                        exception,
+                        field,
+                        exception.Message
+                    ).AttachToException();
+                    throw;
+                }
                 if (batch.ElapsedMilliseconds >= _mediaFrameBudgetMilliseconds)
                 {
                     await Task.Yield();
@@ -194,7 +232,7 @@ internal static class ContentEditorPackValidator
             throw new InvalidOperationException("Save the project before validating it.");
         ContentEditorValidationIssue issue = GetFieldErrors(project).FirstOrDefault();
         if (issue != null)
-            throw issue.Exception;
+            throw issue.AttachToException();
     }
 
     /// <summary>
@@ -233,18 +271,9 @@ internal static class ContentEditorPackValidator
                         : $"{field.Document.Address}: {record.ID} / {field.Caption}: {detail}",
                     exception
                 );
-                contextual.Data[_fieldDataKey] = field;
                 issues.Add(new ContentEditorValidationIssue(contextual, field, detail));
             }
         }
         return issues;
     }
-
-    /// <summary>
-    /// Gets the authored field attached to a contextual validation failure.
-    /// </summary>
-    /// <param name="exception">The validation failure.</param>
-    /// <returns>The responsible field, or null when the failure is not field-specific.</returns>
-    internal static ContentPackEditorField GetValidationField(Exception exception) =>
-        exception?.Data[_fieldDataKey] as ContentPackEditorField;
 }

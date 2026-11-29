@@ -1576,7 +1576,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             navigation.Render(project.GetCatalogs());
             ContentEditorTreeNode page = navigation.Find("factions/Alliance");
             SelectPage(page);
-            RenderSection("Rules");
+            RenderSection("General");
             ContentEditorFieldView control = view.GetComponentsInChildren<ContentEditorFieldView>()
                 .Single(field =>
                     field
@@ -1607,7 +1607,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             ContentEditorNavigation navigation = new();
             navigation.Render(project.GetCatalogs());
             SelectPage(navigation.Find("factions/Alliance"));
-            RenderSection("Rules");
+            RenderSection("General");
             Canvas.ForceUpdateCanvases();
 
             ContentEditorFieldView field = view.GetComponentsInChildren<ContentEditorFieldView>()
@@ -3971,6 +3971,40 @@ namespace Rebellion.Tests.ContentEditor.UI
             row.ValidateCurrent();
             Assert.IsTrue(row.HasError);
             Assert.AreEqual("InvalidKind", building.GetField("BuildingType").Value);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Render_WideMainPage_FillsTheInspectorViewport(bool faction)
+        {
+            ((RectTransform)view.transform).sizeDelta = new Vector2(1400, 900);
+            Canvas.ForceUpdateCanvases();
+            if (faction)
+            {
+                ContentEditorNavigation navigation = new();
+                navigation.Render(project.GetCatalogs());
+                SelectPage(navigation.Find("factions/Alliance"));
+            }
+            else
+                SelectRecord(
+                    project
+                        .GetCatalogs()
+                        .SelectMany(catalog => catalog.Records)
+                        .First(record => record.Kind == "CapitalShip")
+                );
+
+            ScrollAreaView scroll = view.GetComponent<ScrollAreaLayout>().ScrollArea;
+            RectInt[] panels = scroll
+                .ContentRoot.GetComponentsInChildren<RawImage>()
+                .Where(image => image.name.StartsWith("TableRow", StringComparison.Ordinal))
+                .Select(image => UILayout.GetSourceRect(image.rectTransform))
+                .ToArray();
+            Assert.That(panels, Is.Not.Empty);
+            Assert.That(panels.All(panel => panel.xMin == 0), Is.True);
+            Assert.That(
+                panels.All(panel => panel.xMax == Mathf.FloorToInt(scroll.ViewportWidth)),
+                Is.True
+            );
         }
 
         [TestCase(420)]
@@ -6843,9 +6877,81 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
         }
 
-        [Test]
-        public void Render_FactionColors_ProvidesColorWheelAndBrightnessCommitRelay()
+        [TestCase(null, false, "")]
+        [TestCase("FFFFFF", false, "FFFFFF")]
+        [TestCase("#2974CF9F", false, "2974CF9F")]
+        [TestCase("00FF00", true, "8A3180")]
+        public void Render_FactionWindowTitleColor_ShowsTheEffectiveTint(
+            string color,
+            bool linked,
+            string expectedHex
+        )
         {
+            const string address =
+                "Pack/Factions/Alliance/Strategy/UI/Windows/Fleet/fleet-detail-background";
+            ContentPackEditorRecord theme = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .Single(record =>
+                    record.Kind == "FactionTheme" && record.Catalog.Faction == "Alliance"
+                );
+            theme.Element.Element(nameof(FactionTheme.ColorScheme))?.Remove();
+            theme.Element.Element(nameof(FactionTheme.WindowTitleTheme))?.Remove();
+            theme.Element.Add(
+                new XElement(
+                    nameof(FactionTheme.WindowTitleTheme),
+                    new XElement(nameof(WindowTitleTheme.ActiveImagePath), address)
+                )
+            );
+            XElement scheme = new(
+                nameof(FactionTheme.ColorScheme),
+                new XElement(nameof(FactionColorScheme.PrimaryColorHex), "8A3180"),
+                new XElement(nameof(FactionColorScheme.ActiveWindowTitleFollowsPrimary), linked)
+            );
+            if (color != null)
+                scheme.Add(
+                    new XElement(nameof(FactionColorScheme.ActiveWindowTitleColorHex), color)
+                );
+            theme.Element.Add(scheme);
+
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find("factions/Alliance"));
+            RenderSection("Colors");
+
+            ContentEditorColorPickerView picker =
+                view.GetComponentsInChildren<ContentEditorColorPickerView>()
+                    .Single(candidate =>
+                        candidate.Field.MemberName
+                        == nameof(FactionColorScheme.ActiveWindowTitleColorHex)
+                    );
+            TMP_InputField input = picker.GetComponentInChildren<TMP_InputField>();
+            RawImage sample = picker
+                .GetComponentsInChildren<RawImage>()
+                .Single(image => image.name == "Sample");
+            Assert.IsNotNull(assets.GetTexture(address));
+            Assert.AreEqual(expectedHex, input.text);
+            if (expectedHex.Length == 0)
+            {
+                Assert.AreEqual("Artwork colors", ((TMP_Text)input.placeholder).text);
+                Assert.AreSame(assets.GetTexture(address), sample.texture);
+                input.onEndEdit.Invoke(input.text);
+                Assert.IsEmpty(picker.Field.Value);
+            }
+            else
+            {
+                Assert.IsTrue(ColorUtility.TryParseHtmlString("#" + expectedHex, out Color tint));
+                Assert.AreEqual((Color32)tint, (Color32)sample.color);
+                Assert.AreSame(assets.GetAlphaTintedTexture(address, Color.white), sample.texture);
+            }
+        }
+
+        [TestCase(420)]
+        [TestCase(1120)]
+        public void Render_FactionColors_FitsEditableControlsWithinEachCard(int width)
+        {
+            ((RectTransform)view.transform).sizeDelta = new Vector2(width, 900);
+            Canvas.ForceUpdateCanvases();
             ContentPackEditorRecord theme = project
                 .GetCatalogs()
                 .SelectMany(catalog => catalog.Records)
@@ -6889,6 +6995,20 @@ namespace Rebellion.Tests.ContentEditor.UI
                     sliders[0].GetComponent<ContentEditorSliderCommit>(),
                     picker.Field.MemberName
                 );
+                foreach (
+                    RectTransform control in new[]
+                    {
+                        (RectTransform)wheel.transform,
+                        (RectTransform)sliders[0].transform,
+                        (RectTransform)picker.GetComponentInChildren<TMP_InputField>().transform,
+                    }
+                )
+                {
+                    RectInt bounds = UILayout.GetSourceRect(control);
+                    Rect card = ((RectTransform)picker.transform).rect;
+                    Assert.That(bounds.xMax, Is.LessThanOrEqualTo(card.width));
+                    Assert.That(bounds.yMax, Is.LessThanOrEqualTo(card.height));
+                }
             }
         }
 

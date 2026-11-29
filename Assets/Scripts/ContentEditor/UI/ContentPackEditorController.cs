@@ -3172,23 +3172,23 @@ public sealed class ContentPackEditorController : MonoBehaviour
     /// <param name="message">An optional user-facing explanation of the failure.</param>
     private void ReportError(Exception exception, string message = null)
     {
-        ContentPackEditorField field = ContentEditorPackValidator.GetValidationField(exception);
-        if (field == null && exception.InnerException != null)
+        ContentEditorValidationIssue issue = ContentEditorValidationIssue.FromException(exception);
+        if (issue?.Field == null && exception.InnerException != null)
             GameLogger.Warning(exception.ToString());
         if (
-            field == null
+            issue?.Field == null
             && exception is not ArgumentException
             && exception is not IOException
             && exception is not XmlException
             && exception is not UnauthorizedAccessException
         )
             GameLogger.LogException(exception);
-        if (message == null && field != null)
-            view.RenderFieldError(
-                exception.Message,
-                field,
-                (exception.InnerException?.Message ?? exception.Message).Split('\n')[0]
-            );
+        if (message == null && issue != null)
+        {
+            if (view.Publishing.IsOpen)
+                ClosePublishing();
+            view.RenderValidationIssue(issue);
+        }
         else
             view.RenderStatus(message ?? exception.Message, true);
     }

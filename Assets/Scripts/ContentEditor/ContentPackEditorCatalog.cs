@@ -75,9 +75,12 @@ public sealed class ContentPackEditorCatalog
             if (identifier == null || typeID != null && identifier != typeID)
                 continue;
             if (!identifiers.Add(identifier))
-                throw new InvalidDataException(
-                    $"Duplicate TypeID '{identifier}' in {Document.Address}. Combine the records into one entry."
-                );
+                throw new ContentEditorValidationIssue(
+                    new InvalidDataException(
+                        $"Duplicate TypeID '{identifier}' in {Document.Address}. Combine the records into one entry."
+                    ),
+                    Document.Address
+                ).AttachToException();
         }
     }
 
