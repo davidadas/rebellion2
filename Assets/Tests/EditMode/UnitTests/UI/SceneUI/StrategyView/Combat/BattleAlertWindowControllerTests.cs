@@ -378,7 +378,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
 
         [TestCase(true)]
         [TestCase(false)]
-        public void TakeCommandButton_DeploymentAvailability_PreservesTacticalAdmission(
+        public void TakeCommandButton_DeploymentAvailability_ControlsVisibilityAndAdmission(
             bool available
         )
         {
@@ -387,15 +387,17 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
             _controller.Initialize(_actions);
             BattleAlertWindowView view = OpenWindow(out UIWindow _);
 
-            FindButton(view, "TakeCommandButtonImage").onClick.Invoke();
-
             BattleAlertWindowRenderData data = _controller.CreateRenderData(
                 view,
                 _playerFactionId,
                 0,
                 0
             );
-            Assert.AreEqual(available, data.Pending.CommandButtons[2].Interactable);
+            view.Render(data);
+            Button takeCommandButton = FindButton(view, "TakeCommandButtonImage");
+            Assert.AreEqual(available, takeCommandButton.gameObject.activeSelf);
+            Assert.AreEqual(available, takeCommandButton.interactable);
+            takeCommandButton.onClick.Invoke();
             Assert.AreSame(available ? view : null, requested);
             Assert.IsFalse(_controller.HasCombatResult(view));
         }

@@ -306,7 +306,7 @@ internal sealed class BattleAlertWindowProjector
                 choice == true
             ),
             CreateButton(uiContext, theme?.AutoResolveButton, true, choice == false),
-            CreateButton(uiContext, theme?.TakeCommandButton, canTakeCommand, false),
+            canTakeCommand ? CreateButton(uiContext, theme?.TakeCommandButton, true, false) : null,
         };
     }
 

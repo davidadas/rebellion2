@@ -90,7 +90,7 @@ namespace Rebellion.Gameplay
                         ? decision.AttackerOwnerInstanceID
                         : decision.DefenderOwnerInstanceID
                 );
-            else if (decision.AttackerTakeCommand || decision.DefenderTakeCommand)
+            else if (decision.AttackerTakeCommand && decision.DefenderTakeCommand)
             {
                 BeginNetworkTacticalCombat(decision, tacticalRoster);
                 return true;
@@ -119,7 +119,7 @@ namespace Rebellion.Gameplay
         /// <param name="battleID">The host-issued identity of the first manual response.</param>
         /// <param name="seed">The host-issued battle seed.</param>
         /// <param name="scenerySeed">The host-issued scenery seed.</param>
-        /// <param name="results">The resolved withdrawal result, or null while waiting or entering manual combat.</param>
+        /// <param name="results">The automatic combat or withdrawal result, or null while waiting or entering manual combat.</param>
         /// <returns>Whether this pending encounter admitted the manual response.</returns>
         internal bool TrySubmitTacticalResponse(
             string factionID,
