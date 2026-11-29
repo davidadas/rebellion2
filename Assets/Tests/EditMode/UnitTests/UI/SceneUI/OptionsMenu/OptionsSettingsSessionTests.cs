@@ -336,13 +336,14 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             Assert.AreEqual(FullScreenMode.Windowed, _appliedFullScreenMode);
         }
 
-        [Test]
-        public void GameplayChanges_ReturnedToSnapshot_ClearDirtyState()
+        [TestCase(UserGameplayOption.PauseAfterEnemyBombardment)]
+        [TestCase(UserGameplayOption.EnableTacticalCombat)]
+        public void GameplayChanges_ReturnedToSnapshot_ClearDirtyState(UserGameplayOption option)
         {
-            _session.ToggleGameplay(UserGameplayOption.PauseAfterEnemyBombardment);
+            _session.ToggleGameplay(option);
             Assert.IsTrue(_session.IsDirty);
 
-            _session.ToggleGameplay(UserGameplayOption.PauseAfterEnemyBombardment);
+            _session.ToggleGameplay(option);
 
             Assert.IsFalse(_session.IsDirty);
         }
@@ -365,11 +366,13 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         {
             _session.ToggleUserInterface(UserInterfaceOption.ShowUnitCardStats);
             _session.SetGameLaunchSpeed(GameLaunchSpeed.Fast);
+            _session.ToggleGameplay(UserGameplayOption.EnableTacticalCombat);
 
             _session.RestoreDefaults(OptionsMenuTab.Gameplay);
 
             Assert.IsTrue(_session.UserInterface.ShowUnitCardStats);
             Assert.AreEqual(GameLaunchSpeed.Unchanged, _session.Gameplay.GameLaunchSpeed);
+            Assert.IsFalse(_session.Gameplay.EnableTacticalCombat);
         }
 
         [Test]
