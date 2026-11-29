@@ -4,6 +4,8 @@ using System.Linq;
 using System.Xml.Linq;
 using Rebellion.Content;
 using Rebellion.Game.Missions;
+using Rebellion.Game.ShipComponents;
+using Rebellion.Game.Units;
 using UnityEngine;
 
 /// <summary>
@@ -77,6 +79,7 @@ internal static class ContentEditorContentSections
     internal const string FacilityResearchIconsArtworkCategory = "Facility research icons";
     internal const string CutscenesSection = "Cutscenes";
     internal const string ModelSection = "Model";
+    internal const string HardpointsSection = "Hardpoints";
 
     private static readonly string[] _factionCutsceneMembers =
     {
@@ -97,6 +100,26 @@ internal static class ContentEditorContentSections
         theme == null
             ? Enumerable.Empty<ContentPackEditorField>()
             : _factionCutsceneMembers.Select(theme.GetField);
+
+    /// <summary>
+    /// Finds the authored hardpoint group containing a capital ship field.
+    /// </summary>
+    /// <param name="field">The field to route to its inspector tab.</param>
+    /// <returns>The owning group, or null for other ship fields.</returns>
+    internal static XElement GetHardpointGroup(ContentPackEditorField field)
+    {
+        if (
+            field.Record.Kind != nameof(CapitalShip)
+            || field.Group != nameof(CapitalShip.HardpointGroups)
+        )
+            return null;
+        return field
+            .XmlElement.AncestorsAndSelf()
+            .FirstOrDefault(element =>
+                element.Name.LocalName == nameof(HardpointGroup)
+                && element.Parent?.Parent == field.Record.Element
+            );
+    }
 
     /// <summary>
     /// Finds the authored tactical entry for the selected ship or fighter.

@@ -159,11 +159,11 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
 
     private readonly List<ContentEditorColorPickerView> colorPickers = new();
 
-    private readonly List<ContentEditorCardView> artworkPanels = new();
+    private readonly List<ContentEditorCardView> inspectorCards = new();
 
-    private ContentEditorCardView activeArtworkPanel;
-    private int activeArtworkPanelTop;
-    private const int _artworkPanelLeft = 4;
+    private ContentEditorCardView activeInspectorCard;
+    private int activeInspectorCardTop;
+    private const int _inspectorCardLeft = 4;
 
     private bool reflowingFields;
     private bool showOutputArtworkBackground = true;
@@ -560,11 +560,11 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             row.gameObject.SetActive(false);
         foreach (ContentEditorColorPickerView picker in colorPickers)
             picker.Clear();
-        foreach (ContentEditorCardView panel in artworkPanels)
+        foreach (ContentEditorCardView panel in inspectorCards)
             panel.gameObject.SetActive(false);
         outputBackgroundToggle.gameObject.SetActive(false);
         stateBackgroundToggle.gameObject.SetActive(false);
-        activeArtworkPanel = null;
+        activeInspectorCard = null;
         HidePreview();
         HideModelControls();
         addMessageButton.gameObject.SetActive(false);
@@ -623,9 +623,12 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 RenderFields(true);
             }
         }
-        XElement item = field
-            .XmlElement.AncestorsAndSelf()
-            .FirstOrDefault(element => element.Name.LocalName is "Message" or "NamePool");
+        XElement item =
+            section == ContentEditorContentSections.HardpointsSection
+                ? ContentEditorContentSections.GetHardpointGroup(field)
+                : field
+                    .XmlElement.AncestorsAndSelf()
+                    .FirstOrDefault(element => element.Name.LocalName is "Message" or "NamePool");
         if (item != null && selectedCollection != item)
         {
             selectedCollection = item;
@@ -644,9 +647,11 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             RenderFields(false);
         }
         RectTransform rect = (RectTransform)row.transform;
-        float top = artworkFieldTops.TryGetValue(field.XmlElement, out int artworkTop)
-            ? artworkTop
-            : -rect.anchoredPosition.y;
+        float top = -rect.anchoredPosition.y;
+        if (rect.parent.TryGetComponent(out ContentEditorCardView card))
+            top -= card.RectTransform.anchoredPosition.y;
+        if (artworkFieldTops.TryGetValue(field.XmlElement, out int artworkTop))
+            top = artworkTop;
         fieldScroll.ScrollArea.AlignContentTop(top);
         row.Focus();
         return true;
@@ -993,11 +998,11 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             image.gameObject.SetActive(false);
         foreach (RawImage row in tableRows)
             row.gameObject.SetActive(false);
-        foreach (ContentEditorCardView panel in artworkPanels)
+        foreach (ContentEditorCardView panel in inspectorCards)
             panel.gameObject.SetActive(false);
         outputBackgroundToggle.gameObject.SetActive(false);
         stateBackgroundToggle.gameObject.SetActive(false);
-        activeArtworkPanel = null;
+        activeInspectorCard = null;
         if (selectedRecord?.Kind == "GameEvent")
             return;
         if (rebind)
@@ -1127,7 +1132,12 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         previewPane.SetActive(false);
         if (unit && section == "General")
         {
-            RenderUnitFields(fields.OrderBy(ContentEditorInspectorLayout.GetOrder).ToArray());
+            RenderUnitGeneral(fields);
+            return;
+        }
+        if (section == ContentEditorContentSections.HardpointsSection)
+        {
+            RenderHardpoints(fields);
             return;
         }
         if (unit && section == "Artwork")
@@ -1557,8 +1567,16 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <param name="address">The image used by the current tab.</param>
     /// <param name="width">The available column width.</param>
     /// <param name="maximumHeight">The largest useful image height for this presentation.</param>
+    /// <param name="left">The preview's form-space left edge.</param>
+    /// <param name="top">The preview's form-space top edge.</param>
     /// <returns>The vertical space occupied by the preview and its trailing margin.</returns>
-    private int RenderPreview(string address, float width, float maximumHeight = 280)
+    private int RenderPreview(
+        string address,
+        float width,
+        float maximumHeight = 280,
+        float left = 4,
+        int top = 0
+    )
     {
         ContentPackEditorField unitImage = selectedRecord
             ?.GetFields()
@@ -1570,7 +1588,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 && field.Value == address
             );
         if (unitImage != null)
-            return RenderUnitArtworkPreview(unitImage, width, maximumHeight);
+            return RenderUnitArtworkPreview(unitImage, width, maximumHeight, top, left);
         Texture2D texture = null;
         try
         {
@@ -1588,10 +1606,10 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         int height = Mathf.CeilToInt(
             Mathf.Min(maximumHeight, width * texture.height / texture.width)
         );
-        UILayout.SetSourceRect(
+        SetFormRect(
             (RectTransform)previewPane.transform,
-            4,
-            0,
+            left,
+            top,
             Mathf.FloorToInt(width - 8),
             height
         );
@@ -1615,12 +1633,14 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <param name="width">The available inspector width.</param>
     /// <param name="maximumHeight">The maximum preview height.</param>
     /// <param name="top">The preview's vertical position within the current form.</param>
+    /// <param name="left">The preview's horizontal position within the current form.</param>
     /// <returns>The preview height and trailing margin.</returns>
     private int RenderUnitArtworkPreview(
         ContentPackEditorField field,
         float width,
         float maximumHeight,
-        int top = 0
+        int top = 0,
+        float left = 4
     )
     {
         Texture2D texture = ResolveArtworkTexture(field);
@@ -1658,7 +1678,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         int imageIndex = 0;
         PlaceArtworkComposition(
             "Unit-preview",
-            4,
+            Mathf.RoundToInt(left),
             top,
             imageWidth,
             imageHeight,
@@ -1685,6 +1705,10 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         if (field.Record.Kind == "ContentPack" && field.Group == "Preloads")
             return false;
         if (selectedRecord.Kind == "PlanetSector" && field.Group == "Planets")
+            return false;
+        if (section == ContentEditorContentSections.HardpointsSection)
+            return ContentEditorContentSections.GetHardpointGroup(field) != null;
+        if (ContentEditorContentSections.GetHardpointGroup(field) != null)
             return false;
         if (ContentEditorPlanetArtwork.IsImageField(field))
             return section == ContentEditorPlanetArtwork.GetSection(field);
@@ -1778,7 +1802,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 && ResolveArtworkTexture(illustrations[0]) != null
             )
             {
-                GetArtworkContentBounds(width, out float left, out float availableWidth);
+                GetInspectorContentBounds(width, out float left, out float availableWidth);
                 y +=
                     PlaceLabel(
                         "Both slots use the same image.",
@@ -1808,7 +1832,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 ref imageIndex,
                 ref labelIndex
             );
-            y = CompleteArtworkPanel(panelStart, y);
+            y = CompleteInspectorCard(panelStart, y);
         }
 
         if (display.Length > 0)
@@ -1837,7 +1861,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 ref imageIndex,
                 ref labelIndex
             );
-            y = CompleteArtworkPanel(panelStart, y);
+            y = CompleteInspectorCard(panelStart, y);
         }
 
         if (states.Length > 0)
@@ -1869,14 +1893,14 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 ref imageIndex,
                 ref labelIndex
             );
-            y = CompleteArtworkPanel(panelStart, y);
+            y = CompleteInspectorCard(panelStart, y);
         }
 
         if (backgroundField != null)
         {
             int panelStart = y;
             y = BeginArtworkPanel(ref panelIndex, "Background", y, width);
-            GetArtworkContentBounds(width, out float left, out float availableWidth);
+            GetInspectorContentBounds(width, out float left, out float availableWidth);
             float backgroundWidth = Mathf.Min(232, availableWidth);
             bool ship = selectedRecord.Kind is "CapitalShip" or "Starfighter";
             y +=
@@ -1919,7 +1943,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                     ref labelIndex
                 );
             y += PlaceField(backgroundField, fieldIndex++, left, y, backgroundWidth, 0, 0, true);
-            y = CompleteArtworkPanel(panelStart, y);
+            y = CompleteInspectorCard(panelStart, y);
         }
         fieldScroll.SetContentHeight(y + 24, !reflowingFields);
     }
@@ -1943,7 +1967,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         ref int labelIndex
     )
     {
-        GetArtworkContentBounds(width, out float contentLeft, out float contentWidth);
+        GetInspectorContentBounds(width, out float contentLeft, out float contentWidth);
         if (toggle == null)
             return y + PlaceLabel(caption, labelIndex++, contentLeft, y, contentWidth, true) + 6;
         const int toggleHeight = 26;
@@ -2053,7 +2077,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         };
         artworkCutsButton.GetComponentInChildren<TMP_Text>().text =
             "Generate cuts from " + sourceName + " image";
-        GetArtworkContentBounds(width, out float contentLeft, out float contentWidth);
+        GetInspectorContentBounds(width, out float contentLeft, out float contentWidth);
         SetFormRect(
             (RectTransform)artworkCutsButton.transform,
             contentLeft,
@@ -2122,42 +2146,48 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <param name="start">The card's form-space top position.</param>
     /// <param name="width">The available form width.</param>
     /// <returns>The first content position inside the card.</returns>
-    private int BeginArtworkPanel(ref int panelIndex, string name, int start, float width)
+    private int BeginInspectorCard(ref int panelIndex, string name, int start, float width)
     {
-        while (artworkPanels.Count <= panelIndex)
+        while (inspectorCards.Count <= panelIndex)
         {
             RawImage panel = Instantiate(artworkPanelTemplate, fieldScroll.ScrollArea.ContentRoot);
             ContentEditorCardView card =
                 panel.GetComponent<ContentEditorCardView>()
                 ?? panel.gameObject.AddComponent<ContentEditorCardView>();
             card.transform.SetAsFirstSibling();
-            artworkPanels.Add(card);
+            inspectorCards.Add(card);
         }
-        activeArtworkPanel = artworkPanels[panelIndex++];
-        activeArtworkPanel.name = artworkPanelTemplate.name + "-" + name;
-        activeArtworkPanelTop = start;
-        activeArtworkPanel.Begin(
-            _artworkPanelLeft,
+        activeInspectorCard = inspectorCards[panelIndex++];
+        activeInspectorCard.name = name;
+        activeInspectorCardTop = start;
+        activeInspectorCard.Begin(
+            _inspectorCardLeft,
             start,
-            Mathf.Max(1, Mathf.FloorToInt(width - _artworkPanelLeft * 2))
+            Mathf.Max(1, Mathf.FloorToInt(width - _inspectorCardLeft * 2))
         );
         return start + ContentEditorCardView.ContentInset;
     }
 
     /// <summary>
-    /// Finalizes the active unit-artwork card and releases it as the placement parent.
+    /// Uses the authored artwork names consumed by the editor's preview export.
+    /// </summary>
+    private int BeginArtworkPanel(ref int panelIndex, string name, int start, float width) =>
+        BeginInspectorCard(ref panelIndex, artworkPanelTemplate.name + "-" + name, start, width);
+
+    /// <summary>
+    /// Finalizes the active inspector card and releases it as the placement parent.
     /// </summary>
     /// <param name="start">The card's form-space top position.</param>
     /// <param name="contentBottom">The first position below its final child.</param>
     /// <returns>The first position below the card and its inter-card gap.</returns>
-    private int CompleteArtworkPanel(int start, int contentBottom)
+    private int CompleteInspectorCard(int start, int contentBottom)
     {
-        if (activeArtworkPanel == null)
-            throw new InvalidOperationException("No artwork card is active.");
+        if (activeInspectorCard == null)
+            throw new InvalidOperationException("No inspector card is active.");
         int bottom = contentBottom + ContentEditorCardView.ContentInset;
-        activeArtworkPanel.Complete(bottom - start);
-        activeArtworkPanel = null;
-        activeArtworkPanelTop = 0;
+        activeInspectorCard.Complete(bottom - start);
+        activeInspectorCard = null;
+        activeInspectorCardTop = 0;
         return bottom + 18;
     }
 
@@ -2172,16 +2202,21 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <returns>The rectangle to pass to the child's layout implementation.</returns>
     private Rect PrepareFormRect(RectTransform child, float x, float y, float width, float height)
     {
-        if (activeArtworkPanel == null)
+        if (activeInspectorCard == null)
         {
             if (child.parent != fieldScroll.ScrollArea.ContentRoot)
                 child.SetParent(fieldScroll.ScrollArea.ContentRoot, false);
             return new Rect(x, y, width, height);
         }
 
-        RectInt constrained = activeArtworkPanel.SetChildRect(
+        RectInt constrained = activeInspectorCard.SetChildRect(
             child,
-            new Rect(x - _artworkPanelLeft, y - activeArtworkPanelTop, width, Mathf.Max(1, height))
+            new Rect(
+                x - _inspectorCardLeft,
+                y - activeInspectorCardTop,
+                width,
+                Mathf.Max(1, height)
+            )
         );
         return new Rect(constrained.x, constrained.y, constrained.width, height);
     }
@@ -2209,23 +2244,27 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     }
 
     /// <summary>
-    /// Gets the horizontal bounds available to a gallery inside the current card or plain form.
+    /// Gets the padded content bounds of the active card or plain form.
     /// </summary>
     /// <param name="formWidth">The complete form width.</param>
     /// <param name="left">The form-space left edge of the available content.</param>
     /// <param name="availableWidth">The available content width.</param>
-    private void GetArtworkContentBounds(float formWidth, out float left, out float availableWidth)
+    private void GetInspectorContentBounds(
+        float formWidth,
+        out float left,
+        out float availableWidth
+    )
     {
-        if (activeArtworkPanel == null)
+        if (activeInspectorCard == null)
         {
             left = 4;
             availableWidth = Mathf.Max(1, formWidth - 8);
             return;
         }
-        left = _artworkPanelLeft + ContentEditorCardView.ContentInset;
+        left = _inspectorCardLeft + ContentEditorCardView.ContentInset;
         availableWidth = Mathf.Max(
             1,
-            activeArtworkPanel.RectTransform.rect.width - ContentEditorCardView.ContentInset * 2
+            activeInspectorCard.RectTransform.rect.width - ContentEditorCardView.ContentInset * 2
         );
     }
 
@@ -2337,7 +2376,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         const int gap = 16;
         bool ship = selectedRecord.Kind is "CapitalShip" or "Starfighter";
         int minimumColumnWidth = ship ? 218 : 240;
-        GetArtworkContentBounds(width, out float contentLeft, out float contentWidth);
+        GetInspectorContentBounds(width, out float contentLeft, out float contentWidth);
         int columns = Mathf.Clamp(
             Mathf.FloorToInt((contentWidth + gap) / (minimumColumnWidth + gap)),
             1,
@@ -2575,7 +2614,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         if (artworkStateChoices.Count == 1)
             return y;
 
-        GetArtworkContentBounds(width, out float left, out float available);
+        GetInspectorContentBounds(width, out float left, out float available);
         float tabWidth = Mathf.Min(
             140,
             (available - (artworkStateChoices.Count - 1) * 6) / artworkStateChoices.Count
@@ -2747,7 +2786,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             ? GetGameplayArtworkBackground(preferredBase ?? baseField)
             : default;
         const int gap = 16;
-        GetArtworkContentBounds(width, out float contentLeft, out float contentWidth);
+        GetInspectorContentBounds(width, out float contentLeft, out float contentWidth);
         int columnCount = Mathf.Clamp(
             Mathf.FloorToInt((contentWidth + gap) / (220 + gap)),
             1,
@@ -3364,10 +3403,10 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         imageDropTargets.Remove(preview.gameObject);
         preview.raycastTarget = false;
         preview.name = articleImageTemplate.name + "-" + imageName;
-        if (activeArtworkPanel != null)
+        if (activeInspectorCard != null)
         {
-            if (preview.transform.parent != activeArtworkPanel.transform)
-                preview.transform.SetParent(activeArtworkPanel.transform, false);
+            if (preview.transform.parent != activeInspectorCard.transform)
+                preview.transform.SetParent(activeInspectorCard.transform, false);
             preview.transform.SetAsLastSibling();
         }
         else if (preview.transform.parent != fieldScroll.ScrollArea.ContentRoot)
@@ -3993,7 +4032,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         int panelStart = 4;
         int y = BeginArtworkPanel(ref panelIndex, "DefaultBackgrounds", panelStart, width);
         y += PlaceLabel("Default backgrounds", labelIndex++, 0, y, width, true) + 8;
-        GetArtworkContentBounds(width, out float contentLeft, out float contentWidth);
+        GetInspectorContentBounds(width, out float contentLeft, out float contentWidth);
         const int gap = 14;
         int columns = Mathf.Clamp(
             Mathf.FloorToInt((contentWidth + gap) / (220 + gap)),
@@ -4053,7 +4092,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             }
             y = rowBottom + gap;
         }
-        y = CompleteArtworkPanel(panelStart, y);
+        y = CompleteInspectorCard(panelStart, y);
         fieldScroll.SetContentHeight(y + 20, !reflowingFields);
     }
 
@@ -4169,7 +4208,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         if (icons.Length > 0)
         {
             y = BeginArtworkPanel(ref panelIndex, "MissionIcons", y, width);
-            GetArtworkContentBounds(width, out float left, out float available);
+            GetInspectorContentBounds(width, out float left, out float available);
             const int gap = 16;
             bool sideBySide = available >= 480;
             int columnWidth = Mathf.Min(
@@ -4199,7 +4238,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                     rowTop + PlaceField(icon, fieldIndex++, x, rowTop, columnWidth, 0, 0, true) + 8
                 );
             }
-            y = CompleteArtworkPanel(top, iconBottom);
+            y = CompleteInspectorCard(top, iconBottom);
         }
         ContentPackEditorField[] article = ActiveMissionPage
             .Fields.Where(field => field.Record.Kind == "EncyclopediaEntry")
@@ -4217,7 +4256,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 ref labelIndex,
                 ref imageIndex
             );
-            y = CompleteArtworkPanel(start, y);
+            y = CompleteInspectorCard(start, y);
         }
         else if (ActiveMissionPage.MissionArticleCatalog != null)
         {
@@ -6538,167 +6577,6 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             y += rowHeight;
         }
         y += 20;
-    }
-
-    /// <summary>
-    /// Arranges units into compact identity, skill, production, and eligibility columns.
-    /// </summary>
-    /// <param name="fields">The typed fields for the unit.</param>
-    private void RenderUnitFields(ContentPackEditorField[] fields)
-    {
-        float viewportWidth = fieldScroll.ScrollArea.ViewportWidth;
-        int columns = Mathf.Clamp(Mathf.FloorToInt((viewportWidth + 24) / 324), 1, 3);
-        float width = (viewportWidth - (columns - 1) * 24) / columns;
-        float[] top = new float[columns];
-        if (ContentEditorUnitArtworkLayout.IsHeadquartersIcon(selectedRecord))
-        {
-            previewPane.SetActive(false);
-            fields = fields.Where(field => field.MemberName is "TypeID" or "DisplayName").ToArray();
-            ContentPackEditorField display = selectedRecord.GetField("DisplayImagePath");
-            Texture2D icon = ResolveArtworkTexture(display);
-            if (icon != null && TryGetArtworkDimensions(display, out Vector2Int size))
-            {
-                int imageIndex = 0;
-                PlaceArtworkComposition(
-                    "Headquarters",
-                    4,
-                    4,
-                    size.x,
-                    size.y,
-                    size,
-                    null,
-                    icon,
-                    Array.Empty<Texture2D>(),
-                    ref imageIndex
-                );
-                top[0] = size.y + 12;
-            }
-        }
-        else
-            top[0] = RenderPreview(selectedRecord.ImageAddress, width, columns == 1 ? 160 : 280);
-        int fieldIndex = 0,
-            groupIndex = 0;
-        foreach (
-            IGrouping<string, ContentPackEditorField> group in fields.GroupBy(
-                ContentPackEditorFieldMetadata.GetInspectorGroup
-            )
-        )
-        {
-            int column = group.Key switch
-            {
-                "Skills" or "Durability" or "Weapons" => 1,
-                "Command and missions" or "Loyalty" or "Force" or "Production" => 2,
-                _ => 0,
-            };
-            column = Mathf.Min(column, columns - 1);
-            float x = column * (width + 24);
-            top[column] +=
-                PlaceLabel(group.Key, groupIndex++, x + 4, top[column] + 10, width - 8, true) + 18;
-            if (group.Key == "Skills" && selectedRecord.Kind is "Officer" or "SpecialForce")
-            {
-                ContentPackEditorField[] skillFields = group.ToArray();
-                bool hasVariance = skillFields.Any(field =>
-                    field.MemberName.EndsWith("Variance", StringComparison.Ordinal)
-                );
-                PlaceLabel(
-                    "Base",
-                    groupIndex++,
-                    x + width - (hasVariance ? 164 : 80),
-                    top[column],
-                    72,
-                    false
-                );
-                if (hasVariance)
-                    PlaceLabel("Variance", groupIndex++, x + width - 80, top[column], 80, false);
-                top[column] += 30;
-                foreach (
-                    ContentPackEditorField field in skillFields.Where(field =>
-                        !field.MemberName.EndsWith("Variance", StringComparison.Ordinal)
-                    )
-                )
-                {
-                    int captionHeight = PlaceLabel(
-                        field.Caption,
-                        groupIndex++,
-                        x + 4,
-                        top[column] + 4,
-                        width - 180,
-                        false,
-                        field.HelpText
-                    );
-                    int rowHeight = PlaceField(
-                        field,
-                        fieldIndex++,
-                        x + width - (hasVariance ? 164 : 80),
-                        top[column],
-                        80,
-                        0,
-                        48
-                    );
-                    string key =
-                        field.Group == "Ratings"
-                            ? field.Name.Replace(" ", string.Empty)
-                            : field.MemberName;
-                    ContentPackEditorField variance = skillFields.FirstOrDefault(candidate =>
-                        candidate.MemberName == key + "Variance"
-                    );
-                    if (variance != null)
-                        rowHeight = Mathf.Max(
-                            rowHeight,
-                            PlaceField(
-                                variance,
-                                fieldIndex++,
-                                x + width - 80,
-                                top[column],
-                                80,
-                                0,
-                                48
-                            )
-                        );
-                    top[column] += Mathf.Max(rowHeight, captionHeight + 12);
-                }
-            }
-            else
-            {
-                IReadOnlyList<string> previousSections = Array.Empty<string>();
-                foreach (ContentPackEditorField field in group)
-                {
-                    top[column] = PlaceSections(
-                        field.SectionPath,
-                        previousSections,
-                        ref groupIndex,
-                        x + 4,
-                        top[column],
-                        width - 8
-                    );
-                    previousSections = field.SectionPath;
-                    bool stacked =
-                        field.IsMultiline || field.IsList || (!field.IsBoolean && width < 340);
-                    if (stacked)
-                    {
-                        top[column] += PlaceLabel(
-                            field.Caption,
-                            groupIndex++,
-                            x + 4,
-                            top[column],
-                            width - 8,
-                            false,
-                            field.HelpText
-                        );
-                    }
-                    top[column] += PlaceField(
-                        field,
-                        fieldIndex++,
-                        x,
-                        top[column],
-                        width,
-                        stacked ? 0 : width * 0.6f
-                    );
-                }
-            }
-            top[column] += 22;
-        }
-        fieldScroll.SetContentHeight(Mathf.Max(top), !reflowingFields);
     }
 
     /// <summary>

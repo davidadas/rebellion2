@@ -348,6 +348,7 @@ public static class ContentPackEditorPrefabBuilder
             "Mission presentation",
             "Cutscenes",
             ContentEditorContentSections.ModelSection,
+            ContentEditorContentSections.HardpointsSection,
         };
         Button[] tabButtons = new Button[sections.Length];
         for (int i = 0; i < sections.Length; i++)
@@ -382,6 +383,9 @@ public static class ContentPackEditorPrefabBuilder
         tabButtons[13].name = "ModelTab";
         Assign(view, "modelTab", tabButtons[13]);
         tabButtons[13].gameObject.SetActive(false);
+        tabButtons[14].name = "HardpointsTab";
+        Assign(view, "hardpointsTab", tabButtons[14]);
+        tabButtons[14].gameObject.SetActive(false);
         Button[] generationTabs = ContentPackEditorView
             .GenerationSections.Select(
                 (caption, index) =>

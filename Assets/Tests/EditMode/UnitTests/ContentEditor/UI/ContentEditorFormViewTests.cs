@@ -2009,6 +2009,115 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
         }
 
+        [TestCase(700, false)]
+        [TestCase(1280, true)]
+        public void Render_UnitGeneral_UsesSharedCardsAndFitsItsFields(int width, bool twoColumns)
+        {
+            ((RectTransform)view.transform).sizeDelta = new Vector2(width, 900);
+            Canvas.ForceUpdateCanvases();
+            ContentPackEditorRecord ship = project
+                .GetCatalogs()
+                .First(catalog => catalog.Name == "Capital ships")
+                .Records.First();
+            SelectRecord(ship);
+            Canvas.ForceUpdateCanvases();
+
+            ContentEditorCardView[] cards = view.GetComponentsInChildren<ContentEditorCardView>();
+            var identity = cards.Single(card => card.name == "InspectorCard-Identity");
+            CollectionAssert.IsSubsetOf(
+                new[] { "DisplayName", "TypeID" },
+                identity
+                    .GetComponentsInChildren<ContentEditorFieldView>()
+                    .Select(field => field.Field.MemberName)
+            );
+            var movement = cards.Single(card => card.name == "InspectorCard-Movement");
+            var movementFields = movement.GetComponentsInChildren<ContentEditorFieldView>();
+            Assert.GreaterOrEqual(movementFields.Length, 2);
+            Assert.AreEqual(
+                twoColumns ? 2 : 1,
+                movementFields.Select(field => FieldRect(field).xMin).Distinct().Count()
+            );
+            foreach (ContentEditorCardView card in cards)
+            {
+                RectTransform rect = card.RectTransform;
+                foreach (
+                    ContentEditorFieldView field in card.GetComponentsInChildren<ContentEditorFieldView>()
+                )
+                {
+                    RectInt bounds = UILayout.GetSourceRect((RectTransform)field.transform);
+                    Assert.GreaterOrEqual(
+                        bounds.xMin,
+                        ContentEditorCardView.ContentInset,
+                        field.name
+                    );
+                    Assert.LessOrEqual(
+                        bounds.xMax,
+                        rect.rect.width - ContentEditorCardView.ContentInset + 1,
+                        field.name
+                    );
+                    Assert.LessOrEqual(
+                        bounds.yMax,
+                        rect.rect.height - ContentEditorCardView.ContentInset + 1,
+                        field.name
+                    );
+                }
+            }
+        }
+
+        [Test]
+        public void Render_HardpointFields_AreEditableInTheirOwnGroupAndRevealTheCorrectArc()
+        {
+            ContentPackEditorRecord ship = project
+                .GetCatalogs()
+                .First(catalog => catalog.Name == "Capital ships")
+                .Records.First();
+            ship.Element.Element("HardpointGroups")?.Remove();
+            ship.Element.Add(
+                XElement.Parse(
+                    "<HardpointGroups>"
+                        + "<HardpointGroup><Arc>Fore</Arc><Hardpoints><Hardpoint><Weapon><Range>19</Range>"
+                        + "</Weapon></Hardpoint></Hardpoints></HardpointGroup>"
+                        + "<HardpointGroup><Arc>Aft</Arc><Hardpoints><Hardpoint><Weapon><Range>27</Range>"
+                        + "<Projectile><Damage>6.6666666666666667</Damage></Projectile>"
+                        + "</Weapon></Hardpoint></Hardpoints></HardpointGroup>"
+                        + "</HardpointGroups>"
+                )
+            );
+            SelectRecord(ship);
+            Assert.IsFalse(
+                view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Any(field =>
+                        ContentEditorContentSections.GetHardpointGroup(field.Field) != null
+                    )
+            );
+
+            RenderSection(ContentEditorContentSections.HardpointsSection);
+            Assert.AreEqual(
+                "19",
+                view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Single(field => field.Field.MemberName == "Range")
+                    .Field.Value
+            );
+            ContentPackEditorField aftRange = ship.GetFields()
+                .Single(field => field.MemberName == "Range" && field.Value == "27");
+            Assert.IsTrue(view.FocusField(aftRange));
+            ContentEditorFieldView range = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Single(field => field.Field.MemberName == "Range");
+            Assert.AreSame(aftRange.XmlElement, range.Field.XmlElement);
+
+            range.GetComponentInChildren<TMP_InputField>().text = "28";
+            range.Commit();
+            Assert.AreEqual("28", aftRange.Value);
+            TMP_InputField damage = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Single(field => field.Field.MemberName == "Damage")
+                .GetComponentInChildren<TMP_InputField>();
+            Assert.AreEqual("6.6666666666666667", damage.text);
+            Assert.GreaterOrEqual(
+                damage.textViewport.rect.width,
+                damage.textComponent.GetPreferredValues(damage.text).x
+            );
+        }
+
         [Test]
         public void Render_AttachingOptionalTraitMember_KeepsOtherDraftsBoundToTheirOwnFields()
         {
@@ -2888,11 +2997,18 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .First(record => record.Kind == "Officer");
             SelectRecord(unit);
             RenderSection("Artwork");
-            Assert.IsNotEmpty(view.GetComponentsInChildren<ContentEditorCardView>());
+            string[] artworkCards = view.GetComponentsInChildren<ContentEditorCardView>()
+                .Select(card => card.name)
+                .ToArray();
+            Assert.IsNotEmpty(artworkCards);
 
             RenderSection("General");
 
-            Assert.IsEmpty(view.GetComponentsInChildren<ContentEditorCardView>());
+            string[] generalCards = view.GetComponentsInChildren<ContentEditorCardView>()
+                .Select(card => card.name)
+                .ToArray();
+            CollectionAssert.Contains(generalCards, "InspectorCard-Identity");
+            CollectionAssert.IsEmpty(generalCards.Intersect(artworkCards));
         }
 
         [Test]

@@ -159,6 +159,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     private Button modelTab;
 
     [SerializeField]
+    private Button hardpointsTab;
+
+    [SerializeField]
     private Button defaultBackgroundsTab;
 
     [SerializeField]
@@ -513,6 +516,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             || artworkTab == null
             || cutscenesTab == null
             || modelTab == null
+            || hardpointsTab == null
             || defaultBackgroundsTab == null
             || colorsTab == null
             || audioTab == null
@@ -585,6 +589,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             ShowSection(ContentEditorContentSections.CutscenesSection)
         );
         modelTab.onClick.AddListener(() => ShowSection(ContentEditorContentSections.ModelSection));
+        hardpointsTab.onClick.AddListener(() =>
+            ShowSection(ContentEditorContentSections.HardpointsSection)
+        );
         advancedTab.onClick.AddListener(() => ShowSection("Advanced"));
         encyclopediaTab.onClick.AddListener(() => ShowSection("Encyclopedia"));
         rulesTab.onClick.AddListener(() => ShowSection("Rules"));
@@ -2398,6 +2405,12 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             selectedPage?.Fields == null
                 && ContentEditorContentSections.FindUnitModel(selectedRecord, catalogs) != null
         );
+        hardpointsTab.gameObject.SetActive(
+            selectedPage?.Fields == null
+                && fields.Any(field =>
+                    ContentEditorContentSections.GetHardpointGroup(field) != null
+                )
+        );
         if (selectedPage?.Fields != null)
         {
             encyclopediaTab.gameObject.SetActive(false);
@@ -2495,6 +2508,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             : new[]
             {
                 propertiesTab,
+                hardpointsTab,
                 encyclopediaTab,
                 artworkTab,
                 modelTab,
@@ -2528,6 +2542,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             : new[]
             {
                 "General",
+                ContentEditorContentSections.HardpointsSection,
                 "Encyclopedia",
                 "Artwork",
                 ContentEditorContentSections.ModelSection,
@@ -3654,6 +3669,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             return field.Record.Kind == "GameConfig" ? "Rules" : "General";
         if (ContentEditorPlanetArtwork.IsImageField(field))
             return ContentEditorPlanetArtwork.GetSection(field);
+        if (ContentEditorContentSections.GetHardpointGroup(field) != null)
+            return ContentEditorContentSections.HardpointsSection;
         if (
             record.Element != field.Record.Element
             || ContentEditorContentSections.HasEncyclopedia(record)

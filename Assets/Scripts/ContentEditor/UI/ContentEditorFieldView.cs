@@ -280,8 +280,13 @@ public sealed class ContentEditorFieldView : MonoBehaviour
         {
             value.anchorMin = value.anchorMax = value.pivot = Vector2.up;
             value.anchoredPosition = new Vector2(valueLeft, -valueTop);
+            float textWidth = input.textComponent.GetPreferredValues(input.text).x;
+            float padding = input.textViewport.offsetMin.x - input.textViewport.offsetMax.x;
             value.sizeDelta = new Vector2(
-                Mathf.Min(120, Mathf.Max(1, bounds.width - valueLeft - valueRight)),
+                Mathf.Min(
+                    Mathf.Max(120, Mathf.Ceil(textWidth + padding + 4)),
+                    Mathf.Max(1, bounds.width - valueLeft - valueRight)
+                ),
                 valueHeight
             );
         }
