@@ -19,7 +19,8 @@
         "Rebellion.Sessions",
         "Rebellion.Multiplayer",
         "Rebellion.Gameplay",
-        "Rebellion.AI"
+        "Rebellion.AI",
+        "ContentPackEditorAssembly"
     ],
     "includePlatforms": [],
     "overrideReferences": true,

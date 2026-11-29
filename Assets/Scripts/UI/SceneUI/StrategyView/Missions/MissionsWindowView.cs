@@ -75,6 +75,43 @@ public sealed class MissionsWindowView : MonoBehaviour, IPointerClickHandler
     ];
     private int selectedMissionIndex;
     private RectInt targetImageSlotRect;
+    private TextOverflowModes? targetNameOverflow;
+    private TextOverflowModes? targetTitleOverflow;
+
+    private readonly Dictionary<RectTransform, RectInt> layoutDefaults = new();
+
+    /// <summary>
+    /// Gets the named source rectangles that define the window's editable regions.
+    /// </summary>
+    public IReadOnlyDictionary<string, RectInt> LayoutRegions =>
+        new Dictionary<string, RectInt>
+        {
+            [nameof(MissionsWindowLayout.MissionListArea)] = UILayout.GetSourceRect(
+                (RectTransform)missionListScrollArea.transform,
+                transform
+            ),
+            [nameof(MissionsWindowLayout.ParticipantListArea)] = UILayout.GetSourceRect(
+                (RectTransform)participantsScrollArea.transform,
+                transform
+            ),
+            [nameof(MissionsWindowLayout.TargetImageArea)] = targetImageSlotRect,
+            [nameof(MissionsWindowLayout.TargetNameArea)] = UILayout.GetSourceRect(
+                targetNameTextField.rectTransform,
+                transform
+            ),
+            [nameof(MissionsWindowLayout.TargetTitleArea)] = UILayout.GetSourceRect(
+                targetTitleTextField.rectTransform,
+                transform
+            ),
+            [nameof(MissionsWindowLayout.AgentsTabArea)] = UILayout.GetSourceRect(
+                tabImages[0].rectTransform,
+                transform
+            ),
+            [nameof(MissionsWindowLayout.DecoysTabArea)] = UILayout.GetSourceRect(
+                tabImages[1].rectTransform,
+                transform
+            ),
+        };
 
     /// <summary>
     /// Occurs when the view is destroyed.
@@ -149,6 +186,52 @@ public sealed class MissionsWindowView : MonoBehaviour, IPointerClickHandler
     {
         if (eventData?.button == PointerEventData.InputButton.Left)
             SurfaceClicked?.Invoke(this, eventData);
+    }
+
+    /// <summary>
+    /// Applies optional region bounds while retaining authored defaults for unset regions.
+    /// </summary>
+    /// <param name="layout">The faction's optional window layout.</param>
+    public void ApplyLayout(MissionsWindowLayout layout)
+    {
+        VerifyReferences();
+        targetNameOverflow ??= targetNameTextField.overflowMode;
+        targetTitleOverflow ??= targetTitleTextField.overflowMode;
+        targetNameTextField.overflowMode =
+            layout?.TargetNameArea == null ? targetNameOverflow.Value : TextOverflowModes.Ellipsis;
+        targetTitleTextField.overflowMode =
+            layout?.TargetTitleArea == null
+                ? targetTitleOverflow.Value
+                : TextOverflowModes.Ellipsis;
+        missionListScrollArea.ApplySourceLayout(layout?.MissionListArea);
+        participantsScrollArea.ApplySourceLayout(layout?.ParticipantListArea);
+        if (!layoutDefaults.ContainsKey(targetImage.rectTransform))
+            layoutDefaults.Add(targetImage.rectTransform, targetImageSlotRect);
+        targetImageSlotRect = UILayout.ApplySourceLayout(
+            targetImage.rectTransform,
+            layout?.TargetImageArea,
+            layoutDefaults
+        );
+        UILayout.ApplySourceLayout(
+            targetNameTextField.rectTransform,
+            layout?.TargetNameArea,
+            layoutDefaults
+        );
+        UILayout.ApplySourceLayout(
+            targetTitleTextField.rectTransform,
+            layout?.TargetTitleArea,
+            layoutDefaults
+        );
+        UILayout.ApplySourceLayout(
+            tabImages[0].rectTransform,
+            layout?.AgentsTabArea,
+            layoutDefaults
+        );
+        UILayout.ApplySourceLayout(
+            tabImages[1].rectTransform,
+            layout?.DecoysTabArea,
+            layoutDefaults
+        );
     }
 
     /// <summary>
@@ -270,6 +353,7 @@ public sealed class MissionsWindowView : MonoBehaviour, IPointerClickHandler
         for (int index = 0; index < rows.Count; index++)
         {
             MissionListRowView row = GetMissionRowView(index);
+            row.SetAvailableWidth(missionListScrollArea.ViewportWidth);
             row.SetIndex(index);
             row.Render(rows[index]);
         }
@@ -354,6 +438,7 @@ public sealed class MissionsWindowView : MonoBehaviour, IPointerClickHandler
         for (int index = 0; index < rows.Count; index++)
         {
             MissionParticipantRowView row = GetParticipantRowView(index);
+            row.SetAvailableWidth(participantsScrollArea.ViewportWidth);
             row.SetPosition(activeRole, index);
             row.Render(rows[index]);
         }

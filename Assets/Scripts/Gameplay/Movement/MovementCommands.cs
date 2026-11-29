@@ -2199,7 +2199,7 @@ namespace Rebellion.Gameplay
             if (string.IsNullOrEmpty(ownerID))
             {
                 unit.Movement = null;
-                GameLogger.Warning($"{unit.GetDisplayName()} has no owner — cannot evacuate.");
+                GameLogger.Warning($"{unit.GetDisplayName()} has no owner; cannot evacuate.");
                 return false;
             }
 

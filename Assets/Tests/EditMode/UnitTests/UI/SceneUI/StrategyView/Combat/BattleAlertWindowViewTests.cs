@@ -106,6 +106,49 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
             Assert.IsFalse(secondRow.gameObject.activeSelf);
         }
 
+        [TestCase(110)]
+        [TestCase(12)]
+        public void Render_ForcesAreaWidthChanges_FitsReusedRowAndRestoresItsWidth(int width)
+        {
+            BattleAlertWindowRenderData data = CreateWindowData(
+                BattleAlertWindowMode.Pending,
+                CreatePending(
+                    BattleAlertPanel.FirstForces,
+                    new[] { new BattleAlertRowRenderData("Friendly capital ships", _texture) }
+                ),
+                null
+            );
+            _view.Render(data);
+            BattleAlertRowView row = FindRows().Single();
+            RectTransform rowRect = (RectTransform)row.transform;
+            float authoredWidth = rowRect.rect.width;
+
+            _view.ApplyLayout(
+                new BattleAlertWindowLayout
+                {
+                    ForcesArea = new SourceRectLayout
+                    {
+                        X = 32,
+                        Y = 70,
+                        Width = width,
+                        Height = 134,
+                    },
+                }
+            );
+            _view.Render(data);
+
+            Assert.AreEqual(width, rowRect.rect.width);
+            Assert.LessOrEqual(
+                UILayout.GetSourceRect(FindRowText(row, "TextField").rectTransform).xMax,
+                width
+            );
+
+            _view.ApplyLayout(null);
+            _view.Render(data);
+
+            Assert.AreEqual(authoredWidth, rowRect.rect.width);
+        }
+
         [Test]
         public void Render_HiddenAfterPending_ClearsAndDeactivatesWindow()
         {

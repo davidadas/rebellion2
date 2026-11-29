@@ -444,7 +444,7 @@ namespace Rebellion.Tests.Gameplay
 
             Officer leia = CreateDormantJedi("LEIA");
 
-            // Put Leia on a mission — she should be skipped
+            // Put Leia on a mission; she should be skipped
             StubMission mission = new StubMission(_alliance.InstanceID, _tatooine.InstanceID);
             _game.AttachNode(mission, _tatooine);
             _game.MoveNode(leia, mission);

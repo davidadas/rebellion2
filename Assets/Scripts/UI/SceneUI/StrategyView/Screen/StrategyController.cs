@@ -704,7 +704,8 @@ public sealed class StrategyController
             strategyWindowLayerView,
             strategyWindowManager,
             windowPlacementController.GetEncyclopediaWindowPosition,
-            MarkDirty
+            MarkDirty,
+            _appBootstrap.GetContentPack().Definition.EncyclopediaWindowLayout
         );
         finderWindowController = new FinderWindowController(
             () => uiContext,

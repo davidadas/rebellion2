@@ -862,7 +862,7 @@ namespace Rebellion.Tests.ContentEditor.Integration
         }
 
         [Test]
-        public void RenderProject_MissionPages_SeparateFactionPresentationFromSharedRules()
+        public void RenderProject_MissionPages_GroupsArtworkWithRulesAndRetainsFactionArticles()
         {
             ContentEditorNavigation navigation = new ContentEditorNavigation();
             navigation.Render(project.GetCatalogs());
@@ -887,9 +887,16 @@ namespace Rebellion.Tests.ContentEditor.Integration
             ContentEditorTreeNode diplomacy = pages.Single(page => page.MissionID == "Diplomacy");
             Assert.IsTrue(diplomacy.Fields.Any(field => field.SectionPath.Contains("Diplomacy")));
             Assert.IsTrue(
-                diplomacy.Fields.All(field =>
-                    field.Record.Kind == "GameConfig" && field.Group != "AI"
-                )
+                diplomacy
+                    .Fields.Where(field => field.Record.Kind == "GameConfig")
+                    .All(field => field.Group != "AI")
+            );
+            CollectionAssert.AreEquivalent(
+                new[] { "Alliance", "Empire" },
+                diplomacy
+                    .Fields.Where(ContentEditorContentSections.IsFactionMissionIcon)
+                    .Select(field => field.Record.Catalog.Faction)
+                    .Distinct()
             );
             foreach (string faction in new[] { "Alliance", "Empire" })
             {
@@ -1144,6 +1151,50 @@ namespace Rebellion.Tests.ContentEditor.Integration
         }
 
         [Test]
+        public void SelectPage_PlanetSectorWindow_OffersBothScopesFromOneEntry()
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            ContentEditorTreeNode page = navigation
+                .Find("interfaces")
+                .Children.Single(node => node.Caption == "Planet sector window");
+            SelectPage(page);
+
+            Button shared = view.GetComponentsInChildren<Button>()
+                .Single(button =>
+                    button.GetComponentInChildren<TMP_Text>()?.text == "Shared layout"
+                );
+            Button artwork = view.GetComponentsInChildren<Button>()
+                .Single(button =>
+                    button.GetComponentInChildren<TMP_Text>()?.text == "Faction artwork"
+                );
+            Assert.IsTrue(shared.transform.Find("Selection").gameObject.activeSelf);
+            ContentEditorSectorPreview preview =
+                view.GetComponentInChildren<ContentEditorSectorPreview>();
+            Assert.IsTrue(
+                preview.GetWindowControls().All(control => control.gameObject.activeInHierarchy)
+            );
+
+            artwork.onClick.Invoke();
+
+            Assert.IsTrue(artwork.transform.Find("Selection").gameObject.activeSelf);
+            Assert.IsTrue(
+                view.GetComponentsInChildren<TMP_Dropdown>()
+                    .Any(control => control.name == "InterfaceScope")
+            );
+            Assert.IsTrue(
+                preview.GetWindowControls().All(control => !control.gameObject.activeInHierarchy)
+            );
+
+            shared.onClick.Invoke();
+
+            Assert.IsTrue(shared.transform.Find("Selection").gameObject.activeSelf);
+            Assert.IsTrue(
+                preview.GetWindowControls().All(control => control.gameObject.activeInHierarchy)
+            );
+        }
+
+        [Test]
         public void SelectPage_NeutralTheme_OpensTheEditableSectorPreview()
         {
             ContentEditorNavigation navigation = new();
@@ -1158,8 +1209,11 @@ namespace Rebellion.Tests.ContentEditor.Integration
                 view.GetComponentInChildren<ContentEditorSectorPreview>();
             Assert.IsNotNull(preview);
             Assert.IsNotEmpty(preview.GetComponentsInChildren<ContentEditorArtworkEditTarget>());
-            Assert.IsFalse(
-                view.GetComponentsInChildren<Button>().Any(button => button.name == "Tab0")
+            Assert.That(
+                view.GetComponentsInChildren<TMP_Dropdown>()
+                    .Single(control => control.name == "InterfaceScope")
+                    .captionText.text,
+                Is.EqualTo("Neutral")
             );
         }
 
@@ -1186,12 +1240,11 @@ namespace Rebellion.Tests.ContentEditor.Integration
 
             SelectPage(page);
 
-            TMP_Dropdown surfaces = view.GetComponentsInChildren<TMP_Dropdown>()
-                .Single(dropdown => dropdown.name == "ArtworkViewSelector");
-            CollectionAssert.DoesNotContain(
-                surfaces.options.Select(option => option.text).ToArray(),
-                "Strategy view"
+            SelectPage(
+                navigation.Find(ContentEditorContentSections.GetInterfacePageKey("Strategy view"))
             );
+            Assert.That(view.GetComponentsInChildren<ContentEditorFieldView>(), Is.Empty);
+            Assert.That(view.GetComponentInChildren<StrategyHudView>(), Is.Null);
         }
 
         [Test]
@@ -1200,24 +1253,34 @@ namespace Rebellion.Tests.ContentEditor.Integration
             ContentEditorNavigation navigation = new();
             navigation.Render(project.GetCatalogs());
             SelectPage(navigation.Find(ContentEditorContentSections.NeutralThemePageKey));
-            TMP_Dropdown surfaces = view.GetComponentsInChildren<TMP_Dropdown>()
-                .Single(dropdown => dropdown.name == "ArtworkViewSelector");
-
-            int index = surfaces.options.FindIndex(option => option.text == "Galaxy map icons");
-            Assert.GreaterOrEqual(index, 0);
-            surfaces.value = index;
-
+            ContentEditorTreeNode page = navigation.Find("galaxy/map-icons");
+            SelectPage(page);
+            string[] members =
+            {
+                nameof(PlanetIcons.Small),
+                nameof(PlanetIcons.Medium),
+                nameof(PlanetIcons.Large),
+                nameof(PlanetIcons.XL),
+            };
             CollectionAssert.AreEquivalent(
-                new[]
-                {
-                    nameof(PlanetIcons.Small),
-                    nameof(PlanetIcons.Medium),
-                    nameof(PlanetIcons.Large),
-                    nameof(PlanetIcons.XL),
-                },
+                members,
                 view.GetComponentsInChildren<ContentEditorFieldView>()
-                    .Where(field => field.Field.MediaType == ContentPackEditorMediaType.Image)
                     .Select(field => field.Field.MemberName)
+            );
+            view.ShowField(
+                page.Fields.Single(field => field.MemberName == nameof(PlanetIcons.Large)),
+                "Check this marker."
+            );
+            CollectionAssert.AreEquivalent(
+                members,
+                view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Select(field => field.Field.MemberName)
+            );
+            Assert.That(
+                view.GetComponentsInChildren<TMP_Text>()
+                    .Single(text => text.name == "RecordName")
+                    .text,
+                Is.EqualTo("Map icons")
             );
         }
 
@@ -1238,6 +1301,62 @@ namespace Rebellion.Tests.ContentEditor.Integration
             ContentEditorXmlView xml = view.GetComponentInChildren<ContentEditorXmlView>();
             Assert.IsNotNull(xml);
             StringAssert.Contains("<SourcePosition>", xml.Text);
+        }
+
+        [Test]
+        public void ShowField_FactionInterfaceArtwork_SelectsItsControlInTheCentralEditor()
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            ContentPackEditorField field = navigation
+                .Find("factions/Empire")
+                .Fields.Last(candidate =>
+                    ContentEditorContentSections.IsFactionInterfaceField(candidate)
+                );
+
+            view.ShowField(field, null);
+
+            TMP_Dropdown scope = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceScope");
+            Assert.That(scope.captionText.text, Is.EqualTo("Empire"));
+            Assert.That(
+                view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Any(control => control.Field.XmlElement == field.XmlElement),
+                Is.True
+            );
+        }
+
+        [Test]
+        public void RenderProject_FactionInterfaceLink_OpensTheCentralEditorWithThatFactionSelected()
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            ContentEditorTreeNode faction = navigation.Find("factions/Empire");
+            string themeKey = faction
+                .RelatedRecords.Single(record => record.Kind == nameof(FactionTheme))
+                .Key;
+            SelectPage(faction);
+            Button link = view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "Tab1");
+            RawImage icon = link.GetComponentInChildren<RawImage>();
+            Assert.That(icon, Is.Not.Null);
+            Assert.That(icon.texture, Is.Not.Null);
+
+            link.onClick.Invoke();
+
+            TMP_Dropdown scope = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceScope");
+            Assert.That(scope.captionText.text, Is.EqualTo("Empire"));
+            Assert.That(
+                view.GetComponentsInChildren<RectTransform>()
+                    .Count(rect => rect.name == "InterfaceWorkspace"),
+                Is.EqualTo(1)
+            );
+            Assert.That(
+                view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .All(field => field.Field.Record.Key == themeKey),
+                Is.True
+            );
         }
 
         [Test]
@@ -1276,13 +1395,19 @@ namespace Rebellion.Tests.ContentEditor.Integration
                     .ToArray();
                 if (section == "Interfaces")
                 {
-                    fields = fields
-                        .Where(field =>
-                            ContentEditorContentSections.IsFactionInterfaceField(field)
-                            && ContentEditorContentSections.FactionArtworkCategory(field)
-                                == "Planet sector"
-                        )
-                        .ToArray();
+                    TMP_Dropdown scope = view.GetComponentsInChildren<TMP_Dropdown>()
+                        .Single(control => control.name == "InterfaceScope");
+                    Assert.That(scope.captionText.text, Is.EqualTo("Alliance"));
+                    Assert.That(
+                        view.GetComponentsInChildren<ContentEditorFieldView>(),
+                        Is.Not.Empty
+                    );
+                    Assert.That(
+                        view.GetComponentsInChildren<ContentEditorFieldView>()
+                            .All(field => field.Field.Record.Kind == nameof(FactionTheme)),
+                        Is.True
+                    );
+                    continue;
                 }
                 Assert.IsNotEmpty(fields);
                 if (section is "Ship names" or "Messages")
@@ -1302,6 +1427,15 @@ namespace Rebellion.Tests.ContentEditor.Integration
                             .SelectMany(picker => new[] { picker.Field, picker.LinkField })
                             .Where(field => field != null)
                             .Select(field => field.MemberName)
+                    );
+                else if (section == "Messages")
+                    CollectionAssert.AreEquivalent(
+                        fields
+                            .Select(field => field.MemberName)
+                            .Append("BackgroundImageKey")
+                            .Distinct(),
+                        view.GetComponentsInChildren<ContentEditorFieldView>()
+                            .Select(field => field.Field.MemberName)
                     );
                 else
                     Assert.AreEqual(
@@ -1991,8 +2125,8 @@ namespace Rebellion.Tests.ContentEditor.Integration
                     .Single(row => row.Node.Key == "galaxy");
             Assert.IsTrue(
                 galaxy
-                    .Node.Children.Where(node => node.Record != null)
-                    .All(node => node.Depth == 1 && node.Record.Kind == "PlanetSector")
+                    .Node.Children.Where(node => node.Record?.Kind == "PlanetSector")
+                    .All(node => node.Depth == 1)
             );
             galaxy.OnPointerDown(
                 new PointerEventData(EventSystem.current)

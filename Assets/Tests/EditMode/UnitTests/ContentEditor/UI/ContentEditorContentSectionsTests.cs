@@ -254,7 +254,7 @@ namespace Rebellion.Tests.ContentEditor.UI
 
         [TestCase("facility-research", true)]
         [TestCase("diplomacy", false)]
-        public void IsFactionInterfaceField_NeutralMissionArtwork_FollowsTheSharedKeys(
+        public void IsFactionInterfaceField_NeutralMissionArtwork_LeavesIconsWithMissions(
             string asset,
             bool shared
         )
@@ -275,8 +275,12 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .Single(item => item.Value == "Pack/Shared/" + asset);
 
             Assert.AreEqual(
-                shared,
+                false,
                 ContentEditorContentSections.IsFactionInterfaceField(field, neutral: true)
+            );
+            Assert.AreEqual(
+                shared,
+                ContentEditorContentSections.IsFactionArtworkField(field, neutral: true)
             );
         }
 
@@ -392,13 +396,13 @@ namespace Rebellion.Tests.ContentEditor.UI
                 fields.Any(field => field.Value == "Pack/Factions/Alliance/asteroid-marker"),
                 "The removed mixed marker should not remain as an orphaned interface option."
             );
-            Assert.IsFalse(
+            Assert.IsTrue(
                 ContentEditorContentSections.IsFactionInterfaceField(
                     fields.Single(field =>
                         field.Value == "Pack/Shared/Strategy/UI/Windows/PlanetSector/star-unknown"
                     )
                 ),
-                "Shared artwork must not be presented as though changing one faction owns it."
+                "The theme owns its image assignment even when the referenced file is shared."
             );
             Assert.AreEqual(
                 "Planet sector",
@@ -415,7 +419,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 )
             );
             Assert.AreEqual(
-                "Shell artwork",
+                "Common controls",
                 ContentEditorContentSections.FactionArtworkCategory(
                     fields.Single(field => field.Value == "Pack/Factions/Alliance/save-icon")
                 )

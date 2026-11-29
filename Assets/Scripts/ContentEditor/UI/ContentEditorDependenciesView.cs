@@ -68,7 +68,7 @@ public sealed class ContentEditorDependenciesView : MonoBehaviour
             package => package.full_name,
             package =>
                 package.name.Replace('_', ' ')
-                + " — "
+                + " · "
                 + package.owner
                 + (package.is_deprecated ? " (deprecated)" : string.Empty),
             StringComparer.Ordinal

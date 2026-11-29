@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
@@ -31,6 +32,11 @@ public sealed class MessagesWindowView : MonoBehaviour, ICancelable
     private bool initialized;
     private bool renderedDetail;
     private bool renderedComposer;
+
+    /// <summary>
+    /// Gets the named source rectangles of the message detail panel.
+    /// </summary>
+    public IReadOnlyDictionary<string, RectInt> LayoutRegions => detailPanel.LayoutRegions;
 
     /// <summary>
     /// Raised when the semantic chat command is requested.
@@ -131,6 +137,23 @@ public sealed class MessagesWindowView : MonoBehaviour, ICancelable
     /// Raised when another semantic Messages tab is requested.
     /// </summary>
     internal event Action<MessagesWindowView, MessagesTab> TabRequested;
+
+    /// <summary>
+    /// Reports whether the selected message displays a content region.
+    /// </summary>
+    /// <param name="member">The layout member to inspect.</param>
+    /// <returns>Whether that region is displayed.</returns>
+    public bool IsRegionVisible(string member) => detailPanel.IsRegionVisible(member);
+
+    /// <summary>
+    /// Applies the faction's optional message layout to the detail panel.
+    /// </summary>
+    /// <param name="layout">The optional message-region bounds.</param>
+    public void ApplyLayout(MessagesWindowLayout layout)
+    {
+        EnsureInitialized();
+        detailPanel.ApplyLayout(layout);
+    }
 
     /// <summary>
     /// Applies a complete Messages presentation snapshot to the authored hierarchy.

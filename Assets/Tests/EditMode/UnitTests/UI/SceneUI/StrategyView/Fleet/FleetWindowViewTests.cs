@@ -93,6 +93,67 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Fleet
         }
 
         [Test]
+        public void ApplyLayout_NarrowUnitList_KeepsTheWholeDetailCardInTheViewport()
+        {
+            _view.ApplyLayout(
+                new FleetWindowLayout
+                {
+                    UnitListArea = new SourceRectLayout
+                    {
+                        X = 104,
+                        Y = 125,
+                        Width = 60,
+                        Height = 166,
+                    },
+                }
+            );
+            _view.Render(
+                CreateRenderData(
+                    true,
+                    new[] { CreateFleetRow("Fleet", true) },
+                    new[] { CreateDetailItem("Ship") }
+                )
+            );
+
+            ScrollAreaView scroll = FindComponent<ScrollAreaView>("DetailItemsScrollArea");
+            RectInt card = FindDetailItems().Single().GetSelectionBounds();
+            Assert.LessOrEqual(card.xMax, scroll.ViewportWidth);
+        }
+
+        [Test]
+        public void ApplyLayout_BannerBoundsChange_AllLayersMoveAndReturnToTheirDefaults()
+        {
+            RectTransform[] layers =
+            {
+                FindComponent<RawImage>("BannerImage").rectTransform,
+                FindComponent<RawImage>("BannerEnrouteOverlayImage").rectTransform,
+                FindComponent<RawImage>("BannerDamagedOverlayImage").rectTransform,
+            };
+            RectInt[] authored = layers.Select(UILayout.GetSourceRect).ToArray();
+            RectInt bounds = new RectInt(120, 48, 75, 32);
+
+            _view.ApplyLayout(
+                new FleetWindowLayout
+                {
+                    BannerArea = new SourceRectLayout
+                    {
+                        X = bounds.x,
+                        Y = bounds.y,
+                        Width = bounds.width,
+                        Height = bounds.height,
+                    },
+                }
+            );
+
+            foreach (RectTransform layer in layers)
+                Assert.AreEqual(bounds, UILayout.GetSourceRect(layer));
+
+            _view.ApplyLayout(null);
+
+            CollectionAssert.AreEqual(authored, layers.Select(UILayout.GetSourceRect));
+        }
+
+        [Test]
         public void Render_TreeConnector_DrawsTwoContinuousSegments()
         {
             _view.Render(
