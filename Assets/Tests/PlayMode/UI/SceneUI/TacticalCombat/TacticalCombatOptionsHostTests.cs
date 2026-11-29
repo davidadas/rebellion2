@@ -20,6 +20,8 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
     [TestFixture]
     public sealed class TacticalCombatOptionsHostTests
     {
+        private static readonly Color32 _backdropColor = new(0, 0, 0, 204);
+
         private GameObject _sourceRoot;
         private TacticalCombatView _view;
         private TacticalCombatSession _session;
@@ -66,6 +68,7 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
                 _view,
                 desktopRect,
                 null,
+                _backdropColor,
                 (_, _, _) => _options
             );
         }
@@ -100,7 +103,11 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
             Canvas overlay = _view.transform.Find("Combat application menu").GetComponent<Canvas>();
             Assert.Greater(overlay.sortingOrder, canvas.sortingOrder);
             Assert.IsTrue(overlay.gameObject.activeInHierarchy);
-            Assert.IsTrue(overlay.GetComponentInChildren<Image>().raycastTarget);
+            Image backdrop = overlay.transform.Find("Modal backdrop").GetComponent<Image>();
+            Assert.AreEqual(_backdropColor, (Color32)backdrop.color);
+            Assert.AreEqual(Vector2.zero, backdrop.rectTransform.anchorMin);
+            Assert.AreEqual(Vector2.one, backdrop.rectTransform.anchorMax);
+            Assert.IsTrue(backdrop.raycastTarget);
         }
 
         [UnityTest]
@@ -114,6 +121,7 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
 
             Assert.IsTrue(_session.IsPaused);
             Assert.IsTrue(_view.Viewport.GetComponentInParent<Canvas>().enabled);
+            Assert.IsFalse(_view.transform.Find("Combat application menu").gameObject.activeSelf);
         }
 
         [UnityTest]

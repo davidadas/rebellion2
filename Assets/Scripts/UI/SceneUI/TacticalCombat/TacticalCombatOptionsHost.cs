@@ -32,6 +32,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         /// <param name="view">The battle view retained beneath the Options overlay.</param>
         /// <param name="sourceDesktop">The application's authored window desktop.</param>
         /// <param name="contentAssets">The content source for the Options window.</param>
+        /// <param name="backdropColor">The application's authored modal dim color.</param>
         /// <param name="createOptions">Creates the application menu against this host's desktop and invalidation callback.</param>
         public TacticalCombatOptionsHost(
             TacticalCombatController combat,
@@ -39,6 +40,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             TacticalCombatView view,
             RectTransform sourceDesktop,
             IContentAssetSource contentAssets,
+            Color backdropColor,
             Func<Transform, UIWindowManager, Action, IOptionsMenuPresenter> createOptions
         )
         {
@@ -79,7 +81,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                 scaler.scaleFactor = sourceScaler.scaleFactor;
 
                 GameObject blocker = new GameObject(
-                    "Modal input blocker",
+                    "Modal backdrop",
                     typeof(RectTransform),
                     typeof(Image)
                 );
@@ -88,7 +90,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                 blockerRect.anchorMin = Vector2.zero;
                 blockerRect.anchorMax = Vector2.one;
                 blockerRect.offsetMin = blockerRect.offsetMax = Vector2.zero;
-                blocker.GetComponent<Image>().color = Color.clear;
+                blocker.GetComponent<Image>().color = backdropColor;
 
                 GameObject desktop = new GameObject(
                     "Window desktop",

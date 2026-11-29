@@ -4349,6 +4349,7 @@ public sealed class StrategyController
                 view,
                 (RectTransform)strategyWindowManager.transform,
                 bootstrap.GetContentAssets(),
+                strategyWindowLayerView.ModalBackgroundDimColor,
                 (parent, windows, invalidate) =>
                     new OptionsMenuController(
                         strategyWindowLayerView.OptionsMenuWindowPrefab,

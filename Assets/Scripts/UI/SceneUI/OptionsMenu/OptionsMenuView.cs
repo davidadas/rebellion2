@@ -142,9 +142,15 @@ public sealed class OptionsMenuView : MonoBehaviour, IContentInitializable
     private int _graphicsContentHeight;
 
     [SerializeField]
-    private int _graphicsScrollStep;
+    private int _settingsScrollStep;
 
     [Header("Gameplay page")]
+    [SerializeField]
+    private ScrollAreaView _gameplayScrollArea;
+
+    [SerializeField]
+    private int _gameplayContentHeight;
+
     [SerializeField]
     private OptionsToggleRowView[] _gameplayRows = Array.Empty<OptionsToggleRowView>();
 
@@ -187,6 +193,9 @@ public sealed class OptionsMenuView : MonoBehaviour, IContentInitializable
     [Header("Mods page")]
     [SerializeField]
     private ScrollAreaView _modsScrollArea;
+
+    [SerializeField]
+    private int _modsViewportHeight;
 
     [SerializeField]
     private OptionsToggleRowView _modRowTemplate;
@@ -297,6 +306,8 @@ public sealed class OptionsMenuView : MonoBehaviour, IContentInitializable
             data.ActiveTab == OptionsMenuTab.SaveLoad && _previousTab != OptionsMenuTab.SaveLoad;
         bool resetGraphicsScroll =
             data.ActiveTab == OptionsMenuTab.Graphics && _previousTab != OptionsMenuTab.Graphics;
+        bool resetGameplayScroll =
+            data.ActiveTab == OptionsMenuTab.Gameplay && _previousTab != OptionsMenuTab.Gameplay;
         bool resetControlsScroll =
             data.ActiveTab == OptionsMenuTab.Controls && _previousTab != OptionsMenuTab.Controls;
         bool resetModsScroll =
@@ -313,7 +324,7 @@ public sealed class OptionsMenuView : MonoBehaviour, IContentInitializable
         switch (data.ActiveTab)
         {
             case OptionsMenuTab.Gameplay:
-                RenderGameplayPage(data);
+                RenderGameplayPage(data, resetGameplayScroll);
                 break;
             case OptionsMenuTab.UserInterface:
                 RenderUserInterfacePage(data);
@@ -336,6 +347,9 @@ public sealed class OptionsMenuView : MonoBehaviour, IContentInitializable
         }
         _previousTab = data.ActiveTab;
         gameObject.SetActive(true);
+        LayoutRebuilder.ForceRebuildLayoutImmediate(
+            (RectTransform)_settingsActions.transform.parent
+        );
     }
 
     /// <summary>
@@ -407,8 +421,14 @@ public sealed class OptionsMenuView : MonoBehaviour, IContentInitializable
     /// Applies behavior-toggle values to the Gameplay page.
     /// </summary>
     /// <param name="data">The data.</param>
-    private void RenderGameplayPage(OptionsMenuRenderData data)
+    /// <param name="resetScroll">Whether the page was just entered.</param>
+    private void RenderGameplayPage(OptionsMenuRenderData data, bool resetScroll)
     {
+        _gameplayScrollArea.SetContentHeight(
+            _gameplayContentHeight,
+            _settingsScrollStep,
+            resetScroll
+        );
         _gameLaunchSpeedDropdown.SetValueWithoutNotify((int)data.GameLaunchSpeed);
         _gameLaunchSpeedDropdown.RefreshShownValue();
         foreach (OptionsToggleRowView row in _gameplayRows)
@@ -499,7 +519,7 @@ public sealed class OptionsMenuView : MonoBehaviour, IContentInitializable
     {
         _graphicsScrollArea.SetContentHeight(
             _graphicsContentHeight,
-            _graphicsScrollStep,
+            _settingsScrollStep,
             resetScroll
         );
         foreach (OptionsToggleRowView row in _tacticalRows)
@@ -576,11 +596,12 @@ public sealed class OptionsMenuView : MonoBehaviour, IContentInitializable
             : $"{loadedCount} {(loadedCount == 1 ? "MOD" : "MODS")} LOADED";
         UILayout.SetTextContent(_modsStatusTextField, status);
 
+        const int rowStride = 20;
         for (int index = 0; index < data.Mods.Count; index++)
         {
             OptionsToggleRowView row = GetModRow(index);
             OptionsModRow mod = data.Mods[index];
-            UILayout.SetSourcePosition(row.transform as RectTransform, 0, index * 20);
+            UILayout.SetSourcePosition(row.transform as RectTransform, 0, index * rowStride);
             if (mod.HasError)
                 row.RenderError(mod.DisplayName);
             else
@@ -590,7 +611,22 @@ public sealed class OptionsMenuView : MonoBehaviour, IContentInitializable
         for (int index = data.Mods.Count; index < _modRows.Count; index++)
             _modRows[index].gameObject.SetActive(false);
 
-        _modsScrollArea.SetContentHeight(data.Mods.Count * 20, 20, resetScroll);
+        bool hasMods = data.Mods.Count > 0;
+        _modsScrollArea.gameObject.SetActive(hasMods);
+        int bottom = UILayout.GetSourceRect(_modsStatusTextField.rectTransform).yMax;
+        if (hasMods)
+        {
+            RectTransform list = (RectTransform)_modsScrollArea.transform;
+            int rowHeight = UILayout.GetSourceRect((RectTransform)_modRowTemplate.transform).height;
+            int contentHeight = (data.Mods.Count - 1) * rowStride + rowHeight;
+            _modsScrollArea.SetViewportHeight(Mathf.Min(contentHeight, _modsViewportHeight));
+            _modsScrollArea.SetContentHeight(contentHeight, rowStride, resetScroll);
+            bottom = UILayout.GetSourceRect(list).yMax;
+        }
+        ((RectTransform)_modsPage.transform).SetSizeWithCurrentAnchors(
+            RectTransform.Axis.Vertical,
+            bottom
+        );
     }
 
     /// <summary>
@@ -1181,9 +1217,11 @@ public sealed class OptionsMenuView : MonoBehaviour, IContentInitializable
             throw new MissingReferenceException($"{name} is missing the confirm dialog.");
         if (_resolutionValueField == null || _fullScreenValueField == null)
             throw new MissingReferenceException($"{name} is missing a Graphics value field.");
+        if (_gameplayScrollArea == null || _gameplayContentHeight <= 0)
+            throw new MissingReferenceException($"{name} is missing its Gameplay scroll content.");
         if (_graphicsScrollArea == null)
             throw new MissingReferenceException($"{name} is missing its Graphics scroll area.");
-        if (_graphicsContentHeight <= 0 || _graphicsScrollStep <= 0)
+        if (_graphicsContentHeight <= 0 || _settingsScrollStep <= 0)
             throw new MissingReferenceException($"{name} has invalid Graphics layout metrics.");
         int graphicsSettingCount = Enum.GetValues(typeof(UserGraphicsSetting)).Length;
         if (

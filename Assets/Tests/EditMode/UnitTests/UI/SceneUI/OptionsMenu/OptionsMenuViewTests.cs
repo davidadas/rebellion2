@@ -120,9 +120,7 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         [Test]
         public void TryCancelLegalDocuments_OpenReader_ClosesReaderWithoutClosingOptions()
         {
-            Button legal = _root
-                .transform.Find("ContentRoot/GameplayPage/LegalDocumentsButton")
-                .GetComponent<Button>();
+            Button legal = GetField<Button>("_legalDocumentsButton");
             LegalDocumentsView reader = _root.GetComponentInChildren<LegalDocumentsView>(true);
             legal.onClick.Invoke();
 
@@ -613,6 +611,32 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
                 "Pack/Shared/Strategy/UI/ContextMenus/context-menu-check-mark",
                 checkmark.GetComponent<ContentTextureBinding>().Address
             );
+        }
+
+        [TestCase(OptionsMenuTab.Gameplay, "GameplayPage")]
+        [TestCase(OptionsMenuTab.Graphics, "GraphicsPage")]
+        [TestCase(OptionsMenuTab.Audio, "AudioPage")]
+        [TestCase(OptionsMenuTab.UserInterface, "UserInterfacePage")]
+        [TestCase(OptionsMenuTab.Controls, "ControlsPage")]
+        [TestCase(OptionsMenuTab.Mods, "ModsPage")]
+        public void Render_SettingsPage_UsesSharedGapAboveActions(OptionsMenuTab tab, string name)
+        {
+            _view.Render(CreateRenderDataForTab(tab, statusMessage: "Settings applied."));
+
+            GameObject footer = GetField<GameObject>("_settingsActions");
+            RectTransform pane = (RectTransform)footer.transform.parent;
+            RectInt page = UILayout.GetSourceRect((RectTransform)pane.Find(name));
+            RectInt actions = UILayout.GetSourceRect((RectTransform)footer.transform);
+            RectInt apply = UILayout.GetSourceRect(
+                (RectTransform)GetField<Button>("_applyButton").transform
+            );
+            RectInt status = UILayout.GetSourceRect(
+                GetField<TextMeshProUGUI>("_settingsStatusTextField").rectTransform
+            );
+
+            Assert.AreEqual(12, actions.y + apply.y - page.yMax);
+            Assert.Greater(status.y, apply.yMax);
+            Assert.LessOrEqual(actions.yMax, pane.rect.height);
         }
 
         [Test]
