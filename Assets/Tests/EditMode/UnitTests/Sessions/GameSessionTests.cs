@@ -2517,16 +2517,6 @@ namespace Rebellion.Tests.Gameplay
             );
             Mission mission = game.GetSceneNodesByType<Mission>().Single();
             officer.Movement = null;
-            Fleet enemyFleet = new Fleet { InstanceID = "enemy-fleet", OwnerInstanceID = "rebels" };
-            CapitalShip enemyShip = new CapitalShip
-            {
-                InstanceID = "enemy-ship",
-                OwnerInstanceID = "rebels",
-                DetectionRating = 100,
-                ManufacturingStatus = ManufacturingStatus.Complete,
-            };
-            game.AttachNode(enemyFleet, planet);
-            game.AttachNode(enemyShip, enemyFleet);
             game.Config.ProbabilityTables.Mission.Foil = new Dictionary<int, int>
             {
                 { -1000, 100 },
@@ -4333,7 +4323,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         /// <summary>
-        /// Creates a paused officer mission originating aboard a friendly ship over an enemy planet.
+        /// Creates a paused officer mission originating aboard a friendly ship in contested orbit.
         /// </summary>
         /// <returns>The game, target planet, friendly ship, officer, and sabotage target.</returns>
         private static (
@@ -4362,6 +4352,18 @@ namespace Rebellion.Tests.Gameplay
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
             game.AttachNode(ship, fleet);
+            Fleet enemyFleet = new Fleet { InstanceID = "enemy-fleet", OwnerInstanceID = "rebels" };
+            game.AttachNode(enemyFleet, planet);
+            game.AttachNode(
+                new CapitalShip
+                {
+                    InstanceID = "enemy-ship",
+                    OwnerInstanceID = "rebels",
+                    DetectionRating = 100,
+                    ManufacturingStatus = ManufacturingStatus.Complete,
+                },
+                enemyFleet
+            );
             Officer officer = EntityFactory.CreateOfficer("Needa", "empire");
             game.AttachNode(officer, ship);
             Regiment target = new Regiment

@@ -737,22 +737,15 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreNotEqual(officer.Movement.MovementGroupID, decoy.Movement.MovementGroupID);
         }
 
-        [Test]
-        public void InitiateMission_DecoyKilledAtDeparture_RemovesDecoyFromMission()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void InitiateMission_DecoyDepartingHostileSystem_ExposesOnlySurfaceDecoy(
+            bool aboardShip
+        )
         {
-            var (game, planet, spy, defender, movement) = BuildDetectionScene();
+            var (game, planet, spy, _, movement) = BuildDetectionScene();
             planet.VisitingFactionIDs.Add("empire");
-            Fleet fleet = EntityFactory.CreateFleet("departure-fleet", "empire");
-            game.AttachNode(fleet, planet);
-            CapitalShip carrier = new CapitalShip
-            {
-                InstanceID = "departure-carrier",
-                OwnerInstanceID = "empire",
-                RegimentCapacity = 2,
-                ManufacturingStatus = ManufacturingStatus.Complete,
-            };
-            game.AttachNode(carrier, fleet);
-            game.MoveNode(spy, carrier);
+            game.DeleteNode(planet.GetChildren<Fleet>().Single());
             SpecialForces decoy = new SpecialForces
             {
                 InstanceID = "departure-decoy",
@@ -760,7 +753,28 @@ namespace Rebellion.Tests.Gameplay
                 ManufacturingStatus = ManufacturingStatus.Complete,
                 AllowedMissionTypeIDs = new List<string> { EspionageMission.MissionTypeID },
             };
-            game.AttachNode(decoy, carrier);
+            if (aboardShip)
+            {
+                Fleet fleet = EntityFactory.CreateFleet("departure-fleet", "empire");
+                CapitalShip ship = new CapitalShip
+                {
+                    InstanceID = "departure-ship",
+                    OwnerInstanceID = "empire",
+                    RegimentCapacity = 1,
+                    ManufacturingStatus = ManufacturingStatus.Complete,
+                };
+                game.AttachNode(fleet, planet);
+                game.AttachNode(ship, fleet);
+                game.MoveNode(spy, ship);
+                game.AttachNode(decoy, ship);
+            }
+            else
+            {
+                planet.OwnerInstanceID = "empire";
+                game.MoveNode(spy, planet);
+                game.AttachNode(decoy, planet);
+                planet.OwnerInstanceID = "rebels";
+            }
             SetDecoyTable(game, new Dictionary<int, int> { { -1000, 0 } });
             SetFoilTable(game, new Dictionary<int, int> { { -1000, 0 } });
             SetEvasionTable(game, new Dictionary<int, int> { { -1000, 0 } });
@@ -783,13 +797,14 @@ namespace Rebellion.Tests.Gameplay
                 )
             );
 
-            Assert.IsTrue(
+            Assert.AreEqual(
+                !aboardShip,
                 results
                     .OfType<GameObjectDestroyedResult>()
                     .Any(result => result.DestroyedObject == decoy)
             );
             Mission mission = results.OfType<MissionStartedResult>().Single().Mission;
-            CollectionAssert.DoesNotContain(mission.GetDecoyParticipants(true), decoy);
+            Assert.AreEqual(aboardShip, mission.GetDecoyParticipants(true).Contains(decoy));
         }
 
         [Test]
@@ -5065,6 +5080,72 @@ namespace Rebellion.Tests.Gameplay
                 .Single(result => result.Outcome == MissionOutcome.Foiled);
             Assert.AreEqual(completed.MissionInstanceID, capture.MissionInstanceID);
             Assert.IsFalse(completed.CanContinue);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void InitiateMission_RepeatingEspionageWithHostileGarrison_ChecksSurfaceSpiesOnly(
+            bool aboardShip
+        )
+        {
+            var (game, origin, officer, _, movement) = BuildDetectionScene();
+            Planet target = officer.GetParentOfType<Planet>();
+            target.AddVisitor("empire");
+            game.DeleteNode(origin.GetChildren<Fleet>().Single());
+            SpecialForces spies = new SpecialForces
+            {
+                InstanceID = "spies",
+                OwnerInstanceID = "empire",
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                AllowedMissionTypeIDs = new List<string> { EspionageMission.MissionTypeID },
+            };
+            if (aboardShip)
+            {
+                Fleet fleet = EntityFactory.CreateFleet("departure-fleet", "empire");
+                CapitalShip ship = new CapitalShip
+                {
+                    InstanceID = "departure-ship",
+                    OwnerInstanceID = "empire",
+                    RegimentCapacity = 1,
+                    ManufacturingStatus = ManufacturingStatus.Complete,
+                };
+                game.AttachNode(fleet, origin);
+                game.AttachNode(ship, fleet);
+                game.AttachNode(spies, ship);
+            }
+            else
+            {
+                origin.OwnerInstanceID = "empire";
+                game.AttachNode(spies, origin);
+                origin.OwnerInstanceID = "rebels";
+            }
+
+            SetFoilTable(game, new Dictionary<int, int> { { -1000, 100 } });
+            SetEvasionTable(game, new Dictionary<int, int> { { -1000, 100 } });
+            MissionCommands system = TestSystems.CreateMissionCommands(
+                game,
+                new FixedRNG(0.01),
+                movement
+            );
+            List<GameResult> results = new();
+            system.ResultsProduced += results.AddRange;
+
+            Assert.IsTrue(
+                system.InitiateMission(
+                    CreateContext(EspionageMission.MissionTypeID, spies, target, isRepeating: true)
+                )
+            );
+
+            Assert.AreEqual(
+                aboardShip,
+                spies.Movement?.DestinationPlanetInstanceID == target.InstanceID
+            );
+            Assert.AreEqual(
+                !aboardShip,
+                results
+                    .OfType<MissionCompletedResult>()
+                    .Any(result => result.Outcome == MissionOutcome.Foiled)
+            );
         }
 
         [Test]
