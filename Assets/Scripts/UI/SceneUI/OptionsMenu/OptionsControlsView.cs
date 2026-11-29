@@ -173,7 +173,12 @@ public sealed class OptionsControlsView : MonoBehaviour
             _rows[index].Root.gameObject.SetActive(false);
 
         int contentHeight = visibleCount == 0 ? top : top - (rowStride - rowBounds.height);
-        _scrollArea.SetContentHeight(contentHeight, rowStride, resetScroll);
+        _scrollArea.SetContentHeight(
+            contentHeight,
+            rowStride,
+            resetScroll,
+            preserveScrollOffset: true
+        );
     }
 
     /// <summary>

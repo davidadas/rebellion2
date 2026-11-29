@@ -619,7 +619,7 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         [TestCase(OptionsMenuTab.UserInterface, "UserInterfacePage")]
         [TestCase(OptionsMenuTab.Controls, "ControlsPage")]
         [TestCase(OptionsMenuTab.Mods, "ModsPage")]
-        public void Render_SettingsPage_KeepsFooterAndContentBoundsFixed(
+        public void Render_SettingsPage_FitsSharedContentAndKeepsActionsFixed(
             OptionsMenuTab tab,
             string name
         )
@@ -633,54 +633,76 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             RectTransform defaults = (RectTransform)GetField<Button>("_defaultsButton").transform;
             RectInt applyBounds = UILayout.GetSourceRect(apply, pane);
             RectInt defaultsBounds = UILayout.GetSourceRect(defaults, pane);
-            RectInt contentBounds = UILayout.GetSourceRect(
-                (RectTransform)pane.Find("GraphicsPage")
-            );
+            RectTransform content = GetField<RectTransform>("_settingsContent");
+            RectInt emptyContent = UILayout.GetSourceRect(content, pane);
 
             _view.Render(CreateRenderDataForTab(tab, statusMessage: "Settings applied."));
 
-            RectTransform currentPage = (RectTransform)pane.Find(name);
-            RectInt page = UILayout.GetSourceRect(currentPage);
+            RectTransform currentPage = (RectTransform)content.Find(name);
+            RectInt contentBounds = UILayout.GetSourceRect(content, pane);
+            RectTransform status = GetField<TextMeshProUGUI>(
+                "_settingsStatusTextField"
+            ).rectTransform;
             Assert.AreEqual(339, applyBounds.y);
             Assert.AreEqual(applyBounds, UILayout.GetSourceRect(apply, pane));
             Assert.AreEqual(defaultsBounds, UILayout.GetSourceRect(defaults, pane));
-            Assert.AreEqual(contentBounds, page);
+            Assert.AreEqual(content.rect.size, currentPage.rect.size);
+            Assert.Greater(status.rect.height, 0f);
+            Assert.AreEqual(emptyContent.height - status.rect.height, contentBounds.height);
             foreach (ScrollAreaView scroll in currentPage.GetComponentsInChildren<ScrollAreaView>())
-                Assert.AreEqual(page.yMax, UILayout.GetSourceRect(scroll.ViewportRoot, pane).yMax);
+                Assert.AreEqual(
+                    contentBounds.yMax,
+                    UILayout.GetSourceRect(scroll.ViewportRoot, pane).yMax
+                );
             foreach (RectTransform child in currentPage)
                 if (child.gameObject.activeSelf)
-                    Assert.LessOrEqual(UILayout.GetSourceRect(child, pane).yMax, page.yMax);
-            Assert.AreEqual(12, applyBounds.y - page.yMax);
+                    Assert.LessOrEqual(
+                        UILayout.GetSourceRect(child, pane).yMax,
+                        contentBounds.yMax
+                    );
+
+            _view.Render(CreateRenderDataForTab(tab));
+
+            Assert.AreEqual(emptyContent, UILayout.GetSourceRect(content, pane));
+            Assert.AreEqual(12, applyBounds.y - emptyContent.yMax);
+            Assert.AreEqual(applyBounds, UILayout.GetSourceRect(apply, pane));
         }
 
         [Test]
-        public void Render_ControlsStatusMessage_FitsAboveViewport()
+        public void Render_ControlsStatusMessage_WrapsBelowViewportAndKeepsScrollPosition()
         {
             OptionsBindingRow[] bindings = Enumerable
                 .Range(0, 24)
                 .Select(index => new OptionsBindingRow("Strategy", $"Action {index}", "A"))
                 .ToArray();
+            _view.Render(CreateRenderDataForTab(OptionsMenuTab.Controls, bindings: bindings));
+            ScrollAreaView scroll = _view.Controls.GetComponentInChildren<ScrollAreaView>();
+            scroll.VerticalNormalizedPosition = 0.5f;
+            float offset = scroll.ContentRoot.anchoredPosition.y;
+
             _view.Render(
                 CreateRenderDataForTab(
                     OptionsMenuTab.Controls,
                     bindings: bindings,
-                    statusMessage: "Couldn't change this shortcut. Your previous bindings were restored. Try again.",
+                    statusMessage: "Couldn't change this shortcut. Your previous bindings were restored.\nTry again.",
                     statusIsError: true
                 )
             );
-            RectTransform viewport = _root
-                .GetComponentsInChildren<ScrollAreaView>(true)
-                .Single(area => area.name == "ControlsScrollArea")
-                .ViewportRoot;
             TextMeshProUGUI status = GetField<TextMeshProUGUI>("_settingsStatusTextField");
-            status.ForceMeshUpdate();
+            float width = status.rectTransform.rect.width;
+            float singleLineHeight = status
+                .GetPreferredValues("Settings applied.", width, Mathf.Infinity)
+                .y;
+            float messageHeight = status.GetPreferredValues(status.text, width, Mathf.Infinity).y;
             Vector3[] viewportCorners = new Vector3[4];
             Vector3[] statusCorners = new Vector3[4];
-            viewport.GetWorldCorners(viewportCorners);
+            scroll.ViewportRoot.GetWorldCorners(viewportCorners);
             status.rectTransform.GetWorldCorners(statusCorners);
 
-            Assert.IsFalse(status.isTextOverflowing);
-            Assert.GreaterOrEqual(statusCorners[0].y, viewportCorners[1].y);
+            Assert.Greater(messageHeight, singleLineHeight);
+            Assert.GreaterOrEqual(status.rectTransform.rect.height, messageHeight);
+            Assert.GreaterOrEqual(viewportCorners[0].y, statusCorners[1].y);
+            Assert.AreEqual(offset, scroll.ContentRoot.anchoredPosition.y, 0.01f);
         }
 
         [Test]
@@ -1014,7 +1036,7 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         }
 
         [Test]
-        public void Render_StatusMessage_TemporarilyUsesTheTabHeading()
+        public void Render_StatusMessage_ShowsFooterFeedbackWhileKeepingTheHeading()
         {
             _view.Render(
                 CreateRenderDataForTab(OptionsMenuTab.Gameplay, statusMessage: "Settings applied.")
@@ -1025,7 +1047,8 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             Assert.AreEqual("Settings applied.", status.text);
             Assert.AreEqual(HorizontalAlignmentOptions.Center, status.horizontalAlignment);
             Assert.IsTrue(status.gameObject.activeSelf);
-            Assert.IsFalse(heading.gameObject.activeSelf);
+            Assert.IsTrue(heading.gameObject.activeSelf);
+            Assert.AreEqual("GAMEPLAY", heading.text);
 
             _view.Render(CreateRenderDataForTab(OptionsMenuTab.Gameplay));
 
