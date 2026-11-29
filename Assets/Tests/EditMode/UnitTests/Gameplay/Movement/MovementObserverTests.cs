@@ -9,8 +9,10 @@ using Rebellion.Game.FogOfWar;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Missions;
 using Rebellion.Game.Results;
+using Rebellion.Game.Scripting;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
+using Rebellion.Gameplay.Scripting;
 using Rebellion.SceneGraph;
 using Rebellion.Util.Random;
 
@@ -19,6 +21,72 @@ namespace Rebellion.Tests.Gameplay
     [TestFixture]
     public class MovementObserverTests
     {
+        [Test]
+        public void HandleResults_OfficerReactivatedAfterLosingPlanet_StartsTransitToNearestSafePlanet()
+        {
+            var scene = BuildBlockadeRetargetingScene();
+            Officer officer = EntityFactory.CreateOfficer("officer", "empire");
+            scene.game.AttachNode(officer, scene.origin);
+            scene.game.SetNodeEnabled(officer, false);
+            scene.game.ChangeOwnership(scene.origin, "rebels");
+            AddBlockadingFleet(scene.game, scene.blockadedDestination);
+
+            ReactivateOfficer(scene.game, scene.resultBus, officer);
+
+            Assert.AreSame(scene.nearestSafeDestination, officer.GetParent());
+            Assert.IsNotNull(officer.Movement);
+            Assert.AreEqual(scene.origin.GetPosition(), officer.Movement.OriginPosition);
+            Assert.AreEqual("officer-returns", officer.Movement.SourceEventInstanceID);
+        }
+
+        [Test]
+        public void HandleResults_OfficerReactivatedOnFriendlyPlanet_RemainsAtStation()
+        {
+            var scene = BuildBlockadeRetargetingScene();
+            Officer officer = EntityFactory.CreateOfficer("officer", "empire");
+            scene.game.AttachNode(officer, scene.origin);
+            scene.game.SetNodeEnabled(officer, false);
+
+            ReactivateOfficer(scene.game, scene.resultBus, officer);
+
+            Assert.AreSame(scene.origin, officer.GetParent());
+            Assert.IsNull(officer.Movement);
+        }
+
+        [Test]
+        public void HandleResults_CaptiveReactivatedOnCaptorPlanet_RemainsInCustody()
+        {
+            var scene = BuildBlockadeRetargetingScene();
+            Officer officer = EntityFactory.CreateOfficer("officer", "rebels");
+            officer.IsCaptured = true;
+            officer.CaptorInstanceID = "empire";
+            scene.game.AttachNode(officer, scene.origin);
+            scene.game.SetNodeEnabled(officer, false);
+
+            ReactivateOfficer(scene.game, scene.resultBus, officer);
+
+            Assert.IsTrue(officer.IsCaptured);
+            Assert.AreSame(scene.origin, officer.GetParent());
+            Assert.IsNull(officer.Movement);
+        }
+
+        [Test]
+        public void HandleResults_OfficerReactivatedWhileInTransit_PreservesMovement()
+        {
+            var scene = BuildBlockadeRetargetingScene();
+            Officer officer = EntityFactory.CreateOfficer("officer", "empire");
+            scene.game.AttachNode(officer, scene.origin);
+            scene.movement.RequestMove(officer, scene.blockadedDestination);
+            MovementState existingMovement = officer.Movement;
+            scene.game.SetNodeEnabled(officer, false);
+            scene.game.ChangeOwnership(scene.blockadedDestination, "rebels");
+
+            ReactivateOfficer(scene.game, scene.resultBus, officer);
+
+            Assert.IsNotNull(existingMovement);
+            Assert.AreSame(existingMovement, officer.Movement);
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void HandleResults_PreviousBlockadedLocationWithCarrier_PrefersCarrier(
@@ -1605,6 +1673,35 @@ namespace Rebellion.Tests.Gameplay
                 )
             );
             Assert.AreSame(scene.carrier, fighter.GetParent());
+        }
+
+        /// <summary>
+        /// Runs the reactivation action and publishes its results.
+        /// </summary>
+        /// <param name="game">The simulation state.</param>
+        /// <param name="resultBus">The bus connected to the movement observer.</param>
+        /// <param name="officer">The officer to reactivate.</param>
+        private static void ReactivateOfficer(
+            GameRoot game,
+            GameResultBus resultBus,
+            Officer officer
+        )
+        {
+            const string eventID = "officer-returns";
+            GameActionCommands commands = new GameActionCommands(game, game.Random);
+            resultBus.Publish(
+                commands.Execute(
+                    new[]
+                    {
+                        new SetNodeStateAction
+                        {
+                            InstanceID = officer.InstanceID,
+                            State = SceneNodeState.Active,
+                        },
+                    },
+                    new GameEvaluationContext(eventID, sourceEventInstanceID: eventID)
+                )
+            );
         }
 
         /// <summary>
