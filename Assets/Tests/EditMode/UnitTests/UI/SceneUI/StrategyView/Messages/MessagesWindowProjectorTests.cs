@@ -229,6 +229,32 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
         }
 
         [Test]
+        public void Project_UncategorizedMessage_RendersWithoutCategoryIcon()
+        {
+            Message message = new StatusMessage(MessageType.Uncategorized, "Notice", "Notice")
+            {
+                InstanceID = "notice",
+            };
+
+            MessagesWindowRenderData data = MessagesWindowProjector.Project(
+                _uiContext,
+                new[] { message },
+                MessagesTab.All,
+                false,
+                message.InstanceID,
+                new[] { message.InstanceID },
+                false,
+                false,
+                0,
+                0
+            );
+
+            MessageWindowRowRenderData row = data.IndexPanel.Rows.Single();
+            Assert.IsNull(row.SelectedIconTexture);
+            Assert.IsNull(row.NormalIconTexture);
+        }
+
+        [Test]
         public void Project_FactionSpecificCommandLayouts_ReturnsEveryAuthoredButtonRectangle()
         {
             _theme.CloseButton.SourceLayout = CreateSourceLayout(426, 21, 44, 41);

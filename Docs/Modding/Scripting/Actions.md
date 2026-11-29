@@ -526,6 +526,8 @@ Deactivating an assigned participant withdraws them to the mission location if i
 or to a valid return location. The mission continues if the remaining team still qualifies.
 Participants in transit must arrive before they can be withdrawn this way.
 Reactivate a returning unit before placing or sending it.
+When reactivated on a nonfriendly planet, a free officer who is stationary travels to the nearest
+safe friendly planet if one is available.
 
 **Required options**
 

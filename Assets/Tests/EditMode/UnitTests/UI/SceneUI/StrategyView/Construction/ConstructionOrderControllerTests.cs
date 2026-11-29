@@ -254,16 +254,38 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Construction
         }
 
         [Test]
-        public void GetBuildEstimates_StationaryTemplate_ReturnsCompletionWithoutDeployment()
+        public void GetBuildEstimates_UnownedBuilding_ReturnsDeliveryTime(
+            [Values(
+                BuildingType.Mine,
+                BuildingType.Refinery,
+                BuildingType.ConstructionFacility,
+                BuildingType.Shipyard,
+                BuildingType.TrainingFacility,
+                BuildingType.Defense,
+                BuildingType.Weapon
+            )]
+                BuildingType buildingType,
+            [Values(false, true)] bool remote
+        )
         {
             const string ownerId = "owner";
-            GameRoot game = TestGame.Create(TestConfig.Create());
+            GameConfig config = TestConfig.Create();
+            config.Movement.DistanceDivisor = 5;
+            config.Movement.DefaultPersonnelHyperdrive = 100;
+            GameRoot game = TestGame.Create(config);
             game.GetFactions().Add(new Faction { InstanceID = ownerId });
             GalaxyPlanetSector sector = new GalaxyPlanetSector { InstanceID = "sector" };
             game.AttachNode(sector, game.GetGalaxyMap());
             Planet producer = CreatePlanet("producer", ownerId, 10);
             game.AttachNode(producer, sector);
             game.AttachNode(CreateConstructionFacility(ownerId), producer);
+            Planet destination = producer;
+            if (remote)
+            {
+                destination = CreatePlanet("destination", ownerId, 10);
+                destination.PositionX = 100;
+                game.AttachNode(destination, sector);
+            }
             FleetCommands fleetSystem = new FleetCommands(game);
             MovementCommands movement = new MovementCommands(
                 game,
@@ -285,13 +307,13 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Construction
             {
                 InstanceID = "template",
                 ConstructionCost = 10,
-                BuildingType = BuildingType.Mine,
+                BuildingType = buildingType,
             };
 
             ConstructionBuildEstimate estimate = controller
                 .GetBuildEstimates(
                     producer,
-                    producer,
+                    destination,
                     new IManufacturable[] { template },
                     1,
                     new[] { 0 }
@@ -299,7 +321,9 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Construction
                 .Single();
 
             Assert.AreEqual(10, estimate.CompletionTicks);
-            Assert.IsNull(estimate.DeploymentTicks);
+            Assert.AreEqual(remote ? 20 : 0, estimate.DeploymentTicks);
+            Assert.IsNull(template.OwnerInstanceID);
+            Assert.IsNull(template.Movement);
         }
 
         /// <summary>

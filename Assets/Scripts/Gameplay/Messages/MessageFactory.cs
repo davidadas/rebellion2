@@ -1929,13 +1929,7 @@ namespace Rebellion.Gameplay
                 >();
             var personnelDestinations =
                 new Dictionary<(string Owner, string Destination, string Group), Planet>();
-            var unitGroups =
-                new Dictionary<
-                    (string Owner, string Destination, string Group),
-                    List<IGameEntity>
-                >();
-            var unitDestinations =
-                new Dictionary<(string Owner, string Destination, string Group), Planet>();
+            List<UnitArrivedResult> unitArrivals = new List<UnitArrivedResult>();
 
             HashSet<Fleet> reportedFleets = new HashSet<Fleet>();
             foreach (UnitArrivedResult arrival in arrivalResults)
@@ -1974,9 +1968,7 @@ namespace Rebellion.Gameplay
                 }
                 if (arrival.Unit is Regiment or Starfighter)
                 {
-                    IGameEntity unit = arrival.Unit;
-                    var key = Key(unit, arrival);
-                    AddGroup(unitGroups, unitDestinations, key, unit, arrival.Destination);
+                    unitArrivals.Add(arrival);
                     continue;
                 }
                 if (arrival.Unit is Building building)
@@ -2008,13 +2000,35 @@ namespace Rebellion.Gameplay
                     CreatePersonnel(faction, group.Value, personnelDestinations[group.Key], game)
                 );
             }
-            foreach (var group in unitGroups)
+            if (unitArrivals.Count == 0)
+                return;
+
+            MessageDefinition unitsDefinition = GetDefinition(MessageResultType.UnitsArrived);
+            if (unitsDefinition == null)
+                return;
+
+            foreach (
+                var group in unitArrivals.GroupBy(arrival =>
+                    (
+                        Arrival: Key(arrival.Unit, arrival),
+                        Type: unitsDefinition.GetMessageType(
+                            (arrival.Unit as ISceneNode)?.GetParent()
+                        )
+                    )
+                )
+            )
             {
-                Faction faction = GetArrivalFaction(game, group.Key.Owner);
+                Faction faction = GetArrivalFaction(game, group.Key.Arrival.Owner);
                 AddArrivalDelivery(
                     deliveries,
                     faction,
-                    CreateUnits(faction, group.Value, unitDestinations[group.Key])
+                    CreateUnits(
+                        faction,
+                        group.Select(arrival => arrival.Unit),
+                        group.First().Destination,
+                        unitsDefinition,
+                        group.Key.Type
+                    )
                 );
             }
         }
@@ -2106,24 +2120,29 @@ namespace Rebellion.Gameplay
         /// <param name="faction">The faction.</param>
         /// <param name="units">The units.</param>
         /// <param name="destination">The destination.</param>
+        /// <param name="definition">The arrival message definition.</param>
+        /// <param name="messageType">The category shared by the arriving units.</param>
         /// <returns>The created units.</returns>
         private MessageDelivery CreateUnits(
             Faction faction,
             IEnumerable<IGameEntity> units,
-            Planet destination
+            Planet destination,
+            MessageDefinition definition,
+            MessageType messageType
         )
         {
             IGameEntity[] array = units?.Where(unit => unit != null).ToArray();
             if (array == null || array.Length == 0)
                 return null;
             MessageDelivery message = BuildArrivalMessage(
-                MessageResultType.UnitsArrived,
+                definition,
                 faction,
                 new Dictionary<string, string>
                 {
                     { "units", string.Join("\n", array.Select(unit => unit.GetDisplayName())) },
                     { "system", destination?.GetDisplayName() ?? string.Empty },
-                }
+                },
+                messageType: messageType
             );
             SetArrivalLocation(message, destination, array[0] as ISceneNode);
             return WithAdvisorNotification(message, AdvisorNotificationType.UnitsArrived);
@@ -2246,6 +2265,7 @@ namespace Rebellion.Gameplay
         /// <param name="imageOverride">The image override.</param>
         /// <param name="overlayImagePath">The overlay image path.</param>
         /// <param name="officerVoicePath">The officer voice path.</param>
+        /// <param name="messageType">The category selected for this arrival, if specified.</param>
         /// <returns>The constructed arrival message.</returns>
         private MessageDelivery BuildArrivalMessage(
             MessageDefinition definition,
@@ -2253,7 +2273,8 @@ namespace Rebellion.Gameplay
             Dictionary<string, string> values,
             string imageOverride = null,
             string overlayImagePath = null,
-            string officerVoicePath = null
+            string officerVoicePath = null,
+            MessageType? messageType = null
         )
         {
             MessageDelivery message = _templateBuilder.Build(
@@ -2262,7 +2283,8 @@ namespace Rebellion.Gameplay
                 values,
                 imageOverride: imageOverride,
                 overlayImagePath: definition?.ShowSubjectImage == true ? overlayImagePath : null,
-                officerVoicePath: officerVoicePath
+                officerVoicePath: officerVoicePath,
+                messageType: messageType
             );
             return WithAdvisorNotification(
                 message,
@@ -3076,7 +3098,8 @@ namespace Rebellion.Gameplay
                     (
                         item.Faction.InstanceID,
                         DestinationInstanceID: item.Destination?.InstanceID,
-                        item.Definition
+                        item.Definition,
+                        Type: item.Definition.GetMessageType(item.Regiment.GetParent())
                     )
                 )
             )
@@ -3089,7 +3112,8 @@ namespace Rebellion.Gameplay
                         first.Faction,
                         group.Select(item => item.Regiment),
                         first.Destination,
-                        first.Definition
+                        first.Definition,
+                        group.Key.Type
                     )
                 );
             }
@@ -3183,6 +3207,7 @@ namespace Rebellion.Gameplay
                 return null;
             string itemName = unit.GetDisplayName() ?? string.Empty;
             MessageDefinition definition = GetDefinition(resultType, gameObjectTypeId: unit.TypeID);
+            ISceneNode node = unit as ISceneNode;
             MessageDelivery message = BuildDeploymentMessage(
                 definition,
                 faction,
@@ -3192,9 +3217,10 @@ namespace Rebellion.Gameplay
                     { "type", itemName },
                     { "system", destination?.GetDisplayName() ?? string.Empty },
                 },
-                imageOverride: (unit as IEncyclopediaSource)?.EncyclopediaImagePath
+                imageOverride: (unit as IEncyclopediaSource)?.EncyclopediaImagePath,
+                messageType: definition?.GetMessageType(node?.GetParent())
             );
-            SetDeploymentLocation(message, destination, unit as ISceneNode);
+            SetDeploymentLocation(message, destination, node);
             return message;
         }
 
@@ -3205,12 +3231,14 @@ namespace Rebellion.Gameplay
         /// <param name="regiments">The regiments.</param>
         /// <param name="destination">The destination.</param>
         /// <param name="definition">The definition.</param>
+        /// <param name="messageType">The category shared by the deployed regiments.</param>
         /// <returns>The created regiments.</returns>
         private MessageDelivery CreateRegiments(
             Faction faction,
             IEnumerable<Regiment> regiments,
             Planet destination,
-            MessageDefinition definition
+            MessageDefinition definition,
+            MessageType messageType
         )
         {
             Regiment[] regimentArray = regiments?.Where(regiment => regiment != null).ToArray();
@@ -3232,7 +3260,8 @@ namespace Rebellion.Gameplay
                     },
                     { "system", destination?.GetDisplayName() ?? string.Empty },
                 },
-                imageOverride: regimentArray[0].EncyclopediaImagePath
+                imageOverride: regimentArray[0].EncyclopediaImagePath,
+                messageType: messageType
             );
             SetDeploymentLocation(message, destination, regimentArray[0]);
             return message;
@@ -3245,19 +3274,22 @@ namespace Rebellion.Gameplay
         /// <param name="faction">The faction.</param>
         /// <param name="values">The values.</param>
         /// <param name="imageOverride">The image override.</param>
+        /// <param name="messageType">The category selected for this deployment, if specified.</param>
         /// <returns>The constructed deployment message.</returns>
         private MessageDelivery BuildDeploymentMessage(
             MessageDefinition definition,
             Faction faction,
             Dictionary<string, string> values,
-            string imageOverride = null
+            string imageOverride = null,
+            MessageType? messageType = null
         )
         {
             MessageDelivery message = _templateBuilder.Build(
                 definition,
                 faction,
                 values,
-                imageOverride: imageOverride
+                imageOverride: imageOverride,
+                messageType: messageType
             );
             return WithAdvisorNotification(
                 message,
@@ -4001,15 +4033,17 @@ namespace Rebellion.Gameplay
             Faction faction = game.GetFactions()
                 .FirstOrDefault(candidate => candidate.InstanceID == unit.GetOwnerInstanceID());
             MessageDefinition definition = GetDefinition(resultType);
+            ISceneNode attachment = unit.GetParent();
             MessageDelivery message = _templateBuilder.Build(
                 definition,
                 faction,
                 new Dictionary<string, string>
                 {
                     { "item", unit.GetDisplayName() ?? string.Empty },
-                    { "attachment", unit.GetParent()?.GetDisplayName() ?? string.Empty },
+                    { "attachment", attachment?.GetDisplayName() ?? string.Empty },
                 },
-                imageOverride: (unit as IEncyclopediaSource)?.EncyclopediaImagePath
+                imageOverride: (unit as IEncyclopediaSource)?.EncyclopediaImagePath,
+                messageType: definition?.GetMessageType(attachment)
             );
             if (message != null)
             {

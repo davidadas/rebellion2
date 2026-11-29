@@ -13,6 +13,70 @@ namespace Rebellion.Tests.ContentEditor.UI
     [Category("RequiresMedia")]
     public sealed class ContentPackEditorViewTests : ContentEditorViewTestBase
     {
+        [Test]
+        public void RenderProject_NewOfficer_OffersTheAudioTabAndEveryVoiceResponse()
+        {
+            ContentPackEditorRecord officer = project.AddUnit(
+                project.GetCatalogs().First(catalog => catalog.Name == "Officers")
+            );
+            view.RenderProject(project, assets);
+            SelectRecord(officer);
+
+            Button audio = view.GetComponentsInChildren<Button>()
+                .Single(button => button.GetComponentInChildren<TMP_Text>()?.text == "Audio");
+            audio.onClick.Invoke();
+
+            ContentEditorFieldView[] fields =
+                view.GetComponentsInChildren<ContentEditorFieldView>();
+            Assert.AreEqual(
+                Enum.GetValues(typeof(Rebellion.Game.Units.OfficerVoiceLineType)).Length,
+                fields.Length
+            );
+            Assert.IsTrue(
+                fields.All(field =>
+                    field
+                        .GetComponentsInChildren<Button>()
+                        .Any(button =>
+                            button.GetComponentInChildren<TMP_Text>()?.text == "Add clip..."
+                        )
+                )
+            );
+        }
+
+        [Test]
+        public void RenderProject_RemovingAudioClip_CancelsPreviewAndKeepsTheOtherClip()
+        {
+            ContentPackEditorCatalog catalog = project
+                .GetCatalogs()
+                .First(item => item.Name == "Officers");
+            string source = ContentEditorUnitAudio
+                .GetFields(catalog.Records.First())
+                .SelectMany(field => field.Values)
+                .First(value => !string.IsNullOrWhiteSpace(value));
+            ContentPackEditorRecord officer = project.AddUnit(catalog);
+            ContentPackEditorField field = ContentEditorUnitAudio
+                .GetFields(officer)
+                .Single(item => item.MemberName == "Order");
+            project.SetFieldValues(field, new[] { source, source });
+            view.RenderProject(project, assets);
+            SelectRecord(officer);
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.GetComponentInChildren<TMP_Text>()?.text == "Audio")
+                .onClick.Invoke();
+            int cancelled = 0;
+            view.PreviewCancelled += () => cancelled++;
+            ContentEditorFieldView control = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Single(item => item.Field.MemberName == "Order");
+
+            control
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.name == "SelectItems")
+                .onClick.Invoke();
+
+            CollectionAssert.AreEqual(new[] { source }, control.Field.Values);
+            Assert.AreEqual(1, cancelled);
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void RenderConnection_PublishingDialogIsHidden_UpdatesConnectionLabel(bool connected)
@@ -42,6 +106,23 @@ namespace Rebellion.Tests.ContentEditor.UI
                     .text,
                 Is.EqualTo("Cancel")
             );
+        }
+
+        [TestCase(true, false, false)]
+        [TestCase(false, false, true)]
+        [TestCase(true, true, true)]
+        public void ShowAfterVerification_ConnectionRequest_OpensOnlySetupOrManagement(
+            bool verified,
+            bool manageAccount,
+            bool opensDialog
+        )
+        {
+            view.Connection.ShowAfterVerification(
+                verified ? new[] { "Team" } : Array.Empty<string>(),
+                manageAccount
+            );
+
+            Assert.That(view.Connection.IsOpen, Is.EqualTo(opensDialog));
         }
 
         [Test]
@@ -78,7 +159,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             {
                 UnityEngine.Object.DestroyImmediate(source);
             }
-            view.Publishing.Show(project.Definition, new ContentEditorPublishingSettings());
+            view.Publishing.Show(project, new ContentEditorPublishingSettings());
             view.Publishing.ShowIconCrop(path, _ => { });
             RectTransform selection = view
                 .Publishing.ImageCrop.GetComponentsInChildren<RectTransform>()
@@ -98,7 +179,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         public void Show_ShortWindow_KeepsDialogActionsInsideWindow(bool crop)
         {
             ((RectTransform)view.transform).sizeDelta = new Vector2(2000, 636);
-            view.Publishing.Show(project.Definition, new ContentEditorPublishingSettings());
+            view.Publishing.Show(project, new ContentEditorPublishingSettings());
             if (crop)
             {
                 string path = System.IO.Path.Combine(folder, "crop.png");
@@ -181,6 +262,39 @@ namespace Rebellion.Tests.ContentEditor.UI
 
         [TestCase(true)]
         [TestCase(false)]
+        public void ShowProjects_OpenWorkingProject_MarksItsRowForEditing(bool asMod)
+        {
+            using ContentPackEditorProject working = ContentPackEditorStorage.CreateInFolder(
+                project.ContentRootPath,
+                TestContent.Pack.Definition.ID,
+                System.IO.Path.Combine(folder, "working-project"),
+                "active-project-row",
+                "Active project row",
+                "1.0.0",
+                asMod
+            );
+            view.ShowProjects();
+            view.Projects.RenderLocal(new[] { ContentEditorLocalProject.FromProject(working) });
+            view.Projects.SetCurrentProject(working);
+            Canvas.ForceUpdateCanvases();
+
+            ContentEditorProjectRowView row = view
+                .Projects.GetComponentsInChildren<ContentEditorProjectRowView>()
+                .Single(item =>
+                    item.GetComponentsInChildren<TMP_Text>()
+                        .Any(label => label.text == working.DisplayName)
+                );
+            TMP_Text[] captions = row.GetComponentsInChildren<TMP_Text>();
+
+            Assert.That(
+                captions.Single(label => label.name == "summary").text,
+                Does.EndWith("Open now")
+            );
+            Assert.That(captions.Select(label => label.text), Does.Contain("Edit"));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
         public void ZoomContent_ModPageIsSelected_PreservesPageAndOpenProjectDraft(bool library)
         {
             ContentEditorPage page = library ? ContentEditorPage.Library : ContentEditorPage.Browse;
@@ -247,7 +361,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             string buttonName
         )
         {
-            view.Publishing.Show(project.Definition, new ContentEditorPublishingSettings());
+            view.Publishing.Show(project, new ContentEditorPublishingSettings());
             Button advance = view
                 .Publishing.GetComponentsInChildren<Button>()
                 .Single(button => button.name == buttonName);
@@ -279,7 +393,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 TeamName = "ExampleTeam",
             };
             ContentEditorPublishingStorage.Save(project, settings);
-            view.Publishing.Show(project.Definition, ContentEditorPublishingStorage.Load(project));
+            view.Publishing.Show(project, ContentEditorPublishingStorage.Load(project));
             view
                 .Publishing.GetComponentsInChildren<TMP_InputField>()
                 .Single(input => input.name == "PublishingDescription")
@@ -287,7 +401,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             ContentEditorPublishingStorage.Save(project, view.Publishing.ReadSettings());
             view.Publishing.Hide();
 
-            view.Publishing.Show(project.Definition, ContentEditorPublishingStorage.Load(project));
+            view.Publishing.Show(project, ContentEditorPublishingStorage.Load(project));
 
             ContentEditorPublishingSettings reopened = view.Publishing.ReadSettings();
             Assert.That(reopened.PackageName, Is.Empty);
@@ -379,6 +493,46 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
         }
 
+        [TestCase(900, 1)]
+        [TestCase(1200, 2)]
+        [TestCase(1600, 3)]
+        [TestCase(2200, 4)]
+        public void Render_FactionCutscenes_FitsMorePreviewsAcrossWiderWindows(
+            int width,
+            int expectedColumns
+        )
+        {
+            ((RectTransform)view.transform).sizeDelta = new Vector2(width, 900);
+            Canvas.ForceUpdateCanvases();
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find("factions/Alliance"));
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "CutscenesTab")
+                .onClick.Invoke();
+            Canvas.ForceUpdateCanvases();
+
+            RawImage[] previews = view.GetComponentsInChildren<RawImage>()
+                .Where(image => image.name.StartsWith("ArticleImageTemplate-VideoStill-"))
+                .ToArray();
+            Assert.AreEqual(4, previews.Length);
+            Assert.AreEqual(
+                expectedColumns,
+                previews
+                    .Select(image => UILayout.GetSourceRect(image.rectTransform).x)
+                    .Distinct()
+                    .Count()
+            );
+            foreach (RawImage preview in previews)
+            {
+                RectInt bounds = UILayout.GetSourceRect(preview.rectTransform);
+                RectTransform content = (RectTransform)preview.transform.parent;
+                Assert.GreaterOrEqual(bounds.xMin, 0);
+                Assert.LessOrEqual(bounds.xMax, content.rect.width);
+            }
+            Assert.IsFalse(project.IsDirty);
+        }
+
         [Test]
         public void Render_SelectingStartupPreviewResolution_RequestsTheBuiltInVideoAtThatSize()
         {
@@ -402,6 +556,100 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.AreEqual(ContentPackDefinition.DefaultStartupIntroVideoPath, requested.Address);
             Assert.IsTrue(requested.Size.HasValue);
             Assert.AreEqual(chosen, $"{requested.Size.Value.x} × {requested.Size.Value.y}");
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ConfirmShipArtworkCards_RespondingToConfirmation_AppliesOnlyWhenAccepted(
+            bool accept
+        )
+        {
+            var ship = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.Kind == "CapitalShip");
+            int applications = 0;
+            view.ConfirmShipArtworkCards(ship, "damage", () => applications++);
+            var dialog = view.GetComponentInChildren<ActionDialogView>();
+            Assert.IsTrue(
+                dialog
+                    .GetComponentsInChildren<TMP_Text>()
+                    .Any(label => label.text.Contains("every card for " + ship.Name))
+            );
+            dialog
+                .GetComponentsInChildren<Button>()
+                .Single(button =>
+                    button.GetComponentInChildren<TMP_Text>().text
+                    == (accept ? "Apply to all cards" : "Cancel")
+                )
+                .onClick.Invoke();
+            Assert.AreEqual(accept ? 1 : 0, applications);
+        }
+
+        [TestCase("InjuredImagePath")]
+        [TestCase("CapturedOverlayImagePath")]
+        [TestCase("InTransitImagePath")]
+        [TestCase("InTransitSmallImagePath")]
+        public void ConfirmOfficerStatusArtwork_Declined_KeepsTheImportedImageAndOtherAssignments(
+            string member
+        )
+        {
+            ContentPackEditorField source = ChangeOfficerStatusImage(member);
+            string imported = source.Value;
+            string[] assignments = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .Where(record => record.Kind == "Officer")
+                .Select(record => record.GetField(member).Value)
+                .ToArray();
+            view.ConfirmOfficerStatusArtwork(
+                source,
+                assignments.Length,
+                () => project.ApplyOfficerStatusArtwork(source)
+            );
+
+            view.GetComponentInChildren<ActionDialogView>()
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.GetComponentInChildren<TMP_Text>().text == "Cancel")
+                .onClick.Invoke();
+
+            Assert.AreEqual(imported, source.Value);
+            CollectionAssert.AreEqual(
+                assignments,
+                project
+                    .GetCatalogs()
+                    .SelectMany(catalog => catalog.Records)
+                    .Where(record => record.Kind == "Officer")
+                    .Select(record => record.GetField(member).Value)
+            );
+        }
+
+        [TestCase("InjuredImagePath")]
+        [TestCase("CapturedOverlayImagePath")]
+        [TestCase("InTransitImagePath")]
+        [TestCase("InTransitSmallImagePath")]
+        public void ConfirmOfficerStatusArtwork_Accepted_AppliesTheImportedImageToAllOfficers(
+            string member
+        )
+        {
+            ContentPackEditorField source = ChangeOfficerStatusImage(member);
+            ContentPackEditorRecord[] officers = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .Where(record => record.Kind == "Officer")
+                .ToArray();
+            view.ConfirmOfficerStatusArtwork(
+                source,
+                officers.Length,
+                () => project.ApplyOfficerStatusArtwork(source)
+            );
+
+            view.GetComponentInChildren<ActionDialogView>()
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.GetComponentInChildren<TMP_Text>().text == "Apply to all")
+                .onClick.Invoke();
+
+            Assert.IsTrue(officers.All(record => record.GetField(member).Value == source.Value));
         }
 
         [TestCase(EventModifiers.Control)]
@@ -907,6 +1155,22 @@ namespace Rebellion.Tests.ContentEditor.UI
                     .Single(text => text.name == "Error")
                     .text
             );
+        }
+
+        /// <summary>
+        /// Applies a different installed image before presenting the optional all-officer action.
+        /// </summary>
+        /// <param name="member">The status slot being changed.</param>
+        /// <returns>The status field retaining its newly selected image.</returns>
+        private ContentPackEditorField ChangeOfficerStatusImage(string member)
+        {
+            ContentPackEditorRecord officer = project
+                .GetCatalogs()
+                .First(catalog => catalog.Name == "Officers")
+                .Records.First();
+            ContentPackEditorField field = officer.GetField(member);
+            project.SetField(field, officer.GetField("DisplayImagePath").Value);
+            return field;
         }
 
         /// <summary>

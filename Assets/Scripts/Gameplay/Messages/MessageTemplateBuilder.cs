@@ -28,6 +28,7 @@ namespace Rebellion.Gameplay
         /// <param name="officerVoicePath">The officer voice path to assign to the message.</param>
         /// <param name="subjectTemplate">The optional subject template override.</param>
         /// <param name="bodyTemplate">The optional body template override.</param>
+        /// <param name="messageType">The category selected for this report, if specified.</param>
         /// <returns>The prepared delivery, or null when no definition was provided.</returns>
         public MessageDelivery Build(
             MessageDefinition definition,
@@ -38,7 +39,8 @@ namespace Rebellion.Gameplay
             string overlayImagePath = null,
             string officerVoicePath = null,
             string subjectTemplate = null,
-            string bodyTemplate = null
+            string bodyTemplate = null,
+            MessageType? messageType = null
         )
         {
             if (definition == null)
@@ -63,7 +65,7 @@ namespace Rebellion.Gameplay
             return new MessageDelivery
             {
                 Recipient = faction,
-                Message = new StatusMessage(definition.MessageType, title, body)
+                Message = new StatusMessage(messageType ?? definition.MessageType, title, body)
                 {
                     ResultType = definition.ResultType,
                     BackgroundImageKey = definition.BackgroundImage?.Key,

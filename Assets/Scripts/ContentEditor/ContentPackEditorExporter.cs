@@ -5,12 +5,166 @@ using System.IO.Compression;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Xml.Linq;
 
 /// <summary>
 /// Writes frozen project snapshots and installable archives without changing the working project.
 /// </summary>
 internal static class ContentPackEditorExporter
 {
+    /// <summary>
+    /// Stages a derived game pack as a separate stackable mod and publishes the validated copy.
+    /// </summary>
+    /// <param name="project">The source project, including its current draft.</param>
+    /// <param name="destination">The new mod's folder.</param>
+    /// <param name="progress">Optional status reporting.</param>
+    /// <param name="cancellationToken">The requested cancellation.</param>
+    /// <returns>Non-blocking validation warnings for the converted project.</returns>
+    internal static async Task<IReadOnlyList<string>> ConvertToModAsync(
+        ContentPackEditorProject project,
+        string destination,
+        Action<string> progress = null,
+        CancellationToken cancellationToken = default
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (
+            project.Mod != null
+            || project.IsInstalled
+            || string.IsNullOrWhiteSpace(project.Definition.BasePackID)
+        )
+            throw new InvalidOperationException(
+                "Open an editable game pack with a base pack to convert it."
+            );
+        destination = Path.GetFullPath(destination);
+        RejectNestedDestination(project, destination);
+        if (File.Exists(destination) || Directory.Exists(destination))
+            throw new IOException(
+                "Choose a location where the converted mod folder does not exist."
+            );
+
+        string staging = CreateStagingDirectory(Path.GetDirectoryName(destination));
+        try
+        {
+            string modRoot = Path.Combine(staging, "project");
+            string packSnapshot = Path.Combine(staging, "pack");
+            Directory.CreateDirectory(packSnapshot);
+            progress?.Invoke("Copying project files");
+            await WriteSnapshotAsync(
+                project,
+                packSnapshot,
+                cancellationToken,
+                EnumerateConversionFiles(project.ProjectRootPath)
+            );
+            string campaignPath = Path.Combine(packSnapshot, ContentPackageManifest.FileName);
+            ContentPackDefinition campaign =
+                ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(campaignPath);
+            ContentFileResolver original = project.CreateResolver(campaign);
+            ContentFileResolver baseline = ContentPackLoader.CreatePackResolver(
+                project.ContentRootPath,
+                campaign.BasePackID
+            );
+            if (!original.PackRootPaths.Skip(1).SequenceEqual(baseline.PackRootPaths))
+                throw new InvalidDataException(
+                    "Install the game pack releases this project inherits before converting it."
+                );
+
+            using (
+                ContentPackEditorStorage.CreateInFolder(
+                    project.ContentRootPath,
+                    campaign.BasePackID,
+                    modRoot,
+                    campaign.ID + "-mod",
+                    campaign.DisplayName,
+                    campaign.Version,
+                    asMod: true
+                )
+            ) { }
+
+            WriteConvertedCampaign(campaignPath, ContentPackLoader.ReadModPackManifest(baseline));
+            string content = Path.Combine(modRoot, "Content");
+            Directory.CreateDirectory(content);
+            Directory.Move(packSnapshot, Path.Combine(content, "Pack"));
+            using ContentPackEditorProject converted = ContentPackEditorStorage.OpenFolder(
+                project.ContentRootPath,
+                modRoot
+            );
+            IReadOnlyList<string> warnings = await ContentEditorPackValidator.ValidateAsync(
+                converted,
+                progress,
+                cancellationToken
+            );
+            cancellationToken.ThrowIfCancellationRequested();
+            Directory.Move(modRoot, destination);
+            return warnings;
+        }
+        finally
+        {
+            Directory.Delete(staging, true);
+        }
+    }
+
+    /// <summary>
+    /// Selects local files without importing source control metadata or following directory links.
+    /// </summary>
+    /// <param name="directory">The current project directory.</param>
+    /// <returns>The files in the authored project tree.</returns>
+    private static IEnumerable<string> EnumerateConversionFiles(string directory)
+    {
+        foreach (string entry in Directory.EnumerateFileSystemEntries(directory))
+        {
+            if (string.Equals(Path.GetFileName(entry), ".git", StringComparison.OrdinalIgnoreCase))
+                continue;
+            FileAttributes attributes = File.GetAttributes(entry);
+            if ((attributes & FileAttributes.ReparsePoint) != 0)
+                throw new IOException(
+                    "Copy linked project files into the project before converting it."
+                );
+            if ((attributes & FileAttributes.Directory) != 0)
+            {
+                foreach (string path in EnumerateConversionFiles(entry))
+                    yield return path;
+            }
+            else
+                yield return entry;
+        }
+    }
+
+    /// <summary>
+    /// Writes campaign settings as an overlay while keeping the selected base pack's identity.
+    /// </summary>
+    /// <param name="path">The staged copy of the original campaign manifest.</param>
+    /// <param name="baseManifest">The resolved base campaign manifest.</param>
+    private static void WriteConvertedCampaign(string path, string baseManifest)
+    {
+        XElement baseline = XElement.Parse(baseManifest);
+        XElement authored = XElement.Load(path);
+        authored.Name = baseline.Name;
+        authored.Attribute("Type")?.Remove();
+        foreach (
+            XName name in new XName[]
+            {
+                "ID",
+                "Version",
+                "BasePackID",
+                "DisplayName",
+                "InheritedPacks",
+            }
+        )
+        {
+            authored.Elements(name).Remove();
+            if (baseline.Element(name) is XElement value)
+                authored.Add(new XElement(value));
+        }
+
+        string overlay = ContentXmlOverrides.Update(baseManifest, authored.ToString(), null);
+        ContentPackLoader.ValidateModPackOverlay(overlay);
+        if (ContentXmlOverrides.IsEmpty(overlay))
+            File.Delete(path);
+        else
+            File.WriteAllText(path, overlay);
+    }
+
     /// <summary>
     /// Validates a staged snapshot and writes its archive with cancellation between checks and file copies.
     /// </summary>
@@ -41,7 +195,12 @@ internal static class ContentPackEditorExporter
             );
             cancellationToken.ThrowIfCancellationRequested();
             Directory.CreateDirectory(Path.GetDirectoryName(destination));
-            await WriteArchiveContentsAsync(staging, temporaryFile, cancellationToken);
+            await WriteArchiveContentsAsync(
+                staging,
+                GetSnapshotPackRoot(project, staging),
+                temporaryFile,
+                cancellationToken
+            );
             cancellationToken.ThrowIfCancellationRequested();
             CommitArchive(temporaryFile, destination);
             return warnings;
@@ -75,6 +234,8 @@ internal static class ContentPackEditorExporter
             staging
         );
         ContentPackEditorStorage.Save(snapshot);
+        if (snapshot.Mod == null && !string.IsNullOrWhiteSpace(snapshot.Definition.BasePackID))
+            PinInheritedPacks(snapshot);
         IReadOnlyList<string> warnings = await ContentEditorPackValidator.ValidateAsync(
             snapshot,
             progress,
@@ -86,14 +247,39 @@ internal static class ContentPackEditorExporter
     }
 
     /// <summary>
+    /// Records the exact parent releases used by the archive before validating its contents.
+    /// </summary>
+    /// <param name="snapshot">The staged derived pack whose manifest will be published.</param>
+    private static void PinInheritedPacks(ContentPackEditorProject snapshot)
+    {
+        snapshot.Definition.InheritedPacks = snapshot
+            .CreateResolver()
+            .PackRootPaths.Skip(1)
+            .Select(root =>
+            {
+                var parent = ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(
+                    Path.Combine(root, "pack.xml")
+                );
+                return new ContentPackDependency { ID = parent.ID, Version = parent.Version };
+            })
+            .ToList();
+        ContentDefinitionSerializer.Serialize(
+            Path.Combine(snapshot.ProjectRootPath, "pack.xml"),
+            snapshot.Definition
+        );
+    }
+
+    /// <summary>
     /// Copies staged files into an archive without blocking the UI for whole media files.
     /// </summary>
     /// <param name="staging">The validated staging directory.</param>
+    /// <param name="packRoot">The staged pack layer that may contain editor history.</param>
     /// <param name="filePath">The temporary archive path.</param>
     /// <param name="cancellationToken">The requested cancellation.</param>
     /// <returns>The completion of archive creation.</returns>
     private static async Task WriteArchiveContentsAsync(
         string staging,
+        string packRoot,
         string filePath,
         CancellationToken cancellationToken
     )
@@ -110,14 +296,7 @@ internal static class ContentPackEditorExporter
         foreach (
             string source in Directory
                 .EnumerateFiles(staging, "*", SearchOption.AllDirectories)
-                .Where(source =>
-                    !Path.GetRelativePath(staging, source)
-                        .Replace('\\', '/')
-                        .StartsWith(
-                            ContentEditorAssetChange.EditorDirectory + "/",
-                            StringComparison.Ordinal
-                        )
-                )
+                .Where(source => !IsEditorFile(packRoot, source))
         )
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -138,6 +317,26 @@ internal static class ContentPackEditorExporter
             await Task.Yield();
         }
     }
+
+    /// <summary>
+    /// Identifies internal artwork history relative to the writable pack layer.
+    /// </summary>
+    /// <param name="packRoot">The writable pack layer inside the project or staged archive.</param>
+    /// <param name="path">The path being considered for publication.</param>
+    /// <returns>True for an editor history or backup file.</returns>
+    internal static bool IsEditorFile(string packRoot, string path) =>
+        Path.GetRelativePath(packRoot, path)
+            .Replace('\\', '/')
+            .StartsWith(ContentEditorAssetChange.EditorDirectory + "/", StringComparison.Ordinal);
+
+    /// <summary>
+    /// Locates the writable content layer inside the staged project.
+    /// </summary>
+    /// <param name="project">The source project that determines the package format.</param>
+    /// <param name="staging">The staging directory containing its manifest.</param>
+    /// <returns>The staging directory's pack-layer path.</returns>
+    internal static string GetSnapshotPackRoot(ContentPackEditorProject project, string staging) =>
+        project.Mod == null ? staging : Path.Combine(staging, "Content", "Pack");
 
     /// <summary>
     /// Replaces an archive only after all validation and compression have completed.
@@ -163,7 +362,7 @@ internal static class ContentPackEditorExporter
     )
     {
         ContentEditorPaths.VerifyWritableLocation(project.ContentRootPath, destination);
-        if (ContentEditorPaths.Contains(project.PackRootPath, destination))
+        if (ContentEditorPaths.Contains(project.ProjectRootPath, destination))
             throw new IOException("Choose an output outside the working content-pack folder.");
     }
 
@@ -185,22 +384,35 @@ internal static class ContentPackEditorExporter
     /// <param name="project">The source authoring project.</param>
     /// <param name="staging">The owned staging directory.</param>
     /// <param name="cancellationToken">The requested cancellation.</param>
+    /// <param name="localFiles">An optional prefiltered set of authored files.</param>
     /// <returns>The completion of the snapshot copy.</returns>
     internal static async Task WriteSnapshotAsync(
         ContentPackEditorProject project,
         string staging,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        IEnumerable<string> localFiles = null
     )
     {
         foreach (ContentPackEditorDocument document in project.Documents)
+        {
             document.Validate();
+            if (project.Mod != null && document.Address == "Pack/pack.xml" && !document.InheritsAll)
+            {
+                if (!project.Mod.ExtendsPack)
+                    throw new InvalidDataException(
+                        "Set ExtendsPack in the package manifest to edit campaign settings."
+                    );
+                ContentPackLoader.ValidateModPackOverlay(document.AuthoredText);
+            }
+        }
         var documents = project
             .Documents.Where(document =>
                 (!document.IsInherited || document.IsDirty) && !document.InheritsAll
             )
             .Select(document => (Path: document.Address[5..], Text: document.AuthoredText))
             .ToArray();
-        string root = project.PackRootPath;
+        string root = project.ProjectRootPath;
+        string packStaging = GetSnapshotPackRoot(project, staging);
         var removed = project
             .RemovedDocumentPaths.Concat(
                 project
@@ -208,8 +420,9 @@ internal static class ContentPackEditorExporter
                     .Select(document => document.TargetPath)
             )
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        string[] sources = Directory
-            .EnumerateFiles(root, "*", SearchOption.AllDirectories)
+        string[] sources = (
+            localFiles ?? Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
+        )
             .Where(source =>
                 !source.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)
                 && !source.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)
@@ -219,12 +432,7 @@ internal static class ContentPackEditorExporter
                         ContentEditorPublishingStorage.DirectoryName,
                         StringComparison.OrdinalIgnoreCase
                     )
-                && !Path.GetRelativePath(root, source)
-                    .Replace('\\', '/')
-                    .StartsWith(
-                        ContentEditorAssetChange.EditorDirectory + "/",
-                        StringComparison.Ordinal
-                    )
+                && !IsEditorFile(project.PackRootPath, source)
                 && !removed.Contains(source)
             )
             .ToArray();
@@ -255,7 +463,7 @@ internal static class ContentPackEditorExporter
         foreach (var document in documents)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            string target = Path.Combine(staging, document.Path);
+            string target = Path.Combine(packStaging, document.Path);
             Directory.CreateDirectory(Path.GetDirectoryName(target));
             File.WriteAllText(target, document.Text);
             await Task.Yield();

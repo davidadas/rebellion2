@@ -347,7 +347,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void BuildFactionView_OwnedPlanetWithHiddenInboundBuilding_PreservesEnergyAboveCapacity()
+        public void BuildFactionView_OwnedPlanetWithInboundEnemyBuilding_ShowsReservedFacility()
         {
             _hoth.EnergyCapacity = 1;
             Building stationedBuilding = CreateBuilding("STATIONED", _alliance);
@@ -367,9 +367,15 @@ namespace Rebellion.Tests.Gameplay
                 .GetChildren<Planet>()
                 .Single(planet => planet.InstanceID == _hoth.InstanceID);
 
-            CollectionAssert.AreEqual(
-                new[] { stationedBuilding.InstanceID },
+            CollectionAssert.AreEquivalent(
+                new[] { stationedBuilding.InstanceID, inboundBuilding.InstanceID },
                 viewHoth.GetChildren<Building>().Select(building => building.InstanceID)
+            );
+            Assert.AreNotSame(
+                inboundBuilding,
+                viewHoth
+                    .GetChildren<Building>()
+                    .Single(building => building.InstanceID == inboundBuilding.InstanceID)
             );
             Assert.AreEqual(2, viewHoth.AllocatedEnergy);
         }

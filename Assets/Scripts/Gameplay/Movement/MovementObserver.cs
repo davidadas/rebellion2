@@ -11,7 +11,7 @@ using Rebellion.Util.Logging;
 namespace Rebellion.Gameplay
 {
     /// <summary>
-    /// Selects newly blockaded destinations and requests their inbound-unit reactions.
+    /// Applies movement reactions to changes in unit availability and destination safety.
     /// </summary>
     public sealed class MovementObserver : IResultObserver, IDisposable
     {
@@ -21,7 +21,7 @@ namespace Rebellion.Gameplay
         private IDisposable[] _subscriptions;
 
         /// <summary>
-        /// Creates the blockade result observer.
+        /// Creates the movement result observer.
         /// </summary>
         /// <param name="game">The active game graph.</param>
         /// <param name="commands">The general movement operations.</param>
@@ -34,9 +34,9 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Registers the blockade callback with the result bus.
+        /// Registers movement reactions with the result bus.
         /// </summary>
-        /// <param name="results">The bus that delivers blockade changes.</param>
+        /// <param name="results">The bus delivering gameplay changes.</param>
         public void Connect(GameResultBus results)
         {
             if (_subscriptions != null)
@@ -49,16 +49,53 @@ namespace Rebellion.Gameplay
                 results.Subscribe<BlockadeChangedResult>(HandleResults),
                 results.Subscribe<GameObjectDestroyedResult>(HandleResults),
                 results.Subscribe<GameObjectScrappedResult>(HandleResults),
+                results.Subscribe<SceneNodeActivationChangedResult>(HandleResults),
             };
         }
 
         /// <summary>
-        /// Stops receiving blockade changes.
+        /// Stops receiving gameplay changes.
         /// </summary>
         public void Dispose()
         {
             foreach (IDisposable subscription in _subscriptions ?? Array.Empty<IDisposable>())
                 subscription.Dispose();
+        }
+
+        /// <summary>
+        /// Returns reactivated officers stranded on nonfriendly planets to safe friendly planets.
+        /// </summary>
+        /// <param name="results">The activation changes to inspect.</param>
+        /// <returns>Movement results for officers who found a safe destination.</returns>
+        private List<GameResult> HandleResults(
+            IReadOnlyList<SceneNodeActivationChangedResult> results
+        )
+        {
+            List<GameResult> reactions = new();
+            foreach (SceneNodeActivationChangedResult result in results)
+            {
+                if (
+                    !result.IsActive
+                    || result.Node is not Officer { IsCaptured: false, IsKilled: false } officer
+                    || !officer.IsActive()
+                    || ((IMovable)officer).GetTransitMovement() != null
+                    || officer.GetParent() is not Planet origin
+                    || origin.GetOwnerInstanceID() == officer.GetOwnerInstanceID()
+                )
+                    continue;
+
+                List<ContainerNode> destinations = _queries
+                    .FindSafeRelocationDestinations(officer, origin)
+                    .Where(destination => destination is Planet)
+                    .ToList();
+                _commands.TryRequestMove(
+                    new[] { officer },
+                    destinations,
+                    result.SourceEventInstanceID,
+                    reactions
+                );
+            }
+            return reactions;
         }
 
         /// <summary>

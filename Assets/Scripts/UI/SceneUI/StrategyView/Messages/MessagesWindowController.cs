@@ -528,7 +528,8 @@ public sealed class MessagesWindowController
         if (tab == MessagesTab.All)
         {
             return faction
-                .Messages.SelectMany(entry => entry.Value)
+                .Messages.Where(entry => entry.Key != MessageType.Advice)
+                .SelectMany(entry => entry.Value)
                 .OrderBy(message => message.CreatedTick)
                 .ToList();
         }
