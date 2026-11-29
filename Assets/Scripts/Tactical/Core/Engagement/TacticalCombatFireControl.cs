@@ -20,8 +20,9 @@ namespace Rebellion.Tactical
         public int ImpactDelay { get; }
         public TacticalWeaponArc? Arc { get; }
         public int? HardpointIndex { get; }
-        public WeaponData MountedWeapon =>
-            HardpointIndex is int index ? ResolveMountedWeapon(Source, Arc, index) : null;
+        public Hardpoint Mount =>
+            HardpointIndex is int index ? ResolveHardpoint(Source, Arc, index) : null;
+        public WeaponData MountedWeapon => Mount?.Weapon;
         public bool IsIndependentFire => MountedWeapon?.FiresIndependently == true;
         public int FiringDelay => Weapon == HardpointWeaponType.IonCannon ? 1 : 0;
 
@@ -78,10 +79,8 @@ namespace Rebellion.Tactical
             CombatUnit source,
             TacticalWeaponArc? arc
         ) =>
-            source != null
-            && arc is TacticalWeaponArc direction
-            && (uint)direction < (uint)source.Batteries.Count
-                ? source.Batteries[(int)direction].GetHardpoints()
+            source != null && arc is TacticalWeaponArc direction
+                ? source.GetBatteryHardpoints(direction)
                 : Array.Empty<Hardpoint>();
 
         /// <summary>

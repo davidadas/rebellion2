@@ -2,6 +2,7 @@ using System;
 using NUnit.Framework;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Results;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.Tactical;
@@ -22,8 +23,8 @@ namespace Rebellion.Tests.Tactical
                 WeaponRecharge = 10,
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
-            ship.SetPrimaryWeapon(PrimaryWeaponType.IonCannon, new[] { 10, 0, 0, 0, 35 });
-            ship.SetPrimaryWeapon(PrimaryWeaponType.Turbolaser, new[] { 10, 0, 0, 0, 50 });
+            ship.SetPrimaryWeapon(HardpointWeaponType.IonCannon, new[] { 10, 0, 0, 0, 35 });
+            ship.SetPrimaryWeapon(HardpointWeaponType.Turbolaser, new[] { 10, 0, 0, 0, 50 });
             CombatUnit capital = TacticalCombatDeployment.CreateUnit(
                 ship,
                 CombatSide.Defender,
@@ -127,9 +128,12 @@ namespace Rebellion.Tests.Tactical
                 WeaponRecharge = recharge,
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
-            ship.SetPrimaryWeapon(PrimaryWeaponType.LaserCannon, new[] { lasers, 0, 0, 0, 10 });
-            ship.SetPrimaryWeapon(PrimaryWeaponType.IonCannon, new[] { ions, 0, 0, 0, 10 });
-            ship.SetPrimaryWeapon(PrimaryWeaponType.Turbolaser, new[] { turbolasers, 0, 0, 0, 10 });
+            ship.SetPrimaryWeapon(HardpointWeaponType.LaserCannon, new[] { lasers, 0, 0, 0, 10 });
+            ship.SetPrimaryWeapon(HardpointWeaponType.IonCannon, new[] { ions, 0, 0, 0, 10 });
+            ship.SetPrimaryWeapon(
+                HardpointWeaponType.Turbolaser,
+                new[] { turbolasers, 0, 0, 0, 10 }
+            );
             return TacticalCombatDeployment.CreateUnit(ship, CombatSide.Defender, 1000001);
         }
 

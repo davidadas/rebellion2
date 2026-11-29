@@ -529,7 +529,7 @@ namespace Rebellion.Gameplay
         /// <param name="battleID">The host-issued identity of the proposed battle.</param>
         /// <param name="seed">The host-issued tactical seed.</param>
         /// <param name="scenerySeed">The host-issued scenery seed.</param>
-        /// <param name="result">A resolved withdrawal result, or null while the shared encounter remains pending.</param>
+        /// <param name="result">An automatic combat or withdrawal result, or null while waiting or entering manual combat.</param>
         /// <returns>Whether the pending encounter accepted the response.</returns>
         public bool TrySubmitTacticalCombatResponse(
             string factionID,

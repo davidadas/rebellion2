@@ -8,6 +8,7 @@ using Rebellion.Game;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Results;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
 using Rebellion.Tactical;
@@ -646,20 +647,11 @@ namespace Rebellion.Gameplay
                 {
                     int bestScore = 0;
                     int bestStrength = 0;
-                    for (int arc = 0; arc < 4; arc++)
+                    foreach (TacticalWeaponArc arc in CapitalShip.WeaponArcs)
                     {
-                        int turbo = ship.GetPrimaryWeaponStrength(
-                            PrimaryWeaponType.Turbolaser,
-                            (PrimaryWeaponArc)arc
-                        );
-                        int ion = ship.GetPrimaryWeaponStrength(
-                            PrimaryWeaponType.IonCannon,
-                            (PrimaryWeaponArc)arc
-                        );
-                        int laser = ship.GetPrimaryWeaponStrength(
-                            PrimaryWeaponType.LaserCannon,
-                            (PrimaryWeaponArc)arc
-                        );
+                        int turbo = ship.GetWeaponStrength(HardpointWeaponType.Turbolaser, arc);
+                        int ion = ship.GetWeaponStrength(HardpointWeaponType.IonCannon, arc);
+                        int laser = ship.GetWeaponStrength(HardpointWeaponType.LaserCannon, arc);
                         int score = (turbo + ion) * 100 + laser * 100 / 6;
                         if (score > bestScore)
                         {

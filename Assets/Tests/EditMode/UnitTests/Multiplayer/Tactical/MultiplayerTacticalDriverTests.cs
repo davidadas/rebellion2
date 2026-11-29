@@ -25,22 +25,19 @@ namespace Rebellion.Tests.Multiplayer.Tactical
     [TestFixture]
     public sealed partial class MultiplayerTacticalDriverTests
     {
-        [TestCase("FNALL1", MultiplayerRole.Host, false)]
-        [TestCase("FNALL1", MultiplayerRole.Guest, false)]
-        [TestCase("FNEMP1", MultiplayerRole.Host, false)]
-        [TestCase("FNEMP1", MultiplayerRole.Guest, false)]
-        [TestCase("FNALL1", MultiplayerRole.Host, true)]
-        [TestCase("FNEMP1", MultiplayerRole.Guest, true)]
-        public void Begin_OrderedHumanResponses_PreservesViewsAndExplicitAutomation(
+        [TestCase("FNALL1", MultiplayerRole.Host)]
+        [TestCase("FNALL1", MultiplayerRole.Guest)]
+        [TestCase("FNEMP1", MultiplayerRole.Host)]
+        [TestCase("FNEMP1", MultiplayerRole.Guest)]
+        public void Begin_BothPlayersTakeCommand_OpensOneSharedBattle(
             string hostFaction,
-            MultiplayerRole firstManual,
-            bool otherAuto
+            MultiplayerRole firstCommander
         )
         {
             using PeerPair peers = new(hostFaction);
             peers.StartDay();
 
-            peers.Begin(firstManual, otherAuto);
+            peers.Begin(firstCommander);
             for (int frame = 0; frame < 12; frame++)
                 peers.Step(0.5f);
 
@@ -56,19 +53,44 @@ namespace Rebellion.Tests.Multiplayer.Tactical
                 peers.HostCommands.ActiveTacticalBattleID,
                 peers.GuestCommands.ActiveTacticalBattleID
             );
-            Assert.IsFalse(
-                peers
-                    .Driver(firstManual)
-                    .Session.GetSide(peers.Driver(firstManual).Session.PlayerSide)
-                    .IsAutomated
-            );
-            MultiplayerTacticalDriver other = peers.Driver(
-                firstManual == MultiplayerRole.Host ? MultiplayerRole.Guest : MultiplayerRole.Host
-            );
-            Assert.AreEqual(otherAuto, other.Session.GetSide(other.Session.PlayerSide).IsAutomated);
+            foreach (MultiplayerRole role in new[] { MultiplayerRole.Host, MultiplayerRole.Guest })
+            {
+                TacticalCombatSession battle = peers.Driver(role).Session;
+                Assert.IsFalse(battle.GetSide(battle.PlayerSide).IsAutomated);
+            }
             Assert.Throws<InvalidOperationException>(() => peers.GuestDriver.Session.Advance(50));
             Assert.IsNull(peers.Host.Failure);
             Assert.IsNull(peers.Guest.Failure);
+        }
+
+        [TestCase(MultiplayerRole.Host, true)]
+        [TestCase(MultiplayerRole.Host, false)]
+        [TestCase(MultiplayerRole.Guest, true)]
+        [TestCase(MultiplayerRole.Guest, false)]
+        public void Respond_EitherPlayerChoosesAutoResolve_ResolvesOnBothPeers(
+            MultiplayerRole firstPlayer,
+            bool firstTakesCommand
+        )
+        {
+            using PeerPair peers = new("FNALL1");
+            peers.StartDay();
+
+            PlayerRequestOutcome outcome = peers.SubmitResponses(
+                firstPlayer,
+                firstTakesCommand,
+                !firstTakesCommand
+            );
+
+            Assert.IsNotNull(outcome.SpaceCombatResult);
+            Assert.IsNull(peers.HostDriver);
+            Assert.IsNull(peers.GuestDriver);
+            Assert.IsFalse(peers.HostCommands.HasPendingDecision);
+            Assert.IsFalse(peers.GuestCommands.HasPendingDecision);
+            Assert.AreEqual(1, peers.HostResults);
+            Assert.AreEqual(1, peers.GuestResults);
+            Assert.IsNull(peers.Host.Failure);
+            Assert.IsNull(peers.Guest.Failure);
+            peers.AssertSharedCampaign();
         }
 
         [TestCase("FNALL1")]
@@ -79,7 +101,7 @@ namespace Rebellion.Tests.Multiplayer.Tactical
         {
             using PeerPair peers = new(hostFaction, carriedRegiments: true);
             peers.StartDay();
-            peers.Begin(MultiplayerRole.Guest, false);
+            peers.Begin(MultiplayerRole.Guest);
             TacticalCombatSession host = peers.HostDriver.Session;
             TacticalCombatSession guest = peers.GuestDriver.Session;
             Dictionary<string, int> shots = host.Units.ToDictionary(
@@ -194,7 +216,7 @@ namespace Rebellion.Tests.Multiplayer.Tactical
             string previousID = null;
             for (int encounter = 0; encounter < 2; encounter++)
             {
-                peers.Begin(encounter == 0 ? MultiplayerRole.Host : MultiplayerRole.Guest, false);
+                peers.Begin(encounter == 0 ? MultiplayerRole.Host : MultiplayerRole.Guest);
                 string battleID = peers.HostCommands.ActiveTacticalBattleID;
                 Assert.AreNotEqual(previousID, battleID);
                 previousID = battleID;
@@ -227,7 +249,7 @@ namespace Rebellion.Tests.Multiplayer.Tactical
         {
             using PeerPair peers = new("FNALL1");
             peers.StartDay();
-            peers.Begin(MultiplayerRole.Host, false);
+            peers.Begin(MultiplayerRole.Host);
             int hostTime = peers.HostDriver.Session.SystemTime;
 
             peers.GuestDriver.Dispose();
@@ -249,7 +271,7 @@ namespace Rebellion.Tests.Multiplayer.Tactical
         {
             using PeerPair peers = new("FNALL1", station: true);
             peers.StartDay();
-            peers.Begin(MultiplayerRole.Host, false);
+            peers.Begin(MultiplayerRole.Host);
             List<int> messages = new();
             peers.HostDriver.Session.Audio.NotificationRequested += (message, _) =>
                 messages.Add(message);
@@ -418,43 +440,12 @@ namespace Rebellion.Tests.Multiplayer.Tactical
             }
 
             /// <summary>
-            /// Sends both human decisions through the ordered production request executor.
+            /// Admits a shared battle and records its starting campaign forces.
             /// </summary>
-            /// <param name="firstManual">The participant who first requests manual combat.</param>
-            /// <param name="otherAuto">Whether the other participant requests automatic control.</param>
-            public void Begin(MultiplayerRole firstManual, bool otherAuto)
+            /// <param name="firstCommander">The participant who first requests manual combat.</param>
+            public void Begin(MultiplayerRole firstCommander)
             {
-                Assert.IsTrue(HostCommands.TryGetPendingCombat(out PendingCombatResult pending));
-                var first = Turns(firstManual)
-                    .ExecuteAsync(
-                        new BeginTacticalCombatRequest
-                        {
-                            PlanetID = pending.PlanetInstanceID,
-                            Tick = pending.Tick,
-                        }
-                    );
-                Flush();
-                Assert.IsTrue(first.Result.Accepted, first.Result.RejectionReason);
-                Assert.IsNull(HostCommands.ActiveTacticalCombat);
-                MultiplayerRole other =
-                    firstManual == MultiplayerRole.Host
-                        ? MultiplayerRole.Guest
-                        : MultiplayerRole.Host;
-                PlayerRequest response = otherAuto
-                    ? new ResolveCombatRequest
-                    {
-                        PlanetID = pending.PlanetInstanceID,
-                        Tick = pending.Tick,
-                        Retreat = false,
-                    }
-                    : new BeginTacticalCombatRequest
-                    {
-                        PlanetID = pending.PlanetInstanceID,
-                        Tick = pending.Tick,
-                    };
-                var second = Turns(other).ExecuteAsync(response);
-                Flush();
-                Assert.IsTrue(second.Result.Accepted, second.Result.RejectionReason);
+                SubmitResponses(firstCommander, true, true);
                 Assert.IsNotNull(HostDriver);
                 Assert.IsNotNull(GuestDriver);
                 _entry.Clear();
@@ -473,6 +464,65 @@ namespace Rebellion.Tests.Multiplayer.Tactical
                             HostSimulation.Game.NodesByInstanceID[unit.InstanceID].ParentInstanceID
                         )
                     );
+            }
+
+            /// <summary>
+            /// Sends the pending battle choices through both ordered campaign request owners.
+            /// </summary>
+            /// <param name="firstPlayer">The participant who responds first.</param>
+            /// <param name="firstTakesCommand">Whether the first response requests 3D combat.</param>
+            /// <param name="secondTakesCommand">Whether the second response requests 3D combat.</param>
+            /// <returns>The resolved outcome of the second response.</returns>
+            public PlayerRequestOutcome SubmitResponses(
+                MultiplayerRole firstPlayer,
+                bool firstTakesCommand,
+                bool secondTakesCommand
+            )
+            {
+                Assert.IsTrue(HostCommands.TryGetPendingCombat(out PendingCombatResult pending));
+                PlayerRequestOutcome first = SubmitResponse(
+                    firstPlayer,
+                    pending,
+                    firstTakesCommand
+                );
+                Assert.IsNull(first.SpaceCombatResult);
+                Assert.IsNull(HostCommands.ActiveTacticalCombat);
+                Assert.IsNull(GuestCommands.ActiveTacticalCombat);
+                MultiplayerRole second =
+                    firstPlayer == MultiplayerRole.Host
+                        ? MultiplayerRole.Guest
+                        : MultiplayerRole.Host;
+                return SubmitResponse(second, pending, secondTakesCommand);
+            }
+
+            /// <summary>
+            /// Applies one battle choice and completes its ordered replay.
+            /// </summary>
+            /// <param name="player">The participant sending the request.</param>
+            /// <param name="pending">The battle decision the player is responding to.</param>
+            /// <param name="takeCommand">Whether the player chooses interactive combat.</param>
+            /// <returns>The outcome after both participants have applied the request.</returns>
+            private PlayerRequestOutcome SubmitResponse(
+                MultiplayerRole player,
+                PendingCombatResult pending,
+                bool takeCommand
+            )
+            {
+                PlayerRequest request = takeCommand
+                    ? new BeginTacticalCombatRequest
+                    {
+                        PlanetID = pending.PlanetInstanceID,
+                        Tick = pending.Tick,
+                    }
+                    : new ResolveCombatRequest
+                    {
+                        PlanetID = pending.PlanetInstanceID,
+                        Tick = pending.Tick,
+                    };
+                var response = Turns(player).ExecuteAsync(request);
+                Flush();
+                Assert.IsTrue(response.Result.Accepted, response.Result.RejectionReason);
+                return response.Result;
             }
 
             /// <summary>

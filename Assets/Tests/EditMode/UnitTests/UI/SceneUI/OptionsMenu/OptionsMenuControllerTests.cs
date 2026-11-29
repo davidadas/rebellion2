@@ -678,27 +678,22 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             Assert.IsEmpty(GetField<HashSet<string>>(_controller, "_selectedDisabledModIDs"));
         }
 
-        [Test]
-        public void HandleGameplayToggle_SavedAutomaticPausingState_TogglesOption()
+        [TestCase(UserGameplayOption.PauseAfterEnemyBombardment)]
+        [TestCase(UserGameplayOption.EnableTacticalCombat)]
+        public void HandleGameplayToggle_OptionClicked_TogglesOption(UserGameplayOption option)
         {
             OptionsMenuView view = OpenAndRender();
-            bool initiallyPaused = _bootstrap
-                .GetUserSettingsManager()
-                .Settings.Gameplay.PauseAfterEnemyBombardment;
+            UserGameplaySettings gameplay = _bootstrap.GetUserSettingsManager().Settings.Gameplay;
+            bool wasEnabled = gameplay.IsEnabled(option);
             OptionsToggleRowView gameplayRow = GetField<OptionsToggleRowView[]>(
                     view,
                     "_gameplayRows"
                 )
-                .Single(row =>
-                    row.OptionIndex == (int)UserGameplayOption.PauseAfterEnemyBombardment
-                );
+                .Single(row => row.OptionIndex == (int)option);
 
             GetField<Button>(gameplayRow, "_button").onClick.Invoke();
 
-            Assert.AreEqual(
-                !initiallyPaused,
-                _bootstrap.GetUserSettingsManager().Settings.Gameplay.PauseAfterEnemyBombardment
-            );
+            Assert.AreEqual(!wasEnabled, gameplay.IsEnabled(option));
         }
 
         [Test]

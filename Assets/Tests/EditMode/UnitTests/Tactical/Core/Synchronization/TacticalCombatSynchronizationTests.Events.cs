@@ -37,7 +37,10 @@ namespace Rebellion.Tests.Tactical
                     MultiplayerTacticalSnapshotCodec.EncodeEffects(new[] { fire })
                 )
             );
-            WeaponData weapon = replica.GetUnit("empire").Batteries[0].GetHardpoints()[0].Weapon;
+            WeaponData weapon = replica
+                .GetUnit("empire")
+                .GetBatteryHardpoints(TacticalWeaponArc.Forward)[0]
+                .Weapon;
             Assert.AreSame(weapon, shots.Single().MountedWeapon);
             Assert.AreEqual(
                 authority.GetUnit("empire").Position,
@@ -70,7 +73,7 @@ namespace Rebellion.Tests.Tactical
             authority.ConfigureSynchronizedAuthority();
             replica.ConfigureSynchronizedReplica();
             CombatUnit source = authority.GetUnit("empire");
-            source.Batteries[(int)TacticalWeaponArc.Forward].GetHardpoints()[0].Weapon.FiringSound =
+            source.GetBatteryHardpoints(TacticalWeaponArc.Forward)[0].Weapon.FiringSound =
                 "bow-laser";
             List<string> played = new();
             replica.Audio.Playback = (clip, _) =>

@@ -444,7 +444,6 @@ namespace Rebellion.Tests.Tactical
             };
             for (int arc = 0; arc < 4; arc++)
             {
-                HardpointGroup group = new() { Arc = (TacticalWeaponArc)arc };
                 HardpointWeaponType[] weapons =
                 {
                     HardpointWeaponType.LaserCannon,
@@ -452,11 +451,11 @@ namespace Rebellion.Tests.Tactical
                     HardpointWeaponType.Turbolaser,
                 };
                 for (int weapon = 0; weapon < weapons.Length; weapon++)
-                    group
-                        .GetHardpoints()
+                    ship.GetHardpoints()
                         .Add(
                             new Hardpoint
                             {
+                                FacingDegrees = arc * 90,
                                 Weapon = new WeaponData
                                 {
                                     WeaponType = weapons[weapon],
@@ -465,7 +464,6 @@ namespace Rebellion.Tests.Tactical
                                 },
                             }
                         );
-                ship.HardpointGroups.Add(group);
             }
             return TacticalCombatDeployment.CreateUnit(ship, CombatSide.Attacker, 0);
         }

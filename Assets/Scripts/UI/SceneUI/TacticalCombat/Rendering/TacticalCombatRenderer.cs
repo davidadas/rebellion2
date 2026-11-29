@@ -143,7 +143,8 @@ namespace Rebellion.Tactical.Rendering
                 _modelRoot,
                 _fighterShader,
                 session.BattleDepth,
-                GetPresentationPosition
+                GetPresentationPosition,
+                GetShotOrigin
             );
             _impacts = new TacticalCombatImpactEffects(
                 _modelRoot,

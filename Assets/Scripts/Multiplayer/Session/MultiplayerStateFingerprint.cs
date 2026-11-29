@@ -4,6 +4,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
+using System.Numerics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Rebellion.Game;
@@ -159,6 +160,12 @@ namespace Rebellion.Multiplayer
                 hash.Add(unchecked((ulong)point.X));
                 hash.Add(unchecked((ulong)point.Y));
             }
+            else if (value is Vector3 vector)
+            {
+                hash.Add(unchecked((ulong)BitConverter.SingleToInt32Bits(vector.X)));
+                hash.Add(unchecked((ulong)BitConverter.SingleToInt32Bits(vector.Y)));
+                hash.Add(unchecked((ulong)BitConverter.SingleToInt32Bits(vector.Z)));
+            }
             else if (value is IDictionary dictionary)
             {
                 hash.Add((ulong)dictionary.Count);
@@ -284,7 +291,12 @@ namespace Rebellion.Multiplayer
         private static TypePlan CreatePlan(Type type)
         {
             bool scalar = TypeHelper.IsScalar(type);
-            if (scalar || type == typeof(Point) || typeof(IEnumerable).IsAssignableFrom(type))
+            if (
+                scalar
+                || type == typeof(Point)
+                || type == typeof(Vector3)
+                || typeof(IEnumerable).IsAssignableFrom(type)
+            )
                 return new TypePlan(
                     type,
                     scalar,

@@ -176,7 +176,7 @@ namespace Rebellion.Gameplay
         /// Starts the committed multiplayer encounter using the first manual response's identity and seeds.
         /// </summary>
         /// <param name="decision">The encounter whose response barrier has been satisfied.</param>
-        /// <param name="roster">The validated roster when the final response was manual.</param>
+        /// <param name="roster">The validated roster from the final manual response.</param>
         private void BeginNetworkTacticalCombat(
             SpaceCombatDecision decision,
             TacticalCombatFactory.EncounterRoster roster
@@ -188,15 +188,6 @@ namespace Rebellion.Gameplay
             )
                 throw new InvalidOperationException("The encounter cannot enter tactical combat.");
 
-            if (roster == null)
-            {
-                if (!_tacticalFactory.TryPrepare(decision, out roster))
-                    throw new InvalidOperationException(
-                        "The encounter cannot enter tactical combat."
-                    );
-                _aftermath?.ValidateBattle(roster.Planet);
-            }
-
             bool isReplica =
                 _game.LocalPlayerFactionID != _game.Metadata.MultiplayerCampaign.HostFactionID;
             (ActiveBattle battle, TacticalCombatSession session) = _tacticalFactory.Create(
@@ -207,8 +198,8 @@ namespace Rebellion.Gameplay
             );
             if (!isReplica)
             {
-                session.SetAutomated(CombatSide.Attacker, !decision.AttackerTakeCommand);
-                session.SetAutomated(CombatSide.Defender, !decision.DefenderTakeCommand);
+                session.SetAutomated(CombatSide.Attacker, false);
+                session.SetAutomated(CombatSide.Defender, false);
             }
             PublishTacticalEncounter(roster, battle, session, decision.TacticalBattleID);
         }

@@ -238,6 +238,24 @@ namespace Rebellion.Tactical.Rendering
         }
 
         /// <summary>
+        /// Converts the installed muzzle from ship coordinates into the current rendering pose.
+        /// </summary>
+        /// <param name="shot">The weapon discharge, including the mount when applicable.</param>
+        /// <returns>The encounter-local weapon effect origin.</returns>
+        private Vector3 GetShotOrigin(TacticalCombatShot shot)
+        {
+            Vector3 origin = GetPresentationPosition(shot.Source);
+            if (shot.Mount?.Position is not { } muzzle || muzzle == default)
+                return origin;
+
+            Transform root = _visualsByIndex[shot.Source.Index].Root.transform;
+            float scale = GetUnitDefinition(shot.Source)?.ModelScale ?? 1;
+            // The rendered ship faces negative Z, while the mount uses positive Z for forward.
+            Vector3 localOffset = new(-muzzle.X, muzzle.Y, -muzzle.Z);
+            return origin + root.localRotation * (scale * localOffset);
+        }
+
+        /// <summary>
         /// Changes one faction's capital bounding-box visibility independently of the command selection.
         /// </summary>
         /// <param name="factionIndex">The authored faction index.</param>

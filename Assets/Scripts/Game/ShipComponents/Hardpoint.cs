@@ -1,122 +1,47 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics.CodeAnalysis;
+using System.Numerics;
 using Rebellion.Util.Serialization;
 
 namespace Rebellion.Game.ShipComponents
 {
-    /// <summary>
-    /// Groups weapon mounts that operate together.
-    /// </summary>
-    [PersistableObject]
-    public sealed class HardpointGroup
-    {
-        [PersistableMember(Name = "Hardpoints")]
-        private List<Hardpoint> _hardpoints = new List<Hardpoint>();
-
-        public TacticalWeaponArc Arc { get; set; }
-
-        /// <summary>
-        /// Returns the weapon mounts in this group.
-        /// </summary>
-        /// <returns>The group's hardpoints.</returns>
-        public List<Hardpoint> GetHardpoints()
-        {
-            return _hardpoints;
-        }
-
-        /// <summary>
-        /// Totals the damage ratings of mounts in this battery that use one weapon type.
-        /// </summary>
-        /// <param name="weaponType">The authored weapon type that identifies the matching mounts.</param>
-        /// <param name="batteryOnly">Whether to exclude independently fired weapons.</param>
-        /// <returns>The combined authored damage rating.</returns>
-        internal double GetStrength(HardpointWeaponType weaponType, bool batteryOnly = false)
-        {
-            double strength = 0;
-            foreach (Hardpoint hardpoint in _hardpoints)
-                if (
-                    hardpoint.Weapon is { } weapon
-                    && weapon.WeaponType == weaponType
-                    && (!batteryOnly || !weapon.FiresIndependently)
-                )
-                    strength += weapon.VolleyDamage;
-            return strength;
-        }
-
-        /// <summary>
-        /// Finds the maximum range among mounts with the given weapon type.
-        /// </summary>
-        /// <param name="weaponType">The authored weapon type that identifies the matching mounts.</param>
-        /// <param name="batteryOnly">Whether to exclude independently fired weapons.</param>
-        /// <returns>The maximum range, or zero when no mount matches.</returns>
-        internal double GetRange(HardpointWeaponType weaponType, bool batteryOnly = false)
-        {
-            double? range = null;
-            foreach (Hardpoint hardpoint in _hardpoints)
-                if (
-                    hardpoint.Weapon is { } weapon
-                    && weapon.WeaponType == weaponType
-                    && (!batteryOnly || !weapon.FiresIndependently)
-                )
-                    range = range.HasValue
-                        ? System.Math.Max(range.Value, weapon.Range)
-                        : weapon.Range;
-            return range.GetValueOrDefault();
-        }
-
-        /// <summary>
-        /// Creates an independent copy of the hardpoint group and its mounts.
-        /// </summary>
-        /// <returns>The copied hardpoint group.</returns>
-        public HardpointGroup CreateCopy()
-        {
-            return new HardpointGroup
-            {
-                Arc = Arc,
-                _hardpoints = _hardpoints?.ConvertAll(hardpoint =>
-                    (Hardpoint)hardpoint?.CreateCopy()
-                ),
-            };
-        }
-    }
-
     /// <summary>
     /// Represents a weapon mount installed on a ship.
     /// </summary>
     [PersistableObject]
     public sealed class Hardpoint : ShipComponent
     {
-        private WeaponData _weapon;
-        private string _legacyFiringSound;
+        private float _facingDegrees;
+
+        /// <summary>
+        /// The muzzle in unscaled ship coordinates, with positive X to starboard and positive Z forward.
+        /// </summary>
+        public Vector3 Position { get; set; }
+
+        /// <summary>
+        /// The mount's yaw in degrees clockwise from the ship's forward direction.
+        /// </summary>
+        public float FacingDegrees
+        {
+            get => _facingDegrees;
+            set
+            {
+                _facingDegrees = value % 360;
+                if (_facingDegrees < 0)
+                    _facingDegrees += 360;
+                BatteryArc = _facingDegrees switch
+                {
+                    > 45 and <= 135 => TacticalWeaponArc.Starboard,
+                    > 135 and < 225 => TacticalWeaponArc.Aft,
+                    >= 225 and < 315 => TacticalWeaponArc.Port,
+                    _ => TacticalWeaponArc.Forward,
+                };
+            }
+        }
+
         public float FiringArcDegrees { get; set; }
-
-        public WeaponData Weapon
-        {
-            get => _weapon;
-            set
-            {
-                _weapon = value;
-                if (_weapon != null)
-                    _weapon.FiringSound ??= _legacyFiringSound;
-                _legacyFiringSound = null;
-            }
-        }
-
-        [PersistableMember(Name = "FiringSound")]
-        [PersistableIgnore]
-        [SuppressMessage("Roslynator", "RCS1213", Justification = "Reads older hardpoints.")]
-        private string LegacyFiringSound
-        {
-            get => null;
-            set
-            {
-                if (Weapon == null)
-                    _legacyFiringSound = value;
-                else
-                    Weapon.FiringSound ??= value;
-            }
-        }
+        public WeaponData Weapon { get; set; }
+        internal TacticalWeaponArc BatteryArc { get; private set; }
 
         /// <summary>
         /// Creates an independent copy of the hardpoint.
@@ -126,6 +51,8 @@ namespace Rebellion.Game.ShipComponents
         {
             Hardpoint copy = new Hardpoint
             {
+                Position = Position,
+                FacingDegrees = FacingDegrees,
                 FiringArcDegrees = FiringArcDegrees,
                 Weapon = Weapon?.CreateCopy(),
             };
@@ -183,19 +110,6 @@ namespace Rebellion.Game.ShipComponents
                 or HardpointWeaponType.IonCannon => FireIndependently == true,
                 _ => false,
             };
-
-        [PersistableMember(Name = "Damage")]
-        [PersistableIgnore]
-        [SuppressMessage("Roslynator", "RCS1213", Justification = "Reads older weapon damage.")]
-        private double LegacyDamage
-        {
-            get => 0;
-            set
-            {
-                Projectile ??= new();
-                Projectile.Damage = value;
-            }
-        }
 
         /// <summary>
         /// Creates an independent copy of the authored weapon data.

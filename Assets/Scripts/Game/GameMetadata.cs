@@ -9,7 +9,7 @@ namespace Rebellion.Game
     [PersistableObject]
     public sealed class GameMetadata
     {
-        public const int CurrentSaveVersion = ShipEquipmentSaveVersion;
+        public const int CurrentSaveVersion = 3;
         internal const int ShipEquipmentSaveVersion = 2;
 
         [PersistableMember(Name = nameof(CampaignID))]
