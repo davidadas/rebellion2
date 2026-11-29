@@ -509,13 +509,9 @@ Moves active, already-placed units through normal validation and transit.
 - Destination source **[Required]:** Provide exactly one:
   - `DestinationInstanceID`: The `InstanceID` of the destination.
   - `Destination`: Selectors that must resolve exactly one destination.
-  - `ReturnToFriendlyPlanet="true"`: Sends units stationed together on a nonfriendly
-    planet to the nearest safe friendly planet. Units already on friendly planets, in
-    transit, or without an eligible destination stay in place.
 
 ```xml
 <SendUnits UnitInstanceID="DARTH_VADER" DestinationInstanceID="YAVIN"/>
-<SendUnits UnitInstanceID="LUKE_SKYWALKER" ReturnToFriendlyPlanet="true"/>
 ```
 
 Transfer actions submit requests to the normal movement rules. If no destination accepts the whole
@@ -530,6 +526,8 @@ Deactivating an assigned participant withdraws them to the mission location if i
 or to a valid return location. The mission continues if the remaining team still qualifies.
 Participants in transit must arrive before they can be withdrawn this way.
 Reactivate a returning unit before placing or sending it.
+When reactivated on a nonfriendly planet, a free officer who is stationary travels to the nearest
+safe friendly planet if one is available.
 
 **Required options**
 

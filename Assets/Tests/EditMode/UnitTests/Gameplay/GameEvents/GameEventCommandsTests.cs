@@ -174,7 +174,6 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 new GameActionCommands(
                     _game,
                     random,
-                    movementCommands: CreateMovementCommands(_game),
                     messageCommands: new MessageCommands(_game, new MessageFactory(null))
                 )
             );
@@ -894,123 +893,6 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             Assert.IsNotNull(officer.Movement);
             Assert.AreEqual(middle.GetPosition(), officer.Movement.OriginPosition);
             Assert.AreEqual(gameEvent.InstanceID, officer.Movement.SourceEventInstanceID);
-        }
-
-        [TestCase(false)]
-        [TestCase(true)]
-        public void ProcessScheduledEvents_SendUnitsReturningFromEnemyPlanet_UsesNearestSafePlanet(
-            bool sendGroup
-        )
-        {
-            GameRoot game = BuildGame(out Planet origin, out Planet fartherPlanet);
-            fartherPlanet.PositionX = 200;
-            Planet nearestPlanet = new Planet
-            {
-                InstanceID = "nearest",
-                OwnerInstanceID = fartherPlanet.OwnerInstanceID,
-                IsColonized = true,
-                PositionX = 100,
-            };
-            game.AttachNode(nearestPlanet, origin.GetParent());
-            Officer officer = EntityFactory.CreateOfficer(
-                "traveler",
-                fartherPlanet.OwnerInstanceID
-            );
-            string enemyOwner = origin.OwnerInstanceID;
-            game.ChangeOwnership(origin, officer.OwnerInstanceID);
-            game.AttachNode(officer, origin);
-            game.SetNodeEnabled(officer, false);
-            Officer escort = EntityFactory.CreateOfficer("escort", officer.OwnerInstanceID);
-            SendUnitsAction returnOrder = new SendUnitsAction
-            {
-                UnitInstanceID = officer.InstanceID,
-                ReturnToFriendlyPlanet = true,
-            };
-            if (sendGroup)
-            {
-                game.AttachNode(escort, origin);
-                returnOrder.Units.Add(new SelectOfficers { InstanceID = escort.InstanceID });
-            }
-            game.ChangeOwnership(origin, enemyOwner);
-            GameEvent gameEvent = new GameEvent
-            {
-                InstanceID = "return-officer",
-                Actions = new List<GameAction>
-                {
-                    new SetNodeStateAction
-                    {
-                        InstanceID = officer.InstanceID,
-                        State = SceneNodeState.Active,
-                    },
-                    returnOrder,
-                },
-            };
-            GameEventCommands executor = new GameEventCommands(
-                game,
-                game.Random,
-                new GameActionCommands(
-                    game,
-                    game.Random,
-                    movementCommands: CreateMovementCommands(game)
-                )
-            );
-
-            executor.ProcessScheduledEvents(new List<GameEvent> { gameEvent });
-
-            Assert.IsTrue(officer.IsActive());
-            Assert.AreSame(nearestPlanet, officer.GetParent());
-            Assert.IsNotNull(officer.Movement);
-            Assert.AreEqual(origin.GetPosition(), officer.Movement.OriginPosition);
-            Assert.AreEqual(gameEvent.InstanceID, officer.Movement.SourceEventInstanceID);
-            if (sendGroup)
-            {
-                Assert.AreSame(nearestPlanet, escort.GetParent());
-                Assert.AreEqual(officer.Movement.MovementGroupID, escort.Movement?.MovementGroupID);
-            }
-        }
-
-        [TestCase(false)]
-        [TestCase(true)]
-        public void ProcessScheduledEvents_SendUnitsReturnNotAvailable_LeavesOfficerInPlace(
-            bool friendlyOrigin
-        )
-        {
-            GameRoot game = BuildGame(out Planet empirePlanet, out Planet rebelPlanet);
-            Officer officer = EntityFactory.CreateOfficer("traveler", rebelPlanet.OwnerInstanceID);
-            game.AttachNode(officer, rebelPlanet);
-            if (friendlyOrigin)
-            {
-                empirePlanet.PositionX = 100;
-                game.ChangeOwnership(empirePlanet, rebelPlanet.OwnerInstanceID);
-            }
-            else
-                game.ChangeOwnership(rebelPlanet, empirePlanet.OwnerInstanceID);
-            GameEvent gameEvent = new GameEvent
-            {
-                InstanceID = "return-officer",
-                Actions = new List<GameAction>
-                {
-                    new SendUnitsAction
-                    {
-                        UnitInstanceID = officer.InstanceID,
-                        ReturnToFriendlyPlanet = true,
-                    },
-                },
-            };
-            GameEventCommands executor = new GameEventCommands(
-                game,
-                game.Random,
-                new GameActionCommands(
-                    game,
-                    game.Random,
-                    movementCommands: CreateMovementCommands(game)
-                )
-            );
-
-            executor.ProcessScheduledEvents(new List<GameEvent> { gameEvent });
-
-            Assert.AreSame(rebelPlanet, officer.GetParent());
-            Assert.IsNull(officer.Movement);
         }
 
         [Test]

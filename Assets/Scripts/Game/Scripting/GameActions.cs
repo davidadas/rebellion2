@@ -681,14 +681,7 @@ namespace Rebellion.Game.Scripting
     /// Sends one or more units through normal movement and transit.
     /// </summary>
     [PersistableObject(Name = "SendUnits")]
-    public sealed class SendUnitsAction : UnitTransferAction
-    {
-        /// <summary>
-        /// Returns units on a nonfriendly planet to the nearest safe friendly planet.
-        /// </summary>
-        [PersistableAttribute]
-        public bool ReturnToFriendlyPlanet { get; set; }
-    }
+    public sealed class SendUnitsAction : UnitTransferAction { }
 
     /// <summary>
     /// Defines whether selected scene nodes participate in active gameplay.

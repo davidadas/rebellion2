@@ -1366,6 +1366,34 @@ namespace Rebellion.Gameplay.Scripting
             || node is Building;
 
         /// <summary>
+        /// Resolves the units and destinations shared by transit-based transfer actions.
+        /// </summary>
+        /// <param name="action">The authored action definition.</param>
+        /// <param name="context">The context.</param>
+        /// <param name="actionName">The action name.</param>
+        /// <returns>The resolved value.</returns>
+        private static (List<IMovable> Units, List<ContainerNode> Destinations) Resolve(
+            UnitTransferAction action,
+            GameActionContext context,
+            string actionName
+        ) =>
+            (
+                UnitActionTargets.ResolveUnits(
+                    action.UnitInstanceID,
+                    action.Units,
+                    context,
+                    actionName,
+                    includeDisabled: true
+                ),
+                UnitActionTargets.ResolveDestinations(
+                    action.DestinationInstanceID,
+                    action.Destination,
+                    context,
+                    actionName
+                )
+            );
+
+        /// <summary>
         /// Requests immediate placement of the resolved units at the resolved destination.
         /// </summary>
         /// <param name="action">The authored action definition.</param>
@@ -1418,36 +1446,15 @@ namespace Rebellion.Gameplay.Scripting
         /// <param name="context">The context.</param>
         private void Execute(SendUnitsAction action, GameActionContext context)
         {
-            bool returnToFriendlyPlanet = action.ReturnToFriendlyPlanet;
-            if (
-                returnToFriendlyPlanet
-                && (
-                    !string.IsNullOrWhiteSpace(action.DestinationInstanceID)
-                    || action.Destination.Count > 0
-                )
-            )
-                throw new InvalidOperationException(
-                    "SendUnits with ReturnToFriendlyPlanet cannot specify a destination."
-                );
-
-            List<IMovable> units = UnitActionTargets.ResolveUnits(
-                action.UnitInstanceID,
-                action.Units,
+            (List<IMovable> units, List<ContainerNode> destinations) = Resolve(
+                action,
                 context,
-                "SendUnits",
-                includeDisabled: true
+                "SendUnits"
             );
-            List<ContainerNode> destinations = returnToFriendlyPlanet
-                ? null
-                : UnitActionTargets.ResolveDestinations(
-                    action.DestinationInstanceID,
-                    action.Destination,
-                    context,
-                    "SendUnits"
-                );
             if (
-                !returnToFriendlyPlanet
-                && units.Any(unit => unit.GetParent() == null || !unit.IsActive())
+                units.Any(unit =>
+                    unit is not ISceneNode node || node.GetParent() == null || !node.IsActive()
+                )
             )
                 throw new InvalidOperationException(
                     "SendUnits requires active units at a valid scene location."
@@ -1457,20 +1464,12 @@ namespace Rebellion.Gameplay.Scripting
                 sourceEventInstanceID =>
                 {
                     List<GameResult> results = new List<GameResult>();
-                    MovementCommands movement =
+                    (
                         _movementCommands
                         ?? throw new InvalidOperationException(
                             "Movement commands are not configured."
-                        );
-                    if (returnToFriendlyPlanet)
-                        movement.ReturnToFriendlyPlanet(units, sourceEventInstanceID, results);
-                    else
-                        movement.TryRequestMove(
-                            units,
-                            destinations,
-                            sourceEventInstanceID,
-                            results
-                        );
+                        )
+                    ).TryRequestMove(units, destinations, sourceEventInstanceID, results);
                     return results;
                 }
             );

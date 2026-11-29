@@ -2153,47 +2153,6 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Sends units stationed together on a nonfriendly planet to the nearest safe friendly planet.
-        /// </summary>
-        /// <param name="units">The units that must travel together.</param>
-        /// <param name="sourceEventInstanceID">The event requesting evacuation.</param>
-        /// <param name="results">The collection receiving movement results.</param>
-        internal void ReturnToFriendlyPlanet(
-            IReadOnlyList<IMovable> units,
-            string sourceEventInstanceID,
-            List<GameResult> results
-        )
-        {
-            IMovable first = units[0];
-            string owner = MovementQueries.GetMovementControlOwner(first);
-            if (
-                first.GetParent() is not Planet origin
-                || string.IsNullOrEmpty(owner)
-                || origin.GetOwnerInstanceID() == owner
-                || units.Any(unit =>
-                    !unit.IsActive()
-                    || unit is Officer { IsKilled: true } or Officer { IsCaptured: true }
-                    || unit.GetTransitMovement() != null
-                    || unit.GetParent() != origin
-                    || MovementQueries.GetMovementControlOwner(unit) != owner
-                )
-            )
-                return;
-
-            List<ContainerNode> destinations = _queries
-                .FindSafeRelocationDestinations(first, origin)
-                .Where(destination =>
-                    destination is Planet
-                    && (
-                        units.Count == 1
-                        || _queries.CanUseSafeRelocationDestination(units, destination)
-                    )
-                )
-                .ToList();
-            TryRequestMove(units, destinations, sourceEventInstanceID, results);
-        }
-
-        /// <summary>
         /// Moves a unit to the nearest planet owned by its faction that accepts it.
         /// </summary>
         /// <param name="unit">The unit to evacuate.</param>
