@@ -93,9 +93,6 @@ public sealed class OptionsMenuView : MonoBehaviour, IContentInitializable
     private GameObject _settingsActions;
 
     [SerializeField]
-    private RectTransform _settingsContent;
-
-    [SerializeField]
     private TextMeshProUGUI _settingsStatusTextField;
 
     [SerializeField]
@@ -321,7 +318,6 @@ public sealed class OptionsMenuView : MonoBehaviour, IContentInitializable
             _idleBarLocationDropdown.Hide();
         RenderTabs(data.ActiveTab, data.ShowModsTab);
         RenderFooter(data);
-        RenderSettingsStatus(data);
         switch (data.ActiveTab)
         {
             case OptionsMenuTab.Gameplay:
@@ -496,7 +492,7 @@ public sealed class OptionsMenuView : MonoBehaviour, IContentInitializable
     }
 
     /// <summary>
-    /// Applies footer action availability.
+    /// Updates footer actions and feedback.
     /// </summary>
     /// <param name="data">The Options menu data.</param>
     private void RenderFooter(OptionsMenuRenderData data)
@@ -505,51 +501,11 @@ public sealed class OptionsMenuView : MonoBehaviour, IContentInitializable
         _backToGameButton.gameObject.SetActive(data.HasActiveGame);
         if (layoutChanged && _backToGameButton.transform.parent is RectTransform navigationRoot)
             LayoutRebuilder.ForceRebuildLayoutImmediate(navigationRoot);
-    }
 
-    /// <summary>
-    /// Fits the shared content area around the current footer message.
-    /// </summary>
-    /// <param name="data">The current settings action feedback.</param>
-    private void RenderSettingsStatus(OptionsMenuRenderData data)
-    {
-        RectTransform statusArea = (RectTransform)_settingsStatusTextField.transform.parent;
         bool hasStatus = _settingsActions.activeSelf && !string.IsNullOrEmpty(data.StatusMessage);
         _settingsStatusTextField.text = data.StatusMessage;
         _settingsStatusTextField.color = data.StatusIsError ? _errorColor : _accentColor;
         _settingsStatusTextField.gameObject.SetActive(hasStatus);
-
-        const float maximumStatusHeight = 48f;
-        float statusHeight = hasStatus
-            ? Mathf.Min(
-                maximumStatusHeight,
-                Mathf.Ceil(
-                    _settingsStatusTextField
-                        .GetPreferredValues(
-                            data.StatusMessage,
-                            statusArea.rect.width,
-                            Mathf.Infinity
-                        )
-                        .y
-                )
-            )
-            : 0f;
-        statusArea.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, statusHeight);
-
-        float contentHeight =
-            UILayout.GetSourceRect((RectTransform)_settingsActions.transform).y - statusHeight;
-        if (Mathf.Approximately(_settingsContent.rect.height, contentHeight))
-            return;
-
-        _settingsContent.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, contentHeight);
-        foreach (RectTransform page in _settingsContent)
-        {
-            foreach (RectTransform child in page)
-            {
-                if (child.TryGetComponent(out ScrollAreaView scroll))
-                    scroll.SetViewportHeight(contentHeight - UILayout.GetSourceRect(child).y);
-            }
-        }
     }
 
     /// <summary>
@@ -1241,7 +1197,6 @@ public sealed class OptionsMenuView : MonoBehaviour, IContentInitializable
             throw new MissingReferenceException($"{name} is missing a footer button.");
         if (
             _settingsActions == null
-            || _settingsContent == null
             || _settingsStatusTextField == null
             || _applyButton == null
             || _defaultsButton == null

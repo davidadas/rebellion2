@@ -191,29 +191,6 @@ public sealed class ScrollAreaView : MonoBehaviour
     }
 
     /// <summary>
-    /// Changes the viewport height while retaining its width and scrollbar insets.
-    /// </summary>
-    /// <param name="height">The new visible height.</param>
-    internal void SetViewportHeight(float height)
-    {
-        float delta = height - ViewportHeight;
-        if (Mathf.Approximately(delta, 0f))
-            return;
-
-        RectTransform area = (RectTransform)transform;
-        area.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, area.rect.height + delta);
-        ScrollRoot.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height);
-        ViewportRoot.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height);
-        if (scrollbar == null)
-            return;
-
-        RectTransform bar = (RectTransform)scrollbar.transform;
-        float barHeight = Mathf.Max(0f, bar.rect.height + delta);
-        bar.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, barHeight);
-        SetScrollbarChildrenLayout(bar.rect.width, barHeight);
-    }
-
-    /// <summary>
     /// Fits content to the viewport width without discarding an established height or scroll
     /// offset.
     /// </summary>

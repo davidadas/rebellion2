@@ -20,7 +20,9 @@ public static class OptionsMenuPrefabBuilder
         3 * _navigationRowHeight + 2 * _navigationRowSpacing;
     private const int _optionsPageWidth = 382;
     private const int _optionsPageHeight = 365;
-    private const int _settingsFooterGap = 12;
+    private const int _settingsStatusHeight = 24;
+    private const int _settingsStatusPadding = 4;
+    private const int _settingsFooterGap = _settingsStatusHeight + 2 * _settingsStatusPadding;
     private const int _settingsActionHeight = 22;
     private const int _settingsBottomInset = 4;
     private const int _settingsFooterHeight = _settingsFooterGap + _settingsActionHeight;
@@ -130,7 +132,6 @@ public static class OptionsMenuPrefabBuilder
         AssignReference(view, "_backgroundImage", background);
         AssignReference(view, "_headerTextField", header);
         AssignReference(view, "_pageTitleTextField", pageTitle);
-        AssignReference(view, "_settingsContent", settingsContent);
         AssignReference(view, "_rowIdleSprite", LoadSprite(_menuRowAddress, _panelBorder));
         AssignReference(view, "_rowActiveSprite", LoadSprite(_menuRowActiveAddress, _panelBorder));
         AssignString(view, "_rowIdleSpriteAddress", _menuRowAddress);
@@ -1175,19 +1176,17 @@ public static class OptionsMenuPrefabBuilder
             _optionsPageWidth,
             _settingsFooterHeight
         );
-        int statusWidth = _optionsPageWidth - 2 * _optionsContentInset;
-        RectTransform statusArea = CreateChildLayer("SettingsStatus", settingsActions);
-        SetSourceRect(statusArea, _optionsContentInset, _settingsFooterGap - 4, statusWidth, 0);
-        statusArea.pivot = Vector2.zero;
-
-        RectTransform divider = CreateChildLayer("SettingsDivider", statusArea);
-        SetSourceRect(divider, 0, -2, statusWidth, 1);
-        Image dividerImage = divider.gameObject.AddComponent<Image>();
-        dividerImage.color = new Color(textDim.r, textDim.g, textDim.b, 0.35f);
-        dividerImage.raycastTarget = false;
-
-        TextMeshProUGUI settingsStatus = CreateTextLabel("SettingsStatusTextField", statusArea);
-        FillParent(settingsStatus.rectTransform);
+        TextMeshProUGUI settingsStatus = CreateTextLabel(
+            "SettingsStatusTextField",
+            settingsActions
+        );
+        SetSourceRect(
+            settingsStatus.rectTransform,
+            _optionsContentInset,
+            _settingsStatusPadding,
+            _optionsPageWidth - 2 * _optionsContentInset,
+            _settingsStatusHeight
+        );
         settingsStatus.fontSize = 10;
         settingsStatus.alignment = TextAlignmentOptions.Midline;
         settingsStatus.textWrappingMode = TextWrappingModes.Normal;
