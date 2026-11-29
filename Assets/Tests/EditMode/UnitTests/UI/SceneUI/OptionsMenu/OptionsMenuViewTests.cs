@@ -641,22 +641,20 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
 
             RectTransform currentPage = (RectTransform)pane.Find(name);
             RectInt page = UILayout.GetSourceRect(currentPage);
-            RectInt status = UILayout.GetSourceRect(
-                GetField<TextMeshProUGUI>("_settingsStatusTextField").rectTransform,
-                pane
-            );
             Assert.AreEqual(339, applyBounds.y);
             Assert.AreEqual(applyBounds, UILayout.GetSourceRect(apply, pane));
             Assert.AreEqual(defaultsBounds, UILayout.GetSourceRect(defaults, pane));
             Assert.AreEqual(contentBounds, page);
             foreach (ScrollAreaView scroll in currentPage.GetComponentsInChildren<ScrollAreaView>())
                 Assert.AreEqual(page.yMax, UILayout.GetSourceRect(scroll.ViewportRoot, pane).yMax);
-            Assert.AreEqual(12, status.y - page.yMax);
-            Assert.Less(status.yMax, applyBounds.y);
+            foreach (RectTransform child in currentPage)
+                if (child.gameObject.activeSelf)
+                    Assert.LessOrEqual(UILayout.GetSourceRect(child, pane).yMax, page.yMax);
+            Assert.AreEqual(12, applyBounds.y - page.yMax);
         }
 
         [Test]
-        public void Render_ControlsStatusMessage_KeepsViewportAboveMessage()
+        public void Render_ControlsStatusMessage_FitsAboveViewport()
         {
             OptionsBindingRow[] bindings = Enumerable
                 .Range(0, 24)
@@ -674,16 +672,15 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
                 .GetComponentsInChildren<ScrollAreaView>(true)
                 .Single(area => area.name == "ControlsScrollArea")
                 .ViewportRoot;
-            RectTransform status = _root
-                .GetComponentsInChildren<TextMeshProUGUI>(true)
-                .Single(field => field.name == "SettingsStatusTextField")
-                .rectTransform;
+            TextMeshProUGUI status = GetField<TextMeshProUGUI>("_settingsStatusTextField");
+            status.ForceMeshUpdate();
             Vector3[] viewportCorners = new Vector3[4];
             Vector3[] statusCorners = new Vector3[4];
             viewport.GetWorldCorners(viewportCorners);
-            status.GetWorldCorners(statusCorners);
+            status.rectTransform.GetWorldCorners(statusCorners);
 
-            Assert.GreaterOrEqual(viewportCorners[0].y, statusCorners[1].y);
+            Assert.IsFalse(status.isTextOverflowing);
+            Assert.GreaterOrEqual(statusCorners[0].y, viewportCorners[1].y);
         }
 
         [Test]
@@ -1017,20 +1014,24 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         }
 
         [Test]
-        public void Footer_StatusMessage_RendersActionResult()
+        public void Render_StatusMessage_TemporarilyUsesTheTabHeading()
         {
             _view.Render(
                 CreateRenderDataForTab(OptionsMenuTab.Gameplay, statusMessage: "Settings applied.")
             );
 
-            Assert.AreEqual(
-                "Settings applied.",
-                GetField<TextMeshProUGUI>("_settingsStatusTextField").text
-            );
-            Assert.AreEqual(
-                HorizontalAlignmentOptions.Center,
-                GetField<TextMeshProUGUI>("_settingsStatusTextField").horizontalAlignment
-            );
+            TextMeshProUGUI status = GetField<TextMeshProUGUI>("_settingsStatusTextField");
+            TextMeshProUGUI heading = GetField<TextMeshProUGUI>("_pageTitleTextField");
+            Assert.AreEqual("Settings applied.", status.text);
+            Assert.AreEqual(HorizontalAlignmentOptions.Center, status.horizontalAlignment);
+            Assert.IsTrue(status.gameObject.activeSelf);
+            Assert.IsFalse(heading.gameObject.activeSelf);
+
+            _view.Render(CreateRenderDataForTab(OptionsMenuTab.Gameplay));
+
+            Assert.IsFalse(status.gameObject.activeSelf);
+            Assert.IsTrue(heading.gameObject.activeSelf);
+            Assert.AreEqual("GAMEPLAY", heading.text);
         }
 
         [Test]

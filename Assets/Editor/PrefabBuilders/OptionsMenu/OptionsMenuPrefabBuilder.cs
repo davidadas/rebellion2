@@ -21,13 +21,9 @@ public static class OptionsMenuPrefabBuilder
     private const int _optionsPageWidth = 382;
     private const int _optionsPageHeight = 365;
     private const int _settingsFooterGap = 12;
-    private const int _settingsStatusHeight = 32;
-    private const int _settingsStatusGap = 6;
     private const int _settingsActionHeight = 22;
     private const int _settingsBottomInset = 4;
-    private const int _settingsActionTop =
-        _settingsFooterGap + _settingsStatusHeight + _settingsStatusGap;
-    private const int _settingsFooterHeight = _settingsActionTop + _settingsActionHeight;
+    private const int _settingsFooterHeight = _settingsFooterGap + _settingsActionHeight;
     private const int _settingsContentHeight =
         _optionsPageHeight - _settingsFooterHeight - _settingsBottomInset;
     private const int _optionsPageTopInset = 16;
@@ -92,6 +88,24 @@ public static class OptionsMenuPrefabBuilder
             out TextMeshProUGUI pageTitle
         );
         pageTitle.text = "GAMEPLAY";
+        TextMeshProUGUI settingsStatus = CreateTextLabel("SettingsStatusTextField", contentRoot);
+        RectInt titleBounds = UILayout.GetSourceRect(pageTitle.rectTransform);
+        SetSourceRect(
+            settingsStatus.rectTransform,
+            titleBounds.x + 4,
+            titleBounds.y,
+            titleBounds.width - 8,
+            titleBounds.height
+        );
+        settingsStatus.fontSize = 10;
+        settingsStatus.enableAutoSizing = true;
+        settingsStatus.fontSizeMin = 8;
+        settingsStatus.fontSizeMax = 10;
+        settingsStatus.alignment = TextAlignmentOptions.Midline;
+        settingsStatus.textWrappingMode = TextWrappingModes.Normal;
+        settingsStatus.overflowMode = TextOverflowModes.Ellipsis;
+        settingsStatus.gameObject.SetActive(false);
+
         RawImage background = FindRequiredChild<RawImage>(contentRoot, "BackgroundImage");
 
         BuildTabNavigation(view, contentRoot, textColor);
@@ -132,6 +146,7 @@ public static class OptionsMenuPrefabBuilder
         AssignReference(view, "_backgroundImage", background);
         AssignReference(view, "_headerTextField", header);
         AssignReference(view, "_pageTitleTextField", pageTitle);
+        AssignReference(view, "_settingsStatusTextField", settingsStatus);
         AssignReference(view, "_rowIdleSprite", LoadSprite(_menuRowAddress, _panelBorder));
         AssignReference(view, "_rowActiveSprite", LoadSprite(_menuRowActiveAddress, _panelBorder));
         AssignString(view, "_rowIdleSpriteAddress", _menuRowAddress);
@@ -142,7 +157,6 @@ public static class OptionsMenuPrefabBuilder
         AssignReference(view, "_audioPage", audioPage.gameObject);
         AssignReference(view, "_saveLoadPage", saveLoadPage.gameObject);
         AssignReference(view, "_controlsPage", controls);
-        AssignInt(view, "_settingsScrollStep", _optionsFieldRowStride);
         AssignReference(view, "_modsPage", modsPage.gameObject);
 
         GameObject saved = SaveGeneratedPrefabAsset(window, _optionsMenuWindowPrefabPath);
@@ -163,20 +177,6 @@ public static class OptionsMenuPrefabBuilder
         RectTransform page = CreateChildLayer(name, parent);
         SetSourceRect(page, 0, 0, _optionsPageWidth, _settingsContentHeight);
         return page;
-    }
-
-    /// <summary>
-    /// Measures the authored bottom edge of a page's visible controls.
-    /// </summary>
-    /// <param name="page">The container of the controls.</param>
-    /// <returns>The bottom edge in source pixels.</returns>
-    private static int GetContentBottom(RectTransform page)
-    {
-        int bottom = 0;
-        foreach (RectTransform child in page)
-            if (child.gameObject.activeSelf)
-                bottom = Mathf.Max(bottom, UILayout.GetSourceRect(child).yMax);
-        return bottom;
     }
 
     /// <summary>
@@ -327,33 +327,15 @@ public static class OptionsMenuPrefabBuilder
         Color accent
     )
     {
-        ScrollAreaView gameplayScrollArea = CreateScrollAreaView(
-            gameplayPage,
-            "GameplayScrollArea",
-            0,
-            0,
-            374,
-            _settingsContentHeight,
-            0,
-            0,
-            356,
-            _settingsContentHeight,
-            362,
-            _optionsPageTopInset,
-            12,
-            _settingsContentHeight - _optionsPageTopInset,
-            out RectTransform gameplayContent
-        );
-        AssignReference(view, "_gameplayScrollArea", gameplayScrollArea);
         CreateOptionsSectionHeader(
-            gameplayContent,
+            gameplayPage,
             "SavingHeader",
             "SAVING",
             _optionsPageTopInset,
             accent
         );
         OptionsToggleRowView autosaveRow = CreateOptionsToggleRow(
-            gameplayContent,
+            gameplayPage,
             "GameplayAutosaveEnabled",
             (int)UserGameplayOption.AutosaveEnabled,
             "Enable Autosave",
@@ -361,30 +343,30 @@ public static class OptionsMenuPrefabBuilder
             44
         );
         TMP_InputField autosaveIntervalInput = CreateOptionsNumericFieldRow(
-            gameplayContent,
+            gameplayPage,
             "AutosaveInterval",
             "Autosave Interval (Ticks)",
             70,
             out Image autosaveIntervalBadge
         );
         TMP_InputField autosavesToKeepInput = CreateOptionsNumericFieldRow(
-            gameplayContent,
+            gameplayPage,
             "AutosavesToKeep",
             "Autosaves to Keep",
             97,
             out Image autosavesToKeepBadge
         );
 
-        CreateOptionsSectionHeader(gameplayContent, "GalaxyViewHeader", "GALAXY VIEW", 134, accent);
+        CreateOptionsSectionHeader(gameplayPage, "GalaxyViewHeader", "GALAXY VIEW", 134, accent);
         TMP_Dropdown gameLaunchSpeedDropdown = CreateOptionsDropdownRow(
-            gameplayContent,
+            gameplayPage,
             "GameLaunchSpeed",
             "Galaxy speed override",
             new[] { "None", "Paused", "Very slow", "Slow", "Medium", "Fast" },
             162
         );
         OptionsToggleRowView disableBriefingsRow = CreateOptionsToggleRow(
-            gameplayContent,
+            gameplayPage,
             "GameplayDisableBriefings",
             (int)UserGameplayOption.DisableBriefings,
             "Disable Briefings",
@@ -403,7 +385,7 @@ public static class OptionsMenuPrefabBuilder
         for (int i = 0; i < options.Length; i++)
         {
             rows[i + 2] = CreateOptionsToggleRow(
-                gameplayContent,
+                gameplayPage,
                 $"Gameplay{options[i]}",
                 (int)options[i],
                 labels[i],
@@ -412,9 +394,9 @@ public static class OptionsMenuPrefabBuilder
             );
         }
 
-        CreateOptionsSectionHeader(gameplayContent, "AnalyticsHeader", "ANALYTICS", 272, accent);
+        CreateOptionsSectionHeader(gameplayPage, "AnalyticsHeader", "ANALYTICS", 272, accent);
         OptionsToggleRowView analyticsRow = CreateOptionsToggleRow(
-            gameplayContent,
+            gameplayPage,
             "AnalyticsCollection",
             0,
             "Share Analytics",
@@ -424,7 +406,7 @@ public static class OptionsMenuPrefabBuilder
 
         AssignReferenceArray(view, "_gameplayRows", rows);
         Button legalDocuments = CreateMenuActionButton(
-            gameplayContent,
+            gameplayPage,
             "LegalDocumentsButton",
             "LEGAL DOCUMENTS",
             20,
@@ -439,7 +421,6 @@ public static class OptionsMenuPrefabBuilder
         AssignReference(view, "_autosaveIntervalBadgeImage", autosaveIntervalBadge);
         AssignReference(view, "_autosavesToKeepInputField", autosavesToKeepInput);
         AssignReference(view, "_autosavesToKeepBadgeImage", autosavesToKeepBadge);
-        AssignInt(view, "_gameplayContentHeight", GetContentBottom(gameplayContent));
     }
 
     /// <summary>
@@ -610,6 +591,7 @@ public static class OptionsMenuPrefabBuilder
 
         AssignReferenceArray(view, "_tacticalRows", Array.Empty<OptionsToggleRowView>());
         AssignReference(view, "_graphicsScrollArea", graphicsScrollArea);
+        AssignInt(view, "_graphicsScrollStep", _optionsFieldRowStride);
         AssignInt(
             view,
             "_graphicsContentHeight",
@@ -1026,7 +1008,7 @@ public static class OptionsMenuPrefabBuilder
         for (int index = 0; index < speedLabels.Length; index++)
         {
             int x = 9 + columns[index] * 172;
-            int y = 36 + index / 2 * 39;
+            int y = 36 + index / 2 * 47;
             CreateControlsText(
                 section,
                 $"SpeedLabel{index}",
@@ -1062,7 +1044,7 @@ public static class OptionsMenuPrefabBuilder
         AssignReferenceArray(view, "_speedSliders", sliders);
         AssignReferenceArray(view, "_speedValues", values);
 
-        CreateControlsText(section, "MouseHeading", "MOUSE DIRECTION", accent, 9, 116, 320, 18, 12);
+        CreateControlsText(section, "MouseHeading", "MOUSE DIRECTION", accent, 9, 135, 320, 18, 12);
         string[] inversionLabels =
         {
             "Invert horizontal orbit",
@@ -1077,7 +1059,7 @@ public static class OptionsMenuPrefabBuilder
                 index,
                 inversionLabels[index],
                 9,
-                151 + index * 22
+                162 + index * 31
             );
         AssignReferenceArray(view, "_inversionRows", rows);
         CreateControlsText(
@@ -1197,23 +1179,6 @@ public static class OptionsMenuPrefabBuilder
         dividerImage.color = new Color(textDim.r, textDim.g, textDim.b, 0.35f);
         dividerImage.raycastTarget = false;
 
-        TextMeshProUGUI settingsStatus = CreateTextLabel(
-            "SettingsStatusTextField",
-            settingsActions
-        );
-        settingsStatus.text = string.Empty;
-        settingsStatus.color = textDim;
-        settingsStatus.fontSize = 10;
-        settingsStatus.alignment = TextAlignmentOptions.Bottom;
-        settingsStatus.textWrappingMode = TextWrappingModes.Normal;
-        settingsStatus.overflowMode = TextOverflowModes.Ellipsis;
-        SetSourceRect(
-            settingsStatus.rectTransform,
-            _optionsContentInset,
-            _settingsFooterGap,
-            _optionsPageWidth - 2 * _optionsContentInset,
-            _settingsStatusHeight
-        );
         Button defaultsButton = CreateMenuActionButton(
             settingsActions,
             "DefaultsButton",
@@ -1229,8 +1194,8 @@ public static class OptionsMenuPrefabBuilder
             196,
             textColor
         );
-        UILayout.SetSourcePosition((RectTransform)defaultsButton.transform, 72, _settingsActionTop);
-        UILayout.SetSourcePosition((RectTransform)applyButton.transform, 196, _settingsActionTop);
+        UILayout.SetSourcePosition((RectTransform)defaultsButton.transform, 72, _settingsFooterGap);
+        UILayout.SetSourcePosition((RectTransform)applyButton.transform, 196, _settingsFooterGap);
         ConfirmationDialogView confirmDialog = CommonUIPrefabBuilder.InstantiateConfirmationDialog(
             contentRoot
         );
@@ -1248,7 +1213,6 @@ public static class OptionsMenuPrefabBuilder
         AssignReference(view, "_mainMenuButton", mainMenuButton);
         AssignReference(view, "_quitButton", quitButton);
         AssignReference(view, "_settingsActions", settingsActions.gameObject);
-        AssignReference(view, "_settingsStatusTextField", settingsStatus);
         AssignReference(view, "_applyButton", applyButton);
         AssignReference(view, "_defaultsButton", defaultsButton);
         AssignReference(view, "_confirmDialog", confirmDialog);

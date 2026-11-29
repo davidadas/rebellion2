@@ -29,6 +29,9 @@ public sealed class OptionsMenuView : MonoBehaviour, IContentInitializable
     [SerializeField]
     private TextMeshProUGUI _pageTitleTextField;
 
+    [SerializeField]
+    private TextMeshProUGUI _settingsStatusTextField;
+
     [Header("Navigation")]
     [SerializeField]
     private Sprite _rowIdleSprite;
@@ -93,9 +96,6 @@ public sealed class OptionsMenuView : MonoBehaviour, IContentInitializable
     private GameObject _settingsActions;
 
     [SerializeField]
-    private TextMeshProUGUI _settingsStatusTextField;
-
-    [SerializeField]
     private Button _applyButton;
 
     [SerializeField]
@@ -142,15 +142,9 @@ public sealed class OptionsMenuView : MonoBehaviour, IContentInitializable
     private int _graphicsContentHeight;
 
     [SerializeField]
-    private int _settingsScrollStep;
+    private int _graphicsScrollStep;
 
     [Header("Gameplay page")]
-    [SerializeField]
-    private ScrollAreaView _gameplayScrollArea;
-
-    [SerializeField]
-    private int _gameplayContentHeight;
-
     [SerializeField]
     private OptionsToggleRowView[] _gameplayRows = Array.Empty<OptionsToggleRowView>();
 
@@ -303,15 +297,12 @@ public sealed class OptionsMenuView : MonoBehaviour, IContentInitializable
             data.ActiveTab == OptionsMenuTab.SaveLoad && _previousTab != OptionsMenuTab.SaveLoad;
         bool resetGraphicsScroll =
             data.ActiveTab == OptionsMenuTab.Graphics && _previousTab != OptionsMenuTab.Graphics;
-        bool resetGameplayScroll =
-            data.ActiveTab == OptionsMenuTab.Gameplay && _previousTab != OptionsMenuTab.Gameplay;
         bool resetControlsScroll =
             data.ActiveTab == OptionsMenuTab.Controls && _previousTab != OptionsMenuTab.Controls;
         bool resetModsScroll =
             data.ActiveTab == OptionsMenuTab.Mods && _previousTab != OptionsMenuTab.Mods;
         UILayout.SetSourcePosition(transform as RectTransform, data.X, data.Y);
-        UILayout.SetTextContent(_headerTextField, "OPTIONS");
-        UILayout.SetTextContent(_pageTitleTextField, GetTabTitle(data.ActiveTab));
+        RenderHeading(data);
         if (data.ActiveTab != OptionsMenuTab.SaveLoad)
             _saveListView.CancelRename();
         if (data.ActiveTab != OptionsMenuTab.UserInterface && _idleBarLocationDropdown.IsExpanded)
@@ -321,7 +312,7 @@ public sealed class OptionsMenuView : MonoBehaviour, IContentInitializable
         switch (data.ActiveTab)
         {
             case OptionsMenuTab.Gameplay:
-                RenderGameplayPage(data, resetGameplayScroll);
+                RenderGameplayPage(data);
                 break;
             case OptionsMenuTab.UserInterface:
                 RenderUserInterfacePage(data);
@@ -344,6 +335,21 @@ public sealed class OptionsMenuView : MonoBehaviour, IContentInitializable
         }
         _previousTab = data.ActiveTab;
         gameObject.SetActive(true);
+    }
+
+    /// <summary>
+    /// Shows settings feedback in the heading for the current tab.
+    /// </summary>
+    /// <param name="data">The current tab and settings action result.</param>
+    private void RenderHeading(OptionsMenuRenderData data)
+    {
+        UILayout.SetTextContent(_headerTextField, "OPTIONS");
+        bool hasStatus = !string.IsNullOrEmpty(data.StatusMessage);
+        _pageTitleTextField.text = GetTabTitle(data.ActiveTab);
+        _pageTitleTextField.gameObject.SetActive(!hasStatus);
+        _settingsStatusTextField.text = data.StatusMessage;
+        _settingsStatusTextField.color = data.StatusIsError ? _errorColor : _accentColor;
+        _settingsStatusTextField.gameObject.SetActive(hasStatus);
     }
 
     /// <summary>
@@ -415,14 +421,8 @@ public sealed class OptionsMenuView : MonoBehaviour, IContentInitializable
     /// Applies behavior-toggle values to the Gameplay page.
     /// </summary>
     /// <param name="data">The data.</param>
-    /// <param name="resetScroll">Whether the page was just entered.</param>
-    private void RenderGameplayPage(OptionsMenuRenderData data, bool resetScroll)
+    private void RenderGameplayPage(OptionsMenuRenderData data)
     {
-        _gameplayScrollArea.SetContentHeight(
-            _gameplayContentHeight,
-            _settingsScrollStep,
-            resetScroll
-        );
         _gameLaunchSpeedDropdown.SetValueWithoutNotify((int)data.GameLaunchSpeed);
         _gameLaunchSpeedDropdown.RefreshShownValue();
         foreach (OptionsToggleRowView row in _gameplayRows)
@@ -496,8 +496,6 @@ public sealed class OptionsMenuView : MonoBehaviour, IContentInitializable
     /// <param name="data">The Options menu data.</param>
     private void RenderFooter(OptionsMenuRenderData data)
     {
-        UILayout.SetTextContent(_settingsStatusTextField, data.StatusMessage);
-        _settingsStatusTextField.color = data.StatusIsError ? _errorColor : _accentColor;
         bool layoutChanged = _backToGameButton.gameObject.activeSelf != data.HasActiveGame;
         _backToGameButton.gameObject.SetActive(data.HasActiveGame);
         if (layoutChanged && _backToGameButton.transform.parent is RectTransform navigationRoot)
@@ -513,7 +511,7 @@ public sealed class OptionsMenuView : MonoBehaviour, IContentInitializable
     {
         _graphicsScrollArea.SetContentHeight(
             _graphicsContentHeight,
-            _settingsScrollStep,
+            _graphicsScrollStep,
             resetScroll
         );
         foreach (OptionsToggleRowView row in _tacticalRows)
@@ -1125,7 +1123,11 @@ public sealed class OptionsMenuView : MonoBehaviour, IContentInitializable
             throw new MissingReferenceException($"{name} is missing its legal document controls.");
         if (_backgroundImage == null)
             throw new MissingReferenceException($"{name}/BackgroundImage is missing.");
-        if (_headerTextField == null || _pageTitleTextField == null)
+        if (
+            _headerTextField == null
+            || _pageTitleTextField == null
+            || _settingsStatusTextField == null
+        )
             throw new MissingReferenceException($"{name} is missing a title field.");
         if (
             string.IsNullOrWhiteSpace(_rowIdleSpriteAddress)
@@ -1185,22 +1187,15 @@ public sealed class OptionsMenuView : MonoBehaviour, IContentInitializable
             throw new MissingReferenceException($"{name} is missing an autosave input field.");
         if (_backToGameButton == null || _mainMenuButton == null || _quitButton == null)
             throw new MissingReferenceException($"{name} is missing a footer button.");
-        if (
-            _settingsActions == null
-            || _settingsStatusTextField == null
-            || _applyButton == null
-            || _defaultsButton == null
-        )
+        if (_settingsActions == null || _applyButton == null || _defaultsButton == null)
             throw new MissingReferenceException($"{name} is missing a settings-action button.");
         if (_confirmDialog == null)
             throw new MissingReferenceException($"{name} is missing the confirm dialog.");
         if (_resolutionValueField == null || _fullScreenValueField == null)
             throw new MissingReferenceException($"{name} is missing a Graphics value field.");
-        if (_gameplayScrollArea == null || _gameplayContentHeight <= 0)
-            throw new MissingReferenceException($"{name} is missing its Gameplay scroll content.");
         if (_graphicsScrollArea == null)
             throw new MissingReferenceException($"{name} is missing its Graphics scroll area.");
-        if (_graphicsContentHeight <= 0 || _settingsScrollStep <= 0)
+        if (_graphicsContentHeight <= 0 || _graphicsScrollStep <= 0)
             throw new MissingReferenceException($"{name} has invalid Graphics layout metrics.");
         int graphicsSettingCount = Enum.GetValues(typeof(UserGraphicsSetting)).Length;
         if (
