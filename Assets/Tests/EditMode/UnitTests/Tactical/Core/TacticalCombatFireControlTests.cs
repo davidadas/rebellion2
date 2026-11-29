@@ -139,7 +139,7 @@ namespace Rebellion.Tests.Tactical
                 MaxHullStrength = 1000,
                 CurrentHullStrength = 631,
             };
-            ship.SetPrimaryWeapon(PrimaryWeaponType.LaserCannon, new[] { 137, 0, 0, 0, 100 });
+            ship.SetPrimaryWeapon(HardpointWeaponType.LaserCannon, new[] { 137, 0, 0, 0, 100 });
             CombatUnit source = TacticalCombatDeployment.CreateUnit(ship, CombatSide.Attacker, 1);
             CombatUnit target = TacticalCombatDeployment.CreateUnit(
                 new Starfighter
@@ -217,7 +217,7 @@ namespace Rebellion.Tests.Tactical
                 MaxHullStrength = 1000,
                 CurrentHullStrength = 1000,
             };
-            ship.SetPrimaryWeapon(PrimaryWeaponType.LaserCannon, new[] { 3, 3, 3, 3, 100 });
+            ship.SetPrimaryWeapon(HardpointWeaponType.LaserCannon, new[] { 3, 3, 3, 3, 100 });
             CombatUnit source = TacticalCombatDeployment.CreateUnit(ship, CombatSide.Attacker, 1);
             CombatUnit target = CreateFighter(1000001, new Vector3(0, 0, 10));
             TacticalCombatGroup group = new(10, new[] { source }, Vector3.UnitZ);
@@ -372,15 +372,15 @@ namespace Rebellion.Tests.Tactical
             };
             ship.SystemDamage.Weapons = weaponDamage;
             ship.SetPrimaryWeapon(
-                PrimaryWeaponType.LaserCannon,
+                HardpointWeaponType.LaserCannon,
                 new[] { lasers, lasers, lasers, lasers, 100 }
             );
             ship.SetPrimaryWeapon(
-                PrimaryWeaponType.IonCannon,
+                HardpointWeaponType.IonCannon,
                 new[] { ions, ions, ions, ions, 100 }
             );
             ship.SetPrimaryWeapon(
-                PrimaryWeaponType.Turbolaser,
+                HardpointWeaponType.Turbolaser,
                 new[] { turbolasers, turbolasers, turbolasers, turbolasers, 100 }
             );
             return TacticalCombatDeployment.CreateUnit(ship, CombatSide.Attacker, 1);

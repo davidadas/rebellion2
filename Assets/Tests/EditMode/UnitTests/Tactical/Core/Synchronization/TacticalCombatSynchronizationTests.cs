@@ -1077,7 +1077,7 @@ namespace Rebellion.Tests.Tactical
                 DamageControl = damageControl,
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
-            ship.SetPrimaryWeapon(PrimaryWeaponType.LaserCannon, new[] { 20, 20, 20, 20, 100 });
+            ship.SetPrimaryWeapon(HardpointWeaponType.LaserCannon, new[] { 20, 20, 20, 20, 100 });
             CombatUnit unit = TacticalCombatDeployment.CreateUnit(ship, side, index);
             unit.Heading = heading;
             unit.DesiredHeading = heading;

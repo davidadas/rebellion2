@@ -145,19 +145,31 @@ namespace Rebellion.Tactical
             if (!(TacticalCombatGeometry.MeasureTargetDistance(delta) <= mount.Weapon.Range))
                 return false;
 
+            float bearingDegrees = mount.FacingDegrees;
+            bool defaultFacing = bearingDegrees == (int)arc * 90 || !float.IsFinite(bearingDegrees);
             float width = mount.FiringArcDegrees;
             if (!(width > 0) || !float.IsFinite(width))
-                return source.IsFighter
-                    || TacticalCombatGeometry.GetWeaponArc(source.Heading, delta) == arc;
+            {
+                if (source.IsFighter)
+                    return true;
+                if (defaultFacing)
+                    return TacticalCombatGeometry.GetWeaponArc(source.Heading, delta) == arc;
+                width = 90;
+            }
+
             Vector3 facing = new(source.Heading.X, 0, source.Heading.Z);
             Vector3 bearing = new(delta.X, 0, delta.Z);
-            Vector3 outward = arc switch
-            {
-                TacticalWeaponArc.Starboard => new(facing.Z, 0, -facing.X),
-                TacticalWeaponArc.Aft => -facing,
-                TacticalWeaponArc.Port => new(-facing.Z, 0, facing.X),
-                _ => facing,
-            };
+            Vector3 right = new(facing.Z, 0, -facing.X);
+            double radians = bearingDegrees * Math.PI / 180;
+            Vector3 outward = defaultFacing
+                ? arc switch
+                {
+                    TacticalWeaponArc.Starboard => right,
+                    TacticalWeaponArc.Aft => -facing,
+                    TacticalWeaponArc.Port => -right,
+                    _ => facing,
+                }
+                : (float)Math.Cos(radians) * facing + (float)Math.Sin(radians) * right;
             double span = Math.Sqrt((double)outward.LengthSquared() * bearing.LengthSquared());
             return span == 0
                 || Vector3.Dot(outward, bearing)

@@ -711,59 +711,39 @@ namespace Rebellion.Tests.Game.Units
             Assert.AreEqual(2, count);
         }
 
-        [TestCase("", "")]
-        [TestCase("<HardpointGroups />", "")]
-        [TestCase("", "<HardpointGroups />")]
-        public void Deserialize_LegacyPrimaryWeapons_InstallsHardpointsAndPreservesRange(
-            string before,
-            string after
-        )
+        [Test]
+        public void Deserialize_PositionedHardpoints_ReadsStrengthByFacingAndPreservesRange()
         {
-            string legacy =
-                "<CapitalShip>"
-                + before
-                + "<PrimaryWeapons><Entry>"
-                + "<Key><PrimaryWeaponType>Turbolaser</PrimaryWeaponType></Key>"
-                + "<Value><ArrayOfInt><int>10</int><int>20</int><int>30</int><int>40</int>"
-                + "<int>16777217</int></ArrayOfInt></Value></Entry></PrimaryWeapons>"
-                + after
-                + "</CapitalShip>";
-
-            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(legacy);
-
-            Assert.AreEqual(
-                10,
-                ship.GetPrimaryWeaponStrength(PrimaryWeaponType.Turbolaser, PrimaryWeaponArc.Fore)
+            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(
+                "<CapitalShip><Hardpoints>"
+                    + "<Hardpoint><Position X=\"-1\" Y=\"0.5\" Z=\"0\"/><FacingDegrees>270</FacingDegrees>"
+                    + "<Weapon><WeaponType>Turbolaser</WeaponType><Projectile><Damage>30</Damage></Projectile>"
+                    + "<Range>16777217</Range></Weapon></Hardpoint>"
+                    + "</Hardpoints></CapitalShip>"
             );
-            Assert.AreEqual(
-                20,
-                ship.GetPrimaryWeaponStrength(PrimaryWeaponType.Turbolaser, PrimaryWeaponArc.Aft)
-            );
+
             Assert.AreEqual(
                 30,
-                ship.GetPrimaryWeaponStrength(PrimaryWeaponType.Turbolaser, PrimaryWeaponArc.Port)
+                ship.GetWeaponStrength(HardpointWeaponType.Turbolaser, TacticalWeaponArc.Port)
             );
             Assert.AreEqual(
-                40,
-                ship.GetPrimaryWeaponStrength(
-                    PrimaryWeaponType.Turbolaser,
-                    PrimaryWeaponArc.Starboard
-                )
+                0,
+                ship.GetWeaponStrength(HardpointWeaponType.Turbolaser, TacticalWeaponArc.Starboard)
             );
-            Assert.AreEqual(16777217, ship.GetPrimaryWeaponRange(PrimaryWeaponType.Turbolaser));
+            Assert.AreEqual(16777217, ship.GetWeaponRange(HardpointWeaponType.Turbolaser));
             string saved = SerializationHelper.Serialize(ship);
-            StringAssert.Contains("<HardpointGroups>", saved);
-            StringAssert.DoesNotContain("<PrimaryWeapons>", saved);
+            StringAssert.Contains("<FacingDegrees>270</FacingDegrees>", saved);
+            StringAssert.DoesNotContain("<Arc>", saved);
         }
 
         [Test]
-        public void GetPrimaryWeaponStrength_WeaponRangeValues_IgnoresRange()
+        public void GetWeaponStrength_WeaponRangeValues_IgnoresRange()
         {
-            _capitalShip.SetPrimaryWeapon(PrimaryWeaponType.Turbolaser, 10, 20, 30, 40, 900);
-            _capitalShip.SetPrimaryWeapon(PrimaryWeaponType.IonCannon, 1, 2, 3, 4, 900);
-            _capitalShip.SetPrimaryWeapon(PrimaryWeaponType.LaserCannon, 5, 0, 0, 0, 900);
+            _capitalShip.SetPrimaryWeapon(HardpointWeaponType.Turbolaser, 10, 20, 30, 40, 900);
+            _capitalShip.SetPrimaryWeapon(HardpointWeaponType.IonCannon, 1, 2, 3, 4, 900);
+            _capitalShip.SetPrimaryWeapon(HardpointWeaponType.LaserCannon, 5, 0, 0, 0, 900);
 
-            int strength = _capitalShip.GetPrimaryWeaponStrength();
+            int strength = _capitalShip.GetWeaponStrength();
 
             Assert.AreEqual(115, strength);
         }
@@ -880,8 +860,8 @@ namespace Rebellion.Tests.Game.Units
                 MaxShieldStrength = shieldStrength,
             };
             ship.SetPrimaryWeaponStrength(
-                PrimaryWeaponType.Turbolaser,
-                PrimaryWeaponArc.Fore,
+                HardpointWeaponType.Turbolaser,
+                TacticalWeaponArc.Forward,
                 attackStrength
             );
             return ship;

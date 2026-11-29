@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Rebellion.Game.Missions;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
 using UnityEngine;
@@ -435,11 +436,17 @@ internal static class StrategyUnitCardStatsOverlayBuilder
             new[]
             {
                 EncodeCompactValue(
-                    GetWeaponRating(capitalShip, PrimaryWeaponType.LaserCannon),
+                    GetWeaponRating(capitalShip, HardpointWeaponType.LaserCannon),
                     Gold
                 ),
-                EncodeCompactValue(GetWeaponRating(capitalShip, PrimaryWeaponType.IonCannon), Cyan),
-                EncodeCompactValue(GetWeaponRating(capitalShip, PrimaryWeaponType.Turbolaser), Red),
+                EncodeCompactValue(
+                    GetWeaponRating(capitalShip, HardpointWeaponType.IonCannon),
+                    Cyan
+                ),
+                EncodeCompactValue(
+                    GetWeaponRating(capitalShip, HardpointWeaponType.Turbolaser),
+                    Red
+                ),
             }
         );
         DrawBarStack(
@@ -489,11 +496,9 @@ internal static class StrategyUnitCardStatsOverlayBuilder
     /// <param name="capitalShip">The ship to inspect.</param>
     /// <param name="weaponType">The weapon family to inspect.</param>
     /// <returns>The four directional strengths expressed in hundred-point source units.</returns>
-    private static int GetWeaponRating(CapitalShip capitalShip, PrimaryWeaponType weaponType)
+    private static int GetWeaponRating(CapitalShip capitalShip, HardpointWeaponType weaponType)
     {
-        int directionalTotal = CapitalShip.PrimaryWeaponArcs.Sum(arc =>
-            capitalShip.GetPrimaryWeaponStrength(weaponType, arc)
-        );
+        int directionalTotal = capitalShip.GetWeaponStrength(weaponType);
         return ScaleCeiling(directionalTotal, 100);
     }
 

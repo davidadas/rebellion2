@@ -134,15 +134,7 @@ internal static class ContentEditorUnitFactory
                     new XElement("CanDestroyPlanets", false),
                     new XElement("Roles"),
                     new XElement("ShipNamePoolID"),
-                    Serialize(
-                        "PrimaryWeapons",
-                        Enum.GetValues(typeof(PrimaryWeaponType))
-                            .Cast<PrimaryWeaponType>()
-                            .ToDictionary(
-                                weapon => weapon,
-                                _ => new int[CapitalShip.PrimaryWeaponRangeIndex + 1]
-                            )
-                    )
+                    new XElement("Hardpoints")
                 );
                 break;
             case "Regiment":

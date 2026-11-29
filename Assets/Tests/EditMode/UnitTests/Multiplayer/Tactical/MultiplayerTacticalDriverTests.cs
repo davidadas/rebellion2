@@ -498,6 +498,10 @@ namespace Rebellion.Tests.Multiplayer.Tactical
             /// <summary>
             /// Applies one battle choice and completes its ordered replay.
             /// </summary>
+            /// <param name="player">The participant sending the request.</param>
+            /// <param name="pending">The battle decision the player is responding to.</param>
+            /// <param name="takeCommand">Whether the player chooses interactive combat.</param>
+            /// <returns>The outcome after both participants have applied the request.</returns>
             private PlayerRequestOutcome SubmitResponse(
                 MultiplayerRole player,
                 PendingCombatResult pending,

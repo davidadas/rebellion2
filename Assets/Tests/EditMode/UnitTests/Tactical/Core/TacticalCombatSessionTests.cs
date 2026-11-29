@@ -47,20 +47,21 @@ namespace Rebellion.Tests.Tactical
         {
             CapitalShip attacker = CreateShip("a", 1000, 0);
             attacker.WeaponRecharge = 10;
-            attacker.HardpointGroups.Clear();
-            foreach (
-                (string arc, string sound) in new[] { ("Forward", "bow-gun"), ("Aft", "stern-gun") }
-            )
+            attacker.GetHardpoints().Clear();
+            foreach ((int facing, string sound) in new[] { (0, "bow-gun"), (180, "stern-gun") })
             {
-                attacker.HardpointGroups.Add(
-                    SerializationHelper.Deserialize<HardpointGroup>(
-                        $"<HardpointGroup><Arc>{arc}</Arc><Hardpoints><Hardpoint>"
-                            + $"<FiringSound>{sound}</FiringSound><Weapon>"
-                            + "<WeaponType>LaserCannon</WeaponType><Damage>10</Damage><Range>100</Range>"
-                            + "</Weapon></Hardpoint></Hardpoints></HardpointGroup>"
-                    )
-                );
+                attacker
+                    .GetHardpoints()
+                    .Add(
+                        SerializationHelper.Deserialize<Hardpoint>(
+                            $"<Hardpoint><FacingDegrees>{facing}</FacingDegrees>"
+                                + $"<Weapon><FiringSound>{sound}</FiringSound>"
+                                + "<WeaponType>LaserCannon</WeaponType><Projectile><Damage>10</Damage></Projectile><Range>100</Range>"
+                                + "</Weapon></Hardpoint>"
+                        )
+                    );
             }
+
             TacticalCombatDefinition definition =
                 SerializationHelper.Deserialize<TacticalCombatDefinition>(
                     "<TacticalCombatDefinition><Sounds><TacticalCombatSoundDefinition>"
@@ -71,6 +72,7 @@ namespace Rebellion.Tests.Tactical
                         + "<Path>test/stern-laser</Path></TacticalCombatSoundClip></Variants>"
                         + "</TacticalCombatSoundDefinition></Sounds></TacticalCombatDefinition>"
                 );
+
             TacticalCombatSession session = CreateSession(
                 attacker,
                 CreateShip("b", 1000, 0),
@@ -92,9 +94,8 @@ namespace Rebellion.Tests.Tactical
         public void Advance_SeveralWeapons_DistributesTheBatteryStrengthAcrossProjectiles()
         {
             CapitalShip attacker = CreateShip("a", 1000, 0);
-            attacker.HardpointGroups.Clear();
-            HardpointGroup battery = new() { Arc = TacticalWeaponArc.Forward };
-            battery
+            attacker.GetHardpoints().Clear();
+            attacker
                 .GetHardpoints()
                 .Add(
                     new()
@@ -110,7 +111,7 @@ namespace Rebellion.Tests.Tactical
                         },
                     }
                 );
-            battery
+            attacker
                 .GetHardpoints()
                 .Add(
                     new()
@@ -123,7 +124,6 @@ namespace Rebellion.Tests.Tactical
                         },
                     }
                 );
-            attacker.HardpointGroups.Add(battery);
             TacticalCombatSession session = CreateSession(attacker, CreateShip("b", 1000, 0));
             List<TacticalCombatShot> fired = new();
             session.ShotFired += fired.Add;
@@ -145,11 +145,9 @@ namespace Rebellion.Tests.Tactical
             CapitalShip source = CreateShip("a", 1000, 0);
             CapitalShip target = CreateShip("b", 1000, 0);
             source.SublightSpeed = target.SublightSpeed = 0;
-            source.HardpointGroups.Clear();
-            HardpointGroup battery = new() { Arc = TacticalWeaponArc.Forward };
-            source.HardpointGroups.Add(battery);
+            source.GetHardpoints().Clear();
             foreach (double cooldown in new[] { 1.0345, 1.5 })
-                battery
+                source
                     .GetHardpoints()
                     .Add(
                         new()
@@ -215,10 +213,8 @@ namespace Rebellion.Tests.Tactical
             CapitalShip source = CreateShip("a", 1000, 0);
             CapitalShip target = CreateShip("b", 1000, 0);
             source.SublightSpeed = target.SublightSpeed = 0;
-            source.HardpointGroups.Clear();
-            HardpointGroup battery = new() { Arc = TacticalWeaponArc.Forward };
-            source.HardpointGroups.Add(battery);
-            battery
+            source.GetHardpoints().Clear();
+            source
                 .GetHardpoints()
                 .Add(
                     new()
@@ -3425,11 +3421,11 @@ namespace Rebellion.Tests.Tactical
             }
             CapitalShip ship = CreateShip("a", 1000, 0);
             ship.WeaponRecharge = 10;
-            PrimaryWeaponType lane = weapon switch
+            HardpointWeaponType lane = weapon switch
             {
-                HardpointWeaponType.LaserCannon => PrimaryWeaponType.LaserCannon,
-                HardpointWeaponType.IonCannon => PrimaryWeaponType.IonCannon,
-                _ => PrimaryWeaponType.Turbolaser,
+                HardpointWeaponType.LaserCannon => HardpointWeaponType.LaserCannon,
+                HardpointWeaponType.IonCannon => HardpointWeaponType.IonCannon,
+                _ => HardpointWeaponType.Turbolaser,
             };
             ship.SetPrimaryWeapon(lane, new[] { 10, 10, 10, 10, 100 });
             return CreateSession(ship, CreateShip("b", 1000, 0));
@@ -3655,7 +3651,7 @@ namespace Rebellion.Tests.Tactical
                 WeaponRecharge = strength,
             };
             ship.SetPrimaryWeapon(
-                PrimaryWeaponType.Turbolaser,
+                HardpointWeaponType.Turbolaser,
                 new[] { strength, strength, strength, strength, 100 }
             );
             return ship;

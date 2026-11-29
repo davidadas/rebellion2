@@ -79,13 +79,14 @@ namespace Rebellion.Tests.Gameplay
         [TestCase("FNEMP1", false)]
         [TestCase("FNALL1", true)]
         [TestCase("FNALL1", false)]
-        public void TrySubmitTacticalResponse_ManualAndAutomatic_RetainsEachFactionsChoice(
+        public void TrySubmitTacticalResponse_ManualAndAutomatic_AutoResolves(
             string manualFaction,
             bool manualFirst
         )
         {
-            (GameRoot game, SpaceCombatCommands commands, _) = CreateNetworkEncounter();
+            (_, SpaceCombatCommands commands, _) = CreateNetworkEncounter();
             string automaticFaction = manualFaction == "FNEMP1" ? "FNALL1" : "FNEMP1";
+            List<GameResult> results;
             if (manualFirst)
             {
                 Assert.IsTrue(
@@ -94,35 +95,30 @@ namespace Rebellion.Tests.Gameplay
                         _networkBattleID,
                         42,
                         123,
-                        out _
+                        out results
                     )
                 );
-                Assert.IsTrue(commands.TrySubmitResponse(automaticFaction, false, out _));
+                Assert.IsNull(results);
+                Assert.IsTrue(commands.TrySubmitResponse(automaticFaction, false, out results));
             }
             else
             {
-                Assert.IsTrue(commands.TrySubmitResponse(automaticFaction, false, out _));
+                Assert.IsTrue(commands.TrySubmitResponse(automaticFaction, false, out results));
+                Assert.IsNull(results);
                 Assert.IsTrue(
                     commands.TrySubmitTacticalResponse(
                         manualFaction,
                         _networkBattleID,
                         42,
                         123,
-                        out _
+                        out results
                     )
                 );
             }
 
-            TacticalCombatSession battle = commands.ActiveTacticalCombat;
-            Assert.IsNotNull(battle);
-            foreach (CombatUnit unit in battle.Units)
-            {
-                CapitalShip ship = game.GetSceneNodeByInstanceID<CapitalShip>(unit.InstanceID);
-                Assert.AreEqual(
-                    ship.OwnerInstanceID == automaticFaction,
-                    battle.GetSide(unit.Side).IsAutomated
-                );
-            }
+            Assert.IsNotEmpty(results);
+            Assert.IsFalse(commands.HasPendingDecision);
+            Assert.IsNull(commands.ActiveTacticalCombat);
         }
 
         [Test]

@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using NUnit.Framework;
 using Rebellion.Game.Missions;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using UnityEngine;
 
@@ -197,18 +198,18 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Shared
                 RegimentCapacity = 3,
             };
             capitalShip.SetPrimaryWeaponStrength(
-                PrimaryWeaponType.LaserCannon,
-                PrimaryWeaponArc.Fore,
+                HardpointWeaponType.LaserCannon,
+                TacticalWeaponArc.Forward,
                 310
             );
             capitalShip.SetPrimaryWeaponStrength(
-                PrimaryWeaponType.IonCannon,
-                PrimaryWeaponArc.Fore,
+                HardpointWeaponType.IonCannon,
+                TacticalWeaponArc.Forward,
                 100
             );
             capitalShip.SetPrimaryWeaponStrength(
-                PrimaryWeaponType.Turbolaser,
-                PrimaryWeaponArc.Fore,
+                HardpointWeaponType.Turbolaser,
+                TacticalWeaponArc.Forward,
                 20
             );
 

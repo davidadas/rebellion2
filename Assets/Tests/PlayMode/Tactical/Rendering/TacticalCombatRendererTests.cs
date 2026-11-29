@@ -1281,6 +1281,37 @@ namespace Rebellion.Tests.Tactical.Rendering
         }
 
         [UnityTest]
+        public IEnumerator ShowShot_InstalledWeapon_StartsAtItsRotatedAndScaledMuzzle()
+        {
+            TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
+            yield return PrepareRenderer(encounter);
+            CombatUnit source = encounter.GetUnit("CSEM006");
+            CombatUnit target = encounter.GetUnit("ALCS008");
+            source.Heading = Vector3N.UnitX;
+            Hardpoint mount = source.GetBatteryHardpoints(TacticalWeaponArc.Forward)[0];
+            mount.Position = new Vector3N(1, 2, 4);
+
+            view.Renderer.ShowShot(
+                new TacticalCombatShot(
+                    source,
+                    target,
+                    mount.Weapon.WeaponType,
+                    1,
+                    TacticalWeaponArc.Forward,
+                    0
+                ),
+                0
+            );
+
+            float scale = _pack.GameData.TacticalCombat.FindUnit(source.TypeID).ModelScale;
+            Transform[] objects = view.Renderer.GetComponentsInChildren<Transform>(true);
+            Transform root = objects.Single(item => item.name == source.InstanceID);
+            Transform beam = objects.Single(item => item.name == "Weapon beam");
+            Vector3 expected = root.localPosition + new Vector3(4, 2, -1) * scale;
+            Assert.That(Vector3.Distance(expected, beam.localPosition), Is.LessThan(.0001f));
+        }
+
+        [UnityTest]
         public IEnumerator ShowShot_StationTarget_UsesLogicalFrameWithoutMovingBackgroundBillboard()
         {
             TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
@@ -3265,7 +3296,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 ship.ManufacturingStatus = ManufacturingStatus.Complete;
                 ship.Hyperdrive = 1;
                 ship.HasGravityWell = false;
-                ship.HardpointGroups.Clear();
+                ship.GetHardpoints().Clear();
                 CombatUnit unit = CombatUnit.Create(ship);
                 TacticalCombatDeployment.InitializeUnit(
                     unit,

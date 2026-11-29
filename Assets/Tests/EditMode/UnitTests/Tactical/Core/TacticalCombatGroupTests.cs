@@ -24,7 +24,7 @@ namespace Rebellion.Tests.Tactical
                 SublightSpeed = 1,
                 WeaponRecharge = 1,
             };
-            ship.SetPrimaryWeapon(PrimaryWeaponType.Turbolaser, new[] { 1, 1, 1, 1, 6 });
+            ship.SetPrimaryWeapon(HardpointWeaponType.Turbolaser, new[] { 1, 1, 1, 1, 6 });
             CombatUnit member = TacticalCombatDeployment.CreateUnit(ship, CombatSide.Attacker, 1);
             CombatUnit target = TacticalCombatDeployment.CreateUnit(
                 new CapitalShip
@@ -120,7 +120,7 @@ namespace Rebellion.Tests.Tactical
                     CurrentHullStrength = 100,
                     WeaponRecharge = 1,
                 };
-                ship.SetPrimaryWeapon(PrimaryWeaponType.Turbolaser, new[] { 1, 1, 1, 1, 100 });
+                ship.SetPrimaryWeapon(HardpointWeaponType.Turbolaser, new[] { 1, 1, 1, 1, 100 });
                 members[index] = TacticalCombatDeployment.CreateUnit(
                     ship,
                     CombatSide.Attacker,
@@ -426,7 +426,7 @@ namespace Rebellion.Tests.Tactical
                 MaxHullStrength = 100,
                 CurrentHullStrength = 100,
             };
-            ship.SetPrimaryWeapon(PrimaryWeaponType.LaserCannon, weapons);
+            ship.SetPrimaryWeapon(HardpointWeaponType.LaserCannon, weapons);
             return TacticalCombatDeployment.CreateUnit(ship, side, id);
         }
 
