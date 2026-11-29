@@ -2091,7 +2091,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             RenderSection(ContentEditorContentSections.HardpointsSection);
             ContentEditorFieldView[] fields =
                 view.GetComponentsInChildren<ContentEditorFieldView>();
-            CollectionAssert.AreEqual(
+            CollectionAssert.AreEquivalent(
                 new[] { "19", "27" },
                 fields
                     .Where(field => field.Field.MemberName == "Range")
@@ -2101,11 +2101,14 @@ namespace Rebellion.Tests.ContentEditor.UI
                 field.Field.MemberName == "X" && field.Field.Value == "1"
             );
             Assert.IsTrue(starboardX.Field.IsNumber);
+            XElement editedMount = ContentEditorContentSections.GetHardpoint(starboardX.Field);
+            Assert.AreEqual("90", (string)editedMount.Element("FacingDegrees"));
+            Assert.AreEqual("27", (string)editedMount.Element("Weapon")?.Element("Range"));
             Assert.IsTrue(view.FocusField(starboardX.Field));
             starboardX.GetComponentInChildren<TMP_InputField>().text = "1.25";
             starboardX.Commit();
             Assert.AreEqual("1.25", starboardX.Field.Value);
-            CollectionAssert.AreEqual(
+            CollectionAssert.AreEquivalent(
                 new[] { "0", "90" },
                 fields
                     .Where(field => field.Field.MemberName == "FacingDegrees")
