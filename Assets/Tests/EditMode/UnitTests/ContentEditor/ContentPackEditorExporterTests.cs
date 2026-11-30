@@ -96,6 +96,35 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
+        public async Task ValidateWorkingCopyAsync_UnsavedEdit_ValidatesItWithoutSavingAsync()
+        {
+            using ContentPackEditorProject project = CreateLoadableProject();
+            ContentPackEditorRecord building = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.ID == "BDFA01");
+            ContentPackEditorField rate = building.GetField("ProcessRate");
+            string path = rate.Document.TargetPath;
+            string saved = File.Exists(path) ? File.ReadAllText(path) : null;
+            project.SetField(rate, "0");
+
+            IReadOnlyList<string> warnings =
+                await ContentPackEditorExporter.ValidateWorkingCopyAsync(
+                    project,
+                    null,
+                    CancellationToken.None
+                );
+
+            Assert.That(
+                warnings,
+                Has.Some.Contains("Building 'BDFA01' has a zero production rate")
+            );
+            Assert.AreEqual(saved, File.Exists(path) ? File.ReadAllText(path) : null);
+            Assert.IsTrue(project.IsDirty);
+            Assert.IsTrue(project.CanUndo);
+        }
+
+        [Test]
         public async Task WriteArchiveAsync_TwoInheritedPacks_RecordsBothExactReleasesAsync()
         {
             ContentPackEditorProject parent = CreateLoadableProject();

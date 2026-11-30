@@ -3145,6 +3145,99 @@ namespace Rebellion.Tests.ContentEditor.Integration
             );
         }
 
+        [Test]
+        public void RenderProject_ClosedProjectHadRowFocus_Reopens()
+        {
+            EventSystem previous = EventSystem.current;
+            var host = new GameObject("Editor input events", typeof(EditModeEventSystem));
+            EventSystem events = host.GetComponent<EventSystem>();
+            EventSystem.current = events;
+            try
+            {
+                ContentEditorRecordRowView row =
+                    view.GetComponentsInChildren<ContentEditorRecordRowView>()
+                        .First(item => item.Node?.Record?.Kind == "Officer");
+                row.FocusForNavigation();
+                Assert.AreSame(row.gameObject, events.currentSelectedGameObject);
+
+                workspace.ClearProject();
+                Assert.IsTrue(ReferenceEquals(events.currentSelectedGameObject, null));
+                using ContentPackEditorProject next = CreateProject(
+                    Path.Combine(folder, "reopened")
+                );
+
+                Assert.DoesNotThrow(() => workspace.RenderProject(next, assets));
+                Assert.IsNotEmpty(view.GetComponentsInChildren<ContentEditorRecordRowView>());
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(host);
+                if (previous != null)
+                    EventSystem.current = previous;
+            }
+        }
+
+        [Test]
+        public void ValidateFields_ColorDraft_CommitsTheVisibleColor()
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find("factions/Alliance"));
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.GetComponentInChildren<TMP_Text>()?.text == "Colors")
+                .onClick.Invoke();
+            var picker = view.GetComponentsInChildren<ContentEditorColorPickerView>()
+                .Single(item =>
+                    item.Field.MemberName == nameof(FactionColorScheme.PrimaryColorHex)
+                );
+            TMP_InputField input = picker.GetComponentInChildren<TMP_InputField>();
+            Assert.IsTrue(input.interactable);
+            const string color = "1A2B3C";
+            Assert.AreNotEqual(color, picker.Field.Value.TrimStart('#'));
+            input.text = color;
+
+            Assert.IsTrue(view.ValidateFields());
+            ContentPackEditorStorage.Save(project);
+            using ContentPackEditorProject saved = ContentPackEditorStorage.OpenFolder(
+                project.ContentRootPath,
+                project.PackRootPath
+            );
+            ContentPackEditorRecord theme = saved
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .Single(record =>
+                    record.Kind == nameof(FactionTheme) && record.Catalog.Faction == "Alliance"
+                );
+            string value = theme
+                .Element.Element(nameof(FactionTheme.ColorScheme))
+                ?.Element(nameof(FactionColorScheme.PrimaryColorHex))
+                ?.Value;
+            Assert.AreEqual(color, value?.TrimStart('#'));
+        }
+
+        [Test]
+        public void ValidateFields_InvalidColorDraft_BlocksSave()
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find("factions/Alliance"));
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.GetComponentInChildren<TMP_Text>()?.text == "Colors")
+                .onClick.Invoke();
+            var picker = view.GetComponentsInChildren<ContentEditorColorPickerView>()
+                .Single(item =>
+                    item.Field.MemberName == nameof(FactionColorScheme.PrimaryColorHex)
+                );
+            TMP_InputField input = picker.GetComponentInChildren<TMP_InputField>();
+            input.text = "ZZZZZZ";
+            input.onEndEdit.Invoke(input.text);
+
+            Assert.IsFalse(
+                view.ValidateFields(),
+                "Save accepted a color field with a rejected draft."
+            );
+        }
+
         /// <summary>
         /// Replaces one image twice so the active workspace owns usable artwork undo revisions.
         /// </summary>

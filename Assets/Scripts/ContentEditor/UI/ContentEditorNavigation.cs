@@ -20,6 +20,7 @@ public sealed class ContentEditorNavigation
     private readonly List<ContentEditorTreeNode> roots = new List<ContentEditorTreeNode>();
     private readonly Dictionary<string, string> factionNames = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> factionCatalogIDs = new(StringComparer.Ordinal);
+    private (ContentPackEditorCatalog Catalog, int Revision)[] renderedCatalogs;
 
     /// <summary>
     /// Clears expansion state when changing projects.
@@ -30,14 +31,24 @@ public sealed class ContentEditorNavigation
         roots.Clear();
         factionNames.Clear();
         factionCatalogIDs.Clear();
+        renderedCatalogs = null;
     }
 
     /// <summary>
-    /// Rebuilds the content hierarchy while retaining the author's expanded branches.
+    /// Refreshes the hierarchy when a catalog or its authored XML changes.
     /// </summary>
     /// <param name="catalogs">The project's editable catalogs.</param>
     public void Render(IReadOnlyList<ContentPackEditorCatalog> catalogs)
     {
+        if (
+            catalogs.Count == renderedCatalogs?.Length
+            && !catalogs
+                .Where((catalog, index) => renderedCatalogs[index] != (catalog, catalog.Revision))
+                .Any()
+        )
+            return;
+
+        renderedCatalogs = null;
         roots.Clear();
         factionNames.Clear();
         factionCatalogIDs.Clear();
@@ -230,27 +241,31 @@ public sealed class ContentEditorNavigation
                 .SelectMany(catalog => catalog.Records)
                 .Where(record => record.Kind == nameof(FactionTheme))
                 .ToArray();
-            ContentPackEditorField[] interfaceFields = interfaceThemes
-                .SelectMany(theme => theme.GetFields())
-                .ToArray();
+            var interfaceFields = interfaceThemes
+                .SelectMany(theme =>
+                {
+                    bool neutral = FactionThemes.IsNeutral(
+                        theme.Element.Element(nameof(FactionTheme.FactionInstanceID))?.Value
+                    );
+                    return theme
+                        .GetFields()
+                        .Where(field =>
+                            ContentEditorContentSections.IsFactionInterfaceField(field, neutral)
+                        )
+                        .Select(field =>
+                            (
+                                Category: ContentEditorContentSections.FactionArtworkCategory(
+                                    field,
+                                    neutral
+                                ),
+                                Field: field
+                            )
+                        );
+                })
+                .ToLookup(item => item.Category, item => item.Field, StringComparer.Ordinal);
             foreach (string category in ContentEditorContentSections.FactionArtworkCategories)
             {
-                ContentPackEditorField[] categoryFields = interfaceFields
-                    .Where(field =>
-                        ContentEditorContentSections.IsFactionInterfaceField(
-                            field,
-                            FactionThemes.IsNeutral(
-                                field.Record.Element.Element("FactionInstanceID")?.Value
-                            )
-                        )
-                        && ContentEditorContentSections.FactionArtworkCategory(
-                            field,
-                            FactionThemes.IsNeutral(
-                                field.Record.Element.Element("FactionInstanceID")?.Value
-                            )
-                        ) == category
-                    )
-                    .ToArray();
+                ContentPackEditorField[] categoryFields = interfaceFields[category].ToArray();
                 bool planetSector = category == ContentEditorContentSections.PlanetSectorCategory;
                 if (categoryFields.Length == 0 && !planetSector)
                     continue;
@@ -345,6 +360,7 @@ public sealed class ContentEditorNavigation
         if (missions.Children.Count > 0)
             roots.Add(missions);
         SortRows(roots);
+        renderedCatalogs = catalogs.Select(catalog => (catalog, catalog.Revision)).ToArray();
     }
 
     /// <summary>

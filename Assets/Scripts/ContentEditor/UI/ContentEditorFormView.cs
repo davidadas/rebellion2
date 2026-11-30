@@ -282,6 +282,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             || interfaceWindowSelector == null
             || interfaceStateSelector == null
             || interfacePaneButton == null
+            || interfaceGuides == null
             || artworkSectorPreview == null
             || artworkWindowPreview == null
             || artworkDisabledWindowPreview == null
@@ -336,6 +337,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         interfaceWindowSelector.onValueChanged.AddListener(SelectInterfacePanel);
         interfaceStateSelector.onValueChanged.AddListener(SelectInterfaceState);
         interfacePaneButton.onClick.AddListener(ToggleInterfacePane);
+        interfaceGuides.onValueChanged.AddListener(SetInterfaceGuidesVisible);
         artworkSectorPreview.ArtworkOpened += OpenWindowArtwork;
         artworkSectorPreview.ArtworkMoved += MoveWindowArtwork;
         artworkWindowPreview.ArtworkOpened += OpenWindowArtwork;
@@ -379,6 +381,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         interfaceWindowSelector.onValueChanged.RemoveListener(SelectInterfacePanel);
         interfaceStateSelector.onValueChanged.RemoveListener(SelectInterfaceState);
         interfacePaneButton.onClick.RemoveListener(ToggleInterfacePane);
+        interfaceGuides.onValueChanged.RemoveListener(SetInterfaceGuidesVisible);
         artworkSectorPreview.ArtworkOpened -= OpenWindowArtwork;
         artworkSectorPreview.ArtworkMoved -= MoveWindowArtwork;
         artworkWindowPreview.ArtworkOpened -= OpenWindowArtwork;
@@ -460,7 +463,12 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             ContentEditorFieldView field in fieldViews.Where(field => field.gameObject.activeSelf)
         )
             field.Commit();
-        return fieldViews.All(field => !field.gameObject.activeSelf || !field.HasRejectedDraft);
+        bool colorsAccepted = true;
+        foreach (ContentEditorColorPickerView picker in colorPickers)
+            if (picker.gameObject.activeSelf && !picker.Commit())
+                colorsAccepted = false;
+        return colorsAccepted
+            && fieldViews.All(field => !field.gameObject.activeSelf || !field.HasRejectedDraft);
     }
 
     /// <summary>
@@ -971,8 +979,9 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             button.gameObject.SetActive(false);
         foreach (TextMeshProUGUI group in groupLabels)
             group.gameObject.SetActive(false);
-        foreach (ContentEditorColorPickerView picker in colorPickers)
-            picker.Clear();
+        if (rebind)
+            foreach (ContentEditorColorPickerView picker in colorPickers)
+                picker.Clear();
         imageDropTargets.Clear();
         foreach (RawImage image in articleImages)
             image.gameObject.SetActive(false);

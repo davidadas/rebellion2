@@ -80,6 +80,14 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
         Action<string> onValidationFailed
     )
     {
+        string draft =
+            field != null
+            && field.Record == value?.Record
+            && field.MemberName == value.MemberName
+            && hexInput.text != acceptedHex
+                ? hexInput.text
+                : null;
+        string draftError = draft == null ? null : error.text;
         field = value ?? throw new ArgumentNullException(nameof(value));
         submitted = onSubmitted ?? throw new ArgumentNullException(nameof(onSubmitted));
         changed = onChanged;
@@ -94,6 +102,12 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
         description.text = field.HelpText;
         RenderLink();
         RenderAcceptedValue();
+        if (draft != null && !linked)
+        {
+            hexInput.SetTextWithoutNotify(draft);
+            PreviewHexColor(draft);
+            error.text = draftError;
+        }
         gameObject.SetActive(true);
     }
 
@@ -392,29 +406,33 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
     private void CommitHexColor(string value) => CommitColor(value);
 
     /// <summary>
+    /// Commits any draft still in the picker when the editor leaves or saves the form.
+    /// </summary>
+    /// <returns>Whether the color is valid and accepted.</returns>
+    internal bool Commit() => CommitColor(hexInput.text);
+
+    /// <summary>
     /// Validates and submits a color when it differs from the accepted display value.
     /// </summary>
     /// <param name="value">The proposed color.</param>
-    private void CommitColor(string value)
+    /// <returns>Whether the color is valid and accepted.</returns>
+    private bool CommitColor(string value)
     {
         if (field == null || rendering || linked)
-            return;
-        if (string.Equals(value?.Trim(), acceptedHex, StringComparison.OrdinalIgnoreCase))
-        {
-            RenderAcceptedValue();
-            return;
-        }
+            return true;
+        if (string.IsNullOrWhiteSpace(value) && string.IsNullOrEmpty(acceptedHex))
+            return true;
         if (!TryParseColor(value, out Color color))
         {
             ShowError("Enter a hexadecimal color such as FF0000.");
-            return;
+            return false;
         }
 
         string normalized = FormatColor(color);
         if (string.Equals(normalized, acceptedHex, StringComparison.OrdinalIgnoreCase))
         {
             RenderAcceptedValue();
-            return;
+            return true;
         }
 
         try
@@ -422,10 +440,12 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
             submitted?.Invoke(field, normalized);
             RenderAcceptedValue();
             changed?.Invoke();
+            return true;
         }
         catch (ArgumentException exception)
         {
             ShowError(exception.Message);
+            return false;
         }
     }
 
@@ -456,15 +476,13 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
     }
 
     /// <summary>
-    /// Displays a local validation message and restores the accepted color.
+    /// Shows a validation error while leaving the draft available for correction.
     /// </summary>
     /// <param name="message">The validation failure.</param>
     private void ShowError(string message)
     {
         error.text = message;
         validationFailed?.Invoke(message);
-        RenderAcceptedValue();
-        error.text = message;
     }
 
     /// <summary>

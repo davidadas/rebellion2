@@ -393,8 +393,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <returns>The focused input, or null outside text editing.</returns>
     private static TMP_InputField FocusedTextInput()
     {
-        TMP_InputField input =
-            EventSystem.current?.currentSelectedGameObject?.GetComponent<TMP_InputField>();
+        GameObject focused = EventSystem.current?.currentSelectedGameObject;
+        TMP_InputField input = focused == null ? null : focused.GetComponent<TMP_InputField>();
         return input?.isFocused == true ? input : null;
     }
 
@@ -661,7 +661,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                 if (pointer == null)
                     SelectNode(row.Node);
             },
-            navigationScope: recordScroll.transform
+            navigationScope: recordScroll.transform,
+            viewportOnly: true
         );
         duplicateButton.interactable = false;
         resetSectionButton.gameObject.SetActive(false);
@@ -836,8 +837,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     {
         if (key?.type != EventType.KeyDown || key.control || key.command || key.alt)
             return false;
+        GameObject focused = EventSystem.current?.currentSelectedGameObject;
         ContentEditorArtworkEditTarget target =
-            EventSystem.current?.currentSelectedGameObject?.GetComponent<ContentEditorArtworkEditTarget>();
+            focused == null ? null : focused.GetComponent<ContentEditorArtworkEditTarget>();
         if (target?.isActiveAndEnabled != true)
             return false;
         Vector2Int delta = key.keyCode switch
@@ -1621,23 +1623,14 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     }
 
     /// <summary>
-    /// Rebuilds the hierarchy after record or workspace changes and refreshes the sidebar.
+    /// Renders the sidebar from the current hierarchy and filter.
     /// </summary>
     /// <param name="revealSelection">Whether to scroll to the selected record instead of retaining the viewport.</param>
     private void RenderRecords(bool revealSelection = true)
     {
         if (project == null)
             return;
-        bool selectionWasVisible = navigation.GetRows(searchInput.text).Any(IsSelected);
-        navigation.Render(catalogs);
-        IReadOnlyList<ContentEditorTreeNode> rows = navigation.GetRows(searchInput.text);
-        if (selectionWasVisible && !rows.Any(IsSelected))
-        {
-            navigation.Reveal(selectedRecord, selectedPage?.Key);
-            rows = navigation.GetRows(searchInput.text);
-            revealSelection = true;
-        }
-        RenderRecordRows(rows, revealSelection);
+        RenderRecordRows(navigation.GetRows(searchInput.text), revealSelection);
     }
 
     /// <summary>
@@ -1657,8 +1650,6 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         float rightInset = hasText ? -62 : -8;
         if (offset.x != rightInset)
             viewport.offsetMax = new Vector2(rightInset, offset.y);
-        float scrollOffset = recordScroll.ScrollArea.ContentRoot.anchoredPosition.y;
-        recordScroll.SetContentHeight(rows.Count * 36);
         recordList.Render(
             rows,
             rows.Count * 36,
@@ -1676,11 +1667,6 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                 ),
             revealSelection ? (node, _) => IsSelected(node) : null
         );
-        if (!revealSelection)
-            recordScroll.ScrollArea.RevealContentRect(
-                scrollOffset,
-                recordScroll.ScrollArea.ViewportHeight
-            );
     }
 
     /// <summary>
@@ -2701,7 +2687,16 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     private void HandleFieldChanged()
     {
         RefreshProjectState();
-        RenderRecords(revealSelection: false);
+        bool selectionWasVisible = navigation.GetRows(searchInput.text).Any(IsSelected);
+        navigation.Render(catalogs);
+        IReadOnlyList<ContentEditorTreeNode> rows = navigation.GetRows(searchInput.text);
+        bool revealSelection = selectionWasVisible && !rows.Any(IsSelected);
+        if (revealSelection)
+        {
+            navigation.Reveal(selectedRecord, selectedPage?.Key);
+            rows = navigation.GetRows(searchInput.text);
+        }
+        RenderRecordRows(rows, revealSelection);
         UpdateResetSectionPresentation();
         fieldLayoutDirty = true;
         if (selectedRecord?.Catalog.IsMap == true)
@@ -3210,7 +3205,6 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             return;
         ContentPackEditorRecord targetSector =
             selectedRecord?.Catalog.IsMap == true ? mapSector : null;
-        navigation.Render(catalogs);
         List<ContentEditorMenuCommand> commands = new();
         foreach (ContentPackEditorCatalog catalog in navigation.GetCreationCatalogs())
         {

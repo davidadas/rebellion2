@@ -912,6 +912,13 @@ public static class ContentPackEditorPrefabBuilder
         state.ClearOptions();
         state.AddOptions(new List<string> { "Normal", "Disabled" });
         Button pane = PlainButton("InterfacePane", toolbar, "Show properties");
+        UICheckboxView guides = Checkbox(toolbar);
+        guides.name = "ShowGuides";
+        Rect((RectTransform)guides.transform.Find("Frame"), 0, 8, 22, 22);
+        TMP_Text guidesCaption = guides.GetComponentInChildren<TMP_Text>(true);
+        guidesCaption.text = "Show guides";
+        Stretch(guidesCaption.rectTransform, 32, 0, 0, 0);
+        guides.SetIsCheckedWithoutNotify(true);
         sharedHeader.transform.SetParent(toolbar, false);
         RectTransform elementGroup = Layer("Element", workspace);
         TextMeshProUGUI elementLabel = Label("Label", elementGroup, "Element", 14);
@@ -947,6 +954,7 @@ public static class ContentPackEditorPrefabBuilder
         Assign(form, "interfaceWindowSelector", window);
         Assign(form, "interfaceStateSelector", state);
         Assign(form, "interfacePaneButton", pane);
+        Assign(form, "interfaceGuides", guides.GetComponent<Toggle>());
         Assign(form, "interfaceElementSelector", element);
         Assign(form, "interfaceHint", hint);
         workspace.gameObject.SetActive(false);

@@ -50,6 +50,9 @@ public sealed partial class ContentEditorFormView
     [SerializeField]
     private Button interfacePaneButton;
 
+    [SerializeField]
+    private Toggle interfaceGuides;
+
     private bool interfacePropertiesOnly;
 
     private ContentPackEditorField[][] interfaceElements = Array.Empty<ContentPackEditorField[]>();
@@ -82,6 +85,8 @@ public sealed partial class ContentEditorFormView
     /// </summary>
     private void HideInterfaceWorkspace()
     {
+        if (interfaceWorkspace.gameObject.activeSelf && !interfaceGuides.isOn)
+            SetInterfaceGuidesVisible(true);
         interfaceWorkspace.gameObject.SetActive(false);
         artworkWindowPreview.AllowZoom = false;
         artworkWindowPreview.SelectOnSingleClick = false;
@@ -94,6 +99,20 @@ public sealed partial class ContentEditorFormView
         interfaceAssetPreview.texture = null;
         fieldScroll.ScrollArea.ScrollRoot.gameObject.SetActive(true);
         fieldScroll.SetViewportInset(Vector2.zero);
+    }
+
+    /// <summary>
+    /// Updates the outlines and grips on the interface preview.
+    /// </summary>
+    /// <param name="visible">Whether to draw guides on the preview.</param>
+    private void SetInterfaceGuidesVisible(bool visible)
+    {
+        foreach (
+            var target in interfaceCanvas.GetComponentsInChildren<ContentEditorArtworkEditTarget>(
+                true
+            )
+        )
+            target.SetGuidesVisible(visible);
     }
 
     /// <summary>
@@ -331,6 +350,12 @@ public sealed partial class ContentEditorFormView
                 : "Show properties";
             toolbar.Add(((RectTransform)interfacePaneButton.transform, 150));
         }
+        bool showPreview = columns || !interfacePropertiesOnly;
+        interfaceGuides.gameObject.SetActive(
+            showPreview && interfaceElements.Length > 0 && interfaceWindowName != "Artwork"
+        );
+        if (interfaceGuides.gameObject.activeSelf)
+            toolbar.Add(((RectTransform)interfaceGuides.transform, 136));
         UILayout.SetSourceRect(interfaceToolbar, 4, 0, width - 8, 84);
         int toolbarHeight = Mathf.CeilToInt(UILayout.ArrangeWrappingRow(toolbar, width - 8, 38, 8));
         int inspectorWidth = columns
@@ -357,9 +382,9 @@ public sealed partial class ContentEditorFormView
         interfaceElementSelector.RefreshShownValue();
         interfaceElementSelector.interactable = interfaceElements.Length > 0;
         fieldScroll.SetViewportInset(new Vector2(inspectorX, inspectorTop + 44));
-        interfaceCanvas.gameObject.SetActive(columns || !interfacePropertiesOnly);
+        interfaceCanvas.gameObject.SetActive(showPreview);
         interfaceElementGroup.gameObject.SetActive(columns || interfacePropertiesOnly);
-        interfaceHint.gameObject.SetActive(columns || !interfacePropertiesOnly);
+        interfaceHint.gameObject.SetActive(showPreview);
         fieldScroll.ScrollArea.ScrollRoot.gameObject.SetActive(columns || interfacePropertiesOnly);
         UILayout.SetSourceRect(
             interfaceHint.rectTransform,
@@ -589,15 +614,6 @@ public sealed partial class ContentEditorFormView
                     ContentEditorPresentation.GetFactionTheme(theme),
                     fields
                 );
-            foreach (
-                ContentEditorArtworkEditTarget target in artworkSectorPreview.GetComponentsInChildren<ContentEditorArtworkEditTarget>()
-            )
-                target.SetEditorSelection(
-                    target.Fields.Any(field =>
-                        interfaceElements[interfaceElementIndex]
-                            .Any(candidate => SameField(candidate, field))
-                    )
-                );
         }
         else if (window)
         {
@@ -666,24 +682,6 @@ public sealed partial class ContentEditorFormView
                 Mathf.FloorToInt(area.width),
                 interfaceWorkspace
             );
-            ContentPackEditorField[] edited =
-                interfaceElements.ElementAtOrDefault(interfaceElementIndex)
-                ?? Array.Empty<ContentPackEditorField>();
-            bool layoutSelected = interfaceRegions.Any(region =>
-                region.Fields.Any(field => edited.Any(candidate => SameField(field, candidate)))
-            );
-            foreach (
-                ContentEditorArtworkEditTarget target in artworkWindowPreview.GetComponentsInChildren<ContentEditorArtworkEditTarget>()
-            )
-                target.SetEditorSelection(
-                    (
-                        !layoutSelected
-                        || target.name.StartsWith("InterfaceRegion-", StringComparison.Ordinal)
-                    )
-                        && target.Fields.Any(field =>
-                            edited.Any(candidate => SameField(candidate, field))
-                        )
-                );
         }
         else
         {
@@ -718,8 +716,32 @@ public sealed partial class ContentEditorFormView
                 );
             }
         }
+        if (sector || window)
+        {
+            ContentPackEditorField[] edited = interfaceElements[interfaceElementIndex];
+            bool layoutSelected =
+                window
+                && interfaceRegions.Any(region =>
+                    region.Fields.Any(field => edited.Any(candidate => SameField(field, candidate)))
+                );
+            foreach (
+                var target in interfaceCanvas.GetComponentsInChildren<ContentEditorArtworkEditTarget>()
+            )
+            {
+                target.SetGuidesVisible(interfaceGuides.isOn);
+                target.SetEditorSelection(
+                    (
+                        !layoutSelected
+                        || target.name.StartsWith("InterfaceRegion-", StringComparison.Ordinal)
+                    )
+                        && target.Fields.Any(field =>
+                            edited.Any(candidate => SameField(candidate, field))
+                        )
+                );
+            }
+        }
         interfaceHint.text =
-            sector ? "Select an outlined icon to edit its artwork."
+            sector ? "Select an icon to edit its artwork."
             : window ? "Select a control. Scroll to zoom; drag empty space to pan."
             : GetInterfaceScopeName(theme) + " artwork · choose an element to inspect.";
     }
@@ -817,7 +839,7 @@ public sealed partial class ContentEditorFormView
             }
             y += PlaceLabel(
                 regionFields.Length == 4
-                    ? "Drag to move. Use the lower-right grip to resize."
+                    ? "Drag to move. With guides on, use the lower-right grip to resize."
                     : "Drag the image to move it.",
                 labelIndex++,
                 4,

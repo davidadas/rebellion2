@@ -214,6 +214,30 @@ internal static class ContentPackEditorExporter
     }
 
     /// <summary>
+    /// Validates the current editor contents in a disposable snapshot.
+    /// </summary>
+    /// <param name="project">The working project, including unsaved edits.</param>
+    /// <param name="progress">The validation progress callback.</param>
+    /// <param name="cancellationToken">The requested cancellation.</param>
+    /// <returns>The non-blocking authoring warnings.</returns>
+    internal static async Task<IReadOnlyList<string>> ValidateWorkingCopyAsync(
+        ContentPackEditorProject project,
+        Action<string> progress,
+        CancellationToken cancellationToken
+    )
+    {
+        string staging = CreateStagingDirectory(Path.GetTempPath());
+        try
+        {
+            return await WriteValidatedSnapshotAsync(project, staging, progress, cancellationToken);
+        }
+        finally
+        {
+            Directory.Delete(staging, true);
+        }
+    }
+
+    /// <summary>
     /// Freezes and validates a project for archive formats that share the same content checks.
     /// </summary>
     /// <param name="project">The editable source project.</param>

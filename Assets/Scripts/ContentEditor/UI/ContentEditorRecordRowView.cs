@@ -26,6 +26,9 @@ public sealed class ContentEditorRecordRowView : SelectableListRowView
     [SerializeField]
     private RawImage thumbnail;
     private Action<ContentEditorTreeNode> expandRequested;
+    private ContentAssets thumbnailAssets;
+    private string thumbnailAddress;
+    private float indent;
     private bool bound;
     public ContentEditorTreeNode Node { get; private set; }
 
@@ -66,6 +69,8 @@ public sealed class ContentEditorRecordRowView : SelectableListRowView
             return;
         Node = null;
         expandRequested = null;
+        thumbnailAssets = null;
+        thumbnailAddress = null;
         if (thumbnail != null)
             thumbnail.texture = null;
     }
@@ -99,25 +104,11 @@ public sealed class ContentEditorRecordRowView : SelectableListRowView
                     ? ContentEditorColorRole.Accent
                     : ContentEditorColorRole.Text
             );
-        float indent = 10 + node.Depth * 18;
+        indent = 10 + node.Depth * 18;
         disclosureButton.gameObject.SetActive(node.Children.Count > 0 && onExpand != null);
         ((RectTransform)disclosureButton.transform).anchoredPosition = new Vector2(indent, -3);
         disclosure.rectTransform.localRotation = Quaternion.Euler(0, 0, expanded ? -90 : 0);
-        string address = node.Record?.ImageAddress;
-        try
-        {
-            thumbnail.texture = string.IsNullOrEmpty(address) ? null : assets.GetTexture(address);
-        }
-        catch (ArgumentException)
-        {
-            thumbnail.texture = null;
-        }
-        thumbnail.enabled = thumbnail.texture != null;
         thumbnailSlot.anchoredPosition = new Vector2(indent + 22, -6);
-        if (thumbnail.texture != null)
-            thumbnail.GetComponent<AspectRatioFitter>().aspectRatio =
-                (float)thumbnail.texture.width / thumbnail.texture.height;
-        caption.rectTransform.offsetMin = new Vector2(indent + (thumbnail.enabled ? 62 : 24), 0);
         hitArea
             .GetComponent<ContentEditorColorBinding>()
             .SetRole(
@@ -125,5 +116,52 @@ public sealed class ContentEditorRecordRowView : SelectableListRowView
             );
         ConfigureSelectableRow(index, hitArea);
         gameObject.SetActive(true);
+        string address = node.Record?.ImageAddress;
+        if (thumbnailAssets == assets && thumbnailAddress == address)
+        {
+            ApplyThumbnail(thumbnail.texture);
+            return;
+        }
+        thumbnailAssets = assets;
+        thumbnailAddress = address;
+        ApplyThumbnail(null);
+        if (assets != null && !string.IsNullOrEmpty(address))
+            LoadThumbnail(assets, address);
+    }
+
+    /// <summary>
+    /// Loads the thumbnail and applies it only while the row represents that media address.
+    /// </summary>
+    /// <param name="assets">The project owning the media.</param>
+    /// <param name="address">The thumbnail's content address.</param>
+    private async void LoadThumbnail(ContentAssets assets, string address)
+    {
+        Texture2D texture;
+        try
+        {
+            texture = Application.isPlaying
+                ? await assets.LoadTextureAsync(address)
+                : assets.GetTexture(address);
+        }
+        catch (ArgumentException)
+        {
+            return;
+        }
+        if (this != null && thumbnailAssets == assets && thumbnailAddress == address)
+            ApplyThumbnail(texture);
+    }
+
+    /// <summary>
+    /// Displays the current thumbnail with its authored proportions.
+    /// </summary>
+    /// <param name="texture">The thumbnail, or null until it is available.</param>
+    private void ApplyThumbnail(Texture texture)
+    {
+        thumbnail.texture = texture;
+        thumbnail.enabled = texture != null;
+        if (texture != null)
+            thumbnail.GetComponent<AspectRatioFitter>().aspectRatio =
+                (float)texture.width / texture.height;
+        caption.rectTransform.offsetMin = new Vector2(indent + (thumbnail.enabled ? 62 : 24), 0);
     }
 }

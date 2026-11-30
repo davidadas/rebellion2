@@ -474,6 +474,27 @@ namespace Rebellion.Tests.ContentEditor
             Assert.IsFalse(project.CanUndo);
         }
 
+        [Test]
+        public async Task ApplyAsync_FinalCardWriteFails_RollsBackTheBatchAsync()
+        {
+            string[] before = project.Documents.Select(document => document.Text).ToArray();
+            string[] outputs = Members()
+                .Select(member => ContentEditorArtworkPaths.GetAddress(selected.GetField(member)))
+                .Select(address => Path.Combine(project.PackRootPath, address[5..] + ".png"))
+                .ToArray();
+            Directory.CreateDirectory(Path.GetDirectoryName(outputs[0]));
+            File.Copy(normal, outputs[0]);
+            Directory.CreateDirectory(outputs[^1]);
+
+            await ExpectFailureAsync<IOException>(() => ApplyAsync(Templates()));
+
+            CollectionAssert.AreEqual(before, project.Documents.Select(document => document.Text));
+            CollectionAssert.AreEqual(File.ReadAllBytes(normal), File.ReadAllBytes(outputs[0]));
+            Assert.IsFalse(outputs.Skip(1).Any(File.Exists));
+            Assert.IsFalse(project.IsDirty);
+            Assert.IsFalse(project.CanUndo);
+        }
+
         /// <summary>
         /// Locates a canonical PNG written into the working pack.
         /// </summary>

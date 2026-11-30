@@ -1120,14 +1120,24 @@ public sealed class ContentPackEditorController : MonoBehaviour
         await RunOperationAsync(async cancellationToken =>
         {
             view.RenderStatus("Preparing card artwork. Press Escape to cancel.", false);
-            changed = await ContentEditorShipArtworkVariants.ApplyAsync(
-                project,
-                record,
-                templates,
-                ResolveArtworkFile,
-                view.GetShipEffectBackground,
-                cancellationToken
-            );
+            IReadOnlyList<ContentPackEditorCatalog> catalogs = project.GetCatalogs();
+            try
+            {
+                changed = await ContentEditorShipArtworkVariants.ApplyAsync(
+                    project,
+                    record,
+                    templates,
+                    ResolveArtworkFile,
+                    view.GetShipEffectBackground,
+                    cancellationToken
+                );
+            }
+            catch
+            {
+                if (this != null && project.GetCatalogs() != catalogs)
+                    OpenProject(project);
+                throw;
+            }
         });
         if (changed is not int count || this == null)
             return;
@@ -2222,26 +2232,21 @@ public sealed class ContentPackEditorController : MonoBehaviour
         IReadOnlyDictionary<string, byte[]> layerSources = null
     )
     {
-        using (project.BeginEdit(description))
+        IReadOnlyList<ContentPackEditorCatalog> catalogs = project.GetCatalogs();
+        try
         {
-            if (layerSources != null)
-                foreach (var source in layerSources)
-                    ContentPackEditorStorage.StoreArtworkLayerSource(
-                        project,
-                        source.Key,
-                        source.Value
-                    );
-            foreach (var image in images)
-            {
-                string value = ContentPackEditorStorage.WriteGeneratedPng(
-                    project,
-                    image.Field,
-                    image.Png,
-                    preservePrevious: true,
-                    layerRecipe: image.Layers
-                );
-                project.SetField(image.Field, value);
-            }
+            ContentPackEditorStorage.ApplyGeneratedArtwork(
+                project,
+                description,
+                images,
+                layerSources
+            );
+        }
+        catch
+        {
+            if (project.GetCatalogs() != catalogs)
+                OpenProject(project);
+            throw;
         }
         if (persist)
             ContentPackEditorStorage.Save(project);
@@ -2307,7 +2312,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
     }
 
     /// <summary>
-    /// Persists an already-committed project before dependent validation or transitions.
+    /// Saves accepted edits and refreshes the project after any save-time changes.
     /// </summary>
     private void PersistCurrentProject()
     {
@@ -2324,7 +2329,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
     }
 
     /// <summary>
-    /// Saves and validates content with the production loader.
+    /// Validates the current edits with the production loader using a temporary snapshot.
     /// </summary>
     private async void ValidatePack()
     {
@@ -2334,7 +2339,6 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 return;
             if (!view.CommitFields())
                 throw new ArgumentException("Fix the highlighted fields before validating.");
-            PersistCurrentProject();
             IReadOnlyList<ContentEditorValidationIssue> fieldErrors =
                 ContentEditorPackValidator.GetFieldErrors(project);
             if (fieldErrors.Count > 0)
@@ -2343,11 +2347,12 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 return;
             }
             view.RenderStatus("Validating project. Press Escape to cancel.", false);
-            IReadOnlyList<string> warnings = await ContentEditorPackValidator.ValidateAsync(
-                project,
-                ReportValidationProgress,
-                cancellationToken
-            );
+            IReadOnlyList<string> warnings =
+                await ContentPackEditorExporter.ValidateWorkingCopyAsync(
+                    project,
+                    ReportValidationProgress,
+                    cancellationToken
+                );
             view.RenderValidationResult("Project validated successfully.", warnings);
         });
     }

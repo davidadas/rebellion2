@@ -2702,6 +2702,53 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public void Render_CoordinateEditWithGuidesHidden_MovesTargetWithOutlineHidden()
+        {
+            SelectPage(
+                ConfigureInterfaceWindow(
+                    "Status window",
+                    new XElement(
+                        "Status",
+                        new XElement(
+                            "BackgroundImagePath",
+                            "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
+                        )
+                    )
+                )
+            );
+            TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            elements.value = elements.options.FindIndex(option =>
+                option.text == "Close button area"
+            );
+            ContentEditorArtworkEditTarget target =
+                view.GetComponentsInChildren<ContentEditorArtworkEditTarget>()
+                    .Single(control => control.name == "InterfaceRegion-CloseButtonArea");
+            Transform frame = target.transform.Find("ContentEditorArtworkHoverFrame");
+            Toggle guides = view.GetComponentsInChildren<Toggle>()
+                .Single(control => control.name == "ShowGuides");
+            Assert.That(frame.gameObject.activeSelf, Is.True);
+            guides.isOn = false;
+            Assert.That(frame.gameObject.activeSelf, Is.False);
+
+            RectInt expected = UILayout.GetSourceRect((RectTransform)target.transform);
+            expected.x -= 5;
+            TMP_InputField x = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Single(control => control.Field.MemberName == "X")
+                .GetComponentInChildren<TMP_InputField>();
+            x.text = expected.x.ToString(CultureInfo.InvariantCulture);
+            x.onEndEdit.Invoke(x.text);
+
+            Assert.That(
+                UILayout.GetSourceRect((RectTransform)target.transform),
+                Is.EqualTo(expected)
+            );
+            Assert.That(frame.gameObject.activeSelf, Is.False);
+            guides.isOn = true;
+            Assert.That(frame.gameObject.activeSelf, Is.True);
+        }
+
+        [Test]
         public void Render_SelectedGalaxyBackground_PrimaryDragMovesInItsLayoutCoordinates()
         {
             ContentEditorTreeNode faction = ConfigureMessageTheme("Alliance");

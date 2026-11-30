@@ -145,6 +145,24 @@ public sealed class ContentPackEditorProject : IDisposable
     }
 
     /// <summary>
+    /// Applies a complete group of edits, restoring the original values if a change fails.
+    /// </summary>
+    /// <param name="description">The operation shown in the edit menu.</param>
+    /// <param name="apply">The changes to apply together.</param>
+    internal void ApplyEdit(string description, Action apply)
+    {
+        history.ApplyEdit(
+            description,
+            apply,
+            () =>
+            {
+                catalogs = null;
+                RefreshDefinition();
+            }
+        );
+    }
+
+    /// <summary>
     /// Writes pack-owned artwork while retaining file revisions for undo and redo.
     /// </summary>
     /// <param name="path">The destination inside this project.</param>
