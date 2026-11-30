@@ -5,7 +5,9 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Xml.Linq;
 using Rebellion.Game.Messages;
+using Rebellion.Game.ShipComponents;
 using UnityEngine;
 
 /// <summary>
@@ -47,6 +49,8 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
         view.FieldValidationRequested += ValidateField;
         view.SectionInheritanceResetRequested += ResetSectionInheritance;
         view.CollectionAddRequested += AddCollectionEntry;
+        view.HardpointMoved += MoveHardpoint;
+        view.HardpointArcSubmitted += SetHardpointFiringArc;
         view.CollectionRemoveRequested += RemoveCollectionEntry;
         view.CollectionQuantitiesSubmitted += ApplyCollectionQuantities;
         view.MapEditStarted += session.BeginMapEdit;
@@ -221,9 +225,35 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
     /// Adds an independent setup entry through project history.
     /// </summary>
     /// <param name="collection">The destination collection.</param>
-    private void AddCollectionEntry(ContentPackEditorCollection collection)
+    private void AddCollectionEntry(ContentPackEditorCollection collection, XElement entry)
     {
-        Project.AddCollectionEntry(collection);
+        Project.AddCollectionEntry(collection, entry);
+        view.RefreshInspector();
+    }
+
+    private void MoveHardpoint(
+        ContentPackEditorRecord record,
+        XElement mount,
+        System.Numerics.Vector3 position
+    )
+    {
+        Project.MoveHardpoint(record, mount, position);
+        view.RefreshInspector();
+    }
+
+    /// <summary>
+    /// Writes an arc edit through project history and refreshes the tools.
+    /// </summary>
+    /// <param name="record">The ship being edited.</param>
+    /// <param name="mount">The edited hardpoint.</param>
+    /// <param name="coverage">The new coverage, or null to restore the default.</param>
+    private void SetHardpointFiringArc(
+        ContentPackEditorRecord record,
+        XElement mount,
+        IReadOnlyList<FiringArcSector> coverage
+    )
+    {
+        Project.SetHardpointFiringArc(record, mount, coverage);
         view.RefreshInspector();
     }
 
@@ -534,6 +564,8 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
         view.FieldValidationRequested -= ValidateField;
         view.SectionInheritanceResetRequested -= ResetSectionInheritance;
         view.CollectionAddRequested -= AddCollectionEntry;
+        view.HardpointMoved -= MoveHardpoint;
+        view.HardpointArcSubmitted -= SetHardpointFiringArc;
         view.CollectionRemoveRequested -= RemoveCollectionEntry;
         view.CollectionQuantitiesSubmitted -= ApplyCollectionQuantities;
         view.MapEditStarted -= session.BeginMapEdit;

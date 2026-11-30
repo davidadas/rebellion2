@@ -415,6 +415,7 @@ public static class ContentPackEditorPrefabBuilder
         Assign(form, "previewPane", preview.gameObject);
         Assign(form, "previewImage", image);
         BuildModelWorkspace(form, fields.ScrollArea.ContentRoot, root.transform);
+        BuildFiringArcWorkspace(form, fields.ScrollArea.ContentRoot);
         Stretch((RectTransform)fields.transform, 0, 136, 0, 0);
         preview.SetParent(fields.ScrollArea.ContentRoot, false);
         Rect(preview, 0, 0, 280, 160);
@@ -758,14 +759,23 @@ public static class ContentPackEditorPrefabBuilder
         Assign(form, "modelFileName", fileName);
 
         Image viewport = Surface("ModelViewport", card.transform, ContentEditorColorRole.Input);
+        viewport.gameObject.AddComponent<RectMask2D>();
         Assign(form, "modelViewport", viewport.rectTransform);
+        RawImage starfield = Layer("CombatStarfield", viewport.transform)
+            .gameObject.AddComponent<RawImage>();
+        starfield.raycastTarget = false;
+        Stretch(starfield.rectTransform);
+        starfield.gameObject.SetActive(false);
+
         RawImage image = Layer("ModelImage", viewport.transform)
             .gameObject.AddComponent<RawImage>();
         Stretch(image.rectTransform);
-        image.raycastTarget = false;
+        image.raycastTarget = true;
         ContentEditorModelPreview modelPreview =
             image.gameObject.AddComponent<ContentEditorModelPreview>();
-        Assign(modelPreview, "camera", BuildModelPreviewCamera(root));
+        Camera previewCamera = BuildModelPreviewCamera(root);
+        Assign(modelPreview, "camera", previewCamera);
+        Assign(modelPreview, "combatMapBackground", starfield);
         Assign(modelPreview, "previewShader", Shader.Find("Shader Graphs/glTF-unlit"));
         Assign(form, "modelPreview", modelPreview);
         Assign(form, "modelImage", image);
@@ -801,11 +811,119 @@ public static class ContentPackEditorPrefabBuilder
         RectTransform actions = ActionRow(card.transform, 0, 32);
         actions.name = "ModelActions";
         Assign(form, "modelActions", actions);
-        Assign(form, "resetModelViewButton", Button("ResetModelView", actions, "Reset view"));
+        Button resetView = Button("ResetModelView", actions, "Reset view");
+        Assign(form, "resetModelViewButton", resetView);
+        Assign(form, "resetModelViewLabel", resetView.GetComponentInChildren<TMP_Text>());
         Button change = Button("ChangeModel", actions, "Change model...");
         Assign(form, "changeModelButton", change);
         Assign(form, "changeModelLabel", change.GetComponentInChildren<TMP_Text>());
         panel.gameObject.SetActive(false);
+    }
+
+    /// <summary>
+    /// Builds one direct editor for a mount's paired bearing and elevation ranges.
+    /// </summary>
+    /// <param name="form">The hardpoint inspector.</param>
+    /// <param name="parent">The scroll content that owns the inspector.</param>
+    private static void BuildFiringArcWorkspace(ContentEditorFormView form, Transform parent)
+    {
+        RectTransform panel = Layer("FiringArcPanel", parent);
+        TextMeshProUGUI heading = Label("FiringArcHeading", panel, "Firing arcs", 17);
+        heading.fontStyle = FontStyles.Bold;
+        Row(heading.rectTransform, 0, 28, right: 184);
+
+        Button reset = PlainButton("ResetFiringArc", panel, "Reset arcs");
+        PlaceHeaderAction(reset, 0);
+        Button combatMap = PlainButton("FitCombatMap", panel, "Fit map");
+        PlaceHeaderAction(combatMap, 92);
+
+        RectTransform plot = Layer("FiringArcPlot", panel);
+        Row(plot, 34, 119, left: 32, right: 18);
+        var chart = plot.gameObject.AddComponent<ContentEditorFiringArc>();
+        chart.raycastTarget = true;
+
+        for (int index = 0; index < 5; index++)
+        {
+            TextMeshProUGUI tick = Label(
+                "BearingTick",
+                plot,
+                $"{index * 90 - 180}°",
+                12,
+                muted: true
+            );
+            RectTransform rect = tick.rectTransform;
+            tick.alignment = TextAlignmentOptions.Center;
+            tick.raycastTarget = false;
+            rect.anchorMin = rect.anchorMax = new Vector2(index / 4f, 0);
+            rect.pivot = new Vector2(0.5f, 1);
+            rect.anchoredPosition = new Vector2(0, -2);
+            rect.sizeDelta = new Vector2(40, 17);
+        }
+        for (int index = 0; index < 3; index++)
+        {
+            TextMeshProUGUI tick = Label(
+                "ElevationTick",
+                plot,
+                $"{index * 90 - 90}°",
+                12,
+                muted: true
+            );
+            RectTransform rect = tick.rectTransform;
+            tick.alignment = TextAlignmentOptions.MidlineRight;
+            tick.raycastTarget = false;
+            rect.anchorMin = rect.anchorMax = new Vector2(0, index / 2f);
+            rect.pivot = new Vector2(1, 0.5f);
+            rect.anchoredPosition = new Vector2(-4, 0);
+            rect.sizeDelta = new Vector2(28, 18);
+        }
+
+        TMP_Text readout = Label("FiringArcReadout", panel, string.Empty, 13, muted: true);
+        Row(readout.rectTransform, 173, 22);
+        readout.raycastTarget = false;
+        RectTransform actions = ActionRow(panel, 198, 32);
+        var layout = actions.GetComponent<HorizontalLayoutGroup>();
+        layout.spacing = 8;
+        layout.childControlWidth = layout.childForceExpandWidth = true;
+        layout.childControlHeight = layout.childForceExpandHeight = true;
+        Button fire = Button("AddFireArc", actions, "Add fire");
+        Button block = Button("AddBlockedArc", actions, "Add block");
+        Button remove = Button("RemoveFiringArc", actions, "Remove arc");
+
+        TMP_Text help = Label(
+            "FiringArcHelp",
+            panel,
+            "Drag a range to move it. Drag its edges to resize.",
+            12,
+            muted: true
+        );
+        Row(help.rectTransform, 234, 18);
+        help.raycastTarget = false;
+
+        Assign(chart, "readout", readout);
+        Assign(chart, "addFire", fire);
+        Assign(chart, "addBlock", block);
+        Assign(chart, "remove", remove);
+        Assign(chart, "reset", reset);
+        Assign(chart, "combatMap", combatMap);
+        Assign(form, "firingArcPanel", panel);
+        Assign(form, "firingArcEditor", chart);
+        panel.gameObject.SetActive(false);
+
+        static void PlaceHeaderAction(Button button, int right)
+        {
+            var rect = (RectTransform)button.transform;
+            rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.one;
+            rect.anchoredPosition = new Vector2(-right, 0);
+            rect.sizeDelta = new Vector2(92, 28);
+        }
+
+        static void Row(RectTransform rect, int top, int height, int left = 0, int right = 0)
+        {
+            rect.anchorMin = Vector2.up;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = new Vector2(left, -top - height);
+            rect.offsetMax = new Vector2(-right, -top);
+        }
     }
 
     /// <summary>
@@ -844,7 +962,7 @@ public static class ContentPackEditorPrefabBuilder
         camera.enabled = false;
         camera.orthographic = true;
         camera.cullingMask = 1 << layer;
-        camera.backgroundColor = new Color32(23, 26, 31, 255);
+        camera.backgroundColor = Color.clear;
         camera.clearFlags = CameraClearFlags.SolidColor;
         camera.nearClipPlane = 0.01f;
         UrpRenderTargetBuilder.ConfigureCamera(camera);
@@ -1992,18 +2110,28 @@ public static class ContentPackEditorPrefabBuilder
     {
         RectTransform root = Layer("CropSize", parent);
         Rect(root, 572, 526, 320, 28);
+        Slider slider = BuildSliderTrack(root, ContentEditorColorRole.Accent);
+        slider.minValue = 0.1f;
+        slider.maxValue = 1;
+        slider.value = 1;
+        return slider;
+    }
+
+    private static Slider BuildSliderTrack(
+        RectTransform root,
+        ContentEditorColorRole handleColor,
+        int trackInset = 10
+    )
+    {
         Image hit = root.gameObject.AddComponent<Image>();
         hit.color = Color.clear;
         hit.canvasRenderer.cullTransparentMesh = false;
         Slider slider = root.gameObject.AddComponent<Slider>();
-        slider.minValue = 0.1f;
-        slider.maxValue = 1;
-        slider.value = 1;
         Image track = Surface("Track", root, ContentEditorColorRole.Input);
-        Stretch(track.rectTransform, 7, 10, 7, 10);
+        Stretch(track.rectTransform, 7, trackInset, 7, trackInset);
         RectTransform area = Layer("HandleArea", root);
         Stretch(area, 7, 2, 7, 2);
-        Image handle = Surface("Handle", area, ContentEditorColorRole.Accent);
+        Image handle = Surface("Handle", area, handleColor);
         handle.rectTransform.anchorMin = handle.rectTransform.anchorMax = new Vector2(0, 0.5f);
         handle.rectTransform.sizeDelta = new Vector2(14, 0);
         slider.handleRect = handle.rectTransform;

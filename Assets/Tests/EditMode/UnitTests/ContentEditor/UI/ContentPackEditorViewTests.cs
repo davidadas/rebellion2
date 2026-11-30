@@ -1,5 +1,7 @@
 using System;
+using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Xml.Linq;
 using NUnit.Framework;
 using TMPro;
@@ -13,6 +15,27 @@ namespace Rebellion.Tests.ContentEditor.UI
     [Category("RequiresMedia")]
     public sealed class ContentPackEditorViewTests : ContentEditorViewTestBase
     {
+        [Test]
+        public void HasTextFocus_IgnoresDestroyedSelection()
+        {
+            GameObject eventSystem = new("EventSystem");
+            GameObject selection = new("Selected control");
+            selection.transform.SetParent(eventSystem.transform, false);
+            try
+            {
+                var events = eventSystem.AddComponent<EditModeEventSystem>();
+                events.SetSelectedGameObject(selection);
+                UnityEngine.Object.DestroyImmediate(selection);
+
+                Assert.That(ReferenceEquals(events.currentSelectedGameObject, selection), Is.True);
+                Assert.That(view.HasTextFocus, Is.False);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(eventSystem);
+            }
+        }
+
         [Test]
         public void RenderProject_NewOfficer_OffersTheAudioTabAndEveryVoiceResponse()
         {
@@ -438,6 +461,85 @@ namespace Rebellion.Tests.ContentEditor.UI
                     .Single(row => row.Node?.Record?.Element == officer.Element)
                     .Node
             );
+        }
+
+        [Test]
+        public void DiscardCurrentProject_MissingBasePack_RebindsTheHardpointsTab()
+        {
+            project = ContentEditorTestData.CreateProject(Path.Combine(folder, "missing-base"));
+            Directory.CreateDirectory(Path.Combine(project.ContentRootPath, "Packs"));
+            workspace.RenderProject(project, assets);
+            ContentPackEditorRecord ship = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.Kind == "CapitalShip");
+            SelectRecord(ship);
+
+            GameObject host = new("Inactive content editor controller");
+            host.SetActive(false);
+            ContentPackEditorController controller =
+                host.AddComponent<ContentPackEditorController>();
+            FieldInfo[] fields = new[] { "project", "workspace", "assets" }
+                .Select(name =>
+                    typeof(ContentPackEditorController).GetField(
+                        name,
+                        BindingFlags.Instance | BindingFlags.NonPublic
+                    )
+                )
+                .ToArray();
+            try
+            {
+                fields[0].SetValue(controller, project);
+                fields[1].SetValue(controller, workspace);
+                fields[2].SetValue(controller, assets);
+                Assert.Throws<InvalidDataException>(() =>
+                    UIComponentTestHelper.InvokeLifecycle(controller, "DiscardCurrentProject")
+                );
+                view.GetComponentsInChildren<Button>()
+                    .Single(button => button.name == "HardpointsTab")
+                    .onClick.Invoke();
+
+                Assert.IsTrue(
+                    view.GetComponentsInChildren<Button>()
+                        .Any(button =>
+                            button.GetComponentInChildren<TMP_Text>()?.text == "Add hardpoint"
+                        )
+                );
+            }
+            finally
+            {
+                foreach (FieldInfo field in fields)
+                    field?.SetValue(controller, null);
+                UnityEngine.Object.DestroyImmediate(host);
+            }
+        }
+
+        [TestCase("CapitalShip", true)]
+        [TestCase("Starfighter", false)]
+        public void Render_EmptyHardpoints_ShowsMountEditorForCapitalShips(
+            string kind,
+            bool visible
+        )
+        {
+            ContentPackEditorRecord unit = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.Kind == kind);
+            unit.Element.Element("Hardpoints")?.Remove();
+            SelectRecord(unit);
+            Button tab = view.GetComponentsInChildren<Button>(true)
+                .Single(button => button.name == "HardpointsTab");
+            Assert.AreEqual(visible, tab.gameObject.activeInHierarchy);
+            if (visible)
+            {
+                tab.onClick.Invoke();
+                Assert.IsTrue(
+                    view.GetComponentsInChildren<Button>()
+                        .Any(button =>
+                            button.GetComponentInChildren<TMP_Text>()?.text == "Add hardpoint"
+                        )
+                );
+            }
         }
 
         [Test]

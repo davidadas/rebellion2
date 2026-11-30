@@ -10,6 +10,7 @@ using Rebellion.Content;
 using Rebellion.Game;
 using Rebellion.Game.GameEvents;
 using Rebellion.Game.Messages;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay.GameEvents;
 using Rebellion.Util.Logging;
@@ -684,6 +685,37 @@ public sealed class ContentPackEditorProject : IDisposable
             return GetTraitOptions();
         if (field.IsIdentity)
             return null;
+        if (field.Record.Kind == nameof(CapitalShip) && field.Group == "Hardpoints")
+        {
+            if (
+                field.MemberName
+                is nameof(WeaponData.FiringSound)
+                    or nameof(ProjectileData.ImpactSound)
+            )
+                return GetCombatSoundOptions();
+            if (field.MemberName == nameof(WeaponData.FireIndependently))
+                return new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    [string.Empty] = "Automatic",
+                    [
+                        bool.TryParse(field.Value, out bool independent) && !independent
+                            ? field.Value
+                            : "false"
+                    ] = "Shared battery",
+                    [independent ? field.Value : "true"] = "Independent",
+                };
+            if (field.MemberName == nameof(ProjectileData.DeliveryMode))
+                return field
+                    .Choices.Prepend(string.Empty)
+                    .ToDictionary(
+                        name => name,
+                        name =>
+                            name.Length == 0
+                                ? "Automatic"
+                                : ContentPackEditorField.FormatName(name),
+                        StringComparer.Ordinal
+                    );
+        }
         if (field.MemberName == "GalaxySize" && field.Record.Kind == "GameGenerationConfig")
             return Enum.GetValues(typeof(GameSize))
                 .Cast<GameSize>()
@@ -797,7 +829,37 @@ public sealed class ContentPackEditorProject : IDisposable
     }
 
     /// <summary>
-    /// Resolves a typed setup collection without creating an override until it is edited.
+    /// Returns names from the effective combat audio catalog, including typed sound aliases.
+    /// </summary>
+    private IReadOnlyDictionary<string, string> GetCombatSoundOptions()
+    {
+        string address = "Pack/" + Definition.TacticalCombatPath?.Replace('\\', '/');
+        XElement sounds = GetCatalogs()
+            .FirstOrDefault(catalog => catalog.Document.Address == address)
+            ?.DocumentRecord.Element.Element(nameof(TacticalCombatDefinition.Sounds));
+        var names = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [string.Empty] = "Automatic",
+        };
+        foreach (
+            string name in (sounds?.Elements() ?? Enumerable.Empty<XElement>())
+                .SelectMany(sound =>
+                    new[]
+                    {
+                        (string)sound.Element(nameof(TacticalCombatSoundDefinition.Name)),
+                        (string)sound.Element(nameof(TacticalCombatSoundDefinition.Kind)),
+                    }
+                )
+                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .Select(name => name.Trim())
+                .OrderBy(name => name, StringComparer.Ordinal)
+        )
+            names.TryAdd(name, ContentPackEditorField.FormatName(name));
+        return names;
+    }
+
+    /// <summary>
+    /// Resolves a typed collection without creating an override until it is edited.
     /// </summary>
     /// <param name="record">The owning setup definition.</param>
     /// <param name="owner">The attached containing object.</param>
@@ -811,29 +873,138 @@ public sealed class ContentPackEditorProject : IDisposable
     {
         RequireOwnedRecord(record);
         if (owner != record.Element && !owner.Ancestors().Contains(record.Element))
-            throw new ArgumentException("Choose a current setup entry.", nameof(owner));
+            throw new ArgumentException("Choose a current collection.", nameof(owner));
         return new ContentPackEditorCollection(record, owner, path);
     }
 
     /// <summary>
-    /// Adds a blank setup entry as one reversible authoring operation.
+    /// Adds a collection entry as one reversible authoring operation.
     /// </summary>
     /// <param name="collection">The destination collection.</param>
-    internal void AddCollectionEntry(ContentPackEditorCollection collection)
+    /// <param name="entry">An optional initialized entry for the selected collection.</param>
+    internal void AddCollectionEntry(ContentPackEditorCollection collection, XElement entry = null)
     {
         RequireOwnedRecord(collection.Record);
         if (
             collection.Owner != collection.Record.Element
             && !collection.Owner.Ancestors().Contains(collection.Record.Element)
         )
-            throw new ArgumentException("Choose a current setup entry.", nameof(collection));
-        XElement entry = ContentEditorGenerationFactory.Create(collection.ItemType);
-        using (BeginEdit("Add starting setup entry"))
+            throw new ArgumentException("Choose a current collection.", nameof(collection));
+        entry ??=
+            collection.ItemType == typeof(Hardpoint)
+                ? ContentEditorUnitFactory.CreateHardpoint(
+                    TacticalWeaponArc.Forward,
+                    independent: false
+                )
+                : ContentEditorGenerationFactory.Create(collection.ItemType);
+        if (
+            entry.Parent != null
+            || entry.Name != SerializationMetadata.GetElementName(collection.ItemType)
+        )
+            throw new ArgumentException("Choose an entry for this collection.", nameof(entry));
+        using (
+            BeginEdit(
+                collection.ItemType == typeof(Hardpoint)
+                    ? "Add hardpoint"
+                    : "Add starting setup entry"
+            )
+        )
         {
             collection.Attach();
             collection.Element.Add(entry);
             collection.Record.Catalog.Commit();
         }
+    }
+
+    /// <summary>
+    /// Stores one completed hardpoint move in the pack and its undo history.
+    /// </summary>
+    internal void MoveHardpoint(
+        ContentPackEditorRecord record,
+        XElement mount,
+        System.Numerics.Vector3 position
+    )
+    {
+        RequireHardpoint(record, mount);
+        if (
+            !float.IsFinite(position.X)
+            || !float.IsFinite(position.Y)
+            || !float.IsFinite(position.Z)
+        )
+            throw new ArgumentException("The hardpoint needs a finite position.", nameof(position));
+
+        XElement authored = mount.Element(nameof(Hardpoint.Position));
+        XElement placement =
+            authored == null ? new XElement(nameof(Hardpoint.Position)) : new XElement(authored);
+        placement.SetAttributeValue("X", XmlConvert.ToString(position.X));
+        placement.SetAttributeValue("Y", XmlConvert.ToString(position.Y));
+        placement.SetAttributeValue("Z", XmlConvert.ToString(position.Z));
+        if (XNode.DeepEquals(authored, placement))
+            return;
+
+        using (BeginEdit("Move hardpoint"))
+        {
+            if (authored == null)
+                mount.AddFirst(placement);
+            else
+                authored.ReplaceWith(placement);
+            record.Catalog.Commit();
+        }
+    }
+
+    /// <summary>
+    /// Commits the coverage painted by one complete gesture to the pack and undo history.
+    /// </summary>
+    /// <param name="record">The ship that owns the mount.</param>
+    /// <param name="mount">The hardpoint being edited.</param>
+    /// <param name="sectors">The new coverage, or null to use standard coverage.</param>
+    internal void SetHardpointFiringArc(
+        ContentPackEditorRecord record,
+        XElement mount,
+        IReadOnlyList<FiringArcSector> sectors
+    )
+    {
+        RequireHardpoint(record, mount);
+        XElement previous = mount.Element(nameof(Hardpoint.FiringArc));
+        XElement coverage = null;
+        if (sectors?.Count > 0)
+        {
+            using StringWriter text = new(CultureInfo.InvariantCulture);
+            new GameSerializer(typeof(Hardpoint)).Serialize(
+                text,
+                new Hardpoint { FiringArc = sectors.ToList() }
+            );
+            coverage = XElement.Parse(text.ToString()).Element(nameof(Hardpoint.FiringArc));
+        }
+        if (XNode.DeepEquals(previous, coverage))
+            return;
+        using (BeginEdit(coverage == null ? "Reset firing arc" : "Edit firing arc"))
+        {
+            if (coverage == null)
+                previous.Remove();
+            else if (previous != null)
+                previous.ReplaceWith(coverage);
+            else
+                mount.Add(coverage);
+            record.Catalog.Commit();
+        }
+    }
+
+    /// <summary>
+    /// Checks that the mount belongs to the current ship record.
+    /// </summary>
+    /// <param name="record">The ship being edited.</param>
+    /// <param name="mount">The hardpoint to verify.</param>
+    private void RequireHardpoint(ContentPackEditorRecord record, XElement mount)
+    {
+        RequireOwnedRecord(record);
+        if (
+            record.Kind != nameof(CapitalShip)
+            || mount?.Name != nameof(Hardpoint)
+            || mount.Parent == null
+            || mount.Parent != record.Element.Element("Hardpoints")
+        )
+            throw new ArgumentException("Choose a hardpoint on this ship.", nameof(mount));
     }
 
     /// <summary>
@@ -848,9 +1019,15 @@ public sealed class ContentPackEditorProject : IDisposable
             collection.Owner != collection.Record.Element
             && !collection.Owner.Ancestors().Contains(collection.Record.Element)
         )
-            throw new ArgumentException("Choose a current setup entry.", nameof(collection));
+            throw new ArgumentException("Choose a current collection.", nameof(collection));
         XElement entry = collection.Entries.ElementAt(index);
-        using (BeginEdit("Delete starting setup entry"))
+        using (
+            BeginEdit(
+                collection.ItemType == typeof(Hardpoint)
+                    ? "Delete hardpoint"
+                    : "Delete starting setup entry"
+            )
+        )
         {
             entry.Remove();
             if (collection.Name is "Overrides" or "Bonuses" && collection.Entries.Count == 0)

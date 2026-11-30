@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Xml.Linq;
 using NUnit.Framework;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
@@ -133,7 +134,8 @@ namespace Rebellion.Tests.Game.Units
             );
             Assert.AreEqual(6, ship.GetOperationalHyperdrive());
             string saved = SerializationHelper.Serialize(ship);
-            StringAssert.Contains("<Hyperdrives>", saved);
+            StringAssert.Contains("<Components>", saved);
+            StringAssert.DoesNotContain("<Hyperdrives>", saved);
             StringAssert.Contains("<HyperdriveDamage>", saved);
             StringAssert.DoesNotContain("<PrimaryDrive>", saved);
             StringAssert.DoesNotContain("<BackupHyperdrive>", saved);
@@ -147,17 +149,16 @@ namespace Rebellion.Tests.Game.Units
             _capitalShip.Hyperdrives = new[]
             {
                 new Hyperdrive { Rating = 4 },
-                new Hyperdrive { Rating = 8 },
+                null,
                 new Hyperdrive { Rating = 10 },
             };
-            _capitalShip.Hyperdrives[1] = null;
             _capitalShip.SystemDamage.SetHyperdriveDamage(0, 1);
 
             CapitalShip restored = SerializationHelper.Deserialize<CapitalShip>(
                 SerializationHelper.Serialize(_capitalShip)
             );
 
-            Assert.AreEqual(3, restored.Hyperdrives.Length);
+            Assert.AreEqual(3, restored.Hyperdrives.Count);
             Assert.AreEqual(0, restored.GetHyperdriveRating(1));
             Assert.AreEqual(10, restored.GetOperationalHyperdrive());
         }
@@ -197,6 +198,71 @@ namespace Rebellion.Tests.Game.Units
             copy.Hyperdrives[2].Rating = 3;
             Assert.AreEqual(8, copy.GetOperationalHyperdrive());
             Assert.AreEqual(2, _capitalShip.GetOperationalHyperdrive());
+        }
+
+        [Test]
+        public void Deserialize_TypedEquipment_RewritesItAsTheComponentsList()
+        {
+            const string xml =
+                "<CapitalShip>"
+                + "<Engine><SublightSpeed>3</SublightSpeed></Engine>"
+                + "<ShieldGenerator><Capacity>270</Capacity><RechargeRate>11</RechargeRate></ShieldGenerator>"
+                + "<Hyperdrives><Hyperdrive><Rating>4</Rating></Hyperdrive></Hyperdrives>"
+                + "<StarfighterBay><Capacity>3</Capacity></StarfighterBay>"
+                + "<GravityWellGenerator />"
+                + "</CapitalShip>";
+
+            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(xml);
+            XElement saved = XElement.Parse(SerializationHelper.Serialize(ship));
+            XElement equipment = saved.Element("Components");
+            Assert.IsNotNull(equipment);
+            Assert.AreEqual(3, (int)equipment.Element("Engine").Element("SublightSpeed"));
+            Assert.AreEqual(270, ship.MaxShieldStrength);
+            Assert.AreEqual(11, ship.ShieldRechargeRate);
+            Assert.AreEqual(4, ship.GetHyperdriveRating(0));
+            Assert.AreEqual(3, ship.StarfighterCapacity);
+            Assert.IsTrue(ship.HasGravityWell);
+            Assert.IsNull(saved.Element("Engine"));
+            Assert.IsNull(saved.Element("Hyperdrives"));
+            Assert.IsNull(equipment.Element("Engine").Element("Position"));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void Deserialize_ComponentsList_PreservesPlacementsAndWinsOverOlderFields(
+            bool legacyFirst
+        )
+        {
+            const string legacy =
+                "<Engine><SublightSpeed>9</SublightSpeed></Engine>"
+                + "<Hyperdrives><Hyperdrive><Rating>9</Rating></Hyperdrive></Hyperdrives>";
+            const string components =
+                "<Components>"
+                + "<Engine><Position X=\"1\" Y=\"2\" Z=\"3\"/><SublightSpeed>3</SublightSpeed></Engine>"
+                + "<Hyperdrive><Rating>4</Rating></Hyperdrive>"
+                + "<Engine><ModelNodePath>Engines/Port</ModelNodePath><Position X=\"-1\" Y=\"2\" Z=\"3\"/></Engine>"
+                + "<Hyperdrive><Rating>2</Rating></Hyperdrive>"
+                + "</Components>";
+            string order = legacyFirst ? legacy + components : components + legacy;
+            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(
+                "<CapitalShip>" + order + "</CapitalShip>"
+            );
+
+            Assert.AreEqual(3, ship.SublightSpeed);
+            CollectionAssert.AreEqual(
+                new[] { 4, 2 },
+                ship.Hyperdrives.Select(drive => drive.Rating)
+            );
+            CapitalShip copy = (CapitalShip)ship.CreateCopy();
+            Assert.AreEqual(4, copy.GetComponents().Count);
+            Assert.AreNotSame(ship.GetComponents()[2], copy.GetComponents()[2]);
+            CapitalShip restored = SerializationHelper.Deserialize<CapitalShip>(
+                SerializationHelper.Serialize(copy)
+            );
+            Assert.AreEqual(new System.Numerics.Vector3(1, 2, 3), restored.Engine.Position);
+            Engine port = restored.GetComponents().OfType<Engine>().Last();
+            Assert.AreEqual("Engines/Port", port.ModelNodePath);
+            Assert.AreEqual(new System.Numerics.Vector3(-1, 2, 3), port.Position);
         }
 
         [Test]

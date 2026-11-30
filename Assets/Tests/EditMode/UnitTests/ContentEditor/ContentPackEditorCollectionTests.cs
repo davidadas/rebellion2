@@ -4,6 +4,8 @@ using System.IO;
 using System.Linq;
 using System.Xml.Linq;
 using NUnit.Framework;
+using Rebellion.Game.ShipComponents;
+using Rebellion.Util.Serialization;
 
 namespace Rebellion.Tests.ContentEditor
 {
@@ -39,6 +41,83 @@ namespace Rebellion.Tests.ContentEditor
         {
             if (Directory.Exists(folder))
                 Directory.Delete(folder, true);
+        }
+
+        [Test]
+        public void MoveHardpoint_StoresAllThreeCoordinatesAsOneUndoableEdit()
+        {
+            ContentPackEditorRecord ship = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.Kind == "CapitalShip");
+            ContentPackEditorCollection collection = project.GetCollection(
+                ship,
+                ship.Element,
+                "Hardpoints"
+            );
+            project.AddCollectionEntry(collection);
+            project.AddCollectionEntry(collection);
+            XElement mount = collection.Entries[0];
+            string before = ship.Catalog.Document.Text;
+            XElement sibling = new XElement(collection.Entries[1]);
+
+            project.MoveHardpoint(ship, mount, new System.Numerics.Vector3(-1.2f, 0.4f, 2.6f));
+
+            XElement position = mount.Element("Position");
+            Assert.AreEqual(-1.2f, (float)position.Attribute("X"));
+            Assert.AreEqual(0.4f, (float)position.Attribute("Y"));
+            Assert.AreEqual(2.6f, (float)position.Attribute("Z"));
+            Assert.IsTrue(XNode.DeepEquals(sibling, collection.Entries[1]));
+            Assert.IsTrue(project.Undo());
+            Assert.AreEqual(before, ship.Catalog.Document.Text);
+        }
+
+        [Test]
+        public void SetHardpointFiringArc_PaintedSectors_StoresOneUndoableEdit()
+        {
+            ContentPackEditorRecord ship = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.Kind == "CapitalShip");
+            ContentPackEditorCollection mounts = project.GetCollection(
+                ship,
+                ship.Element,
+                "Hardpoints"
+            );
+            project.AddCollectionEntry(mounts);
+            XElement mount = mounts.Entries[0];
+            string before = ship.Catalog.Document.Text;
+            List<FiringArcSector> sectors = new()
+            {
+                new()
+                {
+                    StartDegrees = 355,
+                    SweepDegrees = 20,
+                    MinElevationDegrees = 10.5f,
+                    MaxElevationDegrees = 65,
+                },
+                new()
+                {
+                    StartDegrees = 45,
+                    SweepDegrees = 25,
+                    Mode = FiringArcMode.TraverseOnly,
+                },
+            };
+
+            project.SetHardpointFiringArc(ship, mount, sectors);
+
+            Assert.That(mount.Element("FiringArc").Elements("Sector").Count(), Is.EqualTo(2));
+            using StringReader xml = new(mount.ToString());
+            Hardpoint runtime = (Hardpoint)new GameSerializer(typeof(Hardpoint)).Deserialize(xml);
+            Assert.That(runtime.FiringArc[0].MinElevationDegrees, Is.EqualTo(10.5f));
+            Assert.That(runtime.FiringArc[0].StartDegrees, Is.EqualTo(355f));
+            Assert.That(runtime.FiringArc[1].Mode, Is.EqualTo(FiringArcMode.TraverseOnly));
+            Assert.That(
+                ((Hardpoint)runtime.CreateCopy()).FiringArc[1],
+                Is.Not.SameAs(runtime.FiringArc[1])
+            );
+            Assert.IsTrue(project.Undo());
+            Assert.AreEqual(before, ship.Catalog.Document.Text);
         }
 
         [Test]

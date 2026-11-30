@@ -1,10 +1,26 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Xml.Linq;
+using Rebellion.Content;
+using Rebellion.Game.ShipComponents;
 using UnityEngine;
 
 public sealed partial class ContentEditorFormView
 {
+    private const int _independentWeapons = 4;
+
+    [SerializeField]
+    private RectTransform firingArcPanel;
+
+    [SerializeField]
+    private ContentEditorFiringArc firingArcEditor;
+
+    private int hardpointBattery;
+    private XElement selectedHardpoint;
+    private XElement firingArcMount;
+    private bool refreshHardpointPreview;
+
     /// <summary>
     /// Presents a unit's general settings in the same cards as its artwork.
     /// </summary>
@@ -142,24 +158,236 @@ public sealed partial class ContentEditorFormView
     }
 
     /// <summary>
-    /// Displays each installed mount on the selected ship.
+    /// Measures the viewer from the window size before applying the editor's content zoom.
     /// </summary>
-    /// <param name="fields">The installed mount fields.</param>
-    private void RenderHardpoints(ContentPackEditorField[] fields)
+    private (RectInt Bounds, Vector2 Inset) MeasureHardpointViewer()
     {
-        float width = fieldScroll.ScrollArea.ViewportWidth;
-        int top = 6;
-        int cardIndex = 0;
-        int fieldIndex = 0;
-        int labelIndex = 0;
-        foreach (var mount in fields.GroupBy(ContentEditorContentSections.GetHardpoint))
+        var pane = (RectTransform)fieldScroll.transform;
+        float zoom = pane.parent.localScale.x;
+        int width = Mathf.RoundToInt(pane.rect.width * zoom);
+        int height = Mathf.RoundToInt(pane.rect.height * zoom);
+        const int gap = 12;
+        bool beside = width >= 870 && height >= 320;
+        int reservedWidth = beside
+            ? Mathf.Clamp(Mathf.RoundToInt(width * 0.34f), 370, 495) + gap
+            : 24;
+        float cardScale = 1f / Mathf.Max(1f, zoom);
+        int viewerWidth = Mathf.RoundToInt((width - reservedWidth) * cardScale);
+        int viewerHeight = Mathf.RoundToInt(
+            (beside ? height : CompactHardpointViewerHeight(width, height)) * cardScale
+        );
+        if (!beside)
+            viewerWidth = Mathf.Min(viewerWidth, Mathf.FloorToInt(pane.rect.width) - 24);
+        Vector2 inset =
+            beside ? new Vector2(viewerWidth + gap, 0)
+            : pane.rect.height >= 500 ? new Vector2(0, viewerHeight + gap)
+            : Vector2.zero;
+        return (new RectInt(0, 6, viewerWidth, viewerHeight - 6), inset);
+    }
+
+    /// <summary>
+    /// Keeps the stacked preview proportional to the available window dimensions.
+    /// </summary>
+    /// <param name="width">The workspace width.</param>
+    /// <param name="height">The workspace height.</param>
+    /// <returns>The compact model card height.</returns>
+    private static int CompactHardpointViewerHeight(int width, int height) =>
+        Mathf.Clamp(Mathf.RoundToInt(Mathf.Min(width * 0.32f, height * 0.40f)), 192, 248);
+
+    private void ReturnModelViewerToForm()
+    {
+        Transform content = fieldScroll.ScrollArea.ContentRoot;
+        if (modelCard != null && modelCard.transform.parent != content)
+            modelCard.transform.SetParent(content, false);
+        fieldScroll.SetViewportInset(Vector2.zero);
+    }
+
+    /// <summary>
+    /// Edits installed mounts by their actual firing battery or independent firing mode.
+    /// </summary>
+    private void RenderHardpoints()
+    {
+        ContentPackEditorCollection collection = project.GetCollection(
+            selectedRecord,
+            selectedRecord.Element,
+            ContentEditorContentSections.HardpointsSection
+        );
+        var mounts = collection
+            .Entries.Select(
+                (element, index) =>
+                {
+                    Hardpoint mount = ContentEditorContentSections.ReadHardpoint(element);
+                    return (
+                        Element: element,
+                        Index: index,
+                        Weapon: mount.Weapon,
+                        Component: mount,
+                        Battery: mount.Weapon.FiresIndependently
+                            ? _independentWeapons
+                            : (int)mount.BatteryArc
+                    );
+                }
+            )
+            .ToArray();
+        foreach (var mount in mounts)
+            if (mount.Element == selectedHardpoint)
+                hardpointBattery = mount.Battery;
+
+        (RectInt modelBounds, Vector2 settingsInset) = MeasureHardpointViewer();
+        bool docked = settingsInset != Vector2.zero;
+        if (docked)
         {
-            string name = $"Hardpoint {cardIndex + 1}";
-            int y = BeginInspectorCard(ref cardIndex, "HardpointCard-" + name, top, width);
+            if (modelCard.transform.parent != fieldScroll.transform)
+                modelCard.transform.SetParent(fieldScroll.transform, false);
+        }
+        else
+            ReturnModelViewerToForm();
+        int viewerBottom = RenderModelCard(GetModelFields(), modelBounds, editingHardpoints: true);
+        string battlefieldBackground = catalogs
+            .FirstOrDefault(catalog =>
+                catalog.DocumentRecord.Kind == nameof(TacticalCombatDefinition)
+            )
+            ?.DocumentRecord.Element.Element(nameof(TacticalCombatDefinition.BackgroundImagePath))
+            ?.Value;
+        modelPreview.SetCombatMapBackground(
+            string.IsNullOrWhiteSpace(battlefieldBackground)
+                ? null
+                : assets?.GetTexture(battlefieldBackground)
+        );
+        if (settingsInset.y > 0)
+            settingsInset.y = viewerBottom + 4;
+        fieldScroll.SetViewportInset(settingsInset);
+        float width = fieldScroll.ScrollArea.ViewportWidth;
+
+        string[] batteries = Enum.GetNames(typeof(TacticalWeaponArc))
+            .Select(name => name + " battery")
+            .Append("Independent weapons")
+            .Select((name, index) => $"{name} ({mounts.Count(mount => mount.Battery == index)})")
+            .ToArray();
+        var battery = mounts.Where(mount => mount.Battery == hardpointBattery).ToArray();
+        int index = Array.FindIndex(battery, mount => mount.Element == selectedHardpoint);
+        if (index < 0)
+            index = 0;
+        selectedHardpoint = battery.Length == 0 ? null : battery[index].Element;
+        int cardIndex = 0;
+        int titleTop = docked ? 6 : viewerBottom + 8;
+        int controlsTop = BeginInspectorCard(ref cardIndex, "HardpointSelection", titleTop, width);
+        GetInspectorContentBounds(width, out float pickerLeft, out float pickerWidth);
+        CollectionEditorView batteriesView = PlaceCollectionEditor(
+            0,
+            controlsTop,
+            pickerWidth,
+            "Battery",
+            batteries,
+            hardpointBattery,
+            left: pickerLeft,
+            compact: true
+        );
+        batteriesView.Selected += value =>
+        {
+            if (Commit())
+            {
+                hardpointBattery = value;
+                selectedHardpoint = null;
+            }
+            Refresh();
+        };
+        CollectionEditorView mountsView = PlaceCollectionEditor(
+            1,
+            controlsTop + 42,
+            pickerWidth,
+            "Hardpoint",
+            battery
+                .Select(mount =>
+                    $"{ContentPackEditorField.FormatName(mount.Weapon.WeaponType.ToString())} (mount {mount.Index + 1})"
+                )
+                .ToArray(),
+            index,
+            "Add hardpoint",
+            left: pickerLeft,
+            compact: true
+        );
+        mountsView.Selected += value =>
+        {
+            if (Commit())
+                selectedHardpoint = battery[value].Element;
+            Refresh();
+        };
+        mountsView.AddRequested += () =>
+        {
+            if (!Commit())
+                return;
+            bool independent = hardpointBattery == _independentWeapons;
+            XElement entry = ContentEditorUnitFactory.CreateHardpoint(
+                independent ? TacticalWeaponArc.Forward : (TacticalWeaponArc)hardpointBattery,
+                independent
+            );
+            selectedHardpoint = entry;
+            CollectionAddRequested?.Invoke(collection, entry);
+        };
+        mountsView.RemoveRequested += () =>
+        {
+            if (Commit())
+                CollectionRemoveRequested?.Invoke(collection, battery[index].Index);
+        };
+
+        ContentPackEditorRecord record = selectedRecord;
+        if (firingArcMount != selectedHardpoint)
+            modelPreview.PreviewWeaponRange(null);
+        Hardpoint[] installed = mounts.Select(mount => mount.Component).ToArray();
+        int selection = Array.FindIndex(mounts, mount => mount.Element == selectedHardpoint);
+        modelPreview.ShowComponents(installed, selection, SelectPreviewMount, MovePreviewMount);
+        UpdateHardpointPlacementAction();
+        int top = CompleteInspectorCard(titleTop, controlsTop + 118);
+        XElement arcMount = selectedHardpoint;
+        if (
+            arcMount != null
+            && battery[index].Weapon.WeaponType
+                is not (HardpointWeaponType.None or HardpointWeaponType.TractorBeam)
+        )
+        {
+            const int arcHeight = 252;
+            int arcTop = BeginInspectorCard(ref cardIndex, "FiringArcsCard", top, width);
+            GetInspectorContentBounds(width, out float arcLeft, out float arcWidth);
+            SetFormRect(firingArcPanel, arcLeft, arcTop, arcWidth, arcHeight);
+            firingArcPanel.gameObject.SetActive(true);
+            firingArcEditor.Bind(
+                battery[index].Component,
+                firingArcMount != arcMount,
+                coverage =>
+                {
+                    if (selectedRecord == record && selectedHardpoint == arcMount && Commit())
+                        HardpointArcSubmitted?.Invoke(record, arcMount, coverage);
+                },
+                modelPreview.ShowFiringArc,
+                modelPreview.Texture != null ? modelPreview.FitCombatMap : null
+            );
+            top = CompleteInspectorCard(top, arcTop + arcHeight);
+        }
+        else
+            modelPreview.ShowFiringArc(null);
+        firingArcMount = arcMount;
+
+        void SelectPreviewMount(int index) => SelectMarker(index);
+
+        void MovePreviewMount(int index, System.Numerics.Vector3 position)
+        {
+            if (SelectMarker(index, refresh: false))
+                HardpointMoved?.Invoke(record, mounts[index].Element, position);
+        }
+
+        int fieldIndex = 0;
+        if (selectedHardpoint != null)
+        {
+            int labelIndex = 0;
+            int y = BeginInspectorCard(ref cardIndex, "HardpointCard", top, width);
             GetInspectorContentBounds(width, out float left, out float contentWidth);
-            y += PlaceLabel(name, labelIndex++, left, y, contentWidth, true);
             y = PlaceInspectorRows(
-                mount,
+                ContentEditorContentSections.HardpointFields(
+                    selectedRecord,
+                    selectedHardpoint,
+                    battery[index].Weapon
+                ),
                 left,
                 y,
                 contentWidth,
@@ -169,7 +397,19 @@ public sealed partial class ContentEditorFormView
             );
             top = CompleteInspectorCard(top, y);
         }
+        foreach (ContentEditorFieldView field in fieldViews.Skip(fieldIndex))
+            field.Clear();
         fieldScroll.SetContentHeight(top, !reflowingFields);
+
+        bool SelectMarker(int marker, bool refresh = true)
+        {
+            if (record != selectedRecord || !Commit())
+                return false;
+            selectedHardpoint = mounts[marker].Element;
+            if (refresh)
+                Refresh();
+            return true;
+        }
     }
 
     /// <summary>

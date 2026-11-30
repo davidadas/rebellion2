@@ -21,6 +21,12 @@ namespace Rebellion.Gameplay
     /// </summary>
     public sealed class TacticalCombatFactory
     {
+        /// <summary>
+        /// Measures the battlefield from the deployment lines of the two sides.
+        /// </summary>
+        /// <param name="largestSide">The larger side's deployed unit count.</param>
+        public static float GetBattleDepth(int largestSide) => 100 + 3 * largestSide;
+
         private readonly GameRoot _game;
         private readonly SpaceCombatQueries _queries;
         private readonly Action<TacticalCombatSession> _attachAutomation;
@@ -452,7 +458,7 @@ namespace Rebellion.Gameplay
                 );
                 maxDeployedCount = Math.Max(maxDeployedCount, deployedCount);
             }
-            float depth = 100 + 3 * maxDeployedCount;
+            float depth = GetBattleDepth(maxDeployedCount);
             List<TacticalCombatGroup> groups = new();
             TacticalCombatSide[] sides = new TacticalCombatSide[2];
             CombatSide playerSide =

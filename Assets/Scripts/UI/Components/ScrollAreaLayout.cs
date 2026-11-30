@@ -18,6 +18,7 @@ public sealed class ScrollAreaLayout : MonoBehaviour
     [SerializeField, Min(1)]
     private float scrollStep = 38;
     private float contentHeight;
+    private Vector2 viewportInset;
     private float lastWidth;
     private float lastHeight;
 
@@ -44,24 +45,36 @@ public sealed class ScrollAreaLayout : MonoBehaviour
         if (scrollArea == null || !gameObject.activeInHierarchy)
             return;
         Rect rect = ((RectTransform)transform).rect;
+        Vector2 viewportSize = new(
+            Mathf.Max(1, rect.width - viewportInset.x - scrollbarWidth - scrollbarGap),
+            Mathf.Max(1, rect.height - viewportInset.y)
+        );
         scrollArea.SetLayout(
-            Vector2.zero,
-            new Vector2(
-                Mathf.Max(1, rect.width - scrollbarWidth - scrollbarGap),
-                Mathf.Max(1, rect.height)
-            ),
-            new Vector2(rect.width - scrollbarWidth, 0),
-            new Vector2(scrollbarWidth, Mathf.Max(24, rect.height))
+            viewportInset,
+            viewportSize,
+            new Vector2(rect.width - scrollbarWidth, viewportInset.y),
+            new Vector2(scrollbarWidth, Mathf.Max(24, viewportSize.y))
         );
         scrollArea.SetContentHeight(contentHeight, scrollStep, false);
-        bool widthChanged = !Mathf.Approximately(lastWidth, rect.width);
-        bool heightChanged = !Mathf.Approximately(lastHeight, rect.height);
-        lastWidth = rect.width;
-        lastHeight = rect.height;
+        bool widthChanged = !Mathf.Approximately(lastWidth, viewportSize.x);
+        bool heightChanged = !Mathf.Approximately(lastHeight, viewportSize.y);
+        lastWidth = viewportSize.x;
+        lastHeight = viewportSize.y;
         if (widthChanged)
             WidthChanged?.Invoke();
         if (heightChanged)
             HeightChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// Reserves space to the left of or above the scrolling controls in the same pane.
+    /// </summary>
+    public void SetViewportInset(Vector2 inset)
+    {
+        if (viewportInset == inset)
+            return;
+        viewportInset = inset;
+        OnRectTransformDimensionsChange();
     }
 
     /// <summary>

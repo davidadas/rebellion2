@@ -193,7 +193,9 @@ internal sealed class ContentEditorArtworkPreviewContent
             Resolve(record, "MessageImagePath") ?? display ?? small,
             Resolve(record, "EncyclopediaImagePath") ?? display ?? small,
             ResolveEncyclopediaBackground(record),
-            record.Element.Element("EncyclopediaDescription")?.Value,
+            record
+                .Element.Element(ContentEditorContentSections.EncyclopediaDescriptionMember(record))
+                ?.Value,
             maintenanceCost
         );
     }

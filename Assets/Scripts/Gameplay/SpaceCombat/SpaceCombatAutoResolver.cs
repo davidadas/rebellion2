@@ -2136,7 +2136,7 @@ namespace Rebellion.Gameplay
                 if (Ship.GetOperationalHyperdriveCount(SystemDamage) <= _unratedHyperdriveDamage)
                     return;
 
-                for (int index = 0; index < Ship.Hyperdrives.Length; index++)
+                for (int index = 0, count = Ship.HyperdriveSlotCount; index < count; index++)
                 {
                     if (
                         Ship.GetHyperdriveRating(index) <= 0

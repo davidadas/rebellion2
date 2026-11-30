@@ -20,6 +20,79 @@ namespace Rebellion.Tests.Tactical
     [TestFixture]
     public sealed class TacticalCombatSessionTests
     {
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Advance_AuthoredFiringArc_OnlyFiresMountWithUnrestrictedCoverage(
+            bool independent
+        )
+        {
+            CapitalShip attacker = CreateShip("a", 1000, 0);
+            CapitalShip defender = CreateShip("b", 1000, 0);
+            attacker.SublightSpeed = defender.SublightSpeed = 0;
+            attacker.GetHardpoints().Clear();
+            foreach (
+                List<FiringArcSector> arc in new List<FiringArcSector>[]
+                {
+                    new()
+                    {
+                        new()
+                        {
+                            StartDegrees = 255,
+                            SweepDegrees = 30,
+                            MinElevationDegrees = 10,
+                            MaxElevationDegrees = 20,
+                        },
+                    },
+                    new()
+                    {
+                        new()
+                        {
+                            StartDegrees = 255,
+                            SweepDegrees = 30,
+                            MaxElevationDegrees = 5,
+                        },
+                    },
+                    new()
+                    {
+                        new(),
+                        new() { Mode = FiringArcMode.TraverseOnly },
+                    },
+                    new() { new() { Mode = FiringArcMode.Blocked } },
+                }
+            )
+                attacker
+                    .GetHardpoints()
+                    .Add(
+                        new Hardpoint
+                        {
+                            FacingDegrees = 90,
+                            FiringArc = arc,
+                            Weapon = new()
+                            {
+                                WeaponType = HardpointWeaponType.Turbolaser,
+                                FireIndependently = independent,
+                                Range = 150,
+                                MinCooldownSeconds = 30,
+                                Projectile = new()
+                                {
+                                    Damage = 12,
+                                    DeliveryMode = WeaponDeliveryMode.Hitscan,
+                                },
+                            },
+                        }
+                    );
+
+            TacticalCombatSession session = CreateSession(attacker, defender);
+            session.GetUnit("b").Position += 20 * Vector3.UnitY;
+            List<TacticalCombatShot> shots = new();
+            session.ShotFired += shots.Add;
+
+            AdvanceSeconds(session, 20);
+
+            Assert.That(shots.Select(shot => shot.HardpointIndex), Is.Not.Empty.And.All.EqualTo(0));
+            Assert.That(session.GetUnit("b").Hull, Is.LessThan(1000));
+        }
+
         [TestCase(HardpointWeaponType.LaserCannon)]
         [TestCase(HardpointWeaponType.Turbolaser)]
         [TestCase(HardpointWeaponType.TorpedoLauncher)]

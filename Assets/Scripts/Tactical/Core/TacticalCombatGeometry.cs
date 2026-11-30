@@ -13,6 +13,43 @@ namespace Rebellion.Tactical
         private const float _quarterTurnComponent = 0.70710677f;
 
         /// <summary>
+        /// Checks a mount's authored horizontal and vertical coverage for the ship-relative bearing.
+        /// Restricted sectors take precedence over overlapping firing sectors.
+        /// </summary>
+        /// <param name="mount">The mount with explicit firing coverage.</param>
+        /// <param name="heading">The firing ship's heading.</param>
+        /// <param name="delta">The direction from the firing ship to its target.</param>
+        /// <returns>Whether the mount may shoot in that direction.</returns>
+        internal static bool IsInFiringArc(Hardpoint mount, Vector3 heading, Vector3 delta)
+        {
+            double horizontal = Math.Sqrt((double)delta.X * delta.X + (double)delta.Z * delta.Z);
+            double elevation = Math.Atan2(delta.Y, horizontal) * (180 / Math.PI);
+            double yaw =
+                Math.Atan2(delta.X, delta.Z) * (180 / Math.PI)
+                - Math.Atan2(heading.X, heading.Z) * (180 / Math.PI)
+                - mount.FacingDegrees;
+            bool canFire = false;
+            foreach (FiringArcSector sector in mount.FiringArc)
+            {
+                double offset = (yaw - sector.StartDegrees) % 360;
+                if (offset < 0)
+                    offset += 360;
+                if (
+                    !(offset < sector.SweepDegrees)
+                    || !(
+                        elevation >= sector.MinElevationDegrees
+                        && elevation <= sector.MaxElevationDegrees
+                    )
+                )
+                    continue;
+                if (sector.Mode != FiringArcMode.Fire)
+                    return false;
+                canFire = true;
+            }
+            return canFire;
+        }
+
+        /// <summary>
         /// Selects the weapon battery facing a relative target position.
         /// The positive diagonal belongs to the forward or port battery.
         /// </summary>

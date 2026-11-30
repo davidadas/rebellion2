@@ -207,6 +207,8 @@ namespace Rebellion.Tactical.Rendering
                         _instances.Add(instance);
                         ApplyEnvironmentTextures(instance.ModelRoot);
                         instance.ModelRoot.localScale = Vector3.one * definition.ModelScale;
+                        if (index == 0)
+                            visual.ComponentModelRoot = instance.ModelRoot;
                         visual.ModelDetails[index] = detail.transform;
                     }
                 }
@@ -312,6 +314,7 @@ namespace Rebellion.Tactical.Rendering
             public MeshRenderer FighterRenderer { get; set; }
             public Texture2D[] FighterTextures { get; set; }
             public Transform[] ModelDetails { get; set; }
+            public Transform ComponentModelRoot { get; set; }
             public int DetailLevel { get; set; } = 1;
             public TacticalCombatSelectionBox SelectionBox { get; set; }
             public Vector3? StationPosition { get; set; }

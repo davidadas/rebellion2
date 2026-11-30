@@ -104,9 +104,18 @@ namespace Rebellion.Tests.Game.Combat
             combatant.MovementDelay = 1e-9f;
             battle.Resume = new ActiveBattle.ResumeState();
             battle.Resume.Groups.Add(new ActiveBattle.GroupState { PrimaryTargetLost = true });
+            battle.Resume.Commands.Add(
+                new ActiveBattle.CommandState
+                {
+                    Kind = ActiveBattle.CommandKind.Fire,
+                    SourceID = "ship",
+                    BatteryMountIndices = new[] { 1, 4 },
+                }
+            );
 
             string xml = SerializationHelper.Serialize(battle);
             Assert.That(xml, Does.Contain("<Combatants>").And.Not.Contain("<Participants>"));
+            Assert.That(xml, Does.Contain("<BatteryMountIndices>"));
 
             ActiveBattle restored = SerializationHelper.Deserialize<ActiveBattle>(xml);
             CombatUnit restoredCombatant = restored.GetCombatant("ship");
@@ -117,6 +126,10 @@ namespace Rebellion.Tests.Game.Combat
             Assert.IsTrue(restoredCombatant.TractorCommandPending);
             Assert.AreEqual(combatant.MovementDelay, restoredCombatant.MovementDelay);
             Assert.IsTrue(restored.Resume.Groups[0].PrimaryTargetLost);
+            CollectionAssert.AreEqual(
+                new[] { 1, 4 },
+                restored.Resume.Commands[0].BatteryMountIndices
+            );
         }
 
         [Test]

@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Xml.Linq;
 using Rebellion.Content;
 using Rebellion.Game.Missions;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
+using Rebellion.Util.Serialization;
 using UnityEngine;
 
 /// <summary>
@@ -117,6 +119,292 @@ internal static class ContentEditorContentSections
                 && element.Parent?.Name.LocalName == "Hardpoints"
                 && element.Parent.Parent == field.Record.Element
             );
+    }
+
+    /// <summary>
+    /// Reads the mount properties that determine how it participates in combat.
+    /// </summary>
+    internal static Hardpoint ReadHardpoint(XElement mount)
+    {
+        XElement weapon = mount.Element(nameof(Hardpoint.Weapon));
+        float.TryParse(
+            (string)mount.Element(nameof(Hardpoint.FacingDegrees)),
+            NumberStyles.Float,
+            CultureInfo.InvariantCulture,
+            out float facing
+        );
+        Enum.TryParse(
+            (string)weapon?.Element(nameof(WeaponData.WeaponType)),
+            out HardpointWeaponType type
+        );
+        bool independent =
+            bool.TryParse(
+                (string)weapon?.Element(nameof(WeaponData.FireIndependently)),
+                out bool value
+            ) && value;
+        double.TryParse(
+            (string)weapon?.Element(nameof(WeaponData.Range)),
+            NumberStyles.Float,
+            CultureInfo.InvariantCulture,
+            out double range
+        );
+        XElement position = mount.Element(nameof(Hardpoint.Position));
+        return new Hardpoint
+        {
+            FacingDegrees = facing,
+            FiringArcDegrees = ReadAngle(mount.Element(nameof(Hardpoint.FiringArcDegrees)), 0),
+            FiringArc = mount
+                .Element(nameof(Hardpoint.FiringArc))
+                ?.Elements("Sector")
+                .Select(sector => new FiringArcSector
+                {
+                    StartDegrees = ReadAngle(
+                        sector.Element(nameof(FiringArcSector.StartDegrees)),
+                        0
+                    ),
+                    SweepDegrees = Mathf.Clamp(
+                        ReadAngle(sector.Element(nameof(FiringArcSector.SweepDegrees)), 360),
+                        0,
+                        360
+                    ),
+                    MinElevationDegrees = ReadAngle(
+                        sector.Element(nameof(FiringArcSector.MinElevationDegrees)),
+                        -90
+                    ),
+                    MaxElevationDegrees = ReadAngle(
+                        sector.Element(nameof(FiringArcSector.MaxElevationDegrees)),
+                        90
+                    ),
+                    Mode = Enum.TryParse(
+                        (string)sector.Element(nameof(FiringArcSector.Mode)),
+                        out FiringArcMode mode
+                    )
+                        ? mode
+                        : FiringArcMode.Fire,
+                })
+                .ToList(),
+            ModelNodePath = (string)mount.Element(nameof(ShipComponent.ModelNodePath)),
+            Position =
+                position == null
+                    ? null
+                    : new System.Numerics.Vector3(
+                        ReadCoordinate(position.Attribute("X")),
+                        ReadCoordinate(position.Attribute("Y")),
+                        ReadCoordinate(position.Attribute("Z"))
+                    ),
+            Weapon = new WeaponData
+            {
+                WeaponType = type,
+                FireIndependently = independent,
+                Range = double.IsFinite(range) ? range : 0,
+            },
+        };
+
+        static float ReadAngle(XElement element, float fallback) =>
+            float.TryParse(
+                (string)element,
+                NumberStyles.Float,
+                CultureInfo.InvariantCulture,
+                out float value
+            ) && float.IsFinite(value)
+                ? value
+                : fallback;
+
+        static float ReadCoordinate(XAttribute coordinate) =>
+            float.TryParse(
+                (string)coordinate,
+                NumberStyles.Float,
+                CultureInfo.InvariantCulture,
+                out float value
+            ) && float.IsFinite(value)
+                ? value
+                : 0f;
+    }
+
+    /// <summary>
+    /// Projects the selected mount's typed controls without writing optional settings on open.
+    /// </summary>
+    internal static IReadOnlyList<ContentPackEditorField> HardpointFields(
+        ContentPackEditorRecord record,
+        XElement mount,
+        WeaponData data
+    )
+    {
+        XElement position =
+            mount.Element(nameof(Hardpoint.Position)) ?? new XElement(nameof(Hardpoint.Position));
+        XElement weapon =
+            mount.Element(nameof(Hardpoint.Weapon)) ?? new XElement(nameof(Hardpoint.Weapon));
+        XElement projectile =
+            weapon.Element(nameof(WeaponData.Projectile))
+            ?? new XElement(nameof(WeaponData.Projectile));
+        List<ContentPackEditorField> fields = record
+            .GetFields(mount)
+            .Where(field =>
+                field.XmlElement != mount
+                && field.XmlElement != position
+                && field.XmlElement != weapon
+                && field.XmlElement != projectile
+                && !field
+                    .XmlElement.AncestorsAndSelf()
+                    .Any(element =>
+                        element.Parent == mount
+                        && element.Name.LocalName
+                            is nameof(Hardpoint.FiringArc)
+                                or nameof(Hardpoint.FiringArcDegrees)
+                    )
+            )
+            .ToList();
+        string[] mountSection = { HardpointsSection, nameof(Hardpoint) };
+        string[] weaponSection = mountSection.Append("Weapon").ToArray();
+        string[] projectileSection = weaponSection.Append("Projectile").ToArray();
+        string[] orientationSection = mountSection.Append("Orientation").ToArray();
+        Add(
+            mount,
+            typeof(Hardpoint),
+            nameof(Hardpoint.FacingDegrees),
+            orientationSection,
+            "0",
+            "Facing (degrees)"
+        );
+        Add(
+            weapon,
+            typeof(WeaponData),
+            nameof(WeaponData.WeaponType),
+            weaponSection,
+            nameof(HardpointWeaponType.None)
+        );
+        Add(weapon, typeof(WeaponData), nameof(WeaponData.Range), weaponSection, "0");
+        Add(weapon, typeof(WeaponData), nameof(WeaponData.FiringSound), weaponSection, "");
+        if (
+            data.WeaponType
+            is HardpointWeaponType.LaserCannon
+                or HardpointWeaponType.IonCannon
+                or HardpointWeaponType.Turbolaser
+        )
+            Add(
+                weapon,
+                typeof(WeaponData),
+                nameof(WeaponData.FireIndependently),
+                weaponSection,
+                "",
+                "Firing mode"
+            );
+        else
+            fields.RemoveAll(field =>
+                field.Container == weapon
+                && field.MemberName == nameof(WeaponData.FireIndependently)
+            );
+        if (data.FiresIndependently)
+        {
+            Add(
+                weapon,
+                typeof(WeaponData),
+                nameof(WeaponData.FireIntervalSeconds),
+                weaponSection,
+                "0"
+            );
+            Add(weapon, typeof(WeaponData), nameof(WeaponData.ShotsPerVolley), weaponSection, "1");
+            Add(
+                weapon,
+                typeof(WeaponData),
+                nameof(WeaponData.MinCooldownSeconds),
+                weaponSection,
+                ""
+            );
+            Add(
+                weapon,
+                typeof(WeaponData),
+                nameof(WeaponData.MaxCooldownSeconds),
+                weaponSection,
+                ""
+            );
+            Add(weapon, typeof(WeaponData), nameof(WeaponData.Accuracy), weaponSection, "");
+        }
+        Add(projectile, typeof(ProjectileData), nameof(ProjectileData.Damage), weaponSection, "0");
+        Add(
+            projectile,
+            typeof(ProjectileData),
+            nameof(ProjectileData.DeliveryMode),
+            projectileSection,
+            ""
+        );
+        Add(
+            projectile,
+            typeof(ProjectileData),
+            nameof(ProjectileData.ImpactSound),
+            projectileSection,
+            ""
+        );
+
+        return fields
+            .OrderBy(field =>
+                field.SectionPath.ElementAtOrDefault(2) switch
+                {
+                    "Weapon" => 0,
+                    "Orientation" => 1,
+                    _ => 2,
+                }
+            )
+            .ThenBy(field => string.Join("/", field.SectionPath.Skip(2)), StringComparer.Ordinal)
+            .ThenBy(field =>
+                field.MemberName switch
+                {
+                    nameof(WeaponData.WeaponType) => 0,
+                    nameof(WeaponData.Range) => 1,
+                    nameof(ProjectileData.Damage) => 2,
+                    nameof(WeaponData.FireIndependently) => 3,
+                    _ => 4,
+                }
+            )
+            .ToArray();
+
+        void Add(
+            XElement owner,
+            Type type,
+            string member,
+            string[] section,
+            string defaultValue,
+            string caption = null
+        )
+        {
+            XElement element = owner.Element(member) ?? new XElement(member, defaultValue);
+            int index = fields.FindIndex(field => field.XmlElement == element);
+            var row = new ContentPackEditorField(
+                record,
+                element,
+                string.Join(" / ", section.Append(member)),
+                attach: () =>
+                {
+                    if (owner == weapon || owner == projectile)
+                        Attach(mount, weapon);
+                    if (owner == projectile)
+                        Attach(weapon, projectile);
+                    Attach(owner, element);
+                },
+                valueTypeOverride: SerializationMetadata.GetElementType(type, member),
+                groupOverride: HardpointsSection,
+                caption: caption ?? ContentPackEditorField.FormatName(member),
+                sectionPath: section,
+                detach: defaultValue.Length != 0
+                    ? null
+                    : () =>
+                    {
+                        if (element.Parent != null)
+                            element.Remove();
+                    },
+                parentOverride: owner
+            );
+            if (index < 0)
+                fields.Add(row);
+            else
+                fields[index] = row;
+        }
+
+        static void Attach(XElement owner, XElement member)
+        {
+            if (member.Parent == null)
+                owner.Add(member);
+        }
     }
 
     /// <summary>
@@ -933,11 +1221,7 @@ internal static class ContentEditorContentSections
     {
         if (record.Kind == "EncyclopediaEntry")
             return EncyclopediaArticleFields(record);
-        bool embedded =
-            !string.IsNullOrEmpty(record.Element.Element("EncyclopediaImagePath")?.Value)
-            || !string.IsNullOrEmpty(record.Element.Element("EncyclopediaDescription")?.Value)
-            || record.Element.Element("EncyclopediaStats")?.HasElements == true;
-        ContentPackEditorRecord article = embedded
+        ContentPackEditorRecord article = HasEmbeddedEncyclopediaEntry(record)
             ? null
             : catalogs
                 .SelectMany(catalog => catalog.Records)
@@ -959,18 +1243,54 @@ internal static class ContentEditorContentSections
     )
     {
         bool standalone = record.Kind == "EncyclopediaEntry";
+        string descriptionMember = EncyclopediaDescriptionMember(record);
         List<ContentPackEditorField> fields = record
             .GetFields()
             .Where(field => standalone || IsEncyclopediaField(field))
             .ToList();
-        string[] optional = standalone
-            ? new[] { "ImagePath", "Description" }
-            : new[] { "EncyclopediaImagePath", "EncyclopediaDescription" };
+        fields.RemoveAll(field =>
+            (field.Group is "Description" or "EncyclopediaDescription")
+            && field.Group != descriptionMember
+        );
+        string[] optional =
+        {
+            standalone ? "ImagePath" : "EncyclopediaImagePath",
+            descriptionMember,
+        };
         foreach (string member in optional)
             if (!fields.Any(field => field.Group == member))
                 fields.Add(record.GetField(member));
         return OrderEncyclopediaFields(fields);
     }
+
+    /// <summary>
+    /// Selects the text member used by the encyclopedia article.
+    /// </summary>
+    /// <param name="record">The record that supplies the article.</param>
+    /// <returns>The description field to edit or preview.</returns>
+    internal static string EncyclopediaDescriptionMember(ContentPackEditorRecord record)
+    {
+        if (record.Kind == "EncyclopediaEntry")
+            return "Description";
+        if (
+            record.Kind == nameof(CapitalShip)
+            && HasEmbeddedEncyclopediaEntry(record)
+            && string.IsNullOrEmpty(record.Element.Element("EncyclopediaDescription")?.Value)
+            && !string.IsNullOrEmpty(record.Element.Element("Description")?.Value)
+        )
+            return "Description";
+        return "EncyclopediaDescription";
+    }
+
+    /// <summary>
+    /// Checks the authored fields that cause the game to generate an embedded article.
+    /// </summary>
+    /// <param name="record">The entity that may supply the article.</param>
+    /// <returns>Whether the entity overrides the separately authored article.</returns>
+    private static bool HasEmbeddedEncyclopediaEntry(ContentPackEditorRecord record) =>
+        !string.IsNullOrEmpty(record.Element.Element("EncyclopediaImagePath")?.Value)
+        || !string.IsNullOrEmpty(record.Element.Element("EncyclopediaDescription")?.Value)
+        || record.Element.Element("EncyclopediaStats")?.HasElements == true;
 
     /// <summary>
     /// Arranges article fields without changing which settings their owning page exposes.
@@ -1008,6 +1328,7 @@ internal static class ContentEditorContentSections
     /// <returns>Whether the property belongs to the encyclopedia tab.</returns>
     internal static bool IsEncyclopediaField(ContentPackEditorField field)
     {
-        return field.Group.StartsWith("Encyclopedia", StringComparison.Ordinal);
+        return field.Group.StartsWith("Encyclopedia", StringComparison.Ordinal)
+            || field.Record.Kind == nameof(CapitalShip) && field.Group == "Description";
     }
 }

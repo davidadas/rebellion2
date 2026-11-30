@@ -232,9 +232,9 @@ namespace Rebellion.Tactical
                 return true;
             }
             HashSet<string> sounds = null;
-            foreach (Hardpoint mount in shot.BatteryHardpoints)
+            for (int index = 0; index < shot.BatteryHardpoints.Count; index++)
             {
-                WeaponData weapon = shot.GetParticipatingWeapon(mount);
+                WeaponData weapon = shot.GetParticipatingWeapon(index);
                 if (weapon == null)
                     continue;
 

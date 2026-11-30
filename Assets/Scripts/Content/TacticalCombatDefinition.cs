@@ -159,6 +159,32 @@ namespace Rebellion.Content
         public string ConstructionBillboardImagePath { get; set; }
         public TacticalCombatFighterSprites FighterSprites { get; set; }
         public float ModelScale { get; set; }
+
+        /// <summary>
+        /// Maps an unscaled ship point to the GLB axes, where the bow faces negative Z.
+        /// </summary>
+        public static UnityEngine.Vector3 ToModelPosition(System.Numerics.Vector3 point) =>
+            new(-point.X, point.Y, -point.Z);
+
+        /// <summary>
+        /// Maps an unscaled GLB point back to ship coordinates.
+        /// </summary>
+        public static System.Numerics.Vector3 ToShipPosition(UnityEngine.Vector3 point) =>
+            new(-point.x, point.y, -point.z);
+
+        /// <summary>
+        /// Finds a component's authored attachment in an instantiated GLB.
+        /// </summary>
+        public static UnityEngine.Transform FindComponentNode(
+            UnityEngine.Transform modelRoot,
+            string path
+        )
+        {
+            if (modelRoot == null || string.IsNullOrWhiteSpace(path))
+                return null;
+            return path == "." || path == modelRoot.name ? modelRoot : modelRoot.Find(path);
+        }
+
         public float HullWidth { get; set; }
         public float HullHeight { get; set; }
         public float HullDepth { get; set; }

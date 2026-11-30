@@ -6,6 +6,8 @@ using System.Xml.Linq;
 using System.Xml.Schema;
 using Rebellion.Game;
 using Rebellion.Game.Messages;
+using Rebellion.Game.ShipComponents;
+using Rebellion.Game.Units;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -254,8 +256,18 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     [SerializeField]
     private SelectionDialogView selectionDialog;
 
-    internal event Action<ContentPackEditorCollection> CollectionAddRequested;
+    internal event Action<ContentPackEditorCollection, XElement> CollectionAddRequested;
     internal event Action<ContentPackEditorCollection, int> CollectionRemoveRequested;
+    internal event Action<
+        ContentPackEditorRecord,
+        XElement,
+        System.Numerics.Vector3
+    > HardpointMoved;
+    internal event Action<
+        ContentPackEditorRecord,
+        XElement,
+        IReadOnlyList<FiringArcSector>
+    > HardpointArcSubmitted;
     internal event Action<
         ContentPackEditorCollection,
         IReadOnlyDictionary<string, int>
@@ -396,9 +408,13 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <returns>The focused input, or null outside text editing.</returns>
     private static TMP_InputField FocusedTextInput()
     {
-        TMP_InputField input =
-            EventSystem.current?.currentSelectedGameObject?.GetComponent<TMP_InputField>();
-        return input?.isFocused == true ? input : null;
+        GameObject selected = EventSystem.current?.currentSelectedGameObject;
+        return
+            selected != null
+            && selected.TryGetComponent(out TMP_InputField input)
+            && input.isFocused
+            ? input
+            : null;
     }
 
     /// <summary>
@@ -622,6 +638,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         form.SelectionRequested += ShowFieldSelection;
         form.UnitSelectionRequested += ShowUnitSelection;
         form.CollectionAddRequested += ForwardCollectionAdd;
+        form.HardpointMoved += SubmitHardpointMove;
+        form.HardpointArcSubmitted += SubmitHardpointArc;
         form.CollectionRemoveRequested += ConfirmCollectionRemove;
         form.FieldValidationRequested += ValidateField;
         form.ImportRequested += ImportMedia;
@@ -712,6 +730,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             form.SelectionRequested -= ShowFieldSelection;
             form.UnitSelectionRequested -= ShowUnitSelection;
             form.CollectionAddRequested -= ForwardCollectionAdd;
+            form.HardpointMoved -= SubmitHardpointMove;
+            form.HardpointArcSubmitted -= SubmitHardpointArc;
             form.CollectionRemoveRequested -= ConfirmCollectionRemove;
             form.FieldValidationRequested -= ValidateField;
             form.ImportRequested -= ImportMedia;
@@ -2406,8 +2426,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                 && ContentEditorContentSections.FindUnitModel(selectedRecord, catalogs) != null
         );
         hardpointsTab.gameObject.SetActive(
-            selectedPage?.Fields == null
-                && fields.Any(field => ContentEditorContentSections.GetHardpoint(field) != null)
+            selectedPage?.Fields == null && selectedRecord.Kind == nameof(CapitalShip)
         );
         if (selectedPage?.Fields != null)
         {
@@ -2506,10 +2525,10 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             : new[]
             {
                 propertiesTab,
+                modelTab,
                 hardpointsTab,
                 encyclopediaTab,
                 artworkTab,
-                modelTab,
                 audioTab,
                 cutscenesTab,
                 rulesTab,
@@ -2540,10 +2559,10 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             : new[]
             {
                 "General",
+                ContentEditorContentSections.ModelSection,
                 ContentEditorContentSections.HardpointsSection,
                 "Encyclopedia",
                 "Artwork",
-                ContentEditorContentSections.ModelSection,
                 "Audio",
                 ContentEditorContentSections.CutscenesSection,
                 "Rules",
@@ -3749,8 +3768,26 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// Forwards explicit entry creation to the workspace owner.
     /// </summary>
     /// <param name="collection">The destination collection.</param>
-    private void ForwardCollectionAdd(ContentPackEditorCollection collection) =>
-        CollectionAddRequested?.Invoke(collection);
+    private void ForwardCollectionAdd(ContentPackEditorCollection collection, XElement entry) =>
+        CollectionAddRequested?.Invoke(collection, entry);
+
+    private void SubmitHardpointMove(
+        ContentPackEditorRecord record,
+        XElement mount,
+        System.Numerics.Vector3 position
+    ) => HardpointMoved?.Invoke(record, mount, position);
+
+    /// <summary>
+    /// Publishes the selection's completed arc edit.
+    /// </summary>
+    /// <param name="record">The edited ship.</param>
+    /// <param name="mount">The edited hardpoint.</param>
+    /// <param name="coverage">The new coverage, or null to restore the default.</param>
+    private void SubmitHardpointArc(
+        ContentPackEditorRecord record,
+        XElement mount,
+        IReadOnlyList<FiringArcSector> coverage
+    ) => HardpointArcSubmitted?.Invoke(record, mount, coverage);
 
     /// <summary>
     /// Confirms removal of exactly one selected setup entry.
@@ -3759,8 +3796,10 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <param name="index">The selected entry.</param>
     private void ConfirmCollectionRemove(ContentPackEditorCollection collection, int index) =>
         confirmation.Show(
-            "Delete this starting setup entry?",
-            "Delete entry",
+            collection.ItemType == typeof(Hardpoint)
+                ? "Delete this hardpoint?"
+                : "Delete this starting setup entry?",
+            collection.ItemType == typeof(Hardpoint) ? "Delete hardpoint" : "Delete entry",
             () => CollectionRemoveRequested?.Invoke(collection, index)
         );
 

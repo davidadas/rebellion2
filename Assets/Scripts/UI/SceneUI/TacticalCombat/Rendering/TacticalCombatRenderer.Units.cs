@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Rebellion.Content;
 using Rebellion.Game.Combat;
 using Rebellion.UI;
 using UnityEngine;
@@ -245,14 +246,24 @@ namespace Rebellion.Tactical.Rendering
         private Vector3 GetShotOrigin(TacticalCombatShot shot)
         {
             Vector3 origin = GetPresentationPosition(shot.Source);
-            if (shot.Mount?.Position is not { } muzzle || muzzle == default)
+            if (shot.Mount is not { } mount)
+                return origin;
+            var muzzle = mount.Position.GetValueOrDefault();
+            if (muzzle == default && string.IsNullOrWhiteSpace(mount.ModelNodePath))
                 return origin;
 
-            Transform root = _visualsByIndex[shot.Source.Index].Root.transform;
+            Vector3 localOffset = TacticalCombatUnitDefinition.ToModelPosition(muzzle);
+
+            Visual visual = _visualsByIndex[shot.Source.Index];
+            Transform node = TacticalCombatUnitDefinition.FindComponentNode(
+                visual.ComponentModelRoot,
+                mount.ModelNodePath
+            );
+            if (node != null)
+                return _modelRoot.InverseTransformPoint(node.TransformPoint(localOffset));
+
             float scale = GetUnitDefinition(shot.Source)?.ModelScale ?? 1;
-            // The rendered ship faces negative Z, while the mount uses positive Z for forward.
-            Vector3 localOffset = new(-muzzle.X, muzzle.Y, -muzzle.Z);
-            return origin + root.localRotation * (scale * localOffset);
+            return origin + visual.Root.transform.localRotation * (scale * localOffset);
         }
 
         /// <summary>

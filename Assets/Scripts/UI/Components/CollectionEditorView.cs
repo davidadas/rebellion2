@@ -65,46 +65,52 @@ public sealed class CollectionEditorView : MonoBehaviour
     /// <param name="title">The collection's purpose.</param>
     /// <param name="names">The entry captions.</param>
     /// <param name="selected">The selected entry index.</param>
-    /// <param name="addCaption">The specific creation action.</param>
-    public void Render(string title, IReadOnlyList<string> names, int selected, string addCaption)
+    /// <param name="addCaption">The creation action, or null for a selection-only control.</param>
+    public void Render(
+        string title,
+        IReadOnlyList<string> names,
+        int selected,
+        string addCaption,
+        bool compact = false
+    )
     {
         Bind();
         heading.text = title;
-        add.GetComponentInChildren<TMP_Text>().text = addCaption;
+        add.gameObject.SetActive(addCaption != null);
+        remove.gameObject.SetActive(addCaption != null);
+        add.GetComponentInChildren<TMP_Text>(true).text = addCaption ?? string.Empty;
+        remove.GetComponentInChildren<TMP_Text>(true).text = compact ? "Remove" : "Delete entry";
         entries.ClearOptions();
-        entries.AddOptions(names.Count == 0 ? new List<string> { "No entries" } : names.ToList());
+        entries.AddOptions(
+            names.Count == 0
+                ? new List<string> { compact ? "No hardpoints" : "No entries" }
+                : names.ToList()
+        );
         entries.SetValueWithoutNotify(Math.Max(0, selected));
         entries.RefreshShownValue();
-        entries.interactable = remove.interactable = names.Count > 0;
-        RectTransform rect = (RectTransform)transform;
-        UILayout.SetSourceRect(
-            heading.rectTransform,
-            4,
-            0,
-            Mathf.RoundToInt(rect.rect.width - 8),
-            32
-        );
+        entries.interactable = names.Count > (compact ? 1 : 0);
+        remove.interactable = names.Count > 0;
+        int width = Mathf.RoundToInt(((RectTransform)transform).rect.width);
+        int labelWidth = compact ? Mathf.Min(106, Mathf.RoundToInt(width * 0.34f)) : width - 8;
+        int inputLeft = compact ? labelWidth + 4 : 4;
+        int inputTop = compact ? 0 : 38;
+        int actionsTop = compact ? 42 : 80;
+        UILayout.SetSourceRect(heading.rectTransform, 4, 0, labelWidth, 32);
         UILayout.SetSourceRect(
             (RectTransform)entries.transform,
-            4,
-            38,
-            Mathf.RoundToInt(rect.rect.width - 8),
+            inputLeft,
+            inputTop,
+            Mathf.Max(1, width - inputLeft - 4),
             34
         );
         UILayout.SetSourceRect(
             (RectTransform)add.transform,
             4,
-            80,
-            Mathf.Min(220, Mathf.RoundToInt(rect.rect.width - 116)),
+            actionsTop,
+            Mathf.Max(1, Mathf.Min(220, width - 116)),
             32
         );
-        UILayout.SetSourceRect(
-            (RectTransform)remove.transform,
-            Mathf.RoundToInt(rect.rect.width - 108),
-            80,
-            100,
-            32
-        );
+        UILayout.SetSourceRect((RectTransform)remove.transform, width - 108, actionsTop, 100, 32);
         gameObject.SetActive(true);
     }
 

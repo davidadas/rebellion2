@@ -20,7 +20,9 @@ namespace Rebellion.Tests.Tactical
                 InstanceID = "ship",
                 MaxHullStrength = 100,
                 CurrentHullStrength = 100,
+                Engine = new Engine { Position = new Vector3(0, 0, -2) },
             };
+            ship.GetHardpoints().Add(new Hardpoint { Weapon = new WeaponData() });
             CombatUnit first = TacticalCombatDeployment.CreateUnit(ship, CombatSide.Attacker, 1);
             CombatUnit second = TacticalCombatDeployment.CreateUnit(ship, CombatSide.Attacker, 1);
 
@@ -30,6 +32,8 @@ namespace Rebellion.Tests.Tactical
             Assert.AreEqual(100, second.Hull);
             Assert.AreEqual(0, second.GetDamage(TacticalShipSystem.Engines));
             Assert.AreEqual(0, ship.SystemDamage.Engines);
+            Assert.AreNotSame(((CapitalShip)first.Unit).Engine, ((CapitalShip)second.Unit).Engine);
+            Assert.AreEqual(new Vector3(0, 0, -2), ((CapitalShip)second.Unit).Engine.Position);
             Assert.AreNotSame(
                 first.GetBatteryHardpoints(TacticalWeaponArc.Forward),
                 second.GetBatteryHardpoints(TacticalWeaponArc.Forward)

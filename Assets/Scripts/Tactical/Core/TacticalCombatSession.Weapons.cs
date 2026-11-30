@@ -145,6 +145,9 @@ namespace Rebellion.Tactical
             if (!(TacticalCombatGeometry.MeasureTargetDistance(delta) <= mount.Weapon.Range))
                 return false;
 
+            if (mount.FiringArc?.Count > 0)
+                return TacticalCombatGeometry.IsInFiringArc(mount, source.Heading, delta);
+
             float bearingDegrees = mount.FacingDegrees;
             bool defaultFacing = bearingDegrees == (int)arc * 90 || !float.IsFinite(bearingDegrees);
             float width = mount.FiringArcDegrees;

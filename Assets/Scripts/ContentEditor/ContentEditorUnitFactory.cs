@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Xml.Linq;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Util.Serialization;
 
@@ -56,7 +57,11 @@ internal static class ContentEditorUnitFactory
                 "CapturedOverlayImagePath",
                 "Description",
                 "EncyclopediaDescription",
-            }.Select(name => new XElement(name))
+            }
+                .Where(name =>
+                    kind != nameof(CapitalShip) || name != nameof(CapitalShip.Description)
+                )
+                .Select(name => new XElement(name))
         );
         if (kind == "Officer")
         {
@@ -113,14 +118,8 @@ internal static class ContentEditorUnitFactory
                     new XElement("MaxHullStrength", 1),
                     new XElement("CurrentHullStrength", 1),
                     Zeroes(
-                        nameof(CapitalShip.MaxShieldStrength),
-                        nameof(CapitalShip.ShieldRechargeRate),
                         nameof(CapitalShip.DamageControl),
-                        nameof(CapitalShip.Hyperdrive),
                         nameof(CapitalShip.HyperdriveCount),
-                        nameof(CapitalShip.SublightSpeed),
-                        nameof(CapitalShip.Maneuverability),
-                        nameof(CapitalShip.StarfighterCapacity),
                         nameof(CapitalShip.RegimentCapacity),
                         nameof(CapitalShip.DetectionRating),
                         nameof(CapitalShip.WeaponRecharge),
@@ -134,6 +133,25 @@ internal static class ContentEditorUnitFactory
                     new XElement("CanDestroyPlanets", false),
                     new XElement("Roles"),
                     new XElement("ShipNamePoolID"),
+                    new XElement(
+                        "Components",
+                        new XElement(
+                            nameof(Engine),
+                            Zeroes(nameof(Engine.SublightSpeed), nameof(Engine.Maneuverability))
+                        ),
+                        new XElement(nameof(Hyperdrive), Zeroes(nameof(Hyperdrive.Rating))),
+                        new XElement(
+                            nameof(ShieldGenerator),
+                            Zeroes(
+                                nameof(ShieldGenerator.Capacity),
+                                nameof(ShieldGenerator.RechargeRate)
+                            )
+                        ),
+                        new XElement(
+                            nameof(StarfighterBay),
+                            Zeroes(nameof(StarfighterBay.Capacity))
+                        )
+                    ),
                     new XElement("Hardpoints")
                 );
                 break;
@@ -214,5 +232,34 @@ internal static class ContentEditorUnitFactory
             new GameSerializerSettings { RootName = name }
         ).Serialize(writer, value);
         return XElement.Parse(writer.ToString());
+    }
+
+    /// <summary>
+    /// Creates a mount in the chosen battery, or a weapon with its own firing timer.
+    /// </summary>
+    internal static XElement CreateHardpoint(TacticalWeaponArc arc, bool independent)
+    {
+        XElement weapon = new(
+            nameof(Hardpoint.Weapon),
+            new XElement(nameof(WeaponData.WeaponType), HardpointWeaponType.LaserCannon),
+            new XElement(nameof(WeaponData.Range), 1),
+            new XElement(
+                nameof(WeaponData.Projectile),
+                new XElement(nameof(ProjectileData.Damage), 1)
+            )
+        );
+        if (independent)
+            weapon.Add(new XElement(nameof(WeaponData.FireIndependently), true));
+        return new XElement(
+            nameof(Hardpoint),
+            new XElement(
+                "Position",
+                new XAttribute("X", 0),
+                new XAttribute("Y", 0),
+                new XAttribute("Z", 0)
+            ),
+            new XElement(nameof(Hardpoint.FacingDegrees), (int)arc * 90),
+            weapon
+        );
     }
 }

@@ -2271,25 +2271,27 @@ public sealed class ContentPackEditorController : MonoBehaviour
     }
 
     /// <summary>
-    /// Creates a replacement asset store before releasing the previous project.
+    /// Creates replacement assets and rebinds the current records if reloading fails.
     /// </summary>
     /// <param name="value">The project to open.</param>
     private void OpenProject(ContentPackEditorProject value)
     {
         bool differentProject = project?.ProjectRootPath != value.ProjectRootPath;
-        ContentAssets replacement = ContentPackEditorStorage.CreateAssets(value);
         ContentAssets previous = assets;
+        ContentAssets replacement = null;
         try
         {
+            replacement = ContentPackEditorStorage.CreateAssets(value);
             workspace.RenderProject(value, replacement);
         }
         catch
         {
             try
             {
-                if (project != null)
+                // Undo and discard can replace the project records before asset creation starts.
+                if (project != null && (replacement != null || value == project))
                     workspace.RenderProject(project, previous);
-                else
+                else if (replacement != null)
                 {
                     workspace.ClearProject();
                     ContentBindings.Apply(view.gameObject, applicationAssets);
@@ -2297,7 +2299,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
             }
             finally
             {
-                replacement.Dispose();
+                replacement?.Dispose();
             }
             throw;
         }

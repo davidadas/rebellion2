@@ -175,7 +175,7 @@ namespace Rebellion.Game.Combat
 
         public CombatSide Side { get; internal set; }
         public bool IsFighter => Unit is Starfighter;
-        internal int DriveSlotCount => Unit is CapitalShip ship ? ship.Hyperdrives.Length : 2;
+        internal int DriveSlotCount => Unit is CapitalShip ship ? ship.HyperdriveSlotCount : 2;
         public bool IsBattleStation => Unit is CapitalShip { CanDestroyPlanets: true };
         public int InitialSquadronSize => (Unit as Starfighter)?.CurrentSquadronSize ?? 0;
         public float InitialHull =>
@@ -655,12 +655,18 @@ namespace Rebellion.Game.Combat
         /// </summary>
         /// <param name="arc">The firing battery.</param>
         /// <param name="weapon">The fired battery weapon.</param>
-        public void DischargeBattery(TacticalWeaponArc arc, HardpointWeaponType weapon)
+        public void DischargeBattery(TacticalWeaponArc arc, HardpointWeaponType weapon) =>
+            DischargeBattery(arc, GetBatteryWeaponStrength(arc, weapon));
+
+        /// <summary>
+        /// Spends the charge supplied to mounts that participated in the volley.
+        /// </summary>
+        /// <param name="arc">The firing battery.</param>
+        /// <param name="strength">The combined volley damage of the firing mounts.</param>
+        internal void DischargeBattery(TacticalWeaponArc arc, double strength)
         {
             int index = (int)arc;
-            _batteryCharge[index] = (float)(
-                (double)_batteryCharge[index] - GetBatteryWeaponStrength(arc, weapon)
-            );
+            _batteryCharge[index] = (float)((double)_batteryCharge[index] - strength);
             _batteryReady[index] = 0;
             QueueRecharge(index);
         }

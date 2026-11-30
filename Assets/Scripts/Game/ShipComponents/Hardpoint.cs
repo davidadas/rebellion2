@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Numerics;
 using Rebellion.Util.Serialization;
 
 namespace Rebellion.Game.ShipComponents
@@ -12,11 +11,6 @@ namespace Rebellion.Game.ShipComponents
     public sealed class Hardpoint : ShipComponent
     {
         private float _facingDegrees;
-
-        /// <summary>
-        /// The muzzle in unscaled ship coordinates, with positive X to starboard and positive Z forward.
-        /// </summary>
-        public Vector3 Position { get; set; }
 
         /// <summary>
         /// The mount's yaw in degrees clockwise from the ship's forward direction.
@@ -40,8 +34,20 @@ namespace Rebellion.Game.ShipComponents
         }
 
         public float FiringArcDegrees { get; set; }
+
+        /// <summary>
+        /// The mount's authored coverage. An omitted arc uses the standard coverage for the weapon.
+        /// </summary>
+        [PersistableCollectionItem(Name = "Sector")]
+        public List<FiringArcSector> FiringArc { get; set; }
+
         public WeaponData Weapon { get; set; }
-        internal TacticalWeaponArc BatteryArc { get; private set; }
+
+        /// <summary>
+        /// The ship-relative battery selected by the mount's facing.
+        /// </summary>
+        [PersistableIgnore]
+        public TacticalWeaponArc BatteryArc { get; private set; }
 
         /// <summary>
         /// Creates an independent copy of the hardpoint.
@@ -51,14 +57,43 @@ namespace Rebellion.Game.ShipComponents
         {
             Hardpoint copy = new Hardpoint
             {
-                Position = Position,
                 FacingDegrees = FacingDegrees,
                 FiringArcDegrees = FiringArcDegrees,
+                FiringArc = FiringArc?.ConvertAll(sector => sector.CreateCopy()),
                 Weapon = Weapon?.CreateCopy(),
             };
             CopyComponentStateTo(copy);
             return copy;
         }
+    }
+
+    /// <summary>
+    /// A clockwise sector relative to the hardpoint's facing, with elevation above the ship plane.
+    /// </summary>
+    [PersistableObject]
+    public sealed class FiringArcSector
+    {
+        public float StartDegrees { get; set; }
+        public float SweepDegrees { get; set; } = 360;
+        public float MinElevationDegrees { get; set; } = -90;
+        public float MaxElevationDegrees { get; set; } = 90;
+        public FiringArcMode Mode { get; set; }
+
+        /// <summary>
+        /// Copies the sector so arc edits cannot affect a detached ship.
+        /// </summary>
+        /// <returns>The independent sector.</returns>
+        internal FiringArcSector CreateCopy() => (FiringArcSector)MemberwiseClone();
+    }
+
+    /// <summary>
+    /// Describes what the mount can do within a sector.
+    /// </summary>
+    public enum FiringArcMode
+    {
+        Fire,
+        TraverseOnly,
+        Blocked,
     }
 
     /// <summary>
@@ -101,7 +136,11 @@ namespace Rebellion.Game.ShipComponents
         internal int VolleyShots => Math.Max(1, ShotsPerVolley);
         internal double VolleyDamage => (Projectile?.Damage ?? 0) * VolleyShots;
 
-        internal bool FiresIndependently =>
+        /// <summary>
+        /// Whether the mounted weapon fires on its own timer.
+        /// </summary>
+        [PersistableIgnore]
+        public bool FiresIndependently =>
             WeaponType switch
             {
                 HardpointWeaponType.MissileLauncher or HardpointWeaponType.TorpedoLauncher => true,

@@ -72,7 +72,7 @@ namespace Rebellion.Util.Serialization
         /// <returns>The declared value type, or null for an unknown attribute.</returns>
         public static Type GetAttributeType(Type type, string attributeName)
         {
-            if (type == typeof(Vector3))
+            if (type == typeof(Vector3) || type == typeof(Vector3?))
                 return attributeName is nameof(Vector3.X) or nameof(Vector3.Y) or nameof(Vector3.Z)
                     ? typeof(float)
                     : null;

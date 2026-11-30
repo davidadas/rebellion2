@@ -437,6 +437,7 @@ namespace Rebellion.Game.Combat
             public HardpointWeaponType Weapon { get; set; }
             public TacticalWeaponArc? FiringArc { get; set; }
             public int? HardpointIndex { get; set; }
+            public int[] BatteryMountIndices { get; set; }
             public double? DueMilliseconds { get; set; }
             public float Strength { get; set; }
             public TacticalShipSystem System { get; set; }
