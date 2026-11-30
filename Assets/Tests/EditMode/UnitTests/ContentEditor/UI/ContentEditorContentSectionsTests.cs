@@ -421,7 +421,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 field.Value == "Pack/Factions/Alliance/mission-primary"
             );
             Assert.AreEqual(
-                "Strategy view",
+                "Galaxy map icons",
                 ContentEditorContentSections.FactionArtworkCategory(
                     fields.Single(field => field.Value == "Pack/Factions/Alliance/galaxy-hq")
                 )
@@ -442,13 +442,16 @@ namespace Rebellion.Tests.ContentEditor.UI
                 fields.Any(field => field.Value == "Pack/Factions/Alliance/asteroid-marker"),
                 "The removed mixed marker should not remain as an orphaned interface option."
             );
-            Assert.IsTrue(
-                ContentEditorContentSections.IsFactionInterfaceField(
-                    fields.Single(field =>
-                        field.Value == "Pack/Shared/Strategy/UI/Windows/PlanetSector/star-unknown"
-                    )
-                ),
-                "The theme owns its image assignment even when the referenced file is shared."
+            ContentPackEditorField unexplored = fields.Single(field =>
+                field.Value == "Pack/Shared/Strategy/UI/Windows/PlanetSector/star-unknown"
+            );
+            Assert.IsFalse(ContentEditorContentSections.IsFactionInterfaceField(unexplored));
+            Assert.That(
+                ContentEditorContentSections
+                    .MapMarkerFields(unexplored.Record)
+                    .Single(field => field.MemberName == unexplored.MemberName)
+                    .Value,
+                Is.EqualTo(unexplored.Value)
             );
             Assert.AreEqual(
                 "Planet sector",

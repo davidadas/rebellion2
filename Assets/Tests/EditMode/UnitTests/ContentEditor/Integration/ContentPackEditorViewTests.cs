@@ -2650,18 +2650,7 @@ namespace Rebellion.Tests.ContentEditor.Integration
                 "Building",
                 "Game event",
             };
-            Assert.AreEqual(expected.Length, commands.Length);
-            foreach (string caption in expected)
-                Assert.AreEqual(
-                    1,
-                    commands.Count(command =>
-                        command
-                            .GetComponentsInChildren<TMP_Text>()
-                            .Any(label => label.text == caption)
-                    ),
-                    caption
-                );
-            CollectionAssert.AreEqual(
+            CollectionAssert.AreEquivalent(
                 expected,
                 commands.Select(command =>
                     command

@@ -3798,13 +3798,15 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void Render_BooleanAndTextControls_AlignToTheSameRowCenter()
+        public void Render_BooleanField_AlignsCheckboxWithCaption()
         {
             SelectRecord(
                 project.GetCatalogs().First(catalog => catalog.Name == "Officers").Records.First()
             );
             ContentEditorFieldView boolean = view.GetComponentsInChildren<ContentEditorFieldView>()
-                .First(field => field.GetComponentInChildren<UICheckboxView>() != null);
+                .First(field =>
+                    field.Field.IsBoolean && field.GetComponentInChildren<UICheckboxView>() != null
+                );
             RectTransform label = boolean
                 .GetComponentsInChildren<TMP_Text>()
                 .Single(item => item.name == "Label")
