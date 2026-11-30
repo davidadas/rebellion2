@@ -72,10 +72,11 @@ passes for temporal anti-aliasing and object motion blur.
 
 ## Gameplay chat preview
 
-Choose **Rebellion → Preview → Gameplay chat** in Unity, then start a single-player game. Click
-**Chat** or press Enter to open the box. Enter sends, Escape collapses it while keeping the draft,
-and dragging the title bar moves the box. Single-player messages stay in the local preview for that
-session. Multiplayer uses the existing peer-chat delivery; the Messages window remains available.
+Choose **Rebellion → Preview → Gameplay chat** in Unity, then start a single-player game. Enter
+focuses message entry and sends the typed message. The header toggle minimizes only the history;
+message entry stays available. Drag the header to move the box. Escape minimizes history while
+keeping the draft. Single-player messages stay local for that session. Multiplayer uses the existing
+peer-chat delivery; the Messages window remains available.
 
 ## Toolkit launch pages
 

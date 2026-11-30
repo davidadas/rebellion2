@@ -476,7 +476,6 @@ public sealed class StrategyController
         bool preview = !runtime.HasCoordinatedSession;
         GameSession activeSession = session;
         gameChat.Initialize(
-            preview,
             async text =>
                 runtime.GetActiveGameSession() == activeSession
                 && (preview || await ((IMessagesWindowActions)this).SendPeerChatAsync(text)),
@@ -1204,7 +1203,7 @@ public sealed class StrategyController
                 && _appInputController?.ShortcutsSuppressed != true
                 && _optionsMenuController?.IsOpen != true
             )
-                gameChat.Open();
+                gameChat.FocusInput();
         }
 
         if (battleAlertWindowController.SyncPendingCombatWindow())

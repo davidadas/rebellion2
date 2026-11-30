@@ -29,7 +29,8 @@ namespace Rebellion.Tests.UI.Components
             view = root.GetComponent<GameChatView>();
             panel = root.GetComponentInChildren<MenuChatPanelView>(true);
             cancellation = new CancelStack();
-            view.Initialize(true, _ => Task.FromResult(true), cancellation);
+            view.Initialize(_ => Task.FromResult(true), cancellation);
+            Canvas.ForceUpdateCanvases();
         }
 
         /// <summary>
@@ -41,12 +42,12 @@ namespace Rebellion.Tests.UI.Components
         [Test]
         public void TryCancel_DraftInProgress_PreservesText()
         {
-            view.Open();
+            view.FocusInput();
             panel.MessageInput.text = "Still typing";
 
             Assert.IsTrue(cancellation.TryCancel());
             Assert.IsFalse(cancellation.TryCancel());
-            view.Open();
+            view.FocusInput();
 
             Assert.AreEqual("Still typing", panel.MessageInput.text);
         }
@@ -63,7 +64,7 @@ namespace Rebellion.Tests.UI.Components
         [Test]
         public void Initialize_AcceptedSend_ClearsInputAndShowsReply()
         {
-            view.Open();
+            view.FocusInput();
             panel.MessageInput.text = "Hello";
 
             panel.SendButton.onClick.Invoke();
@@ -75,8 +76,8 @@ namespace Rebellion.Tests.UI.Components
         [Test]
         public void Initialize_RejectedSend_KeepsDraft()
         {
-            view.Initialize(false, _ => Task.FromResult(false), cancellation);
-            view.Open();
+            view.Initialize(_ => Task.FromResult(false), cancellation);
+            view.FocusInput();
             panel.MessageInput.text = "Keep this";
 
             panel.SendButton.onClick.Invoke();
@@ -91,7 +92,6 @@ namespace Rebellion.Tests.UI.Components
             TaskCompletionSource<bool> completion = new();
             int calls = 0;
             view.Initialize(
-                false,
                 _ =>
                 {
                     calls++;
@@ -112,11 +112,11 @@ namespace Rebellion.Tests.UI.Components
         public IEnumerator Initialize_ReplacedConversation_IgnoresLateSend()
         {
             TaskCompletionSource<bool> completion = new();
-            view.Initialize(false, _ => completion.Task, cancellation);
+            view.Initialize(_ => completion.Task, cancellation);
             panel.MessageInput.text = "Old session";
             panel.SendButton.onClick.Invoke();
 
-            view.Initialize(true, _ => Task.FromResult(true), cancellation);
+            view.Initialize(_ => Task.FromResult(true), cancellation);
             completion.SetResult(true);
             yield return null;
 
@@ -124,13 +124,60 @@ namespace Rebellion.Tests.UI.Components
         }
 
         [Test]
-        public void Open_LauncherClicked_ShowsSharedPanel()
+        public void ToggleMinimized_HeaderButton_KeepsInputAvailable()
         {
+            panel.MessageInput.text = "Still typing";
             root.GetComponentsInChildren<Button>()
-                .Single(button => button.name == "ChatLauncher")
+                .Single(button => button.name == "MinimizeChat")
                 .onClick.Invoke();
 
-            Assert.IsTrue(panel.gameObject.activeSelf);
+            Assert.IsFalse(panel.ScrollArea.gameObject.activeSelf);
+            Assert.IsTrue(panel.MessageInput.gameObject.activeInHierarchy);
+            Assert.IsTrue(panel.SendButton.gameObject.activeInHierarchy);
+            Assert.AreEqual("Still typing", panel.MessageInput.text);
+        }
+
+        [Test]
+        public void ToggleMinimized_RestoringHistory_PreservesMessagesAndPosition()
+        {
+            view.AddMessage("Other player", "Hello");
+            RectTransform rect = (RectTransform)panel.transform;
+            rect.anchoredPosition = new Vector2(200, -180);
+
+            view.ToggleMinimized();
+            view.ToggleMinimized();
+
+            Assert.IsTrue(panel.ScrollArea.gameObject.activeSelf);
+            Assert.AreEqual("Other player: Hello\n", panel.Transcript.text);
+            Assert.AreEqual(new Vector2(200, -180), rect.anchoredPosition);
+            Assert.AreEqual(232, rect.rect.height);
+        }
+
+        [Test]
+        public void Initialize_MinimizedHistory_CanStillSend()
+        {
+            view.ToggleMinimized();
+            panel.MessageInput.text = "Hello";
+
+            panel.SendButton.onClick.Invoke();
+
+            Assert.IsEmpty(panel.MessageInput.text);
+            StringAssert.Contains("You: Hello", panel.Transcript.text);
+            Assert.IsFalse(panel.ScrollArea.gameObject.activeSelf);
+        }
+
+        [Test]
+        public void ToggleMinimized_ExpandingNearBottom_KeepsPanelOnScreen()
+        {
+            Canvas.ForceUpdateCanvases();
+            view.ToggleMinimized();
+            RectTransform rect = (RectTransform)panel.transform;
+            float desktopHeight = ((RectTransform)rect.parent).rect.height;
+            rect.anchoredPosition = new Vector2(200, -(desktopHeight - 78));
+
+            view.ToggleMinimized();
+
+            Assert.GreaterOrEqual(rect.anchoredPosition.y, -(desktopHeight - rect.rect.height));
         }
     }
 }

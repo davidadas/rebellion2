@@ -15,30 +15,26 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
     private MenuChatPanelView panel;
 
     [SerializeField]
-    private Button launcher;
-
-    [SerializeField]
-    private Button hide;
+    private Button minimize;
     private Func<string, Task<bool>> send;
     private CancelStack cancellation;
-    private string title;
     private bool sending;
     private bool initialized;
+    private bool minimized;
     private int generation;
     private int focusedFrame;
 
     /// <summary>
     /// Starts a conversation using the session's existing send function.
     /// </summary>
-    /// <param name="preview">Whether messages are local single-player previews.</param>
     /// <param name="submit">The existing message submission function.</param>
     /// <param name="cancelStack">The gameplay cancellation stack.</param>
-    public void Initialize(bool preview, Func<string, Task<bool>> submit, CancelStack cancelStack)
+    public void Initialize(Func<string, Task<bool>> submit, CancelStack cancelStack)
     {
         if (!initialized)
         {
-            launcher.onClick.AddListener(Open);
-            hide.onClick.AddListener(() => TryCancel());
+            minimize.onClick.AddListener(ToggleMinimized);
+            panel.MessageInput.onSelect.AddListener(_ => cancellation?.Register(this));
             panel.SendButton.onClick.AddListener(Send);
             panel.MessageInput.lineType = TMP_InputField.LineType.SingleLine;
             panel.MessageInput.restoreOriginalTextOnEscape = false;
@@ -51,27 +47,23 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
             RefreshSendButton();
             initialized = true;
         }
-        TryCancel();
+        ReleaseInput();
         generation++;
         sending = false;
         send = submit;
         cancellation = cancelStack;
-        title = preview ? "Chat · Local preview" : "Chat";
         panel.SetTranscript(string.Empty);
-        panel.SetTitle(title);
         panel.MessageInput.text = string.Empty;
         panel.MessageInput.readOnly = false;
+        panel.SendButton.GetComponentInChildren<TMP_Text>().text = "Send";
         RefreshSendButton();
     }
 
     /// <summary>
-    /// Opens the chat at its last position and focuses the input.
+    /// Focuses message entry without changing the history visibility or panel position.
     /// </summary>
-    public void Open()
+    public void FocusInput()
     {
-        panel.gameObject.SetActive(true);
-        panel.SetTitle(title);
-        launcher.GetComponentInChildren<TMP_Text>().text = "Chat";
         focusedFrame = Time.frameCount;
         cancellation?.Register(this);
         panel.MessageInput.ActivateInputField();
@@ -85,23 +77,55 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
     public void AddMessage(string sender, string text)
     {
         panel.SetTranscript(panel.Transcript.text + sender + ": " + text + "\n");
-        if (!panel.gameObject.activeSelf)
-            launcher.GetComponentInChildren<TMP_Text>().text = "Chat •";
     }
 
     /// <summary>
-    /// Collapses chat without losing the input or its dragged position.
+    /// Collapses only the message history, leaving message entry available.
     /// </summary>
-    /// <returns>True when chat was open.</returns>
+    public void ToggleMinimized()
+    {
+        minimized = !minimized;
+        RectTransform rect = (RectTransform)panel.transform;
+        float height = minimized ? 78 : 232;
+        float offset = rect.rect.height - height;
+        rect.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height);
+        foreach (
+            RectTransform control in new[]
+            {
+                (RectTransform)panel.MessageInput.transform,
+                (RectTransform)panel.SendButton.transform,
+                (RectTransform)panel.transform.Find("InputFrame"),
+            }
+        )
+            control.anchoredPosition += Vector2.up * offset;
+        panel.ScrollArea.gameObject.SetActive(!minimized);
+        minimize.GetComponentInChildren<TMP_Text>().text = minimized ? "+" : "−";
+        Vector2 position = rect.anchoredPosition;
+        position.y = Mathf.Clamp(
+            position.y,
+            -Mathf.Max(0, ((RectTransform)rect.parent).rect.height - height),
+            0
+        );
+        rect.anchoredPosition = position;
+        if (minimized)
+            cancellation?.Unregister(this);
+        else
+            cancellation?.Register(this);
+    }
+
+    /// <summary>
+    /// Minimizes history and releases text input while preserving the draft.
+    /// </summary>
+    /// <returns>True when chat owned text focus or had expanded history.</returns>
     public bool TryCancel()
     {
-        if (!panel.gameObject.activeSelf)
+        bool focused =
+            EventSystem.current?.currentSelectedGameObject == panel.MessageInput.gameObject;
+        if (minimized && !focused)
             return false;
-        panel.MessageInput.DeactivateInputField();
-        if (EventSystem.current?.currentSelectedGameObject == panel.MessageInput.gameObject)
-            EventSystem.current.SetSelectedGameObject(null);
-        panel.gameObject.SetActive(false);
-        cancellation?.Unregister(this);
+        if (!minimized)
+            ToggleMinimized();
+        ReleaseInput();
         return true;
     }
 
@@ -141,7 +165,7 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
         if (!this || version != generation)
             return;
         sending = panel.MessageInput.readOnly = false;
-        panel.SetTitle(accepted ? title : "Chat · Message not sent");
+        panel.SendButton.GetComponentInChildren<TMP_Text>().text = accepted ? "Send" : "Retry";
         if (accepted)
         {
             AddMessage("You", text);
@@ -161,7 +185,18 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
             !sending && !string.IsNullOrWhiteSpace(panel.MessageInput.text);
 
     /// <summary>
-    /// Releases text focus and cancellation when gameplay is concealed.
+    /// Releases keyboard ownership without changing history visibility.
     /// </summary>
-    private void OnDisable() => TryCancel();
+    private void ReleaseInput()
+    {
+        panel.MessageInput.DeactivateInputField();
+        if (EventSystem.current?.currentSelectedGameObject == panel.MessageInput.gameObject)
+            EventSystem.current.SetSelectedGameObject(null);
+        cancellation?.Unregister(this);
+    }
+
+    /// <summary>
+    /// Releases keyboard ownership while gameplay is concealed.
+    /// </summary>
+    private void OnDisable() => ReleaseInput();
 }

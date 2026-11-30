@@ -12,7 +12,7 @@ public static class GameChatPrefabBuilder
     public const string PrefabPath = "Assets/Prefabs/UI/Common/GameChat.prefab";
 
     /// <summary>
-    /// Authors a chat button, shared conversation panel, and draggable title bar.
+    /// Authors the shared conversation panel with a draggable, minimizable title bar.
     /// </summary>
     public static void Build()
     {
@@ -31,18 +31,6 @@ public static class GameChatPrefabBuilder
         scaler.referenceResolution = new Vector2(1600, 900);
         scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
 
-        Button launcher = CreateMenuActionButton(
-            root.transform,
-            "ChatLauncher",
-            "Chat",
-            128,
-            Color.white,
-            80,
-            MenuControlStyle.Flat
-        );
-        SetSourceRect((RectTransform)launcher.transform, 128, 84, 80, 28);
-        launcher.GetComponentInChildren<TMP_Text>().fontSize = 14;
-        launcher.GetComponent<Image>().color = new Color(0.12f, 0.14f, 0.17f, 1);
         GameObject panelRoot = (GameObject)
             PrefabUtility.InstantiatePrefab(
                 AssetDatabase.LoadAssetAtPath<GameObject>(MenuControlPrefabBuilder.ChatPanelPath),
@@ -54,9 +42,9 @@ public static class GameChatPrefabBuilder
             InteractionMode.AutomatedAction
         );
         MenuChatPanelView panel = panelRoot.GetComponent<MenuChatPanelView>();
-        SetSourceRect((RectTransform)panelRoot.transform, 128, 120, 400, 232);
-        panel.SetLayout("Chat", 400, 232);
-        panelRoot.transform.Find("Heading").GetComponent<TMP_Text>().fontSize = 14;
+        SetSourceRect((RectTransform)panelRoot.transform, 128, 84, 400, 232);
+        panel.SetLayout(string.Empty, 400, 232);
+        panelRoot.transform.Find("Heading").gameObject.SetActive(false);
         Flat(panelRoot.GetComponent<Image>(), new Color(0.04f, 0.05f, 0.065f, 1));
         panelRoot.GetComponent<Image>().raycastTarget = true;
         Flat(
@@ -65,10 +53,7 @@ public static class GameChatPrefabBuilder
         );
         Flat(panel.SendButton.GetComponent<Image>(), new Color(0.11f, 0.31f, 0.35f, 1));
         panel.SendButton.GetComponentInChildren<TMP_Text>().text = "Send";
-        panel.SendButton.navigation = launcher.navigation = new Navigation
-        {
-            mode = Navigation.Mode.None,
-        };
+        panel.SendButton.navigation = new Navigation { mode = Navigation.Mode.None };
         Image header = CreateStyledImage(
             "ChatHeader",
             panelRoot.transform,
@@ -83,24 +68,22 @@ public static class GameChatPrefabBuilder
         );
         header.transform.SetAsFirstSibling();
         header.gameObject.AddComponent<UIDragHandle>();
-        Button hide = CreateMenuActionButton(
+        Button minimize = CreateMenuActionButton(
             panelRoot.transform,
-            "HideChat",
-            "×",
+            "MinimizeChat",
+            "−",
             364,
             Color.white,
             30,
             MenuControlStyle.Flat
         );
-        SetSourceRect((RectTransform)hide.transform, 364, 2, 30, 24);
-        hide.GetComponentInChildren<TMP_Text>().fontSize = 18;
-        hide.GetComponent<Image>().color = new Color(0.12f, 0.14f, 0.17f, 1);
-        hide.navigation = new Navigation { mode = Navigation.Mode.None };
-        panelRoot.SetActive(false);
+        SetSourceRect((RectTransform)minimize.transform, 364, 2, 30, 24);
+        minimize.GetComponentInChildren<TMP_Text>().fontSize = 18;
+        minimize.GetComponent<Image>().color = new Color(0.12f, 0.14f, 0.17f, 1);
+        minimize.navigation = new Navigation { mode = Navigation.Mode.None };
         GameChatView view = root.GetComponent<GameChatView>();
         AssignReference(view, "panel", panel);
-        AssignReference(view, "launcher", launcher);
-        AssignReference(view, "hide", hide);
+        AssignReference(view, "minimize", minimize);
         SaveGeneratedPrefabAsset(root, PrefabPath);
         Object.DestroyImmediate(root);
     }
