@@ -70,6 +70,13 @@ Ray tracing is unavailable in this pipeline version and has no menu control. TAA
 perspective and orthographic cameras. Opaque model and planet materials provide motion-vector
 passes for temporal anti-aliasing and object motion blur.
 
+## Gameplay chat preview
+
+Choose **Rebellion → Preview → Gameplay chat** in Unity, then start a single-player game. Click
+**Chat** or press Enter to open the box. Enter sends, Escape collapses it while keeping the draft,
+and dragging the title bar moves the box. Single-player messages stay in the local preview for that
+session. Multiplayer uses the existing peer-chat delivery; the Messages window remains available.
+
 ## Toolkit launch pages
 
 The launcher opens **Library** for mod management and **Projects** for editing.

@@ -685,6 +685,13 @@ public static class StrategyViewPrefabBuilder
         StrategyController controller = EnableRuntimeComponent(
             root.AddComponent<StrategyController>()
         );
+        GameChatPrefabBuilder.Build();
+        GameObject chat = (GameObject)
+            PrefabUtility.InstantiatePrefab(
+                AssetDatabase.LoadAssetAtPath<GameObject>(GameChatPrefabBuilder.PrefabPath),
+                ui.transform
+            );
+        AssignReference(controller, "gameChat", chat.GetComponent<GameChatView>());
         GameFlowController gameFlowController = EnableRuntimeComponent(
             root.AddComponent<GameFlowController>()
         );

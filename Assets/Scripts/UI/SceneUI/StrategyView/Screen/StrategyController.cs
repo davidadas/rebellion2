@@ -67,6 +67,9 @@ public sealed class StrategyController
     private StrategyHudView strategyHud;
 
     [SerializeField]
+    private GameChatView gameChat;
+
+    [SerializeField]
     private StrategyContextMenuPresenter strategyContextMenu;
 
     [SerializeField]
@@ -462,6 +465,30 @@ public sealed class StrategyController
         );
         InitializeFeatureWindowControllers(fleetCommandController);
         InitializeSharedCommandControllers();
+        InitializeChatDock();
+    }
+
+    /// <summary>
+    /// Connects the reusable chat dock to ordered peer delivery and the current player's inbox.
+    /// </summary>
+    private void InitializeChatDock()
+    {
+        bool preview = !runtime.HasCoordinatedSession;
+        GameSession activeSession = session;
+        gameChat.Initialize(
+            preview,
+            async text =>
+                runtime.GetActiveGameSession() == activeSession
+                && (preview || await ((IMessagesWindowActions)this).SendPeerChatAsync(text)),
+            cancelStack
+        );
+        foreach (
+            Message message in MessagesWindowController.GetRows(
+                uiContext.Game.GetPlayerFaction(),
+                MessagesTab.Chat
+            )
+        )
+            gameChat.AddMessage(message.Title, message.Body);
     }
 
     /// <summary>
@@ -1165,8 +1192,20 @@ public sealed class StrategyController
             return;
         }
 
-        if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter))
-            HandleTargetingSubmit();
+        if (
+            !UIInputFocus.IsTextEntryActive()
+            && (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter))
+        )
+        {
+            if (targetingController.IsTargeting)
+                HandleTargetingSubmit();
+            else if (
+                !strategyWindowManager.HasModalWindow()
+                && _appInputController?.ShortcutsSuppressed != true
+                && _optionsMenuController?.IsOpen != true
+            )
+                gameChat.Open();
+        }
 
         if (battleAlertWindowController.SyncPendingCombatWindow())
         {
@@ -1365,6 +1404,9 @@ public sealed class StrategyController
             throw new MissingReferenceException("StrategyController is missing RectTransform.");
 
         ValidateHudLayer();
+
+        if (gameChat == null)
+            throw new MissingReferenceException("Gameplay chat dock is missing.");
 
         if (strategySurface == null)
             throw new MissingReferenceException("Viewport is missing RectTransform.");
@@ -1625,6 +1667,7 @@ public sealed class StrategyController
     /// </summary>
     private void RenderWindowContent()
     {
+        gameChat.gameObject.SetActive(contentReady && !briefingActive);
         bool hasModalWindow = strategyWindowManager.HasModalWindow();
         strategyWindowLayerView.RenderModalState(briefingActive || hasModalWindow, hasModalWindow);
         advisorReportWindowController.RenderWindows();
@@ -1654,6 +1697,8 @@ public sealed class StrategyController
         contentGroup.alpha = ready ? 1f : 0f;
         contentGroup.interactable = ready;
         contentGroup.blocksRaycasts = ready;
+        if (gameChat != null)
+            gameChat.gameObject.SetActive(ready && !briefingActive);
     }
 
     /// <summary>
@@ -2065,6 +2110,9 @@ public sealed class StrategyController
         if (delivery?.Recipient?.InstanceID != PlayerFactionId)
             return;
 
+        if (delivery.Message.Type == MessageType.Chat)
+            gameChat.AddMessage(delivery.Message.Title, delivery.Message.Body);
+
         messagesWindowController.ReconcileWindows();
         strategyHudController.NotifyAdvisor(
             delivery,
@@ -2185,6 +2233,7 @@ public sealed class StrategyController
         ResetStrategyPresentation();
         windowStateManager.Reset(uiState.Windows);
         uiContext.ReplaceGame(game);
+        InitializeChatDock();
         windowPlacementController.RefreshMovementBounds();
         PreloadStrategySfx();
         RefreshStrategyState();
