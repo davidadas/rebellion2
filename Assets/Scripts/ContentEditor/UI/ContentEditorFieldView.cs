@@ -327,12 +327,17 @@ public sealed class ContentEditorFieldView : MonoBehaviour
                 32
             );
         }
+        const int checkboxHeight = 24;
+        float checkboxTop =
+            labelHeight == 0
+                ? valueTop + 4
+                : 4 + markerInset + (labelHeight - checkboxHeight) * 0.5f;
         UILayout.SetSourceRect(
             (RectTransform)checkbox.transform,
             Mathf.RoundToInt(valueLeft),
-            Mathf.RoundToInt(valueTop + 4),
+            Mathf.RoundToInt(checkboxTop),
             Mathf.RoundToInt(bounds.width - labelWidth - 8),
-            24
+            checkboxHeight
         );
         checkbox.GetComponentInChildren<TextMeshProUGUI>(true).text = string.Empty;
         int columns = ChoiceColumns(bounds.width, labelWidth);
@@ -343,7 +348,7 @@ public sealed class ContentEditorFieldView : MonoBehaviour
                 Mathf.RoundToInt(valueLeft + i % columns * choiceWidth),
                 Mathf.RoundToInt(valueTop + 4) + i / columns * 32,
                 Mathf.RoundToInt(choiceWidth - 8),
-                24
+                checkboxHeight
             );
         if (stackedMedia)
         {
