@@ -43,17 +43,44 @@ public static class GameChatPrefabBuilder
         );
         MenuChatPanelView panel = panelRoot.GetComponent<MenuChatPanelView>();
         SetSourceRect((RectTransform)panelRoot.transform, 128, 84, 400, 232);
-        panel.SetLayout(string.Empty, 400, 232);
-        panelRoot.transform.Find("Heading").gameObject.SetActive(false);
-        Flat(panelRoot.GetComponent<Image>(), new Color(0.04f, 0.05f, 0.065f, 1));
+        ScrollAreaView menuScroll = panel.ScrollArea;
+        RectTransform transcript = panel.Transcript.rectTransform;
+        transcript.SetParent(panelRoot.transform, false);
+        Object.DestroyImmediate(menuScroll.gameObject);
+        ScrollAreaView scroll = CommonUIPrefabBuilder.CreateScrollAreaView(
+            "Assets/Prefabs/UI/Common/ScrollArea.prefab",
+            panelRoot.transform,
+            "Transcript",
+            new RectInt(13, 33, 374, 154),
+            new RectInt(0, 0, 357, 154),
+            new RectInt(360, 0, 13, 154),
+            out RectTransform content
+        );
+        transcript.SetParent(content, false);
+        AssignReference(panel, "scrollArea", scroll);
+        panel.SetLayout("Chat", 400, 232);
+        panelRoot.transform.Find("Heading").GetComponent<TMP_Text>().fontSize = 14;
+        Flat(panelRoot.GetComponent<Image>(), new Color(0, 0, 0, 0.35f));
         panelRoot.GetComponent<Image>().raycastTarget = true;
         Flat(
             panelRoot.transform.Find("InputFrame").GetComponent<Image>(),
-            new Color(0.12f, 0.14f, 0.17f, 1)
+            new Color(0.15f, 0.15f, 0.15f, 0.9f)
         );
-        Flat(panel.SendButton.GetComponent<Image>(), new Color(0.11f, 0.31f, 0.35f, 1));
-        panel.SendButton.GetComponentInChildren<TMP_Text>().text = "Send";
-        panel.SendButton.navigation = new Navigation { mode = Navigation.Mode.None };
+        Object.DestroyImmediate(panel.SendButton.gameObject);
+        Button send = CreateMenuActionButton(
+            panelRoot.transform,
+            "Send",
+            "Send",
+            299,
+            Color.white,
+            88,
+            MenuControlStyle.Flat
+        );
+        SetSourceRect((RectTransform)send.transform, 299, 196, 88, 26);
+        send.GetComponent<Image>().color = new Color(0.15f, 0.15f, 0.15f, 0.9f);
+        send.GetComponentInChildren<TMP_Text>().fontSize = 14;
+        send.navigation = new Navigation { mode = Navigation.Mode.None };
+        AssignReference(panel, "sendButton", send);
         Image header = CreateStyledImage(
             "ChatHeader",
             panelRoot.transform,
@@ -63,11 +90,16 @@ public static class GameChatPrefabBuilder
             0,
             400,
             28,
-            new Color(0.12f, 0.14f, 0.17f, 1),
+            new Color(0.15f, 0.15f, 0.15f, 0.9f),
             MenuControlStyle.Flat
         );
         header.transform.SetAsFirstSibling();
         header.gameObject.AddComponent<UIDragHandle>();
+        Button headerButton = header.gameObject.AddComponent<Button>();
+        headerButton.targetGraphic = header;
+        headerButton.transition = Selectable.Transition.None;
+        headerButton.navigation = new Navigation { mode = Navigation.Mode.None };
+        headerButton.interactable = false;
         Button minimize = CreateMenuActionButton(
             panelRoot.transform,
             "MinimizeChat",
@@ -79,11 +111,12 @@ public static class GameChatPrefabBuilder
         );
         SetSourceRect((RectTransform)minimize.transform, 364, 2, 30, 24);
         minimize.GetComponentInChildren<TMP_Text>().fontSize = 18;
-        minimize.GetComponent<Image>().color = new Color(0.12f, 0.14f, 0.17f, 1);
+        minimize.GetComponent<Image>().color = new Color(0.15f, 0.15f, 0.15f, 0.9f);
         minimize.navigation = new Navigation { mode = Navigation.Mode.None };
         GameChatView view = root.GetComponent<GameChatView>();
         AssignReference(view, "panel", panel);
         AssignReference(view, "minimize", minimize);
+        AssignReference(view, "header", headerButton);
         SaveGeneratedPrefabAsset(root, PrefabPath);
         Object.DestroyImmediate(root);
     }

@@ -73,10 +73,11 @@ passes for temporal anti-aliasing and object motion blur.
 ## Gameplay chat preview
 
 Choose **Rebellion → Preview → Gameplay chat** in Unity, then start a single-player game. Enter
-focuses message entry and sends the typed message. The header toggle minimizes only the history;
-message entry stays available. Drag the header to move the box. Escape minimizes history while
-keeping the draft. Single-player messages stay local for that session. Multiplayer uses the existing
-peer-chat delivery; the Messages window remains available.
+focuses message entry and sends the typed message. The translucent log collapses into a small Chat button using the header toggle.
+Click it or press Enter to expand again. Drag either the header or the minimized button to move it.
+Escape minimizes chat while keeping the draft. The title and controls follow the active faction
+colors. Single-player messages stay local for that session. Multiplayer uses the existing peer-chat
+delivery; the Messages window remains available.
 
 ## Toolkit launch pages
 

@@ -26,6 +26,8 @@ public sealed class UIDragHandle : MonoBehaviour, IBeginDragHandler, IDragHandle
                 out pointerStart
             );
         panelStart = panel.anchoredPosition;
+        if (dragging)
+            eventData.eligibleForClick = false;
     }
 
     /// <summary>

@@ -2,6 +2,7 @@ using System.Collections;
 using System.Linq;
 using System.Threading.Tasks;
 using NUnit.Framework;
+using TMPro;
 using UnityEngine;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
@@ -29,7 +30,7 @@ namespace Rebellion.Tests.UI.Components
             view = root.GetComponent<GameChatView>();
             panel = root.GetComponentInChildren<MenuChatPanelView>(true);
             cancellation = new CancelStack();
-            view.Initialize(_ => Task.FromResult(true), cancellation);
+            view.Initialize(new FactionTheme(), _ => Task.FromResult(true), cancellation);
             Canvas.ForceUpdateCanvases();
         }
 
@@ -38,6 +39,30 @@ namespace Rebellion.Tests.UI.Components
         /// </summary>
         [TearDown]
         public void TearDown() => Object.DestroyImmediate(root);
+
+        [Test]
+        public void Initialize_FactionTheme_UsesConfiguredInterfaceColors()
+        {
+            FactionTheme theme = new()
+            {
+                ColorScheme = new FactionColorScheme
+                {
+                    ActiveWindowTitleColorHex = "#112233",
+                    HighlightTextColorHex = "#445566",
+                },
+            };
+
+            view.Initialize(theme, _ => Task.FromResult(true), cancellation);
+
+            Assert.AreEqual(
+                (Color)new Color32(0x11, 0x22, 0x33, 255),
+                panel.transform.Find("Heading").GetComponent<TMP_Text>().color
+            );
+            Assert.AreEqual(
+                (Color)new Color32(0x44, 0x55, 0x66, 255),
+                panel.SendButton.GetComponentInChildren<TMP_Text>().color
+            );
+        }
 
         [Test]
         public void TryCancel_DraftInProgress_PreservesText()
@@ -76,7 +101,7 @@ namespace Rebellion.Tests.UI.Components
         [Test]
         public void Initialize_RejectedSend_KeepsDraft()
         {
-            view.Initialize(_ => Task.FromResult(false), cancellation);
+            view.Initialize(new FactionTheme(), _ => Task.FromResult(false), cancellation);
             view.FocusInput();
             panel.MessageInput.text = "Keep this";
 
@@ -92,6 +117,7 @@ namespace Rebellion.Tests.UI.Components
             TaskCompletionSource<bool> completion = new();
             int calls = 0;
             view.Initialize(
+                new FactionTheme(),
                 _ =>
                 {
                     calls++;
@@ -112,11 +138,11 @@ namespace Rebellion.Tests.UI.Components
         public IEnumerator Initialize_ReplacedConversation_IgnoresLateSend()
         {
             TaskCompletionSource<bool> completion = new();
-            view.Initialize(_ => completion.Task, cancellation);
+            view.Initialize(new FactionTheme(), _ => completion.Task, cancellation);
             panel.MessageInput.text = "Old session";
             panel.SendButton.onClick.Invoke();
 
-            view.Initialize(_ => Task.FromResult(true), cancellation);
+            view.Initialize(new FactionTheme(), _ => Task.FromResult(true), cancellation);
             completion.SetResult(true);
             yield return null;
 
@@ -124,7 +150,7 @@ namespace Rebellion.Tests.UI.Components
         }
 
         [Test]
-        public void ToggleMinimized_HeaderButton_KeepsInputAvailable()
+        public void ToggleMinimized_HeaderButton_HidesHistoryAndInput()
         {
             panel.MessageInput.text = "Still typing";
             root.GetComponentsInChildren<Button>()
@@ -132,8 +158,8 @@ namespace Rebellion.Tests.UI.Components
                 .onClick.Invoke();
 
             Assert.IsFalse(panel.ScrollArea.gameObject.activeSelf);
-            Assert.IsTrue(panel.MessageInput.gameObject.activeInHierarchy);
-            Assert.IsTrue(panel.SendButton.gameObject.activeInHierarchy);
+            Assert.IsFalse(panel.MessageInput.gameObject.activeInHierarchy);
+            Assert.IsFalse(panel.SendButton.gameObject.activeInHierarchy);
             Assert.AreEqual("Still typing", panel.MessageInput.text);
         }
 
@@ -145,7 +171,9 @@ namespace Rebellion.Tests.UI.Components
             rect.anchoredPosition = new Vector2(200, -180);
 
             view.ToggleMinimized();
-            view.ToggleMinimized();
+            root.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "ChatHeader")
+                .onClick.Invoke();
 
             Assert.IsTrue(panel.ScrollArea.gameObject.activeSelf);
             Assert.AreEqual("Other player: Hello\n", panel.Transcript.text);
@@ -154,16 +182,30 @@ namespace Rebellion.Tests.UI.Components
         }
 
         [Test]
-        public void Initialize_MinimizedHistory_CanStillSend()
+        public void FocusInput_MinimizedChat_RestoresInputAndDraft()
         {
             view.ToggleMinimized();
-            panel.MessageInput.text = "Hello";
+            panel.MessageInput.text = "Still typing";
 
-            panel.SendButton.onClick.Invoke();
+            view.FocusInput();
 
-            Assert.IsEmpty(panel.MessageInput.text);
-            StringAssert.Contains("You: Hello", panel.Transcript.text);
-            Assert.IsFalse(panel.ScrollArea.gameObject.activeSelf);
+            Assert.AreEqual("Still typing", panel.MessageInput.text);
+            Assert.IsTrue(panel.MessageInput.gameObject.activeInHierarchy);
+            Assert.IsTrue(panel.ScrollArea.gameObject.activeSelf);
+        }
+
+        [Test]
+        public void ToggleMinimized_CollapsedChat_IsSmallAndRestoresOnClick()
+        {
+            view.ToggleMinimized();
+            Assert.AreEqual(new Vector2(104, 28), ((RectTransform)panel.transform).sizeDelta);
+
+            root.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "ChatHeader")
+                .onClick.Invoke();
+
+            Assert.AreEqual(new Vector2(400, 232), ((RectTransform)panel.transform).sizeDelta);
+            Assert.IsTrue(panel.MessageInput.gameObject.activeInHierarchy);
         }
 
         [Test]
@@ -173,7 +215,7 @@ namespace Rebellion.Tests.UI.Components
             view.ToggleMinimized();
             RectTransform rect = (RectTransform)panel.transform;
             float desktopHeight = ((RectTransform)rect.parent).rect.height;
-            rect.anchoredPosition = new Vector2(200, -(desktopHeight - 78));
+            rect.anchoredPosition = new Vector2(200, -(desktopHeight - 28));
 
             view.ToggleMinimized();
 

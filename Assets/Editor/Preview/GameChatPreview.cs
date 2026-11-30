@@ -14,6 +14,6 @@ public static class GameChatPreview
     {
         UIBuilderMenu.BuildStrategy();
         EditorSceneManager.OpenScene("Assets/Scenes/MainMenu.unity");
-        EditorApplication.isPlaying = true;
+        EditorApplication.delayCall += () => EditorApplication.isPlaying = true;
     }
 }

@@ -16,6 +16,9 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
 
     [SerializeField]
     private Button minimize;
+
+    [SerializeField]
+    private Button header;
     private Func<string, Task<bool>> send;
     private CancelStack cancellation;
     private bool sending;
@@ -27,13 +30,19 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
     /// <summary>
     /// Starts a conversation using the session's existing send function.
     /// </summary>
+    /// <param name="theme">The active faction's existing interface colors.</param>
     /// <param name="submit">The existing message submission function.</param>
     /// <param name="cancelStack">The gameplay cancellation stack.</param>
-    public void Initialize(Func<string, Task<bool>> submit, CancelStack cancelStack)
+    public void Initialize(
+        FactionTheme theme,
+        Func<string, Task<bool>> submit,
+        CancelStack cancelStack
+    )
     {
         if (!initialized)
         {
             minimize.onClick.AddListener(ToggleMinimized);
+            header.onClick.AddListener(FocusInput);
             panel.MessageInput.onSelect.AddListener(_ => cancellation?.Register(this));
             panel.SendButton.onClick.AddListener(Send);
             panel.MessageInput.lineType = TMP_InputField.LineType.SingleLine;
@@ -47,6 +56,10 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
             RefreshSendButton();
             initialized = true;
         }
+        panel.transform.Find("Heading").GetComponent<TMP_Text>().color =
+            theme.GetActiveWindowTitleColor();
+        panel.SendButton.GetComponentInChildren<TMP_Text>().color = theme.GetHighlightTextColor();
+        minimize.GetComponentInChildren<TMP_Text>().color = theme.GetHighlightTextColor();
         ReleaseInput();
         generation++;
         sending = false;
@@ -60,10 +73,12 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
     }
 
     /// <summary>
-    /// Focuses message entry without changing the history visibility or panel position.
+    /// Expands the chat when needed and focuses message entry.
     /// </summary>
     public void FocusInput()
     {
+        if (minimized)
+            ToggleMinimized();
         focusedFrame = Time.frameCount;
         cancellation?.Register(this);
         panel.MessageInput.ActivateInputField();
@@ -80,52 +95,44 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
     }
 
     /// <summary>
-    /// Collapses only the message history, leaving message entry available.
+    /// Collapses the complete conversation into a draggable Chat button, preserving its contents.
     /// </summary>
     public void ToggleMinimized()
     {
         minimized = !minimized;
         RectTransform rect = (RectTransform)panel.transform;
-        float height = minimized ? 78 : 232;
-        float offset = rect.rect.height - height;
-        rect.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height);
-        foreach (
-            RectTransform control in new[]
-            {
-                (RectTransform)panel.MessageInput.transform,
-                (RectTransform)panel.SendButton.transform,
-                (RectTransform)panel.transform.Find("InputFrame"),
-            }
-        )
-            control.anchoredPosition += Vector2.up * offset;
-        panel.ScrollArea.gameObject.SetActive(!minimized);
-        minimize.GetComponentInChildren<TMP_Text>().text = minimized ? "+" : "−";
-        Vector2 position = rect.anchoredPosition;
-        position.y = Mathf.Clamp(
-            position.y,
-            -Mathf.Max(0, ((RectTransform)rect.parent).rect.height - height),
-            0
+        Vector2 size = minimized ? new Vector2(104, 28) : new Vector2(400, 232);
+        rect.sizeDelta = size;
+        ((RectTransform)header.transform).SetSizeWithCurrentAnchors(
+            RectTransform.Axis.Horizontal,
+            size.x
         );
+        header.interactable = minimized;
+        minimize.gameObject.SetActive(!minimized);
+        panel.ScrollArea.gameObject.SetActive(!minimized);
+        panel.MessageInput.gameObject.SetActive(!minimized);
+        panel.SendButton.gameObject.SetActive(!minimized);
+        panel.transform.Find("InputFrame").gameObject.SetActive(!minimized);
+        Rect desktop = ((RectTransform)rect.parent).rect;
+        Vector2 position = rect.anchoredPosition;
+        position.x = Mathf.Clamp(position.x, 0, Mathf.Max(0, desktop.width - size.x));
+        position.y = Mathf.Clamp(position.y, -Mathf.Max(0, desktop.height - size.y), 0);
         rect.anchoredPosition = position;
         if (minimized)
-            cancellation?.Unregister(this);
+            ReleaseInput();
         else
             cancellation?.Register(this);
     }
 
     /// <summary>
-    /// Minimizes history and releases text input while preserving the draft.
+    /// Minimizes chat while preserving the draft and conversation.
     /// </summary>
-    /// <returns>True when chat owned text focus or had expanded history.</returns>
+    /// <returns>True when chat was expanded.</returns>
     public bool TryCancel()
     {
-        bool focused =
-            EventSystem.current?.currentSelectedGameObject == panel.MessageInput.gameObject;
-        if (minimized && !focused)
+        if (minimized)
             return false;
-        if (!minimized)
-            ToggleMinimized();
-        ReleaseInput();
+        ToggleMinimized();
         return true;
     }
 
@@ -147,7 +154,12 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
     /// </summary>
     private async void Send()
     {
-        if (sending || send == null || string.IsNullOrWhiteSpace(panel.MessageInput.text))
+        if (
+            minimized
+            || sending
+            || send == null
+            || string.IsNullOrWhiteSpace(panel.MessageInput.text)
+        )
             return;
         int version = generation;
         string text = panel.MessageInput.text;
@@ -173,7 +185,7 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
             panel.ScrollToBottom();
         }
         RefreshSendButton();
-        if (panel.gameObject.activeSelf)
+        if (!minimized)
             panel.MessageInput.ActivateInputField();
     }
 

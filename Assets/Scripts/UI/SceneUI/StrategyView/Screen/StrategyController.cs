@@ -476,6 +476,7 @@ public sealed class StrategyController
         bool preview = !runtime.HasCoordinatedSession;
         GameSession activeSession = session;
         gameChat.Initialize(
+            uiContext.GetPlayerFactionTheme(),
             async text =>
                 runtime.GetActiveGameSession() == activeSession
                 && (preview || await ((IMessagesWindowActions)this).SendPeerChatAsync(text)),

@@ -66,6 +66,17 @@ namespace Rebellion.Tests.UI.Components
         }
 
         [Test]
+        public void OnBeginDrag_LeftButton_PreventsClickAfterDragging()
+        {
+            PointerEventData pointer = Pointer(100, 100);
+            pointer.eligibleForClick = true;
+
+            handle.OnBeginDrag(pointer);
+
+            Assert.IsFalse(pointer.eligibleForClick);
+        }
+
+        [Test]
         public void OnDrag_RightButton_DoesNotMovePanel()
         {
             PointerEventData pointer = Pointer(100, 100);
