@@ -100,5 +100,123 @@ namespace Rebellion.Tests.UI.Components
             Assert.IsFalse(panel.MessageInput.gameObject.activeInHierarchy);
             StringAssert.Contains("You: My reply", panel.Transcript.text);
         }
+
+        [UnityTest]
+        public IEnumerator TryCancel_InputDeselected_LeavesChatExpanded()
+        {
+            CancelStack cancellation = new();
+            view.Initialize(theme, _ => Task.FromResult(true), cancellation);
+            view.FocusInput();
+            yield return null;
+
+            SelectOtherControl();
+
+            Assert.IsFalse(cancellation.TryCancel());
+            Assert.IsTrue(panel.MessageInput.gameObject.activeInHierarchy);
+        }
+
+        [UnityTest]
+        public IEnumerator Initialize_SendCompletesAfterFocusMoves_PreservesSelection()
+        {
+            TaskCompletionSource<bool> completion = new();
+            view.Initialize(theme, _ => completion.Task, new CancelStack());
+            view.FocusInput();
+            yield return null;
+            panel.MessageInput.text = "My reply";
+            panel.SendButton.onClick.Invoke();
+            GameObject other = SelectOtherControl();
+
+            completion.SetResult(true);
+            yield return null;
+            yield return null;
+
+            Assert.AreSame(other, EventSystem.current.currentSelectedGameObject);
+            Assert.IsFalse(panel.MessageInput.isFocused);
+        }
+
+        [UnityTest]
+        public IEnumerator Initialize_SendCompletesAfterDeselecting_LeavesInputUnfocused()
+        {
+            TaskCompletionSource<bool> completion = new();
+            view.Initialize(theme, _ => completion.Task, new CancelStack());
+            view.FocusInput();
+            yield return null;
+            panel.MessageInput.text = "My reply";
+            panel.SendButton.onClick.Invoke();
+            EventSystem.current.SetSelectedGameObject(null);
+
+            completion.SetResult(true);
+            yield return null;
+            yield return null;
+
+            Assert.IsNull(EventSystem.current.currentSelectedGameObject);
+            Assert.IsFalse(panel.MessageInput.isFocused);
+        }
+
+        [UnityTest]
+        public IEnumerator Initialize_ImmediateSend_KeepsInputFocused()
+        {
+            panel.MessageInput.text = "My reply";
+
+            panel.SendButton.onClick.Invoke();
+            yield return null;
+            yield return null;
+
+            Assert.AreSame(
+                panel.MessageInput.gameObject,
+                EventSystem.current.currentSelectedGameObject
+            );
+            Assert.IsTrue(panel.MessageInput.isFocused);
+        }
+
+        [UnityTest]
+        public IEnumerator Initialize_DesktopShrinks_KeepsExpandedChatOnScreen()
+        {
+            ResizeDesktop(new Vector2(800, 600));
+            RectTransform rect = (RectTransform)panel.transform;
+            rect.anchoredPosition = new Vector2(400, -368);
+
+            ResizeDesktop(new Vector2(500, 400));
+            yield return null;
+
+            Assert.AreEqual(new Vector2(100, -168), rect.anchoredPosition);
+        }
+
+        [UnityTest]
+        public IEnumerator ToggleMinimized_DesktopShrinks_KeepsButtonOnScreen()
+        {
+            ResizeDesktop(new Vector2(800, 600));
+            view.ToggleMinimized();
+            RectTransform rect = (RectTransform)panel.transform;
+            rect.anchoredPosition = new Vector2(696, -572);
+
+            ResizeDesktop(new Vector2(500, 400));
+            yield return null;
+
+            Assert.AreEqual(new Vector2(396, -372), rect.anchoredPosition);
+        }
+
+        /// <summary>
+        /// Resizes the canvas directly without depending on the test runner's screen resolution.
+        /// </summary>
+        /// <param name="size">The available desktop dimensions.</param>
+        private void ResizeDesktop(Vector2 size)
+        {
+            root.GetComponent<CanvasScaler>().enabled = false;
+            root.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
+            ((RectTransform)root.transform).sizeDelta = size;
+        }
+
+        /// <summary>
+        /// Selects another window's control through the normal event-system boundary.
+        /// </summary>
+        /// <returns>The independently selected control.</returns>
+        private GameObject SelectOtherControl()
+        {
+            GameObject other = new("Other control", typeof(RectTransform), typeof(Button));
+            other.transform.SetParent(events.transform, false);
+            EventSystem.current.SetSelectedGameObject(other);
+            return other;
+        }
     }
 }

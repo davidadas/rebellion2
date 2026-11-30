@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Threading.Tasks;
 using Rebellion.Util.Logging;
 using TMPro;
@@ -48,6 +49,7 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
             minimize.onClick.AddListener(ToggleMinimized);
             header.onClick.AddListener(FocusInput);
             panel.MessageInput.onSelect.AddListener(_ => cancellation?.Register(this));
+            panel.MessageInput.onDeselect.AddListener(_ => cancellation?.Unregister(this));
             panel.SendButton.onClick.AddListener(Send);
             panel.MessageInput.lineType = TMP_InputField.LineType.SingleLine;
             panel.MessageInput.restoreOriginalTextOnEscape = false;
@@ -88,6 +90,7 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
             ToggleMinimized();
         focusedFrame = Time.frameCount;
         cancellation?.Register(this);
+        panel.MessageInput.Select();
         panel.MessageInput.ActivateInputField();
     }
 
@@ -123,18 +126,13 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
         panel.MessageInput.gameObject.SetActive(!minimized);
         panel.SendButton.gameObject.SetActive(!minimized);
         panel.transform.Find("InputFrame").gameObject.SetActive(!minimized);
-        Rect desktop = ((RectTransform)rect.parent).rect;
-        Vector2 position = rect.anchoredPosition;
-        position.x = Mathf.Clamp(position.x, 0, Mathf.Max(0, desktop.width - size.x));
-        position.y = Mathf.Clamp(position.y, -Mathf.Max(0, desktop.height - size.y), 0);
-        rect.anchoredPosition = position;
+        ClampPanelPosition();
         if (minimized)
             ReleaseInput();
         else
         {
             unread = false;
             header.image.color = idleHeaderColor;
-            cancellation?.Register(this);
         }
     }
 
@@ -181,6 +179,7 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
             || string.IsNullOrWhiteSpace(panel.MessageInput.text)
         )
             return;
+        panel.MessageInput.Select();
         int version = generation;
         string text = panel.MessageInput.text;
         sending = panel.MessageInput.readOnly = true;
@@ -205,7 +204,11 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
             panel.ScrollToBottom();
         }
         RefreshSendButton();
-        if (!minimized)
+        if (
+            !minimized
+            && isActiveAndEnabled
+            && EventSystem.current?.currentSelectedGameObject == panel.MessageInput.gameObject
+        )
             panel.MessageInput.ActivateInputField();
     }
 
@@ -225,6 +228,29 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
         if (EventSystem.current?.currentSelectedGameObject == panel.MessageInput.gameObject)
             EventSystem.current.SetSelectedGameObject(null);
         cancellation?.Unregister(this);
+    }
+
+    /// <summary>
+    /// Keeps the conversation reachable when its canvas changes size.
+    /// </summary>
+    [SuppressMessage("Roslynator", "RCS1213", Justification = "Invoked by Unity.")]
+    private void OnRectTransformDimensionsChange() => ClampPanelPosition();
+
+    /// <summary>
+    /// Fits expanded or minimized chat inside its initialized desktop.
+    /// </summary>
+    private void ClampPanelPosition()
+    {
+        if (panel == null)
+            return;
+        RectTransform rect = (RectTransform)panel.transform;
+        Rect desktop = ((RectTransform)rect.parent).rect;
+        if (desktop.width <= 0 || desktop.height <= 0)
+            return;
+        Vector2 position = rect.anchoredPosition;
+        position.x = Mathf.Clamp(position.x, 0, Mathf.Max(0, desktop.width - rect.rect.width));
+        position.y = Mathf.Clamp(position.y, -Mathf.Max(0, desktop.height - rect.rect.height), 0);
+        rect.anchoredPosition = position;
     }
 
     /// <summary>
