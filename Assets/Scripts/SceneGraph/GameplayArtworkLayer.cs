@@ -38,8 +38,8 @@ namespace Rebellion.SceneGraph
                 {
                     GameplayArtworkLayer.Travel,
                     GameplayArtworkLayer.Damage,
-                    GameplayArtworkLayer.Entity,
                     GameplayArtworkLayer.Captured,
+                    GameplayArtworkLayer.Entity,
                 }
             );
 

@@ -94,7 +94,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             Button("MoveLayerForward").onClick.Invoke();
             Button("SaveArtwork").onClick.Invoke();
             CollectionAssert.AreEqual(
-                new[] { "Travel", "Entity", "Damage", "Captured" },
+                new[] { "Travel", "Captured", "Entity", "Damage" },
                 ship.GetField("ArtworkLayerOrder").Values
             );
             foreach (var other in ships.Where(record => record != ship))

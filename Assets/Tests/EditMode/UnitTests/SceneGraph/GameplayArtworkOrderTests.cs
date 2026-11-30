@@ -47,6 +47,21 @@ namespace Rebellion.Tests.SceneGraph
         }
 
         [Test]
+        public void ShipDefault_UnconfiguredShip_DrawsEveryStatusBehindEntity()
+        {
+            CollectionAssert.AreEqual(
+                new[]
+                {
+                    GameplayArtworkLayer.Travel,
+                    GameplayArtworkLayer.Damage,
+                    GameplayArtworkLayer.Captured,
+                    GameplayArtworkLayer.Entity,
+                },
+                GameplayArtworkOrder.Resolve(GameplayArtworkOrder.ShipDefault)
+            );
+        }
+
+        [Test]
         public void SerializeAndDeserialize_ArtworkOrder_PreservesOrder()
         {
             var unit = new BaseGameEntity
