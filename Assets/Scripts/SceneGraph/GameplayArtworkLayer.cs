@@ -30,6 +30,20 @@ namespace Rebellion.SceneGraph
         );
 
         /// <summary>
+        /// Draws ship and fleet effects behind their hull artwork.
+        /// </summary>
+        public static IReadOnlyList<GameplayArtworkLayer> ShipDefault { get; } =
+            Array.AsReadOnly(
+                new[]
+                {
+                    GameplayArtworkLayer.Travel,
+                    GameplayArtworkLayer.Damage,
+                    GameplayArtworkLayer.Entity,
+                    GameplayArtworkLayer.Captured,
+                }
+            );
+
+        /// <summary>
         /// Resolves a back-to-front stack, retaining the established order for omitted entries.
         /// </summary>
         /// <param name="configured">The optional order authored for this unit.</param>
@@ -40,6 +54,8 @@ namespace Rebellion.SceneGraph
         {
             if (configured == null)
                 return _default;
+            if (ReferenceEquals(configured, ShipDefault))
+                return ShipDefault;
             var result = new List<GameplayArtworkLayer>(4);
             foreach (GameplayArtworkLayer layer in configured)
                 if ((uint)layer <= (uint)GameplayArtworkLayer.Captured && !result.Contains(layer))

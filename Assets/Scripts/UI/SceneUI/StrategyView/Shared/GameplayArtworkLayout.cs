@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
 using UnityEngine;
 
@@ -7,6 +8,15 @@ using UnityEngine;
 /// </summary>
 internal static class GameplayArtworkLayout
 {
+    /// <summary>
+    /// Reads a unit's authored drawing order or selects its presentation default.
+    /// </summary>
+    /// <param name="unit">The unit represented by the artwork.</param>
+    /// <returns>The configured order, the ship default, or null for the general default.</returns>
+    internal static IReadOnlyList<GameplayArtworkLayer> GetUnitOrder(IGameEntity unit) =>
+        unit?.ArtworkLayerOrder
+        ?? (unit is CapitalShip or Starfighter ? GameplayArtworkOrder.ShipDefault : null);
+
     /// <summary>
     /// Applies the unit's drawing order and keeps its statistics attached to the entity image.
     /// </summary>

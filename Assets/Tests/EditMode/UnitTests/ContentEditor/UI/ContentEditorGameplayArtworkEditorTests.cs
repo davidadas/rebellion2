@@ -91,9 +91,12 @@ namespace Rebellion.Tests.ContentEditor.UI
                 Button("SaveArtwork").GetComponentInChildren<TMP_Text>().text
             );
             SelectLayer("Damage");
-            Button("MoveLayerBackward").onClick.Invoke();
+            Button("MoveLayerForward").onClick.Invoke();
             Button("SaveArtwork").onClick.Invoke();
-            Assert.AreEqual("Damage", ship.GetField("ArtworkLayerOrder").Values.First());
+            CollectionAssert.AreEqual(
+                new[] { "Travel", "Entity", "Damage", "Captured" },
+                ship.GetField("ArtworkLayerOrder").Values
+            );
             foreach (var other in ships.Where(record => record != ship))
                 Assert.AreEqual(before[other], other.Element.ToString());
         }

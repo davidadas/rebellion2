@@ -383,7 +383,7 @@ internal sealed class FleetWindowProjector
                     ),
                     damagedOverlayTexture: GetDetailDamagedOverlayTexture(uiContext, item),
                     entityTexture: uiContext.GetEntityTexture(item, true),
-                    artworkLayerOrder: item.ArtworkLayerOrder,
+                    artworkLayerOrder: GameplayArtworkLayout.GetUnitOrder(item),
                     capturedOverlayTexture: uiContext.GetEntityCapturedOverlayTexture(item),
                     selectionTexture: selected
                         ? GetDetailSelectionTexture(uiContext, fleet.OwnerInstanceID)
