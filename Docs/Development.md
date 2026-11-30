@@ -76,8 +76,9 @@ Choose **Rebellion → Preview → Gameplay chat** in Unity, then start a single
 focuses message entry and sends the typed message. The translucent log collapses into a small Chat button using the header toggle.
 Click it or press Enter to expand again. Drag either the header or the minimized button to move it.
 Escape minimizes chat while keeping the draft. The title and controls follow the active faction
-colors. Single-player messages stay local for that session. Multiplayer uses the existing peer-chat
-delivery; the Messages window remains available.
+colors. New received messages pulse the minimized button until it is opened. Single-player messages stay local for that session. Multiplayer uses the existing peer-chat
+delivery; the Messages window remains available. Use **Rebellion → Preview → Incoming chat**
+to test a received-message notification locally.
 
 ## Toolkit launch pages
 

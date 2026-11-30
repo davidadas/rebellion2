@@ -24,6 +24,9 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
     private bool sending;
     private bool initialized;
     private bool minimized;
+    private bool unread;
+    private Color idleHeaderColor;
+    private Color notificationColor;
     private int generation;
     private int focusedFrame;
 
@@ -41,6 +44,7 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
     {
         if (!initialized)
         {
+            idleHeaderColor = header.image.color;
             minimize.onClick.AddListener(ToggleMinimized);
             header.onClick.AddListener(FocusInput);
             panel.MessageInput.onSelect.AddListener(_ => cancellation?.Register(this));
@@ -60,6 +64,9 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
             theme.GetActiveWindowTitleColor();
         panel.SendButton.GetComponentInChildren<TMP_Text>().color = theme.GetHighlightTextColor();
         minimize.GetComponentInChildren<TMP_Text>().color = theme.GetHighlightTextColor();
+        notificationColor = theme.GetPrimaryColor();
+        unread = false;
+        header.image.color = idleHeaderColor;
         ReleaseInput();
         generation++;
         sending = false;
@@ -89,9 +96,12 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
     /// </summary>
     /// <param name="sender">The displayed sender.</param>
     /// <param name="text">The unmodified message text.</param>
-    public void AddMessage(string sender, string text)
+    /// <param name="notify">Whether a new received message should flash the minimized button.</param>
+    public void AddMessage(string sender, string text, bool notify = true)
     {
         panel.SetTranscript(panel.Transcript.text + sender + ": " + text + "\n");
+        if (minimized && notify)
+            unread = true;
     }
 
     /// <summary>
@@ -121,7 +131,11 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
         if (minimized)
             ReleaseInput();
         else
+        {
+            unread = false;
+            header.image.color = idleHeaderColor;
             cancellation?.Register(this);
+        }
     }
 
     /// <summary>
@@ -137,10 +151,16 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
     }
 
     /// <summary>
-    /// Handles Escape while the chat field owns keyboard input.
+    /// Pulses unread chat using real time and handles Escape during text entry.
     /// </summary>
     private void Update()
     {
+        if (minimized && unread)
+            header.image.color = Color.Lerp(
+                idleHeaderColor,
+                notificationColor,
+                0.3f * Mathf.PingPong(Time.unscaledTime * 2, 1)
+            );
         if (
             panel.gameObject.activeSelf
             && EventSystem.current?.currentSelectedGameObject == panel.MessageInput.gameObject
@@ -180,7 +200,7 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
         panel.SendButton.GetComponentInChildren<TMP_Text>().text = accepted ? "Send" : "Retry";
         if (accepted)
         {
-            AddMessage("You", text);
+            AddMessage("You", text, notify: false);
             panel.MessageInput.text = string.Empty;
             panel.ScrollToBottom();
         }

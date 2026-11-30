@@ -488,7 +488,7 @@ public sealed class StrategyController
                 MessagesTab.Chat
             )
         )
-            gameChat.AddMessage(message.Title, message.Body);
+            gameChat.AddMessage(message.Title, message.Body, notify: false);
     }
 
     /// <summary>
