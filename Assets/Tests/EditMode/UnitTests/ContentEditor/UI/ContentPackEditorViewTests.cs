@@ -16,6 +16,44 @@ namespace Rebellion.Tests.ContentEditor.UI
     public sealed class ContentPackEditorViewTests : ContentEditorViewTestBase
     {
         [Test]
+        public void RenderProject_HardpointHistory_KeepsTheSelectedMount()
+        {
+            ContentPackEditorRecord ship = project
+                .GetCatalogs()
+                .First(catalog => catalog.Name == "Capital ships")
+                .Records.First(record => record.ID == "CSAL001");
+            SelectRecord(ship);
+            ContentPackEditorField aftRange = ship.GetFields()
+                .Last(field =>
+                    field.MemberName == "Range"
+                    && ContentEditorContentSections.GetHardpoint(field) != null
+                );
+            string original = aftRange.Value;
+            view.ShowField(aftRange, null);
+            Assert.That(VisibleRange(), Is.EqualTo(original));
+
+            project.SetField(aftRange, "41.75");
+            Assert.That(project.Undo(), Is.True);
+            workspace.RenderProject(project, assets);
+            Assert.That(VisibleRange(), Is.EqualTo(original));
+
+            Assert.That(project.Redo(), Is.True);
+            workspace.RenderProject(project, assets);
+            Assert.That(VisibleRange(), Is.EqualTo("41.75"));
+            Assert.That(
+                view.GetComponentsInChildren<Button>()
+                    .Single(button => button.name == "FitCombatMap")
+                    .transform.parent.name,
+                Is.EqualTo("ModelActions")
+            );
+
+            string VisibleRange() =>
+                view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Single(row => row.Field.MemberName == "Range")
+                    .Field.Value;
+        }
+
+        [Test]
         public void HasTextFocus_IgnoresDestroyedSelection()
         {
             GameObject eventSystem = new("EventSystem");

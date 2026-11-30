@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Rebellion.Content;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Gameplay;
+using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -33,6 +35,9 @@ public sealed class ContentEditorModelPreview
 
     [SerializeField]
     private RawImage combatMapBackground;
+
+    [SerializeField]
+    private TMP_Text rangeReadout;
 
     [SerializeField]
     private Shader previewShader;
@@ -79,6 +84,23 @@ public sealed class ContentEditorModelPreview
     internal bool LoadFailed { get; private set; }
     internal float Zoom => zoom;
     internal bool FramingCombatMap => framingCombatMap;
+
+    internal readonly struct ViewState
+    {
+        internal readonly Vector2 Angles;
+        internal readonly float Zoom;
+        internal readonly bool CombatMap;
+
+        internal ViewState(Vector2 angles, float zoom, bool combatMap)
+        {
+            Angles = angles;
+            Zoom = zoom;
+            CombatMap = combatMap;
+        }
+    }
+
+    internal ViewState? CurrentView =>
+        modelMount != null ? new ViewState(viewAngles, zoom, framingCombatMap) : null;
     internal event Action ViewChanged;
     internal event Action<FiringArcSector, bool> ArcDragged;
     internal event Action<double, bool> RangeEdited;
@@ -161,6 +183,14 @@ public sealed class ContentEditorModelPreview
         viewAngles = _initialViewAngles;
         RotateModel(modelMount.transform);
         SetZoom(1f);
+    }
+
+    internal void RestoreView(ViewState view)
+    {
+        framingCombatMap = view.CombatMap;
+        viewAngles = view.Angles;
+        RotateModel(modelMount.transform);
+        SetZoom(view.Zoom);
     }
 
     /// <summary>
@@ -483,6 +513,8 @@ public sealed class ContentEditorModelPreview
         if (framingCombatMap)
             ResetView();
         SetCombatMapBackground(null);
+        if (rangeReadout != null)
+            rangeReadout.gameObject.SetActive(false);
         if (markers != null)
             markers.gameObject.SetActive(false);
     }
@@ -738,6 +770,18 @@ public sealed class ContentEditorModelPreview
             if (modelRadius * ((RectTransform)transform).rect.height < 20 * camera.orthographicSize)
                 smallShip = camera.WorldToViewportPoint(modelCenter);
         }
+        bool showRange =
+            framingCombatMap && mount != null && shownArc != null && RangeEdited != null;
+        if (rangeReadout != null)
+        {
+            rangeReadout.gameObject.SetActive(showRange);
+            if (showRange)
+            {
+                double range = AuthoredWeaponRange;
+                string format = range >= 1e9 ? "G4" : "#,0.####";
+                rangeReadout.text = "Range " + range.ToString(format, CultureInfo.InvariantCulture);
+            }
+        }
         markers.Render(
             points,
             draggedHardpoint >= 0 ? draggedHardpoint : selectedHardpoint,
@@ -747,9 +791,7 @@ public sealed class ContentEditorModelPreview
             smallShip,
             boundary,
             area,
-            framingCombatMap && mount != null && shownArc != null && RangeEdited != null
-                ? ProjectRangeGuide()
-                : null
+            showRange ? ProjectRangeGuide() : null
         );
     }
 

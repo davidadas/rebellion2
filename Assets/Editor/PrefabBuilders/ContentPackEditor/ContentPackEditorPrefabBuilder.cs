@@ -776,6 +776,17 @@ public static class ContentPackEditorPrefabBuilder
         Camera previewCamera = BuildModelPreviewCamera(root);
         Assign(modelPreview, "camera", previewCamera);
         Assign(modelPreview, "combatMapBackground", starfield);
+        TextMeshProUGUI range = Label(
+            "PreviewRange",
+            viewport.transform,
+            string.Empty,
+            bindColor: false
+        );
+        range.color = new Color32(184, 247, 216, 255);
+        range.raycastTarget = false;
+        Rect(range.rectTransform, 12, 8, 176, 24);
+        range.gameObject.SetActive(false);
+        Assign(modelPreview, "rangeReadout", range);
         Assign(modelPreview, "previewShader", Shader.Find("Shader Graphs/glTF-unlit"));
         Assign(form, "modelPreview", modelPreview);
         Assign(form, "modelImage", image);
@@ -817,6 +828,8 @@ public static class ContentPackEditorPrefabBuilder
         Button change = Button("ChangeModel", actions, "Change model...");
         Assign(form, "changeModelButton", change);
         Assign(form, "changeModelLabel", change.GetComponentInChildren<TMP_Text>());
+        Button fitMap = Button("FitCombatMap", actions, "Fit map");
+        Assign(form, "fitCombatMapButton", fitMap);
         panel.gameObject.SetActive(false);
     }
 
@@ -830,12 +843,10 @@ public static class ContentPackEditorPrefabBuilder
         RectTransform panel = Layer("FiringArcPanel", parent);
         TextMeshProUGUI heading = Label("FiringArcHeading", panel, "Firing arcs", 17);
         heading.fontStyle = FontStyles.Bold;
-        Row(heading.rectTransform, 0, 28, right: 184);
+        Row(heading.rectTransform, 0, 28, right: 92);
 
         Button reset = PlainButton("ResetFiringArc", panel, "Reset arcs");
         PlaceHeaderAction(reset, 0);
-        Button combatMap = PlainButton("FitCombatMap", panel, "Fit map");
-        PlaceHeaderAction(combatMap, 92);
 
         RectTransform plot = Layer("FiringArcPlot", panel);
         Row(plot, 34, 119, left: 32, right: 18);
@@ -892,7 +903,7 @@ public static class ContentPackEditorPrefabBuilder
         TMP_Text help = Label(
             "FiringArcHelp",
             panel,
-            "Drag a range to move it. Drag its edges to resize.",
+            "Drag to draw or move an arc. Drag an edge to resize.",
             12,
             muted: true
         );
@@ -904,7 +915,6 @@ public static class ContentPackEditorPrefabBuilder
         Assign(chart, "addBlock", block);
         Assign(chart, "remove", remove);
         Assign(chart, "reset", reset);
-        Assign(chart, "combatMap", combatMap);
         Assign(form, "firingArcPanel", panel);
         Assign(form, "firingArcEditor", chart);
         panel.gameObject.SetActive(false);

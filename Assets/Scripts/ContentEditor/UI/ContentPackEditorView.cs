@@ -940,6 +940,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         string pageKey = project == value ? selectedPage?.Key : null;
         string sectorKey = project == value ? mapSector?.Key : null;
         string restoredSection = project == value ? section : "General";
+        var hardpointSelection = form.HardpointSelection;
         if (project != value)
         {
             previewScenario = value.Definition.DefaultScenarioID;
@@ -976,8 +977,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         if (restoredPage?.Fields != null)
         {
             SelectRecord(restoredPage.Record, restoredPage);
-            if (restoredSection != "General")
-                ShowSection(restoredSection);
+            RestoreSection();
             return;
         }
         if (restoredPage?.Catalog?.IsMap == true && restoredPage.Record == null)
@@ -1006,8 +1006,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                         .SelectMany(catalog => catalog.Records)
                         .FirstOrDefault(record => record.Key == sectorKey);
             ShowRecord(selected, null, sector);
-            if (selected.Key == selectedKey && restoredSection != "General")
-                ShowSection(restoredSection);
+            if (selected.Key == selectedKey)
+                RestoreSection();
         }
         else
         {
@@ -1022,6 +1022,15 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             recordTitle.text = value.DisplayName;
             recordSubtitle.text = "Choose an entry from the content tree to edit.";
             RenderRecords();
+        }
+
+        void RestoreSection()
+        {
+            if (restoredSection == "General")
+                return;
+            if (restoredSection == ContentEditorContentSections.HardpointsSection)
+                form.RestoreHardpointSelection(hardpointSelection);
+            ShowSection(restoredSection);
         }
     }
 

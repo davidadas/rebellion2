@@ -9,6 +9,7 @@ using System.Xml.Linq;
 using NUnit.Framework;
 using Rebellion.Content;
 using Rebellion.Game.ShipComponents;
+using TMPro;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -213,9 +214,15 @@ namespace Rebellion.Tests.ContentEditor.UI
                 ).GetComponent<RawImage>();
                 image.transform.SetParent(rig.transform, false);
                 image.rectTransform.sizeDelta = new Vector2(800, 500);
+                var rangeReadout = new GameObject(
+                    "Range readout",
+                    typeof(TextMeshProUGUI)
+                ).GetComponent<TextMeshProUGUI>();
+                rangeReadout.transform.SetParent(rig.transform, false);
                 var preview = image.gameObject.AddComponent<ContentEditorModelPreview>();
                 using SerializedObject serialized = new(preview);
                 serialized.FindProperty("camera").objectReferenceValue = camera;
+                serialized.FindProperty("rangeReadout").objectReferenceValue = rangeReadout;
                 serialized.ApplyModifiedPropertiesWithoutUndo();
                 await ShowAsync(preview, assets, "Pack/ship", 3f);
                 float closeUp = camera.orthographicSize;
@@ -337,6 +344,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 pointer.position = RangePoint(42);
                 preview.OnDrag(pointer);
                 Assert.That(editedRange, Is.EqualTo(42).Within(0.001));
+                Assert.That(rangeReadout.text, Is.EqualTo("Range 42"));
                 Assert.That(camera.orthographicSize, Is.EqualTo(mapScale));
                 AssertRearCoverage(42, fireFill);
                 Assert.That(commits, Is.EqualTo(3));
@@ -378,6 +386,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 AssertRearCoverage(2_000_000, blockedFill);
                 preview.ResetView();
                 Assert.That(preview.FramingCombatMap, Is.False);
+                Assert.That(rangeReadout.gameObject.activeSelf, Is.False);
                 Assert.That(camera.targetTexture, Is.SameAs(renderTarget));
                 Assert.That(camera.orthographicSize, Is.EqualTo(closeUp));
 

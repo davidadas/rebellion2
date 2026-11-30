@@ -167,7 +167,8 @@ public sealed partial class ContentEditorFormView
         int width = Mathf.RoundToInt(pane.rect.width * zoom);
         int height = Mathf.RoundToInt(pane.rect.height * zoom);
         const int gap = 12;
-        bool beside = width >= 870 && height >= 320;
+        bool beside =
+            Mathf.Min(width, pane.rect.width) >= 870 && Mathf.Min(height, pane.rect.height) >= 320;
         int reservedWidth = beside
             ? Mathf.Clamp(Mathf.RoundToInt(width * 0.34f), 370, 495) + gap
             : 24;
@@ -192,7 +193,7 @@ public sealed partial class ContentEditorFormView
     /// <param name="height">The workspace height.</param>
     /// <returns>The compact model card height.</returns>
     private static int CompactHardpointViewerHeight(int width, int height) =>
-        Mathf.Clamp(Mathf.RoundToInt(Mathf.Min(width * 0.32f, height * 0.40f)), 192, 248);
+        Mathf.Clamp(Mathf.RoundToInt(Mathf.Min(width * 0.47f, height * 0.62f)), 284, 426);
 
     private void ReturnModelViewerToForm()
     {
@@ -205,7 +206,7 @@ public sealed partial class ContentEditorFormView
     /// <summary>
     /// Edits installed mounts by their actual firing battery or independent firing mode.
     /// </summary>
-    private void RenderHardpoints()
+    private void RenderHardpoints(bool resetScroll)
     {
         ContentPackEditorCollection collection = project.GetCollection(
             selectedRecord,
@@ -359,8 +360,7 @@ public sealed partial class ContentEditorFormView
                     if (selectedRecord == record && selectedHardpoint == arcMount && Commit())
                         HardpointArcSubmitted?.Invoke(record, arcMount, coverage);
                 },
-                modelPreview.ShowFiringArc,
-                modelPreview.Texture != null ? modelPreview.FitCombatMap : null
+                modelPreview.ShowFiringArc
             );
             top = CompleteInspectorCard(top, arcTop + arcHeight);
         }
@@ -399,7 +399,7 @@ public sealed partial class ContentEditorFormView
         }
         foreach (ContentEditorFieldView field in fieldViews.Skip(fieldIndex))
             field.Clear();
-        fieldScroll.SetContentHeight(top, !reflowingFields);
+        fieldScroll.SetContentHeight(top, resetScroll && !reflowingFields);
 
         bool SelectMarker(int marker, bool refresh = true)
         {
@@ -410,6 +410,31 @@ public sealed partial class ContentEditorFormView
                 Refresh();
             return true;
         }
+    }
+
+    internal (int Index, ContentEditorModelPreview.ViewState? View) HardpointSelection =>
+        (
+            selectedHardpoint?.ElementsBeforeSelf().Count() ?? -1,
+            hardpointViewToRestore ?? modelPreview?.CurrentView
+        );
+
+    /// <summary>
+    /// Restores the selection from the corresponding mount in the rebuilt document.
+    /// </summary>
+    internal void RestoreHardpointSelection(
+        (int Index, ContentEditorModelPreview.ViewState? View) selection
+    )
+    {
+        if (selectedRecord == null)
+            return;
+        selectedHardpoint = project
+            .GetCollection(
+                selectedRecord,
+                selectedRecord.Element,
+                ContentEditorContentSections.HardpointsSection
+            )
+            .Entries.ElementAtOrDefault(selection.Index);
+        hardpointViewToRestore = selection.View;
     }
 
     /// <summary>

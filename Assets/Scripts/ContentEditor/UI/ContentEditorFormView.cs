@@ -59,6 +59,9 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     private TMP_Text resetModelViewLabel;
 
     [SerializeField]
+    private Button fitCombatMapButton;
+
+    [SerializeField]
     private TMP_Text modelFileName;
 
     [SerializeField]
@@ -185,6 +188,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
 
     private ContentPackEditorProject project;
     private ContentAssets assets;
+    private ContentEditorModelPreview.ViewState? hardpointViewToRestore;
     private ContentPackEditorRecord selectedRecord;
     private ContentEditorTreeNode selectedPage;
     private IReadOnlyList<ContentPackEditorCatalog> catalogs;
@@ -356,6 +360,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             modelPreview.ArcDragged += firingArcEditor.EditFromModel;
             modelPreview.RangeEdited += EditRangeFromModel;
             resetModelViewButton.onClick.AddListener(modelPreview.ResetView);
+            fitCombatMapButton.onClick.AddListener(modelPreview.FitCombatMap);
             changeModelButton.onClick.AddListener(ImportCurrentModel);
         }
         fieldScroll.WidthChanged += HandleWidthChanged;
@@ -403,6 +408,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             modelPreview.ArcDragged -= firingArcEditor.EditFromModel;
             modelPreview.RangeEdited -= EditRangeFromModel;
             resetModelViewButton.onClick.RemoveListener(modelPreview.ResetView);
+            fitCombatMapButton.onClick.RemoveListener(modelPreview.FitCombatMap);
             changeModelButton.onClick.RemoveListener(ImportCurrentModel);
         }
         fieldScroll.WidthChanged -= HandleWidthChanged;
@@ -475,6 +481,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         {
             selectedHardpoint = null;
             hardpointBattery = 0;
+            hardpointViewToRestore = null;
             showOutputArtworkBackground = true;
             showIllustrationBackground = true;
             showStateArtworkBackground = true;
@@ -1078,6 +1085,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         if (section != ContentEditorContentSections.HardpointsSection)
         {
             firingArcMount = null;
+            hardpointViewToRestore = null;
             ReturnModelViewerToForm();
         }
         if (
@@ -1224,7 +1232,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         if (section == ContentEditorContentSections.HardpointsSection)
         {
             previewPane.SetActive(false);
-            RenderHardpoints();
+            RenderHardpoints(rebind);
             return;
         }
         IReadOnlyList<ContentPackEditorField> pageFields =
@@ -1612,7 +1620,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             address == null
                 ? 108
                 : Mathf.Max(
-                    editingHardpoints ? 106 : 144,
+                    editingHardpoints ? 180 : 144,
                     bounds.height - bottom - cardChromeHeight
                 );
         modelCard.Begin(bounds.x + left, bounds.y, width);
@@ -1635,7 +1643,15 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         modelPreview.Show(
             assets,
             address,
-            () => RenderFields(false),
+            () =>
+            {
+                if (hardpointViewToRestore is { } view)
+                {
+                    hardpointViewToRestore = null;
+                    modelPreview.RestoreView(view);
+                }
+                RenderFields(false);
+            },
             ShowModelPreviewError,
             modelScale,
             fitCombatMap: editingHardpoints
@@ -1703,11 +1719,16 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         const int inset = ContentEditorCardView.ContentInset;
         const int spacing = 16;
         const int zoomWidth = 52;
-        int actionsWidth = Mathf.Min(264, width);
-        int resetWidth = Mathf.Max(1, (actionsWidth - spacing) * 2 / 5);
-        int changeWidth = Mathf.Max(1, actionsWidth - spacing - resetWidth);
+        int count = placementActions ? 3 : 2;
+        int actionsWidth = Mathf.Min(placementActions ? 356 : 264, width);
+        int available = actionsWidth - spacing * (count - 1);
+        int resetWidth = Mathf.Max(1, placementActions ? available * 3 / 10 : available * 2 / 5);
+        int changeWidth = Mathf.Max(1, available - resetWidth * (count - 1));
         ((RectTransform)resetModelViewButton.transform).sizeDelta = new Vector2(resetWidth, height);
         ((RectTransform)changeModelButton.transform).sizeDelta = new Vector2(changeWidth, height);
+        ((RectTransform)fitCombatMapButton.transform).sizeDelta = new Vector2(resetWidth, height);
+        fitCombatMapButton.gameObject.SetActive(placementActions);
+        fitCombatMapButton.interactable = ready;
         int actionsX = placementActions ? inset : inset + width - actionsWidth;
         modelCard.SetChildRect(modelActions, new Rect(actionsX, top, actionsWidth, height));
 
@@ -1761,6 +1782,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         changeModelLabel.text = modelPreview.PlacingOnHull ? "Cancel placement" : "Place on hull";
         modelHelp.text =
             modelPreview.PlacingOnHull ? "Click the hull to place the hardpoint."
+            : selectedHardpoint == null ? "Choose a battery or add a hardpoint."
             : modelPreview.FramingCombatMap
                 ? "Green sets range. Blue sets bearing. Purple sets elevation."
             : "Blue sets bearing. Purple sets elevation.";

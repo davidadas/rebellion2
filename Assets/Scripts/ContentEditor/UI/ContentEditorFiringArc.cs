@@ -37,13 +37,9 @@ internal sealed class ContentEditorFiringArc
     [SerializeField]
     private Button reset;
 
-    [SerializeField]
-    private Button combatMap;
-
     private IReadOnlyList<FiringArcSector> arcs = Array.Empty<FiringArcSector>();
     private Action<IReadOnlyList<FiringArcSector>> submit;
     private Action<FiringArcSector> showArc;
-    private Action fitCombatMap;
     private bool authored;
     private int selected;
     private int pointer;
@@ -67,7 +63,6 @@ internal sealed class ContentEditorFiringArc
         addBlock?.onClick.AddListener(() => AddArc(FiringArcMode.Blocked));
         remove?.onClick.AddListener(RemoveSelected);
         reset?.onClick.AddListener(() => submit?.Invoke(null));
-        combatMap?.onClick.AddListener(() => fitCombatMap?.Invoke());
     }
 
     /// <summary>
@@ -87,20 +82,17 @@ internal sealed class ContentEditorFiringArc
     /// <param name="newMount">Whether the inspector selected a different mount.</param>
     /// <param name="apply">The receiver for a completed edit.</param>
     /// <param name="preview">The receiver for the highlighted range on the model.</param>
-    /// <param name="fitMap">The action that frames the combat map.</param>
     internal void Bind(
         Hardpoint mount,
         bool newMount,
         Action<IReadOnlyList<FiringArcSector>> apply,
-        Action<FiringArcSector> preview,
-        Action fitMap = null
+        Action<FiringArcSector> preview
     )
     {
         authored = mount.FiringArc?.Count > 0;
         arcs = GetCoverage(mount);
         submit = apply;
         showArc = preview;
-        fitCombatMap = fitMap;
         pointerHeld = false;
         draft = null;
         if (newMount || selected >= arcs.Count)
@@ -337,16 +329,18 @@ internal sealed class ContentEditorFiringArc
                     !authored && draft == null ? "Stock"
                     : arc.Mode == FiringArcMode.Fire ? "Fire"
                     : "Blocked";
+                string bearing =
+                    bounds.width >= 360
+                        ? "All bearings"
+                        : $"Bearing {Mathf.DeltaAngle(0, bounds.xMin):0.##}° to {Mathf.DeltaAngle(0, bounds.xMax):0.##}°";
                 readout.text =
-                    $"{mode}  ·  Turn {bounds.xMin:0.##}° to {bounds.xMax:0.##}°  ·  Elev. {bounds.yMin:0.##}° to {bounds.yMax:0.##}°";
+                    $"{mode}  ·  {bearing}  ·  Elev. {bounds.yMin:0.##}° to {bounds.yMax:0.##}°";
             }
         }
         if (remove != null)
             remove.interactable = authored && arc != null;
         if (reset != null)
             reset.interactable = authored;
-        if (combatMap != null)
-            combatMap.interactable = arc != null && fitCombatMap != null;
         showArc?.Invoke(arc);
         SetVerticesDirty();
     }
