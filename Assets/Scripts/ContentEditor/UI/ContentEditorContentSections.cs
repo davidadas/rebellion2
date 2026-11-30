@@ -62,6 +62,7 @@ internal static class ContentEditorContentSections
         "Advisor",
         "Combat",
         "Common controls",
+        MissionCreateCategory,
         "Defense window",
         "Encyclopedia",
         "Facilities and construction",
@@ -76,6 +77,7 @@ internal static class ContentEditorContentSections
 
     internal const string NeutralThemePageKey = "factions/neutral-theme";
     internal const string MapMarkersPageKey = "galaxy/map-icons";
+    internal const string MissionCreateCategory = "Create mission";
     internal const string PlanetSectorCategory = "Planet sector";
     internal const string PlanetSectorWindowPageKey = "interfaces/window-controls";
     internal const string PlanetWindowHeaderPageKey = "interfaces/planet-window-header";
@@ -314,7 +316,7 @@ internal static class ContentEditorContentSections
         FactionArtworkCategory(field) switch
         {
             "Strategy view" or "Advisor" => false,
-            "Missions" or "Messages" => false,
+            "Missions" or MissionCreateCategory or "Messages" => false,
             "Planet sector" => field.Group == nameof(FactionTheme.StrategyBookmarkIcons)
                 || (
                     field.XmlElement.Parent?.Parent?.Name.LocalName
@@ -679,7 +681,8 @@ internal static class ContentEditorContentSections
             {
                 "Defense" => "Defense window",
                 "Fleet" => "Fleet window",
-                "Missions" or "MissionCreate" => "Missions",
+                nameof(StrategyWindowsTheme.Missions) => "Missions",
+                nameof(StrategyWindowsTheme.MissionCreate) => MissionCreateCategory,
                 "Facility" => "Facilities and construction",
                 "Status" => "Status window",
                 "Messages" => "Messages",
@@ -906,8 +909,8 @@ internal static class ContentEditorContentSections
                 "Personnel, regiment, fighter, shield, and battery tab states plus card backgrounds and selection artwork.",
             "Fleet window" =>
                 "Fleet details, banners, unit tabs, construction states, badges, and selection artwork.",
-            "Missions" =>
-                "Mission map states, mission-window controls, participant tabs, and the large and small mission icon library.",
+            "Missions" => "Artwork and layout for the active missions list.",
+            MissionCreateCategory => "Title, tabs, and personnel headers for setting up a mission.",
             "Facilities and construction" =>
                 "Facility-window controls, selection artwork, resource nodes, and construction presentation.",
             "Status window" => "Status backgrounds, fleet states, and shipyard presentation.",

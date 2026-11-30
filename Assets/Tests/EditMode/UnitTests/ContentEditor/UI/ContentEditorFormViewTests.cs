@@ -2509,6 +2509,7 @@ namespace Rebellion.Tests.ContentEditor.UI
 
         [TestCase("Status window", "Status", true)]
         [TestCase("Missions", "Missions", false)]
+        [TestCase(ContentEditorContentSections.MissionCreateCategory, "MissionCreate", false)]
         [TestCase("Messages", "Messages", false)]
         public void Render_InterfaceScope_OffersNeutralOnlyWhereTheWindowUsesIt(
             string category,
@@ -2522,7 +2523,12 @@ namespace Rebellion.Tests.ContentEditor.UI
                     new XElement(
                         windowName,
                         new XElement(
-                            windowName == "Status" ? "BackgroundImagePath" : "SelectionImagePath",
+                            windowName switch
+                            {
+                                "Status" => "BackgroundImagePath",
+                                "MissionCreate" => "TitleImagePath",
+                                _ => "SelectionImagePath",
+                            },
                             "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
                         )
                     )
@@ -2572,6 +2578,57 @@ namespace Rebellion.Tests.ContentEditor.UI
                 image.texture,
                 Is.SameAs(assets.GetTexture(planet.Element.Element("PlanetIconPath").Value))
             );
+        }
+
+        [Test]
+        public void Render_CreateMissionInterface_ShowsTheMissionCreationWindow()
+        {
+            SelectPage(
+                ConfigureInterfaceWindow(
+                    ContentEditorContentSections.MissionCreateCategory,
+                    new XElement(
+                        "MissionCreate",
+                        new XElement(
+                            "TitleImagePath",
+                            "Pack/Factions/Alliance/Strategy/UI/Windows/Missions/missioncreate-title"
+                        )
+                    )
+                )
+            );
+
+            Assert.That(view.GetComponentInChildren<MissionCreateWindowView>(), Is.Not.Null);
+            Assert.That(view.GetComponentInChildren<MissionsWindowView>(), Is.Null);
+        }
+
+        [Test]
+        public void Render_MissionCreatePersonnelArtwork_ShowsThePersonnelHeader()
+        {
+            const string artwork = "Pack/Factions/Alliance/Strategy/UI/Windows/Missions/";
+            const string header = artwork + "missioncreate-agents-header";
+            ((RectTransform)view.transform).sizeDelta = new Vector2(1200, 900);
+            SelectPage(
+                ConfigureInterfaceWindow(
+                    ContentEditorContentSections.MissionCreateCategory,
+                    new XElement(
+                        "MissionCreate",
+                        new XElement("TitleImagePath", artwork + "missioncreate-title"),
+                        new XElement("AgentsHeaderImagePath", header)
+                    )
+                )
+            );
+            TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            int agentsHeader = elements.options.FindIndex(option =>
+                option.text == "Agents header image"
+            );
+            Assert.That(agentsHeader, Is.GreaterThanOrEqualTo(0));
+
+            elements.value = agentsHeader;
+
+            RawImage image = view.GetComponentInChildren<MissionCreateWindowView>()
+                .GetComponentsInChildren<RawImage>()
+                .Single(control => control.name == "AgentsHeaderImage");
+            Assert.That(image.texture, Is.SameAs(assets.GetTexture(header)));
         }
 
         [TestCase("missions/Diplomacy", "Mission setup icon")]

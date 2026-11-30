@@ -106,6 +106,13 @@ internal sealed class ContentEditorArtworkPreviewContent
         ContentEditorPresentation.GetNeutralTheme(project)?.GalaxyBackground;
 
     /// <summary>
+    /// Selects a representative target for the mission previews.
+    /// </summary>
+    /// <returns>The first authored planet, or null when the pack has no planets.</returns>
+    internal ContentPackEditorRecord GetFirstPlanet() =>
+        GetPlanetSectors().SelectMany(sector => sector.Planets).FirstOrDefault();
+
+    /// <summary>
     /// Gets every authored planet sector in the working pack's stable catalog order.
     /// </summary>
     /// <returns>The complete effective galaxy definition.</returns>

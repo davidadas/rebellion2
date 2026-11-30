@@ -450,6 +450,8 @@ public sealed partial class ContentEditorFormView
             "DefenseWindow"
             or "FleetWindow"
             or "MessagesWindow"
+            or "MissionsWindow"
+            or "MissionCreateWindow"
             or "FinderWindow"
             or "StatusWindow" => "Window preview",
             "BattleAlertWindow" => "Combat preview",
@@ -1185,7 +1187,13 @@ public sealed partial class ContentEditorFormView
     private IEnumerable<ContentPackEditorRecord> GetInterfaceThemes() =>
         selectedPage.RelatedRecords.Where(record =>
             selectedPage.InterfaceCategory
-                is not ("Missions" or "Messages" or "Advisor" or "Encyclopedia")
+                is not (
+                    "Missions"
+                    or ContentEditorContentSections.MissionCreateCategory
+                    or "Messages"
+                    or "Advisor"
+                    or "Encyclopedia"
+                )
             || !FactionThemes.IsNeutral(record.Element.Element("FactionInstanceID")?.Value)
         );
 

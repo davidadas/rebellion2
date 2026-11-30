@@ -47,7 +47,8 @@ public sealed class ContentEditorArtworkWindowPreview
     {
         ["Defense window"] = new[] { "DefenseWindow" },
         ["Fleet window"] = new[] { "FleetWindow" },
-        ["Missions"] = new[] { "MissionsWindow", "MissionCreateWindow" },
+        ["Missions"] = new[] { "MissionsWindow" },
+        [ContentEditorContentSections.MissionCreateCategory] = new[] { "MissionCreateWindow" },
         ["Facilities and construction"] = new[] { "FacilityWindow", "ConstructionWindow" },
         ["Status window"] = new[] { "StatusWindow" },
         ["Messages"] = new[] { "MessagesWindow" },

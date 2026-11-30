@@ -146,6 +146,7 @@ public static class ContentPackEditorPreview
                 "Planet sector",
                 "Status window",
                 "Missions",
+                ContentEditorContentSections.MissionCreateCategory,
                 "Messages",
                 "Advisor",
                 "Fleet window",

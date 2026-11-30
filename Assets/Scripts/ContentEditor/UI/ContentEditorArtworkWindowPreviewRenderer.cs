@@ -371,10 +371,7 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
         {
             MissionsWindowTheme windowTheme = theme.StrategyWindows?.Missions;
             missions.ApplyLayout(windowTheme?.Layout);
-            ContentPackEditorRecord targetPlanet = content
-                .GetPlanetSectors()
-                .SelectMany(sector => sector.Planets)
-                .FirstOrDefault();
+            ContentPackEditorRecord targetPlanet = content.GetFirstPlanet();
             Texture2D targetTexture = GetTexture(
                 assets,
                 targetPlanet?.Element.Element("PlanetIconPath")?.Value
@@ -458,6 +455,15 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
         if (window.TryGetComponent(out MissionCreateWindowView missionCreate))
         {
             MissionCreateWindowTheme windowTheme = theme.StrategyWindows?.MissionCreate;
+            MissionCreateWindowTab activeTab =
+                selectedField?.MemberName
+                    is nameof(MissionCreateWindowTheme.AgentsHeaderImagePath)
+                        or nameof(MissionCreateWindowTheme.DecoysHeaderImagePath)
+                || selectedField?.XmlElement.Parent?.Name.LocalName
+                    == nameof(MissionCreateWindowTheme.PersonnelTab)
+                    ? MissionCreateWindowTab.Personnel
+                    : MissionCreateWindowTab.Mission;
+            ContentPackEditorRecord targetPlanet = content.GetFirstPlanet();
             IReadOnlyList<ContentEditorArtworkPreviewEntity> officers = content.GetEntities(
                 "Officer",
                 2
@@ -470,15 +476,15 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                 new MissionCreateWindowRenderData(
                     0,
                     0,
-                    MissionCreateWindowTab.Mission,
+                    activeTab,
                     false,
                     true,
                     GetTexture(assets, windowTheme?.TitleImagePath) ?? title,
                     "Diplomatic mission",
                     missionIcon,
-                    "Mission target",
-                    missionIcon,
-                    false,
+                    targetPlanet?.Name,
+                    GetTexture(assets, targetPlanet?.Element.Element("PlanetIconPath")?.Value),
+                    targetPlanet != null,
                     GetTexture(assets, windowTheme?.AgentsHeaderImagePath),
                     GetTexture(assets, windowTheme?.DecoysHeaderImagePath),
                     MissionCreateWindowRenderData
@@ -490,9 +496,7 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                                     : windowTheme?.PersonnelTab;
                             Texture2D normal = GetTexture(
                                 assets,
-                                tab == MissionCreateWindowTab.Mission
-                                    ? tabTheme?.ActiveImagePath
-                                    : tabTheme?.InactiveImagePath
+                                tabTheme?.GetImagePath(enabled: true, active: tab == activeTab)
                             );
                             return new MissionCreateTabRenderData(
                                 tab,
