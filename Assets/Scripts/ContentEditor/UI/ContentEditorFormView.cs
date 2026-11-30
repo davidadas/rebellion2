@@ -4191,8 +4191,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 Fields = (availableFields ?? Array.Empty<ContentPackEditorField>())
                     .Where(field =>
                         ContentEditorContentSections.IsFactionInterfaceField(field, neutral)
-                        && ContentEditorContentSections.FactionArtworkCategory(field, neutral)
-                            == name
+                        && ContentEditorContentSections.FactionArtworkCategory(field) == name
                     )
                     .ToArray(),
             })
@@ -4873,7 +4872,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         ContentPackEditorField[] surfaceFields = themeFields
             .Where(field =>
                 ContentEditorContentSections.IsFactionInterfaceField(field, neutral)
-                && ContentEditorContentSections.FactionArtworkCategory(field, neutral) == category
+                && ContentEditorContentSections.FactionArtworkCategory(field) == category
             )
             .ToArray();
         bool hasConfiguredDisabledArtwork = surfaceFields.Any(field =>

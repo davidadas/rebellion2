@@ -235,7 +235,7 @@ public sealed partial class ContentEditorFormView
             .Where(field =>
                 ContentEditorContentSections.IsFactionInterfaceField(field, neutral)
                 && !ContentEditorContentSections.IsWindowRegionField(field)
-                && ContentEditorContentSections.FactionArtworkCategory(field, neutral) == category
+                && ContentEditorContentSections.FactionArtworkCategory(field) == category
             )
             .GroupBy(GetInterfaceControlOwner)
             .Select(group => group.ToArray())
@@ -1802,10 +1802,7 @@ public sealed partial class ContentEditorFormView
             FocusColorPicker(current);
             return;
         }
-        string category = ContentEditorContentSections.FactionArtworkCategory(
-            current,
-            selectedPage.Key == ContentEditorContentSections.NeutralThemePageKey
-        );
+        string category = ContentEditorContentSections.FactionArtworkCategory(current);
         if (selectedPage.InterfaceCategory != null)
         {
             if (category != selectedPage.InterfaceCategory)

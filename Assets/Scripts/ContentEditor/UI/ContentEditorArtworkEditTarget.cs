@@ -560,7 +560,7 @@ public sealed class ContentEditorArtworkEditTarget
             events != null
             && (
                 target != null
-                || focused != null && focused.GetComponent<ContentEditorArtworkEditTarget>() != null
+                || focused && focused.TryGetComponent<ContentEditorArtworkEditTarget>(out _)
             )
         )
             events.SetSelectedGameObject(target == null ? null : target.gameObject);

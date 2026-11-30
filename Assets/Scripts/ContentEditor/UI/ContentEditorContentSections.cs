@@ -272,7 +272,7 @@ internal static class ContentEditorContentSections
         && !IsUnusedUnitTileField(field)
         && !IsRemovedMixedPlanetMarker(field)
         && field.Group != nameof(FactionTheme.MissionIcons)
-        && FactionArtworkCategory(field, neutral) is not (null or "Galaxy map icons")
+        && FactionArtworkCategory(field) is not (null or "Galaxy map icons")
         && (!neutral || IsNeutralInterfaceArtwork(field));
 
     /// <summary>
@@ -311,7 +311,7 @@ internal static class ContentEditorContentSections
     /// <param name="field">A neutral-theme image field.</param>
     /// <returns>Whether the field belongs to a neutral interface surface.</returns>
     private static bool IsNeutralInterfaceArtwork(ContentPackEditorField field) =>
-        FactionArtworkCategory(field, neutral: true) switch
+        FactionArtworkCategory(field) switch
         {
             "Strategy view" or "Advisor" => false,
             "Missions" or "Messages" => false,
@@ -619,12 +619,8 @@ internal static class ContentEditorContentSections
     /// Assigns faction artwork to the game surface where the image is displayed.
     /// </summary>
     /// <param name="field">A faction-theme image field.</param>
-    /// <param name="neutral">Whether to group shared artwork independently of the player's strategy view.</param>
     /// <returns>The artwork browser category.</returns>
-    internal static string FactionArtworkCategory(
-        ContentPackEditorField field,
-        bool neutral = false
-    )
+    internal static string FactionArtworkCategory(ContentPackEditorField field)
     {
         if (field.Group == nameof(FactionTheme.ArtworkDefaults))
             return "Default backgrounds";

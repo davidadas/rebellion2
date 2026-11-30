@@ -137,7 +137,7 @@ public sealed class ContentEditorImageCropView
             !IsOpen
             || source == null
             || key?.type != EventType.KeyDown
-            || focused != null && focused.GetComponent<Slider>() != null
+            || focused && focused.TryGetComponent<Slider>(out _)
         )
             return false;
         Vector2 movement = key.keyCode switch

@@ -170,6 +170,13 @@
       <Private>false</Private>
     </Reference>
     <Reference
+      Include="UnityEngine.UnityWebRequestTextureModule"
+      Condition="Exists('$(UnityManagedAssembliesPath)/UnityEngine.UnityWebRequestTextureModule.dll')"
+    >
+      <HintPath>$(UnityManagedAssembliesPath)/UnityEngine.UnityWebRequestTextureModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference
       Include="UnityEngine.ImageConversionModule"
       Condition="Exists('$(UnityManagedAssembliesPath)/UnityEngine.ImageConversionModule.dll')"
     >

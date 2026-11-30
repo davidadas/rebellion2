@@ -1574,9 +1574,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                 .Where(field =>
                     ContentEditorContentSections.IsFactionInterfaceField(field, neutral)
                 )
-                .Select(field =>
-                    ContentEditorContentSections.FactionArtworkCategory(field, neutral)
-                )
+                .Select(ContentEditorContentSections.FactionArtworkCategory)
                 .Distinct()
                 .ToArray()
             ?? Array.Empty<string>();
@@ -3735,10 +3733,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             )
         )
         {
-            string category = ContentEditorContentSections.FactionArtworkCategory(
-                field,
-                FactionThemes.IsNeutral(field.Record.Element.Element("FactionInstanceID")?.Value)
-            );
+            string category = ContentEditorContentSections.FactionArtworkCategory(field);
             page =
                 navigation.Find(ContentEditorContentSections.GetInterfacePageKey(category)) ?? page;
             form.SetInterfaceScope(field.Record.Key);

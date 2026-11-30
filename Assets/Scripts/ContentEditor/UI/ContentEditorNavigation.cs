@@ -255,8 +255,7 @@ public sealed class ContentEditorNavigation
                         .Select(field =>
                             (
                                 Category: ContentEditorContentSections.FactionArtworkCategory(
-                                    field,
-                                    neutral
+                                    field
                                 ),
                                 Field: field
                             )
