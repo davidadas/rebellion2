@@ -1171,6 +1171,42 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
+        public void ReloadDocument_UnfinishedDeclaration_KeepsDraftAndUsesLastValidReferences()
+        {
+            UpdateBaseFactionDefinition(faction => faction.CapitalShipsPath = "Data/old-ships.xml");
+            WriteFixtureFile("Data/old-ships.xml", "<CapitalShips />");
+            WriteFixtureFile("Data/draft-ships.xml", "<CapitalShips />");
+            using ContentPackEditorProject project = CreateWorkingProject();
+            ContentPackEditorDocument faction = project.Documents.Single(item =>
+                item.Address == "Pack/Factions/Fixture/faction.xml"
+            );
+            XElement valid = XElement.Parse(faction.Text);
+            valid.SetElementValue("CapitalShipsPath", "Data/draft-ships.xml");
+            faction.SetText(valid.ToString());
+            const string unfinished = "<Faction>";
+            faction.SetText(unfinished);
+
+            ContentPackEditorDocument manifest = project.Documents.Single(item =>
+                item.Address == "Pack/pack.xml"
+            );
+            XElement disk = XElement.Load(manifest.TargetPath);
+            disk.SetElementValue("DisplayName", "External edit");
+            disk.Save(manifest.TargetPath);
+
+            ContentPackEditorStorage.ReloadDocument(project, manifest);
+
+            Assert.That(project.DisplayName, Is.EqualTo("External edit"));
+            Assert.That(faction.Text, Is.EqualTo(unfinished));
+            Assert.That(faction.IsDirty, Is.True);
+            string[] addresses = project
+                .GetCatalogs()
+                .Select(item => item.Document.Address)
+                .ToArray();
+            Assert.That(addresses, Does.Contain("Pack/Data/draft-ships.xml"));
+            Assert.That(addresses, Does.Not.Contain("Pack/Data/old-ships.xml"));
+        }
+
+        [Test]
         public void ReloadDocument_ChangedBase_ReappliesDraftAndSavePointToNewDefaults()
         {
             const string initial =

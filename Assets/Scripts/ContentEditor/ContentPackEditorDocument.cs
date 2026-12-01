@@ -30,6 +30,15 @@ public sealed class ContentPackEditorDocument
     public bool IsInherited { get; private set; }
     public bool IsDirty { get; private set; }
     public string Text => text;
+
+    /// <summary>
+    /// Gets the effective XML before any unfinished edits in the current draft.
+    /// </summary>
+    internal string LastValidText =>
+        authoredText == lastValidAuthoredText ? text
+        : UsesSettingOverrides ? ContentXmlOverrides.Merge(inheritedText, lastValidAuthoredText)
+        : lastValidAuthoredText;
+
     internal string AuthoredText => authoredText;
     internal bool IsApplicationRulesOverride { get; }
     internal bool IsRemoved => authoredText == null;

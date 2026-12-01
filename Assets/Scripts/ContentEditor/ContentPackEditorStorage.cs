@@ -401,7 +401,7 @@ public static class ContentPackEditorStorage
                 resolver,
                 definition,
                 address =>
-                    openDocuments?.GetValueOrDefault(address)?.Text
+                    openDocuments?.GetValueOrDefault(address)?.LastValidText
                     ?? ContentXmlOverrides.Load(resolver, address)
             )
             .OrderBy(address => address, StringComparer.Ordinal);
