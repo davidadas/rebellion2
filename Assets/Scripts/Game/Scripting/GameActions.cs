@@ -681,7 +681,14 @@ namespace Rebellion.Game.Scripting
     /// Sends one or more units through normal movement and transit.
     /// </summary>
     [PersistableObject(Name = "SendUnits")]
-    public sealed class SendUnitsAction : UnitTransferAction { }
+    public sealed class SendUnitsAction : UnitTransferAction
+    {
+        /// <summary>
+        /// Gets or sets the selected officer whose planet is the scripted departure of the group.
+        /// </summary>
+        [PersistableAttribute]
+        public string DepartureUnitInstanceID { get; set; }
+    }
 
     /// <summary>
     /// Defines whether selected scene nodes participate in active gameplay.
