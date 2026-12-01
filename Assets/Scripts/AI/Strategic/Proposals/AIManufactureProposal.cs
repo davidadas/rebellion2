@@ -563,10 +563,12 @@ namespace Rebellion.AI.Proposals
             if (Product.GetReference().GetManufacturingType() != Demand.ManufacturingType)
                 return false;
 
+            bool checksOrderAcceptance =
+                validateOrderAcceptance
+                && Demand.Kind != AIProductionDemandKind.BuildingUpgrade
+                && IsCountedManufacturingDemand();
             if (
-                Demand.Kind != AIProductionDemandKind.BuildingUpgrade
-                && IsCountedManufacturingDemand()
-                && validateOrderAcceptance
+                checksOrderAcceptance
                 && !ManufacturingQueries.CanAcceptManufacturingOrder(
                     ProducerPlanet,
                     Product.GetReference(),
@@ -586,12 +588,15 @@ namespace Rebellion.AI.Proposals
             {
                 AIProductionDemandKind.Colony
                 or AIProductionDemandKind.Mine
-                or AIProductionDemandKind.Refinery => CanManufactureBuilding(context),
-                AIProductionDemandKind.ConstructionFacility
+                or AIProductionDemandKind.Refinery
+                or AIProductionDemandKind.ConstructionFacility
                 or AIProductionDemandKind.Shipyard
                 or AIProductionDemandKind.TrainingFacility
                 or AIProductionDemandKind.BuildingUpgrade
-                or AIProductionDemandKind.PlanetaryDefense => CanManufactureBuilding(context),
+                or AIProductionDemandKind.PlanetaryDefense => CanManufactureBuilding(
+                    context,
+                    checksOrderAcceptance
+                ),
                 AIProductionDemandKind.FleetCapitalShip => CanManufactureCapitalShip(context),
                 AIProductionDemandKind.FleetStarfighter => CanManufactureStarfighter(context),
                 AIProductionDemandKind.PlanetaryStarfighterReserve =>
@@ -693,8 +698,9 @@ namespace Rebellion.AI.Proposals
         /// Returns whether the building product can be manufactured to the destination.
         /// </summary>
         /// <param name="context">The current AI turn context.</param>
+        /// <param name="checkedOrderAcceptance">Whether structural acceptance already checked resource nodes.</param>
         /// <returns>True if the building can be manufactured.</returns>
-        private bool CanManufactureBuilding(AITurnContext context)
+        private bool CanManufactureBuilding(AITurnContext context, bool checkedOrderAcceptance)
         {
             if (Destination is not Planet destinationPlanet)
                 return false;
@@ -723,8 +729,13 @@ namespace Rebellion.AI.Proposals
                 return false;
 
             if (
-                Demand.BuildingType == BuildingType.Mine
-                && destinationPlanet.GetUnminedResourceNodeCount() <= 0
+                !checkedOrderAcceptance
+                && !ManufacturingQueries.HasBuildingResourceCapacity(
+                    destinationPlanet,
+                    building,
+                    GetManufacturingCount(),
+                    ResourcesToReclaim
+                )
             )
                 return false;
 

@@ -652,12 +652,14 @@ namespace Rebellion.AI
                 1,
                 Math.Max(0, targetCount - GetInfrastructureFacilityCount(planet, buildingType))
             );
+            ManufacturingType output = Building.GetCategoryProductionType(buildingType);
             List<Building> templates = faction
                 .GetUnlockedTechnologies(ManufacturingType.Building)
                 .Select(technology => technology.GetReference())
                 .OfType<Building>()
                 .Where(building =>
-                    building.BuildingType == buildingType && building.GetProcessRate() > 0
+                    building.SuppliesProduction(output)
+                    && IManufacturable.CanBeManufacturedBy(building, faction.InstanceID)
                 )
                 .ToList();
             if (templates.Count == 0)

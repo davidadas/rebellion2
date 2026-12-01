@@ -21,26 +21,29 @@ namespace Rebellion.Tests.AI.Proposals
     [TestFixture]
     public sealed class AIFacilityRemovalProposalTests
     {
-        [Test]
-        public void Execute_ResourcesObstructFullHub_RemovesOnlyRequiredFacilities()
+        [TestCase(BuildingType.Shipyard)]
+        [TestCase(BuildingType.TrainingFacility)]
+        public void Execute_ResourcesObstructFullHub_RemovesOnlyRequiredFacilities(
+            BuildingType role
+        )
         {
-            AITurnContext context = CreateResourceHubContext(out Planet hub);
+            AITurnContext context = CreateResourceHubContext(
+                out Planet hub,
+                includeTroopOutput: role == BuildingType.TrainingFacility
+            );
             Assert.IsTrue(
                 context.StrategicPlan.TryAllocateInfrastructureHub(
                     hub,
-                    BuildingType.Shipyard,
+                    role,
                     6,
                     reclaimResources: true
                 )
             );
 
-            new AIFacilityRemovalProposal(hub, BuildingType.Shipyard, 6).Execute(context);
+            new AIFacilityRemovalProposal(hub, role, 6).Execute(context);
 
             Assert.AreEqual(2, hub.GetChildren<Building>().Count);
-            Assert.AreEqual(
-                6,
-                context.StrategicPlan.GetAvailableConstructionSpace(hub, BuildingType.Shipyard)
-            );
+            Assert.AreEqual(6, context.StrategicPlan.GetAvailableConstructionSpace(hub, role));
             Assert.AreEqual(
                 0,
                 context.StrategicPlan.GetAvailableConstructionSpace(hub, BuildingType.Mine)
@@ -249,8 +252,12 @@ namespace Rebellion.Tests.AI.Proposals
         /// Creates a crowded hub with sufficient resource production on another planet.
         /// </summary>
         /// <param name="hub">The industrial destination containing four resource facilities.</param>
+        /// <param name="includeTroopOutput">Whether the shipyard also supplies troops.</param>
         /// <returns>The faction turn with scrapping and manufacturing services.</returns>
-        private static AITurnContext CreateResourceHubContext(out Planet hub)
+        private static AITurnContext CreateResourceHubContext(
+            out Planet hub,
+            bool includeTroopOutput = false
+        )
         {
             GameRoot game = AITestSceneBuilder.CreateGame(
                 out Faction faction,
@@ -310,6 +317,8 @@ namespace Rebellion.Tests.AI.Proposals
                 BuildingType.Shipyard,
                 ManufacturingType.Ship
             );
+            if (includeTroopOutput)
+                shipyard.ProductionRates[ManufacturingType.Troop] = 2;
             shipyard.MaintenanceCost = 20;
             faction.ResearchQueue[ManufacturingType.Building] = new List<Technology>
             {

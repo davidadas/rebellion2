@@ -267,9 +267,7 @@ namespace Rebellion.AI.Demands
         {
             ManufacturingType output = Building.GetCategoryProductionType(BuildingType);
             return IsFacilityExpansion
-                ? output != ManufacturingType.None
-                    && building.IsEnabled
-                    && building.GetProductionRate(output) > 0
+                ? output != ManufacturingType.None && building.SuppliesProduction(output)
                 : building.BuildingType == BuildingType
                     && (output == ManufacturingType.None || building.GetProductionRate(output) > 0);
         }

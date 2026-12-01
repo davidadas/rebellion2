@@ -27,20 +27,11 @@ namespace Rebellion.AI.Planners
                 BuildingType BuildingType,
                 string DestinationId,
                 string ProductTypeId,
-                string ReplacementTypeId
+                string ReplacementTypeId,
+                bool IncludesMines
             ),
             Technology
-        > _selectedTechnologies =
-            new Dictionary<
-                (
-                    AIProductionDemandKind Kind,
-                    BuildingType BuildingType,
-                    string DestinationId,
-                    string ProductTypeId,
-                    string ReplacementTypeId
-                ),
-                Technology
-            >();
+        > _selectedTechnologies = new();
         private readonly Dictionary<
             (
                 string DestinationId,
@@ -1063,6 +1054,28 @@ namespace Rebellion.AI.Planners
             }
 
             Technology product = GetUnlockedTechnology(context, demand);
+            IReadOnlyList<Building> resourcesToReclaim = null;
+            if (
+                demand.IsFacilityExpansion
+                && demand.DestinationPlanet is Planet destination
+                && product?.GetReference() is Building { BuildingType: BuildingType.Mine } mine
+            )
+            {
+                resourcesToReclaim = context.StrategicPlan.GetResourceFacilitiesToReclaim(
+                    destination,
+                    demand.BuildingType,
+                    demand.TargetCount
+                );
+                if (
+                    !ManufacturingQueries.HasBuildingResourceCapacity(
+                        destination,
+                        mine,
+                        1,
+                        resourcesToReclaim
+                    )
+                )
+                    product = GetUnlockedTechnology(context, demand, includeMines: false);
+            }
             if (product == null)
                 return;
 
@@ -1101,6 +1114,7 @@ namespace Rebellion.AI.Planners
                         remainingQuantity,
                         producerPlanets,
                         proposals,
+                        resourcesToReclaim,
                         distributesDemand: demand.Kind
                             == AIProductionDemandKind.ConstructionFacility
                     );
@@ -1348,6 +1362,7 @@ namespace Rebellion.AI.Planners
         /// <param name="remainingQuantity">Quantity still required.</param>
         /// <param name="producerPlanets">Ranked producer alternatives.</param>
         /// <param name="proposals">The proposal list to update.</param>
+        /// <param name="resourcesToReclaim">The retirement set already evaluated for this demand, when available.</param>
         /// <param name="distributesDemand">Whether each candidate uses distributed production.</param>
         private void AddProducerSpecificProposal(
             AITurnContext context,
@@ -1356,14 +1371,17 @@ namespace Rebellion.AI.Planners
             int remainingQuantity,
             IReadOnlyList<Planet> producerPlanets,
             List<AIProposal> proposals,
+            IReadOnlyList<Building> resourcesToReclaim,
             bool distributesDemand
         )
         {
-            var resources = context.StrategicPlan.GetResourceFacilitiesToReclaim(
-                demand.DestinationPlanet,
-                demand.BuildingType,
-                demand.TargetCount
-            );
+            var resources =
+                resourcesToReclaim
+                ?? context.StrategicPlan.GetResourceFacilitiesToReclaim(
+                    demand.DestinationPlanet,
+                    demand.BuildingType,
+                    demand.TargetCount
+                );
             int resourceCost = context.StrategicPlan.GetResourceReclamationMaintenanceCost(
                 resources
             );
@@ -1405,8 +1423,13 @@ namespace Rebellion.AI.Planners
         /// </summary>
         /// <param name="context">The current AI turn context.</param>
         /// <param name="demand">Demand item to satisfy.</param>
+        /// <param name="includeMines">Whether the destination can accept a mine that supplies the requested output.</param>
         /// <returns>The selected technology, or null.</returns>
-        private Technology GetUnlockedTechnology(AITurnContext context, AIProductionDemand demand)
+        private Technology GetUnlockedTechnology(
+            AITurnContext context,
+            AIProductionDemand demand,
+            bool includeMines = true
+        )
         {
             if (demand == null)
                 return null;
@@ -1424,7 +1447,8 @@ namespace Rebellion.AI.Planners
                 BuildingType BuildingType,
                 string DestinationId,
                 string ProductTypeId,
-                string ReplacementTypeId
+                string ReplacementTypeId,
+                bool IncludesMines
             ) key = (
                 demand.Kind,
                 demand.BuildingType,
@@ -1434,7 +1458,8 @@ namespace Rebellion.AI.Planners
                     ? demand.Destination?.InstanceID
                     : null,
                 demand.ProductTypeId,
-                demand.BuildingToReplace?.GetTypeID()
+                demand.BuildingToReplace?.GetTypeID(),
+                includeMines
             );
             if (_selectedTechnologies.TryGetValue(key, out Technology selectedTechnology))
                 return selectedTechnology;
@@ -1450,7 +1475,8 @@ namespace Rebellion.AI.Planners
                 or AIProductionDemandKind.BuildingUpgrade
                 or AIProductionDemandKind.PlanetaryDefense => GetUnlockedBuildingTechnology(
                     context,
-                    demand
+                    demand,
+                    includeMines
                 ),
                 AIProductionDemandKind.FleetStarfighter
                 or AIProductionDemandKind.PlanetaryStarfighterReserve
@@ -1472,10 +1498,12 @@ namespace Rebellion.AI.Planners
         /// </summary>
         /// <param name="context">The current AI turn context.</param>
         /// <param name="demand">Building demand to satisfy.</param>
+        /// <param name="includeMines">Whether mines can satisfy the demand at this site.</param>
         /// <returns>The selected technology, or null.</returns>
         private Technology GetUnlockedBuildingTechnology(
             AITurnContext context,
-            AIProductionDemand demand
+            AIProductionDemand demand,
+            bool includeMines
         )
         {
             if (context?.Faction == null || demand?.BuildingType == BuildingType.None)
@@ -1493,6 +1521,7 @@ namespace Rebellion.AI.Planners
                 .Where(technology =>
                     technology.GetReference() is Building building
                     && demand.MatchesBuilding(building)
+                    && (includeMines || building.BuildingType != BuildingType.Mine)
                     && IManufacturable.CanBeManufacturedBy(building, context.Faction.InstanceID)
                     && IsEligibleBuildingUpgrade(demand, building)
                     && GetBuildingMaintenanceCost(demand, building) <= maintenanceBudget

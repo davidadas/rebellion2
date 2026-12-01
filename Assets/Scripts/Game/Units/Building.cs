@@ -282,6 +282,14 @@ namespace Rebellion.Game.Units
             ProductionRates?.TryGetValue(type, out int rate) == true ? rate : 0;
 
         /// <summary>
+        /// Checks whether this enabled building defines a positive rate for the requested output.
+        /// </summary>
+        /// <param name="type">The production output.</param>
+        /// <returns>True when the building supplies the output once operational.</returns>
+        internal bool SuppliesProduction(ManufacturingType type) =>
+            IsEnabled && GetProductionRate(type) > 0;
+
+        /// <summary>
         /// Gets the configured cycle length when this facility can advance the specified queue.
         /// </summary>
         /// <param name="type">The production output.</param>

@@ -352,17 +352,7 @@ namespace Rebellion.Gameplay
                             item => ReferenceEquals(item.GetParent(), planet)
                         )
                         >= count
-                        && (
-                            building.BuildingType != BuildingType.Mine
-                            || planet.GetUnminedResourceNodeCount()
-                                + CountReplacedItems<Building>(
-                                    replacedItems,
-                                    item =>
-                                        item.BuildingType == BuildingType.Mine
-                                        && ReferenceEquals(item.GetParent(), planet)
-                                )
-                                >= count
-                        ),
+                        && HasBuildingResourceCapacity(planet, building, count, replacedItems),
                     _ => false,
                 };
             }
@@ -378,6 +368,32 @@ namespace Rebellion.Gameplay
                     ownerInstanceId,
                     replacedItems
                 );
+        }
+
+        /// <summary>
+        /// Checks whether a proposed building can use the remaining resource nodes at its destination.
+        /// </summary>
+        /// <param name="planet">The planet receiving the new building.</param>
+        /// <param name="building">The building template to place.</param>
+        /// <param name="count">The number of buildings to place.</param>
+        /// <param name="removedItems">Buildings assumed to be removed before placement.</param>
+        /// <returns>True when the order has enough unassigned resource nodes, if needed.</returns>
+        internal static bool HasBuildingResourceCapacity(
+            Planet planet,
+            Building building,
+            int count,
+            IReadOnlyCollection<IManufacturable> removedItems = null
+        )
+        {
+            return building.BuildingType != BuildingType.Mine
+                || planet.GetUnminedResourceNodeCount()
+                    + CountReplacedItems<Building>(
+                        removedItems,
+                        item =>
+                            item.BuildingType == BuildingType.Mine
+                            && ReferenceEquals(item.GetParent(), planet)
+                    )
+                    >= count;
         }
 
         /// <summary>

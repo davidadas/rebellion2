@@ -1732,6 +1732,78 @@ namespace Rebellion.Tests.AI.Planners
         }
 
         [Test]
+        public void Plan_HybridMineNeedsResourceNode_ChoosesBuildableTechnologyForEachPlanet()
+        {
+            GameRoot game = AITestSceneBuilder.CreateGame(out Faction faction, out _);
+            game.Config.AI.Infrastructure.FacilityConstructionLaneReserve = 0;
+            game.Config.AI.Infrastructure.IndustrialShieldTargetCount = 0;
+            game.Config.AI.Infrastructure.PlanetaryWeaponTargetCount = 0;
+            game.Config.AI.Selection.MaintenanceHeadroomReserve = 0;
+            faction.RefinedMaterialStockpile = 1000;
+            PlanetSector sector = AITestSceneBuilder.AddSector(game, "sector");
+            Planet withoutSite = AITestSceneBuilder.AddPlanet(
+                game,
+                sector,
+                "without-site",
+                faction.InstanceID
+            );
+            Planet withSite = AITestSceneBuilder.AddPlanet(
+                game,
+                sector,
+                "with-site",
+                faction.InstanceID
+            );
+            AITestSceneBuilder.AddProductionFacility(
+                game,
+                withSite,
+                "construction-yard",
+                BuildingType.ConstructionFacility,
+                ManufacturingType.Building
+            );
+            AddResourceEconomy(game, withSite);
+            withSite.NumRawResourceNodes++;
+            Building mine = AITestSceneBuilder.CreateBuildingTemplate(
+                "hybrid-mine",
+                BuildingType.Mine,
+                ManufacturingType.Ship
+            );
+            Building shipyard = AITestSceneBuilder.CreateBuildingTemplate(
+                "shipyard",
+                BuildingType.Shipyard,
+                ManufacturingType.Ship
+            );
+            shipyard.ProductionRates[ManufacturingType.Ship] = 30;
+            faction.ResearchQueue[ManufacturingType.Building] = new List<Technology>
+            {
+                new Technology(mine),
+                new Technology(shipyard),
+            };
+            AITurnContext context = AITestSceneBuilder.CreateContext(game, faction);
+            context.SetProductionDemands(
+                new[] { withoutSite, withSite }.Select(planet => new AIProductionDemand(
+                    planet.InstanceID,
+                    AIProductionDemandKind.Shipyard,
+                    ManufacturingType.Building,
+                    BuildingType.Shipyard,
+                    planet,
+                    1,
+                    targetCount: 1,
+                    baseDemandPercent: 100
+                ))
+            );
+
+            var proposals = new AIProductionPlanner()
+                .Plan(context)
+                .OfType<AIManufactureProposal>()
+                .ToDictionary(proposal => proposal.Demand.DestinationPlanet);
+
+            Assert.AreSame(shipyard, proposals[withoutSite].Product.GetReference());
+            Assert.AreSame(mine, proposals[withSite].Product.GetReference());
+            Assert.IsTrue(proposals[withoutSite].CanSelect(context));
+            Assert.IsTrue(proposals[withSite].CanSelect(context));
+        }
+
+        [Test]
         public void Plan_WithSoleConstructionLane_DoesNotUseReservedLaneForTraining()
         {
             GameRoot game = AITestSceneBuilder.CreateGame(out Faction empire, out Faction _);
