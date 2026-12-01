@@ -560,14 +560,18 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
             );
         }
 
-        [Test]
-        public void GetRows_CategoryTab_ReturnsStoredCategoryOrEmptyList()
+        [TestCase(MessagesTab.Fleet, MessageType.Fleet)]
+        [TestCase(MessagesTab.Story, MessageType.Story)]
+        public void GetRows_CategoryTab_ReturnsStoredCategoryOrEmptyList(
+            MessagesTab tab,
+            MessageType type
+        )
         {
-            Message fleet = new StatusMessage(MessageType.Fleet, "Fleet", "Fleet");
+            Message message = new StatusMessage(type, "Report", "Report");
             Faction faction = new Faction();
-            faction.Messages[MessageType.Fleet] = new List<Message> { fleet };
+            faction.Messages[type] = new List<Message> { message };
 
-            List<Message> fleetRows = MessagesWindowController.GetRows(faction, MessagesTab.Fleet);
+            List<Message> rows = MessagesWindowController.GetRows(faction, tab);
             List<Message> missingRows = MessagesWindowController.GetRows(
                 faction,
                 MessagesTab.Mission
@@ -577,7 +581,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
                 (MessagesTab)20
             );
 
-            CollectionAssert.AreEqual(new[] { fleet }, fleetRows);
+            CollectionAssert.AreEqual(new[] { message }, rows);
             Assert.IsEmpty(missingRows);
             Assert.IsEmpty(unsupportedRows);
         }
@@ -767,231 +771,6 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
         }
 
         /// <summary>
-        /// Opens an empty composer without changing the selected message category.
-        /// </summary>
-        [Test]
-        [Category("RequiresMedia")]
-        public void ChatRequested_PeerAvailable_OpensEmptyComposerAndPreservesIndexCategory()
-        {
-            var fixture = OpenMessagesWindow(
-                Array.Empty<Message>(),
-                () => default,
-                actions: new TestActions { CanSendPeerChat = true }
-            );
-            try
-            {
-                OpenChatComposer(fixture.controller, fixture.view);
-
-                Assert.IsTrue(
-                    fixture
-                        .view.GetComponentInChildren<MessagesChatComposerView>(true)
-                        .gameObject.activeSelf
-                );
-                Assert.AreEqual(string.Empty, GetChatInput(fixture.view).text);
-                Assert.AreEqual(MessagesTab.Fleet, fixture.controller.GetActiveTab(fixture.view));
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(fixture.root);
-            }
-        }
-
-        [Test]
-        [Category("RequiresMedia")]
-        public async Task SubmitPeerChatAsync_MultilineRawText_SendsUnchangedAndReturnsToIndexAsync()
-        {
-            TestActions actions = new TestActions { CanSendPeerChat = true };
-            var fixture = OpenMessagesWindow(
-                Array.Empty<Message>(),
-                () => default,
-                actions: actions
-            );
-            try
-            {
-                OpenChatComposer(fixture.controller, fixture.view);
-                GetChatInput(fixture.view).text = "  Hello\nother player  ";
-
-                await fixture.controller.SubmitPeerChatAsync(fixture.view);
-                fixture.controller.RenderWindows();
-
-                Assert.AreEqual("  Hello\nother player  ", actions.SubmittedPeerChat);
-                Assert.IsFalse(
-                    fixture
-                        .view.GetComponentInChildren<MessagesChatComposerView>(true)
-                        .gameObject.activeSelf
-                );
-                Assert.IsEmpty(fixture.faction.Messages[MessageType.Chat]);
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(fixture.root);
-            }
-        }
-
-        [Test]
-        [Category("RequiresMedia")]
-        public async Task SubmitPeerChatAsync_EmptyDraft_DoesNotSubmitAsync()
-        {
-            TestActions actions = new TestActions { CanSendPeerChat = true };
-            var fixture = OpenMessagesWindow(
-                Array.Empty<Message>(),
-                () => default,
-                actions: actions
-            );
-            try
-            {
-                OpenChatComposer(fixture.controller, fixture.view);
-
-                await fixture.controller.SubmitPeerChatAsync(fixture.view);
-
-                Assert.AreEqual(0, actions.PeerChatSubmissionCount);
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(fixture.root);
-            }
-        }
-
-        [Test]
-        [Category("RequiresMedia")]
-        public async Task SubmitPeerChatAsync_RejectedSubmission_PreservesDraftAsync()
-        {
-            TestActions actions = new TestActions
-            {
-                CanSendPeerChat = true,
-                PeerChatSubmit = _ => Task.FromResult(false),
-            };
-            var fixture = OpenMessagesWindow(
-                Array.Empty<Message>(),
-                () => default,
-                actions: actions
-            );
-            try
-            {
-                OpenChatComposer(fixture.controller, fixture.view);
-                GetChatInput(fixture.view).text = "  keep this\ndraft  ";
-
-                await fixture.controller.SubmitPeerChatAsync(fixture.view);
-                fixture.controller.RenderWindows();
-
-                Assert.IsTrue(
-                    fixture
-                        .view.GetComponentInChildren<MessagesChatComposerView>(true)
-                        .gameObject.activeSelf
-                );
-                Assert.AreEqual("  keep this\ndraft  ", GetChatInput(fixture.view).text);
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(fixture.root);
-            }
-        }
-
-        [Test]
-        [Category("RequiresMedia")]
-        public async Task SubmitPeerChatAsync_OverlappingSubmissions_SendsOnceAsync()
-        {
-            TaskCompletionSource<bool> completion = new TaskCompletionSource<bool>();
-            TestActions actions = new TestActions
-            {
-                CanSendPeerChat = true,
-                PeerChatSubmit = _ => completion.Task,
-            };
-            var fixture = OpenMessagesWindow(
-                Array.Empty<Message>(),
-                () => default,
-                actions: actions
-            );
-            try
-            {
-                OpenChatComposer(fixture.controller, fixture.view);
-                GetChatInput(fixture.view).text = "Only once";
-                Task first = fixture.controller.SubmitPeerChatAsync(fixture.view);
-
-                await fixture.controller.SubmitPeerChatAsync(fixture.view);
-
-                Assert.AreEqual(1, actions.PeerChatSubmissionCount);
-                completion.SetResult(true);
-                await first;
-            }
-            finally
-            {
-                completion.TrySetResult(false);
-                UnityEngine.Object.DestroyImmediate(fixture.root);
-            }
-        }
-
-        [Test]
-        [Category("RequiresMedia")]
-        public async Task SubmitPeerChatAsync_CompletionAfterCancelAndReopen_PreservesNewDraftAsync()
-        {
-            TaskCompletionSource<bool> completion = new TaskCompletionSource<bool>();
-            TestActions actions = new TestActions
-            {
-                CanSendPeerChat = true,
-                PeerChatSubmit = _ => completion.Task,
-            };
-            var fixture = OpenMessagesWindow(
-                Array.Empty<Message>(),
-                () => default,
-                actions: actions
-            );
-            try
-            {
-                OpenChatComposer(fixture.controller, fixture.view);
-                GetChatInput(fixture.view).text = "First draft";
-                Task first = fixture.controller.SubmitPeerChatAsync(fixture.view);
-                Assert.IsTrue(fixture.view.TryCancel());
-                fixture.controller.RenderWindows();
-                OpenChatComposer(fixture.controller, fixture.view);
-                GetChatInput(fixture.view).text = "New draft";
-
-                completion.SetResult(true);
-                await first;
-                fixture.controller.RenderWindows();
-
-                Assert.IsTrue(
-                    fixture
-                        .view.GetComponentInChildren<MessagesChatComposerView>(true)
-                        .gameObject.activeSelf
-                );
-                Assert.AreEqual("New draft", GetChatInput(fixture.view).text);
-            }
-            finally
-            {
-                completion.TrySetResult(false);
-                UnityEngine.Object.DestroyImmediate(fixture.root);
-            }
-        }
-
-        /// <summary>
-        /// Opens the authored chat editor through the existing window command.
-        /// </summary>
-        /// <param name="controller">The window controller.</param>
-        /// <param name="view">The authored window view.</param>
-        private static void OpenChatComposer(
-            MessagesWindowController controller,
-            MessagesWindowView view
-        )
-        {
-            view.GetComponentsInChildren<Button>(true)
-                .Single(button => button.name == "ChatCommandButtonImage")
-                .onClick.Invoke();
-            controller.RenderWindows();
-        }
-
-        /// <summary>
-        /// Resolves the authored player-message input.
-        /// </summary>
-        /// <param name="view">The authored window view.</param>
-        /// <returns>The player-message input.</returns>
-        private static TMPro.TMP_InputField GetChatInput(MessagesWindowView view)
-        {
-            return view.GetComponentInChildren<MessagesChatComposerView>(true)
-                .GetComponentInChildren<TMPro.TMP_InputField>(true);
-        }
-
-        /// <summary>
         /// Executes destroy audio managers.
         /// </summary>
         private static void DestroyAudioManagers()
@@ -1159,14 +938,6 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
 
         private sealed class TestActions : IMessagesWindowActions
         {
-            public bool CanSendPeerChat { get; set; }
-
-            public Func<string, Task<bool>> PeerChatSubmit { get; set; }
-
-            public string SubmittedPeerChat { get; private set; }
-
-            public int PeerChatSubmissionCount { get; private set; }
-
             public string AbortedMissionInstanceId { get; private set; }
 
             public CombatReport OpenedCombatReport { get; private set; }
@@ -1209,18 +980,6 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
             {
                 AbortedMissionInstanceId = missionInstanceId;
                 return Task.FromResult(!string.IsNullOrEmpty(missionInstanceId));
-            }
-
-            /// <summary>
-            /// Captures the submitted raw draft and returns the configured acceptance.
-            /// </summary>
-            /// <param name="rawText">The unmodified player-message text.</param>
-            /// <returns>The configured submission result.</returns>
-            public Task<bool> SendPeerChatAsync(string rawText)
-            {
-                SubmittedPeerChat = rawText;
-                PeerChatSubmissionCount++;
-                return PeerChatSubmit?.Invoke(rawText) ?? Task.FromResult(true);
             }
         }
     }

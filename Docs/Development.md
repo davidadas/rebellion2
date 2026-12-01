@@ -72,19 +72,20 @@ passes for temporal anti-aliasing and object motion blur.
 
 ## Gameplay chat
 
-Multiplayer games start with chat collapsed into a draggable Chat button. Click it or press Enter
-outside text entry to expand it. Double-click the expanded header or press Escape while editing to
-minimize it, preserving the draft. The Messages window remains available for peer chat.
+Multiplayer games start with chat expanded without taking keyboard focus. Drag its header to move it
+or drag its bottom-right grip to resize it. Double-click the header, click its minimize control, or
+press Escape while editing to collapse the complete panel into a small draggable Chat button.
+Click that button or press Enter outside text entry to expand and focus the conversation.
 
-New received messages pulse the collapsed button. Messages sent from the overlay play its short
-notification through the SFX volume; disable **Chat sounds** in **Options → Audio** to silence it.
-Messages sent from the Messages window use the droid alert and optional spoken advisor announcement
-instead. The notification choice travels with the ordered chat request without adding campaign-save
-fields. Sending messages and restoring saved history stay silent. Single-player games do not show
-the chat overlay.
+Received messages pulse the collapsed button and play a short notification through the SFX volume;
+disable **Chat sounds** in **Options → Audio** to silence it. Sending stays silent. Chat travels
+directly over the admitted peer connection, independently of simulation orders and campaign reports.
+It does not trigger advisor announcements or add saved messages. Reloading or rejoining starts an
+empty conversation. The Messages window's former chat slot now displays story-event reports.
 
-Modal dialogs temporarily hide chat and release its keyboard focus. History and drafts are preserved,
-and resizing the window keeps both the expanded panel and collapsed button on-screen.
+Modal dialogs temporarily hide chat and release its keyboard focus while preserving the current
+conversation and draft. Resizing the game window keeps the panel on-screen. Built single-player
+games hide chat; the Unity editor enables a local preview for layout and interaction testing.
 
 ## Toolkit launch pages
 

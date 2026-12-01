@@ -99,7 +99,7 @@ namespace Rebellion.Game.Factions
             { MessageType.Manufacturing, new List<Message>() },
             { MessageType.Defense, new List<Message>() },
             { MessageType.Conflict, new List<Message>() },
-            { MessageType.Chat, new List<Message>() },
+            { MessageType.Story, new List<Message>() },
             { MessageType.Advice, new List<Message>() },
         };
 

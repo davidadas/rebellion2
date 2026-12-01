@@ -23,28 +23,6 @@ namespace Rebellion.Multiplayer
         private string _readyPresentationInitializationID;
 
         /// <summary>
-        /// Gets whether the admitted peer can receive an ordered gameplay chat message.
-        /// </summary>
-        public bool CanSendPeerChat =>
-            _synchronizationReady && _turnProtocol != null && _peer?.IsConnected == true;
-
-        /// <summary>
-        /// Sends unchanged composer text through the admitted player's ordered action boundary.
-        /// </summary>
-        /// <param name="rawText">The unchanged multiline message text.</param>
-        /// <param name="notifyAdvisor">Whether to use the Messages composer's advisor notification.</param>
-        /// <returns>Whether the message was accepted and delivered.</returns>
-        public async Task<bool> SendPeerChatAsync(string rawText, bool notifyAdvisor = true)
-        {
-            if (!CanSendPeerChat)
-                return false;
-            PlayerRequestOutcome result = await ExecuteAsync(
-                new SendPeerChatRequest { Text = rawText, NotifyAdvisor = notifyAdvisor }
-            );
-            return result.Accepted;
-        }
-
-        /// <summary>
         /// Establishes admitted participant ownership before simulation services are constructed.
         /// </summary>
         /// <param name="game">The graph entering the declared multiplayer session.</param>

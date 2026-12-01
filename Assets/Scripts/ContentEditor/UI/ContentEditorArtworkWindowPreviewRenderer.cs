@@ -631,8 +631,7 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                         CreateMessageButton(windowTheme?.DisplayButton, assets),
                         CreateMessageButton(windowTheme?.IndexButton, assets),
                         CreateMessageButton(windowTheme?.SignalButton, assets),
-                        CreateMessageButton(windowTheme?.SignalTargetButton, assets),
-                        CreateMessageButton(windowTheme?.ChatCommandButton, assets)
+                        CreateMessageButton(windowTheme?.SignalTargetButton, assets)
                     ),
                     null,
                     new MessagesDetailPanelRenderData(

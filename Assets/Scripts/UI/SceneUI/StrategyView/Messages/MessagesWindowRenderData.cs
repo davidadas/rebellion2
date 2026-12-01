@@ -20,8 +20,6 @@ public sealed class MessagesWindowRenderData
 
     public MessagesDetailPanelRenderData DetailPanel { get; }
 
-    public MessagesChatComposerRenderData Composer { get; }
-
     /// <summary>
     /// Creates a messages window presentation snapshot.
     /// </summary>
@@ -31,15 +29,13 @@ public sealed class MessagesWindowRenderData
     /// <param name="commandBar">The command-bar presentation.</param>
     /// <param name="indexPanel">The message-index presentation.</param>
     /// <param name="detailPanel">The message-detail presentation.</param>
-    /// <param name="composer">The optional player-message editor presentation.</param>
     public MessagesWindowRenderData(
         bool detailVisible,
         Vector2Int framePosition,
         Texture overlayFrameTexture,
         MessagesCommandBarRenderData commandBar,
         MessagesIndexPanelRenderData indexPanel,
-        MessagesDetailPanelRenderData detailPanel,
-        MessagesChatComposerRenderData composer = null
+        MessagesDetailPanelRenderData detailPanel
     )
     {
         DetailVisible = detailVisible;
@@ -48,11 +44,10 @@ public sealed class MessagesWindowRenderData
         CommandBar = commandBar ?? throw new ArgumentNullException(nameof(commandBar));
         if (detailVisible && detailPanel == null)
             throw new ArgumentNullException(nameof(detailPanel));
-        if (!detailVisible && indexPanel == null && composer == null)
+        if (!detailVisible && indexPanel == null)
             throw new ArgumentNullException(nameof(indexPanel));
         IndexPanel = indexPanel;
         DetailPanel = detailPanel;
-        Composer = composer;
     }
 }
 
@@ -73,8 +68,6 @@ public sealed class MessagesCommandBarRenderData
 
     public MessagesCommandButtonRenderData SignalTargetButton { get; }
 
-    public MessagesCommandButtonRenderData ChatButton { get; }
-
     /// <summary>
     /// Creates a command-bar presentation snapshot.
     /// </summary>
@@ -84,15 +77,13 @@ public sealed class MessagesCommandBarRenderData
     /// <param name="indexButton">The index-command presentation.</param>
     /// <param name="signalButton">The notification-command presentation.</param>
     /// <param name="signalTargetButton">The target-command presentation.</param>
-    /// <param name="chatButton">The chat-command presentation.</param>
     public MessagesCommandBarRenderData(
         Texture buttonStripTexture,
         MessagesCommandButtonRenderData closeButton,
         MessagesCommandButtonRenderData displayButton,
         MessagesCommandButtonRenderData indexButton,
         MessagesCommandButtonRenderData signalButton,
-        MessagesCommandButtonRenderData signalTargetButton,
-        MessagesCommandButtonRenderData chatButton
+        MessagesCommandButtonRenderData signalTargetButton
     )
     {
         ButtonStripTexture = buttonStripTexture;
@@ -102,7 +93,6 @@ public sealed class MessagesCommandBarRenderData
         SignalButton = signalButton ?? throw new ArgumentNullException(nameof(signalButton));
         SignalTargetButton =
             signalTargetButton ?? throw new ArgumentNullException(nameof(signalTargetButton));
-        ChatButton = chatButton ?? throw new ArgumentNullException(nameof(chatButton));
     }
 }
 

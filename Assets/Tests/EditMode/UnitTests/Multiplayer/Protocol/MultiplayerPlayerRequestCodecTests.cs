@@ -71,38 +71,6 @@ namespace Rebellion.Tests.Multiplayer
             Assert.That(restored.IsRepeating, Is.True);
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void Deserialize_ChatNotificationChoice_PreservesAdvisorPreference(
-            bool notifyAdvisor
-        )
-        {
-            SendPeerChatRequest request = new() { Text = "Message", NotifyAdvisor = notifyAdvisor };
-
-            SendPeerChatRequest restored = (SendPeerChatRequest)
-                MultiplayerPlayerRequestCodec.Deserialize(
-                    request.Kind,
-                    MultiplayerPlayerRequestCodec.Serialize(request)
-                );
-
-            Assert.AreEqual(notifyAdvisor, restored.NotifyAdvisor);
-            Assert.AreEqual(request.Text, restored.Text);
-        }
-
-        [Test]
-        public void Deserialize_ChatWithoutNotificationChoice_PreservesMessagesComposerBehavior()
-        {
-            SendPeerChatRequest restored = (SendPeerChatRequest)
-                MultiplayerPlayerRequestCodec.Deserialize(
-                    PlayerRequestKind.SendPeerChat,
-                    Encoding.UTF8.GetBytes(
-                        "<SendPeerChatRequest><Text>Message</Text></SendPeerChatRequest>"
-                    )
-                );
-
-            Assert.IsTrue(restored.NotifyAdvisor);
-        }
-
         [Test]
         public void Deserialize_UnknownKind_RejectsRequest()
         {

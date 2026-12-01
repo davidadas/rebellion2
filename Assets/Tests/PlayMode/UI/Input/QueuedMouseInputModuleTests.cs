@@ -670,16 +670,10 @@ namespace Rebellion.Tests.UI.Input
             panelRect.anchorMax = Vector2.one;
             panelRect.offsetMin = Vector2.zero;
             panelRect.offsetMax = Vector2.zero;
-            GameObject chat = Object.Instantiate(
-                AssetDatabase.LoadAssetAtPath<GameObject>(
-                    "Assets/Prefabs/UI/Common/GameChat.prefab"
-                )
-            );
-            _chatRoot = chat;
-            GameChatView view = chat.GetComponent<GameChatView>();
-            MenuChatPanelView panel = chat.GetComponentInChildren<MenuChatPanelView>(true);
-            view.Initialize(new FactionTheme(), _ => Task.FromResult(true), new CancelStack());
-            Button header = FindButton(chat, "ChatHeader");
+            GameChatView view = CreateChat();
+            MenuChatPanelView panel = _chatRoot.GetComponentInChildren<MenuChatPanelView>(true);
+            view.ToggleMinimized();
+            Button header = FindButton(_chatRoot, "ChatHeader");
             yield return null;
             ProcessFrame();
             AssertHit(header);
@@ -697,16 +691,10 @@ namespace Rebellion.Tests.UI.Input
         [Category("RequiresMedia")]
         public IEnumerator Process_CollapsedChatDrag_MovesWithoutOpening()
         {
-            GameObject chat = Object.Instantiate(
-                AssetDatabase.LoadAssetAtPath<GameObject>(
-                    "Assets/Prefabs/UI/Common/GameChat.prefab"
-                )
-            );
-            _chatRoot = chat;
-            GameChatView view = chat.GetComponent<GameChatView>();
-            MenuChatPanelView panel = chat.GetComponentInChildren<MenuChatPanelView>(true);
-            view.Initialize(new FactionTheme(), _ => Task.FromResult(true), new CancelStack());
-            Button header = FindButton(chat, "ChatHeader");
+            GameChatView view = CreateChat();
+            MenuChatPanelView panel = _chatRoot.GetComponentInChildren<MenuChatPanelView>(true);
+            view.ToggleMinimized();
+            Button header = FindButton(_chatRoot, "ChatHeader");
             yield return null;
             ProcessFrame();
             Vector2 position = Position(header);
@@ -729,18 +717,11 @@ namespace Rebellion.Tests.UI.Input
         [Category("RequiresMedia")]
         public IEnumerator Process_ExpandedChatDoubleClick_CollapsesChat()
         {
-            GameObject chat = Object.Instantiate(
-                AssetDatabase.LoadAssetAtPath<GameObject>(
-                    "Assets/Prefabs/UI/Common/GameChat.prefab"
-                )
-            );
-            _chatRoot = chat;
-            GameChatView view = chat.GetComponent<GameChatView>();
-            MenuChatPanelView panel = chat.GetComponentInChildren<MenuChatPanelView>(true);
-            view.Initialize(new FactionTheme(), _ => Task.FromResult(true), new CancelStack());
+            GameChatView view = CreateChat();
+            MenuChatPanelView panel = _chatRoot.GetComponentInChildren<MenuChatPanelView>(true);
             view.FocusInput();
             yield return null;
-            Button header = FindButton(chat, "ChatHeader");
+            Button header = FindButton(_chatRoot, "ChatHeader");
             yield return null;
             ProcessFrame();
             Vector2 position = Position(header);
@@ -754,6 +735,50 @@ namespace Rebellion.Tests.UI.Input
             yield return null;
 
             Assert.IsFalse(panel.MessageInput.gameObject.activeInHierarchy);
+        }
+
+        [UnityTest]
+        [Category("RequiresMedia")]
+        public IEnumerator Process_ChatCornerResize_ReflowsConversation()
+        {
+            CreateChat();
+            MenuChatPanelView panel = _chatRoot.GetComponentInChildren<MenuChatPanelView>(true);
+            UIResizeHandle grip = _chatRoot.GetComponentInChildren<UIResizeHandle>();
+            yield return null;
+            ProcessFrame();
+            RectTransform rect = (RectTransform)grip.transform;
+            Vector3 start = rect.TransformPoint(rect.rect.center);
+            Vector3 delta = _chatRoot.transform.TransformVector(80, -60, 0);
+            QueueMouse(RectTransformUtility.WorldToScreenPoint(null, start), true);
+            ProcessFrame();
+            QueueMouse(RectTransformUtility.WorldToScreenPoint(null, start + delta), true);
+            ProcessFrame();
+            QueueMouse(RectTransformUtility.WorldToScreenPoint(null, start + delta), false);
+            ProcessFrame();
+            yield return null;
+
+            Assert.That(((RectTransform)panel.transform).rect.width, Is.EqualTo(480).Within(0.01f));
+            Assert.That(
+                ((RectTransform)panel.transform).rect.height,
+                Is.EqualTo(292).Within(0.01f)
+            );
+            Assert.That(panel.ScrollArea.ViewportWidth, Is.EqualTo(437).Within(0.01f));
+        }
+
+        /// <summary>
+        /// Instantiates the authored chat overlay with a local submission handler.
+        /// </summary>
+        /// <returns>The initialized conversation view.</returns>
+        private GameChatView CreateChat()
+        {
+            _chatRoot = Object.Instantiate(
+                AssetDatabase.LoadAssetAtPath<GameObject>(
+                    "Assets/Prefabs/UI/Common/GameChat.prefab"
+                )
+            );
+            GameChatView view = _chatRoot.GetComponent<GameChatView>();
+            view.Initialize(new FactionTheme(), _ => Task.FromResult(true), new CancelStack());
+            return view;
         }
 
         /// <summary>

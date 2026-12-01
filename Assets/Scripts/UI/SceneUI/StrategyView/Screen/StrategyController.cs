@@ -68,6 +68,7 @@ public sealed class StrategyController
 
     [SerializeField]
     private GameChatView gameChat;
+    private MultiplayerCoordinator chatCoordinator;
 
     [SerializeField]
     private StrategyContextMenuPresenter strategyContextMenu;
@@ -166,10 +167,9 @@ public sealed class StrategyController
     private string PlayerFactionId => galaxyMapController?.PlayerFactionId ?? string.Empty;
 
     /// <summary>
-    /// Gets whether the active session has a connected peer available for strategy chat.
+    /// Gets whether chat is available for peer play or a local editor preview.
     /// </summary>
-    bool IMessagesWindowActions.CanSendPeerChat =>
-        MultiplayerCoordinator.Instance?.CanSendPeerChat == true;
+    private bool ChatAvailable => runtime?.HasCoordinatedSession == true || Application.isEditor;
 
     /// <summary>
     /// Initializes the strategy screen for the active game and UI context.
@@ -469,25 +469,23 @@ public sealed class StrategyController
     }
 
     /// <summary>
-    /// Connects the reusable chat dock to ordered peer delivery and the current player's inbox.
+    /// Connects the reusable chat dock to the current peer connection.
     /// </summary>
     private void InitializeChatDock()
     {
         GameSession activeSession = session;
-        MultiplayerCoordinator coordinator = MultiplayerCoordinator.Instance;
+        chatCoordinator = MultiplayerCoordinator.Instance;
+        MultiplayerCoordinator coordinator = chatCoordinator;
         gameChat.Initialize(
             uiContext.GetPlayerFactionTheme(),
             async text =>
-                runtime.HasCoordinatedSession
-                && runtime.GetActiveGameSession() == activeSession
-                && coordinator != null
-                && await coordinator.SendPeerChatAsync(text, notifyAdvisor: false),
-            cancelStack,
-            string.Concat(
-                MessagesWindowController
-                    .GetRows(uiContext.Game.GetPlayerFaction(), MessagesTab.Chat)
-                    .Select(message => message.Title + ": " + message.Body + "\n")
-            )
+                runtime.GetActiveGameSession() == activeSession
+                && (
+                    runtime.HasCoordinatedSession
+                        ? coordinator != null && await coordinator.SendPeerChatAsync(text)
+                        : Application.isEditor
+                ),
+            cancelStack
         );
     }
 
@@ -905,6 +903,8 @@ public sealed class StrategyController
     /// </summary>
     private void SubscribeViewEvents()
     {
+        if (chatCoordinator != null)
+            chatCoordinator.PeerChatReceived += HandlePeerChatReceived;
         strategyWindowManager.WindowButtonRequested += HandleWindowShellButtonRequested;
         strategyWindowManager.WindowCloseRequested += HandleWindowCloseRequested;
         strategyWindowManager.WindowContextRequested += HandleWindowContextRequested;
@@ -928,6 +928,8 @@ public sealed class StrategyController
     /// </summary>
     private void UnsubscribeViewEvents()
     {
+        if (chatCoordinator != null)
+            chatCoordinator.PeerChatReceived -= HandlePeerChatReceived;
         if (strategyWindowManager != null)
         {
             strategyWindowManager.WindowButtonRequested -= HandleWindowShellButtonRequested;
@@ -1200,7 +1202,7 @@ public sealed class StrategyController
             if (targetingController.IsTargeting)
                 HandleTargetingSubmit();
             else if (
-                runtime.HasCoordinatedSession
+                ChatAvailable
                 && !strategyWindowManager.HasModalWindow()
                 && _appInputController?.ShortcutsSuppressed != true
                 && _optionsMenuController?.IsOpen != true
@@ -1702,13 +1704,13 @@ public sealed class StrategyController
     }
 
     /// <summary>
-    /// Shows multiplayer chat while gameplay is ready and no modal owns interaction.
+    /// Shows available chat while gameplay is ready and no modal owns interaction.
     /// </summary>
     private void RefreshChatVisibility()
     {
         if (gameChat != null)
             gameChat.gameObject.SetActive(
-                runtime?.HasCoordinatedSession == true
+                ChatAvailable
                     && contentReady
                     && !briefingActive
                     && strategyWindowManager?.HasModalWindow() != true
@@ -2117,6 +2119,22 @@ public sealed class StrategyController
     }
 
     /// <summary>
+    /// Presents an incoming peer message independently of campaign reports and advisor announcements.
+    /// </summary>
+    /// <param name="message">The peer-authenticated sender and unchanged text.</param>
+    private void HandlePeerChatReceived(MultiplayerChatMessage message)
+    {
+        if (runtime?.HasCoordinatedSession != true || message == null)
+            return;
+        gameChat.AddMessage(message.sender, message.text);
+        if (
+            AppBootstrap.Instance?.GetUserSettingsManager()?.Settings?.Audio?.ChatSoundsEnabled
+            == true
+        )
+            PlaySfx(StrategyUISoundPaths.ChatReceived);
+    }
+
+    /// <summary>
     /// Offers a newly delivered player message to the advisor notification controller.
     /// </summary>
     /// <param name="delivery">The delivered message and transient presentation request.</param>
@@ -2124,18 +2142,6 @@ public sealed class StrategyController
     {
         if (delivery?.Recipient?.InstanceID != PlayerFactionId)
             return;
-
-        if (runtime.HasCoordinatedSession && delivery.Message.Type == MessageType.Chat)
-        {
-            gameChat.AddMessage(delivery.Message.Title, delivery.Message.Body);
-            if (
-                delivery.NotificationType == AdvisorNotificationType.None
-                && AppBootstrap
-                    .Instance?.GetUserSettingsManager()
-                    ?.Settings?.Audio?.ChatSoundsEnabled == true
-            )
-                PlaySfx(StrategyUISoundPaths.ChatReceived);
-        }
 
         messagesWindowController.ReconcileWindows();
         strategyHudController.NotifyAdvisor(
@@ -2754,19 +2760,6 @@ public sealed class StrategyController
     )
     {
         return OpenMessageTarget(targetInstanceId, secondaryTargetInstanceId, locationInstanceId);
-    }
-
-    /// <summary>
-    /// Sends the submitted text through ordered peer delivery.
-    /// </summary>
-    /// <param name="rawText">The nonempty text exactly as submitted.</param>
-    /// <returns>True when the connected session accepted the message for delivery.</returns>
-    Task<bool> IMessagesWindowActions.SendPeerChatAsync(string rawText)
-    {
-        MultiplayerCoordinator coordinator = MultiplayerCoordinator.Instance;
-        return coordinator == null
-            ? Task.FromResult(false)
-            : coordinator.SendPeerChatAsync(rawText);
     }
 
     /// <summary>

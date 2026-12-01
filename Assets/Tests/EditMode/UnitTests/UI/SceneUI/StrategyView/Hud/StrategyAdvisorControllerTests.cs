@@ -254,7 +254,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Hud
                     "Defense",
                     "Conflict",
                     "Advice",
-                    "Chat",
+                    "Story",
                 },
                 alerts.Select(command => command.Text)
             );

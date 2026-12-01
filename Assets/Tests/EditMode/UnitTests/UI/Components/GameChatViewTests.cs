@@ -32,7 +32,6 @@ namespace Rebellion.Tests.UI.Components
             panel = root.GetComponentInChildren<MenuChatPanelView>(true);
             cancellation = new CancelStack();
             view.Initialize(new FactionTheme(), _ => Task.FromResult(true), cancellation);
-            view.ToggleMinimized();
             Canvas.ForceUpdateCanvases();
         }
 
@@ -127,13 +126,13 @@ namespace Rebellion.Tests.UI.Components
         }
 
         [Test]
-        public void Initialize_ExpandedConversation_StartsCollapsed()
+        public void Initialize_Conversation_StartsExpandedWithoutTakingFocus()
         {
             view.Initialize(new FactionTheme(), _ => Task.FromResult(true), cancellation);
 
-            Assert.IsFalse(panel.MessageInput.gameObject.activeSelf);
-            Assert.IsFalse(panel.ScrollArea.gameObject.activeSelf);
-            Assert.IsFalse(panel.SendButton.gameObject.activeSelf);
+            Assert.IsTrue(panel.MessageInput.gameObject.activeSelf);
+            Assert.IsTrue(panel.ScrollArea.gameObject.activeSelf);
+            Assert.IsTrue(panel.SendButton.gameObject.activeSelf);
             Assert.IsFalse(cancellation.TryCancel());
         }
 
@@ -270,6 +269,82 @@ namespace Rebellion.Tests.UI.Components
             view.ToggleMinimized();
 
             Assert.GreaterOrEqual(rect.anchoredPosition.y, -(desktopHeight - rect.rect.height));
+        }
+
+        [Test]
+        public void OnDrag_ConversationResized_ReflowsTranscriptAndControls()
+        {
+            ResizeChat(new Vector2(600, 360));
+
+            Assert.AreEqual(new Vector2(600, 360), ((RectTransform)panel.transform).sizeDelta);
+            Assert.AreEqual(463, ((RectTransform)panel.MessageInput.transform).rect.width);
+            Assert.AreEqual(
+                new Vector2(499, -324),
+                ((RectTransform)panel.SendButton.transform).anchoredPosition
+            );
+            Assert.AreEqual(557, panel.ScrollArea.ViewportWidth);
+        }
+
+        [Test]
+        public void ToggleMinimized_ResizedConversation_RestoresCustomSize()
+        {
+            ResizeChat(new Vector2(560, 320));
+
+            view.ToggleMinimized();
+            view.ToggleMinimized();
+
+            Assert.AreEqual(new Vector2(560, 320), ((RectTransform)panel.transform).sizeDelta);
+        }
+
+        [Test]
+        public void ToggleMinimized_CollapsedConversation_HidesResizeHandle()
+        {
+            UIResizeHandle handle = root.GetComponentInChildren<UIResizeHandle>(true);
+
+            view.ToggleMinimized();
+
+            Assert.IsFalse(handle.gameObject.activeSelf);
+        }
+
+        [Test]
+        public void OnDrag_NarrowerConversation_ReflowsExistingText()
+        {
+            ResizeChat(new Vector2(600, 232));
+            view.AddMessage(
+                "Other player",
+                string.Concat(Enumerable.Repeat("Story report text ", 50))
+            );
+            float previousHeight = panel.Transcript.rectTransform.rect.height;
+
+            ResizeChat(new Vector2(300, 232));
+
+            Assert.Greater(panel.Transcript.rectTransform.rect.height, previousHeight);
+        }
+
+        /// <summary>
+        /// Resizes through the corner handle's public drag contract.
+        /// </summary>
+        /// <param name="size">The requested panel size.</param>
+        private void ResizeChat(Vector2 size)
+        {
+            Canvas.ForceUpdateCanvases();
+            UIResizeHandle handle = root.GetComponentInChildren<UIResizeHandle>(true);
+            RectTransform rect = (RectTransform)panel.transform;
+            Vector3 start = rect.TransformPoint(rect.rect.xMax, rect.rect.yMin, 0);
+            Vector2 delta = size - rect.rect.size;
+            PointerEventData pointer = new(EventSystem.current)
+            {
+                button = PointerEventData.InputButton.Left,
+                position = RectTransformUtility.WorldToScreenPoint(null, start),
+                pressPosition = RectTransformUtility.WorldToScreenPoint(null, start),
+            };
+            handle.OnBeginDrag(pointer);
+            pointer.position = RectTransformUtility.WorldToScreenPoint(
+                null,
+                start + rect.parent.TransformVector(delta.x, -delta.y, 0)
+            );
+            handle.OnDrag(pointer);
+            handle.OnEndDrag(pointer);
         }
 
         /// <summary>

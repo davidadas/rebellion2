@@ -113,10 +113,43 @@ public static class GameChatPrefabBuilder
         minimize.GetComponentInChildren<TMP_Text>().fontSize = 18;
         minimize.GetComponent<Image>().color = new Color(0.15f, 0.15f, 0.15f, 0.9f);
         minimize.navigation = new Navigation { mode = Navigation.Mode.None };
+        Image resizeGrip = CreateStyledImage(
+            "ResizeChat",
+            panelRoot.transform,
+            null,
+            Vector4.zero,
+            388,
+            220,
+            12,
+            12,
+            Color.clear,
+            MenuControlStyle.Flat
+        );
+        resizeGrip.raycastTarget = true;
+        UIResizeHandle resizeHandle = resizeGrip.gameObject.AddComponent<UIResizeHandle>();
+        resizeHandle.Configure((RectTransform)panelRoot.transform, new Vector2(280, 160));
+        for (int row = 0; row < 3; row++)
+        for (int column = 0; column <= row; column++)
+        {
+            Image dot = CreateStyledImage(
+                $"Grip{row}{column}",
+                resizeGrip.transform,
+                null,
+                Vector4.zero,
+                9 - column * 3,
+                3 + row * 3,
+                2,
+                2,
+                new Color(0.7f, 0.7f, 0.7f, 0.8f),
+                MenuControlStyle.Flat
+            );
+            dot.raycastTarget = false;
+        }
         GameChatView view = root.GetComponent<GameChatView>();
         AssignReference(view, "panel", panel);
         AssignReference(view, "minimize", minimize);
         AssignReference(view, "header", headerButton);
+        AssignReference(view, "resizeHandle", resizeHandle);
         SaveGeneratedPrefabAsset(root, PrefabPath);
         Object.DestroyImmediate(root);
     }

@@ -20,6 +20,10 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
 
     [SerializeField]
     private Button header;
+
+    [SerializeField]
+    private UIResizeHandle resizeHandle;
+    private Vector2 expandedSize;
     private Func<string, Task<bool>> send;
     private CancelStack cancellation;
     private bool sending;
@@ -33,7 +37,7 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
     private int focusedFrame;
 
     /// <summary>
-    /// Starts a collapsed conversation using the session's existing send function.
+    /// Starts an expanded conversation using the session's existing send function.
     /// </summary>
     /// <param name="theme">The active faction's existing interface colors.</param>
     /// <param name="submit">The existing message submission function.</param>
@@ -48,6 +52,8 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
     {
         if (!initialized)
         {
+            expandedSize = ((RectTransform)panel.transform).sizeDelta;
+            resizeHandle.SizeChanged += HandleSizeChanged;
             idleHeaderColor = header.image.color;
             minimize.onClick.AddListener(ToggleMinimized);
             header.GetComponent<UIDragHandle>().Clicked += HandleHeaderClick;
@@ -83,8 +89,10 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
         panel.MessageInput.readOnly = false;
         panel.SendButton.GetComponentInChildren<TMP_Text>().text = "Send";
         RefreshSendButton();
-        if (!minimized)
+        if (minimized)
             ToggleMinimized();
+        else
+            ApplyLayout();
     }
 
     /// <summary>
@@ -120,25 +128,10 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
     /// </summary>
     public void ToggleMinimized()
     {
+        if (!minimized)
+            expandedSize = ((RectTransform)panel.transform).sizeDelta;
         minimized = !minimized;
-        RectTransform rect = (RectTransform)panel.transform;
-        TMP_Text title = panel.transform.Find("Heading").GetComponent<TMP_Text>();
-        Vector2 size = minimized
-            ? new Vector2(Mathf.Ceil(title.GetPreferredValues(title.text).x) + 26, 28)
-            : new Vector2(400, 232);
-        rect.sizeDelta = size;
-        title.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, size.x - 26);
-        ((RectTransform)header.transform).SetSizeWithCurrentAnchors(
-            RectTransform.Axis.Horizontal,
-            size.x
-        );
-        header.interactable = minimized;
-        minimize.gameObject.SetActive(!minimized);
-        panel.ScrollArea.gameObject.SetActive(!minimized);
-        panel.MessageInput.gameObject.SetActive(!minimized);
-        panel.SendButton.gameObject.SetActive(!minimized);
-        panel.transform.Find("InputFrame").gameObject.SetActive(!minimized);
-        ClampPanelPosition();
+        ApplyLayout();
         if (minimized)
             ReleaseInput();
         else
@@ -146,6 +139,76 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
             unread = false;
             header.image.color = idleHeaderColor;
         }
+    }
+
+    /// <summary>
+    /// Reflows the transcript and fixed controls after a corner resize.
+    /// </summary>
+    /// <param name="size">The new expanded panel size.</param>
+    private void HandleSizeChanged(Vector2 size)
+    {
+        expandedSize = size;
+        ApplyLayout();
+    }
+
+    /// <summary>
+    /// Fits the expanded conversation or collapsed button to its current desktop.
+    /// </summary>
+    private void ApplyLayout()
+    {
+        RectTransform rect = (RectTransform)panel.transform;
+        TMP_Text title = panel.transform.Find("Heading").GetComponent<TMP_Text>();
+        Rect desktop = ((RectTransform)rect.parent).rect;
+        Vector2 size;
+        if (minimized)
+            size = new Vector2(Mathf.Ceil(title.GetPreferredValues(title.text).x) + 26, 28);
+        else
+        {
+            if (desktop.width > 0 && desktop.height > 0)
+                expandedSize = Vector2.Min(expandedSize, desktop.size);
+            size = expandedSize;
+            int width = Mathf.RoundToInt(size.x);
+            int height = Mathf.RoundToInt(size.y);
+            if (
+                !Mathf.Approximately(panel.ScrollArea.ViewportWidth, width - 43)
+                || !Mathf.Approximately(panel.ScrollArea.ViewportHeight, height - 78)
+            )
+            {
+                bool followBottom = panel.ScrollArea.IsAtBottom;
+                panel.SetLayout("Chat", width, height);
+                panel.SetTranscript(panel.Transcript.text);
+                if (followBottom)
+                    panel.ScrollToBottom();
+            }
+        }
+        rect.sizeDelta = size;
+        title.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, size.x - 26);
+        ((RectTransform)header.transform).SetSizeWithCurrentAnchors(
+            RectTransform.Axis.Horizontal,
+            size.x
+        );
+        UILayout.SetSourceRect(
+            (RectTransform)minimize.transform,
+            Mathf.RoundToInt(size.x) - 36,
+            2,
+            30,
+            24
+        );
+        UILayout.SetSourceRect(
+            (RectTransform)resizeHandle.transform,
+            Mathf.RoundToInt(size.x) - 12,
+            Mathf.RoundToInt(size.y) - 12,
+            12,
+            12
+        );
+        header.interactable = minimized;
+        minimize.gameObject.SetActive(!minimized);
+        resizeHandle.gameObject.SetActive(!minimized);
+        panel.ScrollArea.gameObject.SetActive(!minimized);
+        panel.MessageInput.gameObject.SetActive(!minimized);
+        panel.SendButton.gameObject.SetActive(!minimized);
+        panel.transform.Find("InputFrame").gameObject.SetActive(!minimized);
+        ClampPanelPosition();
     }
 
     /// <summary>
@@ -261,7 +324,13 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
     /// Keeps the conversation reachable when its canvas changes size.
     /// </summary>
     [SuppressMessage("Roslynator", "RCS1213", Justification = "Invoked by Unity.")]
-    private void OnRectTransformDimensionsChange() => ClampPanelPosition();
+    private void OnRectTransformDimensionsChange()
+    {
+        if (initialized)
+            ApplyLayout();
+        else
+            ClampPanelPosition();
+    }
 
     /// <summary>
     /// Fits expanded or minimized chat inside its initialized desktop.

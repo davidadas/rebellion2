@@ -1050,39 +1050,6 @@ namespace Rebellion.Tests.Multiplayer
             );
         }
 
-        [TestCase(MultiplayerRole.Host, false)]
-        [TestCase(MultiplayerRole.Host, true)]
-        [TestCase(MultiplayerRole.Guest, false)]
-        [TestCase(MultiplayerRole.Guest, true)]
-        public async Task Pump_ChatNotificationChoice_MatchesOnBothPeersAsync(
-            MultiplayerRole sender,
-            bool notifyAdvisor
-        )
-        {
-            using PeerPair peers = new();
-            List<AdvisorNotificationType> hostNotifications = new();
-            List<AdvisorNotificationType> guestNotifications = new();
-            peers.HostSimulation.Pipeline.MessageDelivered += delivery =>
-                hostNotifications.Add(delivery.NotificationType);
-            peers.GuestSimulation.Pipeline.MessageDelivered += delivery =>
-                guestNotifications.Add(delivery.NotificationType);
-
-            Task<PlayerRequestOutcome> pending = (
-                sender == MultiplayerRole.Host ? peers.Host : peers.Guest
-            ).ExecuteAsync(
-                new SendPeerChatRequest { Text = "Message", NotifyAdvisor = notifyAdvisor }
-            );
-            peers.Flush();
-
-            Assert.IsTrue((await pending).Accepted);
-            AdvisorNotificationType expected = notifyAdvisor
-                ? AdvisorNotificationType.ChatReceived
-                : AdvisorNotificationType.None;
-            CollectionAssert.AreEqual(new[] { expected }, hostNotifications);
-            CollectionAssert.AreEqual(new[] { expected }, guestNotifications);
-            peers.AssertSharedState();
-        }
-
         [Test]
         public async Task Pump_ExistingWindowDispatchers_ReplicatesBothActorsAcrossTwentyDaysAsync()
         {
@@ -1101,17 +1068,6 @@ namespace Rebellion.Tests.Multiplayer
             peers.Flush();
             Assert.IsTrue((await hostOrder).Accepted);
             Assert.IsTrue((await guestOrder).Accepted);
-            peers.AssertSharedState();
-
-            Task<PlayerRequestOutcome> hostChat = hostWindow.ExecuteAsync(
-                new SendPeerChatRequest { Text = "Host window message" }
-            );
-            Task<PlayerRequestOutcome> guestChat = guestWindow.ExecuteAsync(
-                new SendPeerChatRequest { Text = "Guest window message" }
-            );
-            peers.Flush();
-            Assert.IsTrue((await hostChat).Accepted);
-            Assert.IsTrue((await guestChat).Accepted);
             peers.AssertSharedState();
 
             for (int day = 0; day < 20; day++)
