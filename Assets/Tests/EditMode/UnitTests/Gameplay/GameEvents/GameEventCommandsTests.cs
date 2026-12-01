@@ -305,26 +305,39 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             Assert.IsTrue(officers["HAN_SOLO"].IsCaptured);
         }
 
-        [TestCase("LUKE", "LUKE_SKYWALKER")]
-        [TestCase("LEIA", "LEIA_ORGANA")]
-        [TestCase("CHEWBACCA", "CHEWBACCA")]
+        [TestCase("LUKE", "LUKE_SKYWALKER", "FNALL1")]
+        [TestCase("LEIA", "LEIA_ORGANA", "FNALL1")]
+        [TestCase("CHEWBACCA", "CHEWBACCA", "FNALL1")]
+        [TestCase("CHEWBACCA", "CHEWBACCA", "FNEMP1")]
         [Category("RequiresMedia")]
-        public void ProcessScheduledEvents_PalaceRescue_ReturnsSuccessfulRescuerAndHan(
+        public void ProcessScheduledEvents_PalaceRescue_SendsSuccessfulRescuerAndHanTogether(
             string eventPrefix,
-            string officerID
+            string officerID,
+            string departureOwner
         )
         {
             Dictionary<string, Officer> officers = CreatePalaceScenario();
+            Officer rescuer = officers[officerID];
+            Officer han = officers["HAN_SOLO"];
+            Planet home = rescuer.GetParentOfType<Planet>();
+            Planet departure = new()
+            {
+                InstanceID = "departure",
+                OwnerInstanceID = departureOwner,
+                IsColonized = true,
+                PositionX = 200,
+            };
+            _game.AttachNode(departure, home.GetParent());
             _game.EventRuntime.Variables["jabba.bounty.capture.completed"] = 1;
-            officers["HAN_SOLO"]
-                .TryCapture(
-                    "FNEMP1",
-                    _game.Config?.Captive?.EscapeAttemptInterval,
-                    _game.CurrentTick,
-                    _game.Random,
-                    canEscape: false
-                );
-            _game.SetNodeEnabled(officers["HAN_SOLO"], false);
+            han.TryCapture(
+                "FNEMP1",
+                _game.Config?.Captive?.EscapeAttemptInterval,
+                _game.CurrentTick,
+                _game.Random,
+                canEscape: false
+            );
+            _game.SetNodeEnabled(han, false);
+            _game.MoveNode(han, departure);
             foreach (string other in new[] { "LUKE_SKYWALKER", "LEIA_ORGANA", "CHEWBACCA" })
                 if (other != officerID)
                     _game.SetNodeEnabled(officers[other], false);
@@ -332,20 +345,47 @@ namespace Rebellion.Tests.Gameplay.GameEvents
 
             _system.ProcessScheduledEvents(_game.GetEventPool());
 
-            Assert.IsFalse(officers[officerID].IsActive());
+            Assert.IsFalse(rescuer.IsActive());
             _game.CurrentTick = 355;
             _system.ProcessScheduledEvents(_game.GetEventPool());
 
-            Assert.IsTrue(officers[officerID].IsActive());
-            Assert.IsFalse(officers[officerID].IsCaptured);
-            Assert.IsTrue(officers["HAN_SOLO"].IsActive());
-            Assert.IsFalse(officers["HAN_SOLO"].IsCaptured);
+            Assert.IsTrue(rescuer.IsActive());
+            Assert.IsFalse(rescuer.IsCaptured);
+            Assert.IsTrue(han.IsActive());
+            Assert.IsFalse(han.IsCaptured);
+            Assert.That(rescuer.Movement, Is.Not.Null);
+            Assert.That(han.Movement, Is.Not.Null);
+            Assert.That(han.Movement.MovementGroupID, Is.Not.Null.And.Not.Empty);
+            Assert.That(rescuer.Movement.MovementGroupID, Is.EqualTo(han.Movement.MovementGroupID));
+            string rescueEventID = $"{eventPrefix}_RESCUE_OF_HAN_RESOLVES";
+            Assert.That(rescuer.Movement.SourceEventInstanceID, Is.EqualTo(rescueEventID));
+            Assert.That(han.Movement.SourceEventInstanceID, Is.EqualTo(rescueEventID));
+            Assert.That(rescuer.Movement.OriginPosition, Is.EqualTo(departure.GetPosition()));
+            Assert.That(han.Movement.OriginPosition, Is.EqualTo(departure.GetPosition()));
+            int transitTicks = han.Movement.TransitTicks;
+            Assert.That(transitTicks, Is.Positive);
+            Assert.That(rescuer.Movement.TransitTicks, Is.EqualTo(transitTicks));
+            Assert.That(han.GetParent(), Is.SameAs(home));
+            Assert.That(rescuer.GetParent(), Is.SameAs(home));
             Assert.AreEqual(1, _game.EventRuntime.GetVariable("jabba.rescue.completed"));
-            Assert.AreEqual(
-                1,
-                _game.EventRuntime.GetState($"{eventPrefix}_RESCUE_OF_HAN_RESOLVES").ActivationCount
-            );
+            Assert.AreEqual(1, _game.EventRuntime.GetState(rescueEventID).ActivationCount);
             Assert.IsTrue(officers["DARTH_VADER"].IsActive());
+
+            MovementCommands movement = CreateMovementCommands(_game);
+            List<GameResult> results = new();
+            for (int tick = 1; tick < transitTicks; tick++)
+            {
+                _game.CurrentTick++;
+                movement.UpdateMovements(new IMovable[] { rescuer, han }, results);
+            }
+            Assert.That(rescuer.Movement, Is.Not.Null);
+            Assert.That(han.Movement, Is.Not.Null);
+
+            _game.CurrentTick++;
+            movement.UpdateMovements(new IMovable[] { rescuer, han }, results);
+
+            Assert.That(rescuer.Movement, Is.Null);
+            Assert.That(han.Movement, Is.Null);
         }
 
         [Test]

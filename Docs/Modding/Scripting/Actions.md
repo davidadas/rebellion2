@@ -509,6 +509,9 @@ Moves active, already-placed units through normal validation and transit.
 - Destination source **[Required]:** Provide exactly one:
   - `DestinationInstanceID`: The `InstanceID` of the destination.
   - `Destination`: Selectors that must resolve exactly one destination.
+- `DepartureUnitInstanceID` **[Optional]:** An officer selected by this action whose current planet is
+  the shared departure for the group. This option supports scripted officer travel when the story
+  retains officers at different locations.
 
 ```xml
 <SendUnits UnitInstanceID="DARTH_VADER" DestinationInstanceID="YAVIN"/>

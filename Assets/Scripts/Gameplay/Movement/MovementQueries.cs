@@ -459,12 +459,14 @@ namespace Rebellion.Gameplay
         /// <param name="destination">The shared requested destination.</param>
         /// <param name="resolvedDestinations">The accepted destination for each unit in order.</param>
         /// <param name="rejectionReason">The reason the group cannot move, or null when accepted.</param>
+        /// <param name="scriptedDeparture">The officers' shared departure planet, when supplied by a script.</param>
         /// <returns>True when every unit has an accepted destination.</returns>
         internal bool TryResolveMoveGroupDestinations(
             List<IMovable> units,
             ContainerNode destination,
             out List<ContainerNode> resolvedDestinations,
-            out string rejectionReason
+            out string rejectionReason,
+            Planet scriptedDeparture = null
         )
         {
             return TryResolveMoveGroupDestinations(
@@ -472,7 +474,8 @@ namespace Rebellion.Gameplay
                 destination,
                 null,
                 out resolvedDestinations,
-                out rejectionReason
+                out rejectionReason,
+                scriptedDeparture
             );
         }
 
@@ -485,13 +488,15 @@ namespace Rebellion.Gameplay
         /// <param name="extractedPassengers">Mission passengers allowed to leave inherited carrier transit.</param>
         /// <param name="resolvedDestinations">The accepted destination for each unit in order.</param>
         /// <param name="rejectionReason">The reason the group cannot move, or null when accepted.</param>
+        /// <param name="scriptedDeparture">The officers' shared departure planet, when supplied by a script.</param>
         /// <returns>True when every unit has an accepted destination.</returns>
         private bool TryResolveMoveGroupDestinations(
             List<IMovable> units,
             ContainerNode destination,
             IReadOnlyCollection<IMovable> extractedPassengers,
             out List<ContainerNode> resolvedDestinations,
-            out string rejectionReason
+            out string rejectionReason,
+            Planet scriptedDeparture = null
         )
         {
             rejectionReason = null;
@@ -521,6 +526,7 @@ namespace Rebellion.Gameplay
                     return false;
                 }
 
+                unitOrigin = scriptedDeparture ?? unitOrigin;
                 if (groupOrigin == null)
                     groupOrigin = unitOrigin;
                 else if (!ReferenceEquals(groupOrigin, unitOrigin))
