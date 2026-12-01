@@ -961,8 +961,6 @@ namespace Rebellion.Game
             {
                 if (node is Planet { IsDestroyed: true } planet)
                     NeutralizeDestroyedPlanet(planet);
-                if (node is Building building)
-                    building.RestoreLegacyProduction();
 
                 EnsureRuntimeIdentifier((BaseGameEntity)node);
                 if (!NodesByInstanceID.ContainsKey(node.InstanceID))

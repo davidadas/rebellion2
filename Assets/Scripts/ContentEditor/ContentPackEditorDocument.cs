@@ -90,7 +90,7 @@ public sealed class ContentPackEditorDocument
         TargetPath = Path.GetFullPath(
             targetPath ?? throw new ArgumentNullException(nameof(targetPath))
         );
-        this.inheritedText = ContentXmlOverrides.NormalizeBuildingProduction(inheritedText);
+        this.inheritedText = inheritedText;
         this.legacyRulesDefaults = legacyRulesDefaults;
         IsApplicationRulesOverride = isApplicationRulesOverride;
         string relative = address.StartsWith("Pack/", StringComparison.Ordinal)
@@ -103,14 +103,14 @@ public sealed class ContentPackEditorDocument
         savedText = sourceText ?? throw new ArgumentNullException(nameof(sourceText));
         authoredText =
             IsInherited && inheritedText != null
-                ? ContentXmlOverrides.Create(this.inheritedText)
-                : ContentXmlOverrides.NormalizeBuildingProduction(sourceText, this.inheritedText);
+                ? ContentXmlOverrides.Create(inheritedText)
+                : sourceText;
         savedAuthoredText = authoredText;
         lastValidAuthoredText = authoredText;
         usesSettingOverrides = ContentXmlOverrides.IsOverlay(authoredText);
         text = UsesSettingOverrides
-            ? ContentXmlOverrides.Merge(this.inheritedText, authoredText)
-            : authoredText;
+            ? ContentXmlOverrides.Merge(inheritedText, authoredText)
+            : sourceText;
         if (sources != null)
             foreach (var source in sources)
                 observedFiles[source.Key] = source.Value;
@@ -238,7 +238,6 @@ public sealed class ContentPackEditorDocument
         try
         {
             XElement.Parse(value);
-            value = ContentXmlOverrides.NormalizeBuildingProduction(value);
         }
         catch (XmlException)
         {

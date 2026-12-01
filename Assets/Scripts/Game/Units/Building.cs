@@ -46,10 +46,6 @@ namespace Rebellion.Game.Units
     /// </summary>
     public class Building : LeafNode, IManufacturable, IMovable, IEncyclopediaSource
     {
-        [PersistableIgnore]
-        [PersistableMember(Name = "ProductionType")]
-        private ManufacturingType _legacyProductionType;
-
         public static IReadOnlyList<ManufacturingType> SupportedProductionTypes { get; } =
             Array.AsReadOnly(
                 new[]
@@ -96,7 +92,6 @@ namespace Rebellion.Game.Units
         public Dictionary<ManufacturingType, ProductionCycle> ProductionCycles { get; set; }
         public double ProductionCycleProgress { get; set; }
         public int ProductionCycleDuration { get; set; }
-        public bool ProductionPointReady { get; set; }
         public bool ProductionInputReserved { get; set; }
         public int ResourceMaintenanceAllocation { get; set; }
         public bool ResourceStartupCyclePending { get; set; } = true;
@@ -174,7 +169,6 @@ namespace Rebellion.Game.Units
             copy.ManufacturingQueueSequence = ManufacturingQueueSequence;
             copy.ManufacturingProgress = ManufacturingProgress;
             copy.ManufacturingStatus = ManufacturingStatus;
-            copy._legacyProductionType = _legacyProductionType;
             if (ProductionCycles != null)
             {
                 copy.ProductionCycles = new Dictionary<ManufacturingType, ProductionCycle>(
@@ -192,7 +186,6 @@ namespace Rebellion.Game.Units
             }
             copy.ProductionCycleProgress = ProductionCycleProgress;
             copy.ProductionCycleDuration = ProductionCycleDuration;
-            copy.ProductionPointReady = ProductionPointReady;
             copy.ProductionInputReserved = ProductionInputReserved;
             copy.ResourceMaintenanceAllocation = ResourceMaintenanceAllocation;
             copy.ResourceStartupCyclePending = ResourceStartupCyclePending;
@@ -346,30 +339,6 @@ namespace Rebellion.Game.Units
             cycle = new ProductionCycle();
             ProductionCycles.Add(type, cycle);
             return cycle;
-        }
-
-        /// <summary>
-        /// Converts a saved single-output facility's rate and in-progress cycle.
-        /// </summary>
-        internal void RestoreLegacyProduction()
-        {
-            if (_legacyProductionType == ManufacturingType.None || ProductionRates != null)
-                return;
-
-            ProductionRates = new Dictionary<ManufacturingType, int>
-            {
-                [_legacyProductionType] = ProcessRate,
-            };
-            if (ProductionCycleProgress != 0 || ProductionPointReady)
-            {
-                ProductionCycle cycle = GetProductionCycle(_legacyProductionType, create: true);
-                cycle.Progress = ProductionCycleProgress;
-                cycle.PointReady = ProductionPointReady;
-            }
-            _legacyProductionType = ManufacturingType.None;
-            ProcessRate = 0;
-            ProductionCycleProgress = 0;
-            ProductionPointReady = false;
         }
 
         /// <summary>

@@ -56,29 +56,6 @@ namespace Rebellion.Tests.Content
         }
 
         [Test]
-        public void Merge_LegacyProcessRateOverride_OverridesConvertedBaseRate()
-        {
-            const string baseline =
-                "<Buildings><Building><TypeID>yard</TypeID><BuildingType>Shipyard</BuildingType>"
-                + "<ProductionRates><Entry><Key>Ship</Key><Value>4</Value></Entry>"
-                + "<Entry><Key>Building</Key><Value>6</Value></Entry></ProductionRates>"
-                + "</Building></Buildings>";
-            const string overlay =
-                "<Buildings Inherit='true'><Building><TypeID>yard</TypeID><ProcessRate>8</ProcessRate>"
-                + "</Building></Buildings>";
-
-            XElement building = XElement
-                .Parse(ContentXmlOverrides.Merge(baseline, overlay))
-                .Element("Building");
-
-            Assert.IsNull(building.Element("ProcessRate"));
-            CollectionAssert.AreEquivalent(
-                new[] { "Ship8", "Building6" },
-                building.Element("ProductionRates").Elements("Entry").Select(entry => entry.Value)
-            );
-        }
-
-        [Test]
         public void Merge_IndependentScenarioRegistrations_KeepsBoth()
         {
             string baseline =

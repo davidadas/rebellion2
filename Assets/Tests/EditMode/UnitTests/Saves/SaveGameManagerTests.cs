@@ -1290,49 +1290,6 @@ namespace Rebellion.Tests.Managers
         }
 
         [Test]
-        public void LoadGameData_LegacyProductionFields_RestoresOutputAndCycle()
-        {
-            GameRoot game = new GameRoot { Summary = new GameSummary() };
-            game.GetFactions().Add(new Faction { InstanceID = "FNEMP1" });
-            PlanetSector sector = new PlanetSector { InstanceID = "sector" };
-            Planet planet = new Planet
-            {
-                InstanceID = "planet",
-                OwnerInstanceID = "FNEMP1",
-                IsColonized = true,
-                EnergyCapacity = 1,
-            };
-            Building yard = new Building
-            {
-                InstanceID = "yard",
-                OwnerInstanceID = "FNEMP1",
-                BuildingType = BuildingType.Shipyard,
-                ProcessRate = 4,
-                ProductionCycleProgress = 1.5,
-                ProductionPointReady = true,
-                ManufacturingStatus = ManufacturingStatus.Complete,
-            };
-            game.AttachNode(sector, game.Galaxy);
-            game.AttachNode(planet, sector);
-            game.AttachNode(yard, planet);
-            _saveGameManager.SaveGameData(game, _saveFileName);
-            string savePath = _saveGameManager.GetSaveFilePath(_saveFileName);
-            string xml = File.ReadAllText(savePath)
-                .Replace(
-                    "<ProcessRate>4</ProcessRate>",
-                    "<ProductionType>Ship</ProductionType><ProcessRate>4</ProcessRate>"
-                );
-            File.WriteAllText(savePath, xml);
-
-            GameRoot loaded = _saveGameManager.LoadGameData(_saveFileName);
-
-            Building restored = loaded.GetSceneNodeByInstanceID<Building>("yard");
-            Assert.AreEqual(4, restored.GetProductionRate(ManufacturingType.Ship));
-            Assert.AreEqual(1.5, restored.GetProductionCycle(ManufacturingType.Ship).Progress);
-            Assert.IsTrue(restored.GetProductionCycle(ManufacturingType.Ship).PointReady);
-        }
-
-        [Test]
         public void LoadGameData_UnknownElement_SkipsElement()
         {
             GameRoot game = new GameRoot

@@ -349,7 +349,6 @@ namespace Rebellion.Tests.Game.Units
                 },
                 ProductionCycleProgress = 1.5,
                 ProductionCycleDuration = 4,
-                ProductionPointReady = true,
                 ProductionInputReserved = true,
                 ResourceMaintenanceAllocation = 12,
                 ResourceStartupCyclePending = false,
@@ -406,10 +405,6 @@ namespace Rebellion.Tests.Game.Units
             Assert.AreEqual(
                 building.ProductionCycleDuration,
                 deserializedBuilding.ProductionCycleDuration
-            );
-            Assert.AreEqual(
-                building.ProductionPointReady,
-                deserializedBuilding.ProductionPointReady
             );
             Assert.AreEqual(
                 building.ProductionInputReserved,

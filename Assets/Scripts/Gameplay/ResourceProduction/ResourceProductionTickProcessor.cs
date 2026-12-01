@@ -224,7 +224,6 @@ namespace Rebellion.Gameplay
                 && facility.ManufacturingStatus == ManufacturingStatus.Complete
                 && facility.Movement == null
                 && !facility.ProductionInputReserved
-                && !facility.ProductionPointReady
                 && facility.GetParent() is Planet;
         }
 
