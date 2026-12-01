@@ -37,10 +37,12 @@ namespace Rebellion.Tests.Game
                     PlayerDifficultyModifiers = new DifficultyModifiers
                     {
                         ManufacturingSpeedPercent = 115,
+                        ResearchSpeedPercent = 80,
                     },
                     AIDifficultyModifiers = new DifficultyModifiers
                     {
                         ManufacturingSpeedPercent = 120,
+                        ResearchSpeedPercent = 75,
                     },
                     GenerationConfig = TestPackFixture.CreateGenerationConfig(),
                     GarrisonRules = new GarrisonRuleSettings
@@ -57,6 +59,8 @@ namespace Rebellion.Tests.Game
 
             copy.CustomSettings.PlayerDifficultyModifiers.ManufacturingSpeedPercent = 200;
             copy.CustomSettings.AIDifficultyModifiers.ManufacturingSpeedPercent = 200;
+            copy.CustomSettings.PlayerDifficultyModifiers.ResearchSpeedPercent = 200;
+            copy.CustomSettings.AIDifficultyModifiers.ResearchSpeedPercent = 200;
             copy.CustomSettings.GarrisonRules.SupportThreshold = 75;
             copy.CustomSettings.MovementRules.TravelSpeedPercent = 200;
             copy.CustomSettings.GenerationConfig.DisabledEventCategories.Clear();
@@ -169,12 +173,14 @@ namespace Rebellion.Tests.Game
                         MineOutputPercent = 125,
                         MissionSuccessChancePoints = 10,
                         DetectionRatingMultiplier = 1.1,
+                        ResearchSpeedPercent = 75,
                     },
                     AIDifficultyModifiers = new DifficultyModifiers
                     {
                         ManufacturingSpeedPercent = 150,
                         MissionFoilChancePoints = 20,
                         DetectionRatingMultiplier = 1.25,
+                        ResearchSpeedPercent = 50,
                     },
                     GenerationConfig = generationConfig,
                     GarrisonRules = new GarrisonRuleSettings
@@ -236,6 +242,11 @@ namespace Rebellion.Tests.Game
                 "Player detection modifiers should be correctly deserialized."
             );
             Assert.AreEqual(
+                75,
+                deserialized.CustomSettings.PlayerDifficultyModifiers.ResearchSpeedPercent,
+                "Player research modifiers should be correctly deserialized."
+            );
+            Assert.AreEqual(
                 150,
                 deserialized.CustomSettings.AIDifficultyModifiers.ManufacturingSpeedPercent,
                 "AI modifiers should be correctly deserialized."
@@ -249,6 +260,11 @@ namespace Rebellion.Tests.Game
                 1.25,
                 deserialized.CustomSettings.AIDifficultyModifiers.DetectionRatingMultiplier,
                 "AI detection modifiers should be correctly deserialized."
+            );
+            Assert.AreEqual(
+                50,
+                deserialized.CustomSettings.AIDifficultyModifiers.ResearchSpeedPercent,
+                "AI research modifiers should be correctly deserialized."
             );
             Assert.AreEqual(
                 17,
