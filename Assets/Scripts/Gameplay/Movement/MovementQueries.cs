@@ -1609,6 +1609,17 @@ namespace Rebellion.Gameplay
                 return false;
             }
 
+            if (
+                unit is Regiment { ManufacturingStatus: ManufacturingStatus.Complete }
+                && resolvedDestination is CapitalShip ship
+                && unit.GetParent() != ship
+                && ((IMovable)ship).GetTransitMovement() != null
+            )
+            {
+                rejectionReason = $"{ship.GetDisplayName()} is still in transit.";
+                return false;
+            }
+
             if (!CanMoveToUncolonizedPlanet(unit, resolvedDestination))
             {
                 rejectionReason =
