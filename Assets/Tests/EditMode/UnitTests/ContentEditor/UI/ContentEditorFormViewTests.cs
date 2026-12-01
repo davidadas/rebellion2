@@ -3797,6 +3797,9 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.IsTrue(
                 difficulty.Fields.Any(field => field.MemberName == "MissionSuccessChancePoints")
             );
+            Assert.IsTrue(
+                difficulty.Fields.Any(field => field.MemberName == "ResearchSpeedPercent")
+            );
             Assert.IsFalse(
                 pages
                     .Where(node => node.MissionID != null)

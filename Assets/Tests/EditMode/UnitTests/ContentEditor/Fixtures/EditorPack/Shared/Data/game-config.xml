@@ -13,6 +13,7 @@
           <RefineryOutputPercent>50</RefineryOutputPercent>
           <MaintenanceCapacityPercent>100</MaintenanceCapacityPercent>
           <ManufacturingSpeedPercent>75</ManufacturingSpeedPercent>
+          <ResearchSpeedPercent>100</ResearchSpeedPercent>
         </GameModifier>
       </Value>
     </Entry>
@@ -28,6 +29,7 @@
           <RefineryOutputPercent>100</RefineryOutputPercent>
           <MaintenanceCapacityPercent>100</MaintenanceCapacityPercent>
           <ManufacturingSpeedPercent>100</ManufacturingSpeedPercent>
+          <ResearchSpeedPercent>100</ResearchSpeedPercent>
         </GameModifier>
       </Value>
     </Entry>
@@ -43,6 +45,7 @@
           <RefineryOutputPercent>150</RefineryOutputPercent>
           <MaintenanceCapacityPercent>125</MaintenanceCapacityPercent>
           <ManufacturingSpeedPercent>175</ManufacturingSpeedPercent>
+          <ResearchSpeedPercent>100</ResearchSpeedPercent>
         </GameModifier>
       </Value>
     </Entry>
