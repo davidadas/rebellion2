@@ -1392,11 +1392,11 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         bool discarding = false
     )
     {
-        string question = discarding
-            ? "Discard editor changes and keep the disk files?"
-            : "Which version do you want to keep?";
+        string message = $"The editor and disk have different versions of this file.\n\n{file}";
+        if (discarding)
+            message += "\n\nDiscard editor changes and keep the disk files?";
         confirmation.Show(
-            $"The editor and disk have different versions of this file.\n\n{file}\n\n{question}",
+            message,
             discarding ? "Keep disk files" : "Load disk version",
             reload,
             overwrite == null ? null : "Overwrite with edits",
