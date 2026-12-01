@@ -191,9 +191,8 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Construction
                     InstanceID = "shipyard",
                     OwnerInstanceID = _playerFactionId,
                     BuildingType = BuildingType.Shipyard,
-                    ProductionType = ManufacturingType.Ship,
+                    ProductionRates = new() { [ManufacturingType.Ship] = 1 },
                     ManufacturingStatus = ManufacturingStatus.Complete,
-                    ProcessRate = 1,
                 },
                 _planet.Planet
             );
@@ -542,9 +541,8 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Construction
                     InstanceID = "shipyard",
                     OwnerInstanceID = _playerFactionId,
                     BuildingType = BuildingType.Shipyard,
-                    ProductionType = ManufacturingType.Ship,
+                    ProductionRates = new() { [ManufacturingType.Ship] = 1 },
                     ManufacturingStatus = ManufacturingStatus.Complete,
-                    ProcessRate = 1,
                 },
                 _planet.Planet
             );

@@ -56,9 +56,11 @@ internal static class ContentEditorPackValidator
         GameDataCatalog data = pack.GameData;
         string prefix = $"Scenario '{pack.Scenario.ID}': ";
         foreach (Building building in data.Buildings)
-            if (building.ProductionType != ManufacturingType.None && building.ProcessRate == 0)
-                yield return prefix
-                    + $"Building '{building.TypeID}' has a zero production rate and cannot produce units.";
+            if (building.ProductionRates != null)
+                foreach (var output in building.ProductionRates)
+                    if (output.Value == 0)
+                        yield return prefix
+                            + $"Building '{building.TypeID}' has a zero production rate for '{output.Key}'.";
         IEnumerable<IManufacturable> products = data
             .Buildings.Cast<IManufacturable>()
             .Concat(data.CapitalShips)

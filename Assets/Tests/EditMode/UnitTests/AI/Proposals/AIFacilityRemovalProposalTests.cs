@@ -189,6 +189,26 @@ namespace Rebellion.Tests.AI.Proposals
         }
 
         [Test]
+        public void Plan_SurplusShipyardAlsoProducesFacilities_ChoosesSingleOutputYard()
+        {
+            AITurnContext context = CreateContextWithSurplusShipyards(
+                out Planet lowerValue,
+                out Planet higherValue,
+                maintenanceCost: 10
+            );
+            lowerValue.GetChildren<Building>().Single().ProductionRates[
+                ManufacturingType.Building
+            ] = 4;
+
+            AIFacilityRemovalProposal proposal = new AIFacilityRemovalPlanner()
+                .Plan(context)
+                .Cast<AIFacilityRemovalProposal>()
+                .Single();
+
+            Assert.AreSame(higherValue, proposal.Planet);
+        }
+
+        [Test]
         public void Execute_WithMaintenanceDistressAndSurplus_PreservesStrategicFloor()
         {
             AITurnContext context = CreateContextWithSurplusShipyards(

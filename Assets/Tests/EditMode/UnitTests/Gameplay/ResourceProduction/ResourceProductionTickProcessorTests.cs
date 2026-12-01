@@ -419,8 +419,11 @@ namespace Rebellion.Tests.Gameplay
             );
         }
 
-        [Test]
-        public void ProcessTick_PendingProductionFacility_ReceivesAvailableRefinedMaterial()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ProcessTick_PendingProductionFacility_ReservesMaterialOnlyBeforePointIsReady(
+            bool pointReady
+        )
         {
             Building facility = AddCompleteBuilding(
                 _planet,
@@ -439,11 +442,13 @@ namespace Rebellion.Tests.Gameplay
             _planet.AddToManufacturingQueue(queuedBuilding);
             _faction.RequestRefinedMaterial(facility);
             _faction.RefinedMaterialStockpile = 1;
+            facility.GetProductionCycle(ManufacturingType.Building, create: true).PointReady =
+                pointReady;
 
             _system.ProcessTick(_game);
 
-            Assert.AreEqual(0, _faction.RefinedMaterialStockpile);
-            Assert.IsTrue(facility.ProductionInputReserved);
+            Assert.AreEqual(pointReady ? 1 : 0, _faction.RefinedMaterialStockpile);
+            Assert.AreEqual(!pointReady, facility.ProductionInputReserved);
             Assert.IsEmpty(_faction.PendingRefinedMaterialFacilityIDs);
         }
 
@@ -810,7 +815,10 @@ namespace Rebellion.Tests.Gameplay
                 InstanceID = $"BUILDING{++_nextBuildingId}",
                 OwnerInstanceID = planet.GetOwnerInstanceID(),
                 BuildingType = type,
-                ProductionType = productionType,
+                ProductionRates =
+                    productionType == ManufacturingType.None
+                        ? null
+                        : new() { [productionType] = processRate },
                 ProcessRate = processRate,
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };

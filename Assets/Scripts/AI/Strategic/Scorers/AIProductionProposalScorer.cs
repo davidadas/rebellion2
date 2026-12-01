@@ -279,7 +279,10 @@ namespace Rebellion.AI.Scorers
                 return 0;
 
             double placementUtility = GetFacilityPlacementUtility(context, demand);
-            int currentCount = destination.GetTotalBuildingTypeCount(demand.BuildingType);
+            int currentCount = context.StrategicPlan.GetInfrastructureFacilityCount(
+                destination,
+                demand.BuildingType
+            );
             int deficit = Math.Max(1, demand.TargetCount - currentCount);
             double investmentDeficit = deficit / (double)demand.TargetCount;
             double pressure =
@@ -296,14 +299,18 @@ namespace Rebellion.AI.Scorers
                     config.DemandUtility.FacilityInvestment
                 );
 
-            double colonyFoundation = GetColonyFoundationInput(sector, demand.BuildingType);
+            double colonyFoundation = GetColonyFoundationInput(
+                context.StrategicPlan,
+                sector,
+                demand.BuildingType
+            );
             if (colonyFoundation <= 0)
                 pressure += GetPortfolioPressure(context, demand.Kind);
             IReadOnlyList<int> hubTargets = context.StrategicPlan.GetInfrastructureHubTargets(
                 demand.BuildingType
             );
             int sectorFacilityCount = sector.Sum(planet =>
-                planet.GetTotalBuildingTypeCount(demand.BuildingType)
+                context.StrategicPlan.GetInfrastructureFacilityCount(planet, demand.BuildingType)
             );
             pressure += AIUtility.EvaluatePressure(
                 sectorFacilityCount == 0 ? 1 : 0,
@@ -318,6 +325,7 @@ namespace Rebellion.AI.Scorers
                 config.DemandUtility.ColonyFoundation
             );
             pressure += GetFacilityCategoryBalancePressure(
+                context.StrategicPlan,
                 sectors,
                 demand.BuildingType,
                 hubTargets,
@@ -401,10 +409,12 @@ namespace Rebellion.AI.Scorers
         /// <summary>
         /// Returns the normalized need for founding construction capacity in an Outer Rim sector.
         /// </summary>
+        /// <param name="plan">The current industrial plan.</param>
         /// <param name="sector">Owned planets in one sector.</param>
         /// <param name="buildingType">The facility category being evaluated.</param>
         /// <returns>One before the first construction facility and zero otherwise.</returns>
         private static double GetColonyFoundationInput(
+            AIStrategicPlan plan,
             IEnumerable<Planet> sector,
             BuildingType buildingType
         )
@@ -419,7 +429,7 @@ namespace Rebellion.AI.Scorers
             )
                 return 0;
             int count = planets.Sum(planet =>
-                planet.GetTotalBuildingTypeCount(BuildingType.ConstructionFacility)
+                plan.GetInfrastructureFacilityCount(planet, BuildingType.ConstructionFacility)
             );
             return 1 - AIUtility.Fulfillment(count, 1);
         }
@@ -427,12 +437,14 @@ namespace Rebellion.AI.Scorers
         /// <summary>
         /// Calculates pressure favoring the least-developed facility category.
         /// </summary>
+        /// <param name="plan">The current industrial plan.</param>
         /// <param name="sectors">Owned planets grouped by system.</param>
         /// <param name="buildingType">The facility category.</param>
         /// <param name="hubTargets">The ordered desired facility counts for sector hubs.</param>
         /// <param name="consideration">The configured category-balance consideration.</param>
         /// <returns>The centered category-balance pressure.</returns>
         private static double GetFacilityCategoryBalancePressure(
+            AIStrategicPlan plan,
             IReadOnlyCollection<IGrouping<string, Planet>> sectors,
             BuildingType buildingType,
             IReadOnlyList<int> hubTargets,
@@ -446,7 +458,7 @@ namespace Rebellion.AI.Scorers
             foreach (IGrouping<string, Planet> sector in sectors)
             {
                 List<int> facilityCounts = sector
-                    .Select(planet => planet.GetTotalBuildingTypeCount(buildingType))
+                    .Select(planet => plan.GetInfrastructureFacilityCount(planet, buildingType))
                     .OrderByDescending(count => count)
                     .ToList();
                 int hubCount = Math.Min(facilityCounts.Count, hubTargets.Count);
@@ -902,6 +914,7 @@ namespace Rebellion.AI.Scorers
                 return 0;
             string systemId = context.Assessment.GetPlanetSystemId(destination);
             return GetColonyFoundationInput(
+                context.StrategicPlan,
                 context.Assessment.OwnedPlanets.Where(planet =>
                     context.Assessment.GetPlanetSystemId(planet) == systemId
                 ),

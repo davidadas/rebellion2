@@ -237,8 +237,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.PlanetSector
                 InstanceID = "shipyard",
                 OwnerInstanceID = _playerFactionId,
                 BuildingType = BuildingType.Shipyard,
-                ProductionType = ManufacturingType.Ship,
-                ProcessRate = 1,
+                ProductionRates = new() { [ManufacturingType.Ship] = 1 },
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
             _planet.Planet.EnergyCapacity = 1;

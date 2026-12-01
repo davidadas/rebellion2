@@ -114,7 +114,7 @@ namespace Rebellion.Tests.Gameplay
             GameRoot game = CreateOrderTestGame();
             Planet planet = CreateOrderTestPlanet(game, "p1", "empire");
             Building facility = CreateOrderTestConstructionFacility("yard", "empire", 4);
-            facility.ProductionCycleProgress = 1;
+            facility.GetProductionCycle(ManufacturingType.Building, create: true).Progress = 1;
             game.AttachNode(facility, planet);
             Building first = CreateOrderTestBuildingTemplate("first");
             Building second = CreateOrderTestBuildingTemplate("second");
@@ -140,7 +140,7 @@ namespace Rebellion.Tests.Gameplay
             );
             Assert.AreEqual(4, first.ManufacturingProgress);
             Assert.AreEqual(8, second.ManufacturingProgress);
-            Assert.AreEqual(1, facility.ProductionCycleProgress);
+            Assert.AreEqual(1, facility.GetProductionCycle(ManufacturingType.Building).Progress);
         }
 
         [TestCase(1, 6)]
@@ -825,7 +825,7 @@ namespace Rebellion.Tests.Gameplay
             GameRoot game = CreateOrderTestGame();
             Planet planet = CreateOrderTestPlanet(game, "p1", "empire");
             Building yard = CreateOrderTestConstructionFacility("yard", "empire", 4);
-            yard.ProductionCycleProgress = 1;
+            yard.GetProductionCycle(ManufacturingType.Building, create: true).Progress = 1;
             game.AttachNode(yard, planet);
             Building item = CreateOrderTestBuildingTemplate("item");
             item.ConstructionCost = 3;
@@ -871,8 +871,7 @@ namespace Rebellion.Tests.Gameplay
                     InstanceID = $"{planetId}_shipyard",
                     OwnerInstanceID = factionId,
                     BuildingType = BuildingType.Shipyard,
-                    ProductionType = ManufacturingType.Ship,
-                    ProcessRate = 1,
+                    ProductionRates = new() { [ManufacturingType.Ship] = 1 },
                     ManufacturingStatus = ManufacturingStatus.Complete,
                 },
                 planet
@@ -900,8 +899,7 @@ namespace Rebellion.Tests.Gameplay
                     InstanceID = $"{planetId}_training",
                     OwnerInstanceID = factionId,
                     BuildingType = BuildingType.TrainingFacility,
-                    ProductionType = ManufacturingType.Troop,
-                    ProcessRate = 1,
+                    ProductionRates = new() { [ManufacturingType.Troop] = 1 },
                     ManufacturingStatus = ManufacturingStatus.Complete,
                 },
                 planet
@@ -948,8 +946,7 @@ namespace Rebellion.Tests.Gameplay
                 InstanceID = instanceId,
                 OwnerInstanceID = factionId,
                 BuildingType = BuildingType.ConstructionFacility,
-                ProductionType = ManufacturingType.Building,
-                ProcessRate = processRate,
+                ProductionRates = new() { [ManufacturingType.Building] = processRate },
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
         }

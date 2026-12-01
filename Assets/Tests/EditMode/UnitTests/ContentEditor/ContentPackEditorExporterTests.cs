@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using System.Xml;
 using System.Xml.Linq;
 using NUnit.Framework;
+using Rebellion.Game.Units;
 
 namespace Rebellion.Tests.ContentEditor
 {
@@ -79,7 +80,7 @@ namespace Rebellion.Tests.ContentEditor
                 .GetCatalogs()
                 .SelectMany(catalog => catalog.Records)
                 .First(record => record.ID == "BDFA01");
-            project.SetField(building.GetField("ProcessRate"), "0");
+            project.SetField(building.GetProductionRateField(ManufacturingType.Building), "0");
             string archive = Path.Combine(contentRoot, "warning.zip");
 
             IReadOnlyList<string> warnings = await ContentPackEditorExporter.WriteArchiveAsync(

@@ -968,34 +968,37 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
-        public void ResetFieldToInherited_BuildingCategory_RestoresProductionAndUndoesTogether()
+        public void ResetFieldToInherited_ProductionRate_RestoresOnlyTheSelectedOutput()
         {
             WriteFixtureFile(
                 "Data/units.xml",
-                "<Buildings><Building><TypeID>MINE</TypeID><BuildingType>Mine</BuildingType><ProductionType>None</ProductionType></Building></Buildings>"
+                "<Buildings><Building><TypeID>YARD</TypeID><BuildingType>Shipyard</BuildingType>"
+                    + "<ProductionRates><Entry><Key>Ship</Key><Value>4</Value></Entry>"
+                    + "<Entry><Key>Building</Key><Value>6</Value></Entry></ProductionRates>"
+                    + "</Building></Buildings>"
             );
             ContentPackEditorProject project = CreateWorkingProject();
             ContentPackEditorRecord building = project
                 .GetCatalogs()
                 .Single(catalog => catalog.Name == "Buildings")
                 .Records.Single();
-            project.SetField(building.GetField("BuildingType"), "Shipyard");
+            project.SetField(building.GetProductionRateField(ManufacturingType.Ship), "5");
+            project.SetField(building.GetProductionRateField(ManufacturingType.Building), "8");
 
-            project.ResetFieldToInherited(building.GetField("BuildingType"));
+            project.ResetFieldToInherited(building.GetProductionRateField(ManufacturingType.Ship));
 
             building = project
                 .GetCatalogs()
                 .Single(catalog => catalog.Name == "Buildings")
                 .Records.Single();
-            Assert.AreEqual("Mine", building.GetField("BuildingType").Value);
-            Assert.AreEqual("None", building.GetField("ProductionType").Value);
+            Assert.AreEqual("4", building.GetProductionRateField(ManufacturingType.Ship).Value);
+            Assert.AreEqual("8", building.GetProductionRateField(ManufacturingType.Building).Value);
             Assert.IsTrue(project.Undo());
             building = project
                 .GetCatalogs()
                 .Single(catalog => catalog.Name == "Buildings")
                 .Records.Single();
-            Assert.AreEqual("Shipyard", building.GetField("BuildingType").Value);
-            Assert.AreEqual("Ship", building.GetField("ProductionType").Value);
+            Assert.AreEqual("5", building.GetProductionRateField(ManufacturingType.Ship).Value);
         }
 
         [Test]
@@ -1161,15 +1164,9 @@ namespace Rebellion.Tests.ContentEditor
             Assert.AreEqual(value.ToString(), field.Value);
         }
 
-        [TestCase(BuildingType.Mine, ManufacturingType.None)]
-        [TestCase(BuildingType.Shipyard, ManufacturingType.Ship)]
-        [TestCase(BuildingType.TrainingFacility, ManufacturingType.Troop)]
-        [TestCase(BuildingType.ConstructionFacility, ManufacturingType.Building)]
+        [Test]
         [Category("RequiresMedia")]
-        public void SetField_BuildingType_SynchronizesProductionType(
-            BuildingType buildingType,
-            ManufacturingType productionType
-        )
+        public void SetField_BuildingProductionRates_AddsTwoIndependentOutputs()
         {
             ContentPackEditorProject project = ContentEditorTestData.CreateProject(
                 Path.Combine(contentRoot, "WorkingProject")
@@ -1178,14 +1175,25 @@ namespace Rebellion.Tests.ContentEditor
                 project.GetCatalogs().Single(catalog => catalog.Name == "Buildings")
             );
 
-            project.SetField(
-                building.GetField(nameof(Building.BuildingType)),
-                buildingType.ToString()
-            );
+            project.SetField(building.GetProductionRateField(ManufacturingType.Ship), "4");
+            project.SetField(building.GetProductionRateField(ManufacturingType.Building), "6");
 
+            XElement rates = building.Element.Element(nameof(Building.ProductionRates));
             Assert.AreEqual(
-                productionType.ToString(),
-                building.GetField(nameof(Building.ProductionType)).Value
+                "4",
+                rates
+                    .Elements("Entry")
+                    .Single(entry => (string)entry.Element("Key") == "Ship")
+                    .Element("Value")
+                    .Value
+            );
+            Assert.AreEqual(
+                "6",
+                rates
+                    .Elements("Entry")
+                    .Single(entry => (string)entry.Element("Key") == "Building")
+                    .Element("Value")
+                    .Value
             );
         }
 

@@ -223,6 +223,10 @@ namespace Rebellion.AI.Proposals
                 && BuildingToRemove.GetOwnerInstanceID() == context.Faction.InstanceID
                 && BuildingToRemove.GetBuildingType() != BuildingType.Headquarters
                 && BuildingToRemove.Movement == null
+                && (
+                    !BuildingToRemove.HasAdditionalProductionOutputs()
+                    || !Destination.HasQueuedProductionDependingOn(BuildingToRemove)
+                )
                 && BuildingToRemove.ManufacturingStatus
                     is ManufacturingStatus.Building
                         or ManufacturingStatus.Complete

@@ -340,6 +340,10 @@ namespace Rebellion.AI.Planners
         )
         {
             double weight = context.Game.Config.AI.Selection.MaintenanceRecovery.ProductionWeight;
+            List<Building> facilities = units
+                .OfType<Building>()
+                .Where(building => building.ManufacturingStatus == ManufacturingStatus.Complete)
+                .ToList();
             foreach (
                 BuildingType type in new[]
                 {
@@ -349,39 +353,37 @@ namespace Rebellion.AI.Planners
                 }
             )
             {
-                List<IManufacturable> facilities = units
-                    .OfType<Building>()
-                    .Where(building =>
-                        building.BuildingType == type
-                        && building.ManufacturingStatus == ManufacturingStatus.Complete
-                    )
-                    .Cast<IManufacturable>()
-                    .ToList();
                 AddRequirement(
                     contributions,
-                    facilities,
+                    facilities
+                        .Where(building => building.BuildingType == type)
+                        .Cast<IManufacturable>()
+                        .ToList(),
                     context.StrategicPlan.GetInfrastructureTarget(type),
                     weight,
                     _ => 1
                 );
-                foreach (var group in facilities.GroupBy(unit => unit.GetParentOfType<Planet>()))
+            }
+
+            foreach (
+                var group in facilities
+                    .Where(building => building.ProductionRates is { Count: > 0 })
+                    .GroupBy(building => building.GetParentOfType<Planet>())
+            )
+            {
+                if (group.Key == null)
+                    continue;
+                List<IManufacturable> supply = group.Cast<IManufacturable>().ToList();
+                foreach (var entry in group.Key.GetManufacturingQueue())
                 {
-                    Planet planet = group.Key;
-                    ManufacturingType production = ((Building)group.First()).ProductionType;
-                    bool busy =
-                        planet != null
-                        && planet
-                            .GetManufacturingQueue()
-                            .TryGetValue(production, out List<IManufacturable> queue)
-                        && queue.Count > 0;
-                    if (!busy)
+                    if (entry.Value.Count == 0)
                         continue;
                     AddRequirement(
                         contributions,
-                        group.ToList(),
-                        group.Sum(unit => ((Building)unit).GetProcessRate()),
+                        supply,
+                        group.Sum(building => building.GetProductionRate(entry.Key)),
                         weight,
-                        unit => ((Building)unit).GetProcessRate()
+                        unit => ((Building)unit).GetProductionRate(entry.Key)
                     );
                 }
             }

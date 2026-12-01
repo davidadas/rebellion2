@@ -229,11 +229,18 @@ namespace Rebellion.Tests.Game.Units
         }
 
         [Test]
-        public void GetProductionType_ValidProductionType_ReturnsCorrectType()
+        public void GetProductionRate_MultipleOutputs_ReturnsMatchingRate()
         {
-            Building building = new Building { ProductionType = ManufacturingType.Building };
+            Building building = new Building
+            {
+                ProductionRates = new()
+                {
+                    [ManufacturingType.Building] = 4,
+                    [ManufacturingType.Ship] = 2,
+                },
+            };
 
-            Assert.AreEqual(ManufacturingType.Building, building.GetProductionType());
+            Assert.AreEqual(2, building.GetProductionRate(ManufacturingType.Ship));
         }
 
         [Test]
@@ -319,7 +326,6 @@ namespace Rebellion.Tests.Game.Units
                 ResearchOrder = 3,
                 ResearchDifficulty = 24,
                 BuildingType = BuildingType.Mine,
-                ProcessRate = 20,
                 Bombardment = 5,
                 WeaponStrength = 10,
                 ShieldStrength = 15,
@@ -330,7 +336,17 @@ namespace Rebellion.Tests.Game.Units
                 ManufacturingQueueSequence = 7,
                 ManufacturingProgress = 50,
                 ManufacturingStatus = ManufacturingStatus.Building,
-                ProductionType = ManufacturingType.Building,
+                ProcessRate = 20,
+                ProductionRates = new()
+                {
+                    [ManufacturingType.Building] = 4,
+                    [ManufacturingType.Ship] = 2,
+                },
+                ProductionCycles = new()
+                {
+                    [ManufacturingType.Building] = new ProductionCycle { Progress = 0.5 },
+                    [ManufacturingType.Ship] = new ProductionCycle { PointReady = true },
+                },
                 ProductionCycleProgress = 1.5,
                 ProductionCycleDuration = 4,
                 ProductionPointReady = true,
@@ -372,7 +388,17 @@ namespace Rebellion.Tests.Game.Units
                 deserializedBuilding.ManufacturingProgress
             );
             Assert.AreEqual(building.ManufacturingStatus, deserializedBuilding.ManufacturingStatus);
-            Assert.AreEqual(building.ProductionType, deserializedBuilding.ProductionType);
+            CollectionAssert.AreEquivalent(
+                building.ProductionRates,
+                deserializedBuilding.ProductionRates
+            );
+            Assert.AreEqual(
+                0.5,
+                deserializedBuilding.GetProductionCycle(ManufacturingType.Building).Progress
+            );
+            Assert.IsTrue(
+                deserializedBuilding.GetProductionCycle(ManufacturingType.Ship).PointReady
+            );
             Assert.AreEqual(
                 building.ProductionCycleProgress,
                 deserializedBuilding.ProductionCycleProgress

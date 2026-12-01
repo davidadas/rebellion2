@@ -1041,8 +1041,7 @@ namespace Rebellion.Tests.Gameplay
                         type == ManufacturingType.Troop
                             ? BuildingType.TrainingFacility
                             : BuildingType.ConstructionFacility,
-                    ProductionType = type,
-                    ProcessRate = 1,
+                    ProductionRates = type == ManufacturingType.None ? null : new() { [type] = 1 },
                     ManufacturingStatus = ManufacturingStatus.Complete,
                 },
                 planet

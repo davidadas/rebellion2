@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Xml.Linq;
 using NUnit.Framework;
+using Rebellion.Game.Units;
 
 namespace Rebellion.Tests.ContentEditor
 {
@@ -339,7 +340,7 @@ namespace Rebellion.Tests.ContentEditor
             ContentPackEditorProject project = CreateLoadableProject();
             ContentPackEditorField field = Records(project)
                 .First(item => item.ID == "BDFA01")
-                .GetField("ProcessRate");
+                .GetProductionRateField(ManufacturingType.Building);
             string previous = field.Value;
 
             Assert.Throws<ArgumentException>(() => project.SetField(field, "-1"));
@@ -398,7 +399,9 @@ namespace Rebellion.Tests.ContentEditor
         {
             ContentPackEditorProject project = CreateLoadableProject();
             project.SetField(
-                Records(project).First(item => item.ID == "BDFA01").GetField("ProcessRate"),
+                Records(project)
+                    .First(item => item.ID == "BDFA01")
+                    .GetProductionRateField(ManufacturingType.Building),
                 "0"
             );
             ContentPackEditorStorage.Save(project);

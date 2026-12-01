@@ -17,8 +17,10 @@ other repeatable unit catalogs, their file is selected by the pack's `BuildingsP
       <String>FACTION_EXAMPLE</String>
     </ManufacturingFactionInstanceIDs>
     <BuildingType>Shipyard</BuildingType>
-    <ProductionType>Ship</ProductionType>
-    <ProcessRate>6</ProcessRate>
+    <ProductionRates>
+      <Entry><Key>Ship</Key><Value>6</Value></Entry>
+      <Entry><Key>Building</Key><Value>4</Value></Entry>
+    </ProductionRates>
     <ConstructionCost>40</ConstructionCost>
     <MaintenanceCost>20</MaintenanceCost>
     <ResearchOrder>0</ResearchOrder>
@@ -35,8 +37,8 @@ behavior.
 
 | Field | Purpose |
 | --- | --- |
-| `ProductionType` | What the facility produces: `Ship`, `Building`, `Troop`, or `None`. |
-| `ProcessRate` | Ticks between production points or resource-processing cycles. Lower positive values are faster. |
+| `ProductionRates` | Cycle length for each output (`Ship`, `Building`, or `Troop`). Lower positive values are faster. Zero disables that output. |
+| `ProcessRate` | Cycle length for a mine or refinery. |
 | `Bombardment` | Bombardment value supplied by the facility. |
 | `ShieldStrength` | Planetary shield strength supplied by a defense facility. |
 | `WeaponPower` | Strength of a planetary defense weapon. |
@@ -44,11 +46,13 @@ behavior.
 | `ProtectedUnitTypeIDs` | Unit types protected by a unit-specific shield facility. |
 | `Upgrades` | Facility `TypeID` values that may replace this facility as authored upgrades. |
 
-`ProductionModifier` is loaded and preserved but is not currently consumed by production
-resolution. Do not use it as a substitute for `ProcessRate`.
+Each output advances its own queue when it has work. One facility with two outputs uses one energy
+slot and pays its maintenance cost once. Mods can override a single entry by its `Key`.
 
-Resource facilities use the same `ProcessRate` field. Their exact resource inputs and outputs are
-controlled by `BuildingType` and the game configuration rather than additional per-entry fields.
+`ProductionModifier` is a legacy field retained for pack compatibility.
+
+`BuildingType` controls category-specific behavior such as ship repairs. For mines and refineries,
+the category and game configuration determine their resource inputs and outputs.
 
 ## Starting facilities
 

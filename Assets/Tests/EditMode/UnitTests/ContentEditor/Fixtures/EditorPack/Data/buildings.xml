@@ -8,7 +8,6 @@
     <DisplayImagePath>Pack/Factions/Alliance/Strategy/UI/Shared/galaxy-hq-icon</DisplayImagePath>
     <SmallDisplayImagePath>Pack/Factions/Alliance/Strategy/UI/Shared/galaxy-hq-icon</SmallDisplayImagePath>
     <InTransitSmallImagePath>Pack/Factions/Alliance/Strategy/UI/Shared/galaxy-hq-icon</InTransitSmallImagePath>
-    <ProductionType>None</ProductionType>
     <ConstructionCost>0</ConstructionCost>
     <MaintenanceCost>0</MaintenanceCost>
     <Bombardment>0</Bombardment>
@@ -44,11 +43,15 @@
       </EncyclopediaEntryStat>
     </EncyclopediaStats>
     <EncyclopediaDescription>Construction yards convert refined materials into facilities.  Construction yards are used to build all types of facilities on any system controlled by your side.  Construction yards are deployed on systems.  In order to deploy a construction yard on a system, there must be at least one free energy point there.</EncyclopediaDescription>
-    <ProductionType>Building</ProductionType>
     <ConstructionCost>10</ConstructionCost>
     <MaintenanceCost>10</MaintenanceCost>
     <Bombardment>3</Bombardment>
-    <ProcessRate>4</ProcessRate>
+    <ProductionRates>
+      <Entry>
+        <Key>Building</Key>
+        <Value>4</Value>
+      </Entry>
+    </ProductionRates>
     <Upgrades></Upgrades>
     <ResearchOrder>0</ResearchOrder>
     <ResearchDifficulty>0</ResearchDifficulty>

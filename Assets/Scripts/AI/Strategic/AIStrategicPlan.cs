@@ -595,7 +595,7 @@ namespace Rebellion.AI
             int needed = Math.Max(
                 0,
                 targetCount
-                    - planet.GetTotalBuildingTypeCount(buildingType)
+                    - GetInfrastructureFacilityCount(planet, buildingType)
                     - GetConstructionSpace(
                         planet,
                         buildingType,
@@ -625,6 +625,7 @@ namespace Rebellion.AI
                 .GetChildren<Building>()
                 .Where(building =>
                     building.BuildingType is BuildingType.Mine or BuildingType.Refinery
+                    && !building.HasAdditionalProductionOutputs()
                     && building.GetOwnerInstanceID() == planet.GetOwnerInstanceID()
                     && building.IsEnabled
                     && building.ManufacturingStatus == ManufacturingStatus.Complete
@@ -649,13 +650,15 @@ namespace Rebellion.AI
             var faction = _game.GetFactionByOwnerInstanceID(planet.GetOwnerInstanceID());
             int upcomingFacilities = Math.Min(
                 1,
-                Math.Max(0, targetCount - planet.GetTotalBuildingTypeCount(buildingType))
+                Math.Max(0, targetCount - GetInfrastructureFacilityCount(planet, buildingType))
             );
             List<Building> templates = faction
                 .GetUnlockedTechnologies(ManufacturingType.Building)
                 .Select(technology => technology.GetReference())
                 .OfType<Building>()
-                .Where(building => building.BuildingType == buildingType)
+                .Where(building =>
+                    building.BuildingType == buildingType && building.GetProcessRate() > 0
+                )
                 .ToList();
             if (templates.Count == 0)
             {
@@ -816,7 +819,7 @@ namespace Rebellion.AI
             int targetCount
         )
         {
-            int currentCount = planet?.GetTotalBuildingTypeCount(buildingType) ?? 0;
+            int currentCount = GetInfrastructureFacilityCount(planet, buildingType);
             int maximumTarget = Math.Min(targetCount, planet?.EnergyCapacity ?? 0);
             for (int candidate = maximumTarget; candidate > currentCount; candidate--)
             {
@@ -839,6 +842,20 @@ namespace Rebellion.AI
                     false,
                     plannedInfrastructureCount: targetCount
                 )
+            );
+        }
+
+        /// <summary>
+        /// Counts facilities at a planet that supply the output required by a hub target.
+        /// </summary>
+        /// <param name="planet">The planet whose committed facilities are counted.</param>
+        /// <param name="buildingType">The category used to identify the hub's output.</param>
+        /// <returns>The number of facilities supplying the output or committed to supply it.</returns>
+        internal int GetInfrastructureFacilityCount(Planet planet, BuildingType buildingType)
+        {
+            return _assessment.GetCommittedProductionFacilityCount(
+                planet,
+                Building.GetCategoryProductionType(buildingType)
             );
         }
 
@@ -908,7 +925,7 @@ namespace Rebellion.AI
             List<int> facilityCounts =
                 planets
                     ?.Where(planet => planet != null)
-                    .Select(planet => planet.GetTotalBuildingTypeCount(buildingType))
+                    .Select(planet => GetInfrastructureFacilityCount(planet, buildingType))
                     .OrderByDescending(count => count)
                     .ToList()
                 ?? new List<int>();
@@ -1006,7 +1023,7 @@ namespace Rebellion.AI
                         false,
                         acquiring: true,
                         plannedInfrastructureCount: target
-                    ) >= Math.Max(0, target - planet.GetTotalBuildingTypeCount(type))
+                    ) >= Math.Max(0, target - GetInfrastructureFacilityCount(planet, type))
                 )
                     benefit = 1;
                 value = Math.Max(value, benefit * Math.Min(1, deficit / (double)target));
@@ -1040,7 +1057,7 @@ namespace Rebellion.AI
         {
             return planet?.IsDestroyed == false
                 && Math.Max(
-                    planet.GetTotalBuildingTypeCount(BuildingType.ConstructionFacility),
+                    GetInfrastructureFacilityCount(planet, BuildingType.ConstructionFacility),
                     GetAllocatedInfrastructureTarget(planet, BuildingType.ConstructionFacility)
                 ) > 1;
         }
@@ -1049,11 +1066,14 @@ namespace Rebellion.AI
         /// Identifies the next sector investment from built, queued, and selected primary hub capacity.
         /// </summary>
         /// <param name="destination">A planet identifying the sector to develop.</param>
-        /// <param name="selectedBuildings">Additional facilities reserved during this selection pass.</param>
+        /// <param name="selectedProductionFacilities">Additional committed outputs during selection.</param>
         /// <returns>The next facility category and the fraction of the paired hubs already covered.</returns>
         internal (BuildingType NextType, double Completion) GetInfrastructureDevelopmentStep(
             Planet destination,
-            IReadOnlyDictionary<string, Dictionary<BuildingType, int>> selectedBuildings
+            IReadOnlyDictionary<
+                string,
+                Dictionary<ManufacturingType, int>
+            > selectedProductionFacilities
         )
         {
             if (destination == null)
@@ -1066,12 +1086,12 @@ namespace Rebellion.AI
             var construction = GetPrimaryInfrastructureProgress(
                 planets,
                 BuildingType.ConstructionFacility,
-                selectedBuildings
+                selectedProductionFacilities
             );
             var shipyards = GetPrimaryInfrastructureProgress(
                 planets,
                 BuildingType.Shipyard,
-                selectedBuildings
+                selectedProductionFacilities
             );
             int hubCount = 0;
             double completion = 0;
@@ -1100,12 +1120,15 @@ namespace Rebellion.AI
         /// </summary>
         /// <param name="planets">Owned planets in one sector.</param>
         /// <param name="buildingType">The industrial category to measure.</param>
-        /// <param name="selectedBuildings">Additional facilities reserved during this selection pass.</param>
+        /// <param name="selectedProductionFacilities">Additional committed outputs during selection.</param>
         /// <returns>The committed count and achievable primary target.</returns>
         private (int Committed, int Target) GetPrimaryInfrastructureProgress(
             IEnumerable<Planet> planets,
             BuildingType buildingType,
-            IReadOnlyDictionary<string, Dictionary<BuildingType, int>> selectedBuildings
+            IReadOnlyDictionary<
+                string,
+                Dictionary<ManufacturingType, int>
+            > selectedProductionFacilities
         )
         {
             int preferred = GetInfrastructureHubTargets(buildingType).FirstOrDefault();
@@ -1119,11 +1142,14 @@ namespace Rebellion.AI
             foreach (Planet planet in candidates)
             {
                 int target = GetAllocatedInfrastructureTarget(planet, buildingType);
-                int committed = planet.GetTotalBuildingTypeCount(buildingType);
+                int committed = GetInfrastructureFacilityCount(planet, buildingType);
                 if (
-                    selectedBuildings != null
-                    && selectedBuildings.TryGetValue(planet.InstanceID, out var selected)
-                    && selected.TryGetValue(buildingType, out int count)
+                    selectedProductionFacilities != null
+                    && selectedProductionFacilities.TryGetValue(planet.InstanceID, out var selected)
+                    && selected.TryGetValue(
+                        Building.GetCategoryProductionType(buildingType),
+                        out int count
+                    )
                 )
                     committed += count;
                 if (preferred > 0 && committed >= preferred)
@@ -1151,7 +1177,7 @@ namespace Rebellion.AI
             int preferredCount
         )
         {
-            int committed = planet?.GetTotalBuildingTypeCount(buildingType) ?? 0;
+            int committed = GetInfrastructureFacilityCount(planet, buildingType);
             int target = Math.Min(
                 Math.Max(0, preferredCount),
                 committed
@@ -1208,7 +1234,11 @@ namespace Rebellion.AI
                     buildingType,
                     false,
                     plannedInfrastructureCount: targetCount
-                ) >= Math.Max(0, targetCount - planet.GetTotalBuildingTypeCount(buildingType));
+                )
+                    >= Math.Max(
+                        0,
+                        targetCount - GetInfrastructureFacilityCount(planet, buildingType)
+                    );
         }
 
         /// <summary>
@@ -1257,12 +1287,14 @@ namespace Rebellion.AI
         /// <param name="buildingType">The building category being placed.</param>
         /// <param name="isEmergencyDefense">Whether an immediate defense may precede unfinished industry.</param>
         /// <param name="selectedBuildings">Building counts already accepted for this destination during selection.</param>
+        /// <param name="selectedProductionFacilities">Production outputs supplied by the accepted buildings.</param>
         /// <returns>The uncommitted space available to this building category.</returns>
         public int GetAvailableConstructionSpace(
             Planet planet,
             BuildingType buildingType,
             bool isEmergencyDefense = false,
-            IReadOnlyDictionary<BuildingType, int> selectedBuildings = null
+            IReadOnlyDictionary<BuildingType, int> selectedBuildings = null,
+            IReadOnlyDictionary<ManufacturingType, int> selectedProductionFacilities = null
         )
         {
             int reclaimed =
@@ -1273,8 +1305,13 @@ namespace Rebellion.AI
                     : 0;
             return Math.Max(
                 0,
-                GetConstructionSpace(planet, buildingType, isEmergencyDefense, selectedBuildings)
-                    + reclaimed
+                GetConstructionSpace(
+                    planet,
+                    buildingType,
+                    isEmergencyDefense,
+                    selectedBuildings,
+                    selectedProductionFacilities: selectedProductionFacilities
+                ) + reclaimed
             );
         }
 
@@ -1464,6 +1501,7 @@ namespace Rebellion.AI
         /// <param name="selectedBuildings">Building counts already accepted for this destination.</param>
         /// <param name="acquiring">Whether to evaluate a neutral planet's industrial layout after acquisition.</param>
         /// <param name="plannedInfrastructureCount">The prospective completed facility target, or zero when adding one facility.</param>
+        /// <param name="selectedProductionFacilities">Production outputs supplied by the accepted buildings.</param>
         /// <returns>The signed remaining space before clamping an overcommitted layout.</returns>
         private int GetConstructionSpace(
             Planet planet,
@@ -1471,7 +1509,8 @@ namespace Rebellion.AI
             bool isEmergencyDefense,
             IReadOnlyDictionary<BuildingType, int> selectedBuildings = null,
             bool acquiring = false,
-            int plannedInfrastructureCount = 0
+            int plannedInfrastructureCount = 0,
+            IReadOnlyDictionary<ManufacturingType, int> selectedProductionFacilities = null
         )
         {
             if (
@@ -1494,19 +1533,21 @@ namespace Rebellion.AI
                         available -= Math.Max(
                             0,
                             target.Value
-                                - planet.GetTotalBuildingTypeCount(target.Key)
-                                - GetSelectedBuildingCount(selectedBuildings, target.Key)
+                                - GetInfrastructureFacilityCount(planet, target.Key)
+                                - (
+                                    selectedProductionFacilities?.GetValueOrDefault(
+                                        Building.GetCategoryProductionType(target.Key)
+                                    )
+                                    ?? 0
+                                )
                         );
 
             bool protectsLayout =
                 IsInfrastructureType(buildingType)
                 || _infrastructureTargetsByPlanetId.ContainsKey(planet.InstanceID)
-                || planet
-                    .GetAllBuildings()
-                    .Any(building =>
-                        building.GetOwnerInstanceID() == planet.GetOwnerInstanceID()
-                        && IsInfrastructureType(building.BuildingType)
-                    )
+                || GetInfrastructureFacilityCount(planet, BuildingType.ConstructionFacility) > 0
+                || GetInfrastructureFacilityCount(planet, BuildingType.Shipyard) > 0
+                || GetInfrastructureFacilityCount(planet, BuildingType.TrainingFacility) > 0
                 || _assessment.IsPriorityDefensePlanet(planet)
                 || _assessment.IsPlanetThreatened(planet)
                 || _assessment.GetHostileFleets(planet).Any();
@@ -1516,7 +1557,7 @@ namespace Rebellion.AI
                     && (
                         plannedInfrastructureCount > 0
                             ? plannedInfrastructureCount
-                            : planet.GetTotalBuildingTypeCount(buildingType) + 1
+                            : GetInfrastructureFacilityCount(planet, buildingType) + 1
                     ) > 1;
             int shieldDeficit = protectsLayout
                 ? Math.Max(
@@ -1912,12 +1953,14 @@ namespace Rebellion.AI
             {
                 foreach (Building building in _assessment.GetPlanetBuildings(planet))
                 {
-                    BuildingType type = building.GetBuildingType();
-                    if (
-                        building.GetOwnerInstanceID() == planet.GetOwnerInstanceID()
-                        && _infrastructureCounts.ContainsKey(type)
-                    )
-                        _infrastructureCounts[type]++;
+                    if (!building.IsEnabled || building.OwnerInstanceID != planet.OwnerInstanceID)
+                        continue;
+
+                    foreach (BuildingType type in types)
+                        if (
+                            building.GetProductionRate(Building.GetCategoryProductionType(type)) > 0
+                        )
+                            _infrastructureCounts[type]++;
                 }
             }
 

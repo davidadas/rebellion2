@@ -151,8 +151,10 @@ namespace Rebellion.Tests.Gameplay
                     InstanceID = instanceId,
                     OwnerInstanceID = _factionId,
                     BuildingType = buildingType,
-                    ProductionType = productionType,
-                    ProcessRate = productionType == ManufacturingType.None ? 0 : 1,
+                    ProductionRates =
+                        productionType == ManufacturingType.None
+                            ? null
+                            : new() { [productionType] = 1 },
                     ManufacturingStatus = ManufacturingStatus.Complete,
                 },
                 _planet

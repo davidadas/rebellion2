@@ -197,8 +197,10 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Advisor
                     InstanceID = instanceId + "_training",
                     OwnerInstanceID = ownerInstanceId,
                     ManufacturingStatus = ManufacturingStatus.Complete,
-                    ProductionType = manufacturingType,
-                    ProcessRate = 10,
+                    ProductionRates =
+                        manufacturingType == ManufacturingType.None
+                            ? null
+                            : new() { [manufacturingType] = 10 },
                 }
             );
             return planet;

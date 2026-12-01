@@ -195,9 +195,11 @@ namespace Rebellion.Gameplay
                 || !ReferenceEquals(registeredReplacement, replacement)
                 || replacement.GetParent() != destination
                 || replacement.GetOwnerInstanceID() != ownerInstanceId
+                || !replacement.IsEnabled
                 || replacement.GetManufacturingStatus() != ManufacturingStatus.Complete
                 || replacement.Movement != null
                 || !replacement.CanUpgradeTo(template)
+                || destination.HasQueuedProductionDependingOn(replacement)
             )
                 return false;
 

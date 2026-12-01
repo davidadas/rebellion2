@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using NUnit.Framework;
+using Rebellion.Game.Units;
 using UnityEngine;
 
 namespace Rebellion.Tests.ContentEditor.Publishing
@@ -113,10 +114,8 @@ namespace Rebellion.Tests.ContentEditor.Publishing
             ContentPackEditorRecord building = project
                 .GetCatalogs()
                 .SelectMany(catalog => catalog.Records)
-                .First(record =>
-                    record.Kind == "Building" && record.GetField("ProcessRate").Value != "0"
-                );
-            project.SetField(building.GetField("ProcessRate"), "0");
+                .First(record => record.ID == "BDFA01");
+            project.SetField(building.GetProductionRateField(ManufacturingType.Building), "0");
             string destination = Path.Combine(contentRoot, "release.zip");
             File.WriteAllText(destination, "existing release");
             if (!canceled)
@@ -136,7 +135,10 @@ namespace Rebellion.Tests.ContentEditor.Publishing
                 );
             Assert.That(File.ReadAllText(destination), Is.EqualTo("existing release"));
             Assert.That(project.IsDirty, Is.True);
-            Assert.That(building.GetField("ProcessRate").Value, Is.EqualTo("0"));
+            Assert.That(
+                building.GetProductionRateField(ManufacturingType.Building).Value,
+                Is.EqualTo("0")
+            );
         }
 
         [Test]

@@ -224,7 +224,10 @@ namespace Rebellion.AI.Scorers
                     )
                 )
                 .ThenByDescending(candidate =>
-                    _context.Assessment.GetPlanetBuildingCount(candidate.Planet, buildingType)
+                    _context.StrategicPlan.GetInfrastructureFacilityCount(
+                        candidate.Planet,
+                        buildingType
+                    )
                 )
                 .ThenBy(candidate => GetFacilityAssignmentTier(candidate.Planet, buildingType))
                 .ThenBy(candidate =>
@@ -270,7 +273,10 @@ namespace Rebellion.AI.Scorers
             Func<Planet, int> availableEnergy
         )
         {
-            int existingCount = _context.Assessment.GetPlanetBuildingCount(planet, buildingType);
+            int existingCount = _context.StrategicPlan.GetInfrastructureFacilityCount(
+                planet,
+                buildingType
+            );
             int freeEnergy = Math.Max(0, availableEnergy?.Invoke(planet) ?? 0);
             return Math.Min(Math.Max(0, targetCount), existingCount + freeEnergy);
         }
@@ -284,7 +290,7 @@ namespace Rebellion.AI.Scorers
         private int GetFacilityAssignmentTier(Planet planet, BuildingType buildingType)
         {
             int targetFacilityCount = Math.Max(
-                _context.Assessment.GetPlanetBuildingCount(planet, buildingType),
+                _context.StrategicPlan.GetInfrastructureFacilityCount(planet, buildingType),
                 _context.StrategicPlan.GetAllocatedInfrastructureTarget(planet, buildingType)
             );
             int otherFacilityCount = GetOtherProductionFacilityCount(planet, buildingType);
@@ -317,7 +323,7 @@ namespace Rebellion.AI.Scorers
                 .Where(type => type != buildingType)
                 .Sum(type =>
                     Math.Max(
-                        _context.Assessment.GetPlanetBuildingCount(planet, type),
+                        _context.StrategicPlan.GetInfrastructureFacilityCount(planet, type),
                         _context.StrategicPlan.GetAllocatedInfrastructureTarget(planet, type)
                     )
                 );

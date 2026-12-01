@@ -67,8 +67,7 @@ namespace Rebellion.Tests.Gameplay
                 InstanceID = "SHIPYARD1",
                 OwnerInstanceID = "EMPIRE",
                 BuildingType = BuildingType.ConstructionFacility,
-                ProductionType = ManufacturingType.Building,
-                ProcessRate = 1,
+                ProductionRates = new() { [ManufacturingType.Building] = 1 },
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
             _game.AttachNode(_shipyard, _coruscant);
@@ -203,6 +202,75 @@ namespace Rebellion.Tests.Gameplay
             );
             Assert.AreSame(destination, replacement.GetParent());
             Assert.IsEmpty(_coruscant.GetManufacturingQueue());
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void StartBuildingUpgrade_MixedOutputWithQueuedTroops_RequiresWorkingTroopBackup(
+            bool hasTroopBackup
+        )
+        {
+            Planet destination = CreateOrderTestPlanet(_game, "destination", "EMPIRE");
+            Building replacement = new Building
+            {
+                InstanceID = "mixed-yard",
+                OwnerInstanceID = "EMPIRE",
+                BuildingType = BuildingType.Shipyard,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                ProductionRates = new()
+                {
+                    [ManufacturingType.Ship] = 5,
+                    [ManufacturingType.Troop] = 3,
+                },
+            };
+            Building template = CreateOrderTestBuildingTemplate("advanced-yard");
+            template.BuildingType = BuildingType.Shipyard;
+            template.ProductionRates = new() { [ManufacturingType.Ship] = 2 };
+            replacement.Upgrades.Add(template.TypeID);
+            _game.AttachNode(replacement, destination);
+            _game.AttachNode(
+                new Building
+                {
+                    InstanceID = "backup-yard",
+                    OwnerInstanceID = "EMPIRE",
+                    BuildingType = BuildingType.Shipyard,
+                    ManufacturingStatus = ManufacturingStatus.Complete,
+                    ProductionRates = new()
+                    {
+                        [ManufacturingType.Ship] = 5,
+                        [ManufacturingType.Troop] = hasTroopBackup ? 3 : 0,
+                    },
+                },
+                destination
+            );
+            Regiment regiment = new Regiment
+            {
+                InstanceID = "queued-regiment",
+                OwnerInstanceID = "EMPIRE",
+                ConstructionCost = 10,
+            };
+            Assert.IsTrue(_manager.Enqueue(destination, regiment, destination));
+            regiment.ManufacturingProgress = 3;
+
+            bool started = _manager.StartBuildingUpgrade(
+                _coruscant,
+                template,
+                destination,
+                replacement,
+                "EMPIRE",
+                100,
+                0,
+                out _,
+                out _
+            );
+            new ManufacturingTickProcessor(_manager, _movement).ProcessTick(_game);
+
+            Assert.AreEqual(hasTroopBackup, started);
+            CollectionAssert.AreEqual(
+                new[] { regiment },
+                destination.GetManufacturingQueue()[ManufacturingType.Troop]
+            );
+            Assert.AreEqual(3, regiment.ManufacturingProgress);
         }
 
         [TestCase(true)]
@@ -481,15 +549,14 @@ namespace Rebellion.Tests.Gameplay
         [Test]
         public void ProcessTick_OverflowProgress_CarriesToNextItem()
         {
-            _shipyard.ProcessRate = 1;
+            _shipyard.ProductionRates[ManufacturingType.Building] = 1;
 
             Building _shipyard2 = new Building
             {
                 InstanceID = "SHIPYARD2",
                 OwnerInstanceID = "EMPIRE",
                 BuildingType = BuildingType.ConstructionFacility,
-                ProductionType = ManufacturingType.Building,
-                ProcessRate = 1,
+                ProductionRates = new() { [ManufacturingType.Building] = 1 },
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
             _game.AttachNode(_shipyard2, _coruscant);
@@ -766,9 +833,45 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void ProcessTick_OneFacilitySuppliesTwoQueues_AdvancesEachAtItsOwnRate()
+        {
+            _shipyard.ProductionRates[ManufacturingType.Building] = 2;
+            _shipyard.ProductionRates[ManufacturingType.Ship] = 3;
+            Building mine = new Building
+            {
+                InstanceID = "QUEUED_MINE",
+                OwnerInstanceID = _empire.InstanceID,
+                BuildingType = BuildingType.Mine,
+                ConstructionCost = 10,
+                BaseBuildSpeed = 1,
+            };
+            Assert.IsTrue(_manager.Enqueue(_coruscant, mine, _coruscant));
+            Starfighter fighter = new Starfighter
+            {
+                InstanceID = "QUEUED_FIGHTER",
+                OwnerInstanceID = _empire.InstanceID,
+                ConstructionCost = 10,
+                BaseBuildSpeed = 1,
+            };
+            Assert.IsTrue(_manager.Enqueue(_coruscant, fighter, _coruscant));
+
+            var processor = CreateTickProcessor(_manager);
+            processor.ProcessTick(_game);
+            processor.ProcessTick(_game);
+
+            Assert.AreEqual(1, mine.ManufacturingProgress);
+            Assert.AreEqual(0, fighter.ManufacturingProgress);
+
+            processor.ProcessTick(_game);
+
+            Assert.AreEqual(1, mine.ManufacturingProgress);
+            Assert.AreEqual(1, fighter.ManufacturingProgress);
+        }
+
+        [Test]
         public void ProcessTick_MultipleProductionSources_StackCorrectly()
         {
-            _shipyard.ProcessRate = 4;
+            _shipyard.ProductionRates[ManufacturingType.Building] = 4;
 
             // Add second construction facility
             Building _shipyard2 = new Building
@@ -776,8 +879,7 @@ namespace Rebellion.Tests.Gameplay
                 InstanceID = "SHIPYARD2",
                 OwnerInstanceID = "EMPIRE",
                 BuildingType = BuildingType.ConstructionFacility,
-                ProductionType = ManufacturingType.Building,
-                ProcessRate = 4,
+                ProductionRates = new() { [ManufacturingType.Building] = 4 },
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
             _game.AttachNode(_shipyard2, _coruscant);
@@ -807,8 +909,12 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(0, mine.ManufacturingProgress);
 
             CreateTickProcessor(_manager).ProcessTick(_game);
-            Assert.IsFalse(_shipyard.ProductionPointReady);
-            Assert.IsFalse(_shipyard2.ProductionPointReady);
+            Assert.IsFalse(
+                _shipyard.GetProductionCycle(ManufacturingType.Building)?.PointReady == true
+            );
+            Assert.IsFalse(
+                _shipyard2.GetProductionCycle(ManufacturingType.Building)?.PointReady == true
+            );
             Assert.AreEqual(2, mine.ManufacturingProgress);
 
             double productionRate = _coruscant.GetProductionRate(ManufacturingType.Building);
@@ -818,15 +924,14 @@ namespace Rebellion.Tests.Gameplay
         [Test]
         public void ProcessTick_FasterProductionSource_CompletesCycleFirst()
         {
-            _shipyard.ProcessRate = 4;
+            _shipyard.ProductionRates[ManufacturingType.Building] = 4;
 
             Building fasterFacility = new Building
             {
                 InstanceID = "SHIPYARD2",
                 OwnerInstanceID = "EMPIRE",
                 BuildingType = BuildingType.ConstructionFacility,
-                ProductionType = ManufacturingType.Building,
-                ProcessRate = 2,
+                ProductionRates = new() { [ManufacturingType.Building] = 2 },
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
             _game.AttachNode(fasterFacility, _coruscant);
@@ -856,8 +961,12 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(1, mine.ManufacturingProgress);
 
             CreateTickProcessor(_manager).ProcessTick(_game);
-            Assert.IsFalse(_shipyard.ProductionPointReady);
-            Assert.IsFalse(fasterFacility.ProductionPointReady);
+            Assert.IsFalse(
+                _shipyard.GetProductionCycle(ManufacturingType.Building)?.PointReady == true
+            );
+            Assert.IsFalse(
+                fasterFacility.GetProductionCycle(ManufacturingType.Building)?.PointReady == true
+            );
             Assert.AreEqual(3, mine.ManufacturingProgress);
         }
 
@@ -871,12 +980,20 @@ namespace Rebellion.Tests.Gameplay
             CreateTickProcessor(_manager).ProcessTick(_game);
 
             Assert.AreEqual(0, mine.ManufacturingProgress);
-            Assert.AreEqual(0.5, _shipyard.ProductionCycleProgress, 0.0001);
+            Assert.AreEqual(
+                0.5,
+                (_shipyard.GetProductionCycle(ManufacturingType.Building)?.Progress ?? 0),
+                0.0001
+            );
 
             CreateTickProcessor(_manager).ProcessTick(_game);
 
             Assert.AreEqual(1, mine.ManufacturingProgress);
-            Assert.AreEqual(0, _shipyard.ProductionCycleProgress, 0.0001);
+            Assert.AreEqual(
+                0,
+                (_shipyard.GetProductionCycle(ManufacturingType.Building)?.Progress ?? 0),
+                0.0001
+            );
         }
 
         [Test]
@@ -889,12 +1006,20 @@ namespace Rebellion.Tests.Gameplay
             CreateTickProcessor(_manager).ProcessTick(_game);
 
             Assert.AreEqual(1, mine.ManufacturingProgress);
-            Assert.AreEqual(0.5, _shipyard.ProductionCycleProgress, 0.0001);
+            Assert.AreEqual(
+                0.5,
+                (_shipyard.GetProductionCycle(ManufacturingType.Building)?.Progress ?? 0),
+                0.0001
+            );
 
             CreateTickProcessor(_manager).ProcessTick(_game);
 
             Assert.AreEqual(3, mine.ManufacturingProgress);
-            Assert.AreEqual(0, _shipyard.ProductionCycleProgress, 0.0001);
+            Assert.AreEqual(
+                0,
+                (_shipyard.GetProductionCycle(ManufacturingType.Building)?.Progress ?? 0),
+                0.0001
+            );
         }
 
         [Test]
@@ -930,7 +1055,9 @@ namespace Rebellion.Tests.Gameplay
             CreateTickProcessor(_manager).ProcessTick(_game);
 
             Assert.AreEqual(1, mine.ManufacturingProgress);
-            Assert.IsFalse(_shipyard.ProductionPointReady);
+            Assert.IsFalse(
+                _shipyard.GetProductionCycle(ManufacturingType.Building)?.PointReady == true
+            );
             Assert.IsFalse(_shipyard.ProductionInputReserved);
             CollectionAssert.IsEmpty(_empire.PendingRefinedMaterialFacilityIDs);
         }
@@ -1018,7 +1145,9 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.AreEqual(1, mine.ManufacturingProgress);
             Assert.AreEqual(1, _empire.RefinedMaterialStockpile);
-            Assert.IsFalse(_shipyard.ProductionPointReady);
+            Assert.IsFalse(
+                _shipyard.GetProductionCycle(ManufacturingType.Building)?.PointReady == true
+            );
             Assert.IsFalse(_shipyard.ProductionInputReserved);
             CollectionAssert.IsEmpty(_empire.PendingRefinedMaterialFacilityIDs);
         }
@@ -1191,8 +1320,7 @@ namespace Rebellion.Tests.Gameplay
                 InstanceID = "p1_second_shipyard",
                 OwnerInstanceID = faction.InstanceID,
                 BuildingType = BuildingType.Shipyard,
-                ProductionType = ManufacturingType.Ship,
-                ProcessRate = 1,
+                ProductionRates = new() { [ManufacturingType.Ship] = 1 },
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
             game.AttachNode(secondShipyard, planet);
@@ -1671,8 +1799,7 @@ namespace Rebellion.Tests.Gameplay
                 InstanceID = "cy1",
                 OwnerInstanceID = "empire",
                 BuildingType = BuildingType.ConstructionFacility,
-                ProductionType = ManufacturingType.Building,
-                ProcessRate = 1,
+                ProductionRates = new() { [ManufacturingType.Building] = 1 },
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
             _game.AttachNode(constructionYard, originPlanet);
@@ -1779,8 +1906,7 @@ namespace Rebellion.Tests.Gameplay
                 InstanceID = "cy1",
                 OwnerInstanceID = "empire",
                 BuildingType = BuildingType.ConstructionFacility,
-                ProductionType = ManufacturingType.Building,
-                ProcessRate = 1,
+                ProductionRates = new() { [ManufacturingType.Building] = 1 },
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
             _game.AttachNode(constructionYard, planetA);
@@ -1864,8 +1990,7 @@ namespace Rebellion.Tests.Gameplay
                 InstanceID = "cy1",
                 OwnerInstanceID = "empire",
                 BuildingType = BuildingType.ConstructionFacility,
-                ProductionType = ManufacturingType.Building,
-                ProcessRate = 1,
+                ProductionRates = new() { [ManufacturingType.Building] = 1 },
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
             _game.AttachNode(constructionYard, planetA);
@@ -1948,8 +2073,7 @@ namespace Rebellion.Tests.Gameplay
                 InstanceID = "cy1",
                 OwnerInstanceID = "empire",
                 BuildingType = BuildingType.ConstructionFacility,
-                ProductionType = ManufacturingType.Building,
-                ProcessRate = 2,
+                ProductionRates = new() { [ManufacturingType.Building] = 2 },
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
             game.AttachNode(constructionYard, planet);
@@ -1989,7 +2113,10 @@ namespace Rebellion.Tests.Gameplay
 
             CreateTickProcessor(manufacturing).ProcessTick(game);
 
-            Assert.AreEqual(0, constructionYard.ProductionCycleProgress);
+            Assert.AreEqual(
+                0,
+                (constructionYard.GetProductionCycle(ManufacturingType.Building)?.Progress ?? 0)
+            );
             Assert.AreEqual(1, empire.RefinedMaterialStockpile);
             Assert.IsFalse(constructionYard.ProductionInputReserved);
 
@@ -2006,14 +2133,21 @@ namespace Rebellion.Tests.Gameplay
             );
             CreateTickProcessor(manufacturing).ProcessTick(game);
 
-            Assert.AreEqual(0, constructionYard.ProductionCycleProgress);
+            Assert.AreEqual(
+                0,
+                (constructionYard.GetProductionCycle(ManufacturingType.Building)?.Progress ?? 0)
+            );
             Assert.AreEqual(1, empire.RefinedMaterialStockpile);
             Assert.IsFalse(constructionYard.ProductionInputReserved);
 
             game.DeleteNode(hostileFleet);
             CreateTickProcessor(manufacturing).ProcessTick(game);
 
-            Assert.AreEqual(1, constructionYard.ProductionCycleProgress, 0.0001);
+            Assert.AreEqual(
+                1,
+                (constructionYard.GetProductionCycle(ManufacturingType.Building)?.Progress ?? 0),
+                0.0001
+            );
         }
 
         [Test]
@@ -2040,8 +2174,7 @@ namespace Rebellion.Tests.Gameplay
                 InstanceID = "cy1",
                 OwnerInstanceID = "empire",
                 BuildingType = BuildingType.ConstructionFacility,
-                ProductionType = ManufacturingType.Building,
-                ProcessRate = 1,
+                ProductionRates = new() { [ManufacturingType.Building] = 1 },
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
             game.AttachNode(constructionYard, planet);
@@ -2094,8 +2227,7 @@ namespace Rebellion.Tests.Gameplay
                 InstanceID = "cy1",
                 OwnerInstanceID = "empire",
                 BuildingType = BuildingType.ConstructionFacility,
-                ProductionType = ManufacturingType.Building,
-                ProcessRate = 1,
+                ProductionRates = new() { [ManufacturingType.Building] = 1 },
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
             game.AttachNode(constructionYard, planet);
@@ -2104,7 +2236,7 @@ namespace Rebellion.Tests.Gameplay
                 InstanceID = "mine1",
                 OwnerInstanceID = "empire",
                 BuildingType = BuildingType.Mine,
-                ProductionType = ManufacturingType.Building,
+                ProductionRates = new() { [ManufacturingType.Building] = 0 },
                 ConstructionCost = 100,
                 BaseBuildSpeed = 1,
             };
@@ -2148,8 +2280,7 @@ namespace Rebellion.Tests.Gameplay
                 InstanceID = "p1_construction",
                 OwnerInstanceID = "empire",
                 BuildingType = BuildingType.ConstructionFacility,
-                ProductionType = ManufacturingType.Building,
-                ProcessRate = 1,
+                ProductionRates = new() { [ManufacturingType.Building] = 1 },
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
             _game.AttachNode(constructionYard, planet);
@@ -2316,8 +2447,7 @@ namespace Rebellion.Tests.Gameplay
                 InstanceID = "sy1",
                 OwnerInstanceID = "empire",
                 BuildingType = BuildingType.Shipyard,
-                ProductionType = ManufacturingType.Ship,
-                ProcessRate = 1,
+                ProductionRates = new() { [ManufacturingType.Ship] = 1 },
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
             _game.AttachNode(_shipyard, planet);
@@ -2380,7 +2510,7 @@ namespace Rebellion.Tests.Gameplay
                 InstanceID = "mine1",
                 OwnerInstanceID = "empire",
                 BuildingType = BuildingType.Mine,
-                ProductionType = ManufacturingType.Building,
+                ProductionRates = new() { [ManufacturingType.Building] = 0 },
                 ConstructionCost = 10,
                 BaseBuildSpeed = 1,
             };
@@ -2747,8 +2877,7 @@ namespace Rebellion.Tests.Gameplay
                     InstanceID = $"cy{i}",
                     OwnerInstanceID = "empire",
                     BuildingType = BuildingType.ConstructionFacility,
-                    ProductionType = ManufacturingType.Building,
-                    ProcessRate = 1,
+                    ProductionRates = new() { [ManufacturingType.Building] = 1 },
                     ManufacturingStatus = ManufacturingStatus.Complete,
                 };
                 _game.AttachNode(constructionYard, planetA);
@@ -2859,8 +2988,7 @@ namespace Rebellion.Tests.Gameplay
                     InstanceID = $"cy{i}",
                     OwnerInstanceID = "empire",
                     BuildingType = BuildingType.ConstructionFacility,
-                    ProductionType = ManufacturingType.Building,
-                    ProcessRate = 1,
+                    ProductionRates = new() { [ManufacturingType.Building] = 1 },
                     ManufacturingStatus = ManufacturingStatus.Complete,
                 };
                 _game.AttachNode(constructionYard, planetA);
@@ -3912,7 +4040,7 @@ namespace Rebellion.Tests.Gameplay
         public void CancelManufacturing_ReservedInput_CompletesAndDiscardsFacilityCycle()
         {
             _empire.RefinedMaterialStockpile = 1;
-            _shipyard.ProcessRate = 2;
+            _shipyard.ProductionRates[ManufacturingType.Building] = 2;
             Building mine = new Building
             {
                 InstanceID = "MINE1",
@@ -3931,7 +4059,9 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(cancelled);
             Assert.AreEqual(1, _empire.RefinedMaterialStockpile);
             Assert.IsFalse(_shipyard.ProductionInputReserved);
-            Assert.IsFalse(_shipyard.ProductionPointReady);
+            Assert.IsFalse(
+                _shipyard.GetProductionCycle(ManufacturingType.Building)?.PointReady == true
+            );
             Assert.IsNull(_game.GetSceneNodeByInstanceID<Building>(mine.InstanceID));
         }
 
@@ -4199,7 +4329,7 @@ namespace Rebellion.Tests.Gameplay
                 ProducerPlanetID = "p1",
                 ManufacturingStatus = ManufacturingStatus.Building,
                 ManufacturingProgress = 0,
-                ProductionType = ManufacturingType.Building,
+                ProductionRates = new() { [ManufacturingType.Building] = 0 },
                 BuildingType = BuildingType.Mine,
                 ConstructionCost = 100,
             };
@@ -4219,7 +4349,7 @@ namespace Rebellion.Tests.Gameplay
                 ProducerPlanetID = "p2",
                 ManufacturingStatus = ManufacturingStatus.Building,
                 ManufacturingProgress = 0,
-                ProductionType = ManufacturingType.Building,
+                ProductionRates = new() { [ManufacturingType.Building] = 0 },
                 BuildingType = BuildingType.Mine,
                 ConstructionCost = 100,
             };
@@ -4274,7 +4404,7 @@ namespace Rebellion.Tests.Gameplay
                 ProducerPlanetID = "p1",
                 ManufacturingStatus = ManufacturingStatus.Building,
                 ManufacturingProgress = 0,
-                ProductionType = ManufacturingType.Building,
+                ProductionRates = new() { [ManufacturingType.Building] = 0 },
                 BuildingType = BuildingType.Mine,
                 ConstructionCost = 100,
             };
@@ -4319,7 +4449,7 @@ namespace Rebellion.Tests.Gameplay
                 ProducerPlanetID = "p1",
                 ManufacturingStatus = ManufacturingStatus.Building,
                 ManufacturingProgress = 0,
-                ProductionType = ManufacturingType.Building,
+                ProductionRates = new() { [ManufacturingType.Building] = 0 },
                 BuildingType = BuildingType.Mine,
                 ConstructionCost = 100,
             };
@@ -4330,7 +4460,7 @@ namespace Rebellion.Tests.Gameplay
                 ProducerPlanetID = "p1",
                 ManufacturingStatus = ManufacturingStatus.Complete,
                 ManufacturingProgress = 100,
-                ProductionType = ManufacturingType.Building,
+                ProductionRates = new() { [ManufacturingType.Building] = 0 },
                 BuildingType = BuildingType.Mine,
                 ConstructionCost = 100,
             };
@@ -4377,7 +4507,7 @@ namespace Rebellion.Tests.Gameplay
                 ProducerPlanetID = null,
                 ManufacturingStatus = ManufacturingStatus.Building,
                 ManufacturingProgress = 0,
-                ProductionType = ManufacturingType.Building,
+                ProductionRates = new() { [ManufacturingType.Building] = 0 },
                 BuildingType = BuildingType.Mine,
                 ConstructionCost = 100,
             };
@@ -4421,7 +4551,7 @@ namespace Rebellion.Tests.Gameplay
                 ProducerPlanetID = "p999",
                 ManufacturingStatus = ManufacturingStatus.Building,
                 ManufacturingProgress = 0,
-                ProductionType = ManufacturingType.Building,
+                ProductionRates = new() { [ManufacturingType.Building] = 0 },
                 BuildingType = BuildingType.Mine,
                 ConstructionCost = 100,
             };
@@ -4744,8 +4874,7 @@ namespace Rebellion.Tests.Gameplay
                 InstanceID = "cy1",
                 OwnerInstanceID = "empire",
                 BuildingType = BuildingType.ConstructionFacility,
-                ProductionType = ManufacturingType.Building,
-                ProcessRate = 1,
+                ProductionRates = new() { [ManufacturingType.Building] = 1 },
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
             _game.AttachNode(constructionYard, planet);
@@ -5333,8 +5462,7 @@ namespace Rebellion.Tests.Gameplay
                     InstanceID = "training",
                     OwnerInstanceID = "empire",
                     BuildingType = BuildingType.TrainingFacility,
-                    ProductionType = ManufacturingType.Troop,
-                    ProcessRate = 1,
+                    ProductionRates = new() { [ManufacturingType.Troop] = 1 },
                     ManufacturingStatus = ManufacturingStatus.Complete,
                 },
                 producer
@@ -5450,8 +5578,7 @@ namespace Rebellion.Tests.Gameplay
                 InstanceID = $"{planetId}__shipyard",
                 OwnerInstanceID = factionId,
                 BuildingType = BuildingType.Shipyard,
-                ProductionType = ManufacturingType.Ship,
-                ProcessRate = 1,
+                ProductionRates = new() { [ManufacturingType.Ship] = 1 },
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
             _game.AttachNode(_shipyard, planet);
@@ -5461,8 +5588,7 @@ namespace Rebellion.Tests.Gameplay
                 InstanceID = $"{planetId}_training",
                 OwnerInstanceID = factionId,
                 BuildingType = BuildingType.TrainingFacility,
-                ProductionType = ManufacturingType.Troop,
-                ProcessRate = 1,
+                ProductionRates = new() { [ManufacturingType.Troop] = 1 },
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
             _game.AttachNode(trainingFacility, planet);
@@ -5561,8 +5687,7 @@ namespace Rebellion.Tests.Gameplay
                     InstanceID = $"{planetId}_shipyard",
                     OwnerInstanceID = factionId,
                     BuildingType = BuildingType.Shipyard,
-                    ProductionType = ManufacturingType.Ship,
-                    ProcessRate = 1,
+                    ProductionRates = new() { [ManufacturingType.Ship] = 1 },
                     ManufacturingStatus = ManufacturingStatus.Complete,
                 },
                 planet
@@ -5609,8 +5734,7 @@ namespace Rebellion.Tests.Gameplay
                 InstanceID = instanceId,
                 OwnerInstanceID = factionId,
                 BuildingType = BuildingType.ConstructionFacility,
-                ProductionType = ManufacturingType.Building,
-                ProcessRate = processRate,
+                ProductionRates = new() { [ManufacturingType.Building] = processRate },
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
         }
@@ -5699,8 +5823,10 @@ namespace Rebellion.Tests.Gameplay
                         manufacturingType == ManufacturingType.Troop
                             ? BuildingType.TrainingFacility
                             : BuildingType.Shipyard,
-                    ProductionType = manufacturingType,
-                    ProcessRate = 1,
+                    ProductionRates =
+                        manufacturingType == ManufacturingType.None
+                            ? null
+                            : new() { [manufacturingType] = 1 },
                     ManufacturingStatus = ManufacturingStatus.Complete,
                 },
                 _coruscant

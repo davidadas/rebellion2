@@ -823,8 +823,10 @@ namespace Rebellion.Tests.Game.Missions
                     {
                         InstanceID = $"{facilityType}-facility",
                         OwnerInstanceID = "empire",
-                        ProductionType = facilityType,
-                        ProcessRate = 1,
+                        ProductionRates =
+                            facilityType == ManufacturingType.None
+                                ? null
+                                : new() { [facilityType] = 1 },
                         ManufacturingStatus = ManufacturingStatus.Complete,
                     },
                     planet
@@ -929,8 +931,7 @@ namespace Rebellion.Tests.Game.Missions
                 {
                     InstanceID = "shipyard",
                     OwnerInstanceID = planet.OwnerInstanceID,
-                    ProductionType = ManufacturingType.Ship,
-                    ProcessRate = 1,
+                    ProductionRates = new() { [ManufacturingType.Ship] = 1 },
                     ManufacturingStatus = ManufacturingStatus.Complete,
                 },
                 planet

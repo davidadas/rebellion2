@@ -93,6 +93,10 @@ namespace Rebellion.AI.Planners
                 && building.GetBuildingType() != BuildingType.Headquarters
                 && building.Movement == null
                 && (
+                    !building.HasAdditionalProductionOutputs()
+                    || !planet.HasQueuedProductionDependingOn(building)
+                )
+                && (
                     building.ManufacturingStatus == ManufacturingStatus.Complete
                     || building.ManufacturingStatus == ManufacturingStatus.Building
                         && context.Assessment.IsQueuedForManufacturing(building)

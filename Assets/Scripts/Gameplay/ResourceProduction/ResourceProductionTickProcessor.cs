@@ -184,31 +184,31 @@ namespace Rebellion.Gameplay
         )
         {
             Building facility = game.GetSceneNodeByInstanceID<Building>(facilityId);
-            return
-                IsPendingFacilityValid(faction, facility)
-                && facility.ProductionType != ManufacturingType.None
-                && facility.ProcessRate > 0
-                && HasQueuedProduction(facility)
+            return IsPendingFacilityValid(faction, facility) && HasQueuedProduction(facility)
                 ? facility
                 : null;
         }
 
         /// <summary>
-        /// Returns whether a production facility still has queued work of its assigned type.
+        /// Returns whether any operational output still has queued work.
         /// </summary>
         /// <param name="facility">The production facility to inspect.</param>
         /// <returns>True when its planet has a non-empty matching manufacturing queue.</returns>
         private static bool HasQueuedProduction(Building facility)
         {
             Planet planet = facility.GetParent() as Planet;
-            return planet != null
-                && planet
-                    .GetManufacturingQueue()
-                    .TryGetValue(
-                        facility.ProductionType,
-                        out List<IManufacturable> manufacturingQueue
-                    )
-                && manufacturingQueue?.Count > 0;
+            if (planet == null || facility.ProductionRates == null)
+                return false;
+            var queues = planet.GetManufacturingQueue();
+            foreach (ManufacturingType type in facility.ProductionRates.Keys)
+                if (
+                    facility.GetOperationalProductionRate(type) > 0
+                    && facility.GetProductionCycle(type)?.PointReady != true
+                    && queues.TryGetValue(type, out List<IManufacturable> queue)
+                    && queue?.Count > 0
+                )
+                    return true;
+            return false;
         }
 
         /// <summary>

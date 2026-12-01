@@ -28,9 +28,15 @@ internal static class FacilityWindowInventory
             FacilityWindowTab.Mines => BuildingType.Mine,
             _ => BuildingType.None,
         };
+        ManufacturingType? productionType = FacilityManufacturingLaneCatalog.GetManufacturingType(
+            tab
+        );
         return planet
             .GetChildren<Building>()
-            .Where(building => building.GetBuildingType() == type)
+            .Where(building =>
+                building.GetBuildingType() == type
+                || productionType.HasValue && building.GetProductionRate(productionType.Value) > 0
+            )
             .OrderBy(building => building.GetDisplayName())
             .ToList();
     }

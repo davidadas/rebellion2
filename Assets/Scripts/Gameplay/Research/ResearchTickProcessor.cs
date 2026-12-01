@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Linq;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
@@ -132,8 +131,7 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Counts complete, stationary facilities across the given planets that contribute to
-        /// the specified research discipline.
+        /// Counts facilities with an operational output for the specified research discipline.
         /// </summary>
         /// <param name="planets">The planets to inspect.</param>
         /// <param name="discipline">The research discipline whose facilities to count.</param>
@@ -146,14 +144,7 @@ namespace Rebellion.Gameplay
             ManufacturingType facilityType = discipline.ToManufacturingType();
             int total = 0;
             foreach (Planet planet in planets)
-            {
-                total += planet
-                    .GetBuildings(facilityType)
-                    .Count(building =>
-                        building.GetManufacturingStatus() == ManufacturingStatus.Complete
-                        && building.Movement == null
-                    );
-            }
+                total += planet.GetProductionFacilityCount(facilityType);
             return total;
         }
 

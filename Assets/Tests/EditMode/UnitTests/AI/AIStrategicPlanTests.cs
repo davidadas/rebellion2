@@ -13,6 +13,66 @@ namespace Rebellion.Tests.AI
     [Category("RequiresMedia")]
     public class AIStrategicPlanTests
     {
+        [TestCase(BuildingType.ConstructionFacility, 5, 0)]
+        [TestCase(BuildingType.Shipyard, 0, 1)]
+        public void GetInfrastructureDeficit_FacilityWithAuthoredOutputs_CountsPositiveShipOutput(
+            BuildingType category,
+            int shipRate,
+            int expectedDeficit
+        )
+        {
+            GameRoot game = AITestSceneBuilder.CreateFleetPlanningGame(out Faction faction, out _);
+            game.Config.AI.Infrastructure.ShipyardPrimaryHubTargetCount = 1;
+            PlanetSector sector = AITestSceneBuilder.AddSector(game, "sector");
+            Planet planet = AITestSceneBuilder.AddPlanet(game, sector, "hub", faction.InstanceID);
+            Building facility = AITestSceneBuilder.AddProductionFacility(
+                game,
+                planet,
+                "facility",
+                category,
+                ManufacturingType.Building
+            );
+            facility.ProductionRates[ManufacturingType.Ship] = shipRate;
+            AIStrategicPlan plan = AITestSceneBuilder.CreateContext(game, faction).StrategicPlan;
+
+            Assert.AreEqual(
+                expectedDeficit,
+                plan.GetInfrastructureDeficit(new[] { planet }, BuildingType.Shipyard)
+            );
+        }
+
+        [Test]
+        public void GetInfrastructureDeficit_FacilityDeliveringToCapturedPlanet_CountsIncomingOutput()
+        {
+            GameRoot game = AITestSceneBuilder.CreateFleetPlanningGame(
+                out Faction faction,
+                out Faction previousOwner
+            );
+            game.Config.AI.Infrastructure.ConstructionFacilityPrimaryHubTargetCount = 1;
+            PlanetSector sector = AITestSceneBuilder.AddSector(game, "sector");
+            Planet planet = AITestSceneBuilder.AddPlanet(
+                game,
+                sector,
+                "hub",
+                previousOwner.InstanceID
+            );
+            Building facility = AITestSceneBuilder.AddProductionFacility(
+                game,
+                planet,
+                "facility",
+                BuildingType.ConstructionFacility,
+                ManufacturingType.Building
+            );
+            facility.ManufacturingStatus = ManufacturingStatus.Delivering;
+            game.ChangeOwnership(planet, faction.InstanceID);
+            AIStrategicPlan plan = AITestSceneBuilder.CreateContext(game, faction).StrategicPlan;
+
+            Assert.AreEqual(
+                0,
+                plan.GetInfrastructureDeficit(new[] { planet }, BuildingType.ConstructionFacility)
+            );
+        }
+
         [TestCase(ManufacturingStatus.Complete)]
         [TestCase(ManufacturingStatus.Building)]
         [TestCase(ManufacturingStatus.Delivering)]
@@ -43,9 +103,9 @@ namespace Rebellion.Tests.AI
         public void GetInfrastructureDevelopmentStep_LastConstructionYardSelected_PrioritizesShipyards()
         {
             AITurnContext context = CreateIndustrialDevelopmentContext(4, 0, out Planet hub);
-            Dictionary<string, Dictionary<BuildingType, int>> selected = new()
+            Dictionary<string, Dictionary<ManufacturingType, int>> selected = new()
             {
-                [hub.InstanceID] = new() { [BuildingType.ConstructionFacility] = 1 },
+                [hub.InstanceID] = new() { [ManufacturingType.Building] = 1 },
             };
 
             var step = context.StrategicPlan.GetInfrastructureDevelopmentStep(hub, selected);
@@ -589,8 +649,11 @@ namespace Rebellion.Tests.AI
             Assert.AreEqual(1, plan.GetPlanetaryShieldTarget(planet, true));
         }
 
-        [Test]
-        public void GetAvailableConstructionSpace_SelectedIndustry_DoesNotReserveItTwice()
+        [TestCase(BuildingType.Shipyard)]
+        [TestCase(BuildingType.ConstructionFacility)]
+        public void GetAvailableConstructionSpace_SelectedShipOutput_DoesNotReserveItTwice(
+            BuildingType selectedBuildingType
+        )
         {
             GameRoot game = AITestSceneBuilder.CreateFleetPlanningGame(
                 out Faction faction,
@@ -608,14 +671,16 @@ namespace Rebellion.Tests.AI
             );
             AIStrategicPlan plan = AITestSceneBuilder.CreateContext(game, faction).StrategicPlan;
             Assert.IsTrue(plan.TryAllocateInfrastructureHub(planet, BuildingType.Shipyard, 6));
-            var selected = new Dictionary<BuildingType, int> { [BuildingType.Shipyard] = 6 };
+            var selected = new Dictionary<BuildingType, int> { [selectedBuildingType] = 6 };
+            var outputs = new Dictionary<ManufacturingType, int> { [ManufacturingType.Ship] = 6 };
 
             Assert.AreEqual(
                 1,
                 plan.GetAvailableConstructionSpace(
                     planet,
                     BuildingType.Defense,
-                    selectedBuildings: selected
+                    selectedBuildings: selected,
+                    selectedProductionFacilities: outputs
                 )
             );
             Assert.AreEqual(
@@ -623,7 +688,8 @@ namespace Rebellion.Tests.AI
                 plan.GetAvailableConstructionSpace(
                     planet,
                     BuildingType.Mine,
-                    selectedBuildings: selected
+                    selectedBuildings: selected,
+                    selectedProductionFacilities: outputs
                 )
             );
         }

@@ -472,8 +472,7 @@ namespace Rebellion.Tests.Gameplay
                         InstanceID = $"SHIPYARD_{index}",
                         OwnerInstanceID = factionId,
                         BuildingType = BuildingType.ConstructionFacility,
-                        ProductionType = ManufacturingType.Building,
-                        ProcessRate = 1,
+                        ProductionRates = new() { [ManufacturingType.Building] = 1 },
                         ManufacturingStatus = ManufacturingStatus.Complete,
                     },
                     planet

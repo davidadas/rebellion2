@@ -874,15 +874,7 @@ public static partial class HeadlessSimulationRunner
     {
         return faction
                 ?.GetOwnedUnitsByType<Planet>()
-                .Count(planet =>
-                    planet
-                        ?.GetAllBuildings()
-                        .Any(building =>
-                            building.GetProductionType() == type
-                            && building.GetManufacturingStatus() == ManufacturingStatus.Complete
-                            && building.Movement == null
-                        ) == true
-                )
+                .Count(planet => planet?.GetProductionFacilityCount(type) > 0)
             ?? 0;
     }
 

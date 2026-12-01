@@ -2158,8 +2158,7 @@ namespace Rebellion.Tests.Gameplay
                     InstanceID = "TRAINING",
                     OwnerInstanceID = factionId,
                     BuildingType = BuildingType.TrainingFacility,
-                    ProductionType = ManufacturingType.Troop,
-                    ProcessRate = 1,
+                    ProductionRates = new() { [ManufacturingType.Troop] = 1 },
                     ManufacturingStatus = ManufacturingStatus.Complete,
                 },
                 producer

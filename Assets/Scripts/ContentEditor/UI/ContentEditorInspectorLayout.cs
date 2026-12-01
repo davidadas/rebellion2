@@ -54,12 +54,23 @@ internal static class ContentEditorInspectorLayout
             )
                 if (!fields.Any(field => field.MemberName == member))
                     fields.Add(record.GetField(member));
-        if (record.Kind == "Building")
+        if (record.Kind == nameof(Building))
+        {
             fields.RemoveAll(field =>
-                field.MemberName
-                    is nameof(Building.ProductionType)
-                        or nameof(Building.WeaponStrength)
+                field.Group == nameof(Building.ProductionRates)
+                || field.MemberName
+                    is nameof(Building.WeaponStrength)
+                        or nameof(Building.ProcessRate)
             );
+            foreach (ManufacturingType type in Building.SupportedProductionTypes)
+                fields.Add(record.GetProductionRateField(type));
+            if (
+                record.GetField(nameof(Building.BuildingType)).Value
+                is nameof(BuildingType.Mine)
+                    or nameof(BuildingType.Refinery)
+            )
+                fields.Add(record.GetField(nameof(Building.ProcessRate)));
+        }
         foreach (string member in ContentEditorUnitArtworkLayout.GetMembers(record.Kind))
             if (!fields.Any(field => field.MemberName == member))
                 fields.Add(record.GetField(member));

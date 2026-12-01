@@ -3793,7 +3793,7 @@ namespace Rebellion.Tests.AI.Demands
                 ManufacturingType.Ship
             );
             advancedShipyard.TypeID = "advanced-shipyard";
-            advancedShipyard.ProcessRate = 2;
+            advancedShipyard.ProductionRates[ManufacturingType.Ship] = 2;
             advancedShipyard.ResearchOrder = 5;
             faction.ResearchQueue[ManufacturingType.Building] = new List<Technology>
             {

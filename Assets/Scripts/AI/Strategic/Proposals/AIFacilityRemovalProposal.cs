@@ -172,10 +172,14 @@ namespace Rebellion.AI.Proposals
             if (context?.Assessment == null || planet == null)
                 return new List<Building>();
 
+            ManufacturingType output = Building.GetCategoryProductionType(buildingType);
             return GetFacilities(context, planet)
                 .Where(building =>
                     building.GetOwnerInstanceID() == context.Faction.InstanceID
                     && building.GetBuildingType() == buildingType
+                    && building.IsEnabled
+                    && building.GetProductionRate(output) > 0
+                    && !building.HasAdditionalProductionOutputs()
                 )
                 .OrderBy(building => building.GetProcessRate())
                 .ThenByDescending(building =>

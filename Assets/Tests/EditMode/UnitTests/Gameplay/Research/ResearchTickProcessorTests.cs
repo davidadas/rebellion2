@@ -87,6 +87,23 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void ProcessTick_ZeroRateShipOutput_DoesNotAddShipDesignCapacity()
+        {
+            Building shipyard = CreateShipyard("SY1");
+            shipyard.ProductionRates[ManufacturingType.Ship] = 0;
+            shipyard.ProductionRates[ManufacturingType.Building] = 10;
+            _game.AttachNode(shipyard, _planet);
+            _game.CurrentTick = 30;
+
+            _system.ProcessTick(_game);
+
+            Assert.AreEqual(
+                0,
+                _faction.GetResearchCapacityRemaining(ResearchDiscipline.ShipDesign)
+            );
+        }
+
+        [Test]
         public void ProcessTick_MultipleCoreSectorFacilities_AddsAll()
         {
             _game.AttachNode(CreateShipyard("SY1"), _planet);
@@ -218,7 +235,7 @@ namespace Rebellion.Tests.Gameplay
                 InstanceID = "FACILITY-OUTER",
                 OwnerInstanceID = _faction.InstanceID,
                 BuildingType = buildingType,
-                ProductionType = productionType,
+                ProductionRates = new() { [productionType] = 1 },
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
             _game.AttachNode(facility, outerRimPlanet);
@@ -331,8 +348,7 @@ namespace Rebellion.Tests.Gameplay
                 OwnerInstanceID = "FNALL1",
                 BuildingType = BuildingType.Shipyard,
 
-                ProductionType = ManufacturingType.Ship,
-                ProcessRate = 10,
+                ProductionRates = new() { [ManufacturingType.Ship] = 10 },
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
         }

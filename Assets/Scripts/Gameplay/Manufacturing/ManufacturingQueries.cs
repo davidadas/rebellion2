@@ -739,15 +739,18 @@ namespace Rebellion.Gameplay
             if (requiredProgress <= 0)
                 return 0;
 
-            List<Building> facilities = producer
+            List<(int Rate, long NextTick)> outputs = producer
                 .GetProductionFacilities(type)
-                .Where(facility => facility.GetProcessRate() > 0)
-                .ToList();
-            if (facilities.Count == 0)
+                .ConvertAll(facility =>
+                {
+                    int rate = facility.GetProductionRate(type);
+                    return (rate, GetNextProductionTick(facility.GetProductionCycle(type), rate));
+                });
+            if (outputs.Count == 0)
                 return null;
 
-            long fastestUpperBound = GetNextProductionTick(facilities[0]);
-            long fastestRate = facilities.Min(facility => facility.GetProcessRate());
+            long fastestUpperBound = outputs[0].NextTick;
+            long fastestRate = outputs[0].Rate;
             if (requiredProgress > 1)
             {
                 long remainingPoints = requiredProgress - 1;
@@ -759,7 +762,7 @@ namespace Rebellion.Gameplay
 
             long low = 1;
             long high = Math.Min(fastestUpperBound, int.MaxValue);
-            if (GetProductionProgressAtTick(facilities, high, requiredProgress) < requiredProgress)
+            if (GetProductionProgressAtTick(outputs, high, requiredProgress) < requiredProgress)
                 return int.MaxValue;
 
             // Each pass strictly shrinks this int-sized interval, so it converges within 31 passes.
@@ -767,7 +770,7 @@ namespace Rebellion.Gameplay
             {
                 long middle = low + (high - low) / 2;
                 if (
-                    GetProductionProgressAtTick(facilities, middle, requiredProgress)
+                    GetProductionProgressAtTick(outputs, middle, requiredProgress)
                     >= requiredProgress
                 )
                     high = middle;
@@ -781,24 +784,23 @@ namespace Rebellion.Gameplay
         /// <summary>
         /// Counts production points available by one future tick under uninterrupted conditions.
         /// </summary>
-        /// <param name="facilities">The active production facilities.</param>
+        /// <param name="outputs">The cycle lengths and next points of the active outputs.</param>
         /// <param name="tick">The one-based future tick to inspect.</param>
         /// <param name="requiredProgress">The point count at which counting may stop.</param>
         /// <returns>The available production points, capped at the required amount.</returns>
         private static long GetProductionProgressAtTick(
-            IReadOnlyList<Building> facilities,
+            List<(int Rate, long NextTick)> outputs,
             long tick,
             long requiredProgress
         )
         {
             long points = 0;
-            foreach (Building facility in facilities)
+            foreach ((int rate, long nextTick) in outputs)
             {
-                long firstTick = GetNextProductionTick(facility);
-                if (tick < firstTick)
+                if (tick < nextTick)
                     continue;
 
-                points += 1 + (tick - firstTick) / facility.GetProcessRate();
+                points += 1 + (tick - nextTick) / rate;
                 if (points >= requiredProgress)
                     return requiredProgress;
             }
@@ -809,17 +811,15 @@ namespace Rebellion.Gameplay
         /// <summary>
         /// Returns the next future tick on which a facility can supply a production point.
         /// </summary>
-        /// <param name="facility">The active production facility.</param>
+        /// <param name="cycle">The current cycle, if the output has started working.</param>
+        /// <param name="rate">The configured cycle length.</param>
         /// <returns>A one-based future tick.</returns>
-        private static long GetNextProductionTick(Building facility)
+        private static long GetNextProductionTick(ProductionCycle cycle, int rate)
         {
-            if (facility.ProductionPointReady)
+            if (cycle?.PointReady == true)
                 return 1;
 
-            return Math.Max(
-                1L,
-                (long)Math.Ceiling(facility.GetProcessRate() - facility.ProductionCycleProgress)
-            );
+            return Math.Max(1L, (long)Math.Ceiling(rate - (cycle?.Progress ?? 0)));
         }
 
         /// <summary>

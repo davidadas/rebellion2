@@ -280,6 +280,27 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Status
         }
 
         [Test]
+        public void Build_ManufacturingLaneWithZeroRate_ReturnsNoFacilitiesStatus()
+        {
+            AttachBuilding(
+                new Building
+                {
+                    InstanceID = "shipyard",
+                    OwnerInstanceID = _ownerId,
+                    BuildingType = BuildingType.Shipyard,
+                    ManufacturingStatus = ManufacturingStatus.Complete,
+                    ProductionRates = new() { [ManufacturingType.Ship] = 0 },
+                }
+            );
+
+            StrategyStatusInfo info = _builder.Build(
+                new StrategyStatusTarget(_mapPlanet, null, ManufacturingType.Ship)
+            );
+
+            Assert.AreEqual("No Facilities", info.Rows.Single(row => row.Left == "Status:").Right);
+        }
+
+        [Test]
         public void Build_IdleTroopManufacturingLane_ReturnsIdleTrainingStatus()
         {
             AttachBuilding(
@@ -289,8 +310,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Status
                     DisplayName = "Training Facility",
                     OwnerInstanceID = _ownerId,
                     BuildingType = BuildingType.TrainingFacility,
-                    ProductionType = ManufacturingType.Troop,
-                    ProcessRate = 2,
+                    ProductionRates = new() { [ManufacturingType.Troop] = 2 },
                     ManufacturingStatus = ManufacturingStatus.Complete,
                 }
             );
@@ -316,8 +336,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Status
                     DisplayName = "Construction Yard",
                     OwnerInstanceID = _ownerId,
                     BuildingType = BuildingType.ConstructionFacility,
-                    ProductionType = ManufacturingType.Building,
-                    ProcessRate = 2,
+                    ProductionRates = new() { [ManufacturingType.Building] = 2 },
                     ManufacturingStatus = ManufacturingStatus.Complete,
                 }
             );
@@ -356,8 +375,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Status
                     DisplayName = "Training Facility",
                     OwnerInstanceID = _ownerId,
                     BuildingType = BuildingType.TrainingFacility,
-                    ProductionType = ManufacturingType.Troop,
-                    ProcessRate = 1,
+                    ProductionRates = new() { [ManufacturingType.Troop] = 1 },
                     ManufacturingStatus = ManufacturingStatus.Complete,
                 }
             );
@@ -388,7 +406,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Status
                 BuildingType = BuildingType.Shipyard,
                 ManufacturingStatus = ManufacturingStatus.Complete,
                 MaintenanceCost = 7,
-                ProcessRate = 4,
+                ProductionRates = new() { [ManufacturingType.Ship] = 4 },
                 Bombardment = 2,
             };
             AttachBuilding(building);
@@ -1114,8 +1132,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Status
                     InstanceID = "shipyard",
                     OwnerInstanceID = _ownerId,
                     BuildingType = BuildingType.Shipyard,
-                    ProductionType = ManufacturingType.Ship,
-                    ProcessRate = 2,
+                    ProductionRates = new() { [ManufacturingType.Ship] = 2 },
                     ManufacturingStatus = ManufacturingStatus.Complete,
                 },
                 _planet

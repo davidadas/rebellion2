@@ -100,7 +100,7 @@ namespace Rebellion.Gameplay
                     continue;
                 }
 
-                List<Building> readyFacilities = AdvanceProductionFacilities(
+                List<ProductionCycle> readyCycles = AdvanceProductionFacilities(
                     planet,
                     type,
                     items,
@@ -111,7 +111,7 @@ namespace Rebellion.Gameplay
                     if (queue.Remove(type) && hadQueuedItems)
                         yield return new GameResult[] { CreateQueueIdleResult(planet, type) };
 
-                    DiscardReadyProductionPoints(readyFacilities);
+                    DiscardReadyProductionPoints(readyCycles);
                     continue;
                 }
 
@@ -121,8 +121,8 @@ namespace Rebellion.Gameplay
 
                 List<IManufacturable> completed = new List<IManufacturable>();
                 MoveFinishedItemsToCompleted(items, completed);
-                int facilityIndex = 0;
-                while (facilityIndex < readyFacilities.Count && items.Count > 0)
+                int pointIndex = 0;
+                while (pointIndex < readyCycles.Count && items.Count > 0)
                 {
                     IManufacturable activeItem = items[0];
                     if (GetRemainingProgress(activeItem) <= 0)
@@ -135,12 +135,12 @@ namespace Rebellion.Gameplay
                     List<GameResult> stepResults = new List<GameResult>();
                     ApplyStandardProgress(
                         activeItem,
-                        readyFacilities[facilityIndex],
+                        readyCycles[pointIndex],
                         faction,
                         planet,
                         stepResults
                     );
-                    facilityIndex++;
+                    pointIndex++;
                     MoveCompletedActiveItem(items, completed, activeItem);
                     yield return stepResults;
                 }
@@ -151,7 +151,7 @@ namespace Rebellion.Gameplay
                     yield return completionResults;
 
                 if (items.Count == 0)
-                    DiscardReadyProductionPoints(readyFacilities);
+                    DiscardReadyProductionPoints(readyCycles);
             }
         }
 
@@ -166,17 +166,15 @@ namespace Rebellion.Gameplay
             Dictionary<ManufacturingType, List<IManufacturable>> queue
         )
         {
-            List<ManufacturingType> types = planet
-                .GetChildren<Building>()
-                .Where(facility =>
-                    facility.ManufacturingStatus == ManufacturingStatus.Complete
-                    && facility.Movement == null
-                    && facility.ProcessRate > 0
-                    && facility.ProductionType != ManufacturingType.None
-                )
-                .Select(facility => facility.ProductionType)
-                .Distinct()
-                .ToList();
+            List<ManufacturingType> types = new List<ManufacturingType>();
+            foreach (Building facility in planet.GetChildren<Building>())
+                if (facility.ProductionRates != null)
+                    foreach (ManufacturingType type in Building.SupportedProductionTypes)
+                        if (
+                            !types.Contains(type)
+                            && facility.GetOperationalProductionRate(type) > 0
+                        )
+                            types.Add(type);
             foreach (ManufacturingType type in queue.Keys)
             {
                 if (type != ManufacturingType.None && !types.Contains(type))
@@ -255,43 +253,44 @@ namespace Rebellion.Gameplay
         /// <param name="type">The manufacturing type being processed.</param>
         /// <param name="items">The active manufacturing queue.</param>
         /// <param name="cycleIncrement">The production progress available this tick.</param>
-        /// <returns>Facilities with a ready production point.</returns>
-        private List<Building> AdvanceProductionFacilities(
+        /// <returns>The cycle supplying each ready production point.</returns>
+        private List<ProductionCycle> AdvanceProductionFacilities(
             Planet planet,
             ManufacturingType type,
             IReadOnlyList<IManufacturable> items,
             double cycleIncrement
         )
         {
-            List<Building> productionFacilities = planet
-                .GetChildren<Building>()
-                .Where(facility =>
-                    facility.ProductionType == type
-                    && facility.ManufacturingStatus == ManufacturingStatus.Complete
-                    && facility.Movement == null
-                    && facility.ProcessRate > 0
-                )
-                .ToList();
-
             long usefulPointCount =
                 items?.Sum(item => (long)Math.Max(0, GetRemainingProgress(item))) ?? 0;
-            List<Building> readyFacilities = new List<Building>();
-            foreach (Building facility in productionFacilities)
+            bool hasQueuedItems = items?.Count > 0;
+            List<ProductionCycle> readyCycles = new List<ProductionCycle>();
+            foreach (Building facility in planet.GetChildren<Building>())
             {
+                int rate = facility.GetOperationalProductionRate(type);
+                if (rate <= 0)
+                    continue;
+                ProductionCycle cycle = facility.GetProductionCycle(
+                    type,
+                    create: hasQueuedItems && cycleIncrement > 0
+                );
+                if (cycle == null)
+                    continue;
                 int readyPointCount = AdvanceProductionFacility(
-                    facility,
-                    items?.Count > 0,
+                    cycle,
+                    rate,
+                    hasQueuedItems,
                     cycleIncrement
                 );
                 int pointsToApply = (int)Math.Min(readyPointCount, usefulPointCount);
                 usefulPointCount -= pointsToApply;
                 if (readyPointCount > pointsToApply)
-                    facility.ProductionPointReady = false;
+                    cycle.PointReady = false;
                 for (int pointIndex = 0; pointIndex < pointsToApply; pointIndex++)
-                    readyFacilities.Add(facility);
+                    readyCycles.Add(cycle);
             }
 
-            return readyFacilities;
+            return readyCycles;
         }
 
         /// <summary>
@@ -305,19 +304,21 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Advances one production facility toward its next production point.
+        /// Advances one facility output toward its next production point.
         /// </summary>
-        /// <param name="facility">The facility to advance.</param>
+        /// <param name="cycle">The facility output's current cycle.</param>
+        /// <param name="processRate">The positive cycle length for this output.</param>
         /// <param name="hasQueuedItems">Whether the facility type currently has work.</param>
         /// <param name="cycleIncrement">The production progress available this tick.</param>
         /// <returns>The number of production points made ready this tick.</returns>
-        private int AdvanceProductionFacility(
-            Building facility,
+        private static int AdvanceProductionFacility(
+            ProductionCycle cycle,
+            int processRate,
             bool hasQueuedItems,
             double cycleIncrement
         )
         {
-            if (facility.ProductionPointReady)
+            if (cycle.PointReady)
                 return 1;
 
             if (cycleIncrement <= 0)
@@ -326,34 +327,26 @@ namespace Rebellion.Gameplay
             if (!hasQueuedItems)
                 return 0;
 
-            int processRate = facility.GetProcessRate();
-            if (processRate <= 0)
-            {
-                facility.ProductionCycleProgress = 0;
-                facility.ProductionPointReady = false;
-                return 0;
-            }
-
-            facility.ProductionCycleProgress += cycleIncrement;
-            double readyPointValue = facility.ProductionCycleProgress / processRate;
+            cycle.Progress += cycleIncrement;
+            double readyPointValue = cycle.Progress / processRate;
             int readyPointCount =
                 readyPointValue >= int.MaxValue ? int.MaxValue : (int)readyPointValue;
             if (readyPointCount <= 0)
                 return 0;
 
-            facility.ProductionCycleProgress -= (double)readyPointCount * processRate;
-            facility.ProductionPointReady = true;
+            cycle.Progress -= (double)readyPointCount * processRate;
+            cycle.PointReady = true;
             return readyPointCount;
         }
 
         /// <summary>
         /// Discards completed production points that have no queued item to receive them.
         /// </summary>
-        /// <param name="facilities">The ready facilities to reset.</param>
-        private static void DiscardReadyProductionPoints(List<Building> facilities)
+        /// <param name="cycles">The ready production cycles to reset.</param>
+        private static void DiscardReadyProductionPoints(List<ProductionCycle> cycles)
         {
-            foreach (Building facility in facilities)
-                facility.ProductionPointReady = false;
+            foreach (ProductionCycle cycle in cycles)
+                cycle.PointReady = false;
         }
 
         /// <summary>
@@ -381,19 +374,19 @@ namespace Rebellion.Gameplay
         /// Applies one standard production point to an item.
         /// </summary>
         /// <param name="activeItem">The item being built.</param>
-        /// <param name="productionFacility">The facility spending its ready point.</param>
+        /// <param name="cycle">The facility output spending its ready point.</param>
         /// <param name="faction">The owning faction.</param>
         /// <param name="planet">The production planet.</param>
         /// <param name="results">Result list to append progress events to.</param>
         private void ApplyStandardProgress(
             IManufacturable activeItem,
-            Building productionFacility,
+            ProductionCycle cycle,
             Faction faction,
             Planet planet,
             List<GameResult> results
         )
         {
-            productionFacility.ProductionPointReady = false;
+            cycle.PointReady = false;
             int appliedProgress = Math.Min(1, GetRemainingProgress(activeItem));
             activeItem.IncrementManufacturingProgress(appliedProgress);
             AddProgressResult(results, faction, appliedProgress, planet);

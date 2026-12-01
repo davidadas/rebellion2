@@ -379,8 +379,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Construction
                 InstanceID = "construction-facility",
                 OwnerInstanceID = ownerId,
                 BuildingType = BuildingType.ConstructionFacility,
-                ProductionType = ManufacturingType.Building,
-                ProcessRate = 1,
+                ProductionRates = new() { [ManufacturingType.Building] = 1 },
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
         }

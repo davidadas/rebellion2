@@ -9,7 +9,6 @@ using System.Xml.Schema;
 using Rebellion.Game;
 using Rebellion.Game.GameEvents;
 using Rebellion.Game.Messages;
-using Rebellion.Game.Units;
 using Rebellion.Gameplay.GameEvents;
 using Rebellion.Util.Logging;
 using Rebellion.Util.Serialization;
@@ -234,11 +233,6 @@ public sealed class ContentPackEditorProject : IDisposable
     {
         RequireOwnedRecord(field.Record);
         ValidateFieldValues(field, new[] { value });
-        if (field.Record.Kind == "Building" && field.MemberName == nameof(Building.BuildingType))
-        {
-            SetBuildingType(field, value);
-            return;
-        }
         using (BeginEdit(field.Name))
         {
             if (field.IsFactionColor && field.Value != value)
@@ -416,7 +410,7 @@ public sealed class ContentPackEditorProject : IDisposable
     }
 
     /// <summary>
-    /// Removes one validated override together with a building category's derived production value.
+    /// Removes one validated override or clears a standalone faction color.
     /// </summary>
     /// <param name="field">The current project-owned setting.</param>
     private static void ResetFieldOverride(ContentPackEditorField field)
@@ -426,37 +420,7 @@ public sealed class ContentPackEditorProject : IDisposable
             field.SetValue(string.Empty);
             return;
         }
-        if (field.Record.Kind == "Building" && field.MemberName == nameof(Building.BuildingType))
-        {
-            ContentPackEditorField production = field.Record.GetField(
-                nameof(Building.ProductionType)
-            );
-            field.Document.ResetSetting(
-                production.XmlElement,
-                production.XmlAttributeName,
-                production.Container
-            );
-        }
         field.ResetToInherited();
-    }
-
-    /// <summary>
-    /// Updates a building category and its derived manufacturing output as one edit.
-    /// </summary>
-    /// <param name="field">The building-category field.</param>
-    /// <param name="value">The validated building-category value.</param>
-    private void SetBuildingType(ContentPackEditorField field, string value)
-    {
-        BuildingType buildingType = (BuildingType)Enum.Parse(typeof(BuildingType), value);
-        ContentPackEditorField productionType = field.Record.GetField(
-            nameof(Building.ProductionType)
-        );
-        using (BeginEdit(field.Name))
-        {
-            field.SetValue(value);
-            productionType.SetValue(Building.GetRequiredProductionType(buildingType).ToString());
-            LinkRulesOverride(field.Document);
-        }
     }
 
     /// <summary>

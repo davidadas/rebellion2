@@ -339,7 +339,7 @@ namespace Rebellion.AI.Planners
                 int retained = layout.Sum(entry =>
                     Math.Min(
                         entry.Value.Target,
-                        context.Assessment.GetPlanetBuildingCount(
+                        context.StrategicPlan.GetInfrastructureFacilityCount(
                             entry.Value.Planet,
                             entry.Key.Type
                         )
@@ -431,7 +431,7 @@ namespace Rebellion.AI.Planners
                                     Math.Max(
                                         0,
                                         entry.Value.Target
-                                            - context.Assessment.GetPlanetBuildingCount(
+                                            - context.StrategicPlan.GetInfrastructureFacilityCount(
                                                 planet,
                                                 entry.Key.Type
                                             )
@@ -463,10 +463,11 @@ namespace Rebellion.AI.Planners
                                         )
                                     )
                                         return false;
-                                    int current = context.Assessment.GetPlanetBuildingCount(
-                                        planet,
-                                        type
-                                    );
+                                    int current =
+                                        context.StrategicPlan.GetInfrastructureFacilityCount(
+                                            planet,
+                                            type
+                                        );
                                     int attainable = Math.Min(
                                         preferred,
                                         current + availableSpace(planet)
@@ -490,7 +491,7 @@ namespace Rebellion.AI.Planners
                         continue;
                     int target = Math.Min(
                         preferred,
-                        context.Assessment.GetPlanetBuildingCount(destination, type)
+                        context.StrategicPlan.GetInfrastructureFacilityCount(destination, type)
                             + availableSpace(destination)
                     );
                     layout.Add((type, index), (destination, target));
@@ -776,7 +777,11 @@ namespace Rebellion.AI.Planners
                     )
                 )
                 .ThenByDescending(sector =>
-                    GetColonyFoundationInput(sector, capacityDemand.BuildingType)
+                    GetColonyFoundationInput(
+                        context.StrategicPlan,
+                        sector,
+                        capacityDemand.BuildingType
+                    )
                 )
                 .ThenBy(group => group.Key, StringComparer.Ordinal)
                 .ToList();
@@ -821,7 +826,8 @@ namespace Rebellion.AI.Planners
                             Math.Max(
                                 0,
                                 targetCount
-                                    - destination.GetTotalBuildingTypeCount(
+                                    - context.StrategicPlan.GetInfrastructureFacilityCount(
+                                        destination,
                                         capacityDemand.BuildingType
                                     )
                             ),
@@ -904,7 +910,10 @@ namespace Rebellion.AI.Planners
             if (target == null || availableSpace <= 0 || targetCount <= 0)
                 return false;
 
-            int currentCount = target.GetTotalBuildingTypeCount(capacityDemand.BuildingType);
+            int currentCount = context.StrategicPlan.GetInfrastructureFacilityCount(
+                target,
+                capacityDemand.BuildingType
+            );
             if (currentCount >= targetCount)
                 return false;
 
@@ -937,10 +946,12 @@ namespace Rebellion.AI.Planners
         /// <summary>
         /// Returns the need to establish construction capacity in an Outer Rim sector.
         /// </summary>
+        /// <param name="plan">The current industrial plan.</param>
         /// <param name="sector">The planets in one sector.</param>
         /// <param name="buildingType">The facility category.</param>
         /// <returns>One for an unseeded Outer Rim construction sector; otherwise zero.</returns>
         private static double GetColonyFoundationInput(
+            AIStrategicPlan plan,
             IEnumerable<Planet> sector,
             BuildingType buildingType
         )
@@ -957,7 +968,7 @@ namespace Rebellion.AI.Planners
                 return 0;
 
             int constructionFacilityCount = planets.Sum(planet =>
-                planet.GetTotalBuildingTypeCount(BuildingType.ConstructionFacility)
+                plan.GetInfrastructureFacilityCount(planet, BuildingType.ConstructionFacility)
             );
             return 1 - AIUtility.Fulfillment(constructionFacilityCount, 1);
         }
@@ -1475,10 +1486,17 @@ namespace Rebellion.AI.Planners
             if (IsFacilityExpansionDemand(demand) && maintenanceBudget <= 0)
                 return null;
 
+            ManufacturingType requiredOutput = Building.GetCategoryProductionType(
+                demand.BuildingType
+            );
             return GetUnlockedTechnologies(context, ManufacturingType.Building)
                 .Where(technology =>
                     technology.GetReference() is Building building
                     && building.GetBuildingType() == demand.BuildingType
+                    && (
+                        requiredOutput == ManufacturingType.None
+                        || building.GetProductionRate(requiredOutput) > 0
+                    )
                     && IManufacturable.CanBeManufacturedBy(building, context.Faction.InstanceID)
                     && IsEligibleBuildingUpgrade(demand, building)
                     && GetBuildingMaintenanceCost(demand, building) <= maintenanceBudget
@@ -1922,15 +1940,14 @@ namespace Rebellion.AI.Planners
             Building building
         )
         {
+            int processRate = building.GetProcessRate();
             double capability = building.GetBuildingType() switch
             {
                 BuildingType.ConstructionFacility
                 or BuildingType.Shipyard
                 or BuildingType.TrainingFacility
                 or BuildingType.Mine
-                or BuildingType.Refinery => building.ProcessRate > 0
-                    ? 1.0 / building.ProcessRate
-                    : 0,
+                or BuildingType.Refinery => processRate > 0 ? 1.0 / processRate : 0,
                 BuildingType.Weapon => building.WeaponPower,
                 BuildingType.Defense => building.ShieldStrength,
                 _ => 0,

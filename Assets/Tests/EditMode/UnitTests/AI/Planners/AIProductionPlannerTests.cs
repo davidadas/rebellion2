@@ -1480,14 +1480,14 @@ namespace Rebellion.Tests.AI.Planners
                 BuildingType.Shipyard,
                 ManufacturingType.Ship
             );
-            shipyard.ProcessRate = 4;
+            shipyard.ProductionRates[ManufacturingType.Ship] = 4;
             shipyard.ResearchOrder = 0;
             Building advancedShipyard = AITestSceneBuilder.CreateBuildingTemplate(
                 "advanced-shipyard",
                 BuildingType.Shipyard,
                 ManufacturingType.Ship
             );
-            advancedShipyard.ProcessRate = 2;
+            advancedShipyard.ProductionRates[ManufacturingType.Ship] = 2;
             advancedShipyard.ResearchOrder = 5;
             empire.ResearchQueue[ManufacturingType.Building] = new List<Technology>
             {
@@ -1593,6 +1593,32 @@ namespace Rebellion.Tests.AI.Planners
                 .Single(item => item.Demand.Kind == AIProductionDemandKind.Shipyard);
 
             Assert.AreSame(fasterShipyard, proposal.Product.GetReference());
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Plan_ShipyardWithoutPositiveShipRate_DoesNotExpandShipProduction(
+            bool includeZeroRate
+        )
+        {
+            (GameRoot game, Faction empire, Building shipyard, Building _) =
+                CreateShipyardSelectionScene(3, 4);
+            shipyard.ProductionRates = new() { [ManufacturingType.Building] = 1 };
+            if (includeZeroRate)
+                shipyard.ProductionRates[ManufacturingType.Ship] = 0;
+            empire.ResearchQueue[ManufacturingType.Building] = new List<Technology>
+            {
+                new Technology(shipyard),
+            };
+            AITurnContext context = AITestSceneBuilder.CreateContext(game, empire);
+
+            List<AIProposal> proposals = PlanProduction(context);
+
+            Assert.IsFalse(
+                proposals
+                    .OfType<AIManufactureProposal>()
+                    .Any(item => item.Demand.Kind == AIProductionDemandKind.Shipyard)
+            );
         }
 
         [Test]
@@ -4369,7 +4395,7 @@ namespace Rebellion.Tests.AI.Planners
                 ManufacturingType.Ship
             );
             advancedShipyard.TypeID = "advanced-shipyard";
-            advancedShipyard.ProcessRate = 2;
+            advancedShipyard.ProductionRates[ManufacturingType.Ship] = 2;
             advancedShipyard.ResearchOrder = 5;
             advancedShipyard.MaintenanceCost =
                 replacement.MaintenanceCost + maintenanceBudget + maintenanceBudgetOffset;
@@ -4490,14 +4516,14 @@ namespace Rebellion.Tests.AI.Planners
                 BuildingType.Shipyard,
                 ManufacturingType.Ship
             );
-            affordableShipyard.ProcessRate = 2;
+            affordableShipyard.ProductionRates[ManufacturingType.Ship] = 2;
             affordableShipyard.MaintenanceCost = affordableMaintenance;
             Building overBudgetShipyard = AITestSceneBuilder.CreateBuildingTemplate(
                 "over-budget-shipyard",
                 BuildingType.Shipyard,
                 ManufacturingType.Ship
             );
-            overBudgetShipyard.ProcessRate = 1;
+            overBudgetShipyard.ProductionRates[ManufacturingType.Ship] = 1;
             overBudgetShipyard.MaintenanceCost = overBudgetMaintenance;
             empire.ResearchQueue[ManufacturingType.Building] = new List<Technology>
             {

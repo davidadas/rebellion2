@@ -33,6 +33,10 @@ namespace Rebellion.AI.Selectors
             string,
             Dictionary<BuildingType, int>
         > _reservedDestinationBuildings = new(StringComparer.Ordinal);
+        private readonly Dictionary<
+            string,
+            Dictionary<ManufacturingType, int>
+        > _reservedProductionFacilities = new(StringComparer.Ordinal);
         private readonly Dictionary<string, BuildingType> _reservedFacilityRoles = new(
             StringComparer.Ordinal
         );
@@ -140,15 +144,20 @@ namespace Rebellion.AI.Selectors
                 _selectionState.Reserve(GetRetirementReservations(candidate.Unit));
                 ReserveAffectedDefense(context, candidate.Unit);
                 if (
-                    candidate.Unit is Building building
+                    candidate.Unit is Building { ProductionRates: not null } building
                     && building.GetParentOfType<Planet>() is Planet planet
                 )
                 {
-                    string key =
-                        building.ProductionType == ManufacturingType.Building
-                            ? $"production:building:{planet.InstanceID}"
-                            : $"production:{building.ProductionType}:{planet.InstanceID}";
-                    _reservedProducerCapacity[key] = int.MaxValue;
+                    foreach (var output in building.ProductionRates)
+                    {
+                        if (output.Value <= 0)
+                            continue;
+                        string key =
+                            output.Key == ManufacturingType.Building
+                                ? $"production:building:{planet.InstanceID}"
+                                : $"production:{output.Key}:{planet.InstanceID}";
+                        _reservedProducerCapacity[key] = int.MaxValue;
+                    }
                 }
             }
             selectedProposal = proposal.WithSelection(selected);
@@ -616,7 +625,7 @@ namespace Rebellion.AI.Selectors
                 {
                     step = context.StrategicPlan.GetInfrastructureDevelopmentStep(
                         destination,
-                        _reservedDestinationBuildings
+                        _reservedProductionFacilities
                     );
                     development.Add(sectorId, step);
                 }
@@ -833,7 +842,10 @@ namespace Rebellion.AI.Selectors
                     out int selected
                 );
                 if (
-                    destination.GetTotalBuildingTypeCount(proposal.Demand.BuildingType)
+                    context.StrategicPlan.GetInfrastructureFacilityCount(
+                        destination,
+                        proposal.Demand.BuildingType
+                    )
                         + selected
                         + proposal.GetManufacturingCount()
                     > target
@@ -993,11 +1005,16 @@ namespace Rebellion.AI.Selectors
                 );
             int actualAvailable =
                 destination.GetAvailableEnergy() + proposal.ReleasedDestinationSpace - reserved;
+            _reservedProductionFacilities.TryGetValue(
+                destination.InstanceID,
+                out var selectedOutputs
+            );
             int plannedAvailable = context.StrategicPlan.GetAvailableConstructionSpace(
                 destination,
                 building.BuildingType,
                 proposal.Demand.IsEmergencyDefense,
-                selectedBuildings
+                selectedBuildings,
+                selectedOutputs
             );
             return Math.Max(0, Math.Min(actualAvailable, plannedAvailable));
         }
@@ -1015,17 +1032,36 @@ namespace Rebellion.AI.Selectors
             )
                 return;
 
-            ReserveDestinationEnergy(
-                destination,
-                building.BuildingType,
-                proposal.GetManufacturingCount()
-            );
+            int facilityCount = proposal.GetManufacturingCount();
+            ReserveDestinationEnergy(destination, building.BuildingType, facilityCount);
+            ReserveProductionOutputs(destination, building, facilityCount);
             if (proposal.IsContinuation)
             {
                 _continuedBuildingCounts.TryGetValue(destination.InstanceID, out int count);
                 _continuedBuildingCounts[destination.InstanceID] =
                     count + proposal.GetManufacturingCount();
             }
+        }
+
+        /// <summary>
+        /// Records each positive output supplied by the accepted buildings.
+        /// </summary>
+        /// <param name="destination">The planet that will receive the facilities.</param>
+        /// <param name="building">The template being manufactured.</param>
+        /// <param name="count">The number of facilities reserved.</param>
+        private void ReserveProductionOutputs(Planet destination, Building building, int count)
+        {
+            if (building.ProductionRates is not { Count: > 0 })
+                return;
+
+            if (!_reservedProductionFacilities.TryGetValue(destination.InstanceID, out var outputs))
+            {
+                outputs = new Dictionary<ManufacturingType, int>();
+                _reservedProductionFacilities.Add(destination.InstanceID, outputs);
+            }
+            foreach (var output in building.ProductionRates)
+                if (output.Value > 0)
+                    outputs[output.Key] = outputs.GetValueOrDefault(output.Key) + count;
         }
 
         /// <summary>

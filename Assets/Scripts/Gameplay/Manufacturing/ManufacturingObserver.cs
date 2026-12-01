@@ -310,30 +310,18 @@ namespace Rebellion.Gameplay
             if (planet == null || removedBuildings == null)
                 return;
 
-            foreach (
-                ManufacturingType type in removedBuildings
-                    .Where(building =>
-                        building != null
-                        && building.ManufacturingStatus == ManufacturingStatus.Complete
-                        && building.Movement == null
-                        && building.ProcessRate > 0
-                    )
-                    .Select(building => building.ProductionType)
-                    .Where(type => type != ManufacturingType.None)
-                    .Distinct()
-            )
+            List<ManufacturingType> affected = new List<ManufacturingType>();
+            foreach (Building building in removedBuildings)
             {
-                bool hasProducer = planet
-                    .GetChildren<Building>()
-                    .Any(facility =>
-                        facility.ProductionType == type
-                        && facility.ManufacturingStatus == ManufacturingStatus.Complete
-                        && facility.Movement == null
-                        && facility.ProcessRate > 0
-                    );
-                if (!hasProducer)
-                    _commands.ClearQueue(planet, type);
+                if (building?.ProductionRates == null)
+                    continue;
+                foreach (ManufacturingType type in Building.SupportedProductionTypes)
+                    if (building.GetOperationalProductionRate(type) > 0 && !affected.Contains(type))
+                        affected.Add(type);
             }
+            foreach (ManufacturingType type in affected)
+                if (planet.GetProductionFacilityCount(type) == 0)
+                    _commands.ClearQueue(planet, type);
         }
     }
 }

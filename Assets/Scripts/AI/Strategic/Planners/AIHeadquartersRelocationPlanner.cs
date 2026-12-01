@@ -313,13 +313,8 @@ namespace Rebellion.AI.Planners
         )
         {
             double remainingValue = context.Assessment.GetPlanetValue(planet) - 1;
-            int processRate = building.GetProcessRate();
-            if (
-                building.ManufacturingStatus == ManufacturingStatus.Complete
-                && building.GetProductionType() != ManufacturingType.None
-                && processRate > 0
-            )
-                remainingValue -= 1d / processRate;
+            if (building.ManufacturingStatus == ManufacturingStatus.Complete)
+                remainingValue -= building.GetProductionThroughput();
             return remainingValue;
         }
 

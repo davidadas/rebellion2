@@ -152,6 +152,14 @@ namespace Rebellion.AI.Proposals
                 return false;
 
             if (
+                unit is Building facility
+                && facility.HasAdditionalProductionOutputs()
+                && facility.GetParent() is Planet productionPlanet
+                && productionPlanet.HasQueuedProductionDependingOn(facility)
+            )
+                return false;
+
+            if (
                 unit is Regiment regiment
                 && regiment.GetParent() is Planet planet
                 && !planet.IsColonized

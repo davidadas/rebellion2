@@ -4,6 +4,7 @@ using System.Linq;
 using System.Xml.Linq;
 using Rebellion.Game;
 using Rebellion.Game.Missions;
+using Rebellion.Game.Units;
 using UnityEngine;
 
 /// <summary>
@@ -307,6 +308,11 @@ internal static class ContentPackEditorFieldMetadata
     /// <returns>The help text, or an empty string for undocumented extensions.</returns>
     internal static string GetDescription(ContentPackEditorField field)
     {
+        if (
+            field.Record.Kind == nameof(Building)
+            && field.Group == nameof(Building.ProductionRates)
+        )
+            return "Progress required for one production point. Set to zero to disable this output.";
         if (IsAIDecisionInterval(field))
             return "Ticks between new AI assignments. Higher values slow decisions. Existing fleet orders continue every tick. Minimum: 1.";
 

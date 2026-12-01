@@ -11,10 +11,10 @@ using Rebellion.Util.Serialization;
 /// </summary>
 public sealed class ContentPackEditorRecord
 {
-    private readonly Dictionary<string, ContentPackEditorField> pendingRatings = new Dictionary<
-        string,
+    private readonly Dictionary<
+        (string Member, string Key),
         ContentPackEditorField
-    >(StringComparer.Ordinal);
+    > dictionaryFields = new();
     internal XElement Element { get; }
     public ContentPackEditorCatalog Catalog { get; }
     public string Name =>
@@ -324,33 +324,55 @@ public sealed class ContentPackEditorRecord
     /// </summary>
     /// <param name="skill">The serialized skill name.</param>
     /// <returns>The reversible rating field.</returns>
-    public ContentPackEditorField GetRatingField(string skill)
+    public ContentPackEditorField GetRatingField(string skill) =>
+        GetDictionaryIntField("Ratings", skill, ContentPackEditorField.FormatName(skill));
+
+    /// <summary>
+    /// Gets the authoring field for one of the facility's possible outputs.
+    /// </summary>
+    /// <param name="type">The output whose cycle length can be edited.</param>
+    /// <returns>The editable rate, displayed as zero when absent.</returns>
+    internal ContentPackEditorField GetProductionRateField(ManufacturingType type) =>
+        GetDictionaryIntField(
+            nameof(Building.ProductionRates),
+            type.ToString(),
+            $"{type} production rate"
+        );
+
+    /// <summary>
+    /// Projects a keyed integer setting without authoring an entry until it is edited.
+    /// </summary>
+    /// <param name="member">The serialized dictionary member.</param>
+    /// <param name="key">The entry's stable identifier.</param>
+    /// <param name="caption">The field's label in the inspector.</param>
+    /// <returns>The independently editable value.</returns>
+    private ContentPackEditorField GetDictionaryIntField(string member, string key, string caption)
     {
-        if (pendingRatings.TryGetValue(skill, out ContentPackEditorField pending))
+        if (dictionaryFields.TryGetValue((member, key), out ContentPackEditorField pending))
             return pending;
-        XElement ratings = Element.Element("Ratings") ?? new XElement("Ratings");
+        XElement dictionary = Element.Element(member) ?? new XElement(member);
         XElement entry =
-            ratings.Elements("Entry").FirstOrDefault(item => item.Element("Key")?.Value == skill)
-            ?? new XElement("Entry", new XElement("Key", skill), new XElement("Value", 0));
+            dictionary.Elements("Entry").FirstOrDefault(item => item.Element("Key")?.Value == key)
+            ?? new XElement("Entry", new XElement("Key", key), new XElement("Value", 0));
         ContentPackEditorField field = new ContentPackEditorField(
             this,
             entry.Element("Value"),
-            ContentPackEditorField.FormatName(skill),
+            caption,
             valueTypeOverride: typeof(int),
-            groupOverride: "Ratings",
+            groupOverride: member,
             attach: () =>
             {
-                XElement target = Element.Element("Ratings");
+                XElement target = Element.Element(member);
                 if (target == null)
                 {
-                    target = ratings;
+                    target = dictionary;
                     Element.Add(target);
                 }
                 if (entry.Parent == null)
                     target.Add(entry);
             }
         );
-        pendingRatings.Add(skill, field);
+        dictionaryFields.Add((member, key), field);
         return field;
     }
 

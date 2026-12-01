@@ -35,6 +35,10 @@ namespace Rebellion.AI
         }
 
         private Dictionary<(Fleet Fleet, FleetCapability Capability), int> _fleetCapabilities;
+        private Dictionary<
+            (Planet Planet, ManufacturingType Output),
+            int
+        > _committedProductionFacilityCounts;
 
         private const PlanetIntelligenceCategory _missionDefenseIntelligence =
             PlanetIntelligenceCategory.CapitalShips
@@ -91,10 +95,6 @@ namespace Rebellion.AI
             string,
             int
         >(StringComparer.Ordinal);
-        private readonly Dictionary<
-            (Planet Planet, BuildingType Type),
-            int
-        > _planetBuildingTypeCounts = new();
         private readonly Dictionary<string, IReadOnlyList<Building>> _planetBuildings =
             new Dictionary<string, IReadOnlyList<Building>>(StringComparer.Ordinal);
         private readonly Dictionary<string, IReadOnlyList<Regiment>> _planetRegiments =
@@ -1285,19 +1285,21 @@ namespace Rebellion.AI
         }
 
         /// <summary>
-        /// Starts reusing fleet capabilities while planning leaves unit state unchanged.
+        /// Starts reusing fleet and production counts while planning leaves unit state unchanged.
         /// </summary>
         internal void BeginPlanning()
         {
             _fleetCapabilities = new();
+            _committedProductionFacilityCounts = new();
         }
 
         /// <summary>
-        /// Restores live fleet measurements before command validation and execution.
+        /// Restores live fleet and committed production measurements before command execution.
         /// </summary>
         internal void BeginExecution()
         {
             _fleetCapabilities = null;
+            _committedProductionFacilityCounts = null;
         }
 
         /// <summary>
@@ -1361,15 +1363,16 @@ namespace Rebellion.AI
                             building.ManufacturingStatus == ManufacturingStatus.Complete
                             && building.Movement == null
                             && building.GetOwnerInstanceID() == planet.GetOwnerInstanceID()
-                            && building.GetProcessRate() > 0
-                            && building.GetBuildingType()
-                                is BuildingType.Mine
-                                    or BuildingType.Refinery
-                                    or BuildingType.ConstructionFacility
-                                    or BuildingType.Shipyard
-                                    or BuildingType.TrainingFacility
                         )
-                        .Sum(building => 1d / building.GetProcessRate())
+                        .Sum(building =>
+                            building.GetProductionThroughput()
+                            + (
+                                building.BuildingType is BuildingType.Mine or BuildingType.Refinery
+                                && building.ProcessRate > 0
+                                    ? 1d / building.ProcessRate
+                                    : 0
+                            )
+                        )
             );
         }
 
@@ -1798,26 +1801,6 @@ namespace Rebellion.AI
                 planet.InstanceID,
                 () => planet.GetAllBuildings().Count
             );
-        }
-
-        /// <summary>
-        /// Returns the total count of one building type during this assessment, including unfinished buildings.
-        /// </summary>
-        /// <param name="planet">The planet whose attached buildings are counted.</param>
-        /// <param name="buildingType">The building category to count.</param>
-        /// <returns>The cached total building count, or zero for a missing planet.</returns>
-        public int GetPlanetBuildingCount(Planet planet, BuildingType buildingType)
-        {
-            if (planet == null)
-                return 0;
-
-            var key = (planet, buildingType);
-            if (!_planetBuildingTypeCounts.TryGetValue(key, out int count))
-            {
-                count = planet.GetTotalBuildingTypeCount(buildingType);
-                _planetBuildingTypeCounts.Add(key, count);
-            }
-            return count;
         }
 
         /// <summary>
@@ -3136,6 +3119,28 @@ namespace Rebellion.AI
                 (planet.InstanceID, manufacturingType),
                 () => planet.GetProductionFacilityCount(manufacturingType)
             );
+        }
+
+        /// <summary>
+        /// Counts facilities already built or committed to an output during industrial planning.
+        /// </summary>
+        /// <param name="planet">The planet whose production capacity is evaluated.</param>
+        /// <param name="type">The manufacturing output to count.</param>
+        /// <returns>The enabled facilities with a positive rate for this output.</returns>
+        internal int GetCommittedProductionFacilityCount(Planet planet, ManufacturingType type)
+        {
+            if (planet == null || type == ManufacturingType.None)
+                return 0;
+            if (_committedProductionFacilityCounts == null)
+                return planet.GetCommittedProductionFacilityCount(type);
+
+            var key = (planet, type);
+            if (!_committedProductionFacilityCounts.TryGetValue(key, out int count))
+            {
+                count = planet.GetCommittedProductionFacilityCount(type);
+                _committedProductionFacilityCounts.Add(key, count);
+            }
+            return count;
         }
 
         /// <summary>

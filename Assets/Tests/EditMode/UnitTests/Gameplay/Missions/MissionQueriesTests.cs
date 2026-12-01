@@ -2711,8 +2711,7 @@ namespace Rebellion.Tests.Gameplay
                 {
                     InstanceID = "shipyard",
                     OwnerInstanceID = planet.OwnerInstanceID,
-                    ProductionType = ManufacturingType.Ship,
-                    ProcessRate = 1,
+                    ProductionRates = new() { [ManufacturingType.Ship] = 1 },
                     ManufacturingStatus = ManufacturingStatus.Complete,
                 },
                 planet
@@ -2722,8 +2721,7 @@ namespace Rebellion.Tests.Gameplay
                 {
                     InstanceID = "training-facility",
                     OwnerInstanceID = planet.OwnerInstanceID,
-                    ProductionType = ManufacturingType.Troop,
-                    ProcessRate = 1,
+                    ProductionRates = new() { [ManufacturingType.Troop] = 1 },
                     ManufacturingStatus = ManufacturingStatus.Complete,
                 },
                 planet
@@ -2733,8 +2731,7 @@ namespace Rebellion.Tests.Gameplay
                 {
                     InstanceID = "construction",
                     OwnerInstanceID = planet.OwnerInstanceID,
-                    ProductionType = ManufacturingType.Building,
-                    ProcessRate = 1,
+                    ProductionRates = new() { [ManufacturingType.Building] = 1 },
                     ManufacturingStatus = ManufacturingStatus.Complete,
                 },
                 planet

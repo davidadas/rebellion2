@@ -278,14 +278,23 @@ public sealed class GameDataCatalog
                 throw new InvalidDataException(
                     $"Building '{building.TypeID}' declares unsupported building type '{building.BuildingType}'."
                 );
-
-            ManufacturingType expectedProductionType = Building.GetRequiredProductionType(
-                building.BuildingType
-            );
-            if (building.ProductionType != expectedProductionType)
+            if (building.ProductionCycles is { Count: > 0 })
                 throw new InvalidDataException(
-                    $"Building '{building.TypeID}' with type '{building.BuildingType}' requires production type '{expectedProductionType}', but declares '{building.ProductionType}'."
+                    $"Building '{building.TypeID}' includes saved production progress in its definition."
                 );
+
+            if (building.ProductionRates != null)
+                foreach (var entry in building.ProductionRates)
+                {
+                    if (!Building.SupportedProductionTypes.Contains(entry.Key))
+                        throw new InvalidDataException(
+                            $"Building '{building.TypeID}' declares unsupported production type '{entry.Key}'."
+                        );
+                    if (entry.Value < 0)
+                        throw new InvalidDataException(
+                            $"Building '{building.TypeID}' has a negative production rate for '{entry.Key}'."
+                        );
+                }
             if (building.WeaponStrength != 0)
                 throw new InvalidDataException(
                     $"Building '{building.TypeID}' declares unsupported weapon strength. Defense weapons use weapon power."

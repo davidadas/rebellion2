@@ -2802,8 +2802,10 @@ namespace Rebellion.Tests.Multiplayer
                     {
                         InstanceID = "matrix-facility",
                         OwnerInstanceID = actor,
-                        ProductionType = production,
-                        ProcessRate = 1,
+                        ProductionRates =
+                            production == ManufacturingType.None
+                                ? null
+                                : new() { [production] = 1 },
                         ManufacturingStatus = ManufacturingStatus.Complete,
                     },
                     location

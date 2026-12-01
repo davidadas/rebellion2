@@ -312,8 +312,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.IdleBar
             planet.AddTestChild(
                 new Building
                 {
-                    ProductionType = ManufacturingType.Ship,
-                    ProcessRate = 1,
+                    ProductionRates = new() { [ManufacturingType.Ship] = 1 },
                     ManufacturingStatus = ManufacturingStatus.Complete,
                 }
             );

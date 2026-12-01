@@ -6,6 +6,7 @@ using System.Xml;
 using System.Xml.Linq;
 using Rebellion.Game;
 using Rebellion.Game.Messages;
+using Rebellion.Game.Units;
 using Rebellion.Util.Serialization;
 
 /// <summary>
@@ -39,7 +40,10 @@ public static class ContentXmlOverrides
                 overlays.Add(authored);
             else
             {
-                result = defaults == null ? authored : MergeRules(defaults, authored);
+                result =
+                    defaults == null
+                        ? NormalizeBuildingProduction(authored)
+                        : MergeRules(defaults, authored);
                 break;
             }
         }
@@ -112,10 +116,165 @@ public static class ContentXmlOverrides
         XElement source = XElement.Parse(overlay);
         if (target.Name != source.Name)
             throw new InvalidDataException("A setting override must keep its inherited root name.");
+        bool normalized = NormalizeBuildingProduction(target, null);
         if (IsEmpty(overlay))
-            return defaults;
+            return normalized ? target.ToString() : defaults;
+        NormalizeBuildingProduction(source, target);
         MergeElement(target, source);
         return target.ToString();
+    }
+
+    /// <summary>
+    /// Converts legacy building output settings into keyed rates before merging or editing them.
+    /// </summary>
+    /// <param name="xml">The authored document.</param>
+    /// <param name="inherited">The effective document beneath a sparse building override.</param>
+    /// <returns>The authored document with any old building outputs converted.</returns>
+    public static string NormalizeBuildingProduction(string xml, string inherited = null)
+    {
+        if (
+            xml == null
+            || !xml.Contains("<ProductionType", StringComparison.Ordinal)
+                && !xml.Contains("<ProcessRate", StringComparison.Ordinal)
+        )
+            return xml;
+        XElement root = XElement.Parse(xml);
+        if (root.Name != "Buildings")
+            return xml;
+        return NormalizeBuildingProduction(
+            root,
+            inherited != null && (bool?)root.Attribute(_inherit) == true
+                ? XElement.Parse(inherited)
+                : null
+        )
+            ? root.ToString()
+            : xml;
+    }
+
+    /// <summary>
+    /// Upgrades authored legacy rates while retaining the ownership of other settings.
+    /// </summary>
+    /// <param name="root">The authored document root.</param>
+    /// <param name="inherited">The already converted inherited document, when present.</param>
+    /// <returns>True when a legacy setting was converted.</returns>
+    private static bool NormalizeBuildingProduction(XElement root, XElement inherited)
+    {
+        if (root.Name != "Buildings")
+            return false;
+
+        bool changed = false;
+        foreach (XElement building in root.Elements("Building"))
+        {
+            XElement legacyType = building.Element("ProductionType");
+            XElement legacyRate = building.Element(nameof(Building.ProcessRate));
+            if (
+                (legacyType == null && legacyRate == null)
+                || (bool?)building.Attribute(_remove) == true
+            )
+                continue;
+
+            XElement baseline = inherited == null ? null : FindChild(inherited, building);
+            ManufacturingType inheritedType = ReadBuildingCategoryOutput(baseline, null);
+            ManufacturingType categoryType = ReadBuildingCategoryOutput(building, baseline);
+            XElement inheritedRate = baseline
+                ?.Element(nameof(Building.ProductionRates))
+                ?.Elements("Entry")
+                .SingleOrDefault(entry => (string)entry.Element("Key") == inheritedType.ToString())
+                ?.Element("Value");
+            if (
+                legacyType == null
+                && (
+                    inheritedRate == null
+                    || categoryType != inheritedType
+                    || building.Element(nameof(Building.ProductionRates)) != null
+                )
+            )
+                continue;
+
+            ManufacturingType type =
+                legacyType == null ? inheritedType
+                : (bool?)legacyType.Attribute(_remove) == true ? ManufacturingType.None
+                : Enum.Parse<ManufacturingType>(legacyType.Value);
+            if (type != categoryType)
+                throw new InvalidDataException(
+                    $"Building '{(string)building.Element("TypeID")}' requires production type '{categoryType}', but declares '{type}'."
+                );
+
+            if (inheritedRate != null && inheritedType != type)
+                WriteBuildingProductionRate(building, inheritedType, null);
+            if (type != ManufacturingType.None)
+            {
+                if (legacyRate != null || inheritedRate == null || inheritedType != type)
+                    WriteBuildingProductionRate(
+                        building,
+                        type,
+                        (bool?)legacyRate?.Attribute(_remove) == true
+                            ? "0"
+                            : legacyRate?.Value
+                                ?? inheritedRate?.Value
+                                ?? (string)baseline?.Element(nameof(Building.ProcessRate))
+                                ?? "0"
+                    );
+                legacyRate?.Remove();
+            }
+            else if (legacyRate == null && inheritedRate != null)
+                building.Add(new XElement(nameof(Building.ProcessRate), inheritedRate.Value));
+
+            legacyType?.Remove();
+            changed = true;
+        }
+        return changed;
+    }
+
+    /// <summary>
+    /// Resolves the manufacturing output used by a building's legacy category.
+    /// </summary>
+    /// <param name="building">The building record being converted.</param>
+    /// <param name="baseline">The lower-priority record for absent category settings.</param>
+    /// <returns>The category's legacy output.</returns>
+    private static ManufacturingType ReadBuildingCategoryOutput(
+        XElement building,
+        XElement baseline
+    )
+    {
+        XElement category = building?.Element(nameof(Building.BuildingType));
+        return Enum.TryParse(
+            (bool?)category?.Attribute(_remove) == true
+                ? null
+                : category?.Value ?? (string)baseline?.Element(nameof(Building.BuildingType)),
+            out BuildingType type
+        )
+            ? Building.GetCategoryProductionType(type)
+            : ManufacturingType.None;
+    }
+
+    /// <summary>
+    /// Writes an old single-output setting as a keyed rate or removal directive.
+    /// </summary>
+    /// <param name="building">The authored building record.</param>
+    /// <param name="type">The production output being changed.</param>
+    /// <param name="rate">The new rate, or null when the old output was replaced.</param>
+    private static void WriteBuildingProductionRate(
+        XElement building,
+        ManufacturingType type,
+        string rate
+    )
+    {
+        XElement rates = building.Element(nameof(Building.ProductionRates));
+        if (rates == null)
+        {
+            rates = new XElement(nameof(Building.ProductionRates));
+            building.Add(rates);
+        }
+        string key = type.ToString();
+        if (rates.Elements("Entry").Any(entry => (string)entry.Element("Key") == key))
+            return;
+        XElement entry = new XElement("Entry", new XElement("Key", key));
+        if (rate == null)
+            entry.SetAttributeValue(_remove, true);
+        else
+            entry.Add(new XElement("Value", rate));
+        rates.Add(entry);
     }
 
     /// <summary>

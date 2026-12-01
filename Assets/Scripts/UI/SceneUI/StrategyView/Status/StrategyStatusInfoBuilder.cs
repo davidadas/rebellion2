@@ -102,7 +102,7 @@ internal sealed class StrategyStatusInfoBuilder
     {
         ManufacturingType type = target.ManufacturingType.Value;
         IReadOnlyList<IManufacturable> queue = GetQueue(target.Planet.Planet, type);
-        int facilityCount = GetFacilityCountForManufacturingType(target.Planet.Planet, type);
+        int facilityCount = target.Planet.Planet.GetProductionFacilityCount(type);
         string status =
             facilityCount == 0 ? "No Facilities"
             : queue.Count > 0
@@ -276,7 +276,10 @@ internal sealed class StrategyStatusInfoBuilder
         if (!defense)
         {
             info.Rows.Add(
-                new StrategyStatusRow("Standard Processing Rate:", building.ProcessRate.ToString())
+                new StrategyStatusRow(
+                    "Standard Processing Rate:",
+                    building.GetProcessRate().ToString()
+                )
             );
             info.Rows.Add(
                 new StrategyStatusRow("Bombardment Resistance:", building.Bombardment.ToString())
@@ -292,6 +295,16 @@ internal sealed class StrategyStatusInfoBuilder
                 new StrategyStatusRow("Bombardment Defense:", building.Bombardment.ToString())
             );
         }
+
+        if (building.ProductionRates != null)
+            foreach (ManufacturingType type in Building.SupportedProductionTypes)
+                if (
+                    (defense || type != Building.GetCategoryProductionType(building.BuildingType))
+                    && building.ProductionRates.TryGetValue(type, out int rate)
+                )
+                    info.Rows.Add(
+                        new StrategyStatusRow($"{type} production rate", rate.ToString())
+                    );
         return info;
     }
 
@@ -764,22 +777,6 @@ internal sealed class StrategyStatusInfoBuilder
 
         info.ImageItems.Add(item);
         return info;
-    }
-
-    /// <summary>
-    /// Counts completed facilities that serve one manufacturing category.
-    /// </summary>
-    /// <param name="planet">The planet whose facilities are inspected.</param>
-    /// <param name="type">The manufacturing category.</param>
-    /// <returns>The number of matching completed facilities.</returns>
-    private static int GetFacilityCountForManufacturingType(Planet planet, ManufacturingType type)
-    {
-        return planet
-            .GetChildren<Building>()
-            .Count(building =>
-                building.GetManufacturingStatus() == ManufacturingStatus.Complete
-                && building.GetProductionType() == type
-            );
     }
 
     /// <summary>

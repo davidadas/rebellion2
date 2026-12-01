@@ -38,9 +38,8 @@ namespace Rebellion.Tests.Game.Galaxy
                 new Building
                 {
                     OwnerInstanceID = "FNALL1",
-                    ProductionType = ManufacturingType.Building,
+                    ProductionRates = new() { [ManufacturingType.Building] = 1 },
                     ManufacturingStatus = ManufacturingStatus.Complete,
-                    ProcessRate = 1,
                 }
             );
             _planet.IsDestroyed = true;
@@ -531,15 +530,13 @@ namespace Rebellion.Tests.Game.Galaxy
         {
             Building building1 = new Building
             {
-                ProductionType = ManufacturingType.Ship,
-                ProcessRate = 2,
+                ProductionRates = new() { [ManufacturingType.Ship] = 2 },
                 OwnerInstanceID = "FNALL1",
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
             Building building2 = new Building
             {
-                ProductionType = ManufacturingType.Ship,
-                ProcessRate = 3,
+                ProductionRates = new() { [ManufacturingType.Ship] = 3 },
                 OwnerInstanceID = "FNALL1",
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
@@ -702,17 +699,17 @@ namespace Rebellion.Tests.Game.Galaxy
         {
             Building shipyard1 = new Building
             {
-                ProductionType = ManufacturingType.Ship,
+                ProductionRates = new() { [ManufacturingType.Ship] = 0 },
                 OwnerInstanceID = "FNALL1",
             };
             Building shipyard2 = new Building
             {
-                ProductionType = ManufacturingType.Ship,
+                ProductionRates = new() { [ManufacturingType.Ship] = 0 },
                 OwnerInstanceID = "FNALL1",
             };
             Building troopFacility = new Building
             {
-                ProductionType = ManufacturingType.Troop,
+                ProductionRates = new() { [ManufacturingType.Troop] = 0 },
                 OwnerInstanceID = "FNALL1",
             };
 
@@ -842,17 +839,15 @@ namespace Rebellion.Tests.Game.Galaxy
         {
             Building shipyard1 = new Building
             {
-                ProductionType = ManufacturingType.Ship,
+                ProductionRates = new() { [ManufacturingType.Ship] = 1 },
                 OwnerInstanceID = "FNALL1",
                 ManufacturingStatus = ManufacturingStatus.Complete,
-                ProcessRate = 1,
             };
             Building shipyard2 = new Building
             {
-                ProductionType = ManufacturingType.Ship,
+                ProductionRates = new() { [ManufacturingType.Ship] = 1 },
                 OwnerInstanceID = "FNALL1",
                 ManufacturingStatus = ManufacturingStatus.Complete,
-                ProcessRate = 1,
             };
 
             _planet.AddChild(shipyard1);
@@ -868,7 +863,7 @@ namespace Rebellion.Tests.Game.Galaxy
         {
             Building shipyard = new Building
             {
-                ProductionType = ManufacturingType.Ship,
+                ProductionRates = new() { [ManufacturingType.Ship] = 0 },
                 OwnerInstanceID = "FNALL1",
             };
             _planet.AddChild(shipyard);

@@ -370,6 +370,8 @@ namespace Rebellion.Tests.AI.Planners
             building.OwnerInstanceID = planet.OwnerInstanceID;
             building.ManufacturingStatus = status;
             building.ProcessRate = processRate;
+            if (productionType != ManufacturingType.None)
+                building.ProductionRates[productionType] = processRate;
             game.AttachNode(building, planet);
             return building;
         }

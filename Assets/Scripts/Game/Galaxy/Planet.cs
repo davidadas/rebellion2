@@ -746,14 +746,14 @@ namespace Rebellion.Game.Galaxy
         /// <returns>The combined production rate.</returns>
         private double GetCombinedProductionRate(ManufacturingType manufacturingType)
         {
-            return _buildings
-                .Where(building =>
-                    building.GetProductionType() == manufacturingType
-                    && building.GetManufacturingStatus() == ManufacturingStatus.Complete
-                    && building.Movement == null
-                    && building.GetProcessRate() > 0
-                )
-                .Sum(building => 1.0 / building.GetProcessRate());
+            double throughput = 0;
+            foreach (Building building in _buildings)
+            {
+                int rate = building.GetOperationalProductionRate(manufacturingType);
+                if (rate > 0)
+                    throughput += 1d / rate;
+            }
+            return throughput;
         }
 
         /// <summary>
@@ -864,7 +864,7 @@ namespace Rebellion.Game.Galaxy
                 return 0;
             }
 
-            return GetProductionFacilities(type).Count;
+            return GetProductionFacilityCount(type);
         }
 
         /// <summary>
@@ -874,7 +874,53 @@ namespace Rebellion.Game.Galaxy
         /// <returns>The number of active production facilities.</returns>
         public int GetProductionFacilityCount(ManufacturingType type)
         {
-            return GetProductionFacilities(type).Count;
+            if (IsDestroyed)
+                return 0;
+            int count = 0;
+            foreach (Building building in _buildings)
+                if (building.GetOperationalProductionRate(type) > 0)
+                    count++;
+            return count;
+        }
+
+        /// <summary>
+        /// Counts facilities committed to an output at this planet, including incoming deliveries.
+        /// </summary>
+        /// <param name="type">The manufacturing output to count.</param>
+        /// <returns>The number of enabled facilities with a positive rate for the output.</returns>
+        internal int GetCommittedProductionFacilityCount(ManufacturingType type)
+        {
+            if (IsDestroyed)
+                return 0;
+
+            int count = 0;
+            foreach (Building building in _buildings)
+                if (building.IsEnabled && building.GetProductionRate(type) > 0)
+                    count++;
+
+            return count;
+        }
+
+        /// <summary>
+        /// Checks whether removing a facility would leave queued work without a producer.
+        /// </summary>
+        /// <param name="facility">The attached facility considered for removal.</param>
+        /// <returns>True when at least one active queue depends on this facility alone.</returns>
+        internal bool HasQueuedProductionDependingOn(Building facility)
+        {
+            if (facility?.ProductionRates == null || facility.GetParent() != this)
+                return false;
+
+            foreach (var output in facility.ProductionRates)
+                if (
+                    ManufacturingQueue.TryGetValue(output.Key, out List<IManufacturable> queue)
+                    && queue?.Count > 0
+                    && facility.GetOperationalProductionRate(output.Key) > 0
+                    && GetProductionFacilityCount(output.Key) == 1
+                )
+                    return true;
+
+            return false;
         }
 
         /// <summary>
@@ -888,13 +934,8 @@ namespace Rebellion.Game.Galaxy
                 return new List<Building>();
 
             return _buildings
-                .Where(building =>
-                    building.GetProductionType() == type
-                    && building.GetManufacturingStatus() == ManufacturingStatus.Complete
-                    && building.Movement == null
-                    && building.GetProcessRate() > 0
-                )
-                .OrderBy(building => building.GetProcessRate())
+                .Where(building => building.GetOperationalProductionRate(type) > 0)
+                .OrderBy(building => building.GetProductionRate(type))
                 .ToList();
         }
 
@@ -905,7 +946,7 @@ namespace Rebellion.Game.Galaxy
         /// <returns>The number of available production-capacity slots.</returns>
         public int GetAvailableManufacturingCapacity(ManufacturingType type)
         {
-            int completedFacilityCount = GetProductionFacilities(type).Count;
+            int completedFacilityCount = GetProductionFacilityCount(type);
 
             int queuedCount = ManufacturingQueue.TryGetValue(
                 type,
@@ -1003,7 +1044,7 @@ namespace Rebellion.Game.Galaxy
         public List<Building> GetBuildings(ManufacturingType productionType)
         {
             return _buildings
-                .Where(building => building.GetProductionType() == productionType)
+                .Where(building => building.ProductionRates?.ContainsKey(productionType) == true)
                 .ToList();
         }
 

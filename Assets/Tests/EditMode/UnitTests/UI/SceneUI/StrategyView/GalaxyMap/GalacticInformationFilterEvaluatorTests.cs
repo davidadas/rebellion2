@@ -577,8 +577,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.GalaxyMap
         {
             return new Building
             {
-                ProductionType = type,
-                ProcessRate = 1,
+                ProductionRates = type == ManufacturingType.None ? null : new() { [type] = 1 },
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
         }

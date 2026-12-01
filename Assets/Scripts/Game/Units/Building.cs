@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Rebellion.Game.Encyclopedia;
 using Rebellion.SceneGraph;
+using Rebellion.Util.Serialization;
 
 namespace Rebellion.Game.Units
 {
@@ -31,10 +32,34 @@ namespace Rebellion.Game.Units
     }
 
     /// <summary>
+    /// Stores the progress and ready point for a single building output.
+    /// </summary>
+    [PersistableObject]
+    public sealed class ProductionCycle
+    {
+        public double Progress { get; set; }
+        public bool PointReady { get; set; }
+    }
+
+    /// <summary>
     /// Represents a building in the game, implementing both IManufacturable and IMovable interfaces.
     /// </summary>
     public class Building : LeafNode, IManufacturable, IMovable, IEncyclopediaSource
     {
+        [PersistableIgnore]
+        [PersistableMember(Name = "ProductionType")]
+        private ManufacturingType _legacyProductionType;
+
+        public static IReadOnlyList<ManufacturingType> SupportedProductionTypes { get; } =
+            Array.AsReadOnly(
+                new[]
+                {
+                    ManufacturingType.Ship,
+                    ManufacturingType.Building,
+                    ManufacturingType.Troop,
+                }
+            );
+
         public string EncyclopediaImagePath { get; set; }
         public List<EncyclopediaEntryStat> EncyclopediaStats { get; set; }
         public string EncyclopediaDescription { get; set; }
@@ -50,6 +75,7 @@ namespace Rebellion.Game.Units
         // Building Info.
         public BuildingType BuildingType { get; set; }
         public int ProcessRate { get; set; }
+        public Dictionary<ManufacturingType, int> ProductionRates { get; set; }
         public int Bombardment { get; set; }
         public int WeaponStrength { get; set; }
         public int ShieldStrength { get; set; }
@@ -67,7 +93,7 @@ namespace Rebellion.Game.Units
         public int ManufacturingProgress { get; set; } = 0;
         public ManufacturingStatus ManufacturingStatus { get; set; } = ManufacturingStatus.Building;
 
-        public ManufacturingType ProductionType { get; set; }
+        public Dictionary<ManufacturingType, ProductionCycle> ProductionCycles { get; set; }
         public double ProductionCycleProgress { get; set; }
         public int ProductionCycleDuration { get; set; }
         public bool ProductionPointReady { get; set; }
@@ -127,6 +153,10 @@ namespace Rebellion.Game.Units
             copy.ResearchDifficulty = ResearchDifficulty;
             copy.BuildingType = BuildingType;
             copy.ProcessRate = ProcessRate;
+            copy.ProductionRates =
+                ProductionRates == null
+                    ? null
+                    : new Dictionary<ManufacturingType, int>(ProductionRates);
             copy.Bombardment = Bombardment;
             copy.WeaponStrength = WeaponStrength;
             copy.ShieldStrength = ShieldStrength;
@@ -144,7 +174,22 @@ namespace Rebellion.Game.Units
             copy.ManufacturingQueueSequence = ManufacturingQueueSequence;
             copy.ManufacturingProgress = ManufacturingProgress;
             copy.ManufacturingStatus = ManufacturingStatus;
-            copy.ProductionType = ProductionType;
+            copy._legacyProductionType = _legacyProductionType;
+            if (ProductionCycles != null)
+            {
+                copy.ProductionCycles = new Dictionary<ManufacturingType, ProductionCycle>(
+                    ProductionCycles.Count
+                );
+                foreach (var entry in ProductionCycles)
+                    copy.ProductionCycles.Add(
+                        entry.Key,
+                        new ProductionCycle
+                        {
+                            Progress = entry.Value.Progress,
+                            PointReady = entry.Value.PointReady,
+                        }
+                    );
+            }
             copy.ProductionCycleProgress = ProductionCycleProgress;
             copy.ProductionCycleDuration = ProductionCycleDuration;
             copy.ProductionPointReady = ProductionPointReady;
@@ -164,12 +209,13 @@ namespace Rebellion.Game.Units
         }
 
         /// <summary>
-        /// Returns the rate at which this building processes resources or units.
+        /// Returns the process rate for this facility's building category.
         /// </summary>
         /// <returns>The process rate of the building.</returns>
         public int GetProcessRate()
         {
-            return ProcessRate;
+            ManufacturingType type = GetCategoryProductionType(BuildingType);
+            return type == ManufacturingType.None ? ProcessRate : GetProductionRate(type);
         }
 
         /// <summary>
@@ -219,11 +265,11 @@ namespace Rebellion.Game.Units
         }
 
         /// <summary>
-        /// Gets the manufacturing output required by a building category.
+        /// Gets the production output associated with a facility's category.
         /// </summary>
         /// <param name="buildingType">The building category.</param>
         /// <returns>The matching manufacturing output, or none for non-manufacturing buildings.</returns>
-        public static ManufacturingType GetRequiredProductionType(BuildingType buildingType)
+        public static ManufacturingType GetCategoryProductionType(BuildingType buildingType)
         {
             return buildingType switch
             {
@@ -235,12 +281,95 @@ namespace Rebellion.Game.Units
         }
 
         /// <summary>
-        /// Returns the type of production this building is capable of.
+        /// Gets the cycle length configured for one production output.
         /// </summary>
-        /// <returns>The production type of the building.</returns>
-        public ManufacturingType GetProductionType()
+        /// <param name="type">The production output.</param>
+        /// <returns>The configured cycle length, or zero when the output is absent.</returns>
+        public int GetProductionRate(ManufacturingType type) =>
+            ProductionRates?.TryGetValue(type, out int rate) == true ? rate : 0;
+
+        /// <summary>
+        /// Gets the configured cycle length when this facility can advance the specified queue.
+        /// </summary>
+        /// <param name="type">The production output.</param>
+        /// <returns>The positive cycle length or zero for an inactive output.</returns>
+        public int GetOperationalProductionRate(ManufacturingType type) =>
+            IsEnabled && ManufacturingStatus == ManufacturingStatus.Complete && Movement == null
+                ? Math.Max(0, GetProductionRate(type))
+                : 0;
+
+        /// <summary>
+        /// Returns whether this facility supplies an output outside its building category.
+        /// </summary>
+        /// <returns>True when an additional output has a positive production rate.</returns>
+        internal bool HasAdditionalProductionOutputs()
         {
-            return ProductionType;
+            if (ProductionRates == null)
+                return false;
+
+            ManufacturingType categoryOutput = GetCategoryProductionType(BuildingType);
+            foreach (var output in ProductionRates)
+                if (output.Key != categoryOutput && output.Value > 0)
+                    return true;
+
+            return false;
+        }
+
+        /// <summary>
+        /// Returns the combined nominal output of this facility's production queues.
+        /// </summary>
+        /// <returns>The number of production points per tick at the base speed.</returns>
+        public double GetProductionThroughput()
+        {
+            double throughput = 0;
+            if (ProductionRates != null)
+                foreach (int rate in ProductionRates.Values)
+                    if (rate > 0)
+                        throughput += 1d / rate;
+            return throughput;
+        }
+
+        /// <summary>
+        /// Retrieves the saved cycle for an output, optionally starting a new cycle.
+        /// </summary>
+        /// <param name="type">The production output.</param>
+        /// <param name="create">Whether to create a missing cycle.</param>
+        /// <returns>The cycle or null when no cycle has been started.</returns>
+        public ProductionCycle GetProductionCycle(ManufacturingType type, bool create = false)
+        {
+            if (ProductionCycles?.TryGetValue(type, out ProductionCycle cycle) == true)
+                return cycle;
+            if (!create)
+                return null;
+
+            ProductionCycles ??= new Dictionary<ManufacturingType, ProductionCycle>();
+            cycle = new ProductionCycle();
+            ProductionCycles.Add(type, cycle);
+            return cycle;
+        }
+
+        /// <summary>
+        /// Converts a saved single-output facility's rate and in-progress cycle.
+        /// </summary>
+        internal void RestoreLegacyProduction()
+        {
+            if (_legacyProductionType == ManufacturingType.None || ProductionRates != null)
+                return;
+
+            ProductionRates = new Dictionary<ManufacturingType, int>
+            {
+                [_legacyProductionType] = ProcessRate,
+            };
+            if (ProductionCycleProgress != 0 || ProductionPointReady)
+            {
+                ProductionCycle cycle = GetProductionCycle(_legacyProductionType, create: true);
+                cycle.Progress = ProductionCycleProgress;
+                cycle.PointReady = ProductionPointReady;
+            }
+            _legacyProductionType = ManufacturingType.None;
+            ProcessRate = 0;
+            ProductionCycleProgress = 0;
+            ProductionPointReady = false;
         }
 
         /// <summary>

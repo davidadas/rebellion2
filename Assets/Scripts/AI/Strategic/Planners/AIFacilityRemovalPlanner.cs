@@ -36,7 +36,7 @@ namespace Rebellion.AI.Planners
             int minimumShipyardCount = context.StrategicPlan.GetInfrastructureTarget(
                 BuildingType.Shipyard
             );
-            List<(Planet Planet, int Count, int Rate)> sites = context
+            List<(Planet Planet, int Removable, int Rate)> sites = context
                 .Assessment.OwnedPlanets.Select(planet =>
                 {
                     List<Building> facilities = AIFacilityRemovalProposal
@@ -44,29 +44,39 @@ namespace Rebellion.AI.Planners
                         .Where(building =>
                             building.GetOwnerInstanceID() == context.Faction.InstanceID
                             && building.GetBuildingType() == BuildingType.Shipyard
+                            && building.IsEnabled
+                            && building.GetProductionRate(ManufacturingType.Ship) > 0
                         )
                         .ToList();
                     return (
                         Planet: planet,
-                        Count: facilities.Count,
+                        Removable: facilities.Count(building =>
+                            !building.HasAdditionalProductionOutputs()
+                        ),
                         Rate: facilities.Sum(building => building.GetProcessRate())
                     );
                 })
-                .Where(site => site.Count > 0)
+                .Where(site => site.Removable > 0)
                 .OrderBy(site => site.Rate)
                 .ThenBy(site => context.Assessment.GetPlanetValue(site.Planet))
                 .ThenBy(site => site.Planet.InstanceID, StringComparer.Ordinal)
                 .ToList();
-            int surplusCount = Math.Max(0, sites.Sum(site => site.Count) - minimumShipyardCount);
-            foreach ((Planet planet, int count, int _) in sites)
+            int surplusCount = Math.Max(
+                0,
+                context.StrategicPlan.GetInfrastructureCount(BuildingType.Shipyard)
+                    - minimumShipyardCount
+            );
+            foreach (var site in sites)
             {
                 if (surplusCount <= 0)
                     break;
 
-                int removalCount = Math.Min(count, surplusCount);
+                int removalCount = Math.Min(site.Removable, surplusCount);
+                if (removalCount == 0)
+                    continue;
                 proposals.Add(
                     new AIFacilityRemovalProposal(
-                        planet,
+                        site.Planet,
                         BuildingType.Shipyard,
                         removalCount,
                         minimumShipyardCount

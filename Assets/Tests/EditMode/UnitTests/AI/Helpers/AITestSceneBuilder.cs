@@ -517,6 +517,8 @@ namespace Rebellion.Tests.AI.Helpers
             building.OwnerInstanceID = planet.OwnerInstanceID;
             building.ManufacturingStatus = ManufacturingStatus.Complete;
             building.ProcessRate = processRate;
+            if (productionType != ManufacturingType.None)
+                building.ProductionRates[productionType] = processRate;
             game.AttachNode(building, planet);
             return building;
         }
@@ -540,7 +542,10 @@ namespace Rebellion.Tests.AI.Helpers
                 TypeID = instanceId,
                 DisplayName = instanceId,
                 BuildingType = buildingType,
-                ProductionType = productionType,
+                ProductionRates =
+                    productionType == ManufacturingType.None
+                        ? null
+                        : new() { [productionType] = 1 },
                 ConstructionCost = 10,
                 BaseBuildSpeed = 1,
                 ProcessRate = 1,

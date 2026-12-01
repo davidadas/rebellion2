@@ -154,9 +154,7 @@ internal static class ContentEditorUnitFactory
             case "Building":
                 unit.Add(
                     new XElement("BuildingType", BuildingType.None),
-                    new XElement("ProductionType", ManufacturingType.None),
                     Zeroes(
-                        nameof(Building.ProcessRate),
                         nameof(Building.Bombardment),
                         nameof(Building.ShieldStrength),
                         nameof(Building.WeaponPower),

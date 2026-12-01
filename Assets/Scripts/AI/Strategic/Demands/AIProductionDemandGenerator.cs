@@ -105,18 +105,9 @@ namespace Rebellion.AI.Demands
             if (HasPendingFacility(context, planet, buildingType))
                 return;
 
-            List<Building> activeFacilities = context
-                .Assessment.GetPlanetBuildings(planet)
-                .Where(building =>
-                    building.GetOwnerInstanceID() == context.Faction.InstanceID
-                    && building.GetBuildingType() == buildingType
-                    && building.GetManufacturingStatus() == ManufacturingStatus.Complete
-                    && building.Movement == null
-                    && building.GetProcessRate() > 0
-                )
-                .ToList();
+            ManufacturingType output = Building.GetCategoryProductionType(buildingType);
             if (
-                activeFacilities.Count
+                context.Assessment.GetPlanetProductionFacilityCount(planet, output)
                 <= context
                     .Game
                     .Config
@@ -126,12 +117,28 @@ namespace Rebellion.AI.Demands
             )
                 return;
 
+            List<Building> activeFacilities = context
+                .Assessment.GetPlanetBuildings(planet)
+                .Where(building =>
+                    building.GetOwnerInstanceID() == context.Faction.InstanceID
+                    && building.GetBuildingType() == buildingType
+                    && building.GetOperationalProductionRate(output) > 0
+                    && (
+                        !building.HasAdditionalProductionOutputs()
+                        || !planet.HasQueuedProductionDependingOn(building)
+                    )
+                )
+                .ToList();
+            if (activeFacilities.Count == 0)
+                return;
+
             List<Building> unlockedFacilities = context
                 .Faction.GetUnlockedTechnologies(ManufacturingType.Building)
                 .Select(technology => technology.GetReference())
                 .OfType<Building>()
                 .Where(building =>
                     building.GetBuildingType() == buildingType
+                    && building.GetProcessRate() > 0
                     && IManufacturable.CanBeManufacturedBy(building, context.Faction.InstanceID)
                 )
                 .ToList();
@@ -210,7 +217,7 @@ namespace Rebellion.AI.Demands
         }
 
         /// <summary>
-        /// Returns whether a matching facility is already under construction.
+        /// Returns whether a facility supplying the same output is already on order.
         /// </summary>
         /// <param name="context">The current AI turn context.</param>
         /// <param name="target">The prospective facility destination.</param>
@@ -222,11 +229,13 @@ namespace Rebellion.AI.Demands
             BuildingType buildingType
         )
         {
+            ManufacturingType output = Building.GetCategoryProductionType(buildingType);
             return context
                 .Assessment.GetPlanetBuildings(target)
                 .Any(building =>
                     building.GetOwnerInstanceID() == context.Faction.InstanceID
-                    && building.GetBuildingType() == buildingType
+                    && building.IsEnabled
+                    && building.GetProductionRate(output) > 0
                     && (
                         building.GetManufacturingStatus() != ManufacturingStatus.Complete
                         || building.Movement != null

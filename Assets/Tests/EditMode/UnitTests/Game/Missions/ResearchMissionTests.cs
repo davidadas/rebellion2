@@ -54,8 +54,7 @@ namespace Rebellion.Tests.Game.Missions
                 {
                     InstanceID = "shipyard",
                     OwnerInstanceID = "empire",
-                    ProductionType = ManufacturingType.Ship,
-                    ProcessRate = 1,
+                    ProductionRates = new() { [ManufacturingType.Ship] = 1 },
                     ManufacturingStatus = ManufacturingStatus.Complete,
                 },
                 _planet
@@ -65,8 +64,7 @@ namespace Rebellion.Tests.Game.Missions
                 {
                     InstanceID = "training",
                     OwnerInstanceID = "empire",
-                    ProductionType = ManufacturingType.Troop,
-                    ProcessRate = 1,
+                    ProductionRates = new() { [ManufacturingType.Troop] = 1 },
                     ManufacturingStatus = ManufacturingStatus.Complete,
                 },
                 _planet
@@ -76,8 +74,7 @@ namespace Rebellion.Tests.Game.Missions
                 {
                     InstanceID = "construction",
                     OwnerInstanceID = "empire",
-                    ProductionType = ManufacturingType.Building,
-                    ProcessRate = 1,
+                    ProductionRates = new() { [ManufacturingType.Building] = 1 },
                     ManufacturingStatus = ManufacturingStatus.Complete,
                 },
                 _planet

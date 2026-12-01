@@ -1647,7 +1647,7 @@ namespace Rebellion.Tests.AI.Proposals
                 ManufacturingType.Ship
             );
             advancedShipyard.TypeID = "advanced-shipyard";
-            advancedShipyard.ProcessRate = 2;
+            advancedShipyard.ProductionRates[ManufacturingType.Ship] = 2;
             advancedShipyard.ResearchOrder = 5;
             advancedShipyard.MaintenanceCost = upgradeMaintenance;
             AIProductionDemand demand = new AIProductionDemand(

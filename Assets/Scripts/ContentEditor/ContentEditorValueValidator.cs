@@ -23,6 +23,11 @@ internal static class ContentEditorValueValidator
 
         string member = field.MemberName;
         if (
+            field.Record.Kind == nameof(Building)
+            && field.Group == nameof(Building.ProductionRates)
+        )
+            RequireRange(field, number, 0, int.MaxValue);
+        if (
             owner == typeof(SourceRectLayout)
             && member is nameof(SourceRectLayout.Width) or nameof(SourceRectLayout.Height)
         )

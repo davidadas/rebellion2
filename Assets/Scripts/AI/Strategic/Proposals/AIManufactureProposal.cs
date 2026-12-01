@@ -750,6 +750,7 @@ namespace Rebellion.AI.Proposals
                     != replacement
                 || replacement.GetParent() != destinationPlanet
                 || replacement.GetOwnerInstanceID() != context.Faction.InstanceID
+                || !replacement.IsEnabled
                 || replacement.GetManufacturingStatus() != ManufacturingStatus.Complete
                 || replacement.Movement != null
                 || !replacement.CanUpgradeTo(building)
@@ -758,22 +759,17 @@ namespace Rebellion.AI.Proposals
             )
                 return false;
 
-            int activeFacilityCount = destinationPlanet
-                .GetAllBuildings()
-                .Count(candidate =>
-                    candidate.GetOwnerInstanceID() == context.Faction.InstanceID
-                    && candidate.GetBuildingType() == replacement.GetBuildingType()
-                    && candidate.GetManufacturingStatus() == ManufacturingStatus.Complete
-                    && candidate.Movement == null
-                    && candidate.GetProcessRate() > 0
-                );
+            int activeFacilityCount = destinationPlanet.GetProductionFacilityCount(
+                Building.GetCategoryProductionType(replacement.BuildingType)
+            );
             return activeFacilityCount
-                > context
-                    .Game
-                    .Config
-                    .AI
-                    .Infrastructure
-                    .ProductionFacilityUpgradeMinimumRemainingCount;
+                    > context
+                        .Game
+                        .Config
+                        .AI
+                        .Infrastructure
+                        .ProductionFacilityUpgradeMinimumRemainingCount
+                && !destinationPlanet.HasQueuedProductionDependingOn(replacement);
         }
 
         /// <summary>

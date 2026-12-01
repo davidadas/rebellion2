@@ -68,8 +68,7 @@ namespace Rebellion.Tests.Gameplay
                 InstanceID = "SHIPYARD1",
                 OwnerInstanceID = "EMPIRE",
                 BuildingType = BuildingType.ConstructionFacility,
-                ProductionType = ManufacturingType.Building,
-                ProcessRate = 1,
+                ProductionRates = new() { [ManufacturingType.Building] = 1 },
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
             _game.AttachNode(_shipyard, _coruscant);
@@ -136,6 +135,58 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsFalse(
                 _coruscant.GetManufacturingQueue().ContainsKey(ManufacturingType.Building)
             );
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void HandleResults_MultiOutputFacilityDestroyed_ClearsQueuesWithoutEnabledBackup(
+            bool remainingYardEnabled
+        )
+        {
+            _shipyard.ProductionRates[ManufacturingType.Ship] = 2;
+            Building otherYard = new Building
+            {
+                InstanceID = "other-yard",
+                OwnerInstanceID = _shipyard.OwnerInstanceID,
+                BuildingType = BuildingType.Shipyard,
+                IsEnabled = remainingYardEnabled,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                ProductionRates = new() { [ManufacturingType.Ship] = 4 },
+            };
+            _game.AttachNode(otherYard, _coruscant);
+            Building mine = new Building
+            {
+                InstanceID = "queued-mine",
+                OwnerInstanceID = _shipyard.OwnerInstanceID,
+                BuildingType = BuildingType.Mine,
+                ConstructionCost = 10,
+                BaseBuildSpeed = 1,
+            };
+            Starfighter fighter = new Starfighter
+            {
+                InstanceID = "queued-fighter",
+                OwnerInstanceID = _shipyard.OwnerInstanceID,
+                ConstructionCost = 10,
+                BaseBuildSpeed = 1,
+            };
+            Assert.IsTrue(_manager.Enqueue(_coruscant, mine, _coruscant));
+            Assert.IsTrue(_manager.Enqueue(_coruscant, fighter, _coruscant));
+            _game.DetachNode(_shipyard);
+
+            _observer.HandleResults(
+                new[]
+                {
+                    new GameObjectDestroyedResult
+                    {
+                        DestroyedObject = _shipyard,
+                        Context = _coruscant,
+                    },
+                }
+            );
+
+            var queues = _coruscant.GetManufacturingQueue();
+            Assert.IsFalse(queues.ContainsKey(ManufacturingType.Building));
+            Assert.AreEqual(remainingYardEnabled, queues.ContainsKey(ManufacturingType.Ship));
         }
 
         [Test]
@@ -208,8 +259,7 @@ namespace Rebellion.Tests.Gameplay
                 InstanceID = "SHIPYARD2",
                 OwnerInstanceID = "EMPIRE",
                 BuildingType = BuildingType.ConstructionFacility,
-                ProductionType = ManufacturingType.Building,
-                ProcessRate = 4,
+                ProductionRates = new() { [ManufacturingType.Building] = 4 },
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
             _game.AttachNode(secondShipyard, _coruscant);
@@ -426,8 +476,7 @@ namespace Rebellion.Tests.Gameplay
                 InstanceID = "TROOP_FACILITY",
                 OwnerInstanceID = _empire.InstanceID,
                 BuildingType = BuildingType.TrainingFacility,
-                ProductionType = ManufacturingType.Troop,
-                ProcessRate = 1,
+                ProductionRates = new() { [ManufacturingType.Troop] = 1 },
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
             _game.AttachNode(troopFacility, _coruscant);
@@ -477,8 +526,7 @@ namespace Rebellion.Tests.Gameplay
                 InstanceID = "TROOP_FACILITY",
                 OwnerInstanceID = _empire.InstanceID,
                 BuildingType = BuildingType.TrainingFacility,
-                ProductionType = ManufacturingType.Troop,
-                ProcessRate = 1,
+                ProductionRates = new() { [ManufacturingType.Troop] = 1 },
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
             _game.AttachNode(troopFacility, _coruscant);
