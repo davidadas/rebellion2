@@ -264,14 +264,14 @@ internal sealed class BattleResultTableProjector
                         )
                         : null,
                     unit.Captured ? GetTexture(uiContext, unit.CapturedOverlayImagePath) : null,
-                    unit.ArtworkLayerOrder
-                        ?? (
-                            unit.Category
-                                is CombatReportUnitCategory.CapitalShip
-                                    or CombatReportUnitCategory.Starfighter
-                                ? GameplayArtworkOrder.ShipDefault
-                                : null
-                        )
+                    GameplayArtworkOrder.Resolve(
+                        unit.ArtworkLayerOrder,
+                        unit.Category
+                            is CombatReportUnitCategory.CapitalShip
+                                or CombatReportUnitCategory.Starfighter
+                            ? GameplayArtworkOrder.ShipDefault
+                            : null
+                    )
                 )
             );
         }

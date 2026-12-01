@@ -1,5 +1,6 @@
 using System.Linq;
 using NUnit.Framework;
+using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
 using UnityEngine;
 
@@ -141,6 +142,29 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Shared
                     "Selection",
                 },
                 root.transform.Cast<Transform>().Select(image => image.name)
+            );
+        }
+
+        [Test]
+        public void GetUnitOrder_PartialShipOrder_AppendsShipDefaultLayers()
+        {
+            var ship = new CapitalShip
+            {
+                ArtworkLayerOrder = new System.Collections.Generic.List<GameplayArtworkLayer>
+                {
+                    GameplayArtworkLayer.Damage,
+                },
+            };
+
+            CollectionAssert.AreEqual(
+                new[]
+                {
+                    GameplayArtworkLayer.Damage,
+                    GameplayArtworkLayer.Travel,
+                    GameplayArtworkLayer.Captured,
+                    GameplayArtworkLayer.Entity,
+                },
+                GameplayArtworkLayout.GetUnitOrder(ship)
             );
         }
     }

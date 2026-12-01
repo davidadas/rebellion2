@@ -142,9 +142,7 @@ public sealed class FleetListRowView : MonoBehaviour, IStrategyStatusDoubleClick
         RenderStatusImage(enrouteOverlayImage, data.EnrouteOverlayTexture, iconRect);
         RenderStatusImage(damagedOverlayImage, data.DamagedOverlayTexture, iconRect);
         GameplayArtworkLayout.Apply(
-            GameplayArtworkOrder.Resolve(
-                data.ArtworkLayerOrder ?? GameplayArtworkOrder.ShipDefault
-            ),
+            GameplayArtworkOrder.Resolve(data.ArtworkLayerOrder, GameplayArtworkOrder.ShipDefault),
             iconImage.transform,
             enrouteOverlayImage.transform,
             damagedOverlayImage.transform

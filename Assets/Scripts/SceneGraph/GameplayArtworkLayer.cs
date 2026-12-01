@@ -50,14 +50,35 @@ namespace Rebellion.SceneGraph
         /// <returns>Each supported layer exactly once, in drawing order.</returns>
         public static IReadOnlyList<GameplayArtworkLayer> Resolve(
             IEnumerable<GameplayArtworkLayer> configured
+        ) => Resolve(configured, _default);
+
+        /// <summary>
+        /// Resolves a back-to-front stack and fills omitted entries from a presentation-specific
+        /// default.
+        /// </summary>
+        /// <param name="configured">The optional order authored for this unit.</param>
+        /// <param name="fallback">The order used for omitted entries.</param>
+        /// <returns>Each supported layer exactly once, in drawing order.</returns>
+        public static IReadOnlyList<GameplayArtworkLayer> Resolve(
+            IEnumerable<GameplayArtworkLayer> configured,
+            IReadOnlyList<GameplayArtworkLayer> fallback
         )
         {
-            if (configured == null)
-                return _default;
-            if (ReferenceEquals(configured, ShipDefault))
-                return ShipDefault;
+            fallback ??= _default;
+            if (
+                configured == null
+                && (ReferenceEquals(fallback, _default) || ReferenceEquals(fallback, ShipDefault))
+            )
+                return fallback;
             var result = new List<GameplayArtworkLayer>(4);
-            foreach (GameplayArtworkLayer layer in configured)
+            if (configured != null)
+                foreach (GameplayArtworkLayer layer in configured)
+                    if (
+                        (uint)layer <= (uint)GameplayArtworkLayer.Captured
+                        && !result.Contains(layer)
+                    )
+                        result.Add(layer);
+            foreach (GameplayArtworkLayer layer in fallback)
                 if ((uint)layer <= (uint)GameplayArtworkLayer.Captured && !result.Contains(layer))
                     result.Add(layer);
             foreach (GameplayArtworkLayer layer in _default)

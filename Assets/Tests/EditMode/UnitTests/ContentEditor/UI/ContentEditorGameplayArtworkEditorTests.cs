@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using NUnit.Framework;
+using Rebellion.SceneGraph;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -46,6 +47,31 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.IsFalse(Button("AddArtworkLayer", true).gameObject.activeSelf);
             Assert.IsFalse(Button("ImportArtworkLayer", true).gameObject.activeSelf);
             Assert.IsNull(officer.Element.Element("ArtworkLayerOrder"));
+        }
+
+        [TestCase("CapitalShip")]
+        [TestCase("Starfighter")]
+        public void ReadOrder_PartialShipSetting_AppendsMissingShipLayers(string kind)
+        {
+            ContentPackEditorRecord ship = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.Kind == kind);
+            project.SetFieldValues(
+                ship.GetField(nameof(BaseGameEntity.ArtworkLayerOrder)),
+                new[] { nameof(GameplayArtworkLayer.Damage) }
+            );
+
+            CollectionAssert.AreEqual(
+                new[]
+                {
+                    GameplayArtworkLayer.Damage,
+                    GameplayArtworkLayer.Travel,
+                    GameplayArtworkLayer.Captured,
+                    GameplayArtworkLayer.Entity,
+                },
+                ContentEditorGameplayArtworkEditor.ReadOrder(ship)
+            );
         }
 
         [Test]

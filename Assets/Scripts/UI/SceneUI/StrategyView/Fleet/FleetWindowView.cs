@@ -687,7 +687,8 @@ public sealed class FleetWindowView : MonoBehaviour, IPointerClickHandler, IDrop
         UILayout.SetImageTexture(bannerDamagedOverlayImage, data.BannerDamagedOverlayTexture);
         GameplayArtworkLayout.Apply(
             GameplayArtworkOrder.Resolve(
-                data.BannerArtworkLayerOrder ?? GameplayArtworkOrder.ShipDefault
+                data.BannerArtworkLayerOrder,
+                GameplayArtworkOrder.ShipDefault
             ),
             bannerImage.transform,
             bannerEnrouteOverlayImage.transform,

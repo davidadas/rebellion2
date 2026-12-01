@@ -57,13 +57,11 @@ internal sealed class ContentEditorGameplayArtworkEditor
     internal static IReadOnlyList<GameplayArtworkLayer> ReadOrder(ContentPackEditorRecord record)
     {
         var values = record.GetField(nameof(BaseGameEntity.ArtworkLayerOrder)).Values;
-        if (!values.Any() && record.Kind is "CapitalShip" or "Starfighter")
-            return GameplayArtworkOrder.ShipDefault;
-
         return GameplayArtworkOrder.Resolve(
             values.Select(value =>
                 (GameplayArtworkLayer)Enum.Parse(typeof(GameplayArtworkLayer), value)
-            )
+            ),
+            record.Kind is "CapitalShip" or "Starfighter" ? GameplayArtworkOrder.ShipDefault : null
         );
     }
 

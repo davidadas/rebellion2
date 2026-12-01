@@ -57,7 +57,37 @@ namespace Rebellion.Tests.SceneGraph
                     GameplayArtworkLayer.Captured,
                     GameplayArtworkLayer.Entity,
                 },
-                GameplayArtworkOrder.Resolve(GameplayArtworkOrder.ShipDefault)
+                GameplayArtworkOrder.Resolve(null, GameplayArtworkOrder.ShipDefault)
+            );
+        }
+
+        [Test]
+        public void Resolve_EmptyShipOrder_UsesShipDefault()
+        {
+            CollectionAssert.AreEqual(
+                GameplayArtworkOrder.ShipDefault,
+                GameplayArtworkOrder.Resolve(
+                    System.Array.Empty<GameplayArtworkLayer>(),
+                    GameplayArtworkOrder.ShipDefault
+                )
+            );
+        }
+
+        [Test]
+        public void Resolve_PartialShipOrder_AppendsMissingShipLayers()
+        {
+            CollectionAssert.AreEqual(
+                new[]
+                {
+                    GameplayArtworkLayer.Damage,
+                    GameplayArtworkLayer.Travel,
+                    GameplayArtworkLayer.Captured,
+                    GameplayArtworkLayer.Entity,
+                },
+                GameplayArtworkOrder.Resolve(
+                    new[] { GameplayArtworkLayer.Damage },
+                    GameplayArtworkOrder.ShipDefault
+                )
             );
         }
 
