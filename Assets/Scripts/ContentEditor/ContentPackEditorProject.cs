@@ -49,6 +49,7 @@ public sealed class ContentPackEditorProject : IDisposable
 
     internal IReadOnlyList<ContentPackEditorDocument> AllDocuments => documents;
     internal string ArtworkConversionReport { get; set; }
+    internal bool HasUnsavedArtwork => history.HasUnsavedAssets;
 
     public IReadOnlyList<ContentPackEditorDocument> Documents =>
         documents.Where(document => !document.IsRemoved).ToArray();
@@ -87,12 +88,57 @@ public sealed class ContentPackEditorProject : IDisposable
     /// <summary>
     /// Restores settings and artwork to their last successful save.
     /// </summary>
-    public void DiscardChanges()
+    public void DiscardChanges() => DiscardChanges(false);
+
+    /// <summary>
+    /// Discards editor settings after the user chooses how to handle applied artwork.
+    /// </summary>
+    /// <param name="keepArtworkOnDisk">Whether to keep current artwork files on disk.</param>
+    internal void DiscardChanges(bool keepArtworkOnDisk)
     {
         RestoreDocumentSave();
-        history.DiscardChanges();
+        history.DiscardChanges(keepArtworkOnDisk);
         catalogs = null;
         RefreshDefinition();
+    }
+
+    /// <summary>
+    /// Loads the file from disk and retains pending edits to other documents.
+    /// </summary>
+    /// <param name="document">The project-owned document to replace.</param>
+    /// <param name="diskDocuments">The loaded document and its refreshed registrations.</param>
+    internal void ReloadDocument(
+        ContentPackEditorDocument document,
+        IReadOnlyList<ContentPackEditorDocument> diskDocuments
+    )
+    {
+        if (!documents.Contains(document))
+            throw new ArgumentException(
+                "The file is no longer open in this project.",
+                nameof(document)
+            );
+        ContentPackEditorDocument disk = diskDocuments.Single(item =>
+            item.Address == document.Address
+        );
+        List<ContentPackEditorDocument> updated;
+        ContentPackDefinition definition = Definition;
+        if (document.Address == _packDefinitionAddress)
+        {
+            definition = ContentDefinitionSerializer.DeserializeText<ContentPackDefinition>(
+                disk.Text
+            );
+            var merged = diskDocuments.ToDictionary(item => item.Address, StringComparer.Ordinal);
+            foreach (ContentPackEditorDocument pending in documents)
+                if (pending != document && pending.IsDirty)
+                    merged[pending.Address] = pending;
+            updated = merged.Values.ToList();
+        }
+        else
+            updated = documents.ConvertAll(item => item == document ? disk : item);
+        history.ReloadDocuments(updated);
+        documents = updated;
+        Definition = definition;
+        catalogs = null;
     }
 
     /// <summary>

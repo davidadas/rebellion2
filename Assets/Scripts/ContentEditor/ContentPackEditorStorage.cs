@@ -399,25 +399,7 @@ public static class ContentPackEditorStorage
             .OrderBy(address => address, StringComparer.Ordinal);
 
         List<ContentPackEditorDocument> result = addresses
-            .Select(address =>
-            {
-                string targetPath = Path.GetFullPath(
-                    address[5..],
-                    modPackRoot ?? resolver.PackRootPath
-                );
-                string sourcePath =
-                    address == _packDefinitionAddress
-                        ? modPackRoot != null
-                        && resolver.Mods.Last().ExtendsPack
-                        && File.Exists(targetPath)
-                            ? targetPath
-                            : Path.Combine(resolver.PackRootPath, "pack.xml")
-                        : resolver.ResolveFile(address)
-                            ?? throw new FileNotFoundException(
-                                $"Content document not found: {address}"
-                            );
-                return OpenDocument(resolver, address, sourcePath, targetPath, modPackRoot != null);
-            })
+            .Select(address => OpenDocument(resolver, address, modPackRoot))
             .ToList();
         if (
             string.IsNullOrWhiteSpace(definition.GameConfigPath)
@@ -548,6 +530,72 @@ public static class ContentPackEditorStorage
     {
         return ContentDefinitionSerializer.DeserializeText<T>(
             ContentXmlOverrides.Load(resolver, address)
+        );
+    }
+
+    /// <summary>
+    /// Locates the highest source and local destination for an editable document.
+    /// </summary>
+    /// <param name="resolver">The current content layers.</param>
+    /// <param name="address">The logical address of the document.</param>
+    /// <param name="modPackRoot">The writable pack scope of a mod, if applicable.</param>
+    /// <returns>The document loaded from its current sources.</returns>
+    private static ContentPackEditorDocument OpenDocument(
+        ContentFileResolver resolver,
+        string address,
+        string modPackRoot
+    )
+    {
+        string target = Path.GetFullPath(address[5..], modPackRoot ?? resolver.PackRootPath);
+        string source =
+            address == _packDefinitionAddress
+                ? modPackRoot != null && resolver.Mods.Last().ExtendsPack && File.Exists(target)
+                    ? target
+                    : Path.Combine(resolver.PackRootPath, "pack.xml")
+                : resolver.ResolveFile(address)
+                    ?? throw new FileNotFoundException("Content document not found: " + address);
+        return OpenDocument(resolver, address, source, target, modPackRoot != null);
+    }
+
+    /// <summary>
+    /// Reloads one open document from its sources after a file conflict.
+    /// </summary>
+    /// <param name="project">The project whose content layers are open.</param>
+    /// <param name="document">The document to reload.</param>
+    internal static void ReloadDocument(
+        ContentPackEditorProject project,
+        ContentPackEditorDocument document
+    )
+    {
+        ContentEditorPaths.VerifyWritableLocation(project.ContentRootPath, project.PackRootPath);
+        project.RestoreDocumentSave();
+
+        string modPackRoot = project.Mod == null ? null : project.PackRootPath;
+        ContentFileResolver resolver = project.CreateResolver();
+        if (document.IsApplicationRulesOverride && resolver.ResolveFile(document.Address) == null)
+        {
+            var defaults = CreateDocuments(resolver, project.Definition, modPackRoot)
+                .Where(candidate => candidate.Address == document.Address)
+                .ToArray();
+            project.ReloadDocument(document, defaults);
+            return;
+        }
+
+        ContentPackEditorDocument disk = OpenDocument(resolver, document.Address, modPackRoot);
+        disk.Validate();
+        if (document.Address != _packDefinitionAddress)
+        {
+            project.ReloadDocument(document, new[] { disk });
+            return;
+        }
+
+        var definition = ContentDefinitionSerializer.DeserializeText<ContentPackDefinition>(
+            disk.Text
+        );
+        ValidateIdentity(definition.ID, definition.DisplayName, definition.Version);
+        project.ReloadDocument(
+            document,
+            CreateDocuments(project.CreateResolver(definition), definition, modPackRoot)
         );
     }
 
@@ -1314,7 +1362,17 @@ public static class ContentPackEditorStorage
     /// Saves every changed document and refreshes the in-memory pack definition.
     /// </summary>
     /// <param name="project">The working documents to persist.</param>
-    public static void Save(ContentPackEditorProject project)
+    public static void Save(ContentPackEditorProject project) => Save(project, null);
+
+    /// <summary>
+    /// Saves the working pack after checking each approved replacement against its disk revision.
+    /// </summary>
+    /// <param name="project">The working documents to persist.</param>
+    /// <param name="overwrites">The specific local file revisions approved for replacement.</param>
+    internal static void Save(
+        ContentPackEditorProject project,
+        IReadOnlyDictionary<ContentPackEditorDocument, ContentPackEditorFileConflict> overwrites
+    )
     {
         ContentEditorPaths.VerifyWritableLocation(project.ContentRootPath, project.PackRootPath);
         project.RestoreDocumentSave();
@@ -1322,7 +1380,7 @@ public static class ContentPackEditorStorage
         foreach (ContentPackEditorDocument document in project.AllDocuments)
         {
             document.Validate();
-            VerifyUnchangedTarget(document);
+            document.VerifyUnchangedSources(overwrites?.GetValueOrDefault(document));
         }
         project.ArtworkConversionReport = ContentEditorArtworkConversion.Convert(project);
         ContentPackEditorDocument manifest = project.AllDocuments.Single(document =>
@@ -1353,20 +1411,22 @@ public static class ContentPackEditorStorage
             ContentPackLoader.ValidateModPackOverlay(manifest.AuthoredText);
         }
         ContentPackEditorDocument[] dirtyDocuments = project
-            .AllDocuments.Where(document => document.IsDirty)
+            .AllDocuments.Where(document =>
+                document.IsDirty || overwrites?.ContainsKey(document) == true
+            )
             .ToArray();
         foreach (ContentPackEditorDocument document in dirtyDocuments)
         {
             document.Validate();
             ContentEditorPaths.VerifyWritePath(project, document.TargetPath);
-            VerifyUnchangedTarget(document);
+            document.VerifyUnchangedSources(overwrites?.GetValueOrDefault(document));
         }
         ContentPackEditorSaveRecovery recovery = project.BeginDocumentSave(dirtyDocuments);
         IReadOnlyList<ContentPackEditorDocument> refreshed = null;
         try
         {
             foreach (ContentPackEditorDocument document in dirtyDocuments)
-                recovery.Write(document);
+                recovery.Write(document, overwrites?.GetValueOrDefault(document));
             if (baseChanged)
                 refreshed = CreateDocuments(nextResolver, nextDefinition);
         }
@@ -1472,14 +1532,5 @@ public static class ContentPackEditorStorage
     public static ContentAssets CreateAssets(ContentPackEditorProject project)
     {
         return new ContentAssets(project.CreateResolver());
-    }
-
-    /// <summary>
-    /// Refuses to overwrite a file that another process changed after this document was opened.
-    /// </summary>
-    /// <param name="document">The document and its last observed disk state.</param>
-    private static void VerifyUnchangedTarget(ContentPackEditorDocument document)
-    {
-        document.VerifyUnchangedSources();
     }
 }

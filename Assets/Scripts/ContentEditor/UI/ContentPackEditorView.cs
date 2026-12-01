@@ -1379,6 +1379,41 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     }
 
     /// <summary>
+    /// Shows the conflicting file and the consequences of each available choice.
+    /// </summary>
+    /// <param name="file">The changed file's path.</param>
+    /// <param name="reload">The action that accepts the version on disk.</param>
+    /// <param name="overwrite">The action that writes the editor version, if allowed.</param>
+    /// <param name="keepArtwork">Whether reloading leaves pending artwork files on disk.</param>
+    /// <param name="discarding">Whether the user has already chosen to discard editor edits.</param>
+    internal void ConfirmFileConflict(
+        string file,
+        Action reload,
+        Action overwrite = null,
+        bool keepArtwork = false,
+        bool discarding = false
+    )
+    {
+        string note = discarding
+            ? "Continue discarding editor changes and keep the files on disk."
+            : "Reload file discards editor changes to this file and clears undo history.";
+        if (overwrite != null)
+            note += " Overwrite file replaces the disk version with the editor version.";
+        if (keepArtwork && !discarding)
+            note += " Reload keeps artwork already written to disk.";
+        confirmation.Show(
+            "The editor and disk have different versions of this file.\n\n" + file,
+            discarding ? "Keep disk files" : "Reload file",
+            reload,
+            overwrite == null ? null : "Overwrite file",
+            overwrite,
+            title: "File changed on disk",
+            noteText: note,
+            focusCancel: true
+        );
+    }
+
+    /// <summary>
     /// Confirms the one-way conversion before creating the separate mod project.
     /// </summary>
     /// <param name="convert">The operation to start after confirmation.</param>

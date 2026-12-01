@@ -695,6 +695,33 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
+        public void DiscardChanges_ConfirmedDiskConflict_LeavesExternalXmlAndArtworkOnDisk()
+        {
+            (ContentPackEditorProject project, ContentPackEditorField field) =
+                CreateSavedArtworkProject();
+            using (project)
+            {
+                string image = Path.Combine(project.PackRootPath, field.Value[5..] + ".png");
+                ContentPackEditorStorage.WriteGeneratedPng(project, field, new byte[] { 2 });
+                string external =
+                    File.ReadAllText(field.Document.TargetPath) + "\n<!-- External edit -->";
+                File.WriteAllText(field.Document.TargetPath, external);
+
+                Assert.That(
+                    ContentPackEditorFileConflict.FromException(
+                        Assert.Throws<IOException>(project.DiscardChanges)
+                    ),
+                    Is.Not.Null
+                );
+
+                project.DiscardChanges(keepArtworkOnDisk: true);
+                Assert.That(project.IsDirty, Is.False);
+                Assert.That(File.ReadAllText(field.Document.TargetPath), Is.EqualTo(external));
+                CollectionAssert.AreEqual(new byte[] { 2 }, File.ReadAllBytes(image));
+            }
+        }
+
+        [Test]
         public void DiscardChanges_UndoAfterSave_RestoresSavedBytesRatherThanUndoneBytes()
         {
             (ContentPackEditorProject project, ContentPackEditorField field) =

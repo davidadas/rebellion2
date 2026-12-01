@@ -1100,6 +1100,76 @@ namespace Rebellion.Tests.ContentEditor
             Assert.IsTrue(document.IsDirty);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Save_ApprovedDiskRevision_ChangesOnlyTheApprovedVersion(bool changedAgain)
+        {
+            using ContentPackEditorProject project = CreateWorkingProject();
+            ContentPackEditorDocument document = project.Documents.Single(item =>
+                item.Address == "Pack/Data/units.xml"
+            );
+            document.SetText("<Units><Editor /></Units>");
+            Directory.CreateDirectory(Path.GetDirectoryName(document.TargetPath));
+            File.WriteAllText(document.TargetPath, "<Units><External /></Units>");
+            ContentPackEditorFileConflict conflict = ContentPackEditorFileConflict.FromException(
+                Assert.Throws<IOException>(() => ContentPackEditorStorage.Save(project))
+            );
+            Assert.That(conflict.FilePath, Is.EqualTo(document.TargetPath));
+            Assert.That(conflict.CanOverwrite, Is.True);
+            var approvals = new Dictionary<ContentPackEditorDocument, ContentPackEditorFileConflict>
+            {
+                [document] = conflict,
+            };
+
+            if (changedAgain)
+            {
+                const string newer = "<Units><Newer /></Units>";
+                File.WriteAllText(document.TargetPath, newer);
+                var updated = ContentPackEditorFileConflict.FromException(
+                    Assert.Throws<IOException>(() =>
+                        ContentPackEditorStorage.Save(project, approvals)
+                    )
+                );
+                Assert.That(updated.DiskText, Is.EqualTo(newer));
+                Assert.That(File.ReadAllText(document.TargetPath), Is.EqualTo(newer));
+            }
+            else
+            {
+                ContentPackEditorStorage.Save(project, approvals);
+                StringAssert.Contains("<Editor />", File.ReadAllText(document.TargetPath));
+            }
+        }
+
+        [Test]
+        public void ReloadDocument_ExternalEdit_KeepsOtherDocumentsDirty()
+        {
+            using ContentPackEditorProject project = CreateWorkingProject();
+            ContentPackEditorDocument document = project.Documents.Single(item =>
+                item.Address == "Pack/Data/units.xml"
+            );
+            ContentPackEditorDocument manifest = project.Documents.Single(item =>
+                item.Address == "Pack/pack.xml"
+            );
+            XElement changedManifest = XElement.Parse(manifest.Text);
+            changedManifest.SetElementValue("DisplayName", "Unsaved pack name");
+            manifest.SetText(changedManifest.ToString());
+            document.SetText("<Units><Editor /></Units>");
+            Directory.CreateDirectory(Path.GetDirectoryName(document.TargetPath));
+            const string external = "<Units><External /></Units>";
+            File.WriteAllText(document.TargetPath, external);
+
+            ContentPackEditorStorage.ReloadDocument(project, document);
+
+            ContentPackEditorDocument reloaded = project.Documents.Single(item =>
+                item.Address == document.Address
+            );
+            Assert.That(reloaded.Text, Is.EqualTo(external));
+            Assert.That(reloaded.IsDirty, Is.False);
+            Assert.That(File.ReadAllText(document.TargetPath), Is.EqualTo(external));
+            Assert.That(manifest.IsDirty, Is.True);
+            StringAssert.Contains("Unsaved pack name", manifest.Text);
+        }
+
         [Test]
         public void Save_ChangedInheritedSource_RefusesToWriteStaleOverride()
         {
