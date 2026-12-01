@@ -6,6 +6,10 @@ using Rebellion.Game.Messages;
 /// </summary>
 internal static class StrategyUISoundPaths
 {
+    public const string ChatSent = "Application/Strategy/Audio/Controls/chat-sent";
+
+    public const string ChatReceived = "Application/Strategy/Audio/Controls/chat-received";
+
     public const string ControlPress = "Application/Strategy/Audio/Controls/control-press";
 
     public const string SectorWindowOpen =
@@ -32,6 +36,8 @@ internal static class StrategyUISoundPaths
     /// <returns>The sound-effect resource paths to preload.</returns>
     internal static IEnumerable<string> GetPreloadPaths(FactionTheme theme)
     {
+        yield return ChatSent;
+        yield return ChatReceived;
         yield return ControlPress;
         yield return SectorWindowOpen;
         yield return SectorWindowClose;

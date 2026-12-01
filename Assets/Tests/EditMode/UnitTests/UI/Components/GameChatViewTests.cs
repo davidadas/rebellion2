@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using NUnit.Framework;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
 
@@ -125,6 +126,65 @@ namespace Rebellion.Tests.UI.Components
         }
 
         [Test]
+        public void Initialize_AcceptedSend_NotifiesSenderOnlyOnce()
+        {
+            int sent = 0;
+            int received = 0;
+            view.MessageSent += () => sent++;
+            view.MessageReceived += () => received++;
+            panel.MessageInput.text = "Hello";
+
+            panel.SendButton.onClick.Invoke();
+            panel.SendButton.onClick.Invoke();
+
+            Assert.AreEqual(1, sent);
+            Assert.AreEqual(0, received);
+        }
+
+        [Test]
+        public void Initialize_RejectedSend_DoesNotNotifySender()
+        {
+            int sent = 0;
+            view.MessageSent += () => sent++;
+            view.Initialize(new FactionTheme(), _ => Task.FromResult(false), cancellation);
+            panel.MessageInput.text = "Hello";
+
+            panel.SendButton.onClick.Invoke();
+
+            Assert.AreEqual(0, sent);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void AddMessage_NewMessage_NotifiesReceiverOnce(bool collapsed)
+        {
+            int received = 0;
+            view.MessageReceived += () => received++;
+            if (collapsed)
+                view.ToggleMinimized();
+
+            view.AddMessage("Other player", "Hello");
+
+            Assert.AreEqual(1, received);
+        }
+
+        [Test]
+        public void Initialize_StoredHistory_DoesNotNotifyReceiver()
+        {
+            int received = 0;
+            view.MessageReceived += () => received++;
+
+            view.Initialize(
+                new FactionTheme(),
+                _ => Task.FromResult(true),
+                cancellation,
+                "Other player: Old message\n"
+            );
+
+            Assert.AreEqual(0, received);
+        }
+
+        [Test]
         public void Initialize_PendingSend_PreventsDuplicateSubmission()
         {
             TaskCompletionSource<bool> completion = new();
@@ -150,6 +210,8 @@ namespace Rebellion.Tests.UI.Components
         [UnityTest]
         public IEnumerator Initialize_ReplacedConversation_IgnoresLateSend()
         {
+            int sent = 0;
+            view.MessageSent += () => sent++;
             TaskCompletionSource<bool> completion = new();
             view.Initialize(new FactionTheme(), _ => completion.Task, cancellation);
             panel.MessageInput.text = "Old session";
@@ -160,6 +222,7 @@ namespace Rebellion.Tests.UI.Components
             yield return null;
 
             Assert.IsEmpty(panel.Transcript.text);
+            Assert.AreEqual(0, sent);
         }
 
         [Test]
@@ -184,9 +247,7 @@ namespace Rebellion.Tests.UI.Components
             rect.anchoredPosition = new Vector2(200, -180);
 
             view.ToggleMinimized();
-            root.GetComponentsInChildren<Button>()
-                .Single(button => button.name == "ChatHeader")
-                .onClick.Invoke();
+            ClickHeader(1);
 
             Assert.IsTrue(panel.ScrollArea.gameObject.activeSelf);
             Assert.AreEqual("Other player: Hello\n", panel.Transcript.text);
@@ -211,13 +272,37 @@ namespace Rebellion.Tests.UI.Components
         public void ToggleMinimized_CollapsedChat_IsSmallAndRestoresOnClick()
         {
             view.ToggleMinimized();
-            Assert.AreEqual(new Vector2(104, 28), ((RectTransform)panel.transform).sizeDelta);
+            RectTransform rect = (RectTransform)panel.transform;
+            TMP_Text title = panel.transform.Find("Heading").GetComponent<TMP_Text>();
+            float leftPadding = title.rectTransform.anchoredPosition.x;
+            float rightPadding =
+                rect.rect.width - leftPadding - title.GetPreferredValues(title.text).x;
+            Assert.That(rightPadding, Is.EqualTo(leftPadding).Within(1));
 
-            root.GetComponentsInChildren<Button>()
-                .Single(button => button.name == "ChatHeader")
-                .onClick.Invoke();
+            ClickHeader(1);
 
             Assert.AreEqual(new Vector2(400, 232), ((RectTransform)panel.transform).sizeDelta);
+            Assert.IsTrue(panel.MessageInput.gameObject.activeInHierarchy);
+        }
+
+        [Test]
+        public void ToggleMinimized_HeaderDoubleClick_CollapsesChat()
+        {
+            ClickHeader(1);
+            ClickHeader(2);
+
+            Assert.IsFalse(panel.MessageInput.gameObject.activeInHierarchy);
+            Assert.IsFalse(panel.ScrollArea.gameObject.activeInHierarchy);
+        }
+
+        [Test]
+        public void FocusInput_CollapsedButtonDoubleClick_OpensChatOnce()
+        {
+            view.ToggleMinimized();
+
+            ClickHeader(1);
+            ClickHeader(2);
+
             Assert.IsTrue(panel.MessageInput.gameObject.activeInHierarchy);
         }
 
@@ -233,6 +318,25 @@ namespace Rebellion.Tests.UI.Components
             view.ToggleMinimized();
 
             Assert.GreaterOrEqual(rect.anchoredPosition.y, -(desktopHeight - rect.rect.height));
+        }
+
+        /// <summary>
+        /// Dispatches a completed left click through the authored header's pointer handlers.
+        /// </summary>
+        /// <param name="count">The platform click count for the current sequence.</param>
+        private void ClickHeader(int count)
+        {
+            GameObject handle = root.GetComponentInChildren<UIDragHandle>().gameObject;
+            ExecuteEvents.Execute(
+                handle,
+                new PointerEventData(EventSystem.current)
+                {
+                    button = PointerEventData.InputButton.Left,
+                    clickCount = count,
+                    eligibleForClick = true,
+                },
+                ExecuteEvents.pointerClickHandler
+            );
         }
     }
 }

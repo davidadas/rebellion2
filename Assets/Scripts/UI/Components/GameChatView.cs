@@ -26,10 +26,21 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
     private bool initialized;
     private bool minimized;
     private bool unread;
+    private bool headerWasExpanded;
     private Color idleHeaderColor;
     private Color notificationColor;
     private int generation;
     private int focusedFrame;
+
+    /// <summary>
+    /// Occurs after the current session accepts a submitted message.
+    /// </summary>
+    public event Action MessageSent;
+
+    /// <summary>
+    /// Occurs when a new incoming message is appended, including while chat is hidden.
+    /// </summary>
+    public event Action MessageReceived;
 
     /// <summary>
     /// Starts a conversation using the session's existing send function.
@@ -49,7 +60,7 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
         {
             idleHeaderColor = header.image.color;
             minimize.onClick.AddListener(ToggleMinimized);
-            header.onClick.AddListener(FocusInput);
+            header.GetComponent<UIDragHandle>().Clicked += HandleHeaderClick;
             panel.MessageInput.onSelect.AddListener(_ => cancellation?.Register(this));
             panel.MessageInput.onDeselect.AddListener(_ => cancellation?.Unregister(this));
             panel.SendButton.onClick.AddListener(Send);
@@ -103,12 +114,16 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
     /// </summary>
     /// <param name="sender">The displayed sender.</param>
     /// <param name="text">The unmodified message text.</param>
-    /// <param name="notify">Whether a new received message should flash the minimized button.</param>
+    /// <param name="notify">Whether this new received message should notify the player.</param>
     public void AddMessage(string sender, string text, bool notify = true)
     {
         panel.SetTranscript(panel.Transcript.text + sender + ": " + text + "\n");
-        if (minimized && notify)
-            unread = true;
+        if (notify)
+        {
+            if (minimized)
+                unread = true;
+            MessageReceived?.Invoke();
+        }
     }
 
     /// <summary>
@@ -118,8 +133,12 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
     {
         minimized = !minimized;
         RectTransform rect = (RectTransform)panel.transform;
-        Vector2 size = minimized ? new Vector2(104, 28) : new Vector2(400, 232);
+        TMP_Text title = panel.transform.Find("Heading").GetComponent<TMP_Text>();
+        Vector2 size = minimized
+            ? new Vector2(Mathf.Ceil(title.GetPreferredValues(title.text).x) + 26, 28)
+            : new Vector2(400, 232);
         rect.sizeDelta = size;
+        title.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, size.x - 26);
         ((RectTransform)header.transform).SetSizeWithCurrentAnchors(
             RectTransform.Axis.Horizontal,
             size.x
@@ -150,6 +169,20 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
             return false;
         ToggleMinimized();
         return true;
+    }
+
+    /// <summary>
+    /// Opens the collapsed button or minimizes an expanded header on a double-click.
+    /// </summary>
+    /// <param name="eventData">The completed header click.</param>
+    private void HandleHeaderClick(PointerEventData eventData)
+    {
+        if (eventData.clickCount == 1)
+            headerWasExpanded = !minimized;
+        if (minimized || (eventData.clickCount == 2 && !headerWasExpanded))
+            FocusInput();
+        else if (eventData.clickCount == 2 && headerWasExpanded)
+            ToggleMinimized();
     }
 
     /// <summary>
@@ -207,6 +240,7 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
             AddMessage("You", text, notify: false);
             panel.MessageInput.text = string.Empty;
             panel.ScrollToBottom();
+            MessageSent?.Invoke();
         }
         RefreshSendButton();
         if (

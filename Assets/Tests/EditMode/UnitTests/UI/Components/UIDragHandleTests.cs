@@ -89,6 +89,38 @@ namespace Rebellion.Tests.UI.Components
             Assert.AreEqual(new Vector2(100, -100), panel.anchoredPosition);
         }
 
+        [TestCase(PointerEventData.InputButton.Left, 1)]
+        [TestCase(PointerEventData.InputButton.Right, 0)]
+        public void OnPointerClick_PointerButton_ForwardsOnlyLeftClick(
+            PointerEventData.InputButton button,
+            int expectedClicks
+        )
+        {
+            int clicks = 0;
+            handle.Clicked += _ => clicks++;
+            PointerEventData pointer = Pointer(100, 100);
+            pointer.button = button;
+            pointer.eligibleForClick = true;
+
+            handle.OnPointerClick(pointer);
+
+            Assert.AreEqual(expectedClicks, clicks);
+        }
+
+        [Test]
+        public void OnPointerClick_AfterDragging_DoesNotRaiseClick()
+        {
+            int clicks = 0;
+            handle.Clicked += _ => clicks++;
+            PointerEventData pointer = Pointer(100, 100);
+            pointer.eligibleForClick = true;
+            handle.OnBeginDrag(pointer);
+
+            handle.OnPointerClick(pointer);
+
+            Assert.AreEqual(0, clicks);
+        }
+
         /// <summary>
         /// Creates a pointer using the desktop's source coordinates.
         /// </summary>

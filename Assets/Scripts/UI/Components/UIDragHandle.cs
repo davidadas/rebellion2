@@ -1,14 +1,34 @@
+using System;
 using UnityEngine;
 using UnityEngine.EventSystems;
 
 /// <summary>
 /// Drags a parent panel authored with top-left anchors, keeping it inside its desktop.
 /// </summary>
-public sealed class UIDragHandle : MonoBehaviour, IBeginDragHandler, IDragHandler
+public sealed class UIDragHandle
+    : MonoBehaviour,
+        IBeginDragHandler,
+        IDragHandler,
+        IPointerClickHandler
 {
     private Vector2 pointerStart;
     private Vector2 panelStart;
     private bool dragging;
+
+    /// <summary>
+    /// Occurs when the handle receives a left click without a drag.
+    /// </summary>
+    public event Action<PointerEventData> Clicked;
+
+    /// <summary>
+    /// Forwards clicks with their platform-provided click count.
+    /// </summary>
+    /// <param name="eventData">The completed pointer click.</param>
+    public void OnPointerClick(PointerEventData eventData)
+    {
+        if (eventData.button == PointerEventData.InputButton.Left && eventData.eligibleForClick)
+            Clicked?.Invoke(eventData);
+    }
 
     /// <summary>
     /// Captures the initial pointer and parent-panel position for a left-button drag.

@@ -903,6 +903,8 @@ public sealed class StrategyController
     /// </summary>
     private void SubscribeViewEvents()
     {
+        gameChat.MessageSent += HandleChatSent;
+        gameChat.MessageReceived += HandleChatReceived;
         strategyWindowManager.WindowButtonRequested += HandleWindowShellButtonRequested;
         strategyWindowManager.WindowCloseRequested += HandleWindowCloseRequested;
         strategyWindowManager.WindowContextRequested += HandleWindowContextRequested;
@@ -926,6 +928,11 @@ public sealed class StrategyController
     /// </summary>
     private void UnsubscribeViewEvents()
     {
+        if (gameChat != null)
+        {
+            gameChat.MessageSent -= HandleChatSent;
+            gameChat.MessageReceived -= HandleChatReceived;
+        }
         if (strategyWindowManager != null)
         {
             strategyWindowManager.WindowButtonRequested -= HandleWindowShellButtonRequested;
@@ -2109,6 +2116,16 @@ public sealed class StrategyController
         ClearWindowMovePreview();
         MarkDirty();
     }
+
+    /// <summary>
+    /// Plays the successful outgoing-chat confirmation.
+    /// </summary>
+    private void HandleChatSent() => PlaySfx(StrategyUISoundPaths.ChatSent);
+
+    /// <summary>
+    /// Plays the incoming-chat notification immediately upon delivery.
+    /// </summary>
+    private void HandleChatReceived() => PlaySfx(StrategyUISoundPaths.ChatReceived);
 
     /// <summary>
     /// Offers a newly delivered player message to the advisor notification controller.

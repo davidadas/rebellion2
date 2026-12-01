@@ -233,6 +233,32 @@ namespace Rebellion.Tests.UI.Components
         }
 
         [UnityTest]
+        public IEnumerator FocusInput_CollapsedButtonDoubleClick_KeepsInputFocused()
+        {
+            view.ToggleMinimized();
+            UIDragHandle handle = root.GetComponentInChildren<UIDragHandle>();
+            PointerEventData pointer = new(EventSystem.current)
+            {
+                button = PointerEventData.InputButton.Left,
+                clickCount = 1,
+                eligibleForClick = true,
+            };
+            handle.OnPointerClick(pointer);
+            yield return null;
+
+            EventSystem.current.SetSelectedGameObject(null);
+            pointer.clickCount = 2;
+            handle.OnPointerClick(pointer);
+            yield return null;
+
+            Assert.AreSame(
+                panel.MessageInput.gameObject,
+                EventSystem.current.currentSelectedGameObject
+            );
+            Assert.IsTrue(panel.MessageInput.isFocused);
+        }
+
+        [UnityTest]
         public IEnumerator Initialize_DesktopShrinks_KeepsExpandedChatOnScreen()
         {
             ResizeDesktop(new Vector2(800, 600));
@@ -251,12 +277,13 @@ namespace Rebellion.Tests.UI.Components
             ResizeDesktop(new Vector2(800, 600));
             view.ToggleMinimized();
             RectTransform rect = (RectTransform)panel.transform;
-            rect.anchoredPosition = new Vector2(696, -572);
+            rect.anchoredPosition = new Vector2(800 - rect.rect.width, -572);
 
             ResizeDesktop(new Vector2(500, 400));
             yield return null;
 
-            Assert.AreEqual(new Vector2(396, -372), rect.anchoredPosition);
+            Assert.That(rect.anchoredPosition.x + rect.rect.width, Is.EqualTo(500).Within(0.01f));
+            Assert.AreEqual(-372, rect.anchoredPosition.y);
         }
 
         /// <summary>

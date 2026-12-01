@@ -74,14 +74,17 @@ passes for temporal anti-aliasing and object motion blur.
 
 Choose **Rebellion → Preview → Gameplay chat** in Unity, then start a single-player game. Enter
 focuses message entry and sends the typed message. The translucent log collapses into a small Chat button using the header toggle.
-Click it or press Enter to expand again. Drag either the header or the minimized button to move it.
+Click it or press Enter to expand again. Double-click the expanded header to minimize it. The collapsed
+button fits its label with balanced padding. Drag either the header or the minimized button to move it.
 Escape minimizes chat while editing its input, keeping the draft. Clicking elsewhere releases chat's
 keyboard ownership, and pending sends preserve that choice when they complete. Resizing the window
 keeps both expanded chat and its minimized button on-screen. The title and controls follow the active faction
 colors. New received messages pulse the minimized button until it is opened. Single-player messages stay local for that session. Multiplayer uses the existing peer-chat
 delivery; the Messages window remains available. Modal dialogs temporarily hide chat and release its
 keyboard focus, preserving the draft and any messages received while hidden. Stored history is restored
-as one transcript during session initialization. Use **Rebellion → Preview → Incoming chat**
+as one transcript during session initialization. Accepted sends and new incoming messages play their
+respective sound effects through the SFX volume setting; stored history and rejected sends stay silent.
+Use **Rebellion → Preview → Incoming chat**
 to test a received-message notification locally.
 
 ## Toolkit launch pages

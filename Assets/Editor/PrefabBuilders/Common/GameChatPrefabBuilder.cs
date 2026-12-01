@@ -60,7 +60,7 @@ public static class GameChatPrefabBuilder
         AssignReference(panel, "scrollArea", scroll);
         panel.SetLayout("Chat", 400, 232);
         panelRoot.transform.Find("Heading").GetComponent<TMP_Text>().fontSize = 14;
-        Flat(panelRoot.GetComponent<Image>(), new Color(0, 0, 0, 0.35f));
+        Flat(panelRoot.GetComponent<Image>(), new Color(0, 0, 0, 0.65f));
         panelRoot.GetComponent<Image>().raycastTarget = true;
         Flat(
             panelRoot.transform.Find("InputFrame").GetComponent<Image>(),
