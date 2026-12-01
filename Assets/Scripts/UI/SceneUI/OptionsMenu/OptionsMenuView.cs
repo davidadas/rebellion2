@@ -188,6 +188,9 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
 
     [Header("Audio page")]
     [SerializeField]
+    private OptionsToggleRowView _chatSoundsRow;
+
+    [SerializeField]
     private NormalizedSliderView[] _volumeSliders = Array.Empty<NormalizedSliderView>();
 
     [SerializeField]
@@ -265,6 +268,8 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
     public event Action<UserTacticalOption> TacticalToggleRequested;
     public event Action<UserGameplayOption> GameplayToggleRequested;
     public event Action AnalyticsToggleRequested;
+
+    public event Action ChatSoundsToggleRequested;
     public event Action<UserInterfaceOption> UserInterfaceToggleRequested;
     public event Action<IdleBarLocation> IdleBarLocationRequested;
     public event Action<GameLaunchSpeed> GameLaunchSpeedRequested;
@@ -575,6 +580,7 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
     /// <param name="data">The Options menu data.</param>
     private void RenderAudioPage(OptionsMenuRenderData data)
     {
+        _chatSoundsRow.Render(data.ChatSoundsEnabled);
         for (int i = 0; i < _volumeSliders.Length; i++)
         {
             float value = i < data.Volumes.Count ? data.Volumes[i] : 0f;
@@ -1114,6 +1120,7 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
                 row.ToggleRequested += HandleGameplayToggle;
         }
         _analyticsRow.ToggleRequested += HandleAnalyticsToggle;
+        _chatSoundsRow.ToggleRequested += HandleChatSoundsToggle;
         foreach (OptionsToggleRowView row in _userInterfaceRows)
         {
             if (row != null)
@@ -1215,6 +1222,7 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
                 row.ToggleRequested -= HandleGameplayToggle;
         }
         _analyticsRow.ToggleRequested -= HandleAnalyticsToggle;
+        _chatSoundsRow.ToggleRequested -= HandleChatSoundsToggle;
         foreach (OptionsToggleRowView row in _userInterfaceRows)
         {
             if (row != null)
@@ -1431,6 +1439,12 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
     }
 
     /// <summary>
+    /// Forwards a received-chat-sound toggle request to subscribers.
+    /// </summary>
+    /// <param name="option">The audio-page option index.</param>
+    private void HandleChatSoundsToggle(int option) => ChatSoundsToggleRequested?.Invoke();
+
+    /// <summary>
     /// Forwards an analytics-toggle request to subscribers.
     /// </summary>
     /// <param name="option">The unused row identifier.</param>
@@ -1540,6 +1554,7 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
             || _userInterfacePage == null
             || _graphicsPage == null
             || _audioPage == null
+            || _chatSoundsRow == null
             || _saveLoadPage == null
             || _controlsPage == null
             || _modsPage == null

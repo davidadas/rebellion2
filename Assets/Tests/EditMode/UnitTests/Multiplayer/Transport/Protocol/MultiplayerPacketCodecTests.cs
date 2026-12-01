@@ -4,11 +4,39 @@ using System.Threading;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using Rebellion.Multiplayer;
+using UnityEngine;
 
 namespace Rebellion.Tests.Multiplayer
 {
     public sealed class MultiplayerPacketCodecTests
     {
+        [TestCase("  Meet at <coordinates> & wait\r\nSecond line  ")]
+        [TestCase("Meet at \U0001F680")]
+        public async Task WriteAndReadAsync_PeerChat_PreservesPlainTextWithoutBinaryPayloadAsync(
+            string text
+        )
+        {
+            MultiplayerPacket expected = new(
+                MultiplayerMessageType.PeerChat,
+                JsonUtility.ToJson(new MultiplayerChatMessage { text = text })
+            );
+            using MemoryStream stream = new();
+
+            await MultiplayerPacketCodec.WriteAsync(stream, expected, CancellationToken.None);
+            stream.Position = 0;
+            MultiplayerPacket actual = await MultiplayerPacketCodec.ReadAsync(
+                stream,
+                CancellationToken.None
+            );
+
+            Assert.That(actual.Type, Is.EqualTo(MultiplayerMessageType.PeerChat));
+            Assert.That(
+                JsonUtility.FromJson<MultiplayerChatMessage>(actual.Metadata).text,
+                Is.EqualTo(text)
+            );
+            Assert.That(actual.Payload, Is.Empty);
+        }
+
         [Test]
         public async Task WriteAndReadAsync_ValidPacket_RoundTripsMetadataAndBinaryPayloadAsync()
         {

@@ -434,7 +434,7 @@ namespace Rebellion.Multiplayer
     }
 
     /// <summary>
-    /// Carries a plain-text player message on the admitted lobby connection.
+    /// Carries a plain-text player message on an admitted conversation channel.
     /// </summary>
     [Serializable]
     public sealed class MultiplayerChatMessage

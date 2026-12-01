@@ -1,11 +1,27 @@
+using System.IO;
 using NUnit.Framework;
 using Rebellion.Game.Messages;
+using Rebellion.Util.Serialization;
 
 namespace Rebellion.Tests.UI.Runtime.Themes
 {
     [TestFixture]
     public class MessagesWindowThemeTests
     {
+        [TestCase("ChatButton")]
+        [TestCase("StoryButton")]
+        public void Deserialize_StoryButtonNames_RetainsCategoryArtwork(string element)
+        {
+            using StringReader reader = new(
+                $"<MessagesWindowTheme><{element}><UpImagePath>story.png</UpImagePath></{element}></MessagesWindowTheme>"
+            );
+
+            MessagesWindowTheme theme = (MessagesWindowTheme)
+                new GameSerializer(typeof(MessagesWindowTheme)).Deserialize(reader);
+
+            Assert.AreEqual("story.png", theme.StoryButton.UpImagePath);
+        }
+
         [Test]
         public void GetDetailImagePath_MatchingKey_ReturnsConfiguredPath()
         {

@@ -15,6 +15,7 @@ namespace Rebellion.Game.Messages
         Chat,
         Advice,
         Uncategorized,
+        Story,
     }
 
     /// <summary>

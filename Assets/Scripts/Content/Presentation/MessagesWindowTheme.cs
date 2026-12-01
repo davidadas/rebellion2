@@ -27,7 +27,8 @@ public class MessagesWindowTheme
 
     public WindowButtonImageTheme ConflictButton { get; set; }
 
-    public WindowButtonImageTheme ChatButton { get; set; }
+    [PersistableReadAlias("ChatButton", Deprecated = true)]
+    public WindowButtonImageTheme StoryButton { get; set; }
 
     public WindowButtonImageTheme AdviceButton { get; set; }
 
@@ -43,6 +44,9 @@ public class MessagesWindowTheme
 
     public WindowButtonImageTheme SignalTargetButton { get; set; }
 
+    /// <summary>
+    /// Gets or sets command artwork retained only to read existing content-pack definitions.
+    /// </summary>
     public WindowButtonImageTheme ChatCommandButton { get; set; }
 
     /// <summary>

@@ -127,14 +127,12 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
             int indexCount = 0;
             int signalCount = 0;
             int targetCount = 0;
-            int chatCount = 0;
             _view.ControlPressed += () => controlCount++;
             _view.CloseRequested += _ => closeCount++;
             _view.DisplayRequested += _ => displayCount++;
             _view.IndexRequested += _ => indexCount++;
             _view.NotificationToggleRequested += _ => signalCount++;
             _view.MessageTargetRequested += _ => targetCount++;
-            _view.ChatRequested += _ => chatCount++;
             _view.Render(CreateRenderData(false));
             string[] buttonNames =
             {
@@ -143,7 +141,6 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
                 "IndexButtonImage",
                 "SignalButtonImage",
                 "SignalTargetButtonImage",
-                "ChatCommandButtonImage",
             };
             PointerEventData eventData = new PointerEventData(null)
             {
@@ -153,24 +150,22 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
             foreach (string buttonName in buttonNames)
                 FindComponent<RawImagePressVisual>(buttonName).OnPointerDown(eventData);
 
-            Assert.AreEqual(6, controlCount);
+            Assert.AreEqual(5, controlCount);
             Assert.AreEqual(0, closeCount);
             Assert.AreEqual(0, displayCount);
             Assert.AreEqual(0, indexCount);
             Assert.AreEqual(0, signalCount);
             Assert.AreEqual(0, targetCount);
-            Assert.AreEqual(0, chatCount);
 
             foreach (string buttonName in buttonNames)
                 FindComponent<Button>(buttonName).onClick.Invoke();
 
-            Assert.AreEqual(6, controlCount);
+            Assert.AreEqual(5, controlCount);
             Assert.AreEqual(1, closeCount);
             Assert.AreEqual(1, displayCount);
             Assert.AreEqual(1, indexCount);
             Assert.AreEqual(1, signalCount);
             Assert.AreEqual(1, targetCount);
-            Assert.AreEqual(1, chatCount);
         }
 
         [Test]
@@ -336,35 +331,6 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
             Assert.AreEqual(0, nextCount);
         }
 
-        /// <summary>
-        /// Verifies cancellation remains inside the Messages window while composing.
-        /// </summary>
-        [Test]
-        public void TryCancel_Composer_RaisesIndexWithoutClosingWindow()
-        {
-            int indexRequests = 0;
-            int closeRequests = 0;
-            _view.IndexRequested += _ => indexRequests++;
-            _view.CloseRequested += _ => closeRequests++;
-            _view.Render(
-                new MessagesWindowRenderData(
-                    false,
-                    Vector2Int.zero,
-                    _texture,
-                    CreateCommandBar(),
-                    null,
-                    null,
-                    new MessagesChatComposerRenderData("Draft", true, false, null)
-                )
-            );
-
-            bool handled = _view.TryCancel();
-
-            Assert.IsTrue(handled);
-            Assert.AreEqual(1, indexRequests);
-            Assert.AreEqual(0, closeRequests);
-        }
-
         [Test]
         public void TryCancel_Index_AllowsOwningWindowToClose()
         {
@@ -405,7 +371,6 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
             );
             return new MessagesCommandBarRenderData(
                 _texture,
-                button,
                 button,
                 button,
                 button,

@@ -134,6 +134,95 @@ namespace Rebellion.Tests.UI.Components
             Assert.AreEqual(character.ascender, vertices.Max(vertex => vertex.y), 0.1f);
         }
 
+        [UnityTest]
+        public IEnumerator ActivateInputField_SelectionRequiredAndRetained_FocusesInput()
+        {
+            _input.RequireSelectionForFocus = true;
+            EventSystem.current.SetSelectedGameObject(_input.gameObject);
+            _input.ActivateInputField();
+            yield return null;
+
+            Assert.IsTrue(_input.isFocused);
+            Assert.IsFalse(_input.placeholder.enabled);
+        }
+
+        [UnityTest]
+        public IEnumerator ActivateInputField_SelectionRequiredAndChanged_PreservesOtherSelection()
+        {
+            _input.RequireSelectionForFocus = true;
+            EventSystem.current.SetSelectedGameObject(_input.gameObject);
+            _input.ActivateInputField();
+            GameObject other = SelectOtherControl();
+            yield return null;
+
+            Assert.AreSame(other, EventSystem.current.currentSelectedGameObject);
+            Assert.IsFalse(_input.isFocused);
+        }
+
+        [UnityTest]
+        public IEnumerator ActivateInputField_SelectionNotRequired_FocusesPreviouslyDeselectedInput()
+        {
+            EventSystem.current.SetSelectedGameObject(_input.gameObject);
+            _input.ActivateInputField();
+            yield return null;
+            SelectOtherControl();
+            yield return null;
+
+            _input.ActivateInputField();
+            yield return null;
+
+            Assert.AreSame(_input.gameObject, EventSystem.current.currentSelectedGameObject);
+            Assert.IsTrue(_input.isFocused);
+        }
+
+        [UnityTest]
+        public IEnumerator DeactivateInputField_SelectionRequired_RestoresPlaceholder()
+        {
+            _input.RequireSelectionForFocus = true;
+            EventSystem.current.SetSelectedGameObject(_input.gameObject);
+            _input.ActivateInputField();
+            yield return null;
+
+            SelectOtherControl();
+            yield return null;
+
+            Assert.IsTrue(_input.placeholder.enabled);
+            Assert.IsFalse(_input.isFocused);
+        }
+
+        [UnityTest]
+        public IEnumerator Rebuild_SelectionRequiredAndLost_RemovesCaretGeometry()
+        {
+            _input.RequireSelectionForFocus = true;
+            _input.text = "Message";
+            EventSystem.current.SetSelectedGameObject(_input.gameObject);
+            _input.ActivateInputField();
+            yield return null;
+            _input.MoveTextEnd(false);
+            _input.Rebuild(CanvasUpdate.LatePreRender);
+
+            SelectOtherControl();
+            yield return null;
+            _input.Rebuild(CanvasUpdate.LatePreRender);
+
+            CanvasRenderer caret = _input
+                .GetComponentInChildren<TMP_SelectionCaret>()
+                .GetComponent<CanvasRenderer>();
+            Assert.That(caret.GetMesh()?.vertexCount ?? 0, Is.Zero);
+        }
+
+        /// <summary>
+        /// Selects another control through the event system.
+        /// </summary>
+        /// <returns>The newly selected control.</returns>
+        private GameObject SelectOtherControl()
+        {
+            GameObject other = new("Other control", typeof(RectTransform), typeof(Button));
+            other.transform.SetParent(_events.transform, false);
+            EventSystem.current.SetSelectedGameObject(other);
+            return other;
+        }
+
         /// <summary>
         /// Creates a label that fills the input field's text viewport.
         /// </summary>
