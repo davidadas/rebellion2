@@ -2296,28 +2296,48 @@ public sealed class ContentPackEditorController : MonoBehaviour
     /// </summary>
     private void SavePack()
     {
-        RunOperation(SaveCurrentProject);
+        RunOperation(() => SaveCurrentProject());
     }
 
     /// <summary>
-    /// Saves the project or throws before a dependent transition can occur.
+    /// Checks the visible fields before saving or completing a project transition.
     /// </summary>
-    private void SaveCurrentProject()
+    /// <param name="saved">The action to run once the save succeeds.</param>
+    private void SaveCurrentProject(Action saved = null)
     {
         if (project == null)
+        {
+            saved?.Invoke();
             return;
+        }
         if (!view.ValidateFields())
             throw new ArgumentException("Fix the highlighted fields before saving.");
-        PersistCurrentProject();
+        PersistCurrentProject(saved);
     }
 
     /// <summary>
-    /// Saves accepted edits and refreshes the project after any save-time changes.
+    /// Saves committed edits and presents a decision when a source changed on disk.
     /// </summary>
-    private void PersistCurrentProject()
+    /// <param name="saved">The action to run once the save succeeds.</param>
+    /// <param name="overwrites">Approved replacements for this save attempt.</param>
+    private void PersistCurrentProject(
+        Action saved = null,
+        Dictionary<ContentPackEditorDocument, ContentPackEditorFileConflict> overwrites = null
+    )
     {
         string previousBase = project.Definition.BasePackID;
-        ContentPackEditorStorage.Save(project);
+        try
+        {
+            ContentPackEditorStorage.Save(project, overwrites);
+        }
+        catch (IOException exception)
+            when (ContentPackEditorFileConflict.FromException(exception)
+                    is { Document: not null } conflict
+            )
+        {
+            ResolveSaveConflict(conflict, saved, overwrites);
+            return;
+        }
         if (
             previousBase != project.Definition.BasePackID
             || !string.IsNullOrEmpty(project.ArtworkConversionReport)
@@ -2326,6 +2346,52 @@ public sealed class ContentPackEditorController : MonoBehaviour
         else
             view.RefreshProjectState();
         view.RenderStatus("Project saved. " + project.ArtworkConversionReport, false);
+        saved?.Invoke();
+    }
+
+    /// <summary>
+    /// Loads the disk version or retries the save with an approved replacement.
+    /// </summary>
+    /// <param name="conflict">The changed file and its observed disk revision.</param>
+    /// <param name="saved">The continuation after the requested save.</param>
+    /// <param name="overwrites">The earlier approvals for this save.</param>
+    private void ResolveSaveConflict(
+        ContentPackEditorFileConflict conflict,
+        Action saved,
+        Dictionary<ContentPackEditorDocument, ContentPackEditorFileConflict> overwrites
+    )
+    {
+        ContentPackEditorProject source = project;
+        view.ConfirmFileConflict(
+            ContentEditorPaths.Contains(source.ProjectRootPath, conflict.FilePath)
+                ? Path.GetRelativePath(source.ProjectRootPath, conflict.FilePath)
+                : conflict.FilePath,
+            () =>
+                RunOperation(() =>
+                {
+                    if (project != source)
+                        return;
+                    ContentPackEditorStorage.ReloadDocument(source, conflict.Document);
+                    OpenProject(source);
+                    view.RenderStatus(
+                        "Reloaded " + Path.GetFileName(conflict.FilePath) + " from disk.",
+                        false
+                    );
+                    if (!source.IsDirty)
+                        saved?.Invoke();
+                }),
+            conflict.CanOverwrite
+                ? () =>
+                    RunOperation(() =>
+                    {
+                        if (project != source)
+                            return;
+                        overwrites ??= new();
+                        overwrites[conflict.Document] = conflict;
+                        PersistCurrentProject(saved, overwrites);
+                    })
+                : null
+        );
     }
 
     /// <summary>
@@ -3004,29 +3070,13 @@ public sealed class ContentPackEditorController : MonoBehaviour
         {
             if (!view.CommitFields())
             {
-                view.ConfirmDiscard(() =>
-                    RunOperation(() =>
-                    {
-                        DiscardCurrentProject();
-                        next();
-                    })
-                );
+                view.ConfirmDiscard(() => RunOperation(() => DiscardCurrentProject(next)));
                 return;
             }
             if (project?.IsDirty == true)
                 view.ConfirmUnsaved(
-                    () =>
-                        RunOperation(() =>
-                        {
-                            SaveCurrentProject();
-                            next();
-                        }),
-                    () =>
-                        RunOperation(() =>
-                        {
-                            DiscardCurrentProject();
-                            next();
-                        })
+                    () => RunOperation(() => SaveCurrentProject(next)),
+                    () => RunOperation(() => DiscardCurrentProject(next))
                 );
             else
                 next();
@@ -3034,14 +3084,37 @@ public sealed class ContentPackEditorController : MonoBehaviour
     }
 
     /// <summary>
-    /// Restores saved files before allowing a discard transition to release their undo revisions.
+    /// Restores saved edits or preserves the disk files when the user confirms a conflict.
     /// </summary>
-    private void DiscardCurrentProject()
+    /// <param name="next">The transition to run after discarding editor changes.</param>
+    /// <param name="keepArtworkOnDisk">Whether the user has approved keeping the disk files.</param>
+    private void DiscardCurrentProject(Action next, bool keepArtworkOnDisk = false)
     {
-        if (project == null)
-            return;
-        workspace.DiscardChanges();
-        OpenProject(project);
+        if (project != null)
+        {
+            try
+            {
+                workspace.DiscardChanges(keepArtworkOnDisk);
+            }
+            catch (IOException exception)
+                when (ContentPackEditorFileConflict.FromException(exception) is { } conflict)
+            {
+                ContentPackEditorProject source = project;
+                view.ConfirmFileConflict(
+                    conflict.FilePath,
+                    () =>
+                        RunOperation(() =>
+                        {
+                            if (project == source)
+                                DiscardCurrentProject(next, keepArtworkOnDisk: true);
+                        }),
+                    discarding: true
+                );
+                return;
+            }
+            OpenProject(project);
+        }
+        next();
     }
 
     /// <summary>
@@ -3080,35 +3153,25 @@ public sealed class ContentPackEditorController : MonoBehaviour
             return false;
         if (!view.CommitFields())
         {
-            view.ConfirmDiscard(() =>
-                RunOperation(() =>
-                {
-                    DiscardCurrentProject();
-                    quitApproved = true;
-                    Application.Quit();
-                })
-            );
+            view.ConfirmDiscard(() => RunOperation(() => DiscardCurrentProject(ApproveQuit)));
             return false;
         }
         if (project?.IsDirty != true)
             return true;
         view.ConfirmUnsaved(
-            () =>
-                RunOperation(() =>
-                {
-                    SaveCurrentProject();
-                    quitApproved = true;
-                    Application.Quit();
-                }),
-            () =>
-                RunOperation(() =>
-                {
-                    DiscardCurrentProject();
-                    quitApproved = true;
-                    Application.Quit();
-                })
+            () => RunOperation(() => SaveCurrentProject(ApproveQuit)),
+            () => RunOperation(() => DiscardCurrentProject(ApproveQuit))
         );
         return false;
+    }
+
+    /// <summary>
+    /// Quits after the requested project changes have been resolved.
+    /// </summary>
+    private void ApproveQuit()
+    {
+        quitApproved = true;
+        Application.Quit();
     }
 
     /// <summary>
@@ -3177,6 +3240,15 @@ public sealed class ContentPackEditorController : MonoBehaviour
     /// <param name="message">An optional user-facing explanation of the failure.</param>
     private void ReportError(Exception exception, string message = null)
     {
+        if (
+            ContentPackEditorFileConflict.FromException(exception)
+                is { Document: not null } conflict
+            && project?.AllDocuments.Contains(conflict.Document) == true
+        )
+        {
+            ResolveSaveConflict(conflict, null, null);
+            return;
+        }
         ContentEditorValidationIssue issue = ContentEditorValidationIssue.FromException(exception);
         if (issue?.Field == null && exception.InnerException != null)
             GameLogger.Warning(exception.ToString());

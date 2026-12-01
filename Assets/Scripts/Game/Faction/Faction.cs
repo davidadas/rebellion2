@@ -875,13 +875,18 @@ namespace Rebellion.Game.Factions
         /// </summary>
         /// <param name="discipline">The discipline to update.</param>
         /// <param name="amount">The progress amount to add (may be negative).</param>
+        /// <param name="researchSpeedPercent">The percentage used to adjust research costs.</param>
         /// <returns>The ordered research advancements completed by this call.</returns>
         public IReadOnlyList<ResearchAdvancement> ApplyResearchProgress(
             ResearchDiscipline discipline,
-            int amount
+            int amount,
+            int researchSpeedPercent = 100
         )
         {
             ResearchDisciplineState state = ResearchState.Disciplines[discipline];
+            if (researchSpeedPercent <= 0)
+                return Array.Empty<ResearchAdvancement>();
+
             state.CapacityRemaining += amount;
             List<ResearchAdvancement> advancements = new List<ResearchAdvancement>();
 
@@ -891,7 +896,10 @@ namespace Rebellion.Game.Factions
                 if (nextEntry == null)
                     break;
 
-                int scaledDifficulty = nextEntry.Difficulty * ResearchState.CostScalePercent / 100;
+                int scaledDifficulty = ScaleResearchDifficulty(
+                    nextEntry.Difficulty * ResearchState.CostScalePercent / 100,
+                    researchSpeedPercent
+                );
                 if (state.CapacityRemaining < scaledDifficulty)
                     break;
 
@@ -908,6 +916,22 @@ namespace Rebellion.Game.Factions
             }
 
             return advancements;
+        }
+
+        /// <summary>
+        /// Adjusts an already-scaled research cost by the configured research speed.
+        /// </summary>
+        /// <param name="difficulty">The research cost after campaign cost scaling.</param>
+        /// <param name="researchSpeedPercent">The configured research speed percentage.</param>
+        /// <returns>The adjusted research cost, rounded up to retain partial progress.</returns>
+        private static int ScaleResearchDifficulty(int difficulty, int researchSpeedPercent)
+        {
+            if (difficulty <= 0)
+                return difficulty;
+
+            long adjusted =
+                ((long)difficulty * 100 + researchSpeedPercent - 1) / researchSpeedPercent;
+            return adjusted > int.MaxValue ? int.MaxValue : (int)adjusted;
         }
 
         /// <summary>

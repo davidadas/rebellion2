@@ -52,7 +52,7 @@ public sealed class ContentPackEditorCatalog
     public ContentPackEditorCatalog(ContentPackEditorDocument document)
     {
         Document = document ?? throw new ArgumentNullException(nameof(document));
-        xml = XDocument.Parse(document.Text);
+        xml = XDocument.Parse(document.LastValidText);
         xml.Changed += (_, _) => Revision++;
         recordName = GetRecordName(xml.Root.Name.LocalName);
         Name = GetName(xml.Root.Name.LocalName);

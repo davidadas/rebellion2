@@ -64,6 +64,7 @@ public sealed class ActionDialogView : MonoBehaviour, ICancelable
     /// <param name="title">The optional attention banner above the message.</param>
     /// <param name="cancelText">The visible label for dismissing the prompt.</param>
     /// <param name="noteText">Optional emphasis below the main message.</param>
+    /// <param name="focusCancel">Whether to give Cancel the initial keyboard focus.</param>
     public void Show(
         string text,
         string primaryText,
@@ -73,7 +74,8 @@ public sealed class ActionDialogView : MonoBehaviour, ICancelable
         bool allowCancel = true,
         string title = null,
         string cancelText = "Cancel",
-        string noteText = null
+        string noteText = null,
+        bool focusCancel = false
     )
     {
         BindControls();
@@ -132,7 +134,7 @@ public sealed class ActionDialogView : MonoBehaviour, ICancelable
         }
         gameObject.SetActive(true);
         transform.SetAsLastSibling();
-        primaryButton.Select();
+        (focusCancel && allowCancel ? cancelButton : primaryButton).Select();
     }
 
     /// <summary>

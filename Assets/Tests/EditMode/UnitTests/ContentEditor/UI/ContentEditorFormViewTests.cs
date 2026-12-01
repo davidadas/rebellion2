@@ -3903,6 +3903,9 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.IsTrue(
                 difficulty.Fields.Any(field => field.MemberName == "MissionSuccessChancePoints")
             );
+            Assert.IsTrue(
+                difficulty.Fields.Any(field => field.MemberName == "ResearchSpeedPercent")
+            );
             Assert.IsFalse(
                 pages
                     .Where(node => node.MissionID != null)
@@ -6103,7 +6106,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void Render_UnitArtworkWithStates_ShowsCombinedTravelAndDamageLayers()
+        public void Render_StarfighterArtworkWithStates_DrawsTravelAndDamageBehindHull()
         {
             ContentPackEditorRecord unit = project
                 .GetCatalogs()
@@ -6136,8 +6139,8 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.IsNotNull(entity.texture);
             Assert.IsNotNull(travel.texture);
             Assert.IsNotNull(damage.texture);
-            Assert.Less(entity.transform.GetSiblingIndex(), travel.transform.GetSiblingIndex());
             Assert.Less(travel.transform.GetSiblingIndex(), damage.transform.GetSiblingIndex());
+            Assert.Less(damage.transform.GetSiblingIndex(), entity.transform.GetSiblingIndex());
             Assert.IsTrue(
                 view.GetComponentsInChildren<TMP_Text>()
                     .Any(label =>

@@ -6530,6 +6530,58 @@ namespace Rebellion.Tests.Gameplay
             );
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TryRequestMove_RegimentBoardingInboundShip_WaitsForArrival(bool fleetTravels)
+        {
+            var (game, origin, destination, _, movement) = BuildScene();
+            Regiment regiment = EntityFactory.CreateRegiment("garrison", "empire");
+            regiment.ManufacturingStatus = ManufacturingStatus.Complete;
+            game.AttachNode(regiment, destination);
+
+            Fleet fleet = EntityFactory.CreateFleet("departing-fleet", "empire");
+            CapitalShip ship = new CapitalShip
+            {
+                InstanceID = "transport",
+                DisplayName = "Transport",
+                OwnerInstanceID = "empire",
+                Hyperdrive = 25,
+                RegimentCapacity = 1,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            game.AttachNode(fleet, origin);
+            game.AttachNode(ship, fleet);
+            if (fleetTravels)
+            {
+                Assert.IsTrue(movement.TryRequestMove(fleet, destination));
+            }
+            else
+            {
+                Fleet receivingFleet = EntityFactory.CreateFleet("receiving-fleet", "empire");
+                game.AttachNode(receivingFleet, destination);
+                Assert.IsTrue(movement.TryRequestMove(ship, receivingFleet));
+            }
+
+            MovementState transit = ((IMovable)ship).GetTransitMovement();
+            Assert.IsNotNull(transit);
+            Assert.AreSame(destination, ship.GetParentOfType<Planet>());
+            MovementQueries queries = new MovementQueries(game);
+            List<IMovable> group = new() { regiment };
+            ISceneNode[] selection = { regiment };
+            Assert.IsFalse(queries.CanMoveGroup(group, ship));
+            Assert.IsFalse(movement.TryRequestMove(selection, ship, "empire"));
+            Assert.AreSame(destination, regiment.GetParent());
+            Assert.IsNull(((IMovable)regiment).GetTransitMovement());
+
+            TestMovement.AdvanceTo(transit, transit.TransitTicks - 1);
+            new MovementTickProcessor(movement).ProcessTick(game);
+
+            Assert.IsNull(((IMovable)ship).GetTransitMovement());
+            Assert.IsTrue(queries.CanMoveGroup(group, ship));
+            Assert.IsTrue(movement.TryRequestMove(selection, ship, "empire"));
+            Assert.AreSame(ship, regiment.GetParent());
+        }
+
         [Test]
         public void TryRequestMove_FleetToFleet_MovesShipsAndRemovesSourceFleet()
         {
