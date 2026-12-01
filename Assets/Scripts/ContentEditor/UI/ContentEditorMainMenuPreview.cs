@@ -48,6 +48,7 @@ public sealed class ContentEditorMainMenuPreview
     private ContentModelCache modelCache;
     private Camera[] renderCameras;
     private AutoRotate[] animations;
+    private UISpriteAnimation exitAnimation;
     private IReadOnlyList<ContentEditorArtworkPlacement> placements;
     private int draggingSlot = -1;
     private Vector2 dragOrigin;
@@ -155,6 +156,8 @@ public sealed class ContentEditorMainMenuPreview
         viewport.anchoredPosition = Vector2.zero;
         viewport.sizeDelta = referenceResolution;
         artwork.Prepare(controlArtwork, applyLayoutPositions: false);
+        if (!Application.isPlaying)
+            ConfigureExitPresentation(assets, controlArtwork);
         foreach (Graphic graphic in viewport.GetComponentsInChildren<Graphic>(true))
             graphic.raycastTarget = false;
         foreach (Selectable selectable in viewport.GetComponentsInChildren<Selectable>(true))
@@ -186,7 +189,7 @@ public sealed class ContentEditorMainMenuPreview
         if (Application.isPlaying)
         {
             renderWorld.SetParent(null, false);
-            _ = LoadArtworkAsync(assets, cameras, authoredCameras);
+            _ = LoadArtworkAsync(assets, controlArtwork, cameras, authoredCameras);
         }
     }
 
@@ -197,6 +200,8 @@ public sealed class ContentEditorMainMenuPreview
     internal void SetPlayback(bool playing)
     {
         IsPlaying = playing;
+        if (exitAnimation != null)
+            exitAnimation.enabled = playing;
         if (renderCameras == null)
             return;
         foreach (Camera camera in renderCameras)
@@ -550,11 +555,13 @@ public sealed class ContentEditorMainMenuPreview
     /// Loads the authored backdrop and models, then activates the shared atlas.
     /// </summary>
     /// <param name="assets">The working content source.</param>
+    /// <param name="controlArtwork">The current main-menu artwork overrides.</param>
     /// <param name="cameras">Every camera in the preview.</param>
     /// <param name="authoredCameras">Cameras that render before atlas initialization.</param>
     /// <returns>A task that completes when the model framing is ready.</returns>
     private async Task LoadArtworkAsync(
         ContentAssets assets,
+        MainMenuLayout controlArtwork,
         Camera[] cameras,
         Camera[] authoredCameras
     )
@@ -564,6 +571,7 @@ public sealed class ContentEditorMainMenuPreview
             ContentBindings.Apply(gameObject, assets);
             ContentBindings.Apply(renderWorld.gameObject, assets);
             artwork.ApplyImages(assets);
+            ConfigureExitPresentation(assets, controlArtwork);
             modelCache = new ContentModelCache(assets);
             await Task.WhenAll(
                 renderWorld
@@ -587,6 +595,29 @@ public sealed class ContentEditorMainMenuPreview
             if (this != null)
                 GameLogger.Warning($"Main menu preview could not render: {exception.Message}");
         }
+    }
+
+    /// <summary>
+    /// Applies the same Exit artwork and frame sequence used by the playable main menu.
+    /// </summary>
+    /// <param name="assets">The working content source.</param>
+    /// <param name="controlArtwork">The current main-menu artwork overrides.</param>
+    private void ConfigureExitPresentation(
+        IContentAssetSource assets,
+        MainMenuLayout controlArtwork
+    )
+    {
+        MainMenuArtwork.Control exit = artwork.Controls.Single(control =>
+            control.ID == "ExitButton"
+        );
+        if (exit.Graphic is not Image image)
+            throw new InvalidOperationException("The Exit control requires an image graphic.");
+        exitAnimation = MainMenuExitPresentation.Configure(
+            image,
+            assets,
+            controlArtwork?.FindControl(exit.ID)
+        );
+        exitAnimation.enabled = IsPlaying;
     }
 
     /// <summary>

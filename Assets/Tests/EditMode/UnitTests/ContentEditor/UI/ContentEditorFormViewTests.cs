@@ -20,6 +20,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         private string folder;
         private ContentPackEditorProject project;
         private ContentAssets assets;
+        private ContentAssets ownedAssets;
         private GameObject canvas;
         private ContentPackEditorRecord selectedRecord;
         private ContentEditorTreeNode selectedPage;
@@ -69,6 +70,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         {
             if (canvas != null)
                 UnityEngine.Object.DestroyImmediate(canvas);
+            ownedAssets?.Dispose();
             if (Directory.Exists(folder))
                 Directory.Delete(folder, true);
         }
@@ -1459,6 +1461,120 @@ namespace Rebellion.Tests.ContentEditor.UI
 
             Assert.AreEqual(ContentPackEditorMediaType.Image, exit.Field.MediaType);
             Assert.AreEqual("ExitButton", (string)exit.Field.Container.Attribute("ID"));
+        }
+
+        [Test]
+        public void Render_MainMenuExitArtwork_ExposesStaticAnimatedAndPressedArtwork()
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find(ContentEditorMainMenuSettings.PageKey));
+
+            ContentPackEditorField[] images = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Select(control => control.Field)
+                .Where(field =>
+                    field?.MediaType == ContentPackEditorMediaType.Image
+                    && (string)field.Container.Attribute("ID") == "ExitButton"
+                )
+                .ToArray();
+
+            CollectionAssert.AreEquivalent(
+                new[]
+                {
+                    nameof(MainMenuControlLayout.ImagePath),
+                    nameof(MainMenuControlLayout.AnimationImageRoot),
+                    nameof(MainMenuControlLayout.PressedImagePath),
+                },
+                images.Select(field => field.MemberName)
+            );
+            Assert.IsTrue(
+                images.Single(field => field.MemberName == "AnimationImageRoot").IsMediaDirectory
+            );
+        }
+
+        [Test]
+        public void Render_MainMenuSelectionArtwork_BindsItsOwnMediaField()
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find(ContentEditorMainMenuSettings.PageKey));
+
+            ContentEditorMainMenuPreview preview =
+                view.GetComponentInChildren<ContentEditorMainMenuPreview>();
+            MainMenuArtwork.Control galaxy = preview.EditableControls.Single(control =>
+                control.ID == "SmallGalaxyToggle"
+            );
+            ContentEditorArtworkEditTarget target =
+                galaxy.Selection.GetComponentInChildren<ContentEditorArtworkEditTarget>();
+
+            Assert.IsNotNull(target);
+            Assert.AreEqual(
+                nameof(MainMenuControlLayout.SelectionImagePath),
+                target.Field.MemberName
+            );
+            Assert.AreEqual("SmallGalaxyToggle", (string)target.Field.Container.Attribute("ID"));
+        }
+
+        [Test]
+        public void Render_MainMenuCustomExitAnimation_ShowsFirstFrameAndFollowsPlayback()
+        {
+            const string animationRoot = "Pack/PreviewFrames";
+            string frameDirectory = Path.Combine(project.PackRootPath, "PreviewFrames");
+            Directory.CreateDirectory(frameDirectory);
+            for (int frame = 1; frame <= 30; frame++)
+            {
+                string source = TestContent.Pack.FileResolver.ResolveFile(
+                    "Application/MainMenu/UI/ui_mainmenu_exit_" + frame.ToString("00"),
+                    ".png",
+                    ".jpg",
+                    ".jpeg"
+                );
+                File.Copy(
+                    source,
+                    Path.Combine(
+                        frameDirectory,
+                        "frame-" + frame.ToString("000") + Path.GetExtension(source)
+                    )
+                );
+            }
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            ContentEditorTreeNode page = navigation.Find(ContentEditorMainMenuSettings.PageKey);
+            XDocument document = XDocument.Parse(page.Record.Catalog.Document.Text);
+            XElement layout = document.Root.Element(nameof(ContentPackDefinition.MainMenuLayout));
+            if (layout == null)
+            {
+                layout = new XElement(nameof(ContentPackDefinition.MainMenuLayout));
+                document.Root.Add(layout);
+            }
+            XElement exit = layout
+                .Elements("Control")
+                .SingleOrDefault(control => (string)control.Attribute("ID") == "ExitButton");
+            if (exit == null)
+            {
+                exit = new XElement("Control", new XAttribute("ID", "ExitButton"));
+                layout.Add(exit);
+            }
+            exit.SetElementValue(nameof(MainMenuControlLayout.ImagePath), null);
+            exit.SetElementValue(nameof(MainMenuControlLayout.AnimationImageRoot), animationRoot);
+            project.SetDocumentText(page.Record.Catalog.Document, document.ToString());
+            assets = ownedAssets = new ContentAssets(project.CreateResolver());
+            navigation.Render(project.GetCatalogs());
+
+            SelectPage(navigation.Find(ContentEditorMainMenuSettings.PageKey));
+
+            ContentEditorMainMenuPreview preview =
+                view.GetComponentInChildren<ContentEditorMainMenuPreview>();
+            Image exitImage =
+                preview.EditableControls.Single(control => control.ID == "ExitButton").Graphic
+                as Image;
+            UISpriteAnimation animation = exitImage.GetComponent<UISpriteAnimation>();
+            Assert.AreSame(assets.GetSprite(animationRoot + "/frame-001"), exitImage.sprite);
+            Assert.IsFalse(animation.enabled);
+
+            preview.SetPlayback(true);
+
+            Assert.IsTrue(animation.enabled);
         }
 
         [Test]

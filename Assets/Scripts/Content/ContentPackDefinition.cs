@@ -242,6 +242,8 @@ public sealed class MainMenuControlLayout
     public int X { get; set; }
     public int Y { get; set; }
     public string ImagePath { get; set; }
+    public string AnimationImageRoot { get; set; }
+    public string PressedImagePath { get; set; }
     public string ModelPath { get; set; }
     public string SelectionImagePath { get; set; }
     public int SelectionX { get; set; }
