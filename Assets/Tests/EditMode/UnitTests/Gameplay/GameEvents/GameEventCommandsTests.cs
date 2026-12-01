@@ -2357,6 +2357,158 @@ namespace Rebellion.Tests.Gameplay.GameEvents
         }
 
         [Test]
+        public void ProcessScheduledEvents_EmptyRecurringSelection_RearmsWithoutActivation()
+        {
+            GameEvent gameEvent = new GameEvent
+            {
+                InstanceID = "EMPTY_RECURRING_SELECTION",
+                Schedule = new GameEventSchedule
+                {
+                    Every = new EveryTicks { InitialDelayTicks = 0, Ticks = 10 },
+                },
+                Bindings = new List<GameBinding>
+                {
+                    new GameBinding
+                    {
+                        As = "target",
+                        Selectors = new List<GameSelector> { new SelectPlanets() },
+                    },
+                },
+            };
+            _game.GetEventPool().Add(gameEvent);
+
+            _system.ProcessScheduledEvents(_game.GetEventPool());
+
+            GameEventState state = _game.EventRuntime.GetState(gameEvent.InstanceID);
+            Assert.Zero(state.ActivationCount);
+            Assert.AreEqual(10, state.NextEligibleTick);
+            Assert.Contains(gameEvent, _game.GetEventPool());
+        }
+
+        [Test]
+        public void ProcessScheduledEvents_EmptyRandomIntervalSelection_RearmsWithinConfiguredRange()
+        {
+            GameEvent gameEvent = new GameEvent
+            {
+                InstanceID = "EMPTY_RANDOM_INTERVAL_SELECTION",
+                Schedule = new GameEventSchedule
+                {
+                    RandomInterval = new RandomInterval { MinimumTicks = 10, MaximumTicks = 20 },
+                },
+                Bindings = new List<GameBinding>
+                {
+                    new GameBinding
+                    {
+                        As = "target",
+                        Selectors = new List<GameSelector> { new SelectPlanets() },
+                    },
+                },
+            };
+            _game.GetEventPool().Add(gameEvent);
+            _system.ProcessScheduledEvents(_game.GetEventPool());
+            GameEventState state = _game.EventRuntime.GetState(gameEvent.InstanceID);
+            _game.CurrentTick = state.NextEligibleTick;
+
+            _system.ProcessScheduledEvents(_game.GetEventPool());
+
+            Assert.Zero(state.ActivationCount);
+            Assert.That(
+                state.NextEligibleTick,
+                Is.InRange(_game.CurrentTick + 10, _game.CurrentTick + 20)
+            );
+            Assert.Contains(gameEvent, _game.GetEventPool());
+        }
+
+        [Test]
+        public void ProcessScheduledEvents_TargetAvailableAfterEmptySelection_ActivatesOnRearmedTick()
+        {
+            GameEvent gameEvent = new GameEvent
+            {
+                InstanceID = "LATER_RECURRING_SELECTION",
+                Schedule = new GameEventSchedule
+                {
+                    Every = new EveryTicks { InitialDelayTicks = 0, Ticks = 10 },
+                },
+                Bindings = new List<GameBinding>
+                {
+                    new GameBinding
+                    {
+                        As = "target",
+                        Selectors = new List<GameSelector> { new SelectPlanets() },
+                    },
+                },
+                Actions = new List<GameAction>
+                {
+                    new ChangeRawResourceNodesAction { PlanetBinding = "target", Amount = 1 },
+                },
+            };
+            _game.GetEventPool().Add(gameEvent);
+            _system.ProcessScheduledEvents(_game.GetEventPool());
+            PlanetSector sector = new PlanetSector { InstanceID = "sector" };
+            Planet planet = new Planet { InstanceID = "planet" };
+            _game.AttachNode(sector, _game.Galaxy);
+            _game.AttachNode(planet, sector);
+            _game.CurrentTick = 10;
+
+            _system.ProcessScheduledEvents(_game.GetEventPool());
+
+            Assert.AreEqual(1, planet.NumRawResourceNodes);
+            Assert.AreEqual(1, _game.EventRuntime.GetState(gameEvent.InstanceID).ActivationCount);
+        }
+
+        [Test]
+        public void ProcessScheduledEvents_EmptyOneShotSelection_Throws()
+        {
+            GameEvent gameEvent = new GameEvent
+            {
+                InstanceID = "EMPTY_ONE_SHOT_SELECTION",
+                Schedule = new GameEventSchedule { At = new AtTick { Tick = 0 } },
+                Bindings = new List<GameBinding>
+                {
+                    new GameBinding
+                    {
+                        As = "target",
+                        Selectors = new List<GameSelector> { new SelectPlanets() },
+                    },
+                },
+            };
+            _game.GetEventPool().Add(gameEvent);
+
+            Assert.Throws<InvalidOperationException>(() =>
+                _system.ProcessScheduledEvents(_game.GetEventPool())
+            );
+
+            Assert.Zero(_game.EventRuntime.GetState(gameEvent.InstanceID).ActivationCount);
+            Assert.Contains(gameEvent, _game.GetEventPool());
+        }
+
+        [Test]
+        public void ProcessTriggeredEvents_EmptySelection_Throws()
+        {
+            GameEvent gameEvent = new GameEvent
+            {
+                InstanceID = "EMPTY_TRIGGERED_SELECTION",
+                Triggers = new List<GameTrigger> { new UnitCreatedTrigger() },
+                Bindings = new List<GameBinding>
+                {
+                    new GameBinding
+                    {
+                        As = "target",
+                        Selectors = new List<GameSelector> { new SelectPlanets() },
+                    },
+                },
+            };
+            _game.GetEventPool().Add(gameEvent);
+
+            Assert.Throws<InvalidOperationException>(() =>
+                _system.ProcessTriggeredEvents(new[] { new GameObjectCreatedResult() })
+            );
+
+            Assert.Zero(_game.EventRuntime.GetState(gameEvent.InstanceID).ActivationCount);
+            Assert.Contains(gameEvent, _game.GetEventPool());
+        }
+
+        [Test]
         public void ProcessTriggeredEvents_MatchingEncounter_ActivatesResultTriggeredEventOnce()
         {
             Officer luke = new Officer { InstanceID = "luke" };
