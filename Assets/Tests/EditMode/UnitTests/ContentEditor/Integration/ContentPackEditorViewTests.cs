@@ -2645,6 +2645,35 @@ namespace Rebellion.Tests.ContentEditor.Integration
             );
         }
 
+        [TestCase("Load disk version", true, false)]
+        [TestCase("Overwrite with edits", false, true)]
+        [TestCase("Cancel", false, false)]
+        public void ConfirmFileConflict_Choice_InvokesOnlyItsAction(
+            string choice,
+            bool expectedReload,
+            bool expectedOverwrite
+        )
+        {
+            const string path = "Factions/Empire/Data/capital-ships.xml";
+            bool reloaded = false;
+            bool overwritten = false;
+
+            view.ConfirmFileConflict(path, () => reloaded = true, () => overwritten = true);
+
+            ActionDialogView dialog = view.GetComponentInChildren<ActionDialogView>();
+            Assert.That(
+                dialog.GetComponentsInChildren<TMP_Text>().Any(label => label.text.Contains(path)),
+                Is.True
+            );
+            dialog
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.GetComponentInChildren<TMP_Text>().text == choice)
+                .onClick.Invoke();
+            Assert.That(reloaded, Is.EqualTo(expectedReload));
+            Assert.That(overwritten, Is.EqualTo(expectedOverwrite));
+            Assert.That(dialog.gameObject.activeSelf, Is.False);
+        }
+
         [Test]
         public void ConfirmDiscard_InvalidField_AllowsDiscardWithoutCommittingIt()
         {

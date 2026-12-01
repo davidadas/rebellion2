@@ -49,11 +49,15 @@ internal sealed class ContentPackEditorHistory : IDisposable
     /// Includes a newly authored document in subsequent reversible edits.
     /// </summary>
     /// <param name="document">The project-owned document.</param>
-    internal void Track(ContentPackEditorDocument document)
+    /// <param name="saved">The save point of an already reapplied draft, when present.</param>
+    internal void Track(
+        ContentPackEditorDocument document,
+        ContentPackEditorDocumentState saved = null
+    )
     {
         VerifyActive();
         documents.Add(document);
-        savedDocuments.Add(document, document.CaptureState());
+        savedDocuments.Add(document, saved ?? document.CaptureState());
         document.StateChanged += Record;
     }
 
@@ -82,14 +86,18 @@ internal sealed class ContentPackEditorHistory : IDisposable
     /// <summary>
     /// Restores the last successful save while retaining the workspace if any file cannot be restored.
     /// </summary>
-    internal void DiscardChanges()
+    /// <param name="keepArtworkOnDisk">Whether to leave applied artwork at its disk revision.</param>
+    internal void DiscardChanges(bool keepArtworkOnDisk)
     {
         VerifyActive();
         if (depth != 0)
             throw new InvalidOperationException(
                 "Finish the current edit before discarding changes."
             );
-        RestoreSavedAssets();
+        if (keepArtworkOnDisk)
+            assets.Clear();
+        else
+            RestoreSavedAssets();
         restoring = true;
         try
         {
@@ -104,6 +112,39 @@ internal sealed class ContentPackEditorHistory : IDisposable
         redo.Clear();
         pending.Clear();
         pendingFiles.Clear();
+    }
+
+    /// <summary>
+    /// Adopts reloaded documents while retaining the save points of other open documents.
+    /// </summary>
+    /// <param name="reloaded">The working documents after selecting the disk version.</param>
+    /// <param name="savePoints">The saved states before reapplying drafts to new sources.</param>
+    internal void ReloadDocuments(
+        IReadOnlyList<ContentPackEditorDocument> reloaded,
+        IReadOnlyDictionary<ContentPackEditorDocument, ContentPackEditorDocumentState> savePoints
+    )
+    {
+        VerifyActive();
+        if (depth != 0)
+            throw new InvalidOperationException("Finish the current edit before reloading.");
+        foreach (
+            ContentPackEditorDocument document in documents
+                .Where(document => !reloaded.Contains(document))
+                .ToArray()
+        )
+        {
+            document.StateChanged -= Record;
+            documents.Remove(document);
+            savedDocuments.Remove(document);
+        }
+        foreach (ContentPackEditorDocument document in reloaded)
+            if (!savedDocuments.ContainsKey(document))
+                Track(document, savePoints?.GetValueOrDefault(document));
+
+        // A disk document can reference any applied artwork. Adopt its current files as-is.
+        assets.Clear();
+        undo.Clear();
+        redo.Clear();
     }
 
     /// <summary>
