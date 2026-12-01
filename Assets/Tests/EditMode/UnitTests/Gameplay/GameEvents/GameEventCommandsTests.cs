@@ -2386,6 +2386,40 @@ namespace Rebellion.Tests.Gameplay.GameEvents
         }
 
         [Test]
+        public void ProcessScheduledEvents_EmptyRandomIntervalSelection_RearmsWithinConfiguredRange()
+        {
+            GameEvent gameEvent = new GameEvent
+            {
+                InstanceID = "EMPTY_RANDOM_INTERVAL_SELECTION",
+                Schedule = new GameEventSchedule
+                {
+                    RandomInterval = new RandomInterval { MinimumTicks = 10, MaximumTicks = 20 },
+                },
+                Bindings = new List<GameBinding>
+                {
+                    new GameBinding
+                    {
+                        As = "target",
+                        Selectors = new List<GameSelector> { new SelectPlanets() },
+                    },
+                },
+            };
+            _game.GetEventPool().Add(gameEvent);
+            _system.ProcessScheduledEvents(_game.GetEventPool());
+            GameEventState state = _game.EventRuntime.GetState(gameEvent.InstanceID);
+            _game.CurrentTick = state.NextEligibleTick;
+
+            _system.ProcessScheduledEvents(_game.GetEventPool());
+
+            Assert.Zero(state.ActivationCount);
+            Assert.That(
+                state.NextEligibleTick,
+                Is.InRange(_game.CurrentTick + 10, _game.CurrentTick + 20)
+            );
+            Assert.Contains(gameEvent, _game.GetEventPool());
+        }
+
+        [Test]
         public void ProcessScheduledEvents_TargetAvailableAfterEmptySelection_ActivatesOnRearmedTick()
         {
             GameEvent gameEvent = new GameEvent
@@ -2442,6 +2476,32 @@ namespace Rebellion.Tests.Gameplay.GameEvents
 
             Assert.Throws<InvalidOperationException>(() =>
                 _system.ProcessScheduledEvents(_game.GetEventPool())
+            );
+
+            Assert.Zero(_game.EventRuntime.GetState(gameEvent.InstanceID).ActivationCount);
+            Assert.Contains(gameEvent, _game.GetEventPool());
+        }
+
+        [Test]
+        public void ProcessTriggeredEvents_EmptySelection_Throws()
+        {
+            GameEvent gameEvent = new GameEvent
+            {
+                InstanceID = "EMPTY_TRIGGERED_SELECTION",
+                Triggers = new List<GameTrigger> { new UnitCreatedTrigger() },
+                Bindings = new List<GameBinding>
+                {
+                    new GameBinding
+                    {
+                        As = "target",
+                        Selectors = new List<GameSelector> { new SelectPlanets() },
+                    },
+                },
+            };
+            _game.GetEventPool().Add(gameEvent);
+
+            Assert.Throws<InvalidOperationException>(() =>
+                _system.ProcessTriggeredEvents(new[] { new GameObjectCreatedResult() })
             );
 
             Assert.Zero(_game.EventRuntime.GetState(gameEvent.InstanceID).ActivationCount);
