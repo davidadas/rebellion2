@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
@@ -20,6 +21,7 @@ namespace Rebellion.Tests.UI.Input
     public sealed class QueuedMouseInputModuleTests
     {
         private GameObject _root;
+        private GameObject _chatRoot;
         private QueuedMouseTestEventSystem _events;
         private QueuedMouseTestInput _legacyInput;
         private InputTestFixture _inputFixture;
@@ -65,6 +67,7 @@ namespace Rebellion.Tests.UI.Input
         [UnityTearDown]
         public IEnumerator TearDown()
         {
+            Object.Destroy(_chatRoot);
             Object.Destroy(_root);
             yield return null;
             _assets?.Dispose();
@@ -655,6 +658,102 @@ namespace Rebellion.Tests.UI.Input
                 new[] { initial },
                 _events.GetComponents<MouseSnapshotInput>()
             );
+        }
+
+        [UnityTest]
+        [Category("RequiresMedia")]
+        public IEnumerator Process_ChatOverlappingPanel_OpensInput()
+        {
+            Button otherPanel = CreateButton("Other panel", 0);
+            RectTransform panelRect = (RectTransform)otherPanel.transform;
+            panelRect.anchorMin = Vector2.zero;
+            panelRect.anchorMax = Vector2.one;
+            panelRect.offsetMin = Vector2.zero;
+            panelRect.offsetMax = Vector2.zero;
+            GameObject chat = Object.Instantiate(
+                AssetDatabase.LoadAssetAtPath<GameObject>(
+                    "Assets/Prefabs/UI/Common/GameChat.prefab"
+                )
+            );
+            _chatRoot = chat;
+            GameChatView view = chat.GetComponent<GameChatView>();
+            MenuChatPanelView panel = chat.GetComponentInChildren<MenuChatPanelView>(true);
+            view.Initialize(new FactionTheme(), _ => Task.FromResult(true), new CancelStack());
+            Button header = FindButton(chat, "ChatHeader");
+            yield return null;
+            ProcessFrame();
+            AssertHit(header);
+            QueueMouse(Position(header), true);
+            ProcessFrame();
+            QueueMouse(Position(header), false);
+            ProcessFrame();
+            yield return null;
+
+            Assert.IsTrue(panel.MessageInput.gameObject.activeInHierarchy);
+            Assert.IsTrue(panel.MessageInput.isFocused);
+        }
+
+        [UnityTest]
+        [Category("RequiresMedia")]
+        public IEnumerator Process_CollapsedChatDrag_MovesWithoutOpening()
+        {
+            GameObject chat = Object.Instantiate(
+                AssetDatabase.LoadAssetAtPath<GameObject>(
+                    "Assets/Prefabs/UI/Common/GameChat.prefab"
+                )
+            );
+            _chatRoot = chat;
+            GameChatView view = chat.GetComponent<GameChatView>();
+            MenuChatPanelView panel = chat.GetComponentInChildren<MenuChatPanelView>(true);
+            view.Initialize(new FactionTheme(), _ => Task.FromResult(true), new CancelStack());
+            Button header = FindButton(chat, "ChatHeader");
+            yield return null;
+            ProcessFrame();
+            Vector2 position = Position(header);
+            Vector2 before = ((RectTransform)panel.transform).anchoredPosition;
+            QueueMouse(position, true);
+            ProcessFrame();
+            QueueMouse(position + new Vector2(100, -50), true);
+            ProcessFrame();
+            QueueMouse(position + new Vector2(150, -75), true);
+            ProcessFrame();
+            QueueMouse(position + new Vector2(150, -75), false);
+            ProcessFrame();
+            yield return null;
+
+            Assert.IsFalse(panel.MessageInput.gameObject.activeInHierarchy);
+            Assert.AreNotEqual(before, ((RectTransform)panel.transform).anchoredPosition);
+        }
+
+        [UnityTest]
+        [Category("RequiresMedia")]
+        public IEnumerator Process_ExpandedChatDoubleClick_CollapsesChat()
+        {
+            GameObject chat = Object.Instantiate(
+                AssetDatabase.LoadAssetAtPath<GameObject>(
+                    "Assets/Prefabs/UI/Common/GameChat.prefab"
+                )
+            );
+            _chatRoot = chat;
+            GameChatView view = chat.GetComponent<GameChatView>();
+            MenuChatPanelView panel = chat.GetComponentInChildren<MenuChatPanelView>(true);
+            view.Initialize(new FactionTheme(), _ => Task.FromResult(true), new CancelStack());
+            view.FocusInput();
+            yield return null;
+            Button header = FindButton(chat, "ChatHeader");
+            yield return null;
+            ProcessFrame();
+            Vector2 position = Position(header);
+            for (int i = 0; i < 2; i++)
+            {
+                QueueMouse(position, true);
+                ProcessFrame();
+                QueueMouse(position, false);
+                ProcessFrame();
+            }
+            yield return null;
+
+            Assert.IsFalse(panel.MessageInput.gameObject.activeInHierarchy);
         }
 
         /// <summary>

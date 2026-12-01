@@ -1,5 +1,6 @@
 using System;
 using TMPro;
+using UnityEngine.EventSystems;
 
 /// <summary>
 /// Exposes complete native text insertions while preserving TMP input behavior.
@@ -10,10 +11,24 @@ public sealed class MenuInputField : TMP_InputField
     public event Action TextInsertionCompleted;
 
     /// <summary>
-    /// Hides the empty-field prompt during editing after TMP has updated its label and focus state.
+    /// Gets or sets whether delayed focus requires this input to remain selected.
+    /// </summary>
+    public bool RequireSelectionForFocus { get; set; }
+
+    /// <summary>
+    /// Honors required selection ownership and hides the empty-field prompt during editing.
     /// </summary>
     protected override void LateUpdate()
     {
+        if (
+            RequireSelectionForFocus
+            && EventSystem.current?.currentSelectedGameObject != gameObject
+        )
+        {
+            if (isFocused)
+                DeactivateInputField();
+            return;
+        }
         base.LateUpdate();
         if (isFocused && placeholder?.enabled == true)
             placeholder.enabled = false;

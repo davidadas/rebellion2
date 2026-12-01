@@ -54,6 +54,7 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
             panel.MessageInput.onSelect.AddListener(_ => cancellation?.Register(this));
             panel.MessageInput.onDeselect.AddListener(_ => cancellation?.Unregister(this));
             panel.SendButton.onClick.AddListener(Send);
+            ((MenuInputField)panel.MessageInput).RequireSelectionForFocus = true;
             panel.MessageInput.lineType = TMP_InputField.LineType.SingleLine;
             panel.MessageInput.restoreOriginalTextOnEscape = false;
             panel.MessageInput.onSubmit.AddListener(_ =>

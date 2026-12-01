@@ -303,6 +303,71 @@ namespace Rebellion.Tests.UI.Components
             Assert.AreEqual(-372, rect.anchoredPosition.y);
         }
 
+        [UnityTest]
+        public IEnumerator OnDisable_ImmediatelyAfterFocus_PreservesOtherSelection()
+        {
+            view.FocusInput();
+            root.SetActive(false);
+            GameObject other = SelectOtherControl();
+            root.SetActive(true);
+            yield return null;
+            yield return null;
+
+            Assert.AreSame(other, EventSystem.current.currentSelectedGameObject);
+            Assert.IsFalse(panel.MessageInput.isFocused);
+        }
+
+        [UnityTest]
+        public IEnumerator FocusInput_SelectionChangesImmediately_DoesNotReclaimFocus()
+        {
+            view.FocusInput();
+            GameObject other = SelectOtherControl();
+            yield return null;
+            yield return null;
+
+            Assert.AreSame(other, EventSystem.current.currentSelectedGameObject);
+        }
+
+        [UnityTest]
+        public IEnumerator ToggleMinimized_BeforeFocusCompletes_PreservesOtherSelection()
+        {
+            view.FocusInput();
+            view.ToggleMinimized();
+            GameObject other = SelectOtherControl();
+            view.ToggleMinimized();
+            yield return null;
+            yield return null;
+
+            Assert.AreSame(other, EventSystem.current.currentSelectedGameObject);
+        }
+
+        [UnityTest]
+        public IEnumerator Initialize_LongStoredHistory_RevealsLatestMessage()
+        {
+            string history = string.Concat(
+                Enumerable.Range(0, 200).Select(i => "Other: Message " + i + "\n")
+            );
+            view.Initialize(theme, _ => Task.FromResult(true), new CancelStack(), history);
+            view.FocusInput();
+            yield return null;
+            yield return null;
+
+            Assert.That(panel.ScrollArea.VerticalNormalizedPosition, Is.LessThan(0.01f));
+        }
+
+        [UnityTest]
+        public IEnumerator AddMessage_CollapsedBurst_RevealsLatestMessage()
+        {
+            view.ToggleMinimized();
+            for (int i = 0; i < 100; i++)
+                view.AddMessage("Other player", "Message " + i);
+            view.FocusInput();
+            yield return null;
+            yield return null;
+
+            Assert.That(panel.ScrollArea.VerticalNormalizedPosition, Is.LessThan(0.01f));
+        }
+
         /// <summary>
         /// Resizes the canvas directly without depending on the test runner's screen resolution.
         /// </summary>
