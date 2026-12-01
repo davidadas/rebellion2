@@ -49,7 +49,6 @@ public sealed class ContentPackEditorProject : IDisposable
 
     internal IReadOnlyList<ContentPackEditorDocument> AllDocuments => documents;
     internal string ArtworkConversionReport { get; set; }
-    internal bool HasUnsavedArtwork => history.HasUnsavedAssets;
 
     public IReadOnlyList<ContentPackEditorDocument> Documents =>
         documents.Where(document => !document.IsRemoved).ToArray();

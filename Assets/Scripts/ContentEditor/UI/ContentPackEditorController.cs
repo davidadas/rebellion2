@@ -2383,8 +2383,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
                         overwrites[conflict.Document] = conflict;
                         PersistCurrentProject(saved, overwrites);
                     })
-                : null,
-            keepArtwork: source.HasUnsavedArtwork
+                : null
         );
     }
 

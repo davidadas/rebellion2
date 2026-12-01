@@ -2645,8 +2645,8 @@ namespace Rebellion.Tests.ContentEditor.Integration
             );
         }
 
-        [TestCase("Reload file", true, false)]
-        [TestCase("Overwrite file", false, true)]
+        [TestCase("Load disk version", true, false)]
+        [TestCase("Overwrite with edits", false, true)]
         [TestCase("Cancel", false, false)]
         public void ConfirmFileConflict_Choice_InvokesOnlyItsAction(
             string choice,

@@ -253,10 +253,9 @@ Resetting the last override removes the unnecessary local file. Undo, redo, expo
 snapshots retain the authored overrides rather than copying displayed defaults into the pack.
 
 Artwork edits count as unsaved changes. Save commits them, and Discard restores the last save.
-If an XML file changes on disk, **Reload file** loads that file and keeps edits to other XML files.
-Reload clears undo history and keeps artwork already written to disk. **Overwrite file** saves
-the editor's version of the named file. **Keep disk files** lets you close the project while keeping
-the media files already on disk.
+If an XML file changes on disk, **Load disk version** keeps other XML drafts and artwork already
+on disk, and clears undo history. **Overwrite with edits** saves the editor's version of the file.
+**Keep disk files** discards editor changes while keeping the files on disk.
 
 If a save fails partway through writing settings, the editor attempts to restore every written
 document. Blocked restores keep the pack marked as unsaved and retain the preceding files with
