@@ -2423,6 +2423,32 @@ namespace Rebellion.Tests.Gameplay.GameEvents
         }
 
         [Test]
+        public void ProcessScheduledEvents_EmptyOneShotSelection_Throws()
+        {
+            GameEvent gameEvent = new GameEvent
+            {
+                InstanceID = "EMPTY_ONE_SHOT_SELECTION",
+                Schedule = new GameEventSchedule { At = new AtTick { Tick = 0 } },
+                Bindings = new List<GameBinding>
+                {
+                    new GameBinding
+                    {
+                        As = "target",
+                        Selectors = new List<GameSelector> { new SelectPlanets() },
+                    },
+                },
+            };
+            _game.GetEventPool().Add(gameEvent);
+
+            Assert.Throws<InvalidOperationException>(() =>
+                _system.ProcessScheduledEvents(_game.GetEventPool())
+            );
+
+            Assert.Zero(_game.EventRuntime.GetState(gameEvent.InstanceID).ActivationCount);
+            Assert.Contains(gameEvent, _game.GetEventPool());
+        }
+
+        [Test]
         public void ProcessTriggeredEvents_MatchingEncounter_ActivatesResultTriggeredEventOnce()
         {
             Officer luke = new Officer { InstanceID = "luke" };

@@ -644,8 +644,17 @@ namespace Rebellion.Gameplay.GameEvents
                     sourceEventInstanceID: gameEvent?.InstanceID,
                     sourceKind: "Event"
                 );
+            bool deferEmptySelection =
+                gameEvent.Schedule is GameEventSchedule recurringSchedule
+                && IsRecurring(recurringSchedule);
             foreach (GameBinding binding in gameEvent.Bindings)
             {
+                if (!deferEmptySelection)
+                {
+                    GameBindingResolver.Bind(binding, _game, _provider, context);
+                    continue;
+                }
+
                 if (GameBindingResolver.TryBind(binding, _game, _provider, context))
                     continue;
 
