@@ -65,6 +65,19 @@ namespace Rebellion.Tests.UI.Components
         }
 
         [Test]
+        public void Initialize_StoredHistory_ReplacesPreviousConversation()
+        {
+            view.AddMessage("Previous player", "Old conversation");
+            string history = string.Concat(
+                Enumerable.Range(0, 100).Select(index => "Other player: Message " + index + "\n")
+            );
+
+            view.Initialize(new FactionTheme(), _ => Task.FromResult(true), cancellation, history);
+
+            Assert.AreEqual(history, panel.Transcript.text);
+        }
+
+        [Test]
         public void TryCancel_DraftInProgress_PreservesText()
         {
             view.FocusInput();

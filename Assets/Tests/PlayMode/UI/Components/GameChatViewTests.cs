@@ -83,6 +83,69 @@ namespace Rebellion.Tests.UI.Components
         }
 
         [UnityTest]
+        public IEnumerator Initialize_StoredHistory_DoesNotFlash()
+        {
+            view.ToggleMinimized();
+            Color idle = header.color;
+
+            view.Initialize(
+                theme,
+                _ => Task.FromResult(true),
+                new CancelStack(),
+                "Other player: Earlier message\n"
+            );
+            yield return null;
+            yield return null;
+
+            Assert.AreEqual(idle, header.color);
+        }
+
+        [UnityTest]
+        public IEnumerator OnDisable_FocusedChat_ReleasesKeyboardAndCancellation()
+        {
+            CancelStack cancellation = new();
+            view.Initialize(theme, _ => Task.FromResult(true), cancellation);
+            view.FocusInput();
+            yield return null;
+
+            root.SetActive(false);
+
+            Assert.IsNull(EventSystem.current.currentSelectedGameObject);
+            Assert.IsFalse(panel.MessageInput.isFocused);
+            Assert.IsFalse(cancellation.TryCancel());
+        }
+
+        [UnityTest]
+        public IEnumerator FocusInput_HiddenChat_PreservesOtherSelection()
+        {
+            root.SetActive(false);
+            GameObject other = SelectOtherControl();
+
+            view.FocusInput();
+            yield return null;
+
+            Assert.AreSame(other, EventSystem.current.currentSelectedGameObject);
+        }
+
+        [UnityTest]
+        public IEnumerator Initialize_ChatShownAgain_PreservesDraftAndHistory()
+        {
+            view.AddMessage("Other player", "Earlier message");
+            panel.MessageInput.text = "Unsent draft";
+            root.SetActive(false);
+
+            view.AddMessage("Other player", "Message while hidden");
+            root.SetActive(true);
+            yield return null;
+
+            Assert.AreEqual("Unsent draft", panel.MessageInput.text);
+            Assert.AreEqual(
+                "Other player: Earlier message\nOther player: Message while hidden\n",
+                panel.Transcript.text
+            );
+        }
+
+        [UnityTest]
         public IEnumerator Initialize_OwnSendCompletesWhileCollapsed_DoesNotFlashOrReopen()
         {
             TaskCompletionSource<bool> completion = new();

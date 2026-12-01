@@ -480,15 +480,13 @@ public sealed class StrategyController
             async text =>
                 runtime.GetActiveGameSession() == activeSession
                 && (preview || await ((IMessagesWindowActions)this).SendPeerChatAsync(text)),
-            cancelStack
-        );
-        foreach (
-            Message message in MessagesWindowController.GetRows(
-                uiContext.Game.GetPlayerFaction(),
-                MessagesTab.Chat
+            cancelStack,
+            string.Concat(
+                MessagesWindowController
+                    .GetRows(uiContext.Game.GetPlayerFaction(), MessagesTab.Chat)
+                    .Select(message => message.Title + ": " + message.Body + "\n")
             )
-        )
-            gameChat.AddMessage(message.Title, message.Body, notify: false);
+        );
     }
 
     /// <summary>
@@ -1667,7 +1665,7 @@ public sealed class StrategyController
     /// </summary>
     private void RenderWindowContent()
     {
-        gameChat.gameObject.SetActive(contentReady && !briefingActive);
+        RefreshChatVisibility();
         bool hasModalWindow = strategyWindowManager.HasModalWindow();
         strategyWindowLayerView.RenderModalState(briefingActive || hasModalWindow, hasModalWindow);
         advisorReportWindowController.RenderWindows();
@@ -1697,8 +1695,18 @@ public sealed class StrategyController
         contentGroup.alpha = ready ? 1f : 0f;
         contentGroup.interactable = ready;
         contentGroup.blocksRaycasts = ready;
+        RefreshChatVisibility();
+    }
+
+    /// <summary>
+    /// Shows chat while gameplay is ready and no modal owns interaction.
+    /// </summary>
+    private void RefreshChatVisibility()
+    {
         if (gameChat != null)
-            gameChat.gameObject.SetActive(ready && !briefingActive);
+            gameChat.gameObject.SetActive(
+                contentReady && !briefingActive && strategyWindowManager?.HasModalWindow() != true
+            );
     }
 
     /// <summary>
@@ -1970,6 +1978,7 @@ public sealed class StrategyController
     /// </summary>
     private void HandleWindowsChanged()
     {
+        RefreshChatVisibility();
         if (!restoringWindows)
             windowStateDirty = true;
     }

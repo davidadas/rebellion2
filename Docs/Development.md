@@ -79,7 +79,9 @@ Escape minimizes chat while editing its input, keeping the draft. Clicking elsew
 keyboard ownership, and pending sends preserve that choice when they complete. Resizing the window
 keeps both expanded chat and its minimized button on-screen. The title and controls follow the active faction
 colors. New received messages pulse the minimized button until it is opened. Single-player messages stay local for that session. Multiplayer uses the existing peer-chat
-delivery; the Messages window remains available. Use **Rebellion → Preview → Incoming chat**
+delivery; the Messages window remains available. Modal dialogs temporarily hide chat and release its
+keyboard focus, preserving the draft and any messages received while hidden. Stored history is restored
+as one transcript during session initialization. Use **Rebellion → Preview → Incoming chat**
 to test a received-message notification locally.
 
 ## Toolkit launch pages

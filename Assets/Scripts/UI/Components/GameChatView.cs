@@ -37,10 +37,12 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
     /// <param name="theme">The active faction's existing interface colors.</param>
     /// <param name="submit">The existing message submission function.</param>
     /// <param name="cancelStack">The gameplay cancellation stack.</param>
+    /// <param name="history">The complete plain-text conversation restored for this session.</param>
     public void Initialize(
         FactionTheme theme,
         Func<string, Task<bool>> submit,
-        CancelStack cancelStack
+        CancelStack cancelStack,
+        string history = ""
     )
     {
         if (!initialized)
@@ -74,7 +76,7 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
         sending = false;
         send = submit;
         cancellation = cancelStack;
-        panel.SetTranscript(string.Empty);
+        panel.SetTranscript(history);
         panel.MessageInput.text = string.Empty;
         panel.MessageInput.readOnly = false;
         panel.SendButton.GetComponentInChildren<TMP_Text>().text = "Send";
@@ -86,6 +88,8 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
     /// </summary>
     public void FocusInput()
     {
+        if (!isActiveAndEnabled)
+            return;
         if (minimized)
             ToggleMinimized();
         focusedFrame = Time.frameCount;
@@ -173,7 +177,8 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
     private async void Send()
     {
         if (
-            minimized
+            !isActiveAndEnabled
+            || minimized
             || sending
             || send == null
             || string.IsNullOrWhiteSpace(panel.MessageInput.text)
