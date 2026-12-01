@@ -135,6 +135,80 @@ namespace Rebellion.Tests.AI.Phases
 
         [TestCase(true)]
         [TestCase(false)]
+        public void Select_QueuedHybridDefense_ReservesSpaceForRemainingShipyards(
+            bool continueDefense
+        )
+        {
+            AITurnContext context = AITestSceneBuilder.CreateProductionComparison(
+                out Building order
+            );
+            context.Game.Config.AI.Infrastructure.IndustrialShieldTargetCount = 0;
+            context.Game.Config.AI.Infrastructure.PlanetaryWeaponTargetCount = 0;
+            order.ProductionRates = new() { [ManufacturingType.Ship] = 4 };
+            Planet destination = order.GetParentOfType<Planet>();
+            destination.EnergyCapacity =
+                destination.GetAllBuildings().Count + (continueDefense ? 1 : 2);
+            destination.NumRawResourceNodes = 2;
+            Planet producer = AITestSceneBuilder.AddPlanet(
+                context.Game,
+                destination.GetParentOfType<PlanetSector>(),
+                "second-producer",
+                context.Faction.InstanceID
+            );
+            AITestSceneBuilder.AddProductionFacility(
+                context.Game,
+                producer,
+                "second-yard",
+                BuildingType.ConstructionFacility,
+                ManufacturingType.Building
+            );
+            context = AITestSceneBuilder.CreateContext(context.Game, context.Faction);
+            Assert.IsTrue(
+                context.StrategicPlan.TryAllocateInfrastructureHub(
+                    destination,
+                    BuildingType.Shipyard,
+                    2
+                )
+            );
+
+            AIManufactureProposal defense = AITestSceneBuilder.CreateProductionChoices(
+                context,
+                order,
+                competingDefenses: !continueDefense
+            )[continueDefense ? 0 : 1];
+            AIManufactureProposal mine = new AIManufactureProposal(
+                new AIProductionDemand(
+                    "mine",
+                    AIProductionDemandKind.Mine,
+                    ManufacturingType.Building,
+                    BuildingType.Mine,
+                    destination,
+                    1,
+                    baseDemandPercent: 100
+                ),
+                producer,
+                new Technology(
+                    AITestSceneBuilder.CreateBuildingTemplate(
+                        "mine",
+                        BuildingType.Mine,
+                        ManufacturingType.None
+                    )
+                ),
+                false
+            );
+            Assert.IsTrue(mine.CanSelect(context));
+            Assert.IsTrue(defense.CanSelect(context));
+            defense.SetScore(0.9);
+            mine.SetScore(0.8);
+            context.AddProposals(new AIProposal[] { defense, mine });
+
+            List<AIProposal> selected = new AISelectionPhase().Select(context);
+
+            CollectionAssert.AreEqual(new AIProposal[] { defense }, selected);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
         public void Select_ContinuationCompetesWithReplacement_ReservesLaneForHigherScoredChoice(
             bool continueCurrent
         )

@@ -832,18 +832,32 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(1, results.OfType<ManufacturingIdleResult>().Count());
         }
 
-        [Test]
-        public void ProcessTick_OneFacilitySuppliesTwoQueues_AdvancesEachAtItsOwnRate()
+        [TestCase(1)]
+        [TestCase(3)]
+        public void ProcessTick_FacilitiesSupplyAllThreeQueues_AdvanceEachAtItsOwnRate(int count)
         {
             _shipyard.ProductionRates[ManufacturingType.Building] = 2;
             _shipyard.ProductionRates[ManufacturingType.Ship] = 3;
+            _shipyard.ProductionRates[ManufacturingType.Troop] = 4;
+            for (int index = 1; index < count; index++)
+                _game.AttachNode(
+                    new Building
+                    {
+                        InstanceID = $"facility-{index}",
+                        OwnerInstanceID = _empire.InstanceID,
+                        BuildingType = BuildingType.ConstructionFacility,
+                        ManufacturingStatus = ManufacturingStatus.Complete,
+                        ProductionRates = new(_shipyard.ProductionRates),
+                    },
+                    _coruscant
+                );
+
             Building mine = new Building
             {
                 InstanceID = "QUEUED_MINE",
                 OwnerInstanceID = _empire.InstanceID,
                 BuildingType = BuildingType.Mine,
                 ConstructionCost = 10,
-                BaseBuildSpeed = 1,
             };
             Assert.IsTrue(_manager.Enqueue(_coruscant, mine, _coruscant));
             Starfighter fighter = new Starfighter
@@ -851,21 +865,25 @@ namespace Rebellion.Tests.Gameplay
                 InstanceID = "QUEUED_FIGHTER",
                 OwnerInstanceID = _empire.InstanceID,
                 ConstructionCost = 10,
-                BaseBuildSpeed = 1,
             };
             Assert.IsTrue(_manager.Enqueue(_coruscant, fighter, _coruscant));
+            Regiment regiment = new Regiment
+            {
+                InstanceID = "QUEUED_REGIMENT",
+                OwnerInstanceID = _empire.InstanceID,
+                ConstructionCost = 10,
+            };
+            Assert.IsTrue(_manager.Enqueue(_coruscant, regiment, _coruscant));
 
             var processor = CreateTickProcessor(_manager);
-            processor.ProcessTick(_game);
-            processor.ProcessTick(_game);
+            for (int tick = 1; tick <= 4; tick++)
+            {
+                processor.ProcessTick(_game);
 
-            Assert.AreEqual(1, mine.ManufacturingProgress);
-            Assert.AreEqual(0, fighter.ManufacturingProgress);
-
-            processor.ProcessTick(_game);
-
-            Assert.AreEqual(1, mine.ManufacturingProgress);
-            Assert.AreEqual(1, fighter.ManufacturingProgress);
+                Assert.AreEqual(tick / 2 * count, mine.ManufacturingProgress);
+                Assert.AreEqual(tick / 3 * count, fighter.ManufacturingProgress);
+                Assert.AreEqual(tick / 4 * count, regiment.ManufacturingProgress);
+            }
         }
 
         [Test]

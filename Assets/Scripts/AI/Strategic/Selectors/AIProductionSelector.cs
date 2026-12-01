@@ -1034,24 +1034,33 @@ namespace Rebellion.AI.Selectors
 
             int facilityCount = proposal.GetManufacturingCount();
             ReserveDestinationEnergy(destination, building.BuildingType, facilityCount);
-            ReserveProductionOutputs(destination, building, facilityCount);
             if (proposal.IsContinuation)
             {
                 _continuedBuildingCounts.TryGetValue(destination.InstanceID, out int count);
-                _continuedBuildingCounts[destination.InstanceID] =
-                    count + proposal.GetManufacturingCount();
+                _continuedBuildingCounts[destination.InstanceID] = count + facilityCount;
+                return;
             }
+
+            if (proposal.ContinuesExistingOrder)
+                return;
+
+            if (
+                proposal.CurrentOrder is Building replaced
+                && replaced.GetParent() is Planet previousDestination
+            )
+                ReserveProductionOutputs(previousDestination, replaced, -1);
+            ReserveProductionOutputs(destination, building, facilityCount);
         }
 
         /// <summary>
-        /// Records each positive output supplied by the accepted buildings.
+        /// Records the change in committed capacity for each positive production output.
         /// </summary>
         /// <param name="destination">The planet that will receive the facilities.</param>
         /// <param name="building">The template being manufactured.</param>
-        /// <param name="count">The number of facilities reserved.</param>
-        private void ReserveProductionOutputs(Planet destination, Building building, int count)
+        /// <param name="change">The number of facilities added or removed.</param>
+        private void ReserveProductionOutputs(Planet destination, Building building, int change)
         {
-            if (building.ProductionRates is not { Count: > 0 })
+            if (!building.IsEnabled || building.ProductionRates is not { Count: > 0 })
                 return;
 
             if (!_reservedProductionFacilities.TryGetValue(destination.InstanceID, out var outputs))
@@ -1061,7 +1070,7 @@ namespace Rebellion.AI.Selectors
             }
             foreach (var output in building.ProductionRates)
                 if (output.Value > 0)
-                    outputs[output.Key] = outputs.GetValueOrDefault(output.Key) + count;
+                    outputs[output.Key] = outputs.GetValueOrDefault(output.Key) + change;
         }
 
         /// <summary>
