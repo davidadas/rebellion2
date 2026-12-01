@@ -32,6 +32,7 @@ namespace Rebellion.Tests.UI.Components
             panel = root.GetComponentInChildren<MenuChatPanelView>(true);
             cancellation = new CancelStack();
             view.Initialize(new FactionTheme(), _ => Task.FromResult(true), cancellation);
+            view.ToggleMinimized();
             Canvas.ForceUpdateCanvases();
         }
 
@@ -126,32 +127,27 @@ namespace Rebellion.Tests.UI.Components
         }
 
         [Test]
-        public void Initialize_AcceptedSend_NotifiesSenderOnlyOnce()
+        public void Initialize_AcceptedSend_DoesNotNotifyReceiver()
         {
-            int sent = 0;
             int received = 0;
-            view.MessageSent += () => sent++;
             view.MessageReceived += () => received++;
             panel.MessageInput.text = "Hello";
 
             panel.SendButton.onClick.Invoke();
-            panel.SendButton.onClick.Invoke();
 
-            Assert.AreEqual(1, sent);
             Assert.AreEqual(0, received);
+            StringAssert.Contains("You: Hello", panel.Transcript.text);
         }
 
         [Test]
-        public void Initialize_RejectedSend_DoesNotNotifySender()
+        public void Initialize_ExpandedConversation_StartsCollapsed()
         {
-            int sent = 0;
-            view.MessageSent += () => sent++;
-            view.Initialize(new FactionTheme(), _ => Task.FromResult(false), cancellation);
-            panel.MessageInput.text = "Hello";
+            view.Initialize(new FactionTheme(), _ => Task.FromResult(true), cancellation);
 
-            panel.SendButton.onClick.Invoke();
-
-            Assert.AreEqual(0, sent);
+            Assert.IsFalse(panel.MessageInput.gameObject.activeSelf);
+            Assert.IsFalse(panel.ScrollArea.gameObject.activeSelf);
+            Assert.IsFalse(panel.SendButton.gameObject.activeSelf);
+            Assert.IsFalse(cancellation.TryCancel());
         }
 
         [TestCase(false)]
@@ -198,6 +194,7 @@ namespace Rebellion.Tests.UI.Components
                 },
                 cancellation
             );
+            view.FocusInput();
             panel.MessageInput.text = "Send once";
 
             panel.SendButton.onClick.Invoke();
@@ -210,10 +207,9 @@ namespace Rebellion.Tests.UI.Components
         [UnityTest]
         public IEnumerator Initialize_ReplacedConversation_IgnoresLateSend()
         {
-            int sent = 0;
-            view.MessageSent += () => sent++;
             TaskCompletionSource<bool> completion = new();
             view.Initialize(new FactionTheme(), _ => completion.Task, cancellation);
+            view.FocusInput();
             panel.MessageInput.text = "Old session";
             panel.SendButton.onClick.Invoke();
 
@@ -222,7 +218,6 @@ namespace Rebellion.Tests.UI.Components
             yield return null;
 
             Assert.IsEmpty(panel.Transcript.text);
-            Assert.AreEqual(0, sent);
         }
 
         [Test]

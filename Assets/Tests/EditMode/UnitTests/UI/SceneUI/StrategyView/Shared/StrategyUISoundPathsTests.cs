@@ -13,7 +13,6 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Shared
             CollectionAssert.AreEqual(
                 new[]
                 {
-                    StrategyUISoundPaths.ChatSent,
                     StrategyUISoundPaths.ChatReceived,
                     StrategyUISoundPaths.ControlPress,
                     StrategyUISoundPaths.SectorWindowOpen,
@@ -81,7 +80,6 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Shared
             CollectionAssert.AreEqual(
                 new[]
                 {
-                    StrategyUISoundPaths.ChatSent,
                     StrategyUISoundPaths.ChatReceived,
                     StrategyUISoundPaths.ControlPress,
                     StrategyUISoundPaths.SectorWindowOpen,

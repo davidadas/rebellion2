@@ -39,6 +39,7 @@ namespace Rebellion.Tests.UI.Components
                 .Single(image => image.name == "ChatHeader");
             theme = new FactionTheme { FactionPrimaryColorHex = "#ff0000" };
             view.Initialize(theme, _ => Task.FromResult(true), new CancelStack());
+            view.ToggleMinimized();
         }
 
         /// <summary>
@@ -51,6 +52,21 @@ namespace Rebellion.Tests.UI.Components
             Object.Destroy(root);
             Object.Destroy(events);
             yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator Initialize_NewConversation_CollapsesWithoutTakingFocus()
+        {
+            view.FocusInput();
+            yield return null;
+            GameObject other = SelectOtherControl();
+
+            view.Initialize(theme, _ => Task.FromResult(true), new CancelStack());
+            yield return null;
+
+            Assert.IsFalse(panel.MessageInput.gameObject.activeInHierarchy);
+            Assert.IsFalse(panel.ScrollArea.gameObject.activeInHierarchy);
+            Assert.AreSame(other, EventSystem.current.currentSelectedGameObject);
         }
 
         [UnityTest]
@@ -150,6 +166,7 @@ namespace Rebellion.Tests.UI.Components
         {
             TaskCompletionSource<bool> completion = new();
             view.Initialize(theme, _ => completion.Task, new CancelStack());
+            view.FocusInput();
             panel.MessageInput.text = "My reply";
             panel.SendButton.onClick.Invoke();
             view.ToggleMinimized();

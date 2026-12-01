@@ -70,22 +70,18 @@ Ray tracing is unavailable in this pipeline version and has no menu control. TAA
 perspective and orthographic cameras. Opaque model and planet materials provide motion-vector
 passes for temporal anti-aliasing and object motion blur.
 
-## Gameplay chat preview
+## Gameplay chat
 
-Choose **Rebellion → Preview → Gameplay chat** in Unity, then start a single-player game. Enter
-focuses message entry and sends the typed message. The translucent log collapses into a small Chat button using the header toggle.
-Click it or press Enter to expand again. Double-click the expanded header to minimize it. The collapsed
-button fits its label with balanced padding. Drag either the header or the minimized button to move it.
-Escape minimizes chat while editing its input, keeping the draft. Clicking elsewhere releases chat's
-keyboard ownership, and pending sends preserve that choice when they complete. Resizing the window
-keeps both expanded chat and its minimized button on-screen. The title and controls follow the active faction
-colors. New received messages pulse the minimized button until it is opened. Single-player messages stay local for that session. Multiplayer uses the existing peer-chat
-delivery; the Messages window remains available. Modal dialogs temporarily hide chat and release its
-keyboard focus, preserving the draft and any messages received while hidden. Stored history is restored
-as one transcript during session initialization. Accepted sends and new incoming messages play their
-respective sound effects through the SFX volume setting; stored history and rejected sends stay silent.
-Use **Rebellion → Preview → Incoming chat**
-to test a received-message notification locally.
+Multiplayer games start with chat collapsed into a draggable Chat button. Click it or press Enter
+outside text entry to expand it. Double-click the expanded header or press Escape while editing to
+minimize it, preserving the draft. The Messages window remains available for peer chat.
+
+New received messages pulse the collapsed button and play a notification through the SFX volume.
+Disable **Chat sounds** in **Options → Audio** to silence these notifications. Sending messages and
+restoring saved history stay silent. Single-player games do not show the chat overlay.
+
+Modal dialogs temporarily hide chat and release its keyboard focus. History and drafts are preserved,
+and resizing the window keeps both the expanded panel and collapsed button on-screen.
 
 ## Toolkit launch pages
 

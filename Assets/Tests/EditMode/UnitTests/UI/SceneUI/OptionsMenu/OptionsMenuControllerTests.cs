@@ -554,6 +554,23 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         }
 
         [Test]
+        public void RenderWindows_ChatSoundToggle_UpdatesPreferenceAndDisplayedState()
+        {
+            OptionsMenuView view = OpenAndRender(OptionsMenuTab.Audio);
+            OptionsToggleRowView row = view.GetComponentsInChildren<OptionsToggleRowView>(true)
+                .Single(candidate => candidate.name == "ChatSoundsRow");
+
+            row.GetComponentInChildren<Button>(true).onClick.Invoke();
+            _controller.RenderWindows();
+
+            Assert.IsFalse(_bootstrap.GetUserSettingsManager().Settings.Audio.ChatSoundsEnabled);
+            Assert.That(
+                row.GetComponentsInChildren<TMP_Text>(true).Select(text => text.text),
+                Does.Contain("OFF")
+            );
+        }
+
+        [Test]
         public void HandleApply_Settings_ShowsAppliedStatus()
         {
             OptionsMenuView view = OpenAndRender();

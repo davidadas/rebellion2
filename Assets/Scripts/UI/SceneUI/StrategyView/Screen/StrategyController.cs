@@ -473,13 +473,13 @@ public sealed class StrategyController
     /// </summary>
     private void InitializeChatDock()
     {
-        bool preview = !runtime.HasCoordinatedSession;
         GameSession activeSession = session;
         gameChat.Initialize(
             uiContext.GetPlayerFactionTheme(),
             async text =>
-                runtime.GetActiveGameSession() == activeSession
-                && (preview || await ((IMessagesWindowActions)this).SendPeerChatAsync(text)),
+                runtime.HasCoordinatedSession
+                && runtime.GetActiveGameSession() == activeSession
+                && await ((IMessagesWindowActions)this).SendPeerChatAsync(text),
             cancelStack,
             string.Concat(
                 MessagesWindowController
@@ -903,7 +903,6 @@ public sealed class StrategyController
     /// </summary>
     private void SubscribeViewEvents()
     {
-        gameChat.MessageSent += HandleChatSent;
         gameChat.MessageReceived += HandleChatReceived;
         strategyWindowManager.WindowButtonRequested += HandleWindowShellButtonRequested;
         strategyWindowManager.WindowCloseRequested += HandleWindowCloseRequested;
@@ -930,7 +929,6 @@ public sealed class StrategyController
     {
         if (gameChat != null)
         {
-            gameChat.MessageSent -= HandleChatSent;
             gameChat.MessageReceived -= HandleChatReceived;
         }
         if (strategyWindowManager != null)
@@ -1205,7 +1203,8 @@ public sealed class StrategyController
             if (targetingController.IsTargeting)
                 HandleTargetingSubmit();
             else if (
-                !strategyWindowManager.HasModalWindow()
+                runtime.HasCoordinatedSession
+                && !strategyWindowManager.HasModalWindow()
                 && _appInputController?.ShortcutsSuppressed != true
                 && _optionsMenuController?.IsOpen != true
             )
@@ -1706,13 +1705,16 @@ public sealed class StrategyController
     }
 
     /// <summary>
-    /// Shows chat while gameplay is ready and no modal owns interaction.
+    /// Shows multiplayer chat while gameplay is ready and no modal owns interaction.
     /// </summary>
     private void RefreshChatVisibility()
     {
         if (gameChat != null)
             gameChat.gameObject.SetActive(
-                contentReady && !briefingActive && strategyWindowManager?.HasModalWindow() != true
+                runtime?.HasCoordinatedSession == true
+                    && contentReady
+                    && !briefingActive
+                    && strategyWindowManager?.HasModalWindow() != true
             );
     }
 
@@ -2118,14 +2120,17 @@ public sealed class StrategyController
     }
 
     /// <summary>
-    /// Plays the successful outgoing-chat confirmation.
+    /// Plays incoming-chat notifications when their audio setting is enabled.
     /// </summary>
-    private void HandleChatSent() => PlaySfx(StrategyUISoundPaths.ChatSent);
-
-    /// <summary>
-    /// Plays the incoming-chat notification immediately upon delivery.
-    /// </summary>
-    private void HandleChatReceived() => PlaySfx(StrategyUISoundPaths.ChatReceived);
+    private void HandleChatReceived()
+    {
+        if (
+            runtime.HasCoordinatedSession
+            && AppBootstrap.Instance?.GetUserSettingsManager()?.Settings?.Audio?.ChatSoundsEnabled
+                == true
+        )
+            PlaySfx(StrategyUISoundPaths.ChatReceived);
+    }
 
     /// <summary>
     /// Offers a newly delivered player message to the advisor notification controller.
@@ -2136,7 +2141,7 @@ public sealed class StrategyController
         if (delivery?.Recipient?.InstanceID != PlayerFactionId)
             return;
 
-        if (delivery.Message.Type == MessageType.Chat)
+        if (runtime.HasCoordinatedSession && delivery.Message.Type == MessageType.Chat)
             gameChat.AddMessage(delivery.Message.Title, delivery.Message.Body);
 
         messagesWindowController.ReconcileWindows();

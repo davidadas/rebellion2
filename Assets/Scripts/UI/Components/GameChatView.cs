@@ -33,17 +33,12 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
     private int focusedFrame;
 
     /// <summary>
-    /// Occurs after the current session accepts a submitted message.
-    /// </summary>
-    public event Action MessageSent;
-
-    /// <summary>
     /// Occurs when a new incoming message is appended, including while chat is hidden.
     /// </summary>
     public event Action MessageReceived;
 
     /// <summary>
-    /// Starts a conversation using the session's existing send function.
+    /// Starts a collapsed conversation using the session's existing send function.
     /// </summary>
     /// <param name="theme">The active faction's existing interface colors.</param>
     /// <param name="submit">The existing message submission function.</param>
@@ -92,6 +87,8 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
         panel.MessageInput.readOnly = false;
         panel.SendButton.GetComponentInChildren<TMP_Text>().text = "Send";
         RefreshSendButton();
+        if (!minimized)
+            ToggleMinimized();
     }
 
     /// <summary>
@@ -240,7 +237,6 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
             AddMessage("You", text, notify: false);
             panel.MessageInput.text = string.Empty;
             panel.ScrollToBottom();
-            MessageSent?.Invoke();
         }
         RefreshSendButton();
         if (
