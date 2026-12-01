@@ -860,6 +860,35 @@ namespace Rebellion.AI
         }
 
         /// <summary>
+        /// Counts output after accepted changes and the pending removal of a queued facility.
+        /// </summary>
+        /// <param name="planet">The destination whose committed facilities are counted.</param>
+        /// <param name="buildingType">The category used to identify the requested output.</param>
+        /// <param name="selectedProductionFacilities">Net output counts from accepted actions at this planet.</param>
+        /// <param name="replacedBuilding">The queued building this action would replace.</param>
+        /// <returns>The committed facility count before adding the proposed building.</returns>
+        internal int GetProjectedInfrastructureFacilityCount(
+            Planet planet,
+            BuildingType buildingType,
+            IReadOnlyDictionary<ManufacturingType, int> selectedProductionFacilities,
+            Building replacedBuilding
+        )
+        {
+            var output = Building.GetCategoryProductionType(buildingType);
+            int count =
+                GetInfrastructureFacilityCount(planet, buildingType)
+                + (selectedProductionFacilities?.GetValueOrDefault(output) ?? 0);
+            if (
+                replacedBuilding?.IsEnabled == true
+                && ReferenceEquals(replacedBuilding.GetParent(), planet)
+                && replacedBuilding.GetProductionRate(output) > 0
+            )
+                count--;
+
+            return count;
+        }
+
+        /// <summary>
         /// Returns the projected owned count for one production-infrastructure category.
         /// </summary>
         /// <param name="buildingType">Infrastructure category to inspect.</param>
@@ -1287,14 +1316,18 @@ namespace Rebellion.AI
         /// <param name="buildingType">The building category being placed.</param>
         /// <param name="isEmergencyDefense">Whether an immediate defense may precede unfinished industry.</param>
         /// <param name="selectedBuildings">Building counts already accepted for this destination during selection.</param>
-        /// <param name="selectedProductionFacilities">Production outputs supplied by the accepted buildings.</param>
+        /// <param name="selectedProductionFacilities">Net output counts from accepted actions at this planet.</param>
+        /// <param name="candidate">The building that would occupy the space.</param>
+        /// <param name="replacedBuilding">The queued building this action would replace.</param>
         /// <returns>The uncommitted space available to this building category.</returns>
         public int GetAvailableConstructionSpace(
             Planet planet,
             BuildingType buildingType,
             bool isEmergencyDefense = false,
             IReadOnlyDictionary<BuildingType, int> selectedBuildings = null,
-            IReadOnlyDictionary<ManufacturingType, int> selectedProductionFacilities = null
+            IReadOnlyDictionary<ManufacturingType, int> selectedProductionFacilities = null,
+            Building candidate = null,
+            Building replacedBuilding = null
         )
         {
             int reclaimed =
@@ -1310,7 +1343,9 @@ namespace Rebellion.AI
                     buildingType,
                     isEmergencyDefense,
                     selectedBuildings,
-                    selectedProductionFacilities: selectedProductionFacilities
+                    selectedProductionFacilities: selectedProductionFacilities,
+                    candidate: candidate,
+                    replacedBuilding: replacedBuilding
                 ) + reclaimed
             );
         }
@@ -1501,7 +1536,9 @@ namespace Rebellion.AI
         /// <param name="selectedBuildings">Building counts already accepted for this destination.</param>
         /// <param name="acquiring">Whether to evaluate a neutral planet's industrial layout after acquisition.</param>
         /// <param name="plannedInfrastructureCount">The prospective completed facility target, or zero when adding one facility.</param>
-        /// <param name="selectedProductionFacilities">Production outputs supplied by the accepted buildings.</param>
+        /// <param name="selectedProductionFacilities">Net output counts from accepted actions at this planet.</param>
+        /// <param name="candidate">The building that would occupy the space.</param>
+        /// <param name="replacedBuilding">The queued building this action would replace.</param>
         /// <returns>The signed remaining space before clamping an overcommitted layout.</returns>
         private int GetConstructionSpace(
             Planet planet,
@@ -1510,7 +1547,9 @@ namespace Rebellion.AI
             IReadOnlyDictionary<BuildingType, int> selectedBuildings = null,
             bool acquiring = false,
             int plannedInfrastructureCount = 0,
-            IReadOnlyDictionary<ManufacturingType, int> selectedProductionFacilities = null
+            IReadOnlyDictionary<ManufacturingType, int> selectedProductionFacilities = null,
+            Building candidate = null,
+            Building replacedBuilding = null
         )
         {
             if (
@@ -1529,18 +1568,22 @@ namespace Rebellion.AI
                 && _infrastructureTargetsByPlanetId.TryGetValue(planet.InstanceID, out var targets)
             )
                 foreach (var target in targets)
-                    if (target.Key != buildingType)
-                        available -= Math.Max(
-                            0,
-                            target.Value
-                                - GetInfrastructureFacilityCount(planet, target.Key)
-                                - (
-                                    selectedProductionFacilities?.GetValueOrDefault(
-                                        Building.GetCategoryProductionType(target.Key)
-                                    )
-                                    ?? 0
-                                )
-                        );
+                {
+                    if (target.Key == buildingType)
+                        continue;
+
+                    int committed = GetProjectedInfrastructureFacilityCount(
+                        planet,
+                        target.Key,
+                        selectedProductionFacilities,
+                        replacedBuilding
+                    );
+                    var output = Building.GetCategoryProductionType(target.Key);
+                    if (candidate?.IsEnabled == true && candidate.GetProductionRate(output) > 0)
+                        committed++;
+
+                    available -= Math.Max(0, target.Value - committed);
+                }
 
             bool protectsLayout =
                 IsInfrastructureType(buildingType)
@@ -1585,10 +1628,11 @@ namespace Rebellion.AI
                         - GetSelectedBuildingCount(selectedBuildings, BuildingType.Weapon)
                 )
                 : 0;
-            if (buildingType != BuildingType.Defense)
+            BuildingType category = candidate?.BuildingType ?? buildingType;
+            if (category != BuildingType.Defense)
                 available -= shieldDeficit;
             if (
-                buildingType is not BuildingType.Defense and not BuildingType.Weapon
+                category is not BuildingType.Defense and not BuildingType.Weapon
                 && !IsInfrastructureType(buildingType)
             )
                 available -= weaponDeficit;

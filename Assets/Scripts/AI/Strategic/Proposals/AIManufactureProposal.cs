@@ -80,6 +80,11 @@ namespace Rebellion.AI.Proposals
             && ReferenceEquals(node.GetParent(), Destination);
 
         /// <summary>
+        /// Gets the queued building that this action would remove.
+        /// </summary>
+        internal Building ReplacedBuilding => IsContinuation ? null : CurrentOrder as Building;
+
+        /// <summary>
         /// Gets destination space released by the producer's replaceable unfinished building.
         /// </summary>
         internal int ReleasedDestinationSpace =>
@@ -100,7 +105,7 @@ namespace Rebellion.AI.Proposals
 
         internal bool DistributesDemand { get; }
 
-        internal bool IsProductionFacilityExpansion => IsFacilityExpansionDemand();
+        internal bool IsProductionFacilityExpansion => Demand?.IsFacilityExpansion == true;
 
         internal override AIProposalPriority Priority =>
             Demand?.IsEmergencyDefense == true ? AIProposalPriority.Mandatory
@@ -536,7 +541,7 @@ namespace Rebellion.AI.Proposals
             )
                 return false;
 
-            if (IsFacilityExpansionDemand())
+            if (IsProductionFacilityExpansion)
             {
                 if (
                     Demand.QuantityNeeded <= 0
@@ -709,16 +714,12 @@ namespace Rebellion.AI.Proposals
             if (
                 Math.Min(
                     destinationPlanet.GetAvailableEnergy() + ReleasedDestinationSpace,
-                    context.StrategicPlan.GetAvailableConstructionSpace(
-                        destinationPlanet,
-                        building.BuildingType,
-                        Demand.IsEmergencyDefense
-                    )
+                    GetPlannedDestinationSpace(context, destinationPlanet, building)
                 ) < GetManufacturingCount()
             )
                 return false;
 
-            if (building.GetBuildingType() != Demand.BuildingType)
+            if (!Demand.MatchesBuilding(building))
                 return false;
 
             if (
@@ -728,6 +729,34 @@ namespace Rebellion.AI.Proposals
                 return false;
 
             return IManufacturable.CanBeManufacturedBy(building, context.Faction.InstanceID);
+        }
+
+        /// <summary>
+        /// Calculates planned construction space after accounting for the proposed building and the queued building it replaces.
+        /// </summary>
+        /// <param name="context">The current faction turn and layout allocations.</param>
+        /// <param name="destination">The planet receiving the proposed building.</param>
+        /// <param name="building">The building to manufacture.</param>
+        /// <param name="selectedBuildings">Building counts already accepted at this planet.</param>
+        /// <param name="selectedOutputs">Net output counts from accepted actions at this planet.</param>
+        /// <returns>The construction space this action can use.</returns>
+        internal int GetPlannedDestinationSpace(
+            AITurnContext context,
+            Planet destination,
+            Building building,
+            IReadOnlyDictionary<BuildingType, int> selectedBuildings = null,
+            IReadOnlyDictionary<ManufacturingType, int> selectedOutputs = null
+        )
+        {
+            return context.StrategicPlan.GetAvailableConstructionSpace(
+                destination,
+                Demand.BuildingType,
+                Demand.IsEmergencyDefense,
+                selectedBuildings,
+                selectedOutputs,
+                building,
+                ReplacedBuilding
+            );
         }
 
         /// <summary>
@@ -850,21 +879,9 @@ namespace Rebellion.AI.Proposals
         /// <returns>True when manufacturing should use the demand quantity.</returns>
         private bool IsCountedManufacturingDemand()
         {
-            return IsFacilityExpansionDemand()
+            return IsProductionFacilityExpansion
                 || Demand?.UsesDefensiveReserve == true
                 || DistributesDemand;
-        }
-
-        /// <summary>
-        /// Returns whether this proposal expands a production facility category.
-        /// </summary>
-        /// <returns>True for construction-facility, shipyard, and training-facility demand.</returns>
-        private bool IsFacilityExpansionDemand()
-        {
-            return Demand?.Kind
-                is AIProductionDemandKind.ConstructionFacility
-                    or AIProductionDemandKind.Shipyard
-                    or AIProductionDemandKind.TrainingFacility;
         }
 
         /// <summary>

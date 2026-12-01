@@ -353,10 +353,11 @@ namespace Rebellion.AI.Planners
                 }
             )
             {
+                ManufacturingType output = Building.GetCategoryProductionType(type);
                 AddRequirement(
                     contributions,
                     facilities
-                        .Where(building => building.BuildingType == type)
+                        .Where(building => building.GetOperationalProductionRate(output) > 0)
                         .Cast<IManufacturable>()
                         .ToList(),
                     context.StrategicPlan.GetInfrastructureTarget(type),
@@ -381,9 +382,9 @@ namespace Rebellion.AI.Planners
                     AddRequirement(
                         contributions,
                         supply,
-                        group.Sum(building => building.GetProductionRate(entry.Key)),
+                        group.Sum(building => building.GetOperationalProductionRate(entry.Key)),
                         weight,
-                        unit => ((Building)unit).GetProductionRate(entry.Key)
+                        unit => ((Building)unit).GetOperationalProductionRate(entry.Key)
                     );
                 }
             }

@@ -207,6 +207,118 @@ namespace Rebellion.Tests.AI.Phases
             CollectionAssert.AreEqual(new AIProposal[] { defense }, selected);
         }
 
+        [Test]
+        public void Select_HybridDefenseFillsConstructionTarget_SkipsExtraFacility()
+        {
+            AITurnContext context = AITestSceneBuilder.CreateProductionComparison(
+                out Building order
+            );
+            GameRoot game = context.Game;
+            game.Config.AI.Infrastructure.IndustrialShieldTargetCount = 0;
+            game.Config.AI.Infrastructure.PlanetaryWeaponTargetCount = 0;
+            Planet destination = order.GetParentOfType<Planet>();
+            Planet producer = AITestSceneBuilder.AddPlanet(
+                game,
+                destination.GetParentOfType<PlanetSector>(),
+                "second-producer",
+                context.Faction.InstanceID
+            );
+            AITestSceneBuilder.AddProductionFacility(
+                game,
+                producer,
+                "second-yard",
+                BuildingType.ConstructionFacility,
+                ManufacturingType.Building
+            );
+            order.ProductionRates = null;
+            context = AITestSceneBuilder.CreateContext(game, context.Faction);
+            Assert.IsTrue(
+                context.StrategicPlan.TryAllocateInfrastructureHub(
+                    destination,
+                    BuildingType.ConstructionFacility,
+                    2
+                )
+            );
+            AIManufactureProposal hybrid = AITestSceneBuilder.CreateProductionChoices(
+                context,
+                order,
+                competingDefenses: true
+            )[1];
+            ((Building)hybrid.Product.GetReference()).ProductionRates = new()
+            {
+                [ManufacturingType.Building] = 1,
+            };
+            AIManufactureProposal expansion = new AIManufactureProposal(
+                new AIProductionDemand(
+                    "expansion",
+                    AIProductionDemandKind.ConstructionFacility,
+                    ManufacturingType.Building,
+                    BuildingType.ConstructionFacility,
+                    destination,
+                    1,
+                    targetCount: 2,
+                    baseDemandPercent: 100
+                ),
+                producer,
+                new Technology(
+                    AITestSceneBuilder.CreateBuildingTemplate(
+                        "additional-yard",
+                        BuildingType.ConstructionFacility
+                    )
+                ),
+                false
+            );
+            Assert.IsTrue(hybrid.CanSelect(context));
+            Assert.IsTrue(expansion.CanSelect(context));
+            hybrid.SetScore(0.9);
+            expansion.SetScore(0.8);
+            context.AddProposals(new AIProposal[] { hybrid, expansion });
+
+            List<AIProposal> selected = new AISelectionPhase().Select(context);
+
+            CollectionAssert.AreEqual(new AIProposal[] { hybrid }, selected);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Select_ReplacingQueuedHybridShield_ReservesSpaceForLostOutput(
+            bool replacementSuppliesShips
+        )
+        {
+            AITurnContext context = AITestSceneBuilder.CreateProductionComparison(
+                out Building order
+            );
+            context.Game.Config.AI.Infrastructure.IndustrialShieldTargetCount = 0;
+            context.Game.Config.AI.Infrastructure.PlanetaryWeaponTargetCount = 0;
+            Planet destination = order.GetParentOfType<Planet>();
+            destination.EnergyCapacity = destination.GetAllBuildings().Count;
+            order.ProductionRates = new() { [ManufacturingType.Ship] = 1 };
+            context = AITestSceneBuilder.CreateContext(context.Game, context.Faction);
+            Assert.IsTrue(
+                context.StrategicPlan.TryAllocateInfrastructureHub(
+                    destination,
+                    BuildingType.Shipyard,
+                    1
+                )
+            );
+            AIManufactureProposal replacement = AITestSceneBuilder.CreateProductionChoices(
+                context,
+                order
+            )[1];
+            if (replacementSuppliesShips)
+                ((Building)replacement.Product.GetReference()).ProductionRates[
+                    ManufacturingType.Ship
+                ] = 1;
+
+            Assert.AreEqual(replacementSuppliesShips, replacement.CanSelect(context));
+            replacement.SetScore(0.9);
+            context.AddProposals(new AIProposal[] { replacement });
+
+            List<AIProposal> selected = new AISelectionPhase().Select(context);
+
+            Assert.AreEqual(replacementSuppliesShips ? 1 : 0, selected.Count);
+        }
+
         [TestCase(true)]
         [TestCase(false)]
         public void Select_ContinuationCompetesWithReplacement_ReservesLaneForHigherScoredChoice(
@@ -1287,10 +1399,15 @@ namespace Rebellion.Tests.AI.Phases
             );
             Building shield = AITestSceneBuilder.CreateBuildingTemplate(
                 "shield",
-                BuildingType.Defense
+                BuildingType.Defense,
+                ManufacturingType.None
             );
             shield.ShieldStrength = 80;
-            Building mine = AITestSceneBuilder.CreateBuildingTemplate("mine", BuildingType.Mine);
+            Building mine = AITestSceneBuilder.CreateBuildingTemplate(
+                "mine",
+                BuildingType.Mine,
+                ManufacturingType.None
+            );
             AIManufactureProposal industry = new(
                 new AIProductionDemand(
                     "industry",
@@ -3113,7 +3230,7 @@ namespace Rebellion.Tests.AI.Phases
                     product = AITestSceneBuilder.CreateBuildingTemplate(
                         $"reserve-{buildingType}",
                         buildingType,
-                        ManufacturingType.None
+                        Building.GetCategoryProductionType(buildingType)
                     );
                     manufacturingType = ManufacturingType.Building;
                     break;

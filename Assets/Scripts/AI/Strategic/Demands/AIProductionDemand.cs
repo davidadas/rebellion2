@@ -78,6 +78,12 @@ namespace Rebellion.AI.Demands
         public AICapitalShipProductionRole CapitalShipRole { get; }
         public Building BuildingToReplace { get; }
 
+        internal bool IsFacilityExpansion =>
+            Kind
+                is AIProductionDemandKind.ConstructionFacility
+                    or AIProductionDemandKind.Shipyard
+                    or AIProductionDemandKind.TrainingFacility;
+
         // Destination.
         /// <summary>
         /// Gets the container whose requirement this demand fulfills.
@@ -250,6 +256,22 @@ namespace Rebellion.AI.Demands
             EmbarkedStarfighterDeficit = Math.Max(0, embarkedStarfighterDeficit);
             EscortDeficit = Math.Max(0, escortDeficit);
             InfrastructureHubIndex = infrastructureHubIndex;
+        }
+
+        /// <summary>
+        /// Determines whether a building supplies the facility output or category requested by the demand.
+        /// </summary>
+        /// <param name="building">The building available to manufacture.</param>
+        /// <returns>True when the building meets the requested capability.</returns>
+        internal bool MatchesBuilding(Building building)
+        {
+            ManufacturingType output = Building.GetCategoryProductionType(BuildingType);
+            return IsFacilityExpansion
+                ? output != ManufacturingType.None
+                    && building.IsEnabled
+                    && building.GetProductionRate(output) > 0
+                : building.BuildingType == BuildingType
+                    && (output == ManufacturingType.None || building.GetProductionRate(output) > 0);
         }
 
         /// <summary>

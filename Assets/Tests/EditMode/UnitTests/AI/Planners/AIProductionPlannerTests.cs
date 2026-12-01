@@ -1656,6 +1656,81 @@ namespace Rebellion.Tests.AI.Planners
             Assert.AreEqual(1, proposal.Demand.QuantityNeeded);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Plan_HybridShipyardWithFastTroopOutput_UsesItForTrainingDemand(
+            bool hasDedicatedAlternative
+        )
+        {
+            GameRoot game = AITestSceneBuilder.CreateGame(out Faction faction, out _);
+            game.Config.AI.Infrastructure.FacilityConstructionLaneReserve = 0;
+            game.Config.AI.Infrastructure.IndustrialShieldTargetCount = 0;
+            game.Config.AI.Infrastructure.PlanetaryWeaponTargetCount = 0;
+            game.Config.AI.Selection.MaintenanceHeadroomReserve = 0;
+            faction.RefinedMaterialStockpile = 1000;
+            PlanetSector sector = AITestSceneBuilder.AddSector(game, "sector");
+            Planet planet = AITestSceneBuilder.AddPlanet(
+                game,
+                sector,
+                "planet",
+                faction.InstanceID
+            );
+            AITestSceneBuilder.AddProductionFacility(
+                game,
+                planet,
+                "construction-yard",
+                BuildingType.ConstructionFacility,
+                ManufacturingType.Building
+            );
+            AddResourceEconomy(game, planet);
+            Building hybrid = AITestSceneBuilder.CreateBuildingTemplate(
+                "hybrid-yard",
+                BuildingType.Shipyard,
+                ManufacturingType.Ship
+            );
+            hybrid.ProductionRates[ManufacturingType.Ship] = 90;
+            hybrid.ProductionRates[ManufacturingType.Troop] = 1;
+            var technologies = new List<Technology> { new Technology(hybrid) };
+            if (hasDedicatedAlternative)
+            {
+                Building training = AITestSceneBuilder.CreateBuildingTemplate(
+                    "training",
+                    BuildingType.TrainingFacility,
+                    ManufacturingType.Troop
+                );
+                training.ProductionRates[ManufacturingType.Troop] = 30;
+                technologies.Add(new Technology(training));
+            }
+            faction.ResearchQueue[ManufacturingType.Building] = technologies;
+            AITurnContext context = AITestSceneBuilder.CreateContext(game, faction);
+            context.SetProductionDemands(
+                new[]
+                {
+                    new AIProductionDemand(
+                        "training",
+                        AIProductionDemandKind.TrainingFacility,
+                        ManufacturingType.Building,
+                        BuildingType.TrainingFacility,
+                        planet,
+                        1,
+                        targetCount: 1,
+                        baseDemandPercent: 100
+                    ),
+                }
+            );
+
+            var proposal = new AIProductionPlanner()
+                .Plan(context)
+                .OfType<AIManufactureProposal>()
+                .Single(item => item.Demand.Kind == AIProductionDemandKind.TrainingFacility);
+            proposal.Execute(context);
+
+            IManufacturable queued = planet
+                .GetManufacturingQueue()[ManufacturingType.Building]
+                .Single();
+            Assert.AreEqual(hybrid.TypeID, queued.GetTypeID());
+        }
+
         [Test]
         public void Plan_WithSoleConstructionLane_DoesNotUseReservedLaneForTraining()
         {

@@ -1085,14 +1085,14 @@ namespace Rebellion.AI.Scorers
                 proposal.Demand.Kind != AIProductionDemandKind.ConstructionFacility
                 || proposal.Destination != producer
                 || proposal.Product.GetReference() is not Building building
-                || building.GetProcessRate() <= 0
+                || building.GetProductionRate(ManufacturingType.Building) <= 0
                 || context.StrategicPlan.GetAllocatedInfrastructureTarget(
                     producer,
                     BuildingType.ConstructionFacility
                 ) <= producer.GetProductionFacilityCount(ManufacturingType.Building)
             )
                 return 0;
-            double addedRate = 1d / building.GetProcessRate();
+            double addedRate = 1d / building.GetProductionRate(ManufacturingType.Building);
             double currentRate = producer.GetProductionRate(ManufacturingType.Building);
             return currentRate > 0 ? Math.Clamp(addedRate / currentRate, 0, 1) : 0;
         }

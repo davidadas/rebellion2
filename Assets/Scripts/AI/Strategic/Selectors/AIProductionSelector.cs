@@ -40,10 +40,6 @@ namespace Rebellion.AI.Selectors
         private readonly Dictionary<string, BuildingType> _reservedFacilityRoles = new(
             StringComparer.Ordinal
         );
-        private readonly Dictionary<
-            (string PlanetId, BuildingType Type),
-            int
-        > _selectedFacilityCounts = new();
         private readonly HashSet<string> _drainingProducerStreams = new(StringComparer.Ordinal);
         private readonly Dictionary<string, int> _continuedBuildingCounts = new(
             StringComparer.Ordinal
@@ -837,19 +833,14 @@ namespace Rebellion.AI.Selectors
                 && !proposal.ContinuesExistingOrder
             )
             {
-                _selectedFacilityCounts.TryGetValue(
-                    (destination.InstanceID, proposal.Demand.BuildingType),
-                    out int selected
+                _reservedProductionFacilities.TryGetValue(destination.InstanceID, out var outputs);
+                int committed = context.StrategicPlan.GetProjectedInfrastructureFacilityCount(
+                    destination,
+                    proposal.Demand.BuildingType,
+                    outputs,
+                    proposal.ReplacedBuilding
                 );
-                if (
-                    context.StrategicPlan.GetInfrastructureFacilityCount(
-                        destination,
-                        proposal.Demand.BuildingType
-                    )
-                        + selected
-                        + proposal.GetManufacturingCount()
-                    > target
-                )
+                if (committed + proposal.GetManufacturingCount() > target)
                     return false;
             }
 
@@ -870,15 +861,7 @@ namespace Rebellion.AI.Selectors
                 proposal?.IsProductionFacilityExpansion == true
                 && proposal.Destination is Planet destination
             )
-            {
                 _reservedFacilityRoles[destination.InstanceID] = proposal.Demand.BuildingType;
-                if (!proposal.ContinuesExistingOrder)
-                {
-                    var key = (destination.InstanceID, proposal.Demand.BuildingType);
-                    _selectedFacilityCounts.TryGetValue(key, out int count);
-                    _selectedFacilityCounts[key] = count + proposal.GetManufacturingCount();
-                }
-            }
         }
 
         /// <summary>
@@ -1009,10 +992,10 @@ namespace Rebellion.AI.Selectors
                 destination.InstanceID,
                 out var selectedOutputs
             );
-            int plannedAvailable = context.StrategicPlan.GetAvailableConstructionSpace(
+            int plannedAvailable = proposal.GetPlannedDestinationSpace(
+                context,
                 destination,
-                building.BuildingType,
-                proposal.Demand.IsEmergencyDefense,
+                building,
                 selectedBuildings,
                 selectedOutputs
             );
@@ -1045,7 +1028,7 @@ namespace Rebellion.AI.Selectors
                 return;
 
             if (
-                proposal.CurrentOrder is Building replaced
+                proposal.ReplacedBuilding is Building replaced
                 && replaced.GetParent() is Planet previousDestination
             )
                 ReserveProductionOutputs(previousDestination, replaced, -1);

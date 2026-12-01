@@ -118,7 +118,7 @@ namespace Rebellion.AI.Planners
             var hubLayout = AllocateInfrastructureHubs(context, source, placementScorer);
             foreach (AIProductionDemand demand in source)
             {
-                if (IsFacilityExpansionDemand(demand) && demand.Destination == null)
+                if (demand.IsFacilityExpansion && demand.Destination == null)
                     AddFacilityExpansionDemands(context, expanded, demand, hubLayout);
                 else
                     expanded.Add(demand);
@@ -149,7 +149,7 @@ namespace Rebellion.AI.Planners
                     (Planet Planet, int Target)
                 >();
             List<AIProductionDemand> capacityDemands = demands
-                .Where(demand => IsFacilityExpansionDemand(demand) && demand.Destination == null)
+                .Where(demand => demand.IsFacilityExpansion && demand.Destination == null)
                 .ToList();
             var orders = GetInfrastructureDemandOrders(capacityDemands).ToList();
             var eligible = capacityDemands.ToDictionary(
@@ -1093,7 +1093,7 @@ namespace Rebellion.AI.Planners
                 return;
             if (!distributesDemand)
             {
-                if (IsFacilityExpansionDemand(demand))
+                if (demand.IsFacilityExpansion)
                     AddProducerSpecificProposal(
                         context,
                         demand,
@@ -1483,26 +1483,26 @@ namespace Rebellion.AI.Planners
 
             GameConfig.AISelectionConfig selectionConfig = context.Game.Config.AI.Selection;
             int maintenanceBudget = GetBuildingMaintenanceBudget(context, demand);
-            if (IsFacilityExpansionDemand(demand) && maintenanceBudget <= 0)
+            if (demand.IsFacilityExpansion && maintenanceBudget <= 0)
                 return null;
 
-            ManufacturingType requiredOutput = Building.GetCategoryProductionType(
-                demand.BuildingType
-            );
+            ManufacturingType requiredOutput = demand.IsFacilityExpansion
+                ? Building.GetCategoryProductionType(demand.BuildingType)
+                : ManufacturingType.None;
             return GetUnlockedTechnologies(context, ManufacturingType.Building)
                 .Where(technology =>
                     technology.GetReference() is Building building
-                    && building.GetBuildingType() == demand.BuildingType
-                    && (
-                        requiredOutput == ManufacturingType.None
-                        || building.GetProductionRate(requiredOutput) > 0
-                    )
+                    && demand.MatchesBuilding(building)
                     && IManufacturable.CanBeManufacturedBy(building, context.Faction.InstanceID)
                     && IsEligibleBuildingUpgrade(demand, building)
                     && GetBuildingMaintenanceCost(demand, building) <= maintenanceBudget
                 )
                 .OrderByDescending(technology =>
-                    ScoreBuildingTechnology(selectionConfig, (Building)technology.GetReference())
+                    ScoreBuildingTechnology(
+                        selectionConfig,
+                        (Building)technology.GetReference(),
+                        requiredOutput
+                    )
                 )
                 .ThenByDescending(technology => technology.GetResearchOrder())
                 .ThenBy(technology => technology.GetReference().GetMaintenanceCost())
@@ -1588,11 +1588,11 @@ namespace Rebellion.AI.Planners
                     : null;
             }
 
-            if (!IsFacilityExpansionDemand(demand) && !demand.UsesDefensiveReserve)
+            if (!demand.IsFacilityExpansion && !demand.UsesDefensiveReserve)
                 return CreateProposalDemand(demand, Math.Min(1, demand.QuantityNeeded));
 
             int quantity;
-            if (IsFacilityExpansionDemand(demand))
+            if (demand.IsFacilityExpansion)
             {
                 if (product.GetReference() is not Building building)
                     return null;
@@ -1803,14 +1803,14 @@ namespace Rebellion.AI.Planners
                 product.GetMaintenanceCost() > 0
                     ? maintenanceBudget / product.GetMaintenanceCost()
                     : int.MaxValue;
-            int destinationLimit =
-                product is Building
-                    ? context.StrategicPlan.GetAvailableConstructionSpace(
-                        demand.DestinationPlanet,
-                        demand.BuildingType,
-                        demand.IsEmergencyDefense
-                    )
-                    : int.MaxValue;
+            int destinationLimit = product is Building building
+                ? context.StrategicPlan.GetAvailableConstructionSpace(
+                    demand.DestinationPlanet,
+                    demand.BuildingType,
+                    demand.IsEmergencyDefense,
+                    candidate: building
+                )
+                : int.MaxValue;
 
             return Math.Max(
                 0,
@@ -1886,7 +1886,8 @@ namespace Rebellion.AI.Planners
             int queueLimit = GetQueueBatchCapacity(context, producerPlanet, building);
             int energyLimit = context.StrategicPlan.GetAvailableConstructionSpace(
                 demand.DestinationPlanet,
-                demand.BuildingType
+                demand.BuildingType,
+                candidate: building
             );
 
             return Math.Max(
@@ -1899,19 +1900,6 @@ namespace Rebellion.AI.Planners
                     )
                 )
             );
-        }
-
-        /// <summary>
-        /// Returns whether a demand expands a production facility category.
-        /// </summary>
-        /// <param name="demand">The production demand.</param>
-        /// <returns>True for construction-facility, shipyard, and training-facility demand.</returns>
-        private static bool IsFacilityExpansionDemand(AIProductionDemand demand)
-        {
-            return demand?.Kind
-                is AIProductionDemandKind.ConstructionFacility
-                    or AIProductionDemandKind.Shipyard
-                    or AIProductionDemandKind.TrainingFacility;
         }
 
         /// <summary>
@@ -1934,24 +1922,29 @@ namespace Rebellion.AI.Planners
         /// </summary>
         /// <param name="config">AI selection configuration.</param>
         /// <param name="building">The building to evaluate.</param>
+        /// <param name="requiredOutput">The capacity sought by an expansion demand, or none for a category-specific demand.</param>
         /// <returns>The building capability used for technology selection.</returns>
         private static double ScoreBuildingTechnology(
             GameConfig.AISelectionConfig config,
-            Building building
+            Building building,
+            ManufacturingType requiredOutput
         )
         {
             int processRate = building.GetProcessRate();
-            double capability = building.GetBuildingType() switch
-            {
-                BuildingType.ConstructionFacility
-                or BuildingType.Shipyard
-                or BuildingType.TrainingFacility
-                or BuildingType.Mine
-                or BuildingType.Refinery => processRate > 0 ? 1.0 / processRate : 0,
-                BuildingType.Weapon => building.WeaponPower,
-                BuildingType.Defense => building.ShieldStrength,
-                _ => 0,
-            };
+            double capability =
+                requiredOutput != ManufacturingType.None
+                    ? 1d / building.GetProductionRate(requiredOutput)
+                    : building.GetBuildingType() switch
+                    {
+                        BuildingType.ConstructionFacility
+                        or BuildingType.Shipyard
+                        or BuildingType.TrainingFacility
+                        or BuildingType.Mine
+                        or BuildingType.Refinery => processRate > 0 ? 1.0 / processRate : 0,
+                        BuildingType.Weapon => building.WeaponPower,
+                        BuildingType.Defense => building.ShieldStrength,
+                        _ => 0,
+                    };
             return AIUtility.Evaluate(
                 AIUtility.Fulfillment(capability, config.TechnologyUtility.Building.Capability),
                 config.TechnologyUtility.Building.Capability
@@ -2499,7 +2492,7 @@ namespace Rebellion.AI.Planners
 
             Planet destinationPlanet = GetDestinationPlanet(context, demand);
             ProducerMode mode =
-                IsFacilityExpansionDemand(demand) ? ProducerMode.FacilityExpansion
+                demand.IsFacilityExpansion ? ProducerMode.FacilityExpansion
                 : IsDistributedProductionDemand(demand) ? ProducerMode.Distributed
                 : ProducerMode.AvailableCapacity;
             (

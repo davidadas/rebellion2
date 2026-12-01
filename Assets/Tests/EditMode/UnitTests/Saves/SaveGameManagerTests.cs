@@ -1290,6 +1290,33 @@ namespace Rebellion.Tests.Managers
         }
 
         [Test]
+        public void LoadGameData_RemovedFacilityProductionType_RejectsSave()
+        {
+            PlanetSector sector = new PlanetSector();
+            GalaxyMap galaxy = new GalaxyMap();
+            galaxy.AddChildren(new[] { sector });
+            GameRoot game = new GameRoot { Summary = new GameSummary(), Galaxy = galaxy };
+            Planet planet = new Planet { EnergyCapacity = 1 };
+            game.AttachNode(planet, sector);
+            game.AttachNode(new Building { BuildingType = BuildingType.Shipyard }, planet);
+            _saveGameManager.SaveGameData(game, _saveFileName);
+
+            string path = _saveGameManager.GetSaveFilePath(_saveFileName);
+            const string category = "<BuildingType>Shipyard</BuildingType>";
+            string xml = File.ReadAllText(path);
+            StringAssert.Contains(category, xml);
+            File.WriteAllText(
+                path,
+                xml.Replace(category, category + "<ProductionType>Ship</ProductionType>")
+            );
+
+            var failure = Assert.Throws<IOException>(() =>
+                _saveGameManager.LoadGameData(_saveFileName)
+            );
+            StringAssert.Contains("older facility format", failure.Message);
+        }
+
+        [Test]
         public void LoadGameData_UnknownElement_SkipsElement()
         {
             GameRoot game = new GameRoot

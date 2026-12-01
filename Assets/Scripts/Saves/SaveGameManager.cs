@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Xml;
 using Rebellion.Game;
+using Rebellion.Game.Units;
 using Rebellion.Util.IO;
 using Rebellion.Util.Logging;
 using Rebellion.Util.Serialization;
@@ -892,9 +893,17 @@ public class SaveGameManager
         Action<Type, string> unknownElementSkipped = null
     )
     {
+        Action<Type, string> reportSkippedElement = unknownElementSkipped ?? LogUnknownSaveElement;
         GameSerializer serializer = CreateSaveDeserializer(
             typeof(GameRoot),
-            unknownElementSkipped: unknownElementSkipped
+            unknownElementSkipped: (type, name) =>
+            {
+                if (type == typeof(Building) && name == "ProductionType")
+                    throw new IOException(
+                        "This save uses an older facility format. Start a new game."
+                    );
+                reportSkippedElement(type, name);
+            }
         );
         return (GameRoot)serializer.Deserialize(stream);
     }
