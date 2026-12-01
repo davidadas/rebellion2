@@ -127,19 +127,6 @@ namespace Rebellion.Tests.UI.Components
         }
 
         [Test]
-        public void Initialize_AcceptedSend_DoesNotNotifyReceiver()
-        {
-            int received = 0;
-            view.MessageReceived += () => received++;
-            panel.MessageInput.text = "Hello";
-
-            panel.SendButton.onClick.Invoke();
-
-            Assert.AreEqual(0, received);
-            StringAssert.Contains("You: Hello", panel.Transcript.text);
-        }
-
-        [Test]
         public void Initialize_ExpandedConversation_StartsCollapsed()
         {
             view.Initialize(new FactionTheme(), _ => Task.FromResult(true), cancellation);
@@ -148,36 +135,6 @@ namespace Rebellion.Tests.UI.Components
             Assert.IsFalse(panel.ScrollArea.gameObject.activeSelf);
             Assert.IsFalse(panel.SendButton.gameObject.activeSelf);
             Assert.IsFalse(cancellation.TryCancel());
-        }
-
-        [TestCase(false)]
-        [TestCase(true)]
-        public void AddMessage_NewMessage_NotifiesReceiverOnce(bool collapsed)
-        {
-            int received = 0;
-            view.MessageReceived += () => received++;
-            if (collapsed)
-                view.ToggleMinimized();
-
-            view.AddMessage("Other player", "Hello");
-
-            Assert.AreEqual(1, received);
-        }
-
-        [Test]
-        public void Initialize_StoredHistory_DoesNotNotifyReceiver()
-        {
-            int received = 0;
-            view.MessageReceived += () => received++;
-
-            view.Initialize(
-                new FactionTheme(),
-                _ => Task.FromResult(true),
-                cancellation,
-                "Other player: Old message\n"
-            );
-
-            Assert.AreEqual(0, received);
         }
 
         [Test]

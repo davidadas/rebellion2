@@ -7,5 +7,10 @@ namespace Rebellion.Game.PlayerRequests
     {
         public override PlayerRequestKind Kind => PlayerRequestKind.SendPeerChat;
         public string Text { get; set; }
+
+        /// <summary>
+        /// Gets or sets whether delivery requests the Messages composer's advisor cues.
+        /// </summary>
+        public bool NotifyAdvisor { get; set; } = true;
     }
 }

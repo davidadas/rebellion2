@@ -474,12 +474,14 @@ public sealed class StrategyController
     private void InitializeChatDock()
     {
         GameSession activeSession = session;
+        MultiplayerCoordinator coordinator = MultiplayerCoordinator.Instance;
         gameChat.Initialize(
             uiContext.GetPlayerFactionTheme(),
             async text =>
                 runtime.HasCoordinatedSession
                 && runtime.GetActiveGameSession() == activeSession
-                && await ((IMessagesWindowActions)this).SendPeerChatAsync(text),
+                && coordinator != null
+                && await coordinator.SendPeerChatAsync(text, notifyAdvisor: false),
             cancelStack,
             string.Concat(
                 MessagesWindowController
@@ -903,7 +905,6 @@ public sealed class StrategyController
     /// </summary>
     private void SubscribeViewEvents()
     {
-        gameChat.MessageReceived += HandleChatReceived;
         strategyWindowManager.WindowButtonRequested += HandleWindowShellButtonRequested;
         strategyWindowManager.WindowCloseRequested += HandleWindowCloseRequested;
         strategyWindowManager.WindowContextRequested += HandleWindowContextRequested;
@@ -927,10 +928,6 @@ public sealed class StrategyController
     /// </summary>
     private void UnsubscribeViewEvents()
     {
-        if (gameChat != null)
-        {
-            gameChat.MessageReceived -= HandleChatReceived;
-        }
         if (strategyWindowManager != null)
         {
             strategyWindowManager.WindowButtonRequested -= HandleWindowShellButtonRequested;
@@ -2120,19 +2117,6 @@ public sealed class StrategyController
     }
 
     /// <summary>
-    /// Plays incoming-chat notifications when their audio setting is enabled.
-    /// </summary>
-    private void HandleChatReceived()
-    {
-        if (
-            runtime.HasCoordinatedSession
-            && AppBootstrap.Instance?.GetUserSettingsManager()?.Settings?.Audio?.ChatSoundsEnabled
-                == true
-        )
-            PlaySfx(StrategyUISoundPaths.ChatReceived);
-    }
-
-    /// <summary>
     /// Offers a newly delivered player message to the advisor notification controller.
     /// </summary>
     /// <param name="delivery">The delivered message and transient presentation request.</param>
@@ -2142,7 +2126,16 @@ public sealed class StrategyController
             return;
 
         if (runtime.HasCoordinatedSession && delivery.Message.Type == MessageType.Chat)
+        {
             gameChat.AddMessage(delivery.Message.Title, delivery.Message.Body);
+            if (
+                delivery.NotificationType == AdvisorNotificationType.None
+                && AppBootstrap
+                    .Instance?.GetUserSettingsManager()
+                    ?.Settings?.Audio?.ChatSoundsEnabled == true
+            )
+                PlaySfx(StrategyUISoundPaths.ChatReceived);
+        }
 
         messagesWindowController.ReconcileWindows();
         strategyHudController.NotifyAdvisor(

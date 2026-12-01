@@ -47,7 +47,9 @@ namespace Rebellion.PlayerRequests
                             new MessageDelivery
                             {
                                 Recipient = recipient,
-                                NotificationType = AdvisorNotificationType.ChatReceived,
+                                NotificationType = request.NotifyAdvisor
+                                    ? AdvisorNotificationType.ChatReceived
+                                    : AdvisorNotificationType.None,
                                 Message = new StatusMessage(
                                     MessageType.Chat,
                                     "Message from " + name,

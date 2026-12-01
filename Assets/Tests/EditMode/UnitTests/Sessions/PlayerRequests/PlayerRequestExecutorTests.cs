@@ -1113,6 +1113,26 @@ namespace Rebellion.Tests.PlayerRequests
             Assert.IsEmpty(third.Messages[MessageType.Chat]);
         }
 
+        [TestCase(true, AdvisorNotificationType.ChatReceived)]
+        [TestCase(false, AdvisorNotificationType.None)]
+        public void Execute_SendPeerChatNotificationChoice_SelectsMatchingDelivery(
+            bool notifyAdvisor,
+            AdvisorNotificationType expected
+        )
+        {
+            List<MessageDeliveredResult> delivered = new();
+            _session.Pipeline.MessageDelivered += delivered.Add;
+
+            PlayerRequestOutcome outcome = _executor.Execute(
+                _ownerID,
+                new SendPeerChatRequest { Text = "Message", NotifyAdvisor = notifyAdvisor }
+            );
+
+            Assert.IsTrue(outcome.Accepted);
+            Assert.AreEqual(expected, delivered.Single().NotificationType);
+            Assert.AreEqual("Message", _opponent.Messages[MessageType.Chat].Single().Body);
+        }
+
         [Test]
         public void Execute_SendPeerChat_PublishesRecipientDeliveryOnce()
         {

@@ -33,11 +33,6 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
     private int focusedFrame;
 
     /// <summary>
-    /// Occurs when a new incoming message is appended, including while chat is hidden.
-    /// </summary>
-    public event Action MessageReceived;
-
-    /// <summary>
     /// Starts a collapsed conversation using the session's existing send function.
     /// </summary>
     /// <param name="theme">The active faction's existing interface colors.</param>
@@ -111,16 +106,12 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
     /// </summary>
     /// <param name="sender">The displayed sender.</param>
     /// <param name="text">The unmodified message text.</param>
-    /// <param name="notify">Whether this new received message should notify the player.</param>
+    /// <param name="notify">Whether this received message marks collapsed chat unread.</param>
     public void AddMessage(string sender, string text, bool notify = true)
     {
         panel.SetTranscript(panel.Transcript.text + sender + ": " + text + "\n");
-        if (notify)
-        {
-            if (minimized)
-                unread = true;
-            MessageReceived?.Invoke();
-        }
+        if (notify && minimized)
+            unread = true;
     }
 
     /// <summary>

@@ -32,13 +32,14 @@ namespace Rebellion.Multiplayer
         /// Sends unchanged composer text through the admitted player's ordered action boundary.
         /// </summary>
         /// <param name="rawText">The unchanged multiline message text.</param>
+        /// <param name="notifyAdvisor">Whether to use the Messages composer's advisor notification.</param>
         /// <returns>Whether the message was accepted and delivered.</returns>
-        public async Task<bool> SendPeerChatAsync(string rawText)
+        public async Task<bool> SendPeerChatAsync(string rawText, bool notifyAdvisor = true)
         {
             if (!CanSendPeerChat)
                 return false;
             PlayerRequestOutcome result = await ExecuteAsync(
-                new SendPeerChatRequest { Text = rawText }
+                new SendPeerChatRequest { Text = rawText, NotifyAdvisor = notifyAdvisor }
             );
             return result.Accepted;
         }

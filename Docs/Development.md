@@ -76,9 +76,12 @@ Multiplayer games start with chat collapsed into a draggable Chat button. Click 
 outside text entry to expand it. Double-click the expanded header or press Escape while editing to
 minimize it, preserving the draft. The Messages window remains available for peer chat.
 
-New received messages pulse the collapsed button and play a notification through the SFX volume.
-Disable **Chat sounds** in **Options → Audio** to silence these notifications. Sending messages and
-restoring saved history stay silent. Single-player games do not show the chat overlay.
+New received messages pulse the collapsed button. Messages sent from the overlay play its short
+notification through the SFX volume; disable **Chat sounds** in **Options → Audio** to silence it.
+Messages sent from the Messages window use the droid alert and optional spoken advisor announcement
+instead. The notification choice travels with the ordered chat request without adding campaign-save
+fields. Sending messages and restoring saved history stay silent. Single-player games do not show
+the chat overlay.
 
 Modal dialogs temporarily hide chat and release its keyboard focus. History and drafts are preserved,
 and resizing the window keeps both the expanded panel and collapsed button on-screen.
