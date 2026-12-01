@@ -1171,6 +1171,110 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
+        public void ReloadDocument_ChangedBase_ReappliesDraftAndSavePointToNewDefaults()
+        {
+            const string initial =
+                "<Units><InheritedValue>Before</InheritedValue><DraftValue>Default</DraftValue></Units>";
+            WriteFixtureFile("Data/units.xml", initial);
+            using ContentPackEditorProject project = CreateWorkingProject();
+            ContentPackEditorDocument units = project.Documents.Single(item =>
+                item.Address == "Pack/Data/units.xml"
+            );
+            units.SetText(initial.Replace("Default", "Saved"));
+            ContentPackEditorStorage.Save(project);
+            units.SetText(initial.Replace("Default", "Pending"));
+
+            string oldRoot = Path.Combine(contentRoot, "Packs", "BasePack");
+            string newRoot = Path.Combine(contentRoot, "Packs", "NewBase");
+            Directory.CreateDirectory(Path.Combine(newRoot, "Data"));
+            var next = ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(
+                Path.Combine(oldRoot, "pack.xml")
+            );
+            next.ID = "new-base";
+            ContentDefinitionSerializer.Serialize(Path.Combine(newRoot, "pack.xml"), next);
+            File.Copy(
+                Path.Combine(oldRoot, "Data/neutral.xml"),
+                Path.Combine(newRoot, "Data/neutral.xml")
+            );
+            File.WriteAllText(
+                Path.Combine(newRoot, "Data/units.xml"),
+                initial.Replace("Before", "After")
+            );
+
+            ContentPackEditorDocument manifest = project.Documents.Single(item =>
+                item.Address == "Pack/pack.xml"
+            );
+            XElement content = XElement.Load(manifest.TargetPath);
+            content.SetElementValue("BasePackID", next.ID);
+            content.Save(manifest.TargetPath);
+
+            ContentPackEditorStorage.ReloadDocument(project, manifest);
+
+            ContentPackEditorDocument reloaded = project.Documents.Single(item =>
+                item.Address == units.Address
+            );
+            XElement draft = XElement.Parse(reloaded.Text);
+            Assert.That(draft.Element("InheritedValue").Value, Is.EqualTo("After"));
+            Assert.That(draft.Element("DraftValue").Value, Is.EqualTo("Pending"));
+            Assert.That(reloaded.IsDirty, Is.True);
+
+            project.DiscardChanges();
+            XElement saved = XElement.Parse(reloaded.Text);
+            Assert.That(saved.Element("InheritedValue").Value, Is.EqualTo("After"));
+            Assert.That(saved.Element("DraftValue").Value, Is.EqualTo("Saved"));
+            Assert.That(project.IsDirty, Is.False);
+        }
+
+        [TestCase("Faction", "CapitalShipsPath")]
+        [TestCase("Scenario", "GenerationConfigPath")]
+        public void ReloadDocument_ChangedDeclaration_UpdatesRegisteredFiles(
+            string kind,
+            string referenceMember
+        )
+        {
+            const string declarationPath = "Definitions/entry.xml";
+            UpdateBasePackDefinition(definition =>
+                (kind == "Faction" ? definition.FactionPaths : definition.ScenarioPaths).Add(
+                    declarationPath
+                )
+            );
+            WriteFixtureFile(
+                declarationPath,
+                new XElement(
+                    kind,
+                    new XElement("ID", "entry"),
+                    new XElement(referenceMember, "Data/old.xml")
+                ).ToString()
+            );
+            WriteFixtureFile("Data/old.xml", "<Old />");
+            WriteFixtureFile("Data/new.xml", "<New />");
+            using ContentPackEditorProject project = CreateWorkingProject();
+            ContentPackEditorDocument declaration = project.Documents.Single(item =>
+                item.Address == "Pack/" + declarationPath
+            );
+            ContentPackEditorDocument units = project.Documents.Single(item =>
+                item.Address == "Pack/Data/units.xml"
+            );
+            units.SetText("<Units><Pending /></Units>");
+            Assert.That(
+                project.Documents.Select(item => item.Address),
+                Does.Contain("Pack/Data/old.xml")
+            );
+            XElement external = XElement.Parse(declaration.Text);
+            external.SetElementValue(referenceMember, "Data/new.xml");
+            Directory.CreateDirectory(Path.GetDirectoryName(declaration.TargetPath));
+            external.Save(declaration.TargetPath);
+
+            ContentPackEditorStorage.ReloadDocument(project, declaration);
+
+            string[] addresses = project.Documents.Select(item => item.Address).ToArray();
+            Assert.That(addresses, Does.Contain("Pack/Data/new.xml"));
+            Assert.That(addresses, Does.Not.Contain("Pack/Data/old.xml"));
+            Assert.That(project.Documents, Does.Contain(units));
+            Assert.That(units.IsDirty, Is.True);
+        }
+
+        [Test]
         public void Save_ChangedInheritedSource_RefusesToWriteStaleOverride()
         {
             ContentPackEditorProject project = CreateWorkingProject();

@@ -694,8 +694,11 @@ namespace Rebellion.Tests.ContentEditor
             );
         }
 
-        [Test]
-        public void DiscardChanges_ConfirmedDiskConflict_LeavesExternalXmlAndArtworkOnDisk()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void DiscardChanges_ConfirmedDiskConflict_LeavesExternalFilesOnDisk(
+            bool mediaChanged
+        )
         {
             (ContentPackEditorProject project, ContentPackEditorField field) =
                 CreateSavedArtworkProject();
@@ -703,21 +706,31 @@ namespace Rebellion.Tests.ContentEditor
             {
                 string image = Path.Combine(project.PackRootPath, field.Value[5..] + ".png");
                 ContentPackEditorStorage.WriteGeneratedPng(project, field, new byte[] { 2 });
-                string external =
-                    File.ReadAllText(field.Document.TargetPath) + "\n<!-- External edit -->";
-                File.WriteAllText(field.Document.TargetPath, external);
+                string documentPath = field.Document.TargetPath;
+                string savedXml = File.ReadAllText(documentPath);
+                string externalXml = savedXml + "\n<!-- External edit -->";
+                if (mediaChanged)
+                    File.WriteAllBytes(image, new byte[] { 9 });
+                else
+                    File.WriteAllText(documentPath, externalXml);
 
-                Assert.That(
+                ContentPackEditorFileConflict conflict =
                     ContentPackEditorFileConflict.FromException(
                         Assert.Throws<IOException>(project.DiscardChanges)
-                    ),
-                    Is.Not.Null
-                );
+                    );
+                Assert.That(conflict, Is.Not.Null);
+                Assert.That(conflict.FilePath, Is.EqualTo(mediaChanged ? image : documentPath));
 
                 project.DiscardChanges(keepArtworkOnDisk: true);
                 Assert.That(project.IsDirty, Is.False);
-                Assert.That(File.ReadAllText(field.Document.TargetPath), Is.EqualTo(external));
-                CollectionAssert.AreEqual(new byte[] { 2 }, File.ReadAllBytes(image));
+                Assert.That(
+                    File.ReadAllText(documentPath),
+                    Is.EqualTo(mediaChanged ? savedXml : externalXml)
+                );
+                CollectionAssert.AreEqual(
+                    new byte[] { mediaChanged ? (byte)9 : (byte)2 },
+                    File.ReadAllBytes(image)
+                );
             }
         }
 

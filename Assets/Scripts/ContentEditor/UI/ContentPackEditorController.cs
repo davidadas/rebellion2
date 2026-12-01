@@ -2326,7 +2326,9 @@ public sealed class ContentPackEditorController : MonoBehaviour
             ContentPackEditorStorage.Save(project, overwrites);
         }
         catch (IOException exception)
-            when (ContentPackEditorFileConflict.FromException(exception) is { } conflict)
+            when (ContentPackEditorFileConflict.FromException(exception)
+                    is { Document: not null } conflict
+            )
         {
             ResolveSaveConflict(conflict, saved, overwrites);
             return;
@@ -3244,7 +3246,8 @@ public sealed class ContentPackEditorController : MonoBehaviour
     private void ReportError(Exception exception, string message = null)
     {
         if (
-            ContentPackEditorFileConflict.FromException(exception) is { } conflict
+            ContentPackEditorFileConflict.FromException(exception)
+                is { Document: not null } conflict
             && project?.AllDocuments.Contains(conflict.Document) == true
         )
         {

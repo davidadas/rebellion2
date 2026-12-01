@@ -106,9 +106,11 @@ public sealed class ContentPackEditorProject : IDisposable
     /// </summary>
     /// <param name="document">The project-owned document to replace.</param>
     /// <param name="diskDocuments">The loaded document and its refreshed registrations.</param>
+    /// <param name="definition">The pack definition when refreshing document registrations.</param>
     internal void ReloadDocument(
         ContentPackEditorDocument document,
-        IReadOnlyList<ContentPackEditorDocument> diskDocuments
+        IReadOnlyList<ContentPackEditorDocument> diskDocuments,
+        ContentPackDefinition definition = null
     )
     {
         if (!documents.Contains(document))
@@ -116,27 +118,32 @@ public sealed class ContentPackEditorProject : IDisposable
                 "The file is no longer open in this project.",
                 nameof(document)
             );
-        ContentPackEditorDocument disk = diskDocuments.Single(item =>
-            item.Address == document.Address
-        );
+        Dictionary<ContentPackEditorDocument, ContentPackEditorDocumentState> savePoints = null;
         List<ContentPackEditorDocument> updated;
-        ContentPackDefinition definition = Definition;
-        if (document.Address == _packDefinitionAddress)
+        if (definition == null)
         {
-            definition = ContentDefinitionSerializer.DeserializeText<ContentPackDefinition>(
-                disk.Text
+            ContentPackEditorDocument disk = diskDocuments.Single(item =>
+                item.Address == document.Address
             );
-            var merged = diskDocuments.ToDictionary(item => item.Address, StringComparer.Ordinal);
-            foreach (ContentPackEditorDocument pending in documents)
-                if (pending != document && pending.IsDirty)
-                    merged[pending.Address] = pending;
-            updated = merged.Values.ToList();
+            updated = documents.ConvertAll(item => item == document ? disk : item);
         }
         else
-            updated = documents.ConvertAll(item => item == document ? disk : item);
-        history.ReloadDocuments(updated);
+        {
+            var merged = diskDocuments.ToDictionary(item => item.Address, StringComparer.Ordinal);
+            foreach (ContentPackEditorDocument pending in documents)
+            {
+                if (pending == document || !pending.IsDirty)
+                    continue;
+                if (!merged.TryGetValue(pending.Address, out ContentPackEditorDocument fresh))
+                    merged[pending.Address] = pending;
+                else if (fresh != pending)
+                    (savePoints ??= new())[fresh] = fresh.ReapplyDraft(pending);
+            }
+            updated = merged.Values.ToList();
+        }
+        history.ReloadDocuments(updated, savePoints);
         documents = updated;
-        Definition = definition;
+        Definition = definition ?? Definition;
         catalogs = null;
     }
 

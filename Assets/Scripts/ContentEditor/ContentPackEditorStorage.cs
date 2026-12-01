@@ -388,18 +388,29 @@ public static class ContentPackEditorStorage
     /// <param name="resolver">The selected pack's layered resolver.</param>
     /// <param name="definition">The selected pack manifest.</param>
     /// <param name="modPackRoot">The mod's writable pack scope, when editing a mod.</param>
+    /// <param name="openDocuments">Documents to reuse when their source layers are unchanged.</param>
     /// <returns>The editable documents.</returns>
     internal static List<ContentPackEditorDocument> CreateDocuments(
         ContentFileResolver resolver,
         ContentPackDefinition definition,
-        string modPackRoot = null
+        string modPackRoot = null,
+        IReadOnlyDictionary<string, ContentPackEditorDocument> openDocuments = null
     )
     {
-        IEnumerable<string> addresses = GetReferencedDocumentAddresses(resolver, definition)
+        IEnumerable<string> addresses = GetReferencedDocumentAddresses(
+                resolver,
+                definition,
+                address =>
+                    openDocuments?.GetValueOrDefault(address)?.Text
+                    ?? ContentXmlOverrides.Load(resolver, address)
+            )
             .OrderBy(address => address, StringComparer.Ordinal);
 
         List<ContentPackEditorDocument> result = addresses
-            .Select(address => OpenDocument(resolver, address, modPackRoot))
+            .Select(address =>
+                openDocuments?.GetValueOrDefault(address)
+                ?? OpenDocument(resolver, address, modPackRoot)
+            )
             .ToList();
         if (
             string.IsNullOrWhiteSpace(definition.GameConfigPath)
@@ -411,23 +422,24 @@ public static class ContentPackEditorStorage
             {
                 string defaults = ContentXmlOverrides.Load(resolver, "Application/Rules/game.xml");
                 result.Add(
-                    new ContentPackEditorDocument(
-                        _defaultGameConfigAddress,
-                        defaultRules,
-                        Path.Combine(
-                            modPackRoot ?? resolver.PackRootPath,
-                            "Shared",
-                            "Data",
-                            "game-config.xml"
-                        ),
-                        File.ReadAllText(defaultRules),
-                        defaults,
-                        resolver
-                            .ResolveFileLayers("Application/Rules/game.xml")
-                            .ToDictionary(path => path, File.ReadAllText),
-                        true,
-                        defaults
-                    )
+                    openDocuments?.GetValueOrDefault(_defaultGameConfigAddress)
+                        ?? new ContentPackEditorDocument(
+                            _defaultGameConfigAddress,
+                            defaultRules,
+                            Path.Combine(
+                                modPackRoot ?? resolver.PackRootPath,
+                                "Shared",
+                                "Data",
+                                "game-config.xml"
+                            ),
+                            File.ReadAllText(defaultRules),
+                            defaults,
+                            resolver
+                                .ResolveFileLayers("Application/Rules/game.xml")
+                                .ToDictionary(path => path, File.ReadAllText),
+                            true,
+                            defaults
+                        )
                 );
             }
         }
@@ -439,10 +451,12 @@ public static class ContentPackEditorStorage
     /// </summary>
     /// <param name="resolver">The selected pack's layered resolver.</param>
     /// <param name="definition">The selected pack manifest.</param>
+    /// <param name="readDocument">Reads the effective XML of a referenced declaration.</param>
     /// <returns>The referenced document addresses, including the root manifest.</returns>
     private static IReadOnlyCollection<string> GetReferencedDocumentAddresses(
         ContentFileResolver resolver,
-        ContentPackDefinition definition
+        ContentPackDefinition definition,
+        Func<string, string> readDocument
     )
     {
         HashSet<string> addresses = new HashSet<string>(StringComparer.Ordinal)
@@ -466,8 +480,9 @@ public static class ContentPackEditorStorage
         foreach (string path in definition.FactionPaths)
         {
             string address = AddDocumentAddress(addresses, path);
-            ContentFactionDefinition faction =
-                DeserializeReferencedDefinition<ContentFactionDefinition>(resolver, address);
+            var faction = ContentDefinitionSerializer.DeserializeText<ContentFactionDefinition>(
+                readDocument(address)
+            );
             AddDocumentAddress(addresses, faction.FactionDataPath);
             AddDocumentAddress(addresses, faction.CapitalShipsPath);
             AddDocumentAddress(addresses, faction.StarfightersPath);
@@ -481,7 +496,7 @@ public static class ContentPackEditorStorage
             string path in ContentPackLoader.ResolveThemePaths(
                 definition,
                 factions,
-                path => ContentXmlOverrides.Load(resolver, "Pack/" + path)
+                path => readDocument("Pack/" + path)
             )
         )
             AddDocumentAddress(addresses, path);
@@ -489,8 +504,9 @@ public static class ContentPackEditorStorage
         foreach (string path in definition.ScenarioPaths)
         {
             string address = AddDocumentAddress(addresses, path);
-            ContentScenarioDefinition scenario =
-                DeserializeReferencedDefinition<ContentScenarioDefinition>(resolver, address);
+            var scenario = ContentDefinitionSerializer.DeserializeText<ContentScenarioDefinition>(
+                readDocument(address)
+            );
             AddDocumentAddress(addresses, scenario.GenerationConfigPath);
         }
 
@@ -513,24 +529,6 @@ public static class ContentPackEditorStorage
         string address = "Pack/" + relativePath.Replace('\\', '/');
         addresses.Add(address);
         return address;
-    }
-
-    /// <summary>
-    /// Reads a referenced definition after composing its inherited content layers.
-    /// </summary>
-    /// <typeparam name="T">The referenced definition type.</typeparam>
-    /// <param name="resolver">The selected pack's layered resolver.</param>
-    /// <param name="address">The definition's logical address.</param>
-    /// <returns>The resolved definition.</returns>
-    private static T DeserializeReferencedDefinition<T>(
-        ContentFileResolver resolver,
-        string address
-    )
-        where T : class
-    {
-        return ContentDefinitionSerializer.DeserializeText<T>(
-            ContentXmlOverrides.Load(resolver, address)
-        );
     }
 
     /// <summary>
@@ -583,19 +581,41 @@ public static class ContentPackEditorStorage
 
         ContentPackEditorDocument disk = OpenDocument(resolver, document.Address, modPackRoot);
         disk.Validate();
-        if (document.Address != _packDefinitionAddress)
+        ContentPackDefinition definition = project.Definition;
+        bool isManifest = document.Address == _packDefinitionAddress;
+        bool hasReferences = definition
+            .FactionPaths.Concat(definition.ScenarioPaths)
+            .Concat(definition.ThemePaths)
+            .Any(path => "Pack/" + path?.Replace('\\', '/') == document.Address);
+        if (!isManifest && !hasReferences)
         {
             project.ReloadDocument(document, new[] { disk });
             return;
         }
 
-        var definition = ContentDefinitionSerializer.DeserializeText<ContentPackDefinition>(
-            disk.Text
-        );
-        ValidateIdentity(definition.ID, definition.DisplayName, definition.Version);
+        if (isManifest)
+        {
+            definition = ContentDefinitionSerializer.DeserializeText<ContentPackDefinition>(
+                disk.Text
+            );
+            ValidateIdentity(definition.ID, definition.DisplayName, definition.Version);
+        }
+
+        Dictionary<string, ContentPackEditorDocument> openDocuments = null;
+        if (definition.BasePackID == project.Definition.BasePackID)
+        {
+            openDocuments = project.AllDocuments.ToDictionary(item => item.Address);
+            openDocuments[document.Address] = disk;
+        }
         project.ReloadDocument(
             document,
-            CreateDocuments(project.CreateResolver(definition), definition, modPackRoot)
+            CreateDocuments(
+                project.CreateResolver(definition),
+                definition,
+                modPackRoot,
+                openDocuments
+            ),
+            definition
         );
     }
 

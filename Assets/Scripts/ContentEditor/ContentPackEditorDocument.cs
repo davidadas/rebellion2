@@ -312,6 +312,25 @@ public sealed class ContentPackEditorDocument
     }
 
     /// <summary>
+    /// Applies a pending draft to new inherited sources while retaining its local save point.
+    /// </summary>
+    /// <param name="pending">The previous document with an unsaved authored layer.</param>
+    /// <returns>The last saved state resolved against the new inherited sources.</returns>
+    internal ContentPackEditorDocumentState ReapplyDraft(ContentPackEditorDocument pending)
+    {
+        observedFiles[TargetPath] = pending.observedFiles[pending.TargetPath];
+        IsInherited = pending.IsInherited;
+        RestoreText(pending.savedAuthoredText);
+        savedText = IsInherited ? text : pending.savedText;
+        savedAuthoredText = authoredText;
+        IsDirty = false;
+        ContentPackEditorDocumentState saved = CaptureState();
+        RestoreText(pending.lastValidAuthoredText);
+        RestoreText(pending.authoredText);
+        return saved;
+    }
+
+    /// <summary>
     /// Validates both authored syntax and the effective displayed document.
     /// </summary>
     public void Validate()
@@ -357,7 +376,7 @@ public sealed class ContentPackEditorDocument
 }
 
 /// <summary>
-/// Identifies the disk revision that conflicts with an open editor document.
+/// Identifies a file revision that conflicts with the editor's working state.
 /// </summary>
 internal sealed class ContentPackEditorFileConflict
 {
@@ -366,16 +385,17 @@ internal sealed class ContentPackEditorFileConflict
     internal string FilePath { get; }
     internal string DiskText { get; }
     internal bool CanOverwrite =>
-        string.Equals(FilePath, Document.TargetPath, StringComparison.OrdinalIgnoreCase)
+        Document != null
+        && string.Equals(FilePath, Document.TargetPath, StringComparison.OrdinalIgnoreCase)
         && !Document.IsRemoved
         && !Document.InheritsAll;
 
     /// <summary>
     /// Captures the conflicting source and the disk text presented for approval.
     /// </summary>
-    /// <param name="document">The open editor document.</param>
+    /// <param name="document">The open XML document, when applicable.</param>
     /// <param name="filePath">The changed source file.</param>
-    /// <param name="diskText">The observed disk text, or null if the file was removed.</param>
+    /// <param name="diskText">The observed XML text, when present.</param>
     internal ContentPackEditorFileConflict(
         ContentPackEditorDocument document,
         string filePath,

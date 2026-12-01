@@ -80,11 +80,7 @@ internal sealed class ContentEditorAssetChange
     internal void VerifyRevision(string expected)
     {
         if (!MatchesRevision(expected))
-            throw new IOException(
-                "File changed outside the editor: "
-                    + System.IO.Path.GetRelativePath(project.PackRootPath, Path)
-                    + ". Resolve the file conflict before continuing."
-            );
+            throw new ContentPackEditorFileConflict(null, Path, null).CreateError();
     }
 
     /// <summary>
