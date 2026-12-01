@@ -294,8 +294,9 @@ namespace Rebellion.Tests.ContentEditor
             Assert.Greater(Mathf.Abs(existing.Bounds.center.y - added.Bounds.center.y), 5);
         }
 
-        [Test]
-        public void CreateDefaultLayers_ShipTravel_SeparatesBackgroundUnitAndEffects()
+        [TestCase("ShipTravel")]
+        [TestCase("Damage")]
+        public void CreateDefaultLayers_ShipEffect_DrawsEffectsBehindUnit(string style)
         {
             Texture2D background = new(_width, _height, TextureFormat.RGBA32, false);
             try
@@ -303,7 +304,7 @@ namespace Rebellion.Tests.ContentEditor
                 using var frame = ContentEditorArtworkEffectGenerator.CreateEditableFrame(
                     sourcePath,
                     null,
-                    ContentEditorArtworkEffectStyle.ShipTravel,
+                    Enum.Parse<ContentEditorArtworkEffectStyle>(style),
                     148,
                     false,
                     background
@@ -315,8 +316,11 @@ namespace Rebellion.Tests.ContentEditor
                     .ToArray();
 
                 Assert.That(roles[0], Is.EqualTo(ContentEditorArtworkLayerRole.Background));
-                Assert.That(roles[1], Is.EqualTo(ContentEditorArtworkLayerRole.Subject));
-                Assert.That(roles.Skip(2), Is.All.EqualTo(ContentEditorArtworkLayerRole.Effect));
+                Assert.That(roles[^1], Is.EqualTo(ContentEditorArtworkLayerRole.Subject));
+                Assert.That(
+                    roles.Skip(1).SkipLast(1),
+                    Is.All.EqualTo(ContentEditorArtworkLayerRole.Effect)
+                );
             }
             finally
             {

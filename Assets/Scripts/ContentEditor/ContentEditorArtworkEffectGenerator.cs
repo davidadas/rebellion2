@@ -785,28 +785,12 @@ internal static class ContentEditorArtworkEffectGenerator
                         Role = ContentEditorArtworkLayerRole.Background,
                     }
                 );
-            if (
-                SubjectLayer != null
-                && style
-                    is ContentEditorArtworkEffectStyle.ShipTravel
-                        or ContentEditorArtworkEffectStyle.Damage
-            )
-                layers.Add(
-                    new ContentEditorArtworkLayer { Role = ContentEditorArtworkLayerRole.Subject }
-                );
             layers.AddRange(
                 Enumerable
                     .Range(0, defaults.Count)
                     .Select(index => new ContentEditorArtworkLayer { Source = index })
             );
-            if (
-                SubjectLayer != null
-                && style
-                    is not (
-                        ContentEditorArtworkEffectStyle.ShipTravel
-                        or ContentEditorArtworkEffectStyle.Damage
-                    )
-            )
+            if (SubjectLayer != null)
                 layers.Add(
                     new ContentEditorArtworkLayer { Role = ContentEditorArtworkLayerRole.Subject }
                 );

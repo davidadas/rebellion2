@@ -258,7 +258,7 @@ namespace Rebellion.Tests.ContentEditor
             );
             var layer = recipe.Layers[index];
             layer.Name = "Custom fire";
-            layer.Offset = new Vector2(0.1f, 0);
+            layer.Offset = new Vector2(0.5f, 0);
             layer.ScalePercent = 50;
             recipe.Layers[index] = layer;
             string[] members = Members().Where(member => member.Contains("Damaged")).ToArray();
@@ -281,7 +281,7 @@ namespace Rebellion.Tests.ContentEditor
                         File.ReadAllBytes(ImagePath(project, selected.GetField(member)))
                     );
                     Color pixel = image.GetPixel(
-                        Mathf.RoundToInt(image.width * (39f / 297 + 0.1f)),
+                        Mathf.RoundToInt(image.width * (39f / 297 + 0.5f)),
                         Mathf.RoundToInt(image.height * 40f / 113)
                     );
                     Assert.Greater(pixel.a, 0.9f, member);
@@ -541,7 +541,17 @@ namespace Rebellion.Tests.ContentEditor
             );
             var layers = frame.CreateDefaultLayers();
             if (below)
-                layers.Reverse();
+            {
+                int subject = layers.FindIndex(layer =>
+                    layer.Role == ContentEditorArtworkLayerRole.Subject
+                );
+                if (subject >= 0)
+                {
+                    ContentEditorArtworkLayer subjectLayer = layers[subject];
+                    layers.RemoveAt(subject);
+                    layers.Add(subjectLayer);
+                }
+            }
             return new ContentEditorShipArtworkVariants(
                 field,
                 frame,
