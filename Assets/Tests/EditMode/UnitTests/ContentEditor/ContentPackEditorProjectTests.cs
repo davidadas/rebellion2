@@ -719,7 +719,10 @@ namespace Rebellion.Tests.ContentEditor
                         Assert.Throws<IOException>(project.DiscardChanges)
                     );
                 Assert.That(conflict, Is.Not.Null);
-                Assert.That(conflict.FilePath, Is.EqualTo(mediaChanged ? image : documentPath));
+                Assert.That(
+                    conflict.FilePath,
+                    Is.EqualTo(mediaChanged ? Path.GetFullPath(image) : documentPath)
+                );
 
                 project.DiscardChanges(keepArtworkOnDisk: true);
                 Assert.That(project.IsDirty, Is.False);

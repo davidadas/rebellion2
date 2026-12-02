@@ -128,6 +128,19 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu.Integration
             );
         }
 
+        [UnityTest]
+        public IEnumerator ExitLever_InitializedMenu_AdvancesAnimation()
+        {
+            Image lever = _gameObject
+                .GetComponentsInChildren<Image>(true)
+                .Single(image => image.name == "ExitButton");
+            Sprite initial = lever.sprite;
+
+            yield return new WaitForSecondsRealtime(0.1f);
+
+            Assert.AreNotSame(initial, lever.sprite);
+        }
+
         [Test]
         public void MultiplayerRequested_ChangedAgreement_RequiresAcceptanceAgain()
         {

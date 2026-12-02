@@ -311,7 +311,7 @@ namespace Rebellion.Gameplay
 
             bool damagedCivilianTarget =
                 result.EnergyCapacityDamage > 0
-                || result.AllocatedEnergyDamage > 0
+                || result.RawResourceDamage > 0
                 || result.DestroyedBuildings?.Any(BombardmentQueries.IsCivilianTarget) == true;
             if (!damagedCivilianTarget)
                 return results;

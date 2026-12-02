@@ -135,10 +135,6 @@ namespace Rebellion.Gameplay
 
         public bool IsSettled => _tickState == TickExecutionState.Idle;
         public bool IsBusy => _tickInProgress || !IsSettled;
-        internal bool CanCaptureTacticalCombat =>
-            !_tickInProgress
-            && _tickState == TickExecutionState.AwaitingCombatDecision
-            && _spaceCombatCommands.CanCaptureTacticalCombat;
         internal Func<bool> CanStartTick { get; set; }
 
         /// <summary>
