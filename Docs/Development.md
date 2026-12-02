@@ -84,8 +84,8 @@ It does not trigger advisor announcements or add saved messages. Reloading or re
 empty conversation. The Messages window's former chat slot now displays story-event reports.
 
 Modal dialogs temporarily hide chat and release its keyboard focus while preserving the current
-conversation and draft. Resizing the game window keeps the panel on-screen. Built single-player
-games hide chat; the Unity editor enables a local preview for layout and interaction testing.
+conversation and draft. Resizing the game window keeps the panel on-screen. Single-player games
+hide chat, including games run in the Unity editor.
 
 ## Toolkit launch pages
 
