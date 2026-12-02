@@ -9,6 +9,8 @@ using UnityEngine;
 [PersistableObject]
 public class MessagesWindowTheme
 {
+    public MessagesWindowLayout Layout { get; set; }
+
     public WindowButtonImageTheme AllButton { get; set; }
 
     public WindowButtonImageTheme SupportButton { get; set; }
@@ -25,7 +27,8 @@ public class MessagesWindowTheme
 
     public WindowButtonImageTheme ConflictButton { get; set; }
 
-    public WindowButtonImageTheme ChatButton { get; set; }
+    [PersistableReadAlias("ChatButton", Deprecated = true)]
+    public WindowButtonImageTheme StoryButton { get; set; }
 
     public WindowButtonImageTheme AdviceButton { get; set; }
 
@@ -41,6 +44,9 @@ public class MessagesWindowTheme
 
     public WindowButtonImageTheme SignalTargetButton { get; set; }
 
+    /// <summary>
+    /// Gets or sets command artwork retained only to read existing content-pack definitions.
+    /// </summary>
     public WindowButtonImageTheme ChatCommandButton { get; set; }
 
     /// <summary>
@@ -140,4 +146,22 @@ public class MessageDetailImageTheme
     public string Key { get; set; }
 
     public string ImagePath { get; set; }
+}
+
+/// <summary>
+/// Defines the source rectangles of message details and entry navigation.
+/// </summary>
+[PersistableObject]
+public class MessagesWindowLayout
+{
+    public SourceRectLayout DetailImageArea { get; set; }
+    public SourceRectLayout OverlayImageArea { get; set; }
+    public SourceRectLayout HeaderArea { get; set; }
+    public SourceRectLayout TextArea { get; set; }
+    public SourceRectLayout IconArea { get; set; }
+    public SourceRectLayout NextButtonArea { get; set; }
+    public SourceRectLayout PreviousButtonArea { get; set; }
+    public SourceRectLayout MissionChoiceTextArea { get; set; }
+    public SourceRectLayout ContinueButtonArea { get; set; }
+    public SourceRectLayout AbortButtonArea { get; set; }
 }

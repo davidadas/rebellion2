@@ -769,6 +769,11 @@ public static class OptionsMenuPrefabBuilder
             volumeValues[i] = volumeValue;
         }
 
+        AssignReference(
+            view,
+            "_chatSoundsRow",
+            CreateOptionsToggleRow(audioPage, "ChatSoundsRow", 0, "Chat sounds", 20, 230)
+        );
         AssignReferenceArray(view, "_volumeSliders", volumeSliders);
         AssignReferenceArray(view, "_volumeValueFields", volumeValues);
     }

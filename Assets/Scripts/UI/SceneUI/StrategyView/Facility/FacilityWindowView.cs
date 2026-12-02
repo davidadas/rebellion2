@@ -98,6 +98,64 @@ public sealed class FacilityWindowView : MonoBehaviour, IPointerClickHandler, IC
     private int inventoryColumnStride;
     private RectInt inventoryItemTemplateRect;
 
+    private readonly Dictionary<RectTransform, RectInt> layoutDefaults = new();
+    private readonly Dictionary<
+        TMP_Text,
+        (TextOverflowModes Overflow, TextWrappingModes Wrapping)
+    > textDefaults = new();
+
+    /// <summary>
+    /// Gets the effective bounds of the window's editable controls.
+    /// </summary>
+    public IReadOnlyDictionary<string, RectInt> LayoutRegions =>
+        new Dictionary<string, RectInt>
+        {
+            [nameof(FacilityWindowLayout.InventoryArea)] = UILayout.GetSourceRect(
+                inventoryRoot,
+                transform
+            ),
+            [nameof(FacilityWindowLayout.InventoryTitleArea)] = UILayout.GetSourceRect(
+                inventoryTitleTextField.rectTransform,
+                transform
+            ),
+            [nameof(FacilityWindowLayout.ControlTabArea)] = UILayout.GetSourceRect(
+                tabImages[0].rectTransform,
+                transform
+            ),
+            [nameof(FacilityWindowLayout.ShipyardTabArea)] = UILayout.GetSourceRect(
+                tabImages[1].rectTransform,
+                transform
+            ),
+            [nameof(FacilityWindowLayout.TroopTabArea)] = UILayout.GetSourceRect(
+                tabImages[2].rectTransform,
+                transform
+            ),
+            [nameof(FacilityWindowLayout.ConstructionTabArea)] = UILayout.GetSourceRect(
+                tabImages[3].rectTransform,
+                transform
+            ),
+            [nameof(FacilityWindowLayout.RefineryTabArea)] = UILayout.GetSourceRect(
+                tabImages[4].rectTransform,
+                transform
+            ),
+            [nameof(FacilityWindowLayout.MineTabArea)] = UILayout.GetSourceRect(
+                tabImages[5].rectTransform,
+                transform
+            ),
+            [nameof(FacilityWindowLayout.ShipyardLaneArea)] = UILayout.GetSourceRect(
+                (RectTransform)manufacturingCardViews[0].transform,
+                transform
+            ),
+            [nameof(FacilityWindowLayout.TrainingLaneArea)] = UILayout.GetSourceRect(
+                (RectTransform)manufacturingCardViews[1].transform,
+                transform
+            ),
+            [nameof(FacilityWindowLayout.ConstructionLaneArea)] = UILayout.GetSourceRect(
+                (RectTransform)manufacturingCardViews[2].transform,
+                transform
+            ),
+        };
+
     /// <summary>
     /// Occurs when the background is clicked.
     /// </summary>
@@ -154,6 +212,101 @@ public sealed class FacilityWindowView : MonoBehaviour, IPointerClickHandler, IC
     public event Action<FacilityWindowView, FacilityWindowTab> TabSelected;
 
     public int InventoryColumnCount => inventoryColumnCount;
+
+    /// <summary>
+    /// Reports whether an editable region belongs to the currently displayed facility tab.
+    /// </summary>
+    /// <param name="member">The layout member being inspected.</param>
+    /// <returns>Whether the corresponding controls are visible.</returns>
+    public bool IsRegionVisible(string member) =>
+        member switch
+        {
+            nameof(FacilityWindowLayout.InventoryArea)
+            or nameof(FacilityWindowLayout.InventoryTitleArea) => inventoryRoot
+                .gameObject
+                .activeSelf,
+            nameof(FacilityWindowLayout.ShipyardLaneArea) => manufacturingCardViews[0]
+                .gameObject
+                .activeSelf,
+            nameof(FacilityWindowLayout.TrainingLaneArea) => manufacturingCardViews[1]
+                .gameObject
+                .activeSelf,
+            nameof(FacilityWindowLayout.ConstructionLaneArea) => manufacturingCardViews[2]
+                .gameObject
+                .activeSelf,
+            _ => true,
+        };
+
+    /// <summary>
+    /// Applies optional content bounds and restores authored defaults for unset controls.
+    /// </summary>
+    /// <param name="layout">The owning theme's optional window layout.</param>
+    public void ApplyLayout(FacilityWindowLayout layout)
+    {
+        UILayout.ApplySourceLayout(inventoryRoot, layout?.InventoryArea, layoutDefaults, transform);
+        UILayout.ApplyTextLayout(
+            inventoryTitleTextField,
+            layout?.InventoryTitleArea,
+            layoutDefaults,
+            textDefaults,
+            transform
+        );
+        UILayout.ApplySourceLayout(
+            tabImages[0].rectTransform,
+            layout?.ControlTabArea,
+            layoutDefaults,
+            transform
+        );
+        UILayout.ApplySourceLayout(
+            tabImages[1].rectTransform,
+            layout?.ShipyardTabArea,
+            layoutDefaults,
+            transform
+        );
+        UILayout.ApplySourceLayout(
+            tabImages[2].rectTransform,
+            layout?.TroopTabArea,
+            layoutDefaults,
+            transform
+        );
+        UILayout.ApplySourceLayout(
+            tabImages[3].rectTransform,
+            layout?.ConstructionTabArea,
+            layoutDefaults,
+            transform
+        );
+        UILayout.ApplySourceLayout(
+            tabImages[4].rectTransform,
+            layout?.RefineryTabArea,
+            layoutDefaults,
+            transform
+        );
+        UILayout.ApplySourceLayout(
+            tabImages[5].rectTransform,
+            layout?.MineTabArea,
+            layoutDefaults,
+            transform
+        );
+        UILayout.ApplySourceLayout(
+            (RectTransform)manufacturingCardViews[0].transform,
+            layout?.ShipyardLaneArea,
+            layoutDefaults,
+            transform
+        );
+        UILayout.ApplySourceLayout(
+            (RectTransform)manufacturingCardViews[1].transform,
+            layout?.TrainingLaneArea,
+            layoutDefaults,
+            transform
+        );
+        UILayout.ApplySourceLayout(
+            (RectTransform)manufacturingCardViews[2].transform,
+            layout?.ConstructionLaneArea,
+            layoutDefaults,
+            transform
+        );
+        CaptureInventoryLayout();
+    }
 
     /// <summary>
     /// Restores every content-sourced tab-state texture from installation content.

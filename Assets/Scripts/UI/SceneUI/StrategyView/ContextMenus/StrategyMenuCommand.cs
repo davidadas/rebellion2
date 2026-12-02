@@ -138,7 +138,7 @@ public enum StrategyMenuAction
     AdvisorManufacturingMessages,
     AdvisorDefenseMessages,
     AdvisorConflictMessages,
-    AdvisorChatMessages,
+    AdvisorStoryMessages,
     AdvisorAdviceMessages,
     ToggleIdleBarTracking,
     Command,

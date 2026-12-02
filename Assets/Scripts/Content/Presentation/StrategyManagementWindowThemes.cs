@@ -7,6 +7,10 @@ using Rebellion.Util.Serialization;
 [PersistableObject]
 public class FacilityWindowTheme
 {
+    public ConstructionWindowLayout ConstructionLayout { get; set; }
+
+    public FacilityWindowLayout Layout { get; set; }
+
     public WindowTabImageTheme ControlTab { get; set; }
 
     public string SelectionImagePath { get; set; }
@@ -53,6 +57,8 @@ public class FacilityConstructionImageTheme
 [PersistableObject]
 public class DefenseWindowTheme
 {
+    public DefenseWindowLayout Layout { get; set; }
+
     public WindowTabImageTheme PersonnelTab { get; set; }
 
     public WindowTabImageTheme TroopTab { get; set; }
@@ -76,6 +82,8 @@ public class DefenseWindowTheme
 [PersistableObject]
 public class FleetWindowTheme
 {
+    public FleetWindowLayout Layout { get; set; }
+
     public string DetailBackgroundImagePath { get; set; }
 
     public string BannerImagePath { get; set; }
@@ -108,6 +116,8 @@ public class FleetWindowTabsTheme
 [PersistableObject]
 public class MissionsWindowTheme
 {
+    public MissionsWindowLayout Layout { get; set; }
+
     public WindowTabImageTheme AgentsTab { get; set; }
 
     public WindowTabImageTheme DecoysTab { get; set; }
@@ -138,6 +148,8 @@ public class MissionCreateWindowTheme
 [PersistableObject]
 public class StatusWindowTheme
 {
+    public StatusWindowLayout Layout { get; set; }
+
     public string BackgroundImagePath { get; set; }
 
     public string FleetBannerImagePath { get; set; }
@@ -153,6 +165,35 @@ public class StatusWindowTheme
     public string TrainingImagePath { get; set; }
 
     public string EnrouteImagePath { get; set; }
+}
+
+/// <summary>
+/// Defines the source rectangles of the Status window's content and commands.
+/// </summary>
+[PersistableObject]
+public class StatusWindowLayout
+{
+    public SourceRectLayout HeaderArea { get; set; }
+    public SourceRectLayout NameArea { get; set; }
+    public SourceRectLayout ImageArea { get; set; }
+    public SourceRectLayout TextArea { get; set; }
+    public SourceRectLayout InfoButtonArea { get; set; }
+    public SourceRectLayout CloseButtonArea { get; set; }
+}
+
+/// <summary>
+/// Defines the source rectangles of the Missions window's lists, target, and tabs.
+/// </summary>
+[PersistableObject]
+public class MissionsWindowLayout
+{
+    public SourceRectLayout MissionListArea { get; set; }
+    public SourceRectLayout ParticipantListArea { get; set; }
+    public SourceRectLayout TargetImageArea { get; set; }
+    public SourceRectLayout TargetNameArea { get; set; }
+    public SourceRectLayout TargetTitleArea { get; set; }
+    public SourceRectLayout AgentsTabArea { get; set; }
+    public SourceRectLayout DecoysTabArea { get; set; }
 }
 
 /// <summary>
@@ -192,6 +233,8 @@ public class AdvisorObjectiveTheme
 [PersistableObject]
 public class AdvisorReportWindowTheme
 {
+    public AdvisorReportWindowLayout Layout { get; set; }
+
     public string BackgroundImagePath { get; set; }
 
     public string GalaxyImagePath { get; set; }
@@ -200,4 +243,106 @@ public class AdvisorReportWindowTheme
     /// Gets or sets the objectives.
     /// </summary>
     public List<AdvisorObjectiveTheme> Objectives { get; set; } = new List<AdvisorObjectiveTheme>();
+}
+
+/// <summary>
+/// Defines editable content regions for the advisorreport window.
+/// </summary>
+[PersistableObject]
+public class AdvisorReportWindowLayout
+{
+    public SourceRectLayout HeaderArea { get; set; }
+    public SourceRectLayout ReportArea { get; set; }
+    public SourceRectLayout GalaxyImageArea { get; set; }
+    public SourceRectLayout InfoButtonArea { get; set; }
+    public SourceRectLayout CloseButtonArea { get; set; }
+}
+
+/// <summary>
+/// Defines editable content regions for the fleet window.
+/// </summary>
+[PersistableObject]
+public class FleetWindowLayout
+{
+    public SourceRectLayout FleetListArea { get; set; }
+    public SourceRectLayout UnitListArea { get; set; }
+    public SourceRectLayout NameArea { get; set; }
+    public SourceRectLayout CapacityLeftArea { get; set; }
+    public SourceRectLayout CapacityRightArea { get; set; }
+    public SourceRectLayout BannerArea { get; set; }
+    public SourceRectLayout CapitalShipsTabArea { get; set; }
+    public SourceRectLayout StarfightersTabArea { get; set; }
+    public SourceRectLayout RegimentsTabArea { get; set; }
+    public SourceRectLayout PersonnelTabArea { get; set; }
+}
+
+/// <summary>
+/// Defines editable content regions for the facility window.
+/// </summary>
+[PersistableObject]
+public class FacilityWindowLayout
+{
+    public SourceRectLayout InventoryArea { get; set; }
+    public SourceRectLayout InventoryTitleArea { get; set; }
+    public SourceRectLayout ControlTabArea { get; set; }
+    public SourceRectLayout ShipyardTabArea { get; set; }
+    public SourceRectLayout TroopTabArea { get; set; }
+    public SourceRectLayout ConstructionTabArea { get; set; }
+    public SourceRectLayout RefineryTabArea { get; set; }
+    public SourceRectLayout MineTabArea { get; set; }
+    public SourceRectLayout ShipyardLaneArea { get; set; }
+    public SourceRectLayout TrainingLaneArea { get; set; }
+    public SourceRectLayout ConstructionLaneArea { get; set; }
+}
+
+/// <summary>
+/// Defines editable content regions for the construction window.
+/// </summary>
+[PersistableObject]
+public class ConstructionWindowLayout
+{
+    public SourceRectLayout ItemImageArea { get; set; }
+    public SourceRectLayout NameArea { get; set; }
+    public SourceRectLayout CountLabelArea { get; set; }
+    public SourceRectLayout CountInputArea { get; set; }
+    public SourceRectLayout IncrementButtonArea { get; set; }
+    public SourceRectLayout DecrementButtonArea { get; set; }
+    public SourceRectLayout ConstructionCostArea { get; set; }
+    public SourceRectLayout MaintenanceCostArea { get; set; }
+    public SourceRectLayout CompletionLabelArea { get; set; }
+    public SourceRectLayout CompletionValueArea { get; set; }
+    public SourceRectLayout DeploymentLabelArea { get; set; }
+    public SourceRectLayout DeploymentValueArea { get; set; }
+    public SourceRectLayout DropdownButtonArea { get; set; }
+    public SourceRectLayout InfoButtonArea { get; set; }
+    public SourceRectLayout OkButtonArea { get; set; }
+    public SourceRectLayout CancelButtonArea { get; set; }
+}
+
+/// <summary>
+/// Defines editable content regions for the battlealert window.
+/// </summary>
+[PersistableObject]
+public class BattleAlertWindowLayout
+{
+    public SourceRectLayout TitleArea { get; set; }
+    public SourceRectLayout HeaderArea { get; set; }
+    public SourceRectLayout SummaryArea { get; set; }
+    public SourceRectLayout ForcesArea { get; set; }
+}
+
+/// <summary>
+/// Defines editable content regions of the Defense window.
+/// </summary>
+[PersistableObject]
+public class DefenseWindowLayout
+{
+    public SourceRectLayout UnitListArea { get; set; }
+    public SourceRectLayout TabTitleArea { get; set; }
+    public SourceRectLayout GarrisonTextArea { get; set; }
+    public SourceRectLayout PersonnelTabArea { get; set; }
+    public SourceRectLayout TroopTabArea { get; set; }
+    public SourceRectLayout FighterTabArea { get; set; }
+    public SourceRectLayout ShieldTabArea { get; set; }
+    public SourceRectLayout BatteryTabArea { get; set; }
 }

@@ -1459,6 +1459,18 @@ namespace Rebellion.Gameplay.Scripting
                 throw new InvalidOperationException(
                     "SendUnits requires active units at a valid scene location."
                 );
+            Planet scriptedDeparture = null;
+            if (!string.IsNullOrWhiteSpace(action.DepartureUnitInstanceID))
+            {
+                scriptedDeparture = units
+                    .OfType<Officer>()
+                    .FirstOrDefault(officer => officer.InstanceID == action.DepartureUnitInstanceID)
+                    ?.GetParentOfType<Planet>();
+                if (scriptedDeparture == null || units.Any(unit => unit is not Officer))
+                    throw new InvalidOperationException(
+                        "SendUnits DepartureUnitInstanceID requires a selected officer at a planet and an officer-only group."
+                    );
+            }
             context.Defer(
                 nameof(SendUnitsAction),
                 sourceEventInstanceID =>
@@ -1469,7 +1481,13 @@ namespace Rebellion.Gameplay.Scripting
                         ?? throw new InvalidOperationException(
                             "Movement commands are not configured."
                         )
-                    ).TryRequestMove(units, destinations, sourceEventInstanceID, results);
+                    ).TryRequestMove(
+                        units,
+                        destinations,
+                        sourceEventInstanceID,
+                        results,
+                        scriptedDeparture
+                    );
                     return results;
                 }
             );

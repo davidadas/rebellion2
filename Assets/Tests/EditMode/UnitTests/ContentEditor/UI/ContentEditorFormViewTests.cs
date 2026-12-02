@@ -1624,7 +1624,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         [Test]
         public void FocusField_FieldBelowViewport_AlignsRowWithViewportTop()
         {
-            ScrollAreaLayout fields = view.GetComponentsInChildren<ScrollAreaLayout>(true).Single();
+            ScrollAreaLayout fields = view.GetComponent<ScrollAreaLayout>();
             ((RectTransform)fields.transform).SetSizeWithCurrentAnchors(
                 RectTransform.Axis.Vertical,
                 120
@@ -2157,24 +2157,1383 @@ namespace Rebellion.Tests.ContentEditor.UI
             navigation.Render(project.GetCatalogs());
             SelectPage(navigation.Find("factions/Alliance"));
             RenderSection("Messages");
-            TMP_Dropdown selector = view.GetComponentsInChildren<TMP_Dropdown>()
-                .Single(control => control.name == "CollectionSelection");
-            Assert.Greater(selector.options.Count, 1);
-            Assert.AreEqual(
-                1,
-                view.GetComponentsInChildren<ContentEditorFieldView>()
-                    .Count(control => control.Field.MemberName == "Title")
+            ContentEditorMessageRowView[] rows =
+                view.GetComponentsInChildren<ContentEditorMessageRowView>();
+            Assert.Greater(rows.Length, 1);
+            string title = rows[1].Message.Element("Title").Value;
+
+            rows[1]
+                .OnPointerDown(
+                    new PointerEventData(EventSystem.current)
+                    {
+                        button = PointerEventData.InputButton.Left,
+                    }
+                );
+
+            ContentEditorFieldView[] titles = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Where(control => control.Field.MemberName == "Title")
+                .ToArray();
+            Assert.That(titles.Length, Is.EqualTo(1));
+            Assert.That(titles[0].Field.Value, Is.EqualTo(title));
+            Assert.That(project.IsDirty, Is.False);
+        }
+
+        [Test]
+        public void Render_InterfaceScope_ShowsOnlyTheSelectedThemesFields()
+        {
+            ConfigureMessageTheme("Alliance");
+            ConfigureMessageTheme("Empire");
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(
+                navigation.Find(ContentEditorContentSections.GetInterfacePageKey("Messages"))
+            );
+            TMP_Dropdown scope = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceScope");
+            foreach (string faction in new[] { "Alliance", "Empire" })
+            {
+                scope.value = scope.options.FindIndex(option => option.text == faction);
+                ContentPackEditorRecord theme = navigation
+                    .Find("factions/" + faction)
+                    .RelatedRecords.Single(record => record.Kind == nameof(FactionTheme));
+                ContentEditorFieldView[] fields =
+                    view.GetComponentsInChildren<ContentEditorFieldView>();
+                Assert.That(fields, Is.Not.Empty);
+                Assert.That(fields.All(field => field.Field.Record.Key == theme.Key), Is.True);
+                Assert.That(
+                    view.GetComponentsInChildren<TMP_Text>()
+                        .Any(text =>
+                            text.text.StartsWith(
+                                "Changes apply only to " + faction + ".",
+                                StringComparison.Ordinal
+                            )
+                        ),
+                    Is.True
+                );
+            }
+        }
+
+        [TestCase(434)]
+        [TestCase(1200)]
+        public void Render_InterfaceScope_PreservesThePanelAndMatchingControlAcrossReorderedThemes(
+            int width
+        )
+        {
+            ConfigureMessageTheme("Alliance");
+            ContentEditorTreeNode empire = ConfigureMessageTheme("Empire");
+            ContentPackEditorRecord theme = empire.RelatedRecords.Single(record =>
+                record.Kind == nameof(FactionTheme)
+            );
+            XDocument document = XDocument.Parse(theme.Catalog.Document.Text);
+            XElement images = document.Descendants("DetailImages").Single();
+            images.ReplaceNodes(images.Elements().Reverse().ToArray());
+            project.SetDocumentText(theme.Catalog.Document, document.ToString());
+            ((RectTransform)view.transform).sizeDelta = new Vector2(width, 900);
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            view.SetInterfaceScope(
+                navigation
+                    .Find("factions/Alliance")
+                    .RelatedRecords.Single(record => record.Kind == nameof(FactionTheme))
+                    .Key
+            );
+            SelectPage(
+                navigation.Find(ContentEditorContentSections.GetInterfacePageKey("Messages"))
+            );
+            TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>(true)
+                .Single(control => control.name == "InterfaceElement");
+            elements.value = elements.options.FindIndex(option => option.text == "Ships arrived");
+            TMP_Dropdown panels = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfacePanel");
+            panels.value = panels.options.FindIndex(option => option.text == "Artwork only");
+            if (width < 760)
+                view.GetComponentsInChildren<Button>()
+                    .Single(button => button.name == "InterfacePane")
+                    .onClick.Invoke();
+            TMP_Dropdown scope = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceScope");
+
+            scope.value = scope.options.FindIndex(option => option.text == "Empire");
+
+            Assert.That(panels.captionText.text, Is.EqualTo("Artwork only"));
+            Assert.That(elements.captionText.text, Is.EqualTo("Ships arrived"));
+            ContentEditorFieldView field = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Single(control => control.Field.MemberName == "ImagePath");
+            Assert.That(field.Field.Record.Key, Is.EqualTo(theme.Key));
+            Assert.That(
+                field.Field.XmlElement.Parent.Element("Key").Value,
+                Is.EqualTo("ships_arrived")
+            );
+            Assert.That(
+                view.transform.Find("InterfaceWorkspace/Canvas").gameObject.activeSelf,
+                Is.EqualTo(width >= 760)
+            );
+        }
+
+        [Test]
+        public void Render_InterfaceScope_PreservesTheEncyclopediaArticleAndSharedArrowSelection()
+        {
+            ContentEditorTreeNode page = ConfigureInterfaceWindow(
+                "Encyclopedia",
+                new XElement(
+                    "Encyclopedia",
+                    new XElement(
+                        "OverlayFrameImagePath",
+                        "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
+                    )
+                )
+            );
+            SelectPage(page);
+            TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            elements.value = elements.options.FindIndex(option =>
+                option.text == "Next button (shared)"
+            );
+            TMP_Dropdown panels = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfacePanel");
+            TMP_Dropdown scope = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceScope");
+
+            scope.value = scope.options.FindIndex(option => option.text == "Empire");
+
+            Assert.That(panels.captionText.text, Is.EqualTo("Article"));
+            Assert.That(elements.captionText.text, Is.EqualTo("Next button (shared)"));
+            Assert.That(
+                view.GetComponentsInChildren<RawImage>()
+                    .Any(image => image.name == "DetailNextButtonImage"),
+                Is.True
+            );
+        }
+
+        [TestCase(434)]
+        [TestCase(1200)]
+        public void Render_InterfaceWorkspace_KeepsPreviewOutsideThePropertyScroll(int width)
+        {
+            ConfigureMessageTheme("Alliance");
+            ((RectTransform)view.transform).sizeDelta = new Vector2(width, 900);
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(
+                navigation.Find(ContentEditorContentSections.GetInterfacePageKey("Messages"))
+            );
+            Canvas.ForceUpdateCanvases();
+            RectTransform preview = (RectTransform)view.transform.Find("InterfaceWorkspace/Canvas");
+            ScrollAreaView properties = view.GetComponent<ScrollAreaLayout>().ScrollArea;
+            RectInt before = UILayout.GetSourceRect(preview);
+            RectInt viewport = UILayout.GetSourceRect(properties.ScrollRoot);
+            if (width < 760)
+            {
+                Assert.That(properties.ScrollRoot.gameObject.activeSelf, Is.False);
+                view.GetComponentsInChildren<Button>()
+                    .Single(button => button.name == "InterfacePane")
+                    .onClick.Invoke();
+                Assert.That(preview.gameObject.activeSelf, Is.False);
+                Assert.That(properties.ScrollRoot.gameObject.activeSelf, Is.True);
+            }
+            else
+                Assert.That(before.Overlaps(viewport), Is.False);
+            Assert.That(properties.ViewportHeight, Is.GreaterThan(0));
+
+            properties.AlignContentTop(-300);
+
+            Assert.That(UILayout.GetSourceRect(preview), Is.EqualTo(before));
+        }
+
+        [Test]
+        public void Render_InterfaceElement_ShowsArtworkEvenWhenTheWindowDoesNotUseIt()
+        {
+            ConfigureMessageTheme("Alliance");
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(
+                navigation.Find(ContentEditorContentSections.GetInterfacePageKey("Messages"))
+            );
+            TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            int index = elements.options.FindIndex(option =>
+                option.text == ContentPackEditorField.FormatName("ships arrived")
+            );
+            Assert.That(index, Is.GreaterThanOrEqualTo(0));
+
+            elements.value = index;
+
+            ContentEditorFieldView field = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Single(control => control.Field.MemberName == "ImagePath");
+            Assert.That(
+                field.Field.XmlElement.Parent.Element("Key").Value,
+                Is.EqualTo("ships_arrived")
+            );
+            Assert.That(
+                view.GetComponentsInChildren<RawImage>()
+                    .Any(image => image.texture == assets.GetTexture(field.Field.Value)),
+                Is.True
+            );
+            TMP_Dropdown panels = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfacePanel");
+            panels.value = panels.options.FindIndex(option => option.text == "Artwork only");
+            RawImage artwork = view
+                .transform.Find("InterfaceWorkspace/Canvas/ArtworkSlot/Artwork")
+                .GetComponent<RawImage>();
+            Assert.That(artwork.texture, Is.SameAs(assets.GetTexture(field.Field.Value)));
+        }
+
+        [TestCase("Defense window", "Defense", "UnitListArea")]
+        [TestCase("Facilities and construction", "Facility", "CountInputArea")]
+        [TestCase("Encyclopedia", "Encyclopedia", "ArticleTextArea")]
+        [TestCase("Advisor", "AdvisorReport", "ReportArea")]
+        [TestCase("Fleet window", "Fleet", "FleetListArea")]
+        [TestCase("Facilities and construction", "Facility", "InventoryArea")]
+        [TestCase("Combat", "BattleAlert", "HeaderArea")]
+        [TestCase("Encyclopedia", "Encyclopedia", "SearchArea")]
+        [TestCase("Status window", "Status", "TextArea")]
+        [TestCase("Missions", "Missions", "MissionListArea")]
+        [TestCase("Messages", "Messages", "TextArea")]
+        public void Render_InterfaceRegion_MovesResizesAndSavesOnlyTheSelectedFactionsLayout(
+            string category,
+            string windowName,
+            string member
+        )
+        {
+            ConfigureMessageTheme("Empire");
+            ContentEditorTreeNode page = ConfigureInterfaceWindow(
+                category,
+                new XElement(
+                    windowName,
+                    new XElement(
+                        windowName switch
+                        {
+                            "Status" or "AdvisorReport" => "BackgroundImagePath",
+                            "BattleAlert" => "FrameImagePath",
+                            "Fleet" => "BannerImagePath",
+                            "Facility" or "Defense" or "Missions" or "Messages" =>
+                                "SelectionImagePath",
+                            _ => "OverlayFrameImagePath",
+                        },
+                        "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
+                    )
+                )
+            );
+            ContentPackEditorRecord theme = page.RelatedRecords.Single(record =>
+                record.Catalog.Faction == "Alliance"
+            );
+            ContentPackEditorRecord other = page.RelatedRecords.Single(record =>
+                record.Catalog.Faction == "Empire"
+            );
+            string before = theme.Catalog.Document.Text;
+            string otherBefore = other.Catalog.Document.Text;
+            SelectPage(page);
+            TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            elements.value = elements.options.FindIndex(option =>
+                option.text == ContentPackEditorField.FormatName(member)
+            );
+            ContentEditorArtworkEditTarget target =
+                view.GetComponentsInChildren<ContentEditorArtworkEditTarget>()
+                    .Single(target => target.name == "InterfaceRegion-" + member);
+            RectInt origin = UILayout.GetSourceRect((RectTransform)target.transform);
+            Assert.That(theme.Catalog.Document.Text, Is.EqualTo(before));
+            ContentEditorFieldView[] fields =
+                view.GetComponentsInChildren<ContentEditorFieldView>();
+            Assert.That(
+                fields.Select(control => control.Field.MemberName),
+                Is.EquivalentTo(new[] { "X", "Y", "Width", "Height" })
+            );
+            foreach (ContentEditorFieldView control in fields)
+            {
+                TMP_Text caption = control
+                    .GetComponentsInChildren<TMP_Text>()
+                    .Single(text => text.name == "Label");
+                Assert.That(
+                    caption.GetPreferredValues(caption.text).x,
+                    Is.LessThanOrEqualTo(caption.rectTransform.rect.width)
+                );
+            }
+            Assert.Throws<ArgumentException>(() =>
+                project.SetField(
+                    fields.Single(control => control.Field.MemberName == "Width").Field,
+                    "0"
+                )
+            );
+            view.ArtworkPlacementSubmitted += changes =>
+            {
+                foreach (ContentEditorArtworkPlacementChange change in changes)
+                    project.SetField(
+                        change.Field,
+                        change.Value.ToString(CultureInfo.InvariantCulture)
+                    );
+            };
+            using (project.BeginEdit("Edit window region"))
+            {
+                Assert.That(target.Nudge(new Vector2Int(2, 2)), Is.True);
+                project.SetField(
+                    fields.Single(control => control.Field.MemberName == "Width").Field,
+                    (origin.width - 10).ToString(CultureInfo.InvariantCulture)
+                );
+                project.SetField(
+                    fields.Single(control => control.Field.MemberName == "Height").Field,
+                    (origin.height - 10).ToString(CultureInfo.InvariantCulture)
+                );
+            }
+            RenderForm();
+            target = view.GetComponentsInChildren<ContentEditorArtworkEditTarget>()
+                .Single(target => target.name == "InterfaceRegion-" + member);
+            Assert.That(
+                UILayout.GetSourceRect((RectTransform)target.transform),
+                Is.EqualTo(
+                    new RectInt(origin.x + 2, origin.y + 2, origin.width - 10, origin.height - 10)
+                )
+            );
+            Assert.That(other.Catalog.Document.Text, Is.EqualTo(otherBefore));
+            Assert.That(project.Undo(), Is.True);
+            Assert.That(theme.Catalog.Document.Text, Is.EqualTo(before));
+            Assert.That(project.Redo(), Is.True);
+            ContentPackEditorStorage.Save(project);
+            using ContentPackEditorProject reopened = ContentPackEditorStorage.OpenFolder(
+                TestContent.Pack.ContentRootPath,
+                project.PackRootPath
+            );
+            ContentPackEditorRecord saved = reopened
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .Single(record =>
+                    record.Kind == nameof(FactionTheme) && record.Catalog.Faction == "Alliance"
+                );
+            XElement area = saved
+                .Element.Element("StrategyWindows")
+                .Element(windowName)
+                .Element(member == "CountInputArea" ? "ConstructionLayout" : "Layout")
+                .Element(member);
+            Assert.That((int)area.Element("Width"), Is.EqualTo(origin.width - 10));
+            Assert.That((int)area.Element("X"), Is.EqualTo(origin.x + 2));
+        }
+
+        [TestCase("Status window", "Status", true)]
+        [TestCase("Missions", "Missions", false)]
+        [TestCase("Messages", "Messages", false)]
+        public void Render_InterfaceScope_OffersNeutralOnlyWhereTheWindowUsesIt(
+            string category,
+            string windowName,
+            bool neutral
+        )
+        {
+            SelectPage(
+                ConfigureInterfaceWindow(
+                    category,
+                    new XElement(
+                        windowName,
+                        new XElement(
+                            windowName == "Status" ? "BackgroundImagePath" : "SelectionImagePath",
+                            "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
+                        )
+                    )
+                )
             );
 
-            selector.value = 1;
+            TMP_Dropdown scope = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceScope");
 
-            Assert.AreEqual(
-                selector.options[1].text,
-                view.GetComponentsInChildren<ContentEditorFieldView>()
-                    .Single(control => control.Field.MemberName == "Title")
-                    .Field.Value
+            Assert.That(scope.options.Any(option => option.text == "Neutral"), Is.EqualTo(neutral));
+        }
+
+        [Test]
+        public void Render_MissionsPreview_UsesAnActualPlanetForTheMissionTarget()
+        {
+            SelectPage(
+                ConfigureInterfaceWindow(
+                    "Missions",
+                    new XElement(
+                        "Missions",
+                        new XElement(
+                            "AgentsTab",
+                            new XElement(
+                                "ActiveImagePath",
+                                "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
+                            )
+                        )
+                    )
+                )
             );
-            Assert.IsFalse(project.IsDirty);
+            ContentPackEditorRecord planet = project
+                .GetCatalogs()
+                .Where(catalog => catalog.IsMap)
+                .SelectMany(catalog => catalog.Records)
+                .SelectMany(record => record.Planets)
+                .First();
+
+            TMP_Text target = view.GetComponentInChildren<MissionsWindowView>()
+                .GetComponentsInChildren<TMP_Text>()
+                .Single(text => text.name == "TargetNameTextField");
+
+            Assert.That(target.text, Is.EqualTo(planet.Name));
+            RawImage image = view.GetComponentInChildren<MissionsWindowView>()
+                .GetComponentsInChildren<RawImage>()
+                .Single(image => image.name == "TargetImage");
+            Assert.That(
+                image.texture,
+                Is.SameAs(assets.GetTexture(planet.Element.Element("PlanetIconPath").Value))
+            );
+        }
+
+        [TestCase("missions/Diplomacy", "Mission setup icon")]
+        [TestCase("missions/ResearchFacilityDesign", "Default artwork")]
+        [TestCase("galaxy/map-icons", "Map icons")]
+        public void Render_ArtworkNavigation_ShowsEditableFieldsInGeneral(string key, string label)
+        {
+            ContentPackEditorRecord neutral = ContentEditorPresentation.GetNeutralThemeRecord(
+                project.GetCatalogs()
+            );
+            XDocument xml = XDocument.Parse(neutral.Catalog.Document.Text);
+            XElement theme = xml.Descendants(nameof(FactionTheme)).Single();
+            theme.SetElementValue("MissionIcons", null);
+            theme.SetElementValue("GalaxyBackground", null);
+            theme.Add(
+                XElement.Parse(
+                    "<MissionIcons><Icons><MissionIconTheme><Key>ResearchFacilityDesign</Key>"
+                        + "<LargeImagePath>Pack/Factions/Alliance/Strategy/Messages/Images/advice</LargeImagePath>"
+                        + "</MissionIconTheme></Icons></MissionIcons>"
+                )
+            );
+            theme.Add(
+                XElement.Parse(
+                    "<GalaxyBackground><PlanetIcons><Small>Pack/Factions/Alliance/Strategy/Messages/Images/advice</Small>"
+                        + "</PlanetIcons></GalaxyBackground>"
+                )
+            );
+            project.SetDocumentText(neutral.Catalog.Document, xml.ToString());
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            ContentEditorTreeNode page = navigation.Find(key);
+            string before = project
+                .GetCatalogs()
+                .Single(catalog => catalog.Document.Address == neutral.Catalog.Document.Address)
+                .Document.Text;
+
+            SelectPage(page);
+
+            Assert.That(
+                view.GetComponentsInChildren<TMP_Text>().Any(text => text.text == label),
+                Is.True
+            );
+            ContentEditorFieldView[] fields =
+                view.GetComponentsInChildren<ContentEditorFieldView>();
+            Assert.That(
+                fields.Any(field => field.Field.MediaType == ContentPackEditorMediaType.Image),
+                Is.True
+            );
+            Assert.That(
+                project
+                    .GetCatalogs()
+                    .Single(catalog => catalog.Document.Address == neutral.Catalog.Document.Address)
+                    .Document.Text,
+                Is.EqualTo(before)
+            );
+        }
+
+        [Test]
+        public void Render_MissionsTab_OffersItsLayoutAndArtworkInOneInspector()
+        {
+            SelectPage(
+                ConfigureInterfaceWindow(
+                    "Missions",
+                    new XElement(
+                        "Missions",
+                        new XElement(
+                            "AgentsTab",
+                            new XElement(
+                                "ActiveImagePath",
+                                "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
+                            )
+                        )
+                    )
+                )
+            );
+            TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+
+            elements.value = elements.options.FindIndex(option => option.text == "Agents tab");
+
+            Assert.That(
+                view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Select(control => control.Field.MemberName),
+                Is.EquivalentTo(new[] { "ActiveImagePath", "X", "Y" })
+            );
+            Assert.That(elements.options.Any(option => option.text == "Agents tab area"), Is.False);
+        }
+
+        [TestCase("Status window", "Status", "CloseButtonArea")]
+        [TestCase("Messages", "Messages", "NextButtonArea")]
+        public void Render_InterfaceImage_OffersPositionWithoutAResizeGrip(
+            string category,
+            string window,
+            string member
+        )
+        {
+            SelectPage(
+                ConfigureInterfaceWindow(
+                    category,
+                    new XElement(
+                        window,
+                        new XElement(
+                            window == "Status" ? "BackgroundImagePath" : "SelectionImagePath",
+                            "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
+                        )
+                    )
+                )
+            );
+            TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            elements.value = elements.options.FindIndex(option =>
+                option.text == ContentPackEditorField.FormatName(member)
+            );
+            Assert.That(
+                view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Select(control => control.Field.MemberName),
+                Is.EquivalentTo(new[] { "X", "Y" })
+            );
+            ContentEditorArtworkEditTarget target =
+                view.GetComponentsInChildren<ContentEditorArtworkEditTarget>()
+                    .Single(control => control.name == "InterfaceRegion-" + member);
+            Assert.That(
+                target
+                    .GetComponentsInChildren<RectTransform>(true)
+                    .Any(child => child.name == "ResizeHandle" && child.gameObject.activeSelf),
+                Is.False
+            );
+        }
+
+        [Test]
+        public void Render_SelectedGalaxyBackground_PrimaryDragMovesInItsLayoutCoordinates()
+        {
+            ContentEditorTreeNode faction = ConfigureMessageTheme("Alliance");
+            ContentPackEditorRecord theme = faction.RelatedRecords.Single(record =>
+                record.Kind == nameof(FactionTheme)
+            );
+            XDocument document = XDocument.Parse(theme.Catalog.Document.Text);
+            XElement root = document.Descendants(nameof(FactionTheme)).Single();
+            root.Element(nameof(FactionTheme.GalaxyBackground))?.Remove();
+            root.Add(
+                new XElement(
+                    nameof(FactionTheme.GalaxyBackground),
+                    new XElement("ImagePath", "Pack/Shared/Strategy/UI/Shell/galaxy-background")
+                )
+            );
+            project.SetDocumentText(theme.Catalog.Document, document.ToString());
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            theme = navigation
+                .Find("factions/Alliance")
+                .RelatedRecords.Single(record => record.Kind == nameof(FactionTheme));
+            view.SetInterfaceScope(theme.Key);
+            SelectPage(
+                navigation.Find(ContentEditorContentSections.GetInterfacePageKey("Strategy view"))
+            );
+            TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            elements.value = elements.options.FindIndex(option =>
+                option.text == "Galaxy background"
+            );
+            Canvas.ForceUpdateCanvases();
+            ContentEditorArtworkWindowPreview preview =
+                view.GetComponentInChildren<ContentEditorArtworkWindowPreview>();
+            ContentEditorArtworkEditTarget background = preview
+                .GetComponentsInChildren<ContentEditorArtworkEditTarget>()
+                .Single(control => control.IsGalaxyBackdrop);
+            RectTransform rect = (RectTransform)background.transform;
+            Vector2Int original = new(
+                int.Parse(background.Placements[0].XField.Value, CultureInfo.InvariantCulture),
+                int.Parse(background.Placements[0].YField.Value, CultureInfo.InvariantCulture)
+            );
+            Vector3 corner = rect.TransformPoint(rect.rect.center);
+            Vector2 start = RectTransformUtility.WorldToScreenPoint(null, corner);
+            view.ArtworkPlacementSubmitted += changes =>
+            {
+                foreach (ContentEditorArtworkPlacementChange change in changes)
+                    project.SetField(
+                        change.Field,
+                        change.Value.ToString(CultureInfo.InvariantCulture)
+                    );
+            };
+            PointerEventData drag = new(null)
+            {
+                button = PointerEventData.InputButton.Left,
+                pointerDrag = background.gameObject,
+                pressPosition = start,
+                position = start,
+            };
+            preview.OnBeginDrag(drag);
+            drag.position = RectTransformUtility.WorldToScreenPoint(
+                null,
+                corner + rect.parent.TransformVector(new Vector3(6, -4, 0))
+            );
+            preview.OnDrag(drag);
+            preview.OnEndDrag(drag);
+            XElement position = theme
+                .Element.Element(nameof(FactionTheme.GalaxyBackground))
+                .Element(nameof(GalaxyBackground.SourcePosition));
+            Assert.That(position, Is.Not.Null);
+            Assert.That((int)position.Element("X"), Is.EqualTo(original.x + 6));
+            Assert.That((int)position.Element("Y"), Is.EqualTo(original.y + 4));
+        }
+
+        [Test]
+        public void Render_StatusNameRegion_MatchesTheRenderedNameBounds()
+        {
+            SelectPage(
+                ConfigureInterfaceWindow(
+                    "Status window",
+                    new XElement(
+                        "Status",
+                        new XElement(
+                            "BackgroundImagePath",
+                            "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
+                        )
+                    )
+                )
+            );
+            StatusWindowView status = view.GetComponentInChildren<StatusWindowView>();
+            TMP_Text name = status
+                .GetComponentsInChildren<TMP_Text>()
+                .Single(text => text.name == "LabelTextField0");
+            Assert.That(
+                status.LayoutRegions[nameof(StatusWindowLayout.NameArea)],
+                Is.EqualTo(UILayout.GetSourceRect(name.rectTransform, status.transform))
+            );
+        }
+
+        [Test]
+        public void Render_FacilityInventory_DoesNotInterceptClicksOnItsTabs()
+        {
+            SelectPage(
+                ConfigureInterfaceWindow(
+                    "Facilities and construction",
+                    new XElement(
+                        "Facility",
+                        new XElement(
+                            "SelectionImagePath",
+                            "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
+                        )
+                    )
+                )
+            );
+            TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            elements.value = elements.options.FindIndex(option => option.text == "Inventory area");
+            Canvas.ForceUpdateCanvases();
+            ContentEditorArtworkEditTarget tab =
+                view.GetComponentsInChildren<ContentEditorArtworkEditTarget>()
+                    .Single(control => control.name == "InterfaceRegion-ShipyardTabArea");
+            RectTransform rect = (RectTransform)tab.transform;
+            Vector2 point = RectTransformUtility.WorldToScreenPoint(
+                null,
+                rect.TransformPoint(rect.rect.center)
+            );
+            view.GetComponentInChildren<ContentEditorArtworkWindowPreview>()
+                .OnPointerClick(
+                    new PointerEventData(null)
+                    {
+                        button = PointerEventData.InputButton.Left,
+                        position = point,
+                        pressPosition = point,
+                        clickCount = 1,
+                    }
+                );
+            Assert.That(elements.captionText.text, Is.EqualTo("Shipyard tab area"));
+        }
+
+        [TestCase("Fleet window", "Fleet")]
+        [TestCase("Facilities and construction", "Facility")]
+        public void Render_WindowTitle_MovesTheSharedHeaderWithoutChangingTheFactionTheme(
+            string category,
+            string window
+        )
+        {
+            ContentEditorTreeNode page = ConfigureInterfaceWindow(
+                category,
+                new XElement(
+                    window,
+                    new XElement(
+                        window == "Fleet" ? "BannerImagePath" : "SelectionImagePath",
+                        "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
+                    )
+                )
+            );
+            ContentPackEditorRecord theme = page.RelatedRecords.Single(record =>
+                record.Catalog.Faction == "Alliance"
+            );
+            XDocument document = XDocument.Parse(theme.Catalog.Document.Text);
+            document
+                .Descendants(nameof(FactionTheme))
+                .Single()
+                .Add(
+                    new XElement(
+                        nameof(FactionTheme.WindowTitleTheme),
+                        new XElement(
+                            "ActiveImagePath",
+                            "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
+                        )
+                    )
+                );
+            project.SetDocumentText(theme.Catalog.Document, document.ToString());
+            string before = theme.Catalog.Document.Text;
+            SelectPage(page);
+            TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            elements.value = elements.options.FindIndex(option =>
+                option.text == "Title bar (shared)"
+            );
+            view.ArtworkPlacementSubmitted += changes =>
+            {
+                foreach (ContentEditorArtworkPlacementChange change in changes)
+                    project.SetField(
+                        change.Field,
+                        change.Value.ToString(CultureInfo.InvariantCulture)
+                    );
+            };
+            PlanetWindowHeader header = view.GetComponentInChildren<PlanetWindowHeader>();
+            RectInt origin = UILayout.GetSourceRect(header.Title.rectTransform);
+            Assert.That(
+                header
+                    .Title.GetComponent<ContentEditorArtworkEditTarget>()
+                    .Nudge(new Vector2Int(2, 3)),
+                Is.True
+            );
+            RenderForm();
+            Assert.That(
+                UILayout
+                    .GetSourceRect(
+                        view.GetComponentInChildren<PlanetWindowHeader>().Title.rectTransform
+                    )
+                    .position,
+                Is.EqualTo(origin.position + new Vector2Int(2, 3))
+            );
+            Assert.That(
+                page.RelatedRecords.Single(record =>
+                    record.Catalog.Faction == "Alliance"
+                ).Catalog.Document.Text,
+                Is.EqualTo(before)
+            );
+        }
+
+        [Test]
+        public void Render_InterfaceRegion_ResizeGripSubmitsItsWidthAndHeight()
+        {
+            SelectPage(
+                ConfigureInterfaceWindow(
+                    "Status window",
+                    new XElement(
+                        "Status",
+                        new XElement(
+                            "BackgroundImagePath",
+                            "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
+                        )
+                    )
+                )
+            );
+            TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            elements.value = elements.options.FindIndex(option => option.text == "Header area");
+            Canvas.ForceUpdateCanvases();
+            ContentEditorArtworkWindowPreview preview =
+                view.GetComponentInChildren<ContentEditorArtworkWindowPreview>();
+            ContentEditorArtworkEditTarget target =
+                view.GetComponentsInChildren<ContentEditorArtworkEditTarget>()
+                    .Single(target => target.name == "InterfaceRegion-HeaderArea");
+            RectTransform rect = (RectTransform)target.transform;
+            RectInt before = UILayout.GetSourceRect(rect);
+            Vector3 corner = rect.TransformPoint(
+                new Vector3(rect.rect.xMax - 2, rect.rect.yMin + 2)
+            );
+            Vector2 start = RectTransformUtility.WorldToScreenPoint(null, corner);
+            PointerEventData drag = new(null)
+            {
+                button = PointerEventData.InputButton.Left,
+                pointerDrag = target.gameObject,
+                pressPosition = start,
+                position = start,
+            };
+            IReadOnlyList<ContentEditorArtworkPlacementChange> changes = null;
+            view.ArtworkPlacementSubmitted += submitted => changes = submitted;
+
+            preview.OnBeginDrag(drag);
+            drag.position = RectTransformUtility.WorldToScreenPoint(
+                null,
+                corner + rect.TransformVector(new Vector3(6, -4, 0))
+            );
+            preview.OnDrag(drag);
+            preview.OnEndDrag(drag);
+
+            Assert.That(changes, Is.Not.Null);
+            Assert.That(
+                changes.Select(change => (change.Field.MemberName, change.Value)),
+                Is.EquivalentTo(
+                    new[] { ("Width", before.width + 6), ("Height", before.height + 4) }
+                )
+            );
+        }
+
+        [Test]
+        public void Render_SharedEncyclopediaArrow_MovesSavesAndUndoesWithoutChangingFactionThemes()
+        {
+            ContentEditorTreeNode page = ConfigureInterfaceWindow(
+                "Encyclopedia",
+                new XElement(
+                    "Encyclopedia",
+                    new XElement(
+                        "OverlayFrameImagePath",
+                        "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
+                    )
+                )
+            );
+            string[] themeTexts = page
+                .RelatedRecords.Select(record => record.Catalog.Document.Text)
+                .ToArray();
+            SelectPage(page);
+            TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            elements.value = elements.options.FindIndex(option =>
+                option.text == "Next button (shared)"
+            );
+            ContentEditorArtworkEditTarget target = view.GetComponentsInChildren<RawImage>()
+                .Single(image => image.name == "DetailNextButtonImage")
+                .GetComponent<ContentEditorArtworkEditTarget>();
+            Assert.That(target, Is.Not.Null);
+            RectInt origin = UILayout.GetSourceRect((RectTransform)target.transform);
+            ContentPackEditorRecord pack = page.Record;
+            Assert.That(
+                pack.Element.Element(nameof(ContentPackDefinition.EncyclopediaWindowLayout)),
+                Is.Null
+            );
+            view.ArtworkPlacementSubmitted += changes =>
+            {
+                using (project.BeginEdit("Move interface artwork"))
+                    foreach (ContentEditorArtworkPlacementChange change in changes)
+                        project.SetField(
+                            change.Field,
+                            change.Value.ToString(CultureInfo.InvariantCulture)
+                        );
+            };
+            Assert.That(
+                view.GetComponentsInChildren<TMP_Text>()
+                    .Any(text => text.text == "Changes apply to all factions."),
+                Is.True
+            );
+
+            Assert.That(target.Nudge(new Vector2Int(-12, 8)), Is.True);
+
+            XElement point = XDocument
+                .Parse(pack.Catalog.Document.Text)
+                .Descendants(nameof(EncyclopediaWindowLayout.NextButton))
+                .Single();
+            Assert.That((int)point.Element("X"), Is.EqualTo(origin.x - 12));
+            Assert.That((int)point.Element("Y"), Is.EqualTo(origin.y + 8));
+            CollectionAssert.AreEqual(
+                themeTexts,
+                page.RelatedRecords.Select(record => record.Catalog.Document.Text)
+            );
+            Assert.That(project.Undo(), Is.True);
+            Assert.That(
+                XDocument
+                    .Parse(pack.Catalog.Document.Text)
+                    .Root.Element(nameof(ContentPackDefinition.EncyclopediaWindowLayout)),
+                Is.Null
+            );
+            Assert.That(project.Redo(), Is.True);
+            ContentPackEditorStorage.Save(project);
+            using (
+                ContentPackEditorProject reopened = ContentPackEditorStorage.OpenFolder(
+                    TestContent.Pack.ContentRootPath,
+                    project.PackRootPath
+                )
+            )
+                Assert.That(
+                    reopened.Definition.EncyclopediaWindowLayout.NextButton.X,
+                    Is.EqualTo(origin.x - 12)
+                );
+        }
+
+        [Test]
+        public void Render_CommonControls_ShowsComposedSamplesWithoutEditingTheDocument()
+        {
+            ContentEditorTreeNode faction = ConfigureMessageTheme("Alliance");
+            ContentPackEditorRecord theme = faction.RelatedRecords.Single(record =>
+                record.Kind == nameof(FactionTheme)
+            );
+            XDocument document = XDocument.Parse(theme.Catalog.Document.Text);
+            XElement element = document.Descendants(nameof(FactionTheme)).Single();
+            const string image = "Pack/Factions/Alliance/Strategy/Messages/Images/advice";
+            element.Add(
+                new XElement(
+                    "WindowTitleTheme",
+                    new XElement("ActiveImagePath", image),
+                    new XElement("InactiveImagePath", image)
+                )
+            );
+            element.Add(
+                new XElement(
+                    "StrategyCheckboxTheme",
+                    new XElement("FrameImagePath", image),
+                    new XElement("CheckMarkImagePath", image)
+                )
+            );
+            element.Add(new XElement("SavedGameSlotIconImagePath", image));
+            project.SetDocumentText(theme.Catalog.Document, document.ToString());
+            string before = theme.Catalog.Document.Text;
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            view.SetInterfaceScope(theme.Key);
+
+            SelectPage(
+                navigation.Find(ContentEditorContentSections.GetInterfacePageKey("Common controls"))
+            );
+
+            Transform examples = view.GetComponentsInChildren<RectTransform>()
+                .Single(rect => rect.name == "CommonControlsPreview");
+            Assert.That(examples.GetComponentsInChildren<RawImage>(), Has.Length.EqualTo(6));
+            Assert.That(
+                examples
+                    .GetComponentsInChildren<RawImage>()
+                    .All(graphic => graphic.texture == assets.GetTexture(image)),
+                Is.True
+            );
+            Assert.That(theme.Catalog.Document.Text, Is.EqualTo(before));
+        }
+
+        [TestCase("CloseButton")]
+        [TestCase("TopicButton")]
+        [TestCase("IndexButton")]
+        public void Render_EncyclopediaCommand_CreatesAnUndoableLayoutOnlyWhenMoved(string command)
+        {
+            const string image = "Pack/Factions/Alliance/Strategy/Messages/Images/advice";
+            ContentEditorTreeNode page = ConfigureInterfaceWindow(
+                "Encyclopedia",
+                new XElement(
+                    "Encyclopedia",
+                    new XElement(
+                        command,
+                        new XElement("UpImagePath", image),
+                        new XElement("DownImagePath", image),
+                        new XElement("DisabledImagePath", image)
+                    )
+                )
+            );
+            ContentPackEditorRecord theme = page.RelatedRecords.Single(record =>
+                record.Catalog.Faction == "Alliance"
+            );
+            string before = theme.Catalog.Document.Text;
+            view.ArtworkPlacementSubmitted += changes =>
+            {
+                using (project.BeginEdit("Move interface artwork"))
+                    foreach (ContentEditorArtworkPlacementChange change in changes)
+                        project.SetField(
+                            change.Field,
+                            change.Value.ToString(CultureInfo.InvariantCulture)
+                        );
+            };
+            SelectPage(page);
+            ContentEditorArtworkEditTarget target =
+                view.GetComponentInChildren<EncyclopediaWindowView>()
+                    .GetComponentsInChildren<ContentEditorArtworkEditTarget>()
+                    .First(control =>
+                        control.Fields.Any(field => field.XmlElement.Parent.Name == command)
+                    );
+            RectInt origin = UILayout.GetSourceRect((RectTransform)target.transform);
+            Assert.That(theme.Catalog.Document.Text, Is.EqualTo(before));
+
+            Assert.That(target.Nudge(new Vector2Int(-8, 6)), Is.True);
+
+            XElement layout = XDocument
+                .Parse(theme.Catalog.Document.Text)
+                .Descendants(command)
+                .Single()
+                .Element("SourceLayout");
+            Assert.That((int)layout.Element("X"), Is.EqualTo(origin.x - 8));
+            Assert.That((int)layout.Element("Y"), Is.EqualTo(origin.y + 6));
+            Assert.That((int)layout.Element("Width"), Is.EqualTo(origin.width));
+            Assert.That((int)layout.Element("Height"), Is.EqualTo(origin.height));
+            RenderForm();
+            RawImage moved = view.GetComponentInChildren<EncyclopediaWindowView>()
+                .GetComponentsInChildren<RawImage>()
+                .First(graphic =>
+                    graphic
+                        .GetComponent<ContentEditorArtworkEditTarget>()
+                        ?.Fields.Any(field => field.XmlElement.Parent.Name == command) == true
+                );
+            Assert.That(
+                UILayout.GetSourceRect(moved.rectTransform).position,
+                Is.EqualTo(new Vector2Int(origin.x - 8, origin.y + 6))
+            );
+            Assert.That(project.Undo(), Is.True);
+            Assert.That(theme.Catalog.Document.Text, Is.EqualTo(before));
+        }
+
+        [Test]
+        public void Render_InterfaceWorkspace_LeavingRestoresTheOrdinaryInspector()
+        {
+            ConfigureMessageTheme("Alliance");
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(
+                navigation.Find(ContentEditorContentSections.GetInterfacePageKey("Messages"))
+            );
+
+            SelectPage(navigation.Find("factions/Alliance"));
+
+            ScrollAreaView properties = view.GetComponent<ScrollAreaLayout>().ScrollArea;
+            Assert.That(
+                UILayout.GetSourceRect(properties.ScrollRoot).position,
+                Is.EqualTo(Vector2Int.zero)
+            );
+            Assert.That(view.transform.Find("InterfaceWorkspace").gameObject.activeSelf, Is.False);
+        }
+
+        [Test]
+        public void Render_InterfacePanel_ConstructionDisplaysItsActualWindow()
+        {
+            SelectPage(
+                ConfigureInterfaceWindow(
+                    "Facilities and construction",
+                    new XElement(
+                        "Facility",
+                        new XElement(
+                            "ControlTab",
+                            new XElement(
+                                "ActiveImagePath",
+                                "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
+                            )
+                        )
+                    )
+                )
+            );
+            TMP_Dropdown panels = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfacePanel");
+            int index = panels.options.FindIndex(option => option.text == "Construction");
+            Assert.That(index, Is.GreaterThanOrEqualTo(0));
+
+            panels.value = index;
+
+            Assert.That(view.GetComponentInChildren<ConstructionWindowView>(), Is.Not.Null);
+            Assert.That(view.GetComponentInChildren<FacilityWindowView>(), Is.Null);
+        }
+
+        [Test]
+        public void Render_InterfaceControl_SingleClickSelectsItsStatesAndKeepsItsOutline()
+        {
+            const string advice = "Pack/Factions/Alliance/Strategy/Messages/Images/advice";
+            const string arrivals = "Pack/Factions/Alliance/Strategy/Messages/Images/units-arrive";
+            SelectPage(
+                ConfigureInterfaceWindow(
+                    "Defense window",
+                    new XElement(
+                        "Defense",
+                        new XElement(
+                            "PersonnelTab",
+                            new XElement("ActiveImagePath", advice),
+                            new XElement("InactiveImagePath", advice)
+                        ),
+                        new XElement(
+                            "TroopTab",
+                            new XElement("ActiveImagePath", arrivals),
+                            new XElement("InactiveImagePath", arrivals)
+                        )
+                    )
+                )
+            );
+            ContentEditorArtworkEditTarget target = view.GetComponentInChildren<DefenseWindowView>()
+                .GetComponentsInChildren<RawImage>()
+                .Single(image => image.name == "RegimentsTabButtonImage")
+                .GetComponent<ContentEditorArtworkEditTarget>();
+            Assert.That(target, Is.Not.Null);
+
+            target.OnPointerClick(
+                new PointerEventData(null)
+                {
+                    button = PointerEventData.InputButton.Left,
+                    clickCount = 1,
+                }
+            );
+
+            Assert.That(
+                view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Where(field => field.Field.IsMedia)
+                    .All(field => field.Field.XmlElement.Parent.Name.LocalName == "TroopTab"),
+                Is.True
+            );
+            target.OnDeselect(new BaseEventData(null));
+            Assert.That(
+                view.GetComponentsInChildren<ContentEditorArtworkEditTarget>()
+                    .Single(control => control.name == "InterfaceRegion-TroopTabArea")
+                    .transform.Find("ContentEditorArtworkHoverFrame")
+                    .gameObject.activeSelf,
+                Is.True
+            );
+        }
+
+        [Test]
+        public void Render_InterfaceScope_ChangingAnImagePreservesTheOtherFactionAndCanBeUndone()
+        {
+            ConfigureMessageTheme("Alliance");
+            ConfigureMessageTheme("Empire");
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            ContentPackEditorRecord empire = navigation
+                .Find("factions/Empire")
+                .RelatedRecords.Single(record => record.Kind == nameof(FactionTheme));
+            string before = empire.Element.ToString();
+            SelectPage(
+                navigation.Find(ContentEditorContentSections.GetInterfacePageKey("Messages"))
+            );
+            TMP_Dropdown scope = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceScope");
+            scope.value = scope.options.FindIndex(option => option.text == "Alliance");
+            ContentEditorFieldView field = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .First(control => control.Field.MemberName == "ImagePath");
+            string original = field.Field.Value;
+            string replacement = "Pack/Factions/Empire/Strategy/Messages/Images/advice";
+            project.SetField(field.Field, replacement);
+            Assert.That(field.Field.Value, Is.EqualTo(replacement));
+            Assert.That(empire.Element.ToString(), Is.EqualTo(before));
+            Assert.That(project.Undo(), Is.True);
+            RenderForm();
+            Assert.That(
+                view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .First(control => control.Field.MemberName == "ImagePath")
+                    .Field.Value,
+                Is.EqualTo(original)
+            );
+        }
+
+        [TestCase("Alliance")]
+        [TestCase("Empire")]
+        public void Render_StartingMessages_ShowsResolvedFactionBackgroundInEveryRow(string faction)
+        {
+            ContentEditorTreeNode page = ConfigureMessageTheme(faction);
+            string before = page.Record.Catalog.Document.Text;
+            SelectPage(page);
+            RenderSection("Messages");
+            MessagesWindowTheme theme = ContentEditorPresentation
+                .GetFactionTheme(
+                    page.RelatedRecords.Single(record => record.Kind == nameof(FactionTheme))
+                )
+                .StrategyWindows.Messages;
+
+            foreach (
+                ContentEditorMessageRowView row in view.GetComponentsInChildren<ContentEditorMessageRowView>()
+            )
+            {
+                string key = row.Message.Element("BackgroundImageKey")?.Value ?? "advice";
+                RawImage thumbnail = row.GetComponentsInChildren<RawImage>()
+                    .Single(image => image.name == "Thumbnail");
+                Assert.That(
+                    thumbnail.texture,
+                    Is.SameAs(assets.GetTexture(theme.GetDetailImagePath(key)))
+                );
+                Assert.That(thumbnail.enabled, Is.True);
+            }
+            Assert.That(page.Record.Catalog.Document.Text, Is.EqualTo(before));
+        }
+
+        [TestCase(434)]
+        [TestCase(800)]
+        [TestCase(1200)]
+        public void Render_StartingMessages_FitsBrowserAndEditorWithoutOverlapping(int width)
+        {
+            ((RectTransform)view.transform).sizeDelta = new Vector2(width, 650);
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find("factions/Alliance"));
+            RenderSection("Messages");
+            Canvas.ForceUpdateCanvases();
+            RectTransform browser = (RectTransform)view.transform.Find("MessageBrowser");
+            ScrollAreaView editor = view.GetComponent<ScrollAreaLayout>().ScrollArea;
+            RectInt browserBounds = UILayout.GetSourceRect(browser);
+            RectInt viewport = UILayout.GetSourceRect(editor.ScrollRoot);
+
+            Assert.That(browserBounds.Overlaps(viewport), Is.False);
+            Assert.That(browserBounds.xMax, Is.LessThanOrEqualTo(width));
+            Assert.That(browserBounds.yMax, Is.LessThanOrEqualTo(650));
+            Assert.That(viewport.xMax, Is.LessThanOrEqualTo(width));
+            Assert.That(viewport.yMax, Is.LessThanOrEqualTo(650));
+            ScrollAreaView list = browser.GetComponentInChildren<ScrollAreaView>();
+            Assert.That(
+                (
+                    (RectTransform)
+                        browser.GetComponentInChildren<ContentEditorMessageRowView>().transform
+                )
+                    .rect
+                    .width,
+                Is.EqualTo(Mathf.Floor(list.ViewportWidth))
+            );
+        }
+
+        [Test]
+        public void Render_StartingMessages_SearchPreservesTheSelectedBodyDraft()
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find("factions/Alliance"));
+            RenderSection("Messages");
+            ContentEditorFieldView body = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Single(control => control.Field.MemberName == "Body");
+            TMP_InputField input = body.GetComponentInChildren<TMP_InputField>();
+            string original = body.Field.Value;
+            input.text = "An unfinished message body";
+            TMP_InputField search = view.GetComponentsInChildren<TMP_InputField>()
+                .Single(control => control.name == "MessageSearch");
+
+            search.text = "Second advice";
+
+            Assert.That(
+                view.GetComponentsInChildren<ContentEditorMessageRowView>().Length,
+                Is.EqualTo(1)
+            );
+            Assert.That(input.text, Is.EqualTo("An unfinished message body"));
+            Assert.That(body.Field.Value, Is.EqualTo(original));
+            Assert.That(project.IsDirty, Is.False);
+        }
+
+        [Test]
+        public void Render_StartingMessages_BackgroundSelectionRefreshesThumbnailAndCanBeUndone()
+        {
+            ContentEditorTreeNode page = ConfigureMessageTheme("Alliance");
+            SelectPage(page);
+            RenderSection("Messages");
+            MessagesWindowTheme theme = ContentEditorPresentation
+                .GetFactionTheme(
+                    page.RelatedRecords.Single(record => record.Kind == nameof(FactionTheme))
+                )
+                .StrategyWindows.Messages;
+            ContentEditorFieldView field = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Single(control => control.Field.MemberName == "BackgroundImageKey");
+            TMP_Dropdown choices = field.GetComponentInChildren<TMP_Dropdown>();
+            string original = field.Field.Value;
+            int index = choices.options.FindIndex(option =>
+                option.text == ContentPackEditorField.FormatName("ships arrived")
+            );
+            Assert.That(index, Is.GreaterThanOrEqualTo(0));
+
+            choices.value = index;
+
+            ContentEditorMessageRowView row =
+                view.GetComponentsInChildren<ContentEditorMessageRowView>().First();
+            Assert.That(
+                row.Message.Element("BackgroundImageKey").Value,
+                Is.EqualTo("ships_arrived")
+            );
+            Assert.That(
+                row.GetComponentsInChildren<RawImage>()
+                    .Single(image => image.name == "Thumbnail")
+                    .texture,
+                Is.SameAs(assets.GetTexture(theme.GetDetailImagePath("ships_arrived")))
+            );
+            Assert.That(project.Undo(), Is.True);
+            RenderForm();
+            Assert.That(
+                view.GetComponentsInChildren<ContentEditorMessageRowView>()
+                    .First()
+                    .Message.Element("BackgroundImageKey")
+                    ?.Value
+                    ?? string.Empty,
+                Is.EqualTo(original)
+            );
+        }
+
+        [TestCase("")]
+        [TestCase("not-configured")]
+        public void Render_StartingMessages_BackgroundDefaultsAndMissingKeysRemainEditable(
+            string key
+        )
+        {
+            ContentEditorTreeNode page = ConfigureMessageTheme("Alliance");
+            ContentPackEditorField title = page.Fields.First(field => field.MemberName == "Title");
+            ContentPackEditorField background = ContentPackEditorField.CreateOptional(
+                title.Record,
+                title.XmlElement.Parent,
+                "BackgroundImageKey",
+                typeof(string)
+            );
+            project.SetField(background, key);
+            string before = background.Record.Catalog.Document.Text;
+            SelectPage(page);
+            RenderSection("Messages");
+
+            ContentEditorMessageRowView row =
+                view.GetComponentsInChildren<ContentEditorMessageRowView>().First();
+            RawImage thumbnail = row.GetComponentsInChildren<RawImage>()
+                .Single(image => image.name == "Thumbnail");
+            if (key.Length == 0)
+            {
+                MessagesWindowTheme theme = ContentEditorPresentation
+                    .GetFactionTheme(
+                        page.RelatedRecords.Single(record => record.Kind == nameof(FactionTheme))
+                    )
+                    .StrategyWindows.Messages;
+                Assert.That(
+                    thumbnail.texture,
+                    Is.SameAs(assets.GetTexture(theme.GetDetailImagePath("advice")))
+                );
+            }
+            else
+            {
+                Assert.That(thumbnail.enabled, Is.False);
+                Assert.That(
+                    row.GetComponentsInChildren<TMP_Text>().Any(text => text.text == "No image"),
+                    Is.True
+                );
+                Assert.That(
+                    view.GetComponentsInChildren<ContentEditorFieldView>()
+                        .Single(control => control.Field.MemberName == "BackgroundImageKey")
+                        .Field.Value,
+                    Is.EqualTo(key)
+                );
+            }
+            Assert.That(background.Record.Catalog.Document.Text, Is.EqualTo(before));
+        }
+
+        [Test]
+        public void Render_StartingMessages_ExplicitDisplayImageOverridesTheThemeBackground()
+        {
+            ContentEditorTreeNode page = ConfigureMessageTheme("Alliance");
+            ContentPackEditorField title = page.Fields.First(field => field.MemberName == "Title");
+            MessagesWindowTheme theme = ContentEditorPresentation
+                .GetFactionTheme(
+                    page.RelatedRecords.Single(record => record.Kind == nameof(FactionTheme))
+                )
+                .StrategyWindows.Messages;
+            string address = theme.GetDetailImagePath("ships_arrived");
+            ContentPackEditorField image = ContentPackEditorField.CreateOptional(
+                title.Record,
+                title.XmlElement.Parent,
+                "DisplayImagePath",
+                typeof(string)
+            );
+            project.SetField(image, address);
+            SelectPage(page);
+            RenderSection("Messages");
+
+            RawImage thumbnail = view.GetComponentsInChildren<ContentEditorMessageRowView>()
+                .First()
+                .GetComponentsInChildren<RawImage>()
+                .Single(item => item.name == "Thumbnail");
+
+            Assert.That(thumbnail.texture, Is.SameAs(assets.GetTexture(address)));
+        }
+
+        [Test]
+        public void Render_StartingMessages_LeavingPageRestoresFullInspectorViewport()
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find("factions/Alliance"));
+            RenderSection("Messages");
+
+            RenderSection("Ship names");
+
+            RectInt rect = UILayout.GetSourceRect(
+                view.GetComponent<ScrollAreaLayout>().ScrollArea.ScrollRoot
+            );
+            Assert.That(rect.x, Is.Zero);
+            Assert.That(rect.y, Is.Zero);
+            Assert.That(view.GetComponentsInChildren<ContentEditorMessageRowView>(), Is.Empty);
         }
 
         [Test]
@@ -2437,6 +3796,9 @@ namespace Rebellion.Tests.ContentEditor.UI
             ContentEditorTreeNode difficulty = pages.Single(node => node.Caption == "Difficulty");
             Assert.IsTrue(
                 difficulty.Fields.Any(field => field.MemberName == "MissionSuccessChancePoints")
+            );
+            Assert.IsTrue(
+                difficulty.Fields.Any(field => field.MemberName == "ResearchSpeedPercent")
             );
             Assert.IsFalse(
                 pages
@@ -3890,7 +5252,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .First(record => record.Kind == kind && record.Catalog.Faction == "Alliance");
             SelectRecord(unit);
             RenderSection("Artwork");
-            ScrollAreaLayout fields = view.GetComponentsInChildren<ScrollAreaLayout>(true).Single();
+            ScrollAreaLayout fields = view.GetComponent<ScrollAreaLayout>();
             ((RectTransform)fields.transform).SetSizeWithCurrentAnchors(
                 RectTransform.Axis.Vertical,
                 240
@@ -4604,7 +5966,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void Render_UnitArtworkWithStates_ShowsCombinedTravelAndDamageLayers()
+        public void Render_StarfighterArtworkWithStates_DrawsTravelAndDamageBehindHull()
         {
             ContentPackEditorRecord unit = project
                 .GetCatalogs()
@@ -4637,8 +5999,8 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.IsNotNull(entity.texture);
             Assert.IsNotNull(travel.texture);
             Assert.IsNotNull(damage.texture);
-            Assert.Less(entity.transform.GetSiblingIndex(), travel.transform.GetSiblingIndex());
             Assert.Less(travel.transform.GetSiblingIndex(), damage.transform.GetSiblingIndex());
+            Assert.Less(damage.transform.GetSiblingIndex(), entity.transform.GetSiblingIndex());
             Assert.IsTrue(
                 view.GetComponentsInChildren<TMP_Text>()
                     .Any(label =>
@@ -5105,8 +6467,7 @@ namespace Rebellion.Tests.ContentEditor.UI
 
                     Assert.AreSame(expected, opened, target.name);
                     Canvas.ForceUpdateCanvases();
-                    ScrollAreaLayout fields = view.GetComponentsInChildren<ScrollAreaLayout>(true)
-                        .Single();
+                    ScrollAreaLayout fields = view.GetComponent<ScrollAreaLayout>();
                     if (expected.Group == nameof(FactionTheme.ColorScheme))
                     {
                         ContentEditorColorPickerView picker =
@@ -5769,13 +7130,13 @@ namespace Rebellion.Tests.ContentEditor.UI
                 assets.GetTexture(factionTheme.GalaxyBackground.ImagePath),
                 sectorPreview.GetComponent<RawImage>().texture
             );
-            Assert.IsFalse(
+            Assert.IsTrue(
                 sectorPreview
                     .GetComponentsInChildren<ContentEditorArtworkEditTarget>()
                     .Any(target =>
                         target.Field?.Value == factionTheme.GalaxyBackground.DestroyedPlanetIconPath
                     ),
-                "Shared planet artwork must not masquerade as a faction-owned edit target."
+                "The faction theme can assign a different image without editing the shared file."
             );
             Assert.AreSame(
                 fleetOverlay,
@@ -6187,7 +7548,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .GetComponentsInChildren<RawImage>()
                 .Single(image => image.name == "AllDatabasesTabButtonImage");
             Assert.IsNotNull(allDatabasesTab.texture);
-            Assert.IsNull(allDatabasesTab.GetComponent<ContentEditorArtworkEditTarget>());
+            Assert.IsNotNull(allDatabasesTab.GetComponent<ContentEditorArtworkEditTarget>());
             RawImage facilitiesTab = encyclopediaWindow
                 .GetComponentsInChildren<RawImage>()
                 .Single(image => image.name == "FacilitiesTabButtonImage");
@@ -6206,7 +7567,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             ConstructionWindowView constructionWindow =
                 view.GetComponentInChildren<ConstructionWindowView>();
             Assert.IsNotNull(facilityWindow);
-            Assert.IsNull(constructionWindow);
+            Assert.IsNotNull(constructionWindow);
             Assert.Greater(facilityWindow.transform.localScale.x, 1f);
 
             SelectArtworkSurface("Strategy view");
@@ -6369,9 +7730,9 @@ namespace Rebellion.Tests.ContentEditor.UI
                 assets.GetTexture(factionTheme.GalaxyBackground.ImagePath),
                 galaxyBackground.texture
             );
-            Assert.IsNull(
+            Assert.IsNotNull(
                 galaxyBackground.GetComponent<ContentEditorArtworkEditTarget>(),
-                "A shared galaxy backdrop must not masquerade as faction-owned artwork."
+                "The faction theme owns its galaxy background assignment."
             );
             RectInt galaxyRect = UILayout.GetSourceRect(galaxyBackground.rectTransform);
             Assert.GreaterOrEqual(galaxyRect.xMin, strategySourceRect.xMin);
@@ -6838,6 +8199,82 @@ namespace Rebellion.Tests.ContentEditor.UI
                 ?? page.Fields?.FirstOrDefault()?.Record;
             section = "General";
             RenderForm();
+        }
+
+        /// <summary>
+        /// Gives the small authoring fixture explicit message artwork for the selected faction.
+        /// </summary>
+        /// <param name="faction">The recipient faction.</param>
+        /// <returns>The refreshed faction page.</returns>
+        private ContentEditorTreeNode ConfigureMessageTheme(string faction)
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            ContentEditorTreeNode page = navigation.Find("factions/" + faction);
+            ContentPackEditorRecord theme = page.RelatedRecords.Single(record =>
+                record.Kind == nameof(FactionTheme)
+            );
+            XDocument xml = XDocument.Parse(theme.Catalog.Document.Text);
+            XElement root = xml.Descendants(nameof(FactionTheme)).Single();
+            XElement windows = root.Element("StrategyWindows");
+            if (windows == null)
+            {
+                windows = new XElement("StrategyWindows");
+                root.Add(windows);
+            }
+            windows.Add(
+                new XElement(
+                    "Messages",
+                    new XElement(
+                        "DetailImages",
+                        new XElement(
+                            "MessageDetailImageTheme",
+                            new XElement("Key", "advice"),
+                            new XElement(
+                                "ImagePath",
+                                "Pack/Factions/" + faction + "/Strategy/Messages/Images/advice"
+                            )
+                        ),
+                        new XElement(
+                            "MessageDetailImageTheme",
+                            new XElement("Key", "ships_arrived"),
+                            new XElement(
+                                "ImagePath",
+                                "Pack/Factions/"
+                                    + faction
+                                    + "/Strategy/Messages/Images/units-arrive"
+                            )
+                        )
+                    )
+                )
+            );
+            project.SetDocumentText(theme.Catalog.Document, xml.ToString());
+            navigation.Render(project.GetCatalogs());
+            return navigation.Find("factions/" + faction);
+        }
+
+        /// <summary>
+        /// Adds explicit window artwork to the small editing fixture.
+        /// </summary>
+        /// <param name="category">The interface page under test.</param>
+        /// <param name="window">The authored window-theme element.</param>
+        /// <returns>The corresponding interface page with Alliance selected.</returns>
+        private ContentEditorTreeNode ConfigureInterfaceWindow(string category, XElement window)
+        {
+            ContentEditorTreeNode faction = ConfigureMessageTheme("Alliance");
+            ContentPackEditorRecord theme = faction.RelatedRecords.Single(record =>
+                record.Kind == nameof(FactionTheme)
+            );
+            XDocument document = XDocument.Parse(theme.Catalog.Document.Text);
+            XElement themeElement = document.Descendants(nameof(FactionTheme)).Single();
+            XElement strategy = themeElement.Element("StrategyWindows");
+            strategy.Element(window.Name)?.Remove();
+            strategy.Add(window);
+            project.SetDocumentText(theme.Catalog.Document, document.ToString());
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            view.SetInterfaceScope(theme.Key);
+            return navigation.Find(ContentEditorContentSections.GetInterfacePageKey(category));
         }
 
         /// <summary>

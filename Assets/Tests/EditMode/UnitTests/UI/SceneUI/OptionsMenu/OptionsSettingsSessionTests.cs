@@ -133,6 +133,60 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         }
 
         [Test]
+        public void ToggleChatSounds_Disabled_MarksSessionDirty()
+        {
+            _session.ToggleChatSounds();
+
+            Assert.IsFalse(_session.Audio.ChatSoundsEnabled);
+            Assert.IsTrue(_session.IsDirty);
+        }
+
+        [Test]
+        public void ToggleChatSounds_ReturnedToSnapshot_ClearsDirtyState()
+        {
+            _session.ToggleChatSounds();
+            _session.ToggleChatSounds();
+
+            Assert.IsFalse(_session.IsDirty);
+        }
+
+        [Test]
+        public void Revert_ChatSoundsChanged_RestoresPreference()
+        {
+            _session.ToggleChatSounds();
+
+            _session.Revert();
+
+            Assert.IsTrue(_session.Audio.ChatSoundsEnabled);
+            Assert.IsFalse(_session.IsDirty);
+        }
+
+        [Test]
+        public void Commit_ChatSoundsDisabled_PersistsPreferenceWithRuntimeVolumes()
+        {
+            _session.ToggleChatSounds();
+
+            _session.Commit();
+
+            UserSettingsManager reopened = new(null, _displayManager, null, _settingsPath);
+            Assert.IsFalse(reopened.Load().Audio.ChatSoundsEnabled);
+            Assert.IsFalse(_session.Audio.ChatSoundsEnabled);
+            Assert.IsFalse(_session.IsDirty);
+        }
+
+        [Test]
+        public void RestoreDefaults_AudioSelected_EnablesChatSounds()
+        {
+            _session.ToggleChatSounds();
+            _session.Commit();
+
+            _session.RestoreDefaults(OptionsMenuTab.Audio);
+
+            Assert.IsTrue(_session.Audio.ChatSoundsEnabled);
+            Assert.IsTrue(_session.IsDirty);
+        }
+
+        [Test]
         public void MarkInputChanged_UnrecoverableInput_DoesNotMarkInputDirty()
         {
             InputAction action = _inputManager.Asset.FindAction("Strategy/ShowTroopers", true);

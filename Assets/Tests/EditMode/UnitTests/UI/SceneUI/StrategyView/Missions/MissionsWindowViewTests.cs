@@ -41,6 +41,108 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Missions
         }
 
         [Test]
+        public void ApplyLayout_CustomRegions_ResizesListsHitAreasAndTargetSlot()
+        {
+            _view.ApplyLayout(
+                new MissionsWindowLayout
+                {
+                    MissionListArea = new SourceRectLayout
+                    {
+                        X = 8,
+                        Y = 30,
+                        Width = 85,
+                        Height = 220,
+                    },
+                    ParticipantListArea = new SourceRectLayout
+                    {
+                        X = 108,
+                        Y = 160,
+                        Width = 110,
+                        Height = 120,
+                    },
+                    TargetImageArea = new SourceRectLayout
+                    {
+                        X = 130,
+                        Y = 40,
+                        Width = 60,
+                        Height = 30,
+                    },
+                    AgentsTabArea = new SourceRectLayout
+                    {
+                        X = 105,
+                        Y = 125,
+                        Width = 50,
+                        Height = 24,
+                    },
+                    DecoysTabArea = new SourceRectLayout
+                    {
+                        X = 165,
+                        Y = 125,
+                        Width = 50,
+                        Height = 24,
+                    },
+                }
+            );
+
+            _view.Render(
+                CreateRenderData(
+                    true,
+                    new[] { CreateMission("Diplomacy", true) },
+                    new[] { CreateParticipant("Leia") }
+                )
+            );
+
+            Assert.That(
+                _view.LayoutRegions[nameof(MissionsWindowLayout.TargetImageArea)],
+                Is.EqualTo(new RectInt(130, 40, 60, 30))
+            );
+            Assert.That(
+                _view.LayoutRegions[nameof(MissionsWindowLayout.DecoysTabArea)],
+                Is.EqualTo(new RectInt(165, 125, 50, 24))
+            );
+            ScrollAreaView list = FindComponent<ScrollAreaView>("MissionListScrollArea");
+            Assert.That(list.ViewportWidth, Is.EqualTo(85));
+            Assert.That(list.ViewportHeight, Is.EqualTo(220));
+            MissionListRowView row = _view.GetComponentsInChildren<MissionListRowView>().Single();
+            Assert.That(
+                row.GetComponentsInChildren<RawImage>()
+                    .Single(image => image.name == "HitAreaImage")
+                    .rectTransform.rect.width,
+                Is.EqualTo(list.ViewportWidth)
+            );
+            RectInt image = UILayout.GetSourceRect(
+                FindComponent<RawImage>("TargetImage").rectTransform
+            );
+            Assert.That(image.xMin, Is.GreaterThanOrEqualTo(130));
+            Assert.That(image.yMin, Is.GreaterThanOrEqualTo(40));
+            Assert.That(image.xMax, Is.LessThanOrEqualTo(190));
+            Assert.That(image.yMax, Is.LessThanOrEqualTo(70));
+        }
+
+        [Test]
+        public void ApplyLayout_ClearedOverrides_RestoresAuthoredRegions()
+        {
+            _view.ApplyLayout(null);
+            var original = _view.LayoutRegions.ToArray();
+            _view.ApplyLayout(
+                new MissionsWindowLayout
+                {
+                    TargetImageArea = new SourceRectLayout
+                    {
+                        X = 20,
+                        Y = 20,
+                        Width = 60,
+                        Height = 60,
+                    },
+                }
+            );
+
+            _view.ApplyLayout(null);
+
+            CollectionAssert.AreEquivalent(original, _view.LayoutRegions);
+        }
+
+        [Test]
         public void Render_NullData_ThrowsArgumentNullException()
         {
             Assert.Throws<ArgumentNullException>(() => _view.Render(null));

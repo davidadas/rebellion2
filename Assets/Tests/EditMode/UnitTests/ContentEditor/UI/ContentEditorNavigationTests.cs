@@ -157,12 +157,176 @@ namespace Rebellion.Tests.ContentEditor.UI
             CollectionAssert.AreEqual(
                 new[]
                 {
-                    "Main Menu",
-                    "Planet Sector Window",
-                    "Planet Window Header",
-                    "Confirmation Window",
+                    "Main menu",
+                    "Planet sector window",
+                    "Planet window header",
+                    "Confirmation window",
                 },
-                navigation.Find("interfaces").Children.Select(node => node.Caption)
+                navigation
+                    .Find("interfaces")
+                    .Children.Where(node =>
+                        node.InterfaceCategory == null
+                        || node.Key == ContentEditorContentSections.PlanetSectorWindowPageKey
+                    )
+                    .Select(node => node.Caption)
+            );
+        }
+
+        [Test]
+        public void Render_InterfaceSurface_ContainsOnlyFieldsForThatWindow()
+        {
+            ContentPackEditorProject project = ContentEditorTestData.CreateProject(directory);
+            ContentPackEditorRecord theme = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.Kind == nameof(FactionTheme));
+            XDocument document = XDocument.Parse(theme.Catalog.Document.Text);
+            document
+                .Descendants(nameof(FactionTheme))
+                .First()
+                .Add(
+                    new XElement(
+                        "StrategyWindows",
+                        new XElement(
+                            "Defense",
+                            new XElement(
+                                "PersonnelTab",
+                                new XElement("ActiveImagePath", "Pack/Shared/personnel")
+                            )
+                        )
+                    )
+                );
+            project.SetDocumentText(theme.Catalog.Document, document.ToString());
+            string before = theme.Catalog.Document.Text;
+            ContentEditorNavigation navigation = new();
+
+            navigation.Render(project.GetCatalogs());
+
+            ContentEditorTreeNode page = navigation.Find(
+                ContentEditorContentSections.GetInterfacePageKey("Defense window")
+            );
+            Assert.That(page, Is.Not.Null);
+            Assert.That(page.Fields, Is.Not.Empty);
+            Assert.That(
+                page.Fields.All(field =>
+                    ContentEditorContentSections.FactionArtworkCategory(field) == "Defense window"
+                ),
+                Is.True
+            );
+            Assert.That(
+                page.RelatedRecords.All(record => record.Kind == nameof(FactionTheme)),
+                Is.True
+            );
+            Assert.That(theme.Catalog.Document.Text, Is.EqualTo(before));
+        }
+
+        [Test]
+        public void Render_MissionArtwork_KeepsDefaultAndFactionFieldsWithTheirMission()
+        {
+            ContentPackEditorProject project = ContentEditorTestData.CreateProject(directory);
+            ContentPackEditorRecord[] themes = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .Where(record => record.Kind == nameof(FactionTheme))
+                .ToArray();
+            ContentPackEditorRecord defaults = ContentEditorPresentation.GetNeutralThemeRecord(
+                project.GetCatalogs()
+            );
+            defaults.Element.SetElementValue("MissionIcons", null);
+            defaults.Element.Add(
+                XElement.Parse(
+                    "<MissionIcons><Icons><MissionIconTheme><Key>ResearchFacilityDesign</Key>"
+                        + "<LargeImagePath>Pack/default-research</LargeImagePath>"
+                        + "</MissionIconTheme></Icons></MissionIcons>"
+                )
+            );
+            string before = defaults.Element.ToString();
+            ContentEditorNavigation navigation = new();
+
+            navigation.Render(project.GetCatalogs());
+
+            ContentEditorTreeNode research = navigation.Find("missions/ResearchFacilityDesign");
+            Assert.That(research, Is.Not.Null);
+            Assert.That(
+                research.Fields.Any(field => field.Value == "Pack/default-research"),
+                Is.True
+            );
+            ContentEditorTreeNode diplomacy = navigation.Find("missions/Diplomacy");
+            ContentPackEditorField[] artwork = diplomacy
+                .Fields.Where(ContentEditorContentSections.IsFactionMissionIcon)
+                .ToArray();
+            Assert.That(
+                artwork.Select(field => field.Record).Distinct().Count(),
+                Is.EqualTo(themes.Count(theme => theme != defaults))
+            );
+            Assert.That(
+                artwork.Count(field => field.MemberName == nameof(MissionIconTheme.SmallImagePath)),
+                Is.EqualTo(themes.Count(theme => theme != defaults))
+            );
+            Assert.That(
+                navigation
+                    .Find("interfaces")
+                    .Children.SelectMany(page =>
+                        page.Fields ?? Array.Empty<ContentPackEditorField>()
+                    )
+                    .Any(ContentEditorContentSections.IsFactionMissionIcon),
+                Is.False
+            );
+            Assert.That(
+                navigation.FindFieldPage(
+                    research.Fields.Single(field => field.Value == "Pack/default-research")
+                ),
+                Is.SameAs(research)
+            );
+            Assert.That(defaults.Element.ToString(), Is.EqualTo(before));
+        }
+
+        [Test]
+        public void Render_MapMarkersAndSaveAnimation_PlacesArtworkWithItsOwner()
+        {
+            ContentPackEditorProject project = ContentEditorTestData.CreateProject(directory);
+            ContentPackEditorRecord defaults = ContentEditorPresentation.GetNeutralThemeRecord(
+                project.GetCatalogs()
+            );
+            defaults.Element.SetElementValue("GalaxyBackground", null);
+            defaults.Element.Add(
+                XElement.Parse(
+                    "<GalaxyBackground><PlanetIcons><Small>Pack/neutral-marker</Small>"
+                        + "</PlanetIcons></GalaxyBackground>"
+                )
+            );
+            ContentPackEditorRecord faction = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.Kind == nameof(FactionTheme) && record != defaults);
+            faction.Element.SetElementValue("SaveIndicatorAnimation", null);
+            faction.Element.Add(
+                XElement.Parse(
+                    "<SaveIndicatorAnimation><ImagePath>Pack/saving</ImagePath></SaveIndicatorAnimation>"
+                )
+            );
+            ContentEditorNavigation navigation = new();
+
+            navigation.Render(project.GetCatalogs());
+
+            ContentEditorTreeNode markers = navigation.Find("galaxy/map-icons");
+            Assert.That(navigation.Find("galaxy").Children, Does.Contain(markers));
+            Assert.That(markers.Fields.Single().Value, Is.EqualTo("Pack/neutral-marker"));
+            Assert.That(markers.InterfaceCategory, Is.Null);
+            Assert.That(navigation.FindFieldPage(markers.Fields.Single()), Is.SameAs(markers));
+            Assert.That(
+                navigation
+                    .Find(ContentEditorContentSections.GetInterfacePageKey("Strategy view"))
+                    .Fields.Any(field => field.Value == "Pack/saving"),
+                Is.True
+            );
+            Assert.That(
+                navigation.Find("interfaces").Children.Select(page => page.Caption),
+                Has.None.EqualTo("Other artwork")
+            );
+            Assert.That(
+                navigation.Find("interfaces").Children.Select(page => page.Caption),
+                Has.None.EqualTo("Galaxy map icons")
             );
         }
 

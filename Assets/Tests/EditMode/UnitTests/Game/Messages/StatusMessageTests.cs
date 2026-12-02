@@ -86,14 +86,12 @@ namespace Rebellion.Tests.Game.Messages
             Assert.IsFalse(message.NotificationAcknowledged);
         }
 
-        [Test]
-        public void SerializeAndDeserialize_StatusMessage_MaintainsConcreteType()
+        [TestCase(MessageType.Advice)]
+        [TestCase(MessageType.Chat)]
+        [TestCase(MessageType.Story)]
+        public void SerializeAndDeserialize_StatusMessage_MaintainsConcreteType(MessageType type)
         {
-            StatusMessage message = new StatusMessage(
-                MessageType.Advice,
-                "Advice title",
-                "Advice body"
-            )
+            StatusMessage message = new StatusMessage(type, "Advice title", "Advice body")
             {
                 MissionInstanceID = "mission-1",
                 MissionContinuationPending = true,

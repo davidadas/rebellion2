@@ -57,7 +57,54 @@ public sealed class DefenseWindowView : MonoBehaviour, IPointerClickHandler, IDr
     private DefenseWindowTab renderedActiveTab = DefenseWindowTab.Personnel;
     private bool renderedAnyItems;
     private bool scrollEventsBound;
+    private int? authoredItemColumnCount;
     private UnityAction[] tabListeners = Array.Empty<UnityAction>();
+
+    private readonly Dictionary<RectTransform, RectInt> layoutDefaults = new();
+    private readonly Dictionary<
+        TMP_Text,
+        (TextOverflowModes Overflow, TextWrappingModes Wrapping)
+    > textDefaults = new();
+
+    /// <summary>
+    /// Gets the bounds of the Defense window's editable regions.
+    /// </summary>
+    public IReadOnlyDictionary<string, RectInt> LayoutRegions =>
+        new Dictionary<string, RectInt>
+        {
+            [nameof(DefenseWindowLayout.UnitListArea)] = UILayout.GetSourceRect(
+                (RectTransform)itemsScrollArea.transform,
+                transform
+            ),
+            [nameof(DefenseWindowLayout.TabTitleArea)] = UILayout.GetSourceRect(
+                tabTitleTextField.rectTransform,
+                transform
+            ),
+            [nameof(DefenseWindowLayout.GarrisonTextArea)] = UILayout.GetSourceRect(
+                garrisonRequirementTextField.rectTransform,
+                transform
+            ),
+            [nameof(DefenseWindowLayout.PersonnelTabArea)] = UILayout.GetSourceRect(
+                tabImages[0].rectTransform,
+                transform
+            ),
+            [nameof(DefenseWindowLayout.TroopTabArea)] = UILayout.GetSourceRect(
+                tabImages[1].rectTransform,
+                transform
+            ),
+            [nameof(DefenseWindowLayout.FighterTabArea)] = UILayout.GetSourceRect(
+                tabImages[2].rectTransform,
+                transform
+            ),
+            [nameof(DefenseWindowLayout.ShieldTabArea)] = UILayout.GetSourceRect(
+                tabImages[3].rectTransform,
+                transform
+            ),
+            [nameof(DefenseWindowLayout.BatteryTabArea)] = UILayout.GetSourceRect(
+                tabImages[4].rectTransform,
+                transform
+            ),
+        };
 
     /// <summary>
     /// Occurs when the view is destroyed.
@@ -115,6 +162,75 @@ public sealed class DefenseWindowView : MonoBehaviour, IPointerClickHandler, IDr
     /// Gets the item column count.
     /// </summary>
     internal int ItemColumnCount => Mathf.Max(1, itemsGridLayout.constraintCount);
+
+    /// <summary>
+    /// Applies optional tab, label, and unit-list bounds.
+    /// </summary>
+    /// <param name="layout">The owning faction's optional window layout.</param>
+    public void ApplyLayout(DefenseWindowLayout layout)
+    {
+        SourceRectLayout unitList = layout?.UnitListArea;
+        RectInt template = UILayout.GetSourceRect((RectTransform)itemCardTemplate.transform);
+        int cardWidth = Mathf.Max(
+            itemCardTemplate.GetSelectionBounds().xMax - template.x,
+            UILayout.GetSourceRect(itemCardTemplate.NameTextField.rectTransform).xMax
+        );
+        float columnStride = itemsGridLayout.cellSize.x + itemsGridLayout.spacing.x;
+        int padding = itemsGridLayout.padding.horizontal;
+        itemsScrollArea.ApplySourceLayout(unitList, cardWidth + padding);
+        authoredItemColumnCount ??= itemsGridLayout.constraintCount;
+        itemsGridLayout.constraintCount =
+            unitList == null
+                ? authoredItemColumnCount.Value
+                : 1
+                    + Mathf.FloorToInt(
+                        (itemsScrollArea.ViewportWidth - padding - cardWidth) / columnStride
+                    );
+        UILayout.ApplyTextLayout(
+            tabTitleTextField,
+            layout?.TabTitleArea,
+            layoutDefaults,
+            textDefaults,
+            transform
+        );
+        UILayout.ApplyTextLayout(
+            garrisonRequirementTextField,
+            layout?.GarrisonTextArea,
+            layoutDefaults,
+            textDefaults,
+            transform
+        );
+        UILayout.ApplySourceLayout(
+            tabImages[0].rectTransform,
+            layout?.PersonnelTabArea,
+            layoutDefaults,
+            transform
+        );
+        UILayout.ApplySourceLayout(
+            tabImages[1].rectTransform,
+            layout?.TroopTabArea,
+            layoutDefaults,
+            transform
+        );
+        UILayout.ApplySourceLayout(
+            tabImages[2].rectTransform,
+            layout?.FighterTabArea,
+            layoutDefaults,
+            transform
+        );
+        UILayout.ApplySourceLayout(
+            tabImages[3].rectTransform,
+            layout?.ShieldTabArea,
+            layoutDefaults,
+            transform
+        );
+        UILayout.ApplySourceLayout(
+            tabImages[4].rectTransform,
+            layout?.BatteryTabArea,
+            layoutDefaults,
+            transform
+        );
+    }
 
     /// <summary>
     /// Verifies the authored hierarchy and binds local controls.

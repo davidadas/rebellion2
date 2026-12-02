@@ -47,6 +47,9 @@ public sealed class ScrollAreaView : MonoBehaviour
     private float scrollVelocity;
     private bool hasContentLayout;
     private bool updatingScrollbar;
+    private RectInt? sourceLayout;
+    private RectInt sourceViewportLayout;
+    private RectInt sourceScrollbarLayout;
 
     /// <summary>
     /// Occurs while the control is dragged.
@@ -188,6 +191,52 @@ public sealed class ScrollAreaView : MonoBehaviour
             scrollbarSize.y
         );
         SetScrollbarChildrenLayout(scrollbarSize.x, scrollbarSize.y);
+    }
+
+    /// <summary>
+    /// Moves and resizes the whole scroll region while preserving its authored scrollbar margins.
+    /// </summary>
+    /// <param name="layout">The optional source rectangle, or null to restore the authored region.</param>
+    /// <param name="minimumViewportWidth">The width required by fixed-size content, when supplied.</param>
+    public void ApplySourceLayout(SourceRectLayout layout, int minimumViewportWidth = 0)
+    {
+        VerifyRequiredReferences();
+        RectTransform root = (RectTransform)transform;
+        if (!sourceLayout.HasValue)
+        {
+            sourceLayout = UILayout.GetSourceRect(root);
+            sourceViewportLayout = UILayout.GetSourceRect(ScrollRoot);
+            sourceScrollbarLayout = UILayout.GetSourceRect((RectTransform)scrollbar.transform);
+        }
+        RectInt original = sourceLayout.Value;
+        int minimumWidth =
+            minimumViewportWidth > 0
+                ? Mathf.Max(1, minimumViewportWidth + original.width - sourceViewportLayout.width)
+                : 1;
+        RectInt area =
+            layout == null
+                ? original
+                : new RectInt(
+                    layout.X,
+                    layout.Y,
+                    Mathf.Max(minimumWidth, layout.Width),
+                    Mathf.Max(1, layout.Height)
+                );
+        UILayout.SetSourceRect(root, area.x, area.y, area.width, area.height);
+        int widthChange = area.width - original.width;
+        int heightChange = area.height - original.height;
+        SetLayout(
+            sourceViewportLayout.position,
+            new Vector2(
+                Mathf.Max(1, sourceViewportLayout.width + widthChange),
+                Mathf.Max(1, sourceViewportLayout.height + heightChange)
+            ),
+            new Vector2(sourceScrollbarLayout.x + widthChange, sourceScrollbarLayout.y),
+            new Vector2(
+                sourceScrollbarLayout.width,
+                Mathf.Max(1, sourceScrollbarLayout.height + heightChange)
+            )
+        );
     }
 
     /// <summary>

@@ -103,6 +103,60 @@ public sealed class FleetWindowView : MonoBehaviour, IPointerClickHandler, IDrop
     private TextMeshProUGUI renameSourceTextField;
     private bool scrollEventsBound;
 
+    private readonly Dictionary<RectTransform, RectInt> layoutDefaults = new();
+    private readonly Dictionary<
+        TMP_Text,
+        (TextOverflowModes Overflow, TextWrappingModes Wrapping)
+    > textDefaults = new();
+
+    /// <summary>
+    /// Gets the effective bounds of the window's editable controls.
+    /// </summary>
+    public IReadOnlyDictionary<string, RectInt> LayoutRegions =>
+        new Dictionary<string, RectInt>
+        {
+            [nameof(FleetWindowLayout.FleetListArea)] = UILayout.GetSourceRect(
+                (RectTransform)fleetListScrollArea.transform,
+                transform
+            ),
+            [nameof(FleetWindowLayout.UnitListArea)] = UILayout.GetSourceRect(
+                (RectTransform)detailItemsScrollArea.transform,
+                transform
+            ),
+            [nameof(FleetWindowLayout.NameArea)] = UILayout.GetSourceRect(
+                fleetNameTextField.rectTransform,
+                transform
+            ),
+            [nameof(FleetWindowLayout.CapacityLeftArea)] = UILayout.GetSourceRect(
+                capacityLeftTextField.rectTransform,
+                transform
+            ),
+            [nameof(FleetWindowLayout.CapacityRightArea)] = UILayout.GetSourceRect(
+                capacityRightTextField.rectTransform,
+                transform
+            ),
+            [nameof(FleetWindowLayout.BannerArea)] = UILayout.GetSourceRect(
+                bannerImage.rectTransform,
+                transform
+            ),
+            [nameof(FleetWindowLayout.CapitalShipsTabArea)] = UILayout.GetSourceRect(
+                tabImages[0].rectTransform,
+                transform
+            ),
+            [nameof(FleetWindowLayout.StarfightersTabArea)] = UILayout.GetSourceRect(
+                tabImages[1].rectTransform,
+                transform
+            ),
+            [nameof(FleetWindowLayout.RegimentsTabArea)] = UILayout.GetSourceRect(
+                tabImages[2].rectTransform,
+                transform
+            ),
+            [nameof(FleetWindowLayout.PersonnelTabArea)] = UILayout.GetSourceRect(
+                tabImages[3].rectTransform,
+                transform
+            ),
+        };
+
     /// <summary>
     /// Occurs when the view is destroyed.
     /// </summary>
@@ -187,6 +241,78 @@ public sealed class FleetWindowView : MonoBehaviour, IPointerClickHandler, IDrop
     /// Occurs when a tab request is raised.
     /// </summary>
     internal event Action<FleetWindowView, FleetWindowTab> TabRequested;
+
+    /// <summary>
+    /// Applies optional content bounds and restores authored defaults for unset controls.
+    /// </summary>
+    /// <param name="layout">The owning theme's optional window layout.</param>
+    public void ApplyLayout(FleetWindowLayout layout)
+    {
+        fleetListScrollArea.ApplySourceLayout(layout?.FleetListArea);
+        detailItemsScrollArea.ApplySourceLayout(
+            layout?.UnitListArea,
+            UILayout.GetSourceRect((RectTransform)detailItemTemplate.transform).width
+        );
+        UILayout.ApplyTextLayout(
+            fleetNameTextField,
+            layout?.NameArea,
+            layoutDefaults,
+            textDefaults,
+            transform
+        );
+        UILayout.ApplyTextLayout(
+            capacityLeftTextField,
+            layout?.CapacityLeftArea,
+            layoutDefaults,
+            textDefaults,
+            transform
+        );
+        UILayout.ApplyTextLayout(
+            capacityRightTextField,
+            layout?.CapacityRightArea,
+            layoutDefaults,
+            textDefaults,
+            transform
+        );
+        foreach (
+            RawImage layer in new[]
+            {
+                bannerImage,
+                bannerEnrouteOverlayImage,
+                bannerDamagedOverlayImage,
+            }
+        )
+            UILayout.ApplySourceLayout(
+                layer.rectTransform,
+                layout?.BannerArea,
+                layoutDefaults,
+                transform
+            );
+        UILayout.ApplySourceLayout(
+            tabImages[0].rectTransform,
+            layout?.CapitalShipsTabArea,
+            layoutDefaults,
+            transform
+        );
+        UILayout.ApplySourceLayout(
+            tabImages[1].rectTransform,
+            layout?.StarfightersTabArea,
+            layoutDefaults,
+            transform
+        );
+        UILayout.ApplySourceLayout(
+            tabImages[2].rectTransform,
+            layout?.RegimentsTabArea,
+            layoutDefaults,
+            transform
+        );
+        UILayout.ApplySourceLayout(
+            tabImages[3].rectTransform,
+            layout?.PersonnelTabArea,
+            layoutDefaults,
+            transform
+        );
+    }
 
     /// <summary>
     /// Verifies the authored hierarchy and binds local pointer controls.
@@ -560,7 +686,10 @@ public sealed class FleetWindowView : MonoBehaviour, IPointerClickHandler, IDrop
         UILayout.SetImageTexture(bannerEnrouteOverlayImage, data.BannerEnrouteOverlayTexture);
         UILayout.SetImageTexture(bannerDamagedOverlayImage, data.BannerDamagedOverlayTexture);
         GameplayArtworkLayout.Apply(
-            GameplayArtworkOrder.Resolve(data.BannerArtworkLayerOrder),
+            GameplayArtworkOrder.Resolve(
+                data.BannerArtworkLayerOrder,
+                GameplayArtworkOrder.ShipDefault
+            ),
             bannerImage.transform,
             bannerEnrouteOverlayImage.transform,
             bannerDamagedOverlayImage.transform
@@ -593,6 +722,7 @@ public sealed class FleetWindowView : MonoBehaviour, IPointerClickHandler, IDrop
         for (int i = 0; i < safeRows.Count; i++)
         {
             FleetListRowView row = GetFleetRowView(i);
+            row.SetAvailableWidth(fleetListScrollArea.ViewportWidth);
             row.SetIndex(i);
             row.Render(safeRows[i]);
         }

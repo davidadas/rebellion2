@@ -14,7 +14,7 @@ namespace Rebellion.Multiplayer
     /// </summary>
     public sealed partial class MultiplayerCoordinator : MonoBehaviour, IGameSessionOwner
     {
-        private const int _protocolVersion = 16;
+        private const int _protocolVersion = 17;
 
         private readonly List<MultiplayerGameListing> _games = new();
         private readonly MultiplayerSnapshotAdmission _snapshotAdmission = new();
@@ -708,6 +708,9 @@ namespace Rebellion.Multiplayer
                         break;
                     case MultiplayerMessageType.LobbyChat:
                         HandleLobbyChat(packet);
+                        break;
+                    case MultiplayerMessageType.PeerChat:
+                        HandlePeerChat(packet);
                         break;
                     case MultiplayerMessageType.StartGame:
                         HandleStartGame();

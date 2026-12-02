@@ -493,6 +493,48 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
             CollectionAssert.AreEqual(order, table.Operational.Single().ArtworkLayerOrder);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Project_PartialShipArtworkOrder_AppendsMissingShipLayers(bool saved)
+        {
+            UIContext context = CreateContext();
+            CapitalShip ship = CreateCapitalShip("ship", _playerFactionId, "Ship");
+            ship.ArtworkLayerOrder = new List<GameplayArtworkLayer> { GameplayArtworkLayer.Damage };
+            SpaceCombatResult result = new()
+            {
+                AttackerOwnerInstanceID = _playerFactionId,
+                AttackerOutcome = SpaceCombatResult.SideOutcome.Active,
+                AttackingUnits = { Capture(ship, damaged: true) },
+            };
+            BattleResultPresentation presentation = saved
+                ? BattleResultPresentation.Create(
+                    SerializationHelper.Deserialize<CombatReport>(
+                        SerializationHelper.Serialize(
+                            CombatReport.Capture(result, _playerFactionId, "Battle", "Resolved")
+                        )
+                    )
+                )
+                : BattleResultPresentation.Create(result);
+
+            BattleResultTableRenderData table = new BattleResultTableProjector().Project(
+                context,
+                presentation,
+                _playerFactionId,
+                BattleResultCategory.CapitalShips
+            );
+
+            CollectionAssert.AreEqual(
+                new[]
+                {
+                    GameplayArtworkLayer.Damage,
+                    GameplayArtworkLayer.Travel,
+                    GameplayArtworkLayer.Captured,
+                    GameplayArtworkLayer.Entity,
+                },
+                table.Operational.Single().ArtworkLayerOrder
+            );
+        }
+
         /// <summary>
         /// Creates context.
         /// </summary>

@@ -17,7 +17,12 @@ internal static class ContentEditorContentSections
             .MissionIDs.Where(id => id != MissionTypeIDs.Research)
             .Select(id => MissionIconKeys.GetMissionIconKey(id))
             .Concat(
-                new[] { MissionIconKeys.ResearchShipDesign, MissionIconKeys.ResearchTroopTraining }
+                new[]
+                {
+                    MissionIconKeys.ResearchShipDesign,
+                    MissionIconKeys.ResearchFacilityDesign,
+                    MissionIconKeys.ResearchTroopTraining,
+                }
             )
             .OrderBy(key => key, StringComparer.Ordinal)
             .ToArray();
@@ -56,6 +61,7 @@ internal static class ContentEditorContentSections
     {
         "Advisor",
         "Combat",
+        "Common controls",
         "Defense window",
         "Encyclopedia",
         "Facilities and construction",
@@ -64,16 +70,15 @@ internal static class ContentEditorContentSections
         "Messages",
         "Missions",
         "Planet sector",
-        "Shell artwork",
         "Status window",
         "Strategy view",
     };
 
     internal const string NeutralThemePageKey = "factions/neutral-theme";
+    internal const string PlanetSectorCategory = "Planet sector";
     internal const string PlanetSectorWindowPageKey = "interfaces/window-controls";
     internal const string PlanetWindowHeaderPageKey = "interfaces/planet-window-header";
     internal const string ConfirmationWindowPageKey = "interfaces/confirmation-window";
-    internal const string FacilityResearchIconsArtworkCategory = "Facility research icons";
     internal const string CutscenesSection = "Cutscenes";
 
     private static readonly string[] _factionCutsceneMembers =
@@ -143,14 +148,14 @@ internal static class ContentEditorContentSections
         && !field.IsMediaDirectory
         && (
             field.Group != nameof(FactionTheme.MissionIcons)
-            || neutral
-                == MissionIconKeys.UsesSharedArtwork(
-                    field
-                        .XmlElement.Ancestors(nameof(MissionIconTheme))
-                        .FirstOrDefault()
-                        ?.Element(nameof(MissionIconTheme.Key))
-                        ?.Value
-                )
+            || !neutral
+            || MissionIconKeys.UsesSharedArtwork(
+                field
+                    .XmlElement.Ancestors(nameof(MissionIconTheme))
+                    .FirstOrDefault()
+                    ?.Element(nameof(MissionIconTheme.Key))
+                    ?.Value
+            )
         );
 
     /// <summary>
@@ -167,7 +172,9 @@ internal static class ContentEditorContentSections
     /// <param name="field">The editable media field.</param>
     /// <returns>True for a mission icon field, including an optional unassigned image.</returns>
     internal static bool IsFactionMissionIcon(ContentPackEditorField field) =>
-        IsFactionArtworkField(field) && field.Group == nameof(FactionTheme.MissionIcons);
+        field.Record.Kind == nameof(FactionTheme)
+        && field.MediaType == ContentPackEditorMediaType.Image
+        && field.Group == nameof(FactionTheme.MissionIcons);
 
     /// <summary>
     /// Projects both icon slots for a mission, creating missing XML only when a value is assigned.
@@ -260,12 +267,44 @@ internal static class ContentEditorContentSections
         ContentPackEditorField field,
         bool neutral = false
     ) =>
-        IsFactionArtworkField(field, neutral)
+        (IsFactionArtworkField(field, neutral) || IsWindowRegionField(field))
         && field.Group != nameof(FactionTheme.ConfirmDialogTheme)
         && !IsFactionBackgroundField(field)
         && !IsUnusedUnitTileField(field)
         && !IsRemovedMixedPlanetMarker(field)
-        && (neutral ? IsNeutralInterfaceArtwork(field) : IsFactionOwnedArtworkAddress(field.Value));
+        && field.Group != nameof(FactionTheme.MissionIcons)
+        && FactionArtworkCategory(field, neutral) is not (null or "Galaxy map icons")
+        && (!neutral || IsNeutralInterfaceArtwork(field));
+
+    /// <summary>
+    /// Names the gameplay window represented by an interface page.
+    /// </summary>
+    /// <param name="category">The stable editor category.</param>
+    /// <returns>The window's user-facing name.</returns>
+    internal static string InterfaceName(string category) =>
+        category switch
+        {
+            "Advisor" => "Advisor report window",
+            "Combat" => "Combat preview",
+            "Encyclopedia" => "Galactic encyclopedia",
+            "Facilities and construction" => "Facilities and construction windows",
+            "Galactic information" => "Galactic information window",
+            "Messages" => "Messages window",
+            "Missions" => "Missions window",
+            "Planet sector" => "Planet sector window",
+            "Strategy view" => "Strategy screen",
+            _ => category,
+        };
+
+    /// <summary>
+    /// Gets the stable navigation key for a window's interface editor.
+    /// </summary>
+    /// <param name="category">The interface surface name.</param>
+    /// <returns>The corresponding interface page key.</returns>
+    internal static string GetInterfacePageKey(string category) =>
+        category == PlanetSectorCategory
+            ? PlanetSectorWindowPageKey
+            : "interfaces/surfaces/" + category.ToLowerInvariant().Replace(' ', '-');
 
     /// <summary>
     /// Selects the artwork for interfaces that use the neutral theme instead of the player's theme.
@@ -276,6 +315,7 @@ internal static class ContentEditorContentSections
         FactionArtworkCategory(field, neutral: true) switch
         {
             "Strategy view" or "Advisor" => false,
+            "Missions" or "Messages" => false,
             "Planet sector" => field.Group == nameof(FactionTheme.StrategyBookmarkIcons)
                 || (
                     field.XmlElement.Parent?.Parent?.Name.LocalName
@@ -286,6 +326,25 @@ internal static class ContentEditorContentSections
                 ),
             _ => true,
         };
+
+    /// <summary>
+    /// Identifies coordinates belonging to the supported window-region layouts.
+    /// </summary>
+    /// <param name="field">The authored coordinate or dimension.</param>
+    /// <returns>Whether the field belongs to a window's region layout.</returns>
+    internal static bool IsWindowRegionField(ContentPackEditorField field) =>
+        field.Record.Kind == nameof(FactionTheme)
+        && field.XmlElement.Parent?.Parent?.Name.LocalName is "Layout" or "ConstructionLayout"
+        && field.XmlElement.Parent.Parent.Parent?.Name.LocalName
+            is "Status"
+                or "Missions"
+                or "Messages"
+                or "Fleet"
+                or "Facility"
+                or "AdvisorReport"
+                or "Encyclopedia"
+                or "BattleAlert"
+                or "Defense";
 
     /// <summary>
     /// Identifies a coordinate stored in one of the strategy advisor's placement rectangles.
@@ -299,16 +358,6 @@ internal static class ContentEditorContentSections
             is nameof(StrategyAdvisorTheme.ProtocolSourceLayout)
                 or nameof(StrategyAdvisorTheme.DroidSourceLayout)
         && field.XmlElement.Parent.Parent?.Name.LocalName == nameof(FactionTheme.StrategyAdvisor);
-
-    /// <summary>
-    /// Reports whether an image address belongs to one faction instead of shared or application
-    /// content.
-    /// </summary>
-    /// <param name="address">The authored content address.</param>
-    /// <returns>True only for faction-scoped pack artwork.</returns>
-    internal static bool IsFactionOwnedArtworkAddress(string address) =>
-        !string.IsNullOrWhiteSpace(address)
-        && address.StartsWith("Pack/Factions/", StringComparison.Ordinal);
 
     /// <summary>
     /// Identifies serialized unit-tile images that have no interface consumer.
@@ -554,7 +603,9 @@ internal static class ContentEditorContentSections
         if (root == nameof(FactionTheme.PlanetWindowTheme))
             return PlanetWindowArtworkCategory(field);
         if (root == nameof(FactionTheme.MissionIcons))
-            return neutral ? FacilityResearchIconsArtworkCategory : "Missions";
+            return "Missions";
+        if (root == nameof(FactionTheme.SaveIndicatorAnimation))
+            return "Strategy view";
         if (root == nameof(FactionTheme.GalacticInformationDisplay))
             return "Galactic information";
         if (root is nameof(FactionTheme.StrategyAdvisor) or nameof(FactionTheme.StrategyBriefing))
@@ -576,7 +627,7 @@ internal static class ContentEditorContentSections
                 "Encyclopedia" => "Encyclopedia",
                 "Finder" => "Galactic information",
                 "AdvisorReport" => "Advisor",
-                _ => "Other artwork",
+                _ => null,
             };
         if (root is nameof(FactionTheme.StrategyBookmarkIcons))
             return "Planet sector";
@@ -588,8 +639,8 @@ internal static class ContentEditorContentSections
                 or nameof(FactionTheme.StrategyCheckboxTheme)
                 or nameof(FactionTheme.WindowTitleTheme)
         )
-            return "Shell artwork";
-        return "Other artwork";
+            return "Common controls";
+        return null;
     }
 
     /// <summary>
@@ -612,7 +663,7 @@ internal static class ContentEditorContentSections
             return "Defense window";
         if (ancestors.Contains(nameof(PlanetWindowTheme.MissionsPane)))
             return "Missions";
-        return "Other artwork";
+        return null;
     }
 
     /// <summary>
@@ -636,6 +687,9 @@ internal static class ContentEditorContentSections
             nameof(FactionTheme.MissionIcons) => MissionIconArtworkHeading(field),
             nameof(FactionTheme.StrategyWindows) => StrategyWindowArtworkHeading(field),
             nameof(FactionTheme.TacticalHUDLayout) => "Strategy view controls",
+            nameof(FactionTheme.StrategyCheckboxTheme) => "Checkboxes",
+            nameof(FactionTheme.WindowTitleTheme) => "Window title bars",
+            nameof(FactionTheme.SavedGameSlotIconImagePath) => "Save slots",
             _ => CollapseArtworkHeading(field.SectionPath, 0),
         };
         return string.IsNullOrWhiteSpace(heading) ? Array.Empty<string>() : new[] { heading };
@@ -786,8 +840,6 @@ internal static class ContentEditorContentSections
             "Planet sector" =>
                 "Destroyed planets, the composed planet-sector window, map overlays, and bookmarks.",
             "Galaxy map icons" => "Star markers for neutral planets on the galaxy map.",
-            FacilityResearchIconsArtworkCategory =>
-                "Facility research artwork used by all factions.",
             "Strategy view" =>
                 "The complete strategy interface, including its frame, controls, speed indicators, message notifications, and context menus.",
             "Defense window" =>
@@ -806,8 +858,8 @@ internal static class ContentEditorContentSections
             "Galactic information" =>
                 "Galactic-information categories, frames, close controls, and finder artwork.",
             "Advisor" => "Advisor animations, reports, objectives, and briefing artwork.",
-            "Shell artwork" =>
-                "Faction-owned save-slot icons, checkboxes, and window title artwork.",
+            "Common controls" =>
+                "Window title bars, checkboxes, and saved-game slot icons, shown with their current artwork.",
             "Default backgrounds" =>
                 "The default officer, capital-ship, and starfighter backgrounds used when a unit does not provide an override.",
             _ => "Interface artwork outside the previews.",

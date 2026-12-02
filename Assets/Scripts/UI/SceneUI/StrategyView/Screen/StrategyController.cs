@@ -69,6 +69,10 @@ public sealed class StrategyController
     private StrategyHudView strategyHud;
 
     [SerializeField]
+    private GameChatView gameChat;
+    private MultiplayerCoordinator chatCoordinator;
+
+    [SerializeField]
     private StrategyContextMenuPresenter strategyContextMenu;
 
     [SerializeField]
@@ -177,10 +181,9 @@ public sealed class StrategyController
     private string PlayerFactionId => galaxyMapController?.PlayerFactionId ?? string.Empty;
 
     /// <summary>
-    /// Gets whether the active session has a connected peer available for strategy chat.
+    /// Gets whether chat is available for the current multiplayer session.
     /// </summary>
-    bool IMessagesWindowActions.CanSendPeerChat =>
-        MultiplayerCoordinator.Instance?.CanSendPeerChat == true;
+    private bool ChatAvailable => runtime?.HasCoordinatedSession == true;
 
     /// <summary>
     /// Initializes the strategy screen for the active game and UI context.
@@ -482,6 +485,26 @@ public sealed class StrategyController
         );
         InitializeFeatureWindowControllers(fleetCommandController);
         InitializeSharedCommandControllers();
+        InitializeChatDock();
+    }
+
+    /// <summary>
+    /// Connects the reusable chat dock to the current peer connection.
+    /// </summary>
+    private void InitializeChatDock()
+    {
+        GameSession activeSession = session;
+        chatCoordinator = MultiplayerCoordinator.Instance;
+        MultiplayerCoordinator coordinator = chatCoordinator;
+        gameChat.Initialize(
+            uiContext.GetPlayerFactionTheme(),
+            async text =>
+                runtime.GetActiveGameSession() == activeSession
+                && runtime.HasCoordinatedSession
+                && coordinator != null
+                && await coordinator.SendPeerChatAsync(text),
+            cancelStack
+        );
     }
 
     /// <summary>
@@ -724,7 +747,8 @@ public sealed class StrategyController
             strategyWindowLayerView,
             strategyWindowManager,
             windowPlacementController.GetEncyclopediaWindowPosition,
-            MarkDirty
+            MarkDirty,
+            _appBootstrap.GetContentPack().Definition.EncyclopediaWindowLayout
         );
         finderWindowController = new FinderWindowController(
             () => uiContext,
@@ -899,6 +923,8 @@ public sealed class StrategyController
     /// </summary>
     private void SubscribeViewEvents()
     {
+        if (chatCoordinator != null)
+            chatCoordinator.PeerChatReceived += HandlePeerChatReceived;
         strategyWindowManager.WindowButtonRequested += HandleWindowShellButtonRequested;
         strategyWindowManager.WindowCloseRequested += HandleWindowCloseRequested;
         strategyWindowManager.WindowContextRequested += HandleWindowContextRequested;
@@ -922,6 +948,8 @@ public sealed class StrategyController
     /// </summary>
     private void UnsubscribeViewEvents()
     {
+        if (chatCoordinator != null)
+            chatCoordinator.PeerChatReceived -= HandlePeerChatReceived;
         if (strategyWindowManager != null)
         {
             strategyWindowManager.WindowButtonRequested -= HandleWindowShellButtonRequested;
@@ -1218,8 +1246,21 @@ public sealed class StrategyController
             return;
         }
 
-        if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter))
-            HandleTargetingSubmit();
+        if (
+            !UIInputFocus.IsTextEntryActive()
+            && (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter))
+        )
+        {
+            if (targetingController.IsTargeting)
+                HandleTargetingSubmit();
+            else if (
+                ChatAvailable
+                && !strategyWindowManager.HasModalWindow()
+                && _appInputController?.ShortcutsSuppressed != true
+                && _optionsMenuController?.IsOpen != true
+            )
+                gameChat.FocusInput();
+        }
 
         if (battleAlertWindowController.SyncPendingCombatWindow())
         {
@@ -1418,6 +1459,9 @@ public sealed class StrategyController
             throw new MissingReferenceException("StrategyController is missing RectTransform.");
 
         ValidateHudLayer();
+
+        if (gameChat == null)
+            throw new MissingReferenceException("Gameplay chat dock is missing.");
 
         if (strategySurface == null)
             throw new MissingReferenceException("Viewport is missing RectTransform.");
@@ -1678,6 +1722,7 @@ public sealed class StrategyController
     /// </summary>
     private void RenderWindowContent()
     {
+        RefreshChatVisibility();
         bool hasModalWindow = strategyWindowManager.HasModalWindow();
         strategyWindowLayerView.RenderModalState(briefingActive || hasModalWindow, hasModalWindow);
         advisorReportWindowController.RenderWindows();
@@ -1707,6 +1752,21 @@ public sealed class StrategyController
         contentGroup.alpha = ready ? 1f : 0f;
         contentGroup.interactable = ready;
         contentGroup.blocksRaycasts = ready;
+        RefreshChatVisibility();
+    }
+
+    /// <summary>
+    /// Shows available chat while gameplay is ready and no modal owns interaction.
+    /// </summary>
+    private void RefreshChatVisibility()
+    {
+        if (gameChat != null)
+            gameChat.gameObject.SetActive(
+                ChatAvailable
+                    && contentReady
+                    && !briefingActive
+                    && strategyWindowManager?.HasModalWindow() != true
+            );
     }
 
     /// <summary>
@@ -1978,6 +2038,7 @@ public sealed class StrategyController
     /// </summary>
     private void HandleWindowsChanged()
     {
+        RefreshChatVisibility();
         if (!restoringWindows)
             windowStateDirty = true;
     }
@@ -2107,6 +2168,22 @@ public sealed class StrategyController
         targetingController?.Cancel();
         ClearWindowMovePreview();
         MarkDirty();
+    }
+
+    /// <summary>
+    /// Presents an incoming peer message independently of campaign reports and advisor announcements.
+    /// </summary>
+    /// <param name="message">The peer-authenticated sender and unchanged text.</param>
+    private void HandlePeerChatReceived(MultiplayerChatMessage message)
+    {
+        if (runtime?.HasCoordinatedSession != true || message == null)
+            return;
+        gameChat.AddMessage(message.sender, message.text);
+        if (
+            AppBootstrap.Instance?.GetUserSettingsManager()?.Settings?.Audio?.ChatSoundsEnabled
+            == true
+        )
+            PlaySfx(StrategyUISoundPaths.ChatReceived);
     }
 
     /// <summary>
@@ -2246,6 +2323,7 @@ public sealed class StrategyController
         ResetStrategyPresentation();
         windowStateManager.Reset(uiState.Windows);
         uiContext.ReplaceGame(game);
+        InitializeChatDock();
         windowPlacementController.RefreshMovementBounds();
         PreloadStrategySfx();
         RefreshStrategyState();
@@ -2742,19 +2820,6 @@ public sealed class StrategyController
     )
     {
         return OpenMessageTarget(targetInstanceId, secondaryTargetInstanceId, locationInstanceId);
-    }
-
-    /// <summary>
-    /// Sends the submitted text through ordered peer delivery.
-    /// </summary>
-    /// <param name="rawText">The nonempty text exactly as submitted.</param>
-    /// <returns>True when the connected session accepted the message for delivery.</returns>
-    Task<bool> IMessagesWindowActions.SendPeerChatAsync(string rawText)
-    {
-        MultiplayerCoordinator coordinator = MultiplayerCoordinator.Instance;
-        return coordinator == null
-            ? Task.FromResult(false)
-            : coordinator.SendPeerChatAsync(rawText);
     }
 
     /// <summary>

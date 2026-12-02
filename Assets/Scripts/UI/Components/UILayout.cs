@@ -16,6 +16,71 @@ public static class UILayout
     public static readonly Vector2 ContentEditorReferenceSize = new(1600, 900);
 
     /// <summary>
+    /// Fits text to an overridden region while preserving its authored wrapping when unset.
+    /// </summary>
+    /// <param name="text">The text control being laid out.</param>
+    /// <param name="layout">The optional content rectangle.</param>
+    /// <param name="defaults">The owning view's authored rectangles.</param>
+    /// <param name="textDefaults">The owning view's authored overflow and wrapping modes.</param>
+    /// <param name="relativeTo">The optional window defining content coordinates.</param>
+    /// <returns>The applied source rectangle.</returns>
+    public static RectInt ApplyTextLayout(
+        TMP_Text text,
+        SourceRectLayout layout,
+        IDictionary<RectTransform, RectInt> defaults,
+        IDictionary<
+            TMP_Text,
+            (TextOverflowModes Overflow, TextWrappingModes Wrapping)
+        > textDefaults,
+        Transform relativeTo = null
+    )
+    {
+        if (!textDefaults.TryGetValue(text, out var original))
+        {
+            original = (text.overflowMode, text.textWrappingMode);
+            textDefaults.Add(text, original);
+        }
+        text.overflowMode = layout == null ? original.Overflow : TextOverflowModes.Ellipsis;
+        text.textWrappingMode = layout == null ? original.Wrapping : TextWrappingModes.Normal;
+        return ApplySourceLayout(text.rectTransform, layout, defaults, relativeTo);
+    }
+
+    /// <summary>
+    /// Applies an optional source rectangle and restores the authored bounds when it is unset.
+    /// </summary>
+    /// <param name="target">The region being laid out.</param>
+    /// <param name="layout">The optional content override.</param>
+    /// <param name="defaults">The owning view's captured authored rectangles.</param>
+    /// <param name="relativeTo">The optional window defining override coordinates.</param>
+    /// <returns>The applied source rectangle.</returns>
+    public static RectInt ApplySourceLayout(
+        RectTransform target,
+        SourceRectLayout layout,
+        IDictionary<RectTransform, RectInt> defaults,
+        Transform relativeTo = null
+    )
+    {
+        if (!defaults.TryGetValue(target, out RectInt original))
+        {
+            original = GetSourceRect(target);
+            defaults.Add(target, original);
+        }
+        RectInt area =
+            layout == null
+                ? original
+                : new RectInt(
+                    layout.X,
+                    layout.Y,
+                    Mathf.Max(1, layout.Width),
+                    Mathf.Max(1, layout.Height)
+                );
+        if (layout != null && relativeTo != null && target.parent != relativeTo)
+            area.position -= GetSourceRect((RectTransform)target.parent, relativeTo).position;
+        SetSourceRect(target, area.x, area.y, area.width, area.height);
+        return relativeTo == null ? area : GetSourceRect(target, relativeTo);
+    }
+
+    /// <summary>
     /// Resolves the screen scale of a control inside the game menu's content area.
     /// </summary>
     /// <param name="screenSize">The destination canvas size in screen pixels.</param>

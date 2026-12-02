@@ -433,6 +433,7 @@ namespace Rebellion.Tests.Game
             Assert.AreEqual(0, actual.MissionExecutionSpeedIncreasePercent);
             Assert.AreEqual(100, actual.MaintenanceCapacityPercent);
             Assert.AreEqual(100, actual.ManufacturingSpeedPercent);
+            Assert.AreEqual(100, actual.ResearchSpeedPercent);
         }
 
         [Test]
@@ -476,6 +477,7 @@ namespace Rebellion.Tests.Game
             Assert.AreEqual(0, actual.MissionExecutionSpeedIncreasePercent);
             Assert.AreEqual(100, actual.MaintenanceCapacityPercent);
             Assert.AreEqual(100, actual.ManufacturingSpeedPercent);
+            Assert.AreEqual(100, actual.ResearchSpeedPercent);
         }
 
         [Test]

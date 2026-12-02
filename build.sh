@@ -163,7 +163,7 @@ do_lint() {
         extra_args+=("-p:FrameworkPathOverride=$FRAMEWORK_PATH")
     fi
 
-    # Full compilation check — only runs locally where Unity has generated the project files.
+    # Full compilation check; only runs locally where Unity has generated the project files.
     # In CI the Unity test runner already proves compilation, so this is skipped.
     if [ -f Rebellion.App.csproj ]; then
         # Unity-generated projects reference package assemblies through Temp/bin. Populate that

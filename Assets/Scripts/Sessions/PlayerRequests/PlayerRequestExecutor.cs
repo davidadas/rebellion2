@@ -96,7 +96,6 @@ namespace Rebellion.PlayerRequests
                 _session.Game.Metadata?.IsMultiplayer == true
                 && _session.GetService<SpaceCombatCommands>().ActiveTacticalCombat != null
                 && playerRequest is not CompleteTacticalCombatRequest
-                && playerRequest is not SendPeerChatRequest
             )
                 return Reject("Campaign orders are suspended during the manual battle.");
 
@@ -146,7 +145,6 @@ namespace Rebellion.PlayerRequests
                         request.Accept
                     )
                 ),
-                SendPeerChatRequest request => SendPeerChat(actor, request),
                 SetManufacturingOrderRequest request => SetManufacturingOrder(actor, request),
                 RetargetManufacturingRequest request => RetargetManufacturing(actor, request),
                 ToggleManufacturingReservationRequest request => Complete(

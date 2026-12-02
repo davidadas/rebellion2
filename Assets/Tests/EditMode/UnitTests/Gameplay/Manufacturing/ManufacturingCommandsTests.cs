@@ -1360,7 +1360,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(ManufacturingStatus.Delivering, ship.ManufacturingStatus);
             Assert.IsNotNull(ship.Movement, "Ship should have _movement state for transit.");
             Assert.Greater(ship.Movement.TransitTicks, 0, "Should have travel time.");
-            Assert.IsNull(fleet.Movement, "Fleet should not move — the ship travels to it.");
+            Assert.IsNull(fleet.Movement, "Fleet should not move; the ship travels to it.");
         }
 
         [Test]
@@ -1368,7 +1368,7 @@ namespace Rebellion.Tests.Gameplay
         {
             // Ship queued into fleet at destPlanet. destPlanet captured mid-production.
             // Planet doesn't accept CapitalShips directly, so HandleArrivalRejection finds
-            // no valid fallback — ship stays in fleet, no transit state.
+            // no valid fallback; ship stays in fleet, no transit state.
             GameConfig config = TestConfig.Create();
             GameRoot _game = TestGame.Create(config);
             Faction empire = new Faction { InstanceID = "empire" };
@@ -1647,7 +1647,7 @@ namespace Rebellion.Tests.Gameplay
             );
             mfg.Enqueue(planet, fighter, destFleet);
 
-            // Destroy the destination fleet mid-production — fighter is a child so it is deregistered too
+            // Destroy the destination fleet mid-production; fighter is a child so it is deregistered too
             _game.DetachNode(destFleet);
 
             Starfighter found = _game.GetSceneNodeByInstanceID<Starfighter>("sf1");
@@ -2272,7 +2272,7 @@ namespace Rebellion.Tests.Gameplay
             );
             mfg.Enqueue(planet, ship, planet);
 
-            // Tick many times — should never advance
+            // Tick many times; should never advance
             for (int i = 0; i < 20; i++)
                 CreateTickProcessor(mfg).ProcessTick(_game);
 

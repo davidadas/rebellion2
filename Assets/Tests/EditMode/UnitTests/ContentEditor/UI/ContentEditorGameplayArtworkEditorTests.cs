@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using NUnit.Framework;
+using Rebellion.SceneGraph;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -48,6 +49,31 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.IsNull(officer.Element.Element("ArtworkLayerOrder"));
         }
 
+        [TestCase("CapitalShip")]
+        [TestCase("Starfighter")]
+        public void ReadOrder_PartialShipSetting_AppendsMissingShipLayers(string kind)
+        {
+            ContentPackEditorRecord ship = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.Kind == kind);
+            project.SetFieldValues(
+                ship.GetField(nameof(BaseGameEntity.ArtworkLayerOrder)),
+                new[] { nameof(GameplayArtworkLayer.Damage) }
+            );
+
+            CollectionAssert.AreEqual(
+                new[]
+                {
+                    GameplayArtworkLayer.Damage,
+                    GameplayArtworkLayer.Travel,
+                    GameplayArtworkLayer.Captured,
+                    GameplayArtworkLayer.Entity,
+                },
+                ContentEditorGameplayArtworkEditor.ReadOrder(ship)
+            );
+        }
+
         [Test]
         public void Save_ShipCombinedOrder_AppliesOnlyToTheSelectedShipType()
         {
@@ -91,9 +117,12 @@ namespace Rebellion.Tests.ContentEditor.UI
                 Button("SaveArtwork").GetComponentInChildren<TMP_Text>().text
             );
             SelectLayer("Damage");
-            Button("MoveLayerBackward").onClick.Invoke();
+            Button("MoveLayerForward").onClick.Invoke();
             Button("SaveArtwork").onClick.Invoke();
-            Assert.AreEqual("Damage", ship.GetField("ArtworkLayerOrder").Values.First());
+            CollectionAssert.AreEqual(
+                new[] { "Travel", "Captured", "Entity", "Damage" },
+                ship.GetField("ArtworkLayerOrder").Values
+            );
             foreach (var other in ships.Where(record => record != ship))
                 Assert.AreEqual(before[other], other.Element.ToString());
         }

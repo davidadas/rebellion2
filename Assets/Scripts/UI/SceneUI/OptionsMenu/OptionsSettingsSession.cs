@@ -47,6 +47,7 @@ internal sealed class OptionsSettingsSession
         new Dictionary<UserInterfaceOption, bool>();
     private UserAnalyticsConsent _snapshotAnalyticsConsent;
 
+    private bool _snapshotChatSoundsEnabled;
     private float[] _snapshotVolumes = Array.Empty<float>();
     private (float Pan, float Orbit, float Boost, float Zoom) _snapshotCameraSpeeds;
     private (bool OrbitX, bool OrbitY, bool Zoom) _snapshotCameraInversion;
@@ -157,6 +158,7 @@ internal sealed class OptionsSettingsSession
         (Input.TacticalInvertOrbitX, Input.TacticalInvertOrbitY, Input.TacticalInvertZoom) =
             _snapshotCameraInversion;
 
+        Audio.ChatSoundsEnabled = _snapshotChatSoundsEnabled;
         Video.ResolutionWidth = _snapshotResolutionWidth;
         Video.ResolutionHeight = _snapshotResolutionHeight;
         Video.FullScreenMode = _snapshotFullScreenMode;
@@ -212,6 +214,7 @@ internal sealed class OptionsSettingsSession
                 RebuildResolutions();
                 break;
             case OptionsMenuTab.Audio:
+                Audio.ChatSoundsEnabled = true;
                 for (int channel = 0; channel < 5; channel++)
                     SetVolumeValue(channel, 1f);
                 ApplyAllVolumes();
@@ -379,6 +382,15 @@ internal sealed class OptionsSettingsSession
     internal void ToggleGameplay(UserGameplayOption option)
     {
         Gameplay.SetEnabled(option, !Gameplay.IsEnabled(option));
+        RefreshDirtyState();
+    }
+
+    /// <summary>
+    /// Toggles received chat sounds and marks the session dirty.
+    /// </summary>
+    internal void ToggleChatSounds()
+    {
+        Audio.ChatSoundsEnabled = !Audio.ChatSoundsEnabled;
         RefreshDirtyState();
     }
 
@@ -570,6 +582,7 @@ internal sealed class OptionsSettingsSession
         _snapshotCameraSpeeds = CameraSpeeds;
         _snapshotCameraInversion = TacticalCameraInversion;
         _snapshotVolumes = GetVolumes();
+        _snapshotChatSoundsEnabled = Audio.ChatSoundsEnabled;
         _snapshotResolutionWidth = Video.ResolutionWidth;
         _snapshotResolutionHeight = Video.ResolutionHeight;
         _snapshotFullScreenMode = Video.FullScreenMode;
@@ -618,7 +631,8 @@ internal sealed class OptionsSettingsSession
         }
 
         if (
-            UserInterface.IdleBarLocation != _snapshotIdleBarLocation
+            Audio.ChatSoundsEnabled != _snapshotChatSoundsEnabled
+            || UserInterface.IdleBarLocation != _snapshotIdleBarLocation
             || Gameplay.GameLaunchSpeed != _snapshotGameLaunchSpeed
             || Analytics.Consent != _snapshotAnalyticsConsent
         )

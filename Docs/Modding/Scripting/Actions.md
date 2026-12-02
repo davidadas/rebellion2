@@ -291,7 +291,7 @@ Delivers a strategy message to a faction identified directly or through a bindin
 - `RelatedSubjectBinding` **[Optional]:** A scene-node binding for the secondary subject; takes precedence over `RelatedSubjectInstanceID`.
 - `LocationInstanceID` **[Optional]:** The `InstanceID` of the message location; `LocationBinding` takes precedence when both are provided.
 - `LocationBinding` **[Optional]:** A binding that resolves the message location; takes precedence over `LocationInstanceID`.
-- `Type` **[Optional]:** The message category: `PopularSupport`, `Fleet`, `Mission`, `Resource`, `Manufacturing`, `Defense`, `Conflict`, `Chat`, or `Advice`; defaults to `Advice`.
+- `Type` **[Optional]:** The message category: `PopularSupport`, `Fleet`, `Mission`, `Resource`, `Manufacturing`, `Defense`, `Conflict`, `Story`, or `Advice`; defaults to `Advice`. Use `Story` for narrative event reports. Player chat is separate from campaign messages; `Chat` remains readable for existing data.
 - `Subject` **[Optional]:** The message title; supports context tokens such as `{subject}` and `{location}`.
 - `Body` **[Optional]:** The message body; supports context tokens such as `{subject}` and `{location}`.
 - `BodySections` **[Optional]:** Ordered `Section` entries containing `Text` and optional `Conditionals`.
@@ -509,6 +509,9 @@ Moves active, already-placed units through normal validation and transit.
 - Destination source **[Required]:** Provide exactly one:
   - `DestinationInstanceID`: The `InstanceID` of the destination.
   - `Destination`: Selectors that must resolve exactly one destination.
+- `DepartureUnitInstanceID` **[Optional]:** An officer selected by this action whose current planet is
+  the shared departure for the group. This option supports scripted officer travel when the story
+  retains officers at different locations.
 
 ```xml
 <SendUnits UnitInstanceID="DARTH_VADER" DestinationInstanceID="YAVIN"/>

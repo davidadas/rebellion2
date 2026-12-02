@@ -110,6 +110,57 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Defense
             Assert.AreEqual("Replacement", FindCardText(FindItemCards()[0], "NameTextField").text);
         }
 
+        [TestCase(1, 1)]
+        [TestCase(150, 2)]
+        [TestCase(222, 3)]
+        public void Render_UnitListWidthChanges_FitsCardsAndRestoresTheAuthoredGrid(
+            int width,
+            int expectedColumns
+        )
+        {
+            ScrollAreaView scroll = FindComponent<ScrollAreaView>("ItemsScrollArea");
+            GridLayoutGroup grid = scroll.ContentRoot.GetComponent<GridLayoutGroup>();
+            int authoredColumns = _view.ItemColumnCount;
+            DefenseWindowRenderData data = CreateRenderData(
+                DefenseWindowTab.Regiments,
+                Enumerable.Range(1, 4).Select(index => CreateItem($"Regiment {index}")).ToArray()
+            );
+
+            _view.ApplyLayout(
+                new DefenseWindowLayout
+                {
+                    UnitListArea = new SourceRectLayout
+                    {
+                        X = 6,
+                        Y = 79,
+                        Width = width,
+                        Height = 92,
+                    },
+                }
+            );
+            _view.Render(data);
+
+            Assert.AreEqual(expectedColumns, _view.ItemColumnCount);
+            Assert.AreEqual(
+                Mathf.CeilToInt(4f / expectedColumns) * grid.cellSize.y,
+                scroll.ContentRoot.rect.height
+            );
+            foreach (StrategyUnitCardView card in FindItemCards())
+            {
+                RectInt label = UILayout.GetSourceRect(
+                    card.NameTextField.rectTransform,
+                    scroll.ContentRoot
+                );
+                Assert.LessOrEqual(label.xMax, scroll.ViewportWidth);
+                Assert.LessOrEqual(card.GetSelectionBounds().xMax, scroll.ViewportWidth);
+            }
+
+            _view.ApplyLayout(null);
+            _view.Render(data);
+
+            Assert.AreEqual(authoredColumns, _view.ItemColumnCount);
+        }
+
         [Test]
         public void RenderItemSelection_ItemWithBackground_PreservesBackground()
         {

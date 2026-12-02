@@ -470,6 +470,60 @@ namespace Rebellion.Tests.Game.Factions
         }
 
         [Test]
+        public void ApplyResearchProgress_ReducedResearchSpeed_RequiresProportionallyMoreCapacity()
+        {
+            SetupShipCatalog(("Dreadnaught", 0, 0), ("Frigate", 1, 12));
+
+            IReadOnlyList<ResearchAdvancement> first = _faction.ApplyResearchProgress(
+                ResearchDiscipline.ShipDesign,
+                12,
+                50
+            );
+            IReadOnlyList<ResearchAdvancement> second = _faction.ApplyResearchProgress(
+                ResearchDiscipline.ShipDesign,
+                12,
+                50
+            );
+
+            Assert.IsEmpty(first);
+            Assert.AreEqual(1, second.Count);
+            Assert.AreEqual(0, second[0].CapacityRemaining);
+        }
+
+        [Test]
+        public void ApplyResearchProgress_IncreasedResearchSpeed_RequiresProportionallyLessCapacity()
+        {
+            SetupShipCatalog(("Dreadnaught", 0, 0), ("Frigate", 1, 12));
+
+            IReadOnlyList<ResearchAdvancement> advancements = _faction.ApplyResearchProgress(
+                ResearchDiscipline.ShipDesign,
+                6,
+                200
+            );
+
+            Assert.AreEqual(1, advancements.Count);
+            Assert.AreEqual(0, advancements[0].CapacityRemaining);
+        }
+
+        [Test]
+        public void ApplyResearchProgress_ZeroResearchSpeed_DoesNotAccumulateCapacity()
+        {
+            SetupShipCatalog(("Dreadnaught", 0, 0), ("Frigate", 1, 12));
+
+            IReadOnlyList<ResearchAdvancement> advancements = _faction.ApplyResearchProgress(
+                ResearchDiscipline.ShipDesign,
+                12,
+                0
+            );
+
+            Assert.IsEmpty(advancements);
+            Assert.AreEqual(
+                0,
+                _faction.GetResearchCapacityRemaining(ResearchDiscipline.ShipDesign)
+            );
+        }
+
+        [Test]
         public void ApplyResearchProgress_AllUnlocked_ReturnsNoAdvancements()
         {
             SetupShipCatalog(("Dreadnaught", 0, 0), ("Frigate", 1, 12));

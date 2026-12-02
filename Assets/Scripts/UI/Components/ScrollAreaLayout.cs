@@ -19,6 +19,7 @@ public sealed class ScrollAreaLayout : MonoBehaviour
     private float scrollStep = 38;
     private float contentHeight;
     private float lastWidth;
+    private Vector2 viewportInset;
 
     public event Action WidthChanged;
 
@@ -43,13 +44,13 @@ public sealed class ScrollAreaLayout : MonoBehaviour
             return;
         Rect rect = ((RectTransform)transform).rect;
         scrollArea.SetLayout(
-            Vector2.zero,
+            viewportInset,
             new Vector2(
-                Mathf.Max(1, rect.width - scrollbarWidth - scrollbarGap),
-                Mathf.Max(1, rect.height)
+                Mathf.Max(1, rect.width - viewportInset.x - scrollbarWidth - scrollbarGap),
+                Mathf.Max(1, rect.height - viewportInset.y)
             ),
-            new Vector2(rect.width - scrollbarWidth, 0),
-            new Vector2(scrollbarWidth, Mathf.Max(24, rect.height))
+            new Vector2(rect.width - scrollbarWidth, viewportInset.y),
+            new Vector2(scrollbarWidth, Mathf.Max(24, rect.height - viewportInset.y))
         );
         scrollArea.SetContentHeight(contentHeight, scrollStep, false);
         if (!Mathf.Approximately(lastWidth, rect.width))
@@ -57,6 +58,19 @@ public sealed class ScrollAreaLayout : MonoBehaviour
             lastWidth = rect.width;
             WidthChanged?.Invoke();
         }
+    }
+
+    /// <summary>
+    /// Reserves space for fixed controls beside or above the scrolling viewport.
+    /// </summary>
+    /// <param name="inset">The nonnegative left and top offsets in layout coordinates.</param>
+    public void SetViewportInset(Vector2 inset)
+    {
+        inset = Vector2.Max(Vector2.zero, inset);
+        if (viewportInset == inset)
+            return;
+        viewportInset = inset;
+        OnRectTransformDimensionsChange();
     }
 
     /// <summary>

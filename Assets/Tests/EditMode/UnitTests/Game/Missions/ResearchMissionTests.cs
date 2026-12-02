@@ -197,6 +197,28 @@ namespace Rebellion.Tests.Game.Missions
         }
 
         [Test]
+        public void ResolveObjective_ReducedResearchSpeed_DelaysMissionResearchUnlock()
+        {
+            _game.Summary.CustomSettings = new CustomGameSettings
+            {
+                AIDifficultyModifiers = new DifficultyModifiers { ResearchSpeedPercent = 50 },
+            };
+            _game.Config.Research.BaseResearchPoints = 2;
+            _game.Config.Research.ResearchDiceRange = 0;
+            SetupShipResearchCatalog(("Dreadnaught", 0, 0), ("Frigate", 1, 2));
+            Mission mission = CreateMission(CreateOfficer(shipSkill: 100));
+
+            List<GameResult> results = mission.ResolveObjective(_game, new FixedRNG(0.0));
+
+            Assert.IsEmpty(results.OfType<ResearchOrderedResult>());
+            Assert.AreEqual(0, _faction.GetHighestUnlockedOrder(ResearchDiscipline.ShipDesign));
+            Assert.AreEqual(
+                2,
+                _faction.GetResearchCapacityRemaining(ResearchDiscipline.ShipDesign)
+            );
+        }
+
+        [Test]
         public void ResolveObjective_Success_IncrementsMatchingResearchSkill()
         {
             Officer officer = CreateOfficer(shipSkill: 50);

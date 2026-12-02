@@ -244,6 +244,11 @@ public sealed class FleetWindowController
 
         FleetWindowSession session = GetSession(view);
         session.Reconcile();
+        view.ApplyLayout(
+            getUIContext()
+                ?.GetTheme(session.SelectedFleet?.OwnerInstanceID ?? session.Planet.OwnerFactionId)
+                ?.StrategyWindows?.Fleet?.Layout
+        );
         view.Render(projector.Build(session, window, active));
     }
 

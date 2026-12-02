@@ -71,10 +71,14 @@ internal sealed class ContentPackEditorSaveRecovery
     /// Publishes one validated document and records the exact revision this save wrote.
     /// </summary>
     /// <param name="document">The prepared document to publish.</param>
-    public void Write(ContentPackEditorDocument document)
+    /// <param name="overwrite">Approval to replace a specific local disk revision.</param>
+    public void Write(
+        ContentPackEditorDocument document,
+        ContentPackEditorFileConflict overwrite = null
+    )
     {
         document.Validate();
-        document.VerifyUnchangedSources();
+        document.VerifyUnchangedSources(overwrite);
         ContentEditorAssetChange file = files[document];
         file.Verify(true);
         if (document.IsRemoved || document.InheritsAll)

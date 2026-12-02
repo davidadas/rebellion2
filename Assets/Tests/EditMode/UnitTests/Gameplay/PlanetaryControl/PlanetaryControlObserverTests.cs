@@ -50,7 +50,7 @@ namespace Rebellion.Tests.Gameplay
             };
             _game.AttachNode(planetSector, _game.Galaxy);
 
-            // Planet being transferred — starts neutral
+            // Planet being transferred; starts neutral
             _targetPlanet = new Planet
             {
                 InstanceID = "target",
@@ -62,7 +62,7 @@ namespace Rebellion.Tests.Gameplay
             };
             _game.AttachNode(_targetPlanet, planetSector);
 
-            // Empire's home planet — fallback destination for evicted units
+            // Empire's home planet, the fallback destination for evicted units
             _empirePlanet = new Planet
             {
                 InstanceID = "empire-home",

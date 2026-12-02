@@ -50,18 +50,20 @@ internal sealed class ContentEditorGameplayArtworkEditor
     }
 
     /// <summary>
-    /// Reads a unit's effective setting, leaving older packs on the established drawing order.
+    /// Reads a unit's effective drawing order for the gameplay preview.
     /// </summary>
     /// <param name="record">The effective unit definition in the editor.</param>
     /// <returns>The complete back-to-front stack.</returns>
-    internal static IReadOnlyList<GameplayArtworkLayer> ReadOrder(ContentPackEditorRecord record) =>
-        GameplayArtworkOrder.Resolve(
-            record
-                .GetField(nameof(BaseGameEntity.ArtworkLayerOrder))
-                .Values.Select(value =>
-                    (GameplayArtworkLayer)Enum.Parse(typeof(GameplayArtworkLayer), value)
-                )
+    internal static IReadOnlyList<GameplayArtworkLayer> ReadOrder(ContentPackEditorRecord record)
+    {
+        var values = record.GetField(nameof(BaseGameEntity.ArtworkLayerOrder)).Values;
+        return GameplayArtworkOrder.Resolve(
+            values.Select(value =>
+                (GameplayArtworkLayer)Enum.Parse(typeof(GameplayArtworkLayer), value)
+            ),
+            record.Kind is "CapitalShip" or "Starfighter" ? GameplayArtworkOrder.ShipDefault : null
         );
+    }
 
     /// <summary>
     /// Presents linked artwork using the existing layer selection and ordering controls.
