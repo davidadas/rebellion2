@@ -167,9 +167,9 @@ public sealed class StrategyController
     private string PlayerFactionId => galaxyMapController?.PlayerFactionId ?? string.Empty;
 
     /// <summary>
-    /// Gets whether chat is available for peer play or a local editor preview.
+    /// Gets whether chat is available for the current multiplayer session.
     /// </summary>
-    private bool ChatAvailable => runtime?.HasCoordinatedSession == true || Application.isEditor;
+    private bool ChatAvailable => runtime?.HasCoordinatedSession == true;
 
     /// <summary>
     /// Initializes the strategy screen for the active game and UI context.
@@ -480,11 +480,9 @@ public sealed class StrategyController
             uiContext.GetPlayerFactionTheme(),
             async text =>
                 runtime.GetActiveGameSession() == activeSession
-                && (
-                    runtime.HasCoordinatedSession
-                        ? coordinator != null && await coordinator.SendPeerChatAsync(text)
-                        : Application.isEditor
-                ),
+                && runtime.HasCoordinatedSession
+                && coordinator != null
+                && await coordinator.SendPeerChatAsync(text),
             cancelStack
         );
     }
