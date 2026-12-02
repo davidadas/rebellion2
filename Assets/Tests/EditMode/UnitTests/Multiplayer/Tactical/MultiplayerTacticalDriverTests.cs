@@ -30,8 +30,10 @@ namespace Rebellion.Tests.Multiplayer.Tactical
         [TestCase("FNEMP1", MultiplayerRole.Host, false)]
         [TestCase("FNEMP1", MultiplayerRole.Guest, false)]
         [TestCase("FNALL1", MultiplayerRole.Host, true)]
+        [TestCase("FNALL1", MultiplayerRole.Guest, true)]
+        [TestCase("FNEMP1", MultiplayerRole.Host, true)]
         [TestCase("FNEMP1", MultiplayerRole.Guest, true)]
-        public void Begin_OrderedHumanResponses_PreservesViewsAndExplicitAutomation(
+        public void Begin_OrderedHumanResponses_EntersOnlyWhenBothTakeCommand(
             string hostFaction,
             MultiplayerRole firstManual,
             bool otherAuto
@@ -41,11 +43,17 @@ namespace Rebellion.Tests.Multiplayer.Tactical
             peers.StartDay();
 
             peers.Begin(firstManual, otherAuto);
-            for (int frame = 0; frame < 12; frame++)
-                peers.Step(0.5f);
+            if (!otherAuto)
+                for (int frame = 0; frame < 12; frame++)
+                    peers.Step(0.5f);
 
+            Assert.IsNull(peers.Host.Failure);
+            Assert.IsNull(peers.Guest.Failure);
             foreach (GameSession simulation in peers.Simulations)
-                Assert.IsFalse(simulation.Tick.IsSettled);
+                Assert.AreEqual(otherAuto, simulation.Tick.IsSettled);
+            if (otherAuto)
+                return;
+
             Assert.IsFalse(peers.HostDriver.Session.IsReplica);
             Assert.IsTrue(peers.GuestDriver.Session.IsReplica);
             Assert.AreNotEqual(
@@ -65,10 +73,8 @@ namespace Rebellion.Tests.Multiplayer.Tactical
             MultiplayerTacticalDriver other = peers.Driver(
                 firstManual == MultiplayerRole.Host ? MultiplayerRole.Guest : MultiplayerRole.Host
             );
-            Assert.AreEqual(otherAuto, other.Session.GetSide(other.Session.PlayerSide).IsAutomated);
+            Assert.IsFalse(other.Session.GetSide(other.Session.PlayerSide).IsAutomated);
             Assert.Throws<InvalidOperationException>(() => peers.GuestDriver.Session.Advance(50));
-            Assert.IsNull(peers.Host.Failure);
-            Assert.IsNull(peers.Guest.Failure);
         }
 
         [TestCase("FNALL1")]
@@ -455,6 +461,15 @@ namespace Rebellion.Tests.Multiplayer.Tactical
                 var second = Turns(other).ExecuteAsync(response);
                 Flush();
                 Assert.IsTrue(second.Result.Accepted, second.Result.RejectionReason);
+                if (otherAuto)
+                {
+                    Assert.IsNull(HostDriver);
+                    Assert.IsNull(GuestDriver);
+                    Assert.IsFalse(HostCommands.HasPendingDecision);
+                    Assert.IsFalse(GuestCommands.HasPendingDecision);
+                    return;
+                }
+
                 Assert.IsNotNull(HostDriver);
                 Assert.IsNotNull(GuestDriver);
                 _entry.Clear();
