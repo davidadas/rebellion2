@@ -1807,20 +1807,22 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         )
             return;
         changeModelButton.interactable = modelPreview.CanPlaceOnHull;
-        changeModelLabel.text = modelPreview.PlacingOnHull ? "Cancel placement" : "Place on hull";
+        changeModelLabel.text = modelPreview.PlacingOnHull ? "Cancel placement" : "Move on hull";
         bool drawing = modelPreview.DrawingArc;
         drawArcButton.interactable = modelPreview.CanDrawArc;
         drawArcLabel.text = drawing ? "Cancel draw" : "Draw arc";
         modelHelp.text =
-            drawing ? "Drag corner to corner. The top and bottom lines snap to \u00b190\u00b0."
-            : modelPreview.PlacingOnHull ? "Click the hull to place the hardpoint."
+            drawing ? "Drag to draw or resize. Click a direction to center it."
+            : modelPreview.PlacingNewHardpoint ? "Click the hull to add a hardpoint. Esc cancels."
+            : modelPreview.PlacingOnHull ? "Click the hull to move the hardpoint. Esc cancels."
             : selectedHardpoint == null ? "Add a hardpoint to place it on the ship."
             : modelPreview.FramingCombatMap ? "Drag the green handle to adjust range."
             : modelPreview.CanDrawArc ? "Drag the gold grip to aim or pull an edge to resize."
             : "Click a hardpoint to select it.";
     }
 
-    internal bool TryCancelArcDrawing() => modelPreview != null && modelPreview.CancelArcDrawing();
+    internal bool TryCancelHardpointTool() =>
+        modelPreview != null && modelPreview.CancelHardpointTool();
 
     /// <summary>
     /// Updates magnification while scrolling the preview.

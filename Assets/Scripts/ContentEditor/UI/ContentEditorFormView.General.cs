@@ -235,15 +235,8 @@ public sealed partial class ContentEditorFormView
         {
             if (!Commit())
                 return;
-            bool independent = selectedMount?.Weapon.FiresIndependently == true;
-            XElement entry = ContentEditorUnitFactory.CreateHardpoint(
-                selectedMount?.BatteryArc ?? TacticalWeaponArc.Forward,
-                independent
-            );
-            selectedHardpoint = entry;
-            CollectionAddRequested?.Invoke(collection, entry);
-            if (selectedHardpoint == entry && entry.Parent != null)
-                modelPreview.BeginHullPlacement();
+            if (!modelPreview.BeginHullPlacement(position => AddMount(position)))
+                AddMount(null);
         };
         mountsView.RemoveRequested += () =>
         {
@@ -321,6 +314,19 @@ public sealed partial class ContentEditorFormView
         foreach (ContentEditorFieldView field in fieldViews.Skip(fieldIndex))
             field.Clear();
         fieldScroll.SetContentHeight(top, resetScroll && !reflowingFields);
+
+        void AddMount(System.Numerics.Vector3? position)
+        {
+            if (record != selectedRecord)
+                return;
+            XElement entry = ContentEditorUnitFactory.CreateHardpoint(
+                selectedMount?.BatteryArc ?? TacticalWeaponArc.Forward,
+                selectedMount?.Weapon.FiresIndependently == true,
+                position
+            );
+            selectedHardpoint = entry;
+            CollectionAddRequested?.Invoke(collection, entry);
+        }
 
         bool SelectMarker(int marker, bool refresh = true)
         {

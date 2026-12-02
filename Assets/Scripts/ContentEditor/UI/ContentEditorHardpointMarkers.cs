@@ -41,7 +41,7 @@ internal sealed class ContentEditorHardpointMarkers : MaskableGraphic
         }
     }
 
-    private const float _pickRadius = 13f;
+    private const float _pickRadius = 16f;
     private const float _shipClearance = 10f;
     private static readonly Vector2[] _bracketDirections =
     {
@@ -63,9 +63,9 @@ internal sealed class ContentEditorHardpointMarkers : MaskableGraphic
     private Vector3[] arcHandles = Array.Empty<Vector3>();
     private Vector3? handleOrigin;
     private Vector3[] mapBoundary = Array.Empty<Vector3>();
-    private Vector3[] drawingGuide = Array.Empty<Vector3>();
     private Vector3? shipCenter;
     private Vector3? placementPreview;
+    private Vector2? highlight;
     private (Vector3 Origin, Vector3 Grip)? rangeGuide;
     private int selected = -1;
 
@@ -80,7 +80,6 @@ internal sealed class ContentEditorHardpointMarkers : MaskableGraphic
         Vector3? guideOrigin,
         Vector3? smallShip,
         Vector3[] boundary,
-        Vector3[] aimingGuide,
         (Vector3 Origin, Vector3 Grip)? range
     )
     {
@@ -91,8 +90,8 @@ internal sealed class ContentEditorHardpointMarkers : MaskableGraphic
         handleOrigin = guideOrigin;
         shipCenter = smallShip;
         mapBoundary = boundary ?? Array.Empty<Vector3>();
-        drawingGuide = aimingGuide;
         rangeGuide = range;
+        highlight = null;
         SetVerticesDirty();
     }
 
@@ -158,6 +157,31 @@ internal sealed class ContentEditorHardpointMarkers : MaskableGraphic
         return nearest;
     }
 
+    /// <summary>
+    /// Highlights the control that would receive a click at this point.
+    /// </summary>
+    internal void Highlight(Vector2? viewPoint)
+    {
+        Vector2? next = null;
+        if (viewPoint is { } cursor)
+        {
+            if (rangeGuide is { } range && PickRangeHandle(cursor))
+                next = range.Grip;
+            else if (TryPickHandle(cursor, out _, out Vector2 anchor))
+                next = anchor;
+            else
+            {
+                int index = Pick(cursor);
+                if (index >= 0)
+                    next = points[index];
+            }
+        }
+        if (highlight == next)
+            return;
+        highlight = next;
+        SetVerticesDirty();
+    }
+
     protected override void OnPopulateMesh(VertexHelper mesh)
     {
         mesh.Clear();
@@ -173,13 +197,6 @@ internal sealed class ContentEditorHardpointMarkers : MaskableGraphic
                 mapBoundary[index],
                 mapBoundary[index + 1],
                 new Color32(92, 123, 212, 180)
-            );
-        for (int index = 0; index + 1 < drawingGuide.Length; index += 2)
-            DrawLine(
-                mesh,
-                drawingGuide[index],
-                drawingGuide[index + 1],
-                new Color32(195, 219, 239, 122)
             );
         if (rangeGuide is { } range)
             DrawLine(mesh, range.Origin, range.Grip, _rangeHandle);
@@ -237,6 +254,20 @@ internal sealed class ContentEditorHardpointMarkers : MaskableGraphic
             Vector2 center = ToLocal(placement);
             DrawPoint(mesh, center, 7f, _selectedColor);
             AddDisk(mesh, center, 2f, Color.white);
+        }
+        if (highlight is { } hovered)
+        {
+            Vector2 center = ToLocal(hovered);
+            const int sides = 24;
+            const float radius = 12f;
+            Vector2 from = center + Vector2.right * radius;
+            for (int side = 1; side <= sides; side++)
+            {
+                float angle = side * (2f * Mathf.PI / sides);
+                Vector2 to = center + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * radius;
+                AddLine(mesh, from, to, new Color32(255, 232, 174, 240));
+                from = to;
+            }
         }
     }
 

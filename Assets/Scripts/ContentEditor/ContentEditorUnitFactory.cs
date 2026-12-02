@@ -237,7 +237,11 @@ internal static class ContentEditorUnitFactory
     /// <summary>
     /// Creates a mount in the chosen battery, or a weapon with its own firing timer.
     /// </summary>
-    internal static XElement CreateHardpoint(TacticalWeaponArc arc, bool independent)
+    internal static XElement CreateHardpoint(
+        TacticalWeaponArc arc,
+        bool independent,
+        System.Numerics.Vector3? position = null
+    )
     {
         XElement weapon = new(
             nameof(Hardpoint.Weapon),
@@ -250,13 +254,14 @@ internal static class ContentEditorUnitFactory
         );
         if (independent)
             weapon.Add(new XElement(nameof(WeaponData.FireIndependently), true));
+        System.Numerics.Vector3 point = position.GetValueOrDefault();
         return new XElement(
             nameof(Hardpoint),
             new XElement(
                 "Position",
-                new XAttribute("X", 0),
-                new XAttribute("Y", 0),
-                new XAttribute("Z", 0)
+                new XAttribute("X", point.X),
+                new XAttribute("Y", point.Y),
+                new XAttribute("Z", point.Z)
             ),
             new XElement(nameof(Hardpoint.FacingDegrees), (int)arc * 90),
             weapon

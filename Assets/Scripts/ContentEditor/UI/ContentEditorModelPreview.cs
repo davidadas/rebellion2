@@ -29,7 +29,7 @@ public sealed class ContentEditorModelPreview
         IPointerExitHandler
 {
     private const int _maxTextureDimension = 1920;
-    private const float _fullElevationGuide = 0.94f;
+    private const float _arcGestureThreshold = 5f;
     private static readonly Vector2 _initialViewAngles = new(25f, 65f);
     private static readonly Vector2 _mapViewAngles = new(55f, 180f);
     private static readonly float _mapDepth = TacticalCombatFactory.GetBattleDepth(largestSide: 1);
@@ -66,28 +66,33 @@ public sealed class ContentEditorModelPreview
 
     private float? appliedModelScale;
     private ContentEditorHardpointMarkers markers;
+    private ContentEditorFiringArcPlot firingArcPlot;
     private IReadOnlyList<FiringArcSector> shownArcs = Array.Empty<FiringArcSector>();
     private int selectedArc = -1;
     private IReadOnlyList<ShipComponent> components = Array.Empty<ShipComponent>();
     private int selectedHardpoint = -1;
     private int draggedHardpoint = -1;
     private int dragPointer;
+    private int? cancelledPointer;
     private ArcDrag arcDrag;
     private ViewState? viewBeforeDrawing;
-    private Vector2? drawStart;
+    private (Vector2 Press, FiringArcSector Original, ArcHandle? Handle)? arcDrawing;
     private FiringArcSector drawnArc;
     private (double Original, double Value, float PointerX)? rangeDrag;
     private Vector3 dragOffset;
     private ShipPosition draggedPosition;
     private Action<int> selectHardpoint;
     private Action<int, ShipPosition> moveHardpoint;
+    private Action<ShipPosition> placeNewHardpoint;
     private MeshFilter[] hullMeshes = Array.Empty<MeshFilter>();
     private MeshCollider[] hullColliders;
     private bool hullTransformsDirty;
 
     internal Texture Texture => texture;
+    private bool HasPreviewHull => modelMount != null && hullMeshes.Length > 0;
     internal bool CanPlaceOnHull =>
-        modelMount != null && selectedHardpoint >= 0 && hullMeshes.Length > 0;
+        HasPreviewHull && (selectedHardpoint >= 0 || PlacingNewHardpoint);
+    internal bool PlacingNewHardpoint => placeNewHardpoint != null;
     internal bool PlacingOnHull { get; private set; }
     internal event Action PlacementChanged;
     internal bool LoadFailed { get; private set; }
@@ -95,6 +100,8 @@ public sealed class ContentEditorModelPreview
     internal bool FramingCombatMap => framingCombatMap;
     internal bool DrawingArc => viewBeforeDrawing.HasValue;
     internal bool CanDrawArc => modelMount != null && SelectedArc != null && !PlacingOnHull;
+    private bool HasHardpointDrag =>
+        arcDrawing.HasValue || arcDrag != null || rangeDrag.HasValue || draggedHardpoint >= 0;
 
     private Hardpoint SelectedMount =>
         (uint)selectedHardpoint < (uint)components.Count
@@ -142,13 +149,17 @@ public sealed class ContentEditorModelPreview
     /// <param name="eventData">The left-button movement over the preview.</param>
     public void OnDrag(PointerEventData eventData)
     {
-        if (modelMount == null || eventData.button != PointerEventData.InputButton.Left)
+        if (
+            modelMount == null
+            || eventData.button != PointerEventData.InputButton.Left
+            || eventData.pointerId == cancelledPointer
+        )
             return;
 
         if (DrawingArc)
         {
             if (
-                drawStart.HasValue
+                arcDrawing.HasValue
                 && eventData.pointerId == dragPointer
                 && TryGetPreviewPoint(eventData, out var point)
             )
@@ -231,7 +242,7 @@ public sealed class ContentEditorModelPreview
     }
 
     /// <summary>
-    /// Faces the selected arc so a corner-to-corner drag can set its entire coverage.
+    /// Shows the full bearing and elevation grid over the selected ship.
     /// </summary>
     internal void ToggleArcDrawing()
     {
@@ -242,8 +253,19 @@ public sealed class ContentEditorModelPreview
         draggedHardpoint = -1;
         arcDrag = null;
         rangeDrag = null;
-        float bearing = GetArcBounds(mount, SelectedArc).center.x;
-        RestoreView(new ViewState(new Vector2(0f, bearing), 1f, false));
+        if (firingArcPlot == null)
+        {
+            firingArcPlot = CreateOverlay<ContentEditorFiringArcPlot>(transform, "Firing arc plot");
+            firingArcPlot.InitializeLabels(rangeReadout);
+        }
+        firingArcPlot.Begin(GetArcBounds(mount, SelectedArc).center.x);
+        if (framingCombatMap)
+            RestoreView(new ViewState(_initialViewAngles, 1f, false));
+        else
+        {
+            UpdateMarkers();
+            ViewChanged?.Invoke();
+        }
     }
 
     internal bool CancelArcDrawing() => FinishDrawingArc(null);
@@ -253,8 +275,9 @@ public sealed class ContentEditorModelPreview
         if (viewBeforeDrawing is not { } previous)
             return false;
         viewBeforeDrawing = null;
-        drawStart = null;
+        arcDrawing = null;
         drawnArc = null;
+        firingArcPlot.gameObject.SetActive(false);
         RestoreView(previous);
         ArcDragged?.Invoke(edit, edit != null);
         return true;
@@ -349,11 +372,6 @@ public sealed class ContentEditorModelPreview
                 1.16f * Mathf.Max(placementViewExtents.y, placementViewExtents.x / camera.aspect)
             );
         Vector3 center = modelCenter;
-        if (DrawingArc && SelectedMount is { } mount)
-        {
-            center = MuzzlePosition(mount);
-            fit = Mathf.Max(fit, modelRadius * 1.1f / safeAspect);
-        }
         if (framingCombatMap && modelMount != null)
         {
             center = modelMount.transform.position;
@@ -545,6 +563,8 @@ public sealed class ContentEditorModelPreview
                     (next, previous) =>
                         next.Position == previous.Position
                         && next.ModelNodePath == previous.ModelNodePath
+                        && (next as Hardpoint)?.FacingDegrees
+                            == (previous as Hardpoint)?.FacingDegrees
                 )
                 .All(matches => matches)
         )
@@ -566,8 +586,10 @@ public sealed class ContentEditorModelPreview
     {
         ViewState? previous = viewBeforeDrawing;
         viewBeforeDrawing = null;
-        drawStart = null;
+        arcDrawing = null;
         drawnArc = null;
+        if (firingArcPlot != null)
+            firingArcPlot.gameObject.SetActive(false);
         draggedHardpoint = -1;
         arcDrag = null;
         selectedHardpoint = -1;
@@ -595,22 +617,68 @@ public sealed class ContentEditorModelPreview
     /// </summary>
     internal void ToggleHullPlacement()
     {
-        if (PlacingOnHull)
-            SetHullPlacement(false);
-        else
+        if (!CancelHullPlacement())
             BeginHullPlacement();
     }
 
-    internal void BeginHullPlacement()
+    /// <summary>
+    /// Starts a placement gesture for a new or existing hardpoint. The callback receives a point only on a hull hit.
+    /// </summary>
+    internal bool BeginHullPlacement(Action<ShipPosition> placeNew = null)
     {
-        if (!CanPlaceOnHull)
-            return;
+        if (!HasPreviewHull || (placeNew == null && selectedHardpoint < 0))
+            return false;
         CancelArcDrawing();
+        CancelHullPlacement();
         if (framingCombatMap)
             ResetView();
         else if (zoom < 1f)
             SetZoom(1f);
+        placeNewHardpoint = placeNew;
         SetHullPlacement(true);
+        return true;
+    }
+
+    internal bool CancelHullPlacement()
+    {
+        if (!PlacingOnHull)
+            return false;
+        SetHullPlacement(false);
+        return true;
+    }
+
+    /// <summary>
+    /// Discards a pending placement or drag without writing to the project.
+    /// </summary>
+    internal bool CancelHardpointTool()
+    {
+        bool dragging = HasHardpointDrag;
+        if (dragging)
+            cancelledPointer = dragPointer;
+        if (CancelArcDrawing() || CancelHullPlacement())
+            return true;
+        if (!dragging)
+            return false;
+
+        if (arcDrag != null)
+        {
+            arcDrag = null;
+            ArcDragged?.Invoke(null, false);
+        }
+        if (rangeDrag is { } range)
+        {
+            rangeDrag = null;
+            RangeEdited?.Invoke(range.Original, false);
+        }
+        draggedHardpoint = -1;
+        UpdateMarkers();
+        return true;
+    }
+
+    private void OnApplicationFocus(bool focused)
+    {
+        if (!focused && HasHardpointDrag)
+            CancelHardpointTool();
     }
 
     /// <summary>
@@ -629,6 +697,8 @@ public sealed class ContentEditorModelPreview
         if (PlacingOnHull == active)
             return;
         PlacingOnHull = active;
+        if (!active)
+            placeNewHardpoint = null;
         markers?.ShowPlacementPreview(null);
         UpdateMarkers();
         PlacementChanged?.Invoke();
@@ -636,23 +706,33 @@ public sealed class ContentEditorModelPreview
 
     public void OnPointerMove(PointerEventData eventData)
     {
-        if (!PlacingOnHull || markers == null)
+        if (markers == null || !TryGetPreviewPoint(eventData, out Vector2 cursor))
             return;
-        Vector3? point =
-            TryGetPreviewPoint(eventData, out Vector2 cursor)
-            && TryGetHullPoint(cursor, out Vector3 hit)
-                ? camera.WorldToViewportPoint(hit)
-                : null;
-        markers.ShowPlacementPreview(point);
+        if (DrawingArc)
+            firingArcPlot.TrackPointer(firingArcPlot.CanStart(cursor) ? cursor : null);
+        else if (PlacingOnHull)
+            markers.ShowPlacementPreview(
+                TryGetHullPoint(cursor, out Vector3 hit) ? camera.WorldToViewportPoint(hit) : null
+            );
+        else
+            markers.Highlight(cursor);
     }
 
-    public void OnPointerExit(PointerEventData eventData) => markers?.ShowPlacementPreview(null);
+    public void OnPointerExit(PointerEventData eventData)
+    {
+        markers?.ShowPlacementPreview(null);
+        markers?.Highlight(null);
+        if (DrawingArc)
+            firingArcPlot.TrackPointer(null);
+    }
 
     /// <summary>
     /// Grabs a visible marker while retaining its view depth and the pointer offset.
     /// </summary>
     public void OnPointerDown(PointerEventData eventData)
     {
+        if (eventData.pointerId == cancelledPointer)
+            cancelledPointer = null;
         if (
             eventData.button != PointerEventData.InputButton.Left
             || PlacingOnHull
@@ -662,18 +742,11 @@ public sealed class ContentEditorModelPreview
             || !TryGetPreviewPoint(eventData, out Vector2 cursor)
         )
             return;
-        if (DrawingArc && SelectedMount is { } mount)
+        if (DrawingArc)
         {
-            (Vector3 muzzle, float radius) = GetAngularFrame(mount);
-            if (radius <= 0f)
+            if (SelectedArc is not { } original || !firingArcPlot.CanStart(cursor))
                 return;
-            Vector3 offset = OffsetInView(cursor, muzzle);
-            bool onStop =
-                Mathf.Abs(offset.y) >= radius * _fullElevationGuide
-                && Mathf.Abs(offset.x) <= radius;
-            if (offset.sqrMagnitude > radius * radius && !onStop)
-                return;
-            drawStart = DrawingAnglesAt(cursor, muzzle, radius);
+            arcDrawing = (cursor, original, firingArcPlot.PickHandle(cursor));
             drawnArc = null;
             dragPointer = eventData.pointerId;
             return;
@@ -707,6 +780,11 @@ public sealed class ContentEditorModelPreview
     {
         if (eventData.button != PointerEventData.InputButton.Left)
             return;
+        if (eventData.pointerId == cancelledPointer)
+        {
+            cancelledPointer = null;
+            return;
+        }
         if (rangeDrag is { } range && eventData.pointerId == dragPointer)
         {
             rangeDrag = null;
@@ -718,9 +796,20 @@ public sealed class ContentEditorModelPreview
         }
         if (DrawingArc)
         {
-            if (eventData.pointerId == dragPointer)
+            if (arcDrawing is { } gesture && eventData.pointerId == dragPointer)
             {
-                drawStart = null;
+                if (TryGetPreviewPoint(eventData, out Vector2 release))
+                {
+                    DraftArc(release);
+                    if (
+                        drawnArc == null
+                        && gesture.Handle == null
+                        && PixelTravel(gesture.Press, release).sqrMagnitude
+                            < _arcGestureThreshold * _arcGestureThreshold
+                    )
+                        firingArcPlot.CenterOn(firingArcPlot.ReadAngles(release).x);
+                }
+                arcDrawing = null;
                 if (drawnArc != null)
                     FinishDrawingArc(drawnArc);
             }
@@ -751,10 +840,14 @@ public sealed class ContentEditorModelPreview
             && TryGetHullPoint(cursor, out Vector3 hit)
         )
         {
-            int index = selectedHardpoint;
+            Action<ShipPosition> add = placeNewHardpoint;
+            int index = add == null ? selectedHardpoint : -1;
             ShipPosition position = FromPreviewWorld(index, hit);
             SetHullPlacement(false);
-            moveHardpoint?.Invoke(index, position);
+            if (add != null)
+                add(position);
+            else
+                moveHardpoint?.Invoke(index, position);
         }
     }
 
@@ -782,10 +875,12 @@ public sealed class ContentEditorModelPreview
     }
 
     private Transform ComponentNode(int index) =>
-        TacticalCombatUnitDefinition.FindComponentNode(
-            instance?.ModelRoot,
-            components[index].ModelNodePath
-        );
+        (uint)index < (uint)components.Count
+            ? TacticalCombatUnitDefinition.FindComponentNode(
+                instance?.ModelRoot,
+                components[index].ModelNodePath
+            )
+            : null;
 
     /// <summary>
     /// Projects a component point into the model viewport.
@@ -867,7 +962,7 @@ public sealed class ContentEditorModelPreview
             return;
         }
         Hardpoint mount = SelectedMount;
-        markers ??= CreateHardpointOverlay(transform);
+        markers ??= CreateOverlay<ContentEditorHardpointMarkers>(transform, "Hardpoint markers");
         markers.gameObject.SetActive(true);
         if (framingCombatMap && rangeDrag == null)
             UpdateCameraZoom();
@@ -884,7 +979,6 @@ public sealed class ContentEditorModelPreview
         ArcVolume[] volumes = Array.Empty<ArcVolume>();
         Vector3[] handles = Array.Empty<Vector3>();
         Vector3? handleOrigin = null;
-        Vector3[] drawGuide = Array.Empty<Vector3>();
         Vector3[] boundary = framingCombatMap ? ProjectMapBoundary() : null;
         Vector3? smallShip = null;
         if (
@@ -893,7 +987,9 @@ public sealed class ContentEditorModelPreview
         )
             smallShip = camera.WorldToViewportPoint(modelCenter);
 
-        if (!PlacingOnHull && mount != null && SelectedArc is { } arc)
+        if (DrawingArc && mount != null)
+            firingArcPlot.Show(mount.FacingDegrees, shownArcs, selectedArc);
+        else if (!PlacingOnHull && mount != null && SelectedArc is { } arc)
         {
             (Vector3 muzzle, float guideRadius) = GetAngularFrame(mount);
             Vector3 origin = framingCombatMap ? modelMount.transform.position : muzzle;
@@ -902,13 +998,8 @@ public sealed class ContentEditorModelPreview
                 volumes = ProjectVolumes(mount, origin, radius);
             if (!framingCombatMap && guideRadius > 0)
             {
-                if (DrawingArc)
-                    drawGuide = ProjectDrawingGuide(muzzle, guideRadius);
-                else
-                {
-                    handles = ProjectLimits(mount, arc, muzzle, guideRadius);
-                    handleOrigin = camera.WorldToViewportPoint(muzzle);
-                }
+                handles = ProjectLimits(mount, arc, muzzle, guideRadius);
+                handleOrigin = camera.WorldToViewportPoint(muzzle);
             }
         }
 
@@ -921,7 +1012,8 @@ public sealed class ContentEditorModelPreview
             {
                 double range = AuthoredWeaponRange;
                 string format = range >= 1e9 ? "G4" : "#,0.####";
-                rangeReadout.text = "Range " + range.ToString(format, CultureInfo.InvariantCulture);
+                rangeReadout.text =
+                    $"Range {range.ToString(format, CultureInfo.InvariantCulture)}  ·  Duel map {_mapDepth:0} wide";
             }
         }
         markers.Render(
@@ -932,7 +1024,6 @@ public sealed class ContentEditorModelPreview
             handleOrigin,
             smallShip,
             boundary,
-            drawGuide,
             showRange ? ProjectRangeGuide() : null
         );
     }
@@ -1027,37 +1118,6 @@ public sealed class ContentEditorModelPreview
                 ? draggedPosition
                 : mount.Position.GetValueOrDefault()
         );
-
-    private Vector3[] ProjectDrawingGuide(Vector3 center, float radius)
-    {
-        const int steps = 48;
-        Vector3[] lines = new Vector3[2 * steps + 8];
-        for (int index = 0; index < steps; index++)
-        {
-            lines[2 * index] = Edge(index);
-            lines[2 * index + 1] = Edge(index + 1);
-        }
-        lines[^8] = Edge(0);
-        lines[^7] = Edge(steps / 2);
-        lines[^6] = Edge(steps / 4);
-        lines[^5] = Edge(steps * 3 / 4);
-        lines[^4] = At(-1f, _fullElevationGuide);
-        lines[^3] = At(1f, _fullElevationGuide);
-        lines[^2] = At(-1f, -_fullElevationGuide);
-        lines[^1] = At(1f, -_fullElevationGuide);
-        return lines;
-
-        Vector3 Edge(int index)
-        {
-            float angle = index * (2f * Mathf.PI / steps);
-            return At(Mathf.Cos(angle), Mathf.Sin(angle));
-        }
-
-        Vector3 At(float x, float y) =>
-            camera.WorldToViewportPoint(
-                center + radius * (camera.transform.right * x + camera.transform.up * y)
-            );
-    }
 
     /// <summary>
     /// Projects the outer surface and limits of each angular volume through the ship camera.
@@ -1336,31 +1396,76 @@ public sealed class ContentEditorModelPreview
 
     private void DraftArc(Vector2 cursor)
     {
-        if (SelectedMount is not { } mount || SelectedArc is not { } arc)
+        if (SelectedMount is not { } mount || arcDrawing is not { } gesture)
             return;
-        (Vector3 origin, float radius) = GetAngularFrame(mount);
-        Vector2 start = drawStart.Value;
-        Vector2 next = DrawingAnglesAt(cursor, origin, radius);
-        next.x = start.x + Mathf.DeltaAngle(start.x, next.x);
-        if (Mathf.Abs(next.x - start.x) < 0.5f || Mathf.Abs(next.y - start.y) < 0.5f)
+        (Vector2 press, FiringArcSector arc, ArcHandle? handle) = gesture;
+        firingArcPlot.TrackPointer(cursor);
+        Vector2 travel = PixelTravel(press, cursor);
+        Vector2 start = firingArcPlot.ReadAngles(press);
+        Vector2 next = firingArcPlot.ReadAngles(cursor);
+        bool setBearing =
+            Mathf.Abs(travel.x) >= _arcGestureThreshold && Mathf.Abs(next.x - start.x) >= 0.5f;
+        bool setElevation =
+            Mathf.Abs(travel.y) >= _arcGestureThreshold && Mathf.Abs(next.y - start.y) >= 0.5f;
+        if (!setBearing && !setElevation)
         {
             if (drawnArc != null)
                 ArcDragged?.Invoke(null, false);
             drawnArc = null;
             return;
         }
-        drawnArc = new FiringArcSector
-        {
-            StartDegrees = Mathf.Repeat(
-                RoundAngle(Mathf.Min(start.x, next.x)) - mount.FacingDegrees,
-                360f
-            ),
-            SweepDegrees = RoundAngle(Mathf.Abs(start.x - next.x)),
-            MinElevationDegrees = RoundAngle(Mathf.Min(start.y, next.y)),
-            MaxElevationDegrees = RoundAngle(Mathf.Max(start.y, next.y)),
-            Mode = arc.Mode,
-        };
+        drawnArc = handle is { } grip
+            ? AdjustPlottedArc(
+                mount,
+                arc,
+                grip,
+                new Vector2(setBearing ? next.x - start.x : 0, setElevation ? next.y - start.y : 0),
+                next.y
+            )
+            : new FiringArcSector
+            {
+                StartDegrees = setBearing
+                    ? Mathf.Repeat(
+                        RoundAngle(Mathf.Min(start.x, next.x)) - mount.FacingDegrees,
+                        360f
+                    )
+                    : arc.StartDegrees,
+                SweepDegrees = setBearing
+                    ? RoundAngle(Mathf.Abs(start.x - next.x))
+                    : arc.SweepDegrees,
+                MinElevationDegrees = setElevation
+                    ? RoundAngle(Mathf.Min(start.y, next.y))
+                    : arc.MinElevationDegrees,
+                MaxElevationDegrees = setElevation
+                    ? RoundAngle(Mathf.Max(start.y, next.y))
+                    : arc.MaxElevationDegrees,
+                Mode = arc.Mode,
+            };
         ArcDragged?.Invoke(drawnArc, false);
+    }
+
+    private Vector2 PixelTravel(Vector2 start, Vector2 end) =>
+        Vector2.Scale(end - start, ((RectTransform)transform).rect.size);
+
+    private static FiringArcSector AdjustPlottedArc(
+        Hardpoint mount,
+        FiringArcSector arc,
+        ArcHandle handle,
+        Vector2 delta,
+        float pointerElevation
+    )
+    {
+        Rect bounds = GetArcBounds(mount, arc);
+        Vector2 angles = GripAngles(handle, bounds) + delta;
+        if (
+            delta.y != 0f
+            && (
+                handle == ArcHandle.MinElevation && pointerElevation == -90f
+                || handle == ArcHandle.MaxElevation && pointerElevation == 90f
+            )
+        )
+            angles.y = pointerElevation;
+        return AdjustArc(arc, bounds, mount.FacingDegrees, handle, angles);
     }
 
     private void DragArcHandle(Vector2 cursor)
@@ -1370,31 +1475,43 @@ public sealed class ContentEditorModelPreview
         Vector2 target = cursor - drag.Offset;
         Vector2 angles = AnglesAt(target, drag.Origin, drag.Radius, drag.NearSide);
         drag.PointerBearing += Mathf.DeltaAngle(drag.PointerBearing, angles.x);
+        angles.x = drag.PointerBearing;
+        if (drag.Handle == ArcHandle.MinElevation && AtElevationStop(drag, target, -90f))
+            angles.y = -90f;
+        else if (drag.Handle == ArcHandle.MaxElevation && AtElevationStop(drag, target, 90f))
+            angles.y = 90f;
+        drag.Coverage = AdjustArc(drag.Original, bounds, drag.Facing, drag.Handle, angles);
+        ArcDragged?.Invoke(drag.Coverage, false);
+    }
 
+    private static FiringArcSector AdjustArc(
+        FiringArcSector original,
+        Rect bounds,
+        float facing,
+        ArcHandle handle,
+        Vector2 angles
+    )
+    {
         float start = bounds.xMin;
         float end = bounds.xMax;
         float bottom = bounds.yMin;
         float top = bounds.yMax;
-        switch (drag.Handle)
+        switch (handle)
         {
             case ArcHandle.StartBearing:
-                start = Mathf.Clamp(RoundAngle(drag.PointerBearing), end - 360f, end - 0.5f);
+                start = Mathf.Clamp(RoundAngle(angles.x), end - 360f, end - 0.5f);
                 break;
             case ArcHandle.EndBearing:
-                end = Mathf.Clamp(RoundAngle(drag.PointerBearing), start + 0.5f, start + 360f);
+                end = Mathf.Clamp(RoundAngle(angles.x), start + 0.5f, start + 360f);
                 break;
             case ArcHandle.MinElevation:
-                bottom = AtElevationStop(drag, target, -90f)
-                    ? -90f
-                    : Mathf.Clamp(RoundAngle(angles.y), -90f, top);
+                bottom = Mathf.Clamp(RoundAngle(angles.y), -90f, top);
                 break;
             case ArcHandle.MaxElevation:
-                top = AtElevationStop(drag, target, 90f)
-                    ? 90f
-                    : Mathf.Clamp(RoundAngle(angles.y), bottom, 90f);
+                top = Mathf.Clamp(RoundAngle(angles.y), bottom, 90f);
                 break;
             case ArcHandle.Aim:
-                float yaw = RoundAngle(drag.PointerBearing - bounds.center.x);
+                float yaw = RoundAngle(angles.x - bounds.center.x);
                 float pitch = Mathf.Clamp(
                     RoundAngle(angles.y - bounds.center.y),
                     -90f - bottom,
@@ -1406,42 +1523,25 @@ public sealed class ContentEditorModelPreview
                 top += pitch;
                 break;
         }
-        drag.Coverage =
+        return
             Mathf.Abs(start - bounds.xMin) < 0.05f
             && Mathf.Abs(end - bounds.xMax) < 0.05f
             && Mathf.Abs(bottom - bounds.yMin) < 0.05f
             && Mathf.Abs(top - bounds.yMax) < 0.05f
-                ? null
-                : new FiringArcSector
-                {
-                    StartDegrees =
-                        start == bounds.xMin
-                            ? drag.Original.StartDegrees
-                            : Mathf.Repeat(start - drag.Facing, 360f),
-                    SweepDegrees = drag.Handle is ArcHandle.StartBearing or ArcHandle.EndBearing
-                        ? end - start
-                        : drag.Original.SweepDegrees,
-                    MinElevationDegrees = bottom,
-                    MaxElevationDegrees = top,
-                    Mode = drag.Original.Mode,
-                };
-        ArcDragged?.Invoke(drag.Coverage, false);
-    }
-
-    private Vector2 DrawingAnglesAt(Vector2 cursor, Vector3 origin, float radius)
-    {
-        Vector2 angles = AnglesAt(cursor, origin, radius, true);
-        Vector3 offset = OffsetInView(cursor, origin) / radius;
-        float blend = Mathf.InverseLerp(0.74f, _fullElevationGuide, Mathf.Abs(offset.y));
-        if (blend > 0f)
-        {
-            // Bearing stays editable along the stops, where the spherical arc converges to a pole.
-            float bearing =
-                viewAngles.y - Mathf.Asin(Mathf.Clamp(offset.x, -1f, 1f)) * Mathf.Rad2Deg;
-            angles.x = Mathf.LerpAngle(angles.x, bearing, blend);
-            angles.y = Mathf.Lerp(angles.y, 90f * Mathf.Sign(offset.y), blend);
-        }
-        return angles;
+            ? null
+            : new FiringArcSector
+            {
+                StartDegrees =
+                    start == bounds.xMin
+                        ? original.StartDegrees
+                        : Mathf.Repeat(start - facing, 360f),
+                SweepDegrees = handle is ArcHandle.StartBearing or ArcHandle.EndBearing
+                    ? end - start
+                    : original.SweepDegrees,
+                MinElevationDegrees = bottom,
+                MaxElevationDegrees = top,
+                Mode = original.Mode,
+            };
     }
 
     private bool AtElevationStop(ArcDrag drag, Vector2 target, float elevation)
@@ -1507,20 +1607,16 @@ public sealed class ContentEditorModelPreview
     /// Creates the graphic that draws the mount markers and firing arc.
     /// </summary>
     /// <returns>The configured preview overlay.</returns>
-    private static ContentEditorHardpointMarkers CreateHardpointOverlay(Transform parent)
+    private static T CreateOverlay<T>(Transform parent, string name)
+        where T : MaskableGraphic
     {
-        GameObject overlay = new(
-            "Hardpoint markers",
-            typeof(RectTransform),
-            typeof(ContentEditorHardpointMarkers)
-        );
+        GameObject overlay = new(name, typeof(RectTransform), typeof(T));
         RectTransform rect = (RectTransform)overlay.transform;
         rect.SetParent(parent, false);
         rect.anchorMin = Vector2.zero;
         rect.anchorMax = Vector2.one;
         rect.offsetMin = rect.offsetMax = Vector2.zero;
-        ContentEditorHardpointMarkers graphic =
-            overlay.GetComponent<ContentEditorHardpointMarkers>();
+        T graphic = overlay.GetComponent<T>();
         graphic.raycastTarget = false;
         return graphic;
     }

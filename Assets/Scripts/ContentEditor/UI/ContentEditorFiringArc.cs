@@ -50,7 +50,11 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
     [SerializeField]
     private Button reset;
 
+    [SerializeField]
+    private Button fullElevation;
+
     private IReadOnlyList<FiringArcSector> arcs = Array.Empty<FiringArcSector>();
+    private FiringArcSector original;
     private Action<IReadOnlyList<FiringArcSector>> submit;
     private Action<IReadOnlyList<FiringArcSector>, int> preview;
     private int selected;
@@ -74,7 +78,8 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
         addFire?.onClick.AddListener(() => AddArc(FiringArcMode.Fire));
         addBlock?.onClick.AddListener(() => AddArc(FiringArcMode.Blocked));
         remove?.onClick.AddListener(RemoveSelected);
-        reset?.onClick.AddListener(() => submit?.Invoke(null));
+        reset?.onClick.AddListener(RestoreOriginal);
+        fullElevation?.onClick.AddListener(SetFullElevation);
     }
 
     /// <summary>
@@ -88,9 +93,8 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
     )
     {
         authored = mount.HasCustomFiringArc;
-        arcs = mount.FiringArc is { Count: > 0 }
-            ? mount.FiringArc
-            : new[] { mount.CreateStandardFiringArc() };
+        original = mount.CreateStandardFiringArc();
+        arcs = mount.FiringArc is { Count: > 0 } ? mount.FiringArc : new[] { original };
         submit = apply;
         preview = show;
         selected = newMount ? 0 : Mathf.Clamp(selected, 0, arcs.Count - 1);
@@ -114,9 +118,9 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
             region.gameObject.SetActive(arcs.Count > 1);
         }
         if (remove != null)
-            remove.interactable = authored;
+            remove.gameObject.SetActive(arcs.Count > 1);
         if (reset != null)
-            reset.interactable = authored;
+            reset.gameObject.SetActive(authored);
         FitOptions();
         Show(arcs);
     }
@@ -134,9 +138,11 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
         if (summary == null || details == null)
             return;
         Place(summary.rectTransform, SummaryTop, 22);
+        if (fullElevation != null)
+            Place((RectTransform)fullElevation.transform, SummaryTop - 2, 27);
         Place(details, SummaryTop + 26, 110);
         details.gameObject.SetActive(showOptions);
-        optionsLabel.text = showOptions ? "Hide options" : "Options";
+        optionsLabel.text = showOptions ? "Hide details" : "Details";
 
         static void Place(RectTransform element, int top, int height)
         {
@@ -295,7 +301,27 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
         List<FiringArcSector> edited = new(arcs);
         edited.RemoveAt(selected);
         selected = Mathf.Max(0, Mathf.Min(selected, edited.Count - 1));
-        submit?.Invoke(edited.Count == 0 ? null : edited);
+        submit?.Invoke(edited);
+    }
+
+    private void RestoreOriginal()
+    {
+        selected = 0;
+        submit?.Invoke(new[] { original });
+    }
+
+    private void SetFullElevation()
+    {
+        FiringArcSector arc = arcs[selected];
+        EditFromModel(
+            new FiringArcSector
+            {
+                StartDegrees = arc.StartDegrees,
+                SweepDegrees = arc.SweepDegrees,
+                Mode = arc.Mode,
+            },
+            complete: true
+        );
     }
 
     private void Show(IReadOnlyList<FiringArcSector> regions)
@@ -305,9 +331,31 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
         width?.SetTextWithoutNotify(FormatAngle(arc.SweepDegrees));
         bottom?.SetTextWithoutNotify(FormatAngle(arc.MinElevationDegrees));
         top?.SetTextWithoutNotify(FormatAngle(arc.MaxElevationDegrees));
+        bool unlimited = arc.MinElevationDegrees == -90f && arc.MaxElevationDegrees == 90f;
+        if (fullElevation != null)
+        {
+            fullElevation.gameObject.SetActive(!unlimited);
+            fullElevation.interactable = ReferenceEquals(arcs, regions);
+        }
         if (summary != null)
-            summary.text =
-                $"{(authored ? "" : "Stock  \u00b7  ")}{arc.SweepDegrees:0.#}\u00b0 wide  \u00b7  {arc.MinElevationDegrees:0.#}\u00b0 to {arc.MaxElevationDegrees:0.#}\u00b0 up/down";
+        {
+            string label = arc.Mode switch
+            {
+                FiringArcMode.Blocked => "Blocked  ·  ",
+                FiringArcMode.TraverseOnly => "Traverse only  ·  ",
+                _ => !authored && ReferenceEquals(arcs, regions) ? "Original  ·  " : "",
+            };
+            string height = unlimited
+                ? "Full elevation"
+                : $"{arc.MinElevationDegrees:0.#}° to {arc.MaxElevationDegrees:+0.#;-0.#;0}°";
+            summary.text = $"{label}{arc.SweepDegrees:0.#}° sweep  ·  {height}";
+            if (fullElevation != null)
+            {
+                Vector2 offset = summary.rectTransform.offsetMax;
+                offset.x = unlimited ? 0 : -128;
+                summary.rectTransform.offsetMax = offset;
+            }
+        }
         preview?.Invoke(regions, selected);
     }
 

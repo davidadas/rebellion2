@@ -287,23 +287,26 @@ namespace Rebellion.Tests.ContentEditor.UI
                 Quaternion startingOrientation = ship.rotation;
                 preview.ToggleArcDrawing();
                 Assert.IsTrue(preview.DrawingArc);
-                Vector3 muzzle = ship.TransformPoint(
-                    TacticalCombatUnitDefinition.ToModelPosition(position) * 3
-                );
-                Vector2 muzzleScreen = ScreenPoint(camera, image.rectTransform, muzzle);
-                pointer.position = muzzleScreen + new Vector2(-90, -42);
+                var chart = image
+                    .transform.Find("Firing arc plot")
+                    .GetComponent<ContentEditorFiringArcPlot>();
+                Vector2 closeToCenter = chart.PlotBounds.center + Vector2.one * 0.001f;
+                Vector2 snapped = chart.ReadAngles(closeToCenter);
+                Assert.That(Mathf.Repeat(snapped.x, 360), Is.Zero);
+                Assert.That(snapped.y, Is.Zero);
+                pointer.position = PlotPoint(0.4f, 0.36f);
                 preview.OnPointerDown(pointer);
                 preview.OnPointerUp(pointer);
                 Assert.That(commits, Is.Zero);
                 Assert.IsTrue(preview.DrawingArc);
 
                 preview.OnPointerDown(pointer);
-                pointer.position = muzzleScreen + new Vector2(105, 67);
+                pointer.position = PlotPoint(0.58f, 0.71f);
                 preview.OnDrag(pointer);
                 Assert.That(coverageDraft, Is.Not.Null);
-                Assert.That(coverageDraft.SweepDegrees, Is.InRange(5f, 90f));
-                Assert.That(coverageDraft.MinElevationDegrees, Is.InRange(-25f, 0f));
-                Assert.That(coverageDraft.MaxElevationDegrees, Is.InRange(5f, 45f));
+                Assert.That(coverageDraft.SweepDegrees, Is.EqualTo(64.8f).Within(0.1f));
+                Assert.That(coverageDraft.MinElevationDegrees, Is.EqualTo(-25.2f).Within(0.1f));
+                Assert.That(coverageDraft.MaxElevationDegrees, Is.EqualTo(37.8f).Within(0.1f));
                 Assert.That(commits, Is.Zero);
                 preview.OnPointerUp(pointer);
                 Assert.That(commits, Is.EqualTo(1));
@@ -335,14 +338,9 @@ namespace Rebellion.Tests.ContentEditor.UI
                 Assert.That(commits, Is.EqualTo(2));
 
                 preview.ToggleArcDrawing();
-                Vector3 levelMuzzle = ship.TransformPoint(
-                    TacticalCombatUnitDefinition.ToModelPosition(position) * 3
-                );
-                Vector2 drawCenter = ScreenPoint(camera, image.rectTransform, levelMuzzle);
-                float nearEdge = image.rectTransform.rect.height * 0.47f;
-                pointer.position = drawCenter + new Vector2(-85f, -nearEdge);
+                pointer.position = PlotPoint(0.23f, 0.01f);
                 preview.OnPointerDown(pointer);
-                pointer.position = drawCenter + new Vector2(100f, nearEdge);
+                pointer.position = PlotPoint(0.42f, 1.04f);
                 preview.OnDrag(pointer);
                 Assert.That(coverageDraft, Is.Not.Null);
                 Assert.That(coverageDraft.MinElevationDegrees, Is.EqualTo(-90f));
@@ -405,10 +403,20 @@ namespace Rebellion.Tests.ContentEditor.UI
                 pointer.position = RangePoint(42);
                 preview.OnDrag(pointer);
                 Assert.That(editedRange, Is.EqualTo(42).Within(0.001));
-                Assert.That(rangeReadout.text, Is.EqualTo("Range 42"));
+                Assert.That(rangeReadout.text, Is.EqualTo("Range 42  ·  Duel map 103 wide"));
                 Assert.That(camera.orthographicSize, Is.EqualTo(mapScale));
                 AssertRearCoverage(42, fireFill);
                 Assert.That(commits, Is.EqualTo(2));
+                preview.OnPointerUp(pointer);
+                Assert.That(commits, Is.EqualTo(3));
+
+                pointer.position = GripCenter(green, 6);
+                preview.OnPointerDown(pointer);
+                pointer.position = RangePoint(35);
+                preview.OnDrag(pointer);
+                Assert.That(editedRange, Is.EqualTo(35).Within(0.001));
+                Assert.IsTrue(preview.CancelHardpointTool());
+                Assert.That(editedRange, Is.EqualTo(42).Within(0.001));
                 preview.OnPointerUp(pointer);
                 Assert.That(commits, Is.EqualTo(3));
 
@@ -469,6 +477,83 @@ namespace Rebellion.Tests.ContentEditor.UI
                 Assert.That(coverageDraft.MaxElevationDegrees, Is.EqualTo(90f));
                 Assert.That(coverageDraft.SweepDegrees, Is.EqualTo(initialArc.SweepDegrees));
                 preview.OnPointerUp(pointer);
+
+                appliedArc = initialArc;
+                preview.ShowFiringArcs(new[] { initialArc }, 0);
+                preview.ToggleArcDrawing();
+                pointer.position = PlotPoint(0f, 0.5f);
+                preview.OnPointerDown(pointer);
+                pointer.position = PlotPoint(0.75f, 0.7f);
+                preview.OnDrag(pointer);
+                Assert.That(coverageDraft.MaxElevationDegrees, Is.Not.EqualTo(30));
+                pointer.position = PlotPoint(1.02f, 0.5f);
+                preview.OnPointerUp(pointer);
+                Assert.That(appliedArc.SweepDegrees, Is.EqualTo(360f));
+                Assert.That(appliedArc.MinElevationDegrees, Is.EqualTo(-25f));
+                Assert.That(appliedArc.MaxElevationDegrees, Is.EqualTo(30f));
+
+                float preservedBearing = appliedArc.StartDegrees;
+                preview.ToggleArcDrawing();
+                pointer.position = PlotPoint(0.25f, 0);
+                preview.OnPointerDown(pointer);
+                pointer.position = PlotPoint(0.25f, 1);
+                preview.OnDrag(pointer);
+                preview.OnPointerUp(pointer);
+                Assert.That(appliedArc.SweepDegrees, Is.EqualTo(360f));
+                Assert.That(appliedArc.StartDegrees, Is.EqualTo(preservedBearing));
+                Assert.That(appliedArc.MinElevationDegrees, Is.EqualTo(-90f));
+                Assert.That(appliedArc.MaxElevationDegrees, Is.EqualTo(90f));
+
+                appliedArc = initialArc;
+                preview.ShowFiringArcs(new[] { initialArc }, 0);
+                preview.ToggleArcDrawing();
+                Vector2 topHandle = chart
+                    .HandlePosition(ContentEditorHardpointMarkers.ArcHandle.MaxElevation)
+                    .Value;
+                pointer.position = ViewportPoint(topHandle);
+                preview.OnPointerDown(pointer);
+                pointer.position = PlotPoint(0.5f, 1.04f);
+                preview.OnDrag(pointer);
+                preview.OnPointerUp(pointer);
+                Assert.That(appliedArc.StartDegrees, Is.EqualTo(initialArc.StartDegrees));
+                Assert.That(appliedArc.SweepDegrees, Is.EqualTo(initialArc.SweepDegrees));
+                Assert.That(
+                    appliedArc.MinElevationDegrees,
+                    Is.EqualTo(initialArc.MinElevationDegrees)
+                );
+                Assert.That(appliedArc.MaxElevationDegrees, Is.EqualTo(90f));
+
+                int beforeCentering = commits;
+                preview.ToggleArcDrawing();
+                pointer.position = PlotPoint(0f, 0.66f);
+                preview.OnPointerDown(pointer);
+                preview.OnPointerUp(pointer);
+                Assert.That(commits, Is.EqualTo(beforeCentering));
+                Assert.IsTrue(preview.DrawingArc);
+                Assert.That(
+                    Mathf.Repeat(chart.ReadAngles(chart.PlotBounds.center).x, 360),
+                    Is.EqualTo(180f)
+                );
+                preview.CancelArcDrawing();
+
+                Vector2 PlotPoint(float x, float y)
+                {
+                    Rect bounds = chart.PlotBounds;
+                    return ViewportPoint(
+                        bounds.min + Vector2.Scale(bounds.size, new Vector2(x, y))
+                    );
+                }
+
+                Vector2 ViewportPoint(Vector2 point)
+                {
+                    Rect rect = image.rectTransform.rect;
+                    return RectTransformUtility.WorldToScreenPoint(
+                        null,
+                        image.rectTransform.TransformPoint(
+                            rect.min + Vector2.Scale(rect.size, point)
+                        )
+                    );
+                }
 
                 float SurfaceHeight()
                 {
@@ -712,6 +797,31 @@ namespace Rebellion.Tests.ContentEditor.UI
                 Vector3 placed = ToWorld(changes[1]);
                 Assert.That(Vector3.Distance(placed, hull), Is.LessThan(0.0001f));
                 Assert.IsFalse(preview.PlacingOnHull);
+
+                preview.ShowComponents(Array.Empty<ShipComponent>(), -1, null, null);
+                List<ShipPosition> additions = new();
+                Assert.IsTrue(preview.BeginHullPlacement(additions.Add));
+                Assert.IsTrue(preview.PlacingNewHardpoint);
+                Assert.IsTrue(preview.CancelHullPlacement());
+                preview.OnPointerUp(pointer);
+                Assert.That(additions, Is.Empty);
+                Assert.IsFalse(preview.CanPlaceOnHull);
+
+                Assert.IsTrue(preview.BeginHullPlacement(additions.Add));
+                pointer.position = Screen(new Vector3(-0.1f, 0.5f, 1f));
+                preview.OnPointerDown(pointer);
+                preview.OnPointerUp(pointer);
+                Assert.IsTrue(preview.PlacingNewHardpoint);
+                Assert.That(additions, Is.Empty);
+                pointer.position = Screen(camera.WorldToViewportPoint(hull));
+                preview.OnPointerDown(pointer);
+                preview.OnPointerUp(pointer);
+                Assert.That(additions, Has.Count.EqualTo(1));
+                Vector3 added = mount.TransformPoint(
+                    TacticalCombatUnitDefinition.ToModelPosition(additions[0]) * scale
+                );
+                Assert.That(Vector3.Distance(added, hull), Is.LessThan(0.0001f));
+                Assert.IsFalse(preview.PlacingNewHardpoint);
 
                 Vector3 ToWorld(ShipPosition point)
                 {

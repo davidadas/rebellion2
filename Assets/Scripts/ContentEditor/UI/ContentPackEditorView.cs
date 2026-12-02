@@ -839,7 +839,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             || publishing.TryCancel()
             || artworkWorkspace.TryCancel()
             || packDialog.TryCancel()
-            || form.TryCancelArcDrawing()
+            || form.TryCancelHardpointTool()
         )
             return true;
         TMP_InputField focused = FocusedTextInput();
