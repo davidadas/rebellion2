@@ -47,7 +47,7 @@ public sealed class SplitterView
     {
         hovered = false;
         if (!dragging)
-            Cursor.SetCursor(null, Vector2.zero, CursorMode.Auto);
+            AppBootstrap.RestoreDefaultCursor();
     }
 
     /// <summary>
@@ -72,16 +72,17 @@ public sealed class SplitterView
             DragCompleted?.Invoke();
         dragging = false;
         if (!hovered)
-            Cursor.SetCursor(null, Vector2.zero, CursorMode.Auto);
+            AppBootstrap.RestoreDefaultCursor();
     }
 
     /// <summary>
-    /// Restores the system pointer when the divider is hidden.
+    /// Restores the application pointer when an active divider is hidden.
     /// </summary>
     private void OnDisable()
     {
+        if (hovered || dragging)
+            AppBootstrap.RestoreDefaultCursor();
         hovered = dragging = false;
-        Cursor.SetCursor(null, Vector2.zero, CursorMode.Auto);
     }
 
     /// <summary>
@@ -104,14 +105,14 @@ public sealed class SplitterView
     {
         if (resizeCursor == null)
         {
-            const int size = 32;
+            const int size = 24;
             bool[] shape = new bool[size * size];
             for (int y = 0; y < size; y++)
             for (int x = 0; x < size; x++)
                 shape[y * size + x] =
-                    x >= 5 && x <= 26 && Mathf.Abs(y - 15) <= 1
-                    || x >= 2 && x <= 10 && Mathf.Abs(y - 15) <= x - 2
-                    || x >= 21 && x <= 29 && Mathf.Abs(y - 15) <= 29 - x;
+                    x >= 4 && x <= 19 && Mathf.Abs(y - 11) <= 1
+                    || x >= 2 && x <= 7 && Mathf.Abs(y - 11) <= x - 2
+                    || x >= 16 && x <= 21 && Mathf.Abs(y - 11) <= 21 - x;
             Color32[] pixels = new Color32[shape.Length];
             for (int y = 1; y < size - 1; y++)
             for (int x = 1; x < size - 1; x++)
@@ -132,7 +133,7 @@ public sealed class SplitterView
             resizeCursor.SetPixels32(pixels);
             resizeCursor.Apply();
         }
-        Cursor.SetCursor(resizeCursor, new Vector2(15, 15), CursorMode.Auto);
+        Cursor.SetCursor(resizeCursor, new Vector2(11, 11), CursorMode.Auto);
     }
 
     /// <summary>

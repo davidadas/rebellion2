@@ -65,6 +65,45 @@ public sealed class EncyclopediaDetailPanelView : MonoBehaviour, IContentInitial
 
     private int renderedSelectedIndex = -1;
     private bool renderedAnyLines;
+    private Vector2Int? previousButtonOrigin;
+    private Vector2Int? nextButtonOrigin;
+
+    private readonly Dictionary<RectTransform, RectInt> layoutDefaults = new();
+    private readonly Dictionary<
+        TMP_Text,
+        (TextOverflowModes Overflow, TextWrappingModes Wrapping)
+    > textDefaults = new();
+    private float? lineRightInset;
+
+    /// <summary>
+    /// Gets the editable content regions in window source coordinates.
+    /// </summary>
+    public IReadOnlyDictionary<string, RectInt> LayoutRegions =>
+        new Dictionary<string, RectInt>
+        {
+            [nameof(EncyclopediaContentLayout.ArticleTitleArea)] = UILayout.GetSourceRect(
+                titleTextField.rectTransform,
+                transform.parent
+            ),
+            [nameof(EncyclopediaContentLayout.ArticleTextArea)] = UILayout.GetSourceRect(
+                (RectTransform)linesScrollArea.transform,
+                transform.parent
+            ),
+            [nameof(EncyclopediaContentLayout.ArticleImageArea)] = UILayout.GetSourceRect(
+                cardImage.rectTransform,
+                transform.parent
+            ),
+        };
+
+    /// <summary>
+    /// Gets the rendered previous-entry control for interface authoring.
+    /// </summary>
+    public RawImage PreviousButtonImage => previousButtonImage;
+
+    /// <summary>
+    /// Gets the rendered next-entry control for interface authoring.
+    /// </summary>
+    public RawImage NextButtonImage => nextButtonImage;
 
     /// <summary>
     /// Raised when the next Encyclopedia entry is requested.
@@ -75,6 +114,66 @@ public sealed class EncyclopediaDetailPanelView : MonoBehaviour, IContentInitial
     /// Raised when the previous Encyclopedia entry is requested.
     /// </summary>
     public event Action PreviousRequested;
+
+    /// <summary>
+    /// Applies shared entry-navigation positions, restoring prefab positions for unset controls.
+    /// </summary>
+    /// <param name="layout">The optional pack-wide arrow positions.</param>
+    public void ApplyLayout(EncyclopediaWindowLayout layout)
+    {
+        previousButtonOrigin ??= UILayout.GetSourceRect(previousButtonImage.rectTransform).position;
+        nextButtonOrigin ??= UILayout.GetSourceRect(nextButtonImage.rectTransform).position;
+        Vector2Int previous =
+            layout?.PreviousButton == null
+                ? previousButtonOrigin.Value
+                : new Vector2Int(layout.PreviousButton.X, layout.PreviousButton.Y);
+        Vector2Int next =
+            layout?.NextButton == null
+                ? nextButtonOrigin.Value
+                : new Vector2Int(layout.NextButton.X, layout.NextButton.Y);
+        UILayout.SetSourcePosition(previousButtonImage.rectTransform, previous.x, previous.y);
+        UILayout.SetSourcePosition(nextButtonImage.rectTransform, next.x, next.y);
+    }
+
+    /// <summary>
+    /// Applies optional content regions independently of the shared navigation controls.
+    /// </summary>
+    /// <param name="layout">The selected faction's content layout.</param>
+    public void ApplyContentLayout(EncyclopediaContentLayout layout)
+    {
+        lineRightInset ??=
+            linesScrollArea.ViewportWidth
+            - UILayout.GetSourceRect(lineTextTemplate.rectTransform).xMax;
+        UILayout.ApplyTextLayout(
+            titleTextField,
+            layout?.ArticleTitleArea,
+            layoutDefaults,
+            textDefaults,
+            transform.parent
+        );
+        linesScrollArea.ApplySourceLayout(layout?.ArticleTextArea);
+        UILayout.ApplySourceLayout(
+            cardImage.rectTransform,
+            layout?.ArticleImageArea,
+            layoutDefaults,
+            transform.parent
+        );
+        RectInt line = UILayout.ApplySourceLayout(
+            lineTextTemplate.rectTransform,
+            null,
+            layoutDefaults
+        );
+        lineTextTemplate.rectTransform.SetSizeWithCurrentAnchors(
+            RectTransform.Axis.Horizontal,
+            Mathf.Max(1, linesScrollArea.ViewportWidth - line.x - lineRightInset.Value)
+        );
+        UILayout.ApplySourceLayout(
+            cardBackgroundImage.rectTransform,
+            layout?.ArticleImageArea,
+            layoutDefaults,
+            transform.parent
+        );
+    }
 
     /// <summary>
     /// Validates authored references and binds controls.

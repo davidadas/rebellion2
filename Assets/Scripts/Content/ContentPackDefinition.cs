@@ -75,6 +75,9 @@ public sealed class ContentPackDefinition
     [XmlElement]
     public PlanetWindowHeaderLayout PlanetWindowHeaderLayout { get; set; }
 
+    [XmlElement]
+    public EncyclopediaWindowLayout EncyclopediaWindowLayout { get; set; }
+
     /// <summary>
     /// Gets or sets the prompt area in the shared confirmation dialog's source coordinates.
     /// </summary>
@@ -143,6 +146,16 @@ public sealed class PlanetSectorWindowLayout
     public string BackgroundColorHex { get; set; }
     public SourcePointLayout SwapButton { get; set; }
     public SourcePointLayout CloseButton { get; set; }
+}
+
+/// <summary>
+/// Stores shared Encyclopedia entry-navigation positions in window source coordinates.
+/// </summary>
+public sealed class EncyclopediaWindowLayout
+{
+    public SourcePointLayout PreviousButton { get; set; }
+
+    public SourcePointLayout NextButton { get; set; }
 }
 
 /// <summary>

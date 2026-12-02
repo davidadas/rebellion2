@@ -46,6 +46,7 @@ namespace Rebellion.Multiplayer
         TacticalCheckpoint = 40,
         TacticalEffects = 41,
         TacticalResync = 42,
+        PeerChat = 43,
     }
 
     /// <summary>

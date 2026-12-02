@@ -161,8 +161,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
                 false,
                 false,
                 12,
-                24,
-                canComposeChat: true
+                24
             );
 
             Assert.IsFalse(data.DetailVisible);
@@ -188,8 +187,6 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
             );
             Assert.IsTrue(data.CommandBar.SignalTargetButton.Visible);
             Assert.IsFalse(data.CommandBar.SignalTargetButton.Enabled);
-            Assert.IsTrue(data.CommandBar.ChatButton.Visible);
-            Assert.IsTrue(data.CommandBar.ChatButton.Enabled);
             Assert.IsNotNull(data.IndexPanel);
             Assert.IsNull(data.DetailPanel);
             Assert.AreEqual(MessagesTab.Fleet, data.IndexPanel.ActiveTab);
@@ -262,7 +259,6 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
             _theme.IndexButton.SourceLayout = CreateSourceLayout(426, 89, 44, 41);
             _theme.SignalButton.SourceLayout = CreateSourceLayout(426, 148, 44, 41);
             _theme.SignalTargetButton.SourceLayout = CreateSourceLayout(426, 207, 44, 41);
-            _theme.ChatCommandButton.SourceLayout = CreateSourceLayout(426, 266, 44, 41);
 
             MessagesWindowRenderData data = MessagesWindowProjector.Project(
                 _uiContext,
@@ -291,7 +287,6 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
                 new RectInt(426, 207, 44, 41),
                 data.CommandBar.SignalTargetButton.SourceBounds
             );
-            Assert.AreEqual(new RectInt(426, 266, 44, 41), data.CommandBar.ChatButton.SourceBounds);
         }
 
         [Test]
@@ -303,7 +298,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
             MessagesWindowRenderData data = MessagesWindowProjector.Project(
                 _uiContext,
                 new[] { message },
-                MessagesTab.Chat,
+                MessagesTab.Story,
                 true,
                 message.InstanceID,
                 new[] { message.InstanceID },
@@ -340,8 +335,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
                 true,
                 1,
                 2,
-                true,
-                canComposeChat: true
+                true
             );
 
             Assert.IsTrue(data.DetailVisible);
@@ -350,7 +344,6 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
             Assert.IsFalse(data.CommandBar.DisplayButton.Visible);
             Assert.IsTrue(data.CommandBar.IndexButton.Visible);
             Assert.IsTrue(data.CommandBar.SignalTargetButton.Enabled);
-            Assert.IsTrue(data.CommandBar.ChatButton.Enabled);
             Assert.AreSame(
                 _uiContext.GetTexture(_theme.SignalButton.GetImagePath(false)),
                 data.CommandBar.SignalButton.Texture
@@ -448,28 +441,6 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
         }
 
         [Test]
-        public void Project_ChatIndexWithPeer_ReturnsEnabledChatCommand()
-        {
-            MessagesWindowRenderData data = MessagesWindowProjector.Project(
-                _uiContext,
-                Array.Empty<Message>(),
-                MessagesTab.Chat,
-                false,
-                null,
-                null,
-                true,
-                false,
-                0,
-                0,
-                canComposeChat: true
-            );
-
-            Assert.IsFalse(data.CommandBar.DisplayButton.Enabled);
-            Assert.IsTrue(data.CommandBar.ChatButton.Visible);
-            Assert.IsTrue(data.CommandBar.ChatButton.Enabled);
-        }
-
-        [Test]
         public void Project_NullContext_ReturnsPresentationWithoutTextures()
         {
             MessagesWindowRenderData data = MessagesWindowProjector.Project(
@@ -488,55 +459,6 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
             Assert.IsNull(data.OverlayFrameTexture);
             Assert.IsNull(data.CommandBar.ButtonStripTexture);
             Assert.IsEmpty(data.IndexPanel.Rows);
-        }
-
-        /// <summary>
-        /// Verifies that composing is independent of the message index and detail selection.
-        /// </summary>
-        [Test]
-        public void Project_OpenComposer_PreservesDraftAndHidesOtherPanels()
-        {
-            MessagesWindowRenderData data = MessagesWindowProjector.Project(
-                _uiContext,
-                Array.Empty<Message>(),
-                MessagesTab.Fleet,
-                false,
-                null,
-                null,
-                true,
-                false,
-                0,
-                0,
-                canComposeChat: true,
-                composerDraft: "  Multiline\ndraft  "
-            );
-
-            Assert.IsFalse(data.DetailVisible);
-            Assert.IsNull(data.IndexPanel);
-            Assert.IsNull(data.DetailPanel);
-            Assert.AreEqual("  Multiline\ndraft  ", data.Composer.Draft);
-            Assert.IsFalse(data.CommandBar.DisplayButton.Visible);
-            Assert.IsTrue(data.CommandBar.IndexButton.Visible);
-        }
-
-        [Test]
-        public void Project_PeerUnavailable_DisablesChatCommand()
-        {
-            MessagesWindowRenderData data = MessagesWindowProjector.Project(
-                _uiContext,
-                Array.Empty<Message>(),
-                MessagesTab.All,
-                false,
-                null,
-                null,
-                true,
-                false,
-                0,
-                0,
-                canComposeChat: false
-            );
-
-            Assert.IsFalse(data.CommandBar.ChatButton.Enabled);
         }
 
         /// <summary>

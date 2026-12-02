@@ -30,6 +30,15 @@ public sealed class ContentPackEditorDocument
     public bool IsInherited { get; private set; }
     public bool IsDirty { get; private set; }
     public string Text => text;
+
+    /// <summary>
+    /// Gets the effective XML before any unfinished edits in the current draft.
+    /// </summary>
+    internal string LastValidText =>
+        authoredText == lastValidAuthoredText ? text
+        : UsesSettingOverrides ? ContentXmlOverrides.Merge(inheritedText, lastValidAuthoredText)
+        : lastValidAuthoredText;
+
     internal string AuthoredText => authoredText;
     internal bool IsApplicationRulesOverride { get; }
     internal bool IsRemoved => authoredText == null;
@@ -312,6 +321,25 @@ public sealed class ContentPackEditorDocument
     }
 
     /// <summary>
+    /// Applies a pending draft to new inherited sources while retaining its local save point.
+    /// </summary>
+    /// <param name="pending">The previous document with an unsaved authored layer.</param>
+    /// <returns>The last saved state resolved against the new inherited sources.</returns>
+    internal ContentPackEditorDocumentState ReapplyDraft(ContentPackEditorDocument pending)
+    {
+        observedFiles[TargetPath] = pending.observedFiles[pending.TargetPath];
+        IsInherited = pending.IsInherited;
+        RestoreText(pending.savedAuthoredText);
+        savedText = IsInherited ? text : pending.savedText;
+        savedAuthoredText = authoredText;
+        IsDirty = false;
+        ContentPackEditorDocumentState saved = CaptureState();
+        RestoreText(pending.lastValidAuthoredText);
+        RestoreText(pending.authoredText);
+        return saved;
+    }
+
+    /// <summary>
     /// Validates both authored syntax and the effective displayed document.
     /// </summary>
     public void Validate()
@@ -324,18 +352,23 @@ public sealed class ContentPackEditorDocument
     }
 
     /// <summary>
-    /// Rejects writes after any local or inherited source changes externally.
+    /// Verifies the observed sources, including the exact disk revision approved for replacement.
     /// </summary>
-    internal void VerifyUnchangedSources()
+    /// <param name="overwrite">The user's approval for a local file revision, if any.</param>
+    internal void VerifyUnchangedSources(ContentPackEditorFileConflict overwrite = null)
     {
-        if (
-            observedFiles.Any(source =>
-                (File.Exists(source.Key) ? File.ReadAllText(source.Key) : null) != source.Value
-            )
-        )
-            throw new IOException(
-                "Content changed outside the editor. Reopen the pack before saving: " + TargetPath
-            );
+        foreach (var source in observedFiles)
+        {
+            string diskText = File.Exists(source.Key) ? File.ReadAllText(source.Key) : null;
+            string expected =
+                overwrite?.Document == this
+                && overwrite.CanOverwrite
+                && source.Key == overwrite.FilePath
+                    ? overwrite.DiskText
+                    : source.Value;
+            if (diskText != expected)
+                throw new ContentPackEditorFileConflict(this, source.Key, diskText).CreateError();
+        }
     }
 
     /// <summary>
@@ -349,6 +382,58 @@ public sealed class ContentPackEditorDocument
         savedAuthoredText = authoredText;
         IsDirty = false;
     }
+}
+
+/// <summary>
+/// Identifies a file revision that conflicts with the editor's working state.
+/// </summary>
+internal sealed class ContentPackEditorFileConflict
+{
+    private static readonly object _errorKey = new();
+    internal ContentPackEditorDocument Document { get; }
+    internal string FilePath { get; }
+    internal string DiskText { get; }
+    internal bool CanOverwrite =>
+        Document != null
+        && string.Equals(FilePath, Document.TargetPath, StringComparison.OrdinalIgnoreCase)
+        && !Document.IsRemoved
+        && !Document.InheritsAll;
+
+    /// <summary>
+    /// Captures the conflicting source and the disk text presented for approval.
+    /// </summary>
+    /// <param name="document">The open XML document, when applicable.</param>
+    /// <param name="filePath">The changed source file.</param>
+    /// <param name="diskText">The observed XML text, when present.</param>
+    internal ContentPackEditorFileConflict(
+        ContentPackEditorDocument document,
+        string filePath,
+        string diskText
+    )
+    {
+        Document = document;
+        FilePath = filePath;
+        DiskText = diskText;
+    }
+
+    /// <summary>
+    /// Carries the conflict through the existing I/O error boundary.
+    /// </summary>
+    /// <returns>The file error with the conflicting revision.</returns>
+    internal IOException CreateError()
+    {
+        var exception = new IOException("The file " + FilePath + " changed on disk.");
+        exception.Data[_errorKey] = this;
+        return exception;
+    }
+
+    /// <summary>
+    /// Retrieves the disk conflict when it caused this operation to fail.
+    /// </summary>
+    /// <param name="exception">The reported error.</param>
+    /// <returns>The captured file conflict, if present.</returns>
+    internal static ContentPackEditorFileConflict FromException(Exception exception) =>
+        exception?.Data[_errorKey] as ContentPackEditorFileConflict;
 }
 
 /// <summary>

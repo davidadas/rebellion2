@@ -99,6 +99,47 @@ public sealed class StatusWindowView : MonoBehaviour, IContentInitializable
     private Texture2D manufacturingSourceButtonDownTexture;
 
     private bool renderedAnyRows;
+    private float? textViewportWidth;
+    private bool boundNameArea;
+    private TextOverflowModes? headerOverflow;
+    private TextOverflowModes? labelOverflow;
+
+    private readonly Dictionary<RectTransform, RectInt> layoutDefaults = new();
+
+    /// <summary>
+    /// Gets the named source rectangles that define the window's editable regions.
+    /// </summary>
+    public IReadOnlyDictionary<string, RectInt> LayoutRegions =>
+        new Dictionary<string, RectInt>
+        {
+            [nameof(StatusWindowLayout.HeaderArea)] = UILayout.GetSourceRect(
+                headerTextField.rectTransform,
+                transform
+            ),
+            [nameof(StatusWindowLayout.NameArea)] = UILayout.GetSourceRect(
+                !boundNameArea
+                && labelTextFields.Find(text => text.gameObject.activeSelf) is { } renderedName
+                    ? renderedName.rectTransform
+                    : labelTextTemplate.rectTransform,
+                transform
+            ),
+            [nameof(StatusWindowLayout.ImageArea)] = UILayout.GetSourceRect(
+                statusImageAreaTemplate,
+                transform
+            ),
+            [nameof(StatusWindowLayout.TextArea)] = UILayout.GetSourceRect(
+                (RectTransform)rowsScrollArea.transform,
+                transform
+            ),
+            [nameof(StatusWindowLayout.InfoButtonArea)] = UILayout.GetSourceRect(
+                infoButtonImage.rectTransform,
+                transform
+            ),
+            [nameof(StatusWindowLayout.CloseButtonArea)] = UILayout.GetSourceRect(
+                closeButtonImage.rectTransform,
+                transform
+            ),
+        };
 
     /// <summary>
     /// Occurs when a close request is raised.
@@ -192,6 +233,82 @@ public sealed class StatusWindowView : MonoBehaviour, IContentInitializable
         manufacturingSourceButtonDownTexture = ContentBindings.RequireTexture(
             contentAssets,
             "Application/Strategy/UI/Windows/ui_strategyview_open_location_button_pressed"
+        );
+    }
+
+    /// <summary>
+    /// Applies optional region bounds while retaining authored defaults for unset regions.
+    /// </summary>
+    /// <param name="layout">The faction's optional window layout.</param>
+    public void ApplyLayout(StatusWindowLayout layout)
+    {
+        VerifyReferences();
+        headerOverflow ??= headerTextField.overflowMode;
+        labelOverflow ??= labelTextTemplate.overflowMode;
+        headerTextField.overflowMode =
+            layout?.HeaderArea == null ? headerOverflow.Value : TextOverflowModes.Ellipsis;
+        labelTextTemplate.overflowMode =
+            layout?.NameArea == null ? labelOverflow.Value : TextOverflowModes.Ellipsis;
+        UILayout.ApplySourceLayout(
+            headerTextField.rectTransform,
+            layout?.HeaderArea,
+            layoutDefaults
+        );
+        UILayout.ApplySourceLayout(
+            labelTextTemplate.rectTransform,
+            layout?.NameArea,
+            layoutDefaults
+        );
+        UILayout.ApplySourceLayout(statusImageAreaTemplate, layout?.ImageArea, layoutDefaults);
+        textViewportWidth ??= rowsScrollArea.ViewportWidth;
+        boundNameArea = layout?.NameArea != null;
+        rowsScrollArea.ApplySourceLayout(layout?.TextArea);
+        UILayout.ApplySourceLayout(
+            infoButtonImage.rectTransform,
+            layout?.InfoButtonArea,
+            layoutDefaults
+        );
+        UILayout.ApplySourceLayout(
+            closeButtonImage.rectTransform,
+            layout?.CloseButtonArea,
+            layoutDefaults
+        );
+        RectInt left = UILayout.ApplySourceLayout(
+            leftRowTextTemplate.rectTransform,
+            null,
+            layoutDefaults
+        );
+        RectInt right = UILayout.ApplySourceLayout(
+            rightRowTextTemplate.rectTransform,
+            null,
+            layoutDefaults
+        );
+        int gap = right.x - left.xMax;
+        int available = Mathf.Max(
+            _minimumRowColumnWidth * 2,
+            Mathf.FloorToInt(rowsScrollArea.ViewportWidth)
+                - left.x
+                - gap
+                - Mathf.RoundToInt(textViewportWidth.Value - right.xMax)
+        );
+        int leftWidth = Mathf.Clamp(
+            Mathf.RoundToInt(available * (float)left.width / (left.width + right.width)),
+            _minimumRowColumnWidth,
+            available - _minimumRowColumnWidth
+        );
+        UILayout.SetSourceRect(
+            leftRowTextTemplate.rectTransform,
+            left.x,
+            left.y,
+            leftWidth,
+            left.height
+        );
+        UILayout.SetSourceRect(
+            rightRowTextTemplate.rectTransform,
+            left.x + leftWidth + gap,
+            right.y,
+            available - leftWidth,
+            right.height
         );
     }
 
@@ -329,6 +446,8 @@ public sealed class StatusWindowView : MonoBehaviour, IContentInitializable
 
         TextMeshProUGUI textField = GetLabelTextField(0);
         int height = GetPreferredTextHeight(labelTextTemplate, label, template);
+        if (boundNameArea)
+            height = Mathf.Min(height, template.height);
         UILayout.SetTemplateText(
             textField,
             labelTextTemplate,
@@ -336,6 +455,8 @@ public sealed class StatusWindowView : MonoBehaviour, IContentInitializable
             Color.white,
             new RectInt(template.x, template.y, template.width, height)
         );
+        if (boundNameArea)
+            textField.overflowMode = TextOverflowModes.Ellipsis;
         HideTextFieldsFrom(labelTextFields, 1);
     }
 

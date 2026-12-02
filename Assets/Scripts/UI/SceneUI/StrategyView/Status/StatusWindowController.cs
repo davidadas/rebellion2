@@ -292,6 +292,7 @@ public sealed class StatusWindowController
             return;
 
         StatusWindowTheme theme = uiContext.GetTheme(info.OwnerFactionId)?.StrategyWindows?.Status;
+        view.ApplyLayout(theme?.Layout);
         view.Render(
             new StatusWindowRenderData(
                 window.X,

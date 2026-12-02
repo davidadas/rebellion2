@@ -218,6 +218,8 @@ public sealed class OptionsMenuRenderData
     public int AutosavesToKeep { get; }
     public bool AnalyticsEnabled { get; }
 
+    public bool ChatSoundsEnabled { get; }
+
     public IReadOnlyList<float> Volumes { get; }
 
     public IReadOnlyList<OptionsBindingRow> Bindings { get; }
@@ -261,6 +263,7 @@ public sealed class OptionsMenuRenderData
     /// <param name="analyticsEnabled">Whether analytics collection is enabled.</param>
     /// <param name="statusMessage">The result of the most recent settings action.</param>
     /// <param name="statusIsError">Whether the settings status represents an error.</param>
+    /// <param name="chatSoundsEnabled">Whether incoming chat messages play a sound.</param>
     public OptionsMenuRenderData(
         int x,
         int y,
@@ -288,7 +291,8 @@ public sealed class OptionsMenuRenderData
         IReadOnlyDictionary<UserGraphicsSetting, OptionsGraphicsValue> graphicsValues = null,
         bool analyticsEnabled = false,
         string statusMessage = "",
-        bool statusIsError = false
+        bool statusIsError = false,
+        bool chatSoundsEnabled = true
     )
     {
         X = x;
@@ -306,6 +310,7 @@ public sealed class OptionsMenuRenderData
         AutosaveIntervalTicks = autosaveIntervalTicks;
         AutosavesToKeep = autosavesToKeep;
         AnalyticsEnabled = analyticsEnabled;
+        ChatSoundsEnabled = chatSoundsEnabled;
         Volumes = volumes ?? Array.Empty<float>();
         Bindings = bindings ?? Array.Empty<OptionsBindingRow>();
         SaveSlots = saveSlots ?? Array.Empty<OptionsSaveSlot>();

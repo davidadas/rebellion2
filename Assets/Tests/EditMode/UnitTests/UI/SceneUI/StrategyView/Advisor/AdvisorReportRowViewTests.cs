@@ -65,6 +65,37 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Advisor
             Assert.IsTrue(_view.gameObject.activeSelf);
         }
 
+        [TestCase("OverviewRowTemplate", "SecondaryTextField")]
+        [TestCase("ObjectiveRowTemplate", "PrimaryTextField")]
+        public void SetAvailableWidth_ReportWidthChanges_ResizesOnlyTheFinalColumn(
+            string template,
+            string finalColumn
+        )
+        {
+            _view = _rootObject
+                .GetComponentsInChildren<AdvisorReportRowView>(true)
+                .Single(row => row.name == template);
+            RectTransform primary = FindComponent<TextMeshProUGUI>(
+                "PrimaryTextField"
+            ).rectTransform;
+            RectTransform final = FindComponent<TextMeshProUGUI>(finalColumn).rectTransform;
+            RectInt authoredPrimary = UILayout.GetSourceRect(primary);
+            RectInt authoredFinal = UILayout.GetSourceRect(final);
+            float authoredWidth = ((RectTransform)_view.transform).rect.width;
+
+            _view.SetAvailableWidth(authoredWidth + 52);
+
+            if (primary != final)
+                Assert.AreEqual(authoredPrimary, UILayout.GetSourceRect(primary));
+            Assert.AreEqual(authoredFinal.width + 52, final.rect.width);
+
+            _view.SetAvailableWidth(1);
+            _view.SetAvailableWidth(authoredWidth);
+
+            Assert.AreEqual(authoredPrimary, UILayout.GetSourceRect(primary));
+            Assert.AreEqual(authoredFinal, UILayout.GetSourceRect(final));
+        }
+
         /// <summary>
         /// Finds component.
         /// </summary>

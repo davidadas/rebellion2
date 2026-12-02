@@ -47,6 +47,120 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Status
         }
 
         [Test]
+        public void ApplyLayout_CustomRegions_MoveControlsAndFitContentWithinTheConfiguredBounds()
+        {
+            _view.ApplyLayout(
+                new StatusWindowLayout
+                {
+                    HeaderArea = new SourceRectLayout
+                    {
+                        X = 12,
+                        Y = 10,
+                        Width = 170,
+                        Height = 20,
+                    },
+                    NameArea = new SourceRectLayout
+                    {
+                        X = 200,
+                        Y = 120,
+                        Width = 140,
+                        Height = 24,
+                    },
+                    ImageArea = new SourceRectLayout
+                    {
+                        X = 200,
+                        Y = 30,
+                        Width = 140,
+                        Height = 70,
+                    },
+                    TextArea = new SourceRectLayout
+                    {
+                        X = 10,
+                        Y = 50,
+                        Width = 150,
+                        Height = 120,
+                    },
+                    InfoButtonArea = new SourceRectLayout
+                    {
+                        X = 230,
+                        Y = 200,
+                        Width = 24,
+                        Height = 24,
+                    },
+                    CloseButtonArea = new SourceRectLayout
+                    {
+                        X = 270,
+                        Y = 200,
+                        Width = 24,
+                        Height = 24,
+                    },
+                }
+            );
+
+            _view.Render(
+                CreateRenderData(
+                    true,
+                    false,
+                    "Ship status",
+                    new[] { _firstTexture },
+                    "Ship",
+                    new[] { new StatusWindowRowRenderData("Location", "Coruscant") }
+                )
+            );
+
+            Assert.That(
+                _view.LayoutRegions[nameof(StatusWindowLayout.InfoButtonArea)],
+                Is.EqualTo(new RectInt(230, 200, 24, 24))
+            );
+            Assert.That(
+                _view.LayoutRegions[nameof(StatusWindowLayout.CloseButtonArea)],
+                Is.EqualTo(new RectInt(270, 200, 24, 24))
+            );
+            Assert.That(
+                _view.LayoutRegions[nameof(StatusWindowLayout.NameArea)],
+                Is.EqualTo(new RectInt(200, 120, 140, 24))
+            );
+            ScrollAreaView rows = FindComponent<ScrollAreaView>("RowsScrollArea");
+            Assert.That(
+                UILayout.GetSourceRect((RectTransform)rows.transform),
+                Is.EqualTo(new RectInt(10, 50, 150, 120))
+            );
+            Assert.That(rows.ViewportHeight, Is.EqualTo(120));
+            RectInt image = UILayout.GetSourceRect(FindStatusImages().Single().rectTransform);
+            Assert.That(image.xMin, Is.GreaterThanOrEqualTo(200));
+            Assert.That(image.yMin, Is.GreaterThanOrEqualTo(30));
+            Assert.That(image.xMax, Is.LessThanOrEqualTo(340));
+            Assert.That(image.yMax, Is.LessThanOrEqualTo(100));
+            Assert.That(
+                UILayout.GetSourceRect(FindText("RightRowTextField0").rectTransform).xMax,
+                Is.LessThanOrEqualTo(rows.ViewportWidth)
+            );
+        }
+
+        [Test]
+        public void ApplyLayout_ClearedOverrides_RestoresAuthoredRegions()
+        {
+            _view.ApplyLayout(null);
+            var original = _view.LayoutRegions.ToArray();
+            _view.ApplyLayout(
+                new StatusWindowLayout
+                {
+                    ImageArea = new SourceRectLayout
+                    {
+                        X = 10,
+                        Y = 10,
+                        Width = 50,
+                        Height = 50,
+                    },
+                }
+            );
+
+            _view.ApplyLayout(null);
+
+            CollectionAssert.AreEquivalent(original, _view.LayoutRegions);
+        }
+
+        [Test]
         public void Render_NullData_ThrowsArgumentNullException()
         {
             Assert.Throws<ArgumentNullException>(() => _view.Render(null));

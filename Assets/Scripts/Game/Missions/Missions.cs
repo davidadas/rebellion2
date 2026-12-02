@@ -2729,7 +2729,8 @@ namespace Rebellion.Game.Missions
         {
             IReadOnlyList<ResearchAdvancement> advancements = faction.ApplyResearchProgress(
                 Discipline,
-                earnedPoints
+                earnedPoints,
+                game.GetDifficultyModifier(faction).ResearchSpeedPercent
             );
             if (advancements.Count == 0)
                 return;

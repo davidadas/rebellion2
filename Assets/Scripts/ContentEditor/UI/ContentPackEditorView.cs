@@ -156,6 +156,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     private Button artworkTab;
 
     [SerializeField]
+    private RawImage interfaceLinkIcon;
+
+    [SerializeField]
     private Button defaultBackgroundsTab;
 
     [SerializeField]
@@ -508,6 +511,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             || recordSubtitle == null
             || propertiesTab == null
             || artworkTab == null
+            || interfaceLinkIcon == null
             || cutscenesTab == null
             || defaultBackgroundsTab == null
             || colorsTab == null
@@ -568,13 +572,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         clearSearchButton.onClick.AddListener(ClearSearch);
         propertiesTab.onClick.AddListener(() => ShowSection("General"));
         colorsTab.onClick.AddListener(() => ShowSection("Colors"));
-        artworkTab.onClick.AddListener(() =>
-            ShowSection(
-                selectedPage?.Key.StartsWith("factions/", StringComparison.Ordinal) == true
-                    ? "Interfaces"
-                    : "Artwork"
-            )
-        );
+        artworkTab.onClick.AddListener(OpenArtworkSection);
         defaultBackgroundsTab.onClick.AddListener(() => ShowSection("Default backgrounds"));
         audioTab.onClick.AddListener(() => ShowSection("Audio"));
         cutscenesTab.onClick.AddListener(() =>
@@ -622,6 +620,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         form.PreviewRequested += PreviewMedia;
         form.AssetEditRequested += OpenAssetEditor;
         form.SectionRequested += ShowSection;
+        form.InterfaceRequested += OpenInterfaceWorkspace;
         form.ValidationFailed += ReportFieldError;
         expandAllButton.onClick.AddListener(() => SetTreeExpansion(true));
         collapseAllButton.onClick.AddListener(() => SetTreeExpansion(false));
@@ -712,6 +711,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             form.PreviewRequested -= PreviewMedia;
             form.AssetEditRequested -= OpenAssetEditor;
             form.SectionRequested -= ShowSection;
+            form.InterfaceRequested -= OpenInterfaceWorkspace;
             form.ValidationFailed -= ReportFieldError;
             workbenchLayout.Changed -= HandleWorkbenchChanged;
             menu.CommandSelected -= HandleMenuSelection;
@@ -1010,8 +1010,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                 ? "Starting setup"
                 : selectedPage?.Caption ?? selectedRecord.Name;
         string kind =
-            selectedPage?.Key == ContentEditorContentSections.NeutralThemePageKey
-                ? "Shared interface artwork and colors"
+            selectedPage?.InterfaceCategory != null ? "Interface appearance"
+            : selectedPage?.Key == ContentEditorContentSections.NeutralThemePageKey
+                ? "Neutral interface appearance and colors"
             : selectedPage?.IsMissionPresentation == true ? "Mission presentation"
             : selectedPage?.MissionID != null ? "Mission"
             : selectedRecord.Kind is "PlanetSector" or "PlanetSectors" ? "Galaxy"
@@ -1378,6 +1379,34 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     }
 
     /// <summary>
+    /// Shows the conflicting file and the available choices.
+    /// </summary>
+    /// <param name="file">The changed file's path.</param>
+    /// <param name="reload">The action that accepts the version on disk.</param>
+    /// <param name="overwrite">The action that writes the editor version, if allowed.</param>
+    /// <param name="discarding">Whether the user has already chosen to discard editor edits.</param>
+    internal void ConfirmFileConflict(
+        string file,
+        Action reload,
+        Action overwrite = null,
+        bool discarding = false
+    )
+    {
+        string message = $"The editor and disk have different versions of this file.\n\n{file}";
+        if (discarding)
+            message += "\n\nDiscard editor changes and keep the disk files?";
+        confirmation.Show(
+            message,
+            discarding ? "Keep disk files" : "Load disk version",
+            reload,
+            overwrite == null ? null : "Overwrite with edits",
+            overwrite,
+            title: "File changed on disk",
+            focusCancel: true
+        );
+    }
+
+    /// <summary>
     /// Confirms the one-way conversion before creating the separate mod project.
     /// </summary>
     /// <param name="convert">The operation to start after confirmation.</param>
@@ -1519,6 +1548,68 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         {
             RenderRecords(revealSelection: false);
         }
+    }
+
+    /// <summary>
+    /// Opens a window's interface workspace with its owning faction selected.
+    /// </summary>
+    /// <param name="pageKey">The interface page or shared-header page to open.</param>
+    /// <param name="themeKey">The faction theme selected by the shortcut.</param>
+    private void OpenInterfaceWorkspace(string pageKey, string themeKey)
+    {
+        ContentEditorTreeNode page = navigation.Find(pageKey);
+        if (page == null || !CommitFields())
+            return;
+        form.SetInterfaceScope(themeKey);
+        SelectNode(page);
+        if (page.Key.StartsWith("factions/", StringComparison.Ordinal))
+            ShowSection("Colors");
+        else if (
+            page.Key == ContentEditorContentSections.PlanetSectorWindowPageKey
+            && selectedPage?.Key == page.Key
+            && page.InterfaceCategory != null
+        )
+            ShowSection("Artwork");
+    }
+
+    /// <summary>
+    /// Opens faction interfaces centrally while retaining ordinary unit artwork in place.
+    /// </summary>
+    private void OpenArtworkSection()
+    {
+        if (selectedPage?.Key.StartsWith("factions/", StringComparison.Ordinal) != true)
+        {
+            ShowSection("Artwork");
+            return;
+        }
+        ContentPackEditorRecord theme = selectedPage.RelatedRecords.FirstOrDefault(record =>
+            record.Kind == nameof(FactionTheme)
+        );
+        string category = form.LastInterfaceCategory ?? "Defense window";
+        bool neutral = FactionThemes.IsNeutral(theme?.Element.Element("FactionInstanceID")?.Value);
+        string[] categories =
+            theme
+                ?.GetFields()
+                .Where(field =>
+                    ContentEditorContentSections.IsFactionInterfaceField(field, neutral)
+                )
+                .Select(field =>
+                    ContentEditorContentSections.FactionArtworkCategory(field, neutral)
+                )
+                .Distinct()
+                .ToArray()
+            ?? Array.Empty<string>();
+        if (!categories.Contains(category))
+            category = categories.Contains("Planet sector")
+                ? "Planet sector"
+                : categories.FirstOrDefault() ?? category;
+        ContentEditorTreeNode page =
+            navigation.Find(ContentEditorContentSections.GetInterfacePageKey(category))
+            ?? navigation
+                .Find("interfaces")
+                ?.Children.FirstOrDefault(node => node.InterfaceCategory != null);
+        if (page != null)
+            OpenInterfaceWorkspace(page.Key, theme?.Key);
     }
 
     /// <summary>
@@ -2204,6 +2295,15 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         selectedRecord = record;
         selectedPage = data.Page;
         section = data.Section;
+        if (
+            !navigatingValidationIssue
+            && section == "Interfaces"
+            && selectedPage?.Key.StartsWith("factions/", StringComparison.Ordinal) == true
+        )
+        {
+            OpenArtworkSection();
+            return;
+        }
         BindInspectorXml();
         textRedoTarget = null;
         navigation.Render(catalogs);
@@ -2258,6 +2358,14 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <param name="name">The inspector section.</param>
     private void ShowSection(string name)
     {
+        if (
+            name == "Interfaces"
+            && selectedPage?.Key.StartsWith("factions/", StringComparison.Ordinal) == true
+        )
+        {
+            OpenArtworkSection();
+            return;
+        }
         if (!ResolveXmlDraft(() => ShowSection(name)))
             return;
         if (!CommitFields())
@@ -2364,7 +2472,12 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     {
         if (selectedRecord == null)
             return;
-        advancedTab.gameObject.SetActive(selectedRecord.Kind != "PlanetSectors");
+        bool planetSector =
+            selectedPage?.Key == ContentEditorContentSections.PlanetSectorWindowPageKey;
+        advancedTab.gameObject.SetActive(
+            selectedRecord.Kind != "PlanetSectors"
+                && (selectedPage?.InterfaceCategory == null || planetSector)
+        );
         IReadOnlyList<ContentPackEditorField> fields = ContentEditorInspectorLayout.GetFields(
             selectedRecord
         );
@@ -2410,9 +2523,17 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             selectedPage?.MissionID != null
             && selectedPage.Fields.Count > 0
             && selectedPage.Fields.All(field => field.Record.Kind == "GameConfig");
-        artworkTab.GetComponentInChildren<TMP_Text>().text = faction ? "Interfaces" : "Artwork";
+        artworkTab.GetComponentInChildren<TMP_Text>().text =
+            faction ? "Interfaces"
+            : planetSector ? "Faction artwork"
+            : "Artwork";
+        interfaceLinkIcon.gameObject.SetActive(faction);
+        RectTransform artworkLabel = artworkTab.GetComponentInChildren<TMP_Text>().rectTransform;
+        artworkLabel.offsetMax = new Vector2(faction ? -26 : -8, artworkLabel.offsetMax.y);
         propertiesTab.GetComponentInChildren<TMP_Text>().text =
-            faction ? "Faction"
+            planetSector ? "Shared layout"
+            : selectedPage?.InterfaceCategory != null ? "Appearance"
+            : faction ? "Faction"
             : selectedPage?.IsMissionPresentation == true ? "Presentation"
             : "General";
         defaultBackgroundsTab.GetComponentInChildren<TMP_Text>().text = "Default backgrounds";
@@ -2423,6 +2544,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                     ContentEditorContentSections.IsFactionInterfaceField(field, neutral)
                 )
             );
+        else if (planetSector)
+            artworkTab.gameObject.SetActive(selectedPage.InterfaceCategory != null);
         defaultBackgroundsTab.gameObject.SetActive(
             faction
                 && selectedPage.Fields.Any(ContentEditorContentSections.IsFactionBackgroundField)
@@ -2467,7 +2590,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             tab.gameObject.SetActive(generation);
         Button[] tabs =
             generation ? generationTabs.Concat(new[] { advancedTab }).ToArray()
-            : neutral ? new[] { artworkTab, colorsTab, defaultBackgroundsTab, advancedTab }
+            : neutral ? new[] { colorsTab, defaultBackgroundsTab, artworkTab, advancedTab }
             : faction
                 ? new[]
                 {
@@ -2478,9 +2601,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                     factionMessagesTab,
                     missionPresentationTab,
                     cutscenesTab,
-                    artworkTab,
                     defaultBackgroundsTab,
                     referenceTab,
+                    artworkTab,
                     advancedTab,
                 }
             : new[]
@@ -2499,7 +2622,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                 ? ContentEditorContentSections
                     .GenerationSections.Concat(new[] { "Advanced" })
                     .ToArray()
-            : neutral ? new[] { "Interfaces", "Colors", "Default backgrounds", "Advanced" }
+            : neutral ? new[] { "Colors", "Default backgrounds", "Interfaces", "Advanced" }
             : faction
                 ? new[]
                 {
@@ -2510,9 +2633,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                     "Messages",
                     "Mission presentation",
                     ContentEditorContentSections.CutscenesSection,
-                    "Interfaces",
                     "Default backgrounds",
                     "Encyclopedia",
+                    "Interfaces",
                     "Advanced",
                 }
             : new[]
@@ -2545,7 +2668,11 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             layout.Add(
                 (
                     (RectTransform)tabs[i].transform,
-                    Mathf.Max(64, caption.GetPreferredValues(caption.text).x + 28)
+                    Mathf.Max(
+                        64,
+                        caption.GetPreferredValues(caption.text).x
+                            + (tabs[i] == artworkTab && faction ? 46 : 28)
+                    )
                 )
             );
             tabs[i].transform.Find("Selection").gameObject.SetActive(section == names[i]);
@@ -3588,6 +3715,22 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         searchInput.SetTextWithoutNotify(string.Empty);
         navigation.Render(catalogs);
         ContentEditorTreeNode page = navigation.FindFieldPage(field);
+        if (
+            field.Record.Kind == nameof(FactionTheme)
+            && ContentEditorContentSections.IsFactionInterfaceField(
+                field,
+                FactionThemes.IsNeutral(field.Record.Element.Element("FactionInstanceID")?.Value)
+            )
+        )
+        {
+            string category = ContentEditorContentSections.FactionArtworkCategory(
+                field,
+                FactionThemes.IsNeutral(field.Record.Element.Element("FactionInstanceID")?.Value)
+            );
+            page =
+                navigation.Find(ContentEditorContentSections.GetInterfacePageKey(category)) ?? page;
+            form.SetInterfaceScope(field.Record.Key);
+        }
         ContentPackEditorRecord record = page?.Record ?? field.Record;
         if (page == null && field.Record.Kind == "EncyclopediaEntry")
         {
@@ -3641,6 +3784,10 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             return ContentEditorContentSections.CutscenesSection;
         if (page?.MissionID != null)
             return field.Record.Kind == "GameConfig" ? "Rules" : "General";
+        if (page?.Key == "galaxy/map-icons")
+            return "General";
+        if (page?.Key == ContentEditorContentSections.PlanetSectorWindowPageKey)
+            return field.Record.Kind == nameof(FactionTheme) ? "Artwork" : "General";
         if (ContentEditorPlanetArtwork.IsImageField(field))
             return ContentEditorPlanetArtwork.GetSection(field);
         if (

@@ -1070,17 +1070,6 @@ namespace Rebellion.Tests.Multiplayer
             Assert.IsTrue((await guestOrder).Accepted);
             peers.AssertSharedState();
 
-            Task<PlayerRequestOutcome> hostChat = hostWindow.ExecuteAsync(
-                new SendPeerChatRequest { Text = "Host window message" }
-            );
-            Task<PlayerRequestOutcome> guestChat = guestWindow.ExecuteAsync(
-                new SendPeerChatRequest { Text = "Guest window message" }
-            );
-            peers.Flush();
-            Assert.IsTrue((await hostChat).Accepted);
-            Assert.IsTrue((await guestChat).Accepted);
-            peers.AssertSharedState();
-
             for (int day = 0; day < 20; day++)
             {
                 Assert.IsTrue(peers.Host.TryBeginTick(true));

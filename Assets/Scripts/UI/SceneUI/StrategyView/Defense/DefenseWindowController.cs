@@ -233,6 +233,11 @@ public sealed class DefenseWindowController
             throw new ArgumentNullException(nameof(window));
 
         DefenseWindowSession session = GetSession(view);
+        view.ApplyLayout(
+            getUIContext()
+                ?.GetTheme(session.Planet.OwnerFactionId)
+                ?.StrategyWindows?.Defense?.Layout
+        );
         view.Render(projector.Build(session, window, active));
     }
 

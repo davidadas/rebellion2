@@ -277,7 +277,7 @@ namespace Rebellion.Generation
         }
 
         /// <summary>
-        /// Places each selected officer on a destination owned by their faction —
+        /// Places each selected officer on a destination owned by their faction:
         /// either an explicit initial-parent target or a random owned planet
         /// or fleet.
         /// </summary>

@@ -65,6 +65,7 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu
             view.Initialize(TestContent.Pack, summary);
 
             Assert.AreEqual("100", Input("mine-output", "Player").text);
+            Assert.AreEqual("100", Input("research-speed", "Player").text);
             Assert.AreEqual(
                 TestContent
                     .Pack.GameData.GameConfig.DifficultyModifiers[GameDifficulty.Easy]
@@ -181,7 +182,7 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu
         }
 
         [Test]
-        public void Initialize_DifficultyModifiers_ShowsEightRequestedRows()
+        public void Initialize_DifficultyModifiers_ShowsRequestedRows()
         {
             string[] expected =
             {
@@ -189,6 +190,7 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu
                 "Refinery Output Modifier",
                 "Maintenance Modifier",
                 "Manufacturing Speed Modifier",
+                "Research Speed Modifier",
                 "Mission Success Bonus",
                 "Mission Foil Bonus",
                 "Mission Speed Bonus",
@@ -405,6 +407,7 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu
             view.StartRequested += (_, launchSummary) => applied = launchSummary;
             view.Initialize(TestContent.Pack, summary);
             Input("manufacturing-speed", "Player").onEndEdit.Invoke("125");
+            Input("research-speed", "Player").onEndEdit.Invoke("50");
             Input("mission-foil", "AI").onEndEdit.Invoke("20");
 
             ApplyButton().onClick.Invoke();
@@ -412,6 +415,10 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu
             Assert.AreEqual(
                 125,
                 applied.CustomSettings.PlayerDifficultyModifiers.ManufacturingSpeedPercent
+            );
+            Assert.AreEqual(
+                50,
+                applied.CustomSettings.PlayerDifficultyModifiers.ResearchSpeedPercent
             );
             Assert.AreEqual(
                 20,

@@ -57,7 +57,6 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
                 CreateButton(_texture, _pressedTexture, true, true),
                 CreateButton(_texture, _pressedTexture, true, false),
                 CreateButton(_texture, _pressedTexture, false, true),
-                CreateButton(_texture, _pressedTexture, true, true),
                 CreateButton(_texture, _pressedTexture, true, true)
             );
 
@@ -83,15 +82,13 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
             RectInt indexBounds = new RectInt(426, 89, 44, 41);
             RectInt signalBounds = new RectInt(426, 148, 44, 41);
             RectInt targetBounds = new RectInt(426, 207, 44, 41);
-            RectInt chatBounds = new RectInt(426, 266, 44, 41);
             MessagesCommandBarRenderData data = new MessagesCommandBarRenderData(
                 _texture,
                 CreateButton(_texture, _pressedTexture, true, true, closeBounds),
                 CreateButton(_texture, _pressedTexture, true, true, displayBounds),
                 CreateButton(_texture, _pressedTexture, true, true, indexBounds),
                 CreateButton(_texture, _pressedTexture, true, true, signalBounds),
-                CreateButton(_texture, _pressedTexture, true, true, targetBounds),
-                CreateButton(_texture, _pressedTexture, true, true, chatBounds)
+                CreateButton(_texture, _pressedTexture, true, true, targetBounds)
             );
 
             _view.Render(data);
@@ -101,7 +98,6 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
             AssertSourceRect("IndexButtonImage", indexBounds);
             AssertSourceRect("SignalButtonImage", signalBounds);
             AssertSourceRect("SignalTargetButtonImage", targetBounds);
-            AssertSourceRect("ChatCommandButtonImage", chatBounds);
         }
 
         [Test]
@@ -113,14 +109,12 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
             int indexCount = 0;
             int signalCount = 0;
             int targetCount = 0;
-            int chatCount = 0;
             _view.ControlPressed += () => controlCount++;
             _view.CloseRequested += () => closeCount++;
             _view.DisplayRequested += () => displayCount++;
             _view.IndexRequested += () => indexCount++;
             _view.SignalRequested += () => signalCount++;
             _view.TargetRequested += () => targetCount++;
-            _view.ChatRequested += () => chatCount++;
             _view.Render(CreateRenderData());
             string[] buttonNames =
             {
@@ -129,7 +123,6 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
                 "IndexButtonImage",
                 "SignalButtonImage",
                 "SignalTargetButtonImage",
-                "ChatCommandButtonImage",
             };
             PointerEventData eventData = new PointerEventData(null)
             {
@@ -139,24 +132,22 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
             foreach (string buttonName in buttonNames)
                 FindComponent<RawImagePressVisual>(buttonName).OnPointerDown(eventData);
 
-            Assert.AreEqual(6, controlCount);
+            Assert.AreEqual(5, controlCount);
             Assert.AreEqual(0, closeCount);
             Assert.AreEqual(0, displayCount);
             Assert.AreEqual(0, indexCount);
             Assert.AreEqual(0, signalCount);
             Assert.AreEqual(0, targetCount);
-            Assert.AreEqual(0, chatCount);
 
             foreach (string buttonName in buttonNames)
                 FindComponent<Button>(buttonName).onClick.Invoke();
 
-            Assert.AreEqual(6, controlCount);
+            Assert.AreEqual(5, controlCount);
             Assert.AreEqual(1, closeCount);
             Assert.AreEqual(1, displayCount);
             Assert.AreEqual(1, indexCount);
             Assert.AreEqual(1, signalCount);
             Assert.AreEqual(1, targetCount);
-            Assert.AreEqual(1, chatCount);
         }
 
         [Test]
@@ -193,7 +184,6 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
             );
             return new MessagesCommandBarRenderData(
                 _texture,
-                button,
                 button,
                 button,
                 button,

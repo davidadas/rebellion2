@@ -24,6 +24,8 @@ namespace Rebellion.Game
 
         public int ManufacturingSpeedPercent { get; set; } = 100;
 
+        public int ResearchSpeedPercent { get; set; } = 100;
+
         /// <summary>
         /// Creates an independent copy of these modifiers.
         /// </summary>
@@ -40,6 +42,7 @@ namespace Rebellion.Game
                 RefineryOutputPercent = RefineryOutputPercent,
                 MaintenanceCapacityPercent = MaintenanceCapacityPercent,
                 ManufacturingSpeedPercent = ManufacturingSpeedPercent,
+                ResearchSpeedPercent = ResearchSpeedPercent,
             };
         }
     }

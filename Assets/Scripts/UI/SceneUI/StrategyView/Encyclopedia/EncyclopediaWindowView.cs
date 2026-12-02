@@ -50,6 +50,20 @@ public sealed class EncyclopediaWindowView : MonoBehaviour
     private Texture[] defaultLowerButtonTextures = Array.Empty<Texture>();
 
     /// <summary>
+    /// Gets the index and article content regions for interface authoring.
+    /// </summary>
+    public IReadOnlyDictionary<string, RectInt> LayoutRegions
+    {
+        get
+        {
+            Dictionary<string, RectInt> regions = new(indexPanel.LayoutRegions);
+            foreach (var region in detailPanel.LayoutRegions)
+                regions.Add(region.Key, region.Value);
+            return regions;
+        }
+    }
+
+    /// <summary>
     /// Raised when an authored command button is pressed.
     /// </summary>
     public event Action<EncyclopediaWindowView, EncyclopediaWindowCommand> CommandRequested;
@@ -169,6 +183,22 @@ public sealed class EncyclopediaWindowView : MonoBehaviour
 
         gameObject.SetActive(true);
     }
+
+    /// <summary>
+    /// Applies the faction's index and article layout to their authored controls.
+    /// </summary>
+    /// <param name="layout">The optional content layout.</param>
+    public void ApplyContentLayout(EncyclopediaContentLayout layout)
+    {
+        indexPanel.ApplyContentLayout(layout);
+        detailPanel.ApplyContentLayout(layout);
+    }
+
+    /// <summary>
+    /// Applies the pack's shared Encyclopedia arrow positions.
+    /// </summary>
+    /// <param name="layout">The optional shared navigation layout.</param>
+    public void ApplyLayout(EncyclopediaWindowLayout layout) => detailPanel.ApplyLayout(layout);
 
     /// <summary>
     /// Binds authored controls and focused child panels to semantic handlers.

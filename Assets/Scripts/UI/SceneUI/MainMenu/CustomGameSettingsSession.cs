@@ -481,6 +481,19 @@ internal sealed class CustomGameSettingsSession
             playerValues.ManufacturingSpeedPercent,
             aiValues.ManufacturingSpeedPercent
         );
+        Add(
+            "research-speed",
+            "Research Speed Modifier",
+            "How quickly technologies are unlocked. Higher is faster. Range: 0% or higher.",
+            false,
+            0,
+            false,
+            null,
+            playerDefaults.ResearchSpeedPercent,
+            aiDefaults.ResearchSpeedPercent,
+            playerValues.ResearchSpeedPercent,
+            aiValues.ResearchSpeedPercent
+        );
 
         currentDifficultySection = "MISSIONS AND INTELLIGENCE";
         Add(
@@ -602,6 +615,7 @@ internal sealed class CustomGameSettingsSession
             "refinery-output" => modifiers.RefineryOutputPercent,
             "maintenance" => modifiers.MaintenanceCapacityPercent,
             "manufacturing-speed" => modifiers.ManufacturingSpeedPercent,
+            "research-speed" => modifiers.ResearchSpeedPercent,
             "mission-success" => modifiers.MissionSuccessChancePoints,
             "mission-foil" => modifiers.MissionFoilChancePoints,
             "mission-speed" => modifiers.MissionExecutionSpeedIncreasePercent,
@@ -1807,6 +1821,7 @@ internal sealed class CustomGameSettingsSession
             RefineryOutputPercent = (int)values["refinery-output"],
             MaintenanceCapacityPercent = (int)values["maintenance"],
             ManufacturingSpeedPercent = (int)values["manufacturing-speed"],
+            ResearchSpeedPercent = (int)values["research-speed"],
             MissionSuccessChancePoints = (int)values["mission-success"],
             MissionFoilChancePoints = (int)values["mission-foil"],
             MissionExecutionSpeedIncreasePercent = (int)values["mission-speed"],

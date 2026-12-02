@@ -170,7 +170,7 @@ public sealed class ContentModelBinding : MonoBehaviour
         catch (Exception exception)
         {
             // A decorative model missing or failing to load (e.g. an older content pack)
-            // must not abort the menu scene — skip it and let the rest of the UI load.
+            // must not abort the menu scene; skip it and let the rest of the UI load.
             modelInstance?.Dispose();
             modelInstance = null;
             GameLogger.Warning(

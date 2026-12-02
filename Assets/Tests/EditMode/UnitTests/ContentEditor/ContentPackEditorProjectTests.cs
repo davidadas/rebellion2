@@ -694,6 +694,46 @@ namespace Rebellion.Tests.ContentEditor
             );
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void DiscardChanges_ConfirmedDiskConflict_LeavesExternalFilesOnDisk(
+            bool mediaChanged
+        )
+        {
+            (ContentPackEditorProject project, ContentPackEditorField field) =
+                CreateSavedArtworkProject();
+            using (project)
+            {
+                string image = Path.Combine(project.PackRootPath, field.Value[5..] + ".png");
+                ContentPackEditorStorage.WriteGeneratedPng(project, field, new byte[] { 2 });
+                string documentPath = field.Document.TargetPath;
+                string savedXml = File.ReadAllText(documentPath);
+                string externalXml = savedXml + "\n<!-- External edit -->";
+                if (mediaChanged)
+                    File.WriteAllBytes(image, new byte[] { 9 });
+                else
+                    File.WriteAllText(documentPath, externalXml);
+
+                ContentPackEditorFileConflict conflict =
+                    ContentPackEditorFileConflict.FromException(
+                        Assert.Throws<IOException>(project.DiscardChanges)
+                    );
+                Assert.That(conflict, Is.Not.Null);
+                Assert.That(conflict.FilePath, Is.EqualTo(mediaChanged ? image : documentPath));
+
+                project.DiscardChanges(keepArtworkOnDisk: true);
+                Assert.That(project.IsDirty, Is.False);
+                Assert.That(
+                    File.ReadAllText(documentPath),
+                    Is.EqualTo(mediaChanged ? savedXml : externalXml)
+                );
+                CollectionAssert.AreEqual(
+                    new byte[] { mediaChanged ? (byte)9 : (byte)2 },
+                    File.ReadAllBytes(image)
+                );
+            }
+        }
+
         [Test]
         public void DiscardChanges_UndoAfterSave_RestoresSavedBytesRatherThanUndoneBytes()
         {

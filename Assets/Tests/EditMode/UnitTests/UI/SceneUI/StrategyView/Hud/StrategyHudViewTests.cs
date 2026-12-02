@@ -608,7 +608,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Hud
                 MessagesTab.Manufacturing,
                 MessagesTab.Defense,
                 MessagesTab.Conflict,
-                MessagesTab.Chat,
+                MessagesTab.Story,
                 MessagesTab.Advice,
             };
             return tabs.Take(count)

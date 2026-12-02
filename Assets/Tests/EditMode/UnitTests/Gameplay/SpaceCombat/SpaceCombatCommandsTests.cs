@@ -1582,7 +1582,7 @@ namespace Rebellion.Tests.Gameplay
             };
             game.AttachNode(planet, planetSector);
 
-            // Weak empire fleet vs strong alliance fleet — alliance defends
+            // Weak empire fleet vs strong alliance fleet; alliance defends
             Fleet empireFleet = CreateFleet(game, "ef1", "empire", planet, 1, 1, 0);
             Fleet allianceFleet = CreateFleet(game, "af1", "alliance", planet, 3, 1000, 100);
             SpaceCombatCommands manager = MakeSpaceCombat(game);

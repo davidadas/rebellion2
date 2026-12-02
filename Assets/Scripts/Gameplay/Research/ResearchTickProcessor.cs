@@ -96,7 +96,8 @@ namespace Rebellion.Gameplay
 
                 IReadOnlyList<ResearchAdvancement> advancements = faction.ApplyResearchProgress(
                     discipline,
-                    capacityDelta
+                    capacityDelta,
+                    game.GetDifficultyModifier(faction).ResearchSpeedPercent
                 );
                 if (advancements.Count == 0)
                     continue;

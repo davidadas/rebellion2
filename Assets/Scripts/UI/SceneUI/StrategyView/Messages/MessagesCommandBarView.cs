@@ -56,16 +56,6 @@ public sealed class MessagesCommandBarView : MonoBehaviour
     [SerializeField]
     private Button signalTargetButton;
 
-    [SerializeField]
-    private RawImage chatButtonImage;
-
-    [SerializeField]
-    private RawImagePressVisual chatButtonPressVisual;
-
-    [SerializeField]
-    private Button chatButton;
-
-    private UnityAction chatButtonListener;
     private UnityAction closeButtonListener;
     private UnityAction displayButtonListener;
     private bool initialized;
@@ -77,11 +67,6 @@ public sealed class MessagesCommandBarView : MonoBehaviour
     /// Raised when any command control is pressed.
     /// </summary>
     public event Action ControlPressed;
-
-    /// <summary>
-    /// Raised when the chat command is requested.
-    /// </summary>
-    public event Action ChatRequested;
 
     /// <summary>
     /// Raised when the close command is requested.
@@ -134,7 +119,6 @@ public sealed class MessagesCommandBarView : MonoBehaviour
             signalTargetButton,
             data.SignalTargetButton
         );
-        RenderButton(chatButtonImage, chatButtonPressVisual, chatButton, data.ChatButton);
         gameObject.SetActive(true);
     }
 
@@ -156,13 +140,11 @@ public sealed class MessagesCommandBarView : MonoBehaviour
         UnbindButton(indexButton, indexButtonListener);
         UnbindButton(signalButton, signalButtonListener);
         UnbindButton(signalTargetButton, signalTargetButtonListener);
-        UnbindButton(chatButton, chatButtonListener);
         UnbindPressVisual(closeButtonPressVisual);
         UnbindPressVisual(displayButtonPressVisual);
         UnbindPressVisual(indexButtonPressVisual);
         UnbindPressVisual(signalButtonPressVisual);
         UnbindPressVisual(signalTargetButtonPressVisual);
-        UnbindPressVisual(chatButtonPressVisual);
     }
 
     /// <summary>
@@ -182,13 +164,11 @@ public sealed class MessagesCommandBarView : MonoBehaviour
             signalTargetButton,
             () => TargetRequested?.Invoke()
         );
-        chatButtonListener = BindButton(chatButton, () => ChatRequested?.Invoke());
         BindPressVisual(closeButtonPressVisual);
         BindPressVisual(displayButtonPressVisual);
         BindPressVisual(indexButtonPressVisual);
         BindPressVisual(signalButtonPressVisual);
         BindPressVisual(signalTargetButtonPressVisual);
-        BindPressVisual(chatButtonPressVisual);
         initialized = true;
     }
 
@@ -305,7 +285,5 @@ public sealed class MessagesCommandBarView : MonoBehaviour
             || signalTargetButton == null
         )
             throw new MissingReferenceException($"{name}/SignalTargetButton is missing.");
-        if (chatButtonImage == null || chatButtonPressVisual == null || chatButton == null)
-            throw new MissingReferenceException($"{name}/ChatButton is missing.");
     }
 }

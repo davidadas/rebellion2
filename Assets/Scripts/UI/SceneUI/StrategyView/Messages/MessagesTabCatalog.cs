@@ -17,7 +17,7 @@ internal static class MessagesTabCatalog
         MessagesTab.Manufacturing,
         MessagesTab.Defense,
         MessagesTab.Conflict,
-        MessagesTab.Chat,
+        MessagesTab.Story,
         MessagesTab.Advice,
     };
     private static readonly IReadOnlyList<MessagesTab> _readOnlyOrderedTabs = Array.AsReadOnly(
@@ -68,7 +68,7 @@ internal static class MessagesTabCatalog
             MessagesTab.Manufacturing => MessageType.Manufacturing,
             MessagesTab.Defense => MessageType.Defense,
             MessagesTab.Conflict => MessageType.Conflict,
-            MessagesTab.Chat => MessageType.Chat,
+            MessagesTab.Story => MessageType.Story,
             MessagesTab.Advice => MessageType.Advice,
             _ => null,
         };
@@ -91,7 +91,7 @@ internal static class MessagesTabCatalog
             MessagesTab.Manufacturing => "Manufacturing Messages",
             MessagesTab.Defense => "Defense Messages",
             MessagesTab.Conflict => "Conflict Messages",
-            MessagesTab.Chat => "Chat Messages",
+            MessagesTab.Story => "Story messages",
             MessagesTab.Advice => "Advice Messages",
             _ => string.Empty,
         };

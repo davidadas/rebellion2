@@ -330,7 +330,7 @@ namespace Rebellion.Game.Results
     #region Officer
 
     /// <summary>
-    /// A Force discovery state changed â€” either an officer began scanning for Force users,
+    /// A Force discovery state changed: either an officer began scanning for Force users,
     /// or a hidden Force user was discovered by a scanner.
     /// </summary>
     public class ForceDiscoveryResult : GameResult

@@ -7,7 +7,9 @@ same bindings as the event's top-level conditionals and actions.
 
 Bindings are evaluation-scoped, not persistent. Their selectors run whenever the event is
 evaluated, including while a recurring schedule is waiting for its next eligible tick. A random
-binding can therefore resolve a different node on successive evaluations.
+binding can therefore resolve a different node on successive evaluations. When an eligible
+recurring event's top-level selection binding resolves no object, the event does not activate and
+its next interval starts from that unsuccessful attempt.
 
 With [`ForEach`](Index.md#foreach), `Every` and `RandomInterval` run independently for each target.
 Their first delay starts when that target enters the scope. `Until` permanently completes that
@@ -98,7 +100,8 @@ zero. After each activation, it rolls a new inclusive delay from that activation
 
 Failed event conditionals do not consume an activation or roll the next interval. Once the event is
 eligible, it is reconsidered on each campaign tick until its conditionals pass or `Until` completes
-the schedule.
+the schedule. An empty top-level selection is instead a completed no-target attempt: it consumes no
+activation, but it does start the next interval.
 
 ## After
 

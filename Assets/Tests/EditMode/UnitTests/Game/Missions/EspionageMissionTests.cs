@@ -524,7 +524,7 @@ namespace Rebellion.Tests.Game.Missions
             game.AttachNode(mission, enemyPlanet);
             mission.Initiate(0);
 
-            // Planet changes hands before execution — espionage is still valid on any visited planet
+            // Planet changes hands before execution; espionage is still valid on any visited planet
             enemyPlanet.OwnerInstanceID = "empire";
 
             while (!mission.IsComplete())
@@ -756,7 +756,7 @@ namespace Rebellion.Tests.Game.Missions
                 FogOfWarCommands fog
             ) = MissionSceneBuilder.Build();
 
-            // empirePlanet has no VisitingFactionIDs — empire has not visited it
+            // empirePlanet has no VisitingFactionIDs; empire has not visited it
             Mission mission = CreateMission(
                 game,
                 "empire",
