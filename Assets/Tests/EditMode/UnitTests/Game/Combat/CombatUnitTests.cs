@@ -199,7 +199,7 @@ namespace Rebellion.Tests.Game.Combat
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
             ship.SystemDamage.Engines = 1;
-            ship.SetPrimaryWeapon(PrimaryWeaponType.LaserCannon, new[] { 10, 20, 30, 40, 50 });
+            ship.SetPrimaryWeapon(HardpointWeaponType.LaserCannon, new[] { 10, 20, 30, 40, 50 });
             CombatUnit combatant = CombatUnit.Create(ship);
 
             ship.DisplayName = "Changed name";
@@ -208,8 +208,8 @@ namespace Rebellion.Tests.Game.Combat
             ship.Hyperdrive = 0;
             ship.SystemDamage.Engines = 4;
             ship.SetPrimaryWeaponStrength(
-                PrimaryWeaponType.LaserCannon,
-                PrimaryWeaponArc.Fore,
+                HardpointWeaponType.LaserCannon,
+                TacticalWeaponArc.Forward,
                 999
             );
             TacticalCombatDeployment.InitializeUnit(combatant, null, CombatSide.Attacker, 1);

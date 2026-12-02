@@ -14,6 +14,7 @@ using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Missions;
 using Rebellion.Game.Research;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.Tests.AI.Helpers;
@@ -776,8 +777,8 @@ namespace Rebellion.Tests.AI.Planners
             CapitalShip smallHull = (CapitalShip)
                 context.Faction.ResearchQueue[ManufacturingType.Ship][1].GetReference();
             smallHull.SetPrimaryWeaponStrength(
-                PrimaryWeaponType.Turbolaser,
-                PrimaryWeaponArc.Fore,
+                HardpointWeaponType.Turbolaser,
+                TacticalWeaponArc.Forward,
                 0
             );
 
@@ -2257,13 +2258,13 @@ namespace Rebellion.Tests.AI.Planners
             weakShip.ConstructionCost = 30;
             weakShip.MaintenanceCost = 0;
             weakShip.SetPrimaryWeaponStrength(
-                PrimaryWeaponType.Turbolaser,
-                PrimaryWeaponArc.Fore,
+                HardpointWeaponType.Turbolaser,
+                TacticalWeaponArc.Forward,
                 0
             );
             weakShip.SetPrimaryWeaponStrength(
-                PrimaryWeaponType.LaserCannon,
-                PrimaryWeaponArc.Fore,
+                HardpointWeaponType.LaserCannon,
+                TacticalWeaponArc.Forward,
                 75
             );
             weakShip.WeaponRecharge = 10;
@@ -2323,13 +2324,13 @@ namespace Rebellion.Tests.AI.Planners
             laserShip.TypeID = "laser";
             laserShip.MaintenanceCost = 0;
             laserShip.SetPrimaryWeaponStrength(
-                PrimaryWeaponType.Turbolaser,
-                PrimaryWeaponArc.Fore,
+                HardpointWeaponType.Turbolaser,
+                TacticalWeaponArc.Forward,
                 0
             );
             laserShip.SetPrimaryWeaponStrength(
-                PrimaryWeaponType.LaserCannon,
-                PrimaryWeaponArc.Fore,
+                HardpointWeaponType.LaserCannon,
+                TacticalWeaponArc.Forward,
                 300
             );
             laserShip.WeaponRecharge = 20;

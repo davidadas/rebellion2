@@ -482,18 +482,18 @@ public static class TestGameData
     /// </summary>
     /// <param name="ship">The ship to outfit.</param>
     /// <param name="weapon">The weapon category.</param>
-    /// <param name="ratings">The four legacy arc strengths followed by range.</param>
+    /// <param name="ratings">Forward, aft, port, and starboard strengths followed by range.</param>
     internal static void SetPrimaryWeapon(
         this CapitalShip ship,
-        PrimaryWeaponType weapon,
+        HardpointWeaponType weapon,
         params int[] ratings
     )
     {
-        foreach (PrimaryWeaponArc arc in CapitalShip.PrimaryWeaponArcs)
+        int rangeIndex = CapitalShip.WeaponArcs.Count;
+        for (int index = 0; index < rangeIndex; index++)
         {
-            WeaponData mount = GetOrAddWeapon(ship, weapon, arc);
-            mount.Damage = (int)arc < ratings.Length ? ratings[(int)arc] : 0;
-            int rangeIndex = CapitalShip.PrimaryWeaponRangeIndex;
+            WeaponData mount = GetOrAddWeapon(ship, weapon, CapitalShip.WeaponArcs[index]);
+            mount.Projectile.Damage = index < ratings.Length ? ratings[index] : 0;
             mount.Range = rangeIndex < ratings.Length ? ratings[rangeIndex] : 0;
         }
     }
@@ -507,10 +507,10 @@ public static class TestGameData
     /// <param name="strength">The strength to install.</param>
     internal static void SetPrimaryWeaponStrength(
         this CapitalShip ship,
-        PrimaryWeaponType weapon,
-        PrimaryWeaponArc arc,
+        HardpointWeaponType weapon,
+        TacticalWeaponArc arc,
         int strength
-    ) => GetOrAddWeapon(ship, weapon, arc).Damage = strength;
+    ) => GetOrAddWeapon(ship, weapon, arc).Projectile.Damage = strength;
 
     /// <summary>
     /// Sets one weapon range across all arcs in a ship fixture.
@@ -520,11 +520,11 @@ public static class TestGameData
     /// <param name="range">The range to install.</param>
     internal static void SetPrimaryWeaponRange(
         this CapitalShip ship,
-        PrimaryWeaponType weapon,
+        HardpointWeaponType weapon,
         int range
     )
     {
-        foreach (PrimaryWeaponArc arc in CapitalShip.PrimaryWeaponArcs)
+        foreach (TacticalWeaponArc arc in CapitalShip.WeaponArcs)
             GetOrAddWeapon(ship, weapon, arc).Range = range;
     }
 
@@ -534,10 +534,9 @@ public static class TestGameData
     /// <param name="ship">The ship to disarm.</param>
     internal static void ClearPrimaryWeaponDamage(this CapitalShip ship)
     {
-        foreach (HardpointGroup group in ship.HardpointGroups)
-        foreach (Hardpoint mount in group.GetHardpoints())
+        foreach (Hardpoint mount in ship.GetHardpoints())
             if (mount.Weapon != null)
-                mount.Weapon.Damage = 0;
+                mount.Weapon.Projectile.Damage = 0;
     }
 
     /// <summary>
@@ -549,25 +548,18 @@ public static class TestGameData
     /// <returns>The fixture mount's weapon data.</returns>
     private static WeaponData GetOrAddWeapon(
         CapitalShip ship,
-        PrimaryWeaponType weapon,
-        PrimaryWeaponArc arc
+        HardpointWeaponType weapon,
+        TacticalWeaponArc arc
     )
     {
-        TacticalWeaponArc batteryArc = CapitalShip.GetBatteryArc(arc);
-        HardpointGroup group = ship.HardpointGroups.Find(item => item.Arc == batteryArc);
-        if (group == null)
-        {
-            group = new HardpointGroup { Arc = batteryArc };
-            ship.HardpointGroups.Add(group);
-        }
-
-        HardpointWeaponType type = CapitalShip.GetHardpointWeaponType(weapon);
-        List<Hardpoint> mounts = group.GetHardpoints();
-        WeaponData weaponData = mounts.Find(item => item.Weapon?.WeaponType == type)?.Weapon;
+        List<Hardpoint> mounts = ship.GetHardpoints();
+        WeaponData weaponData = mounts
+            .Find(item => item.BatteryArc == arc && item.Weapon?.WeaponType == weapon)
+            ?.Weapon;
         if (weaponData == null)
         {
-            weaponData = new WeaponData { WeaponType = type };
-            mounts.Add(new Hardpoint { Weapon = weaponData });
+            weaponData = new WeaponData { WeaponType = weapon };
+            mounts.Add(new Hardpoint { FacingDegrees = (int)arc * 90, Weapon = weaponData });
         }
 
         return weaponData;

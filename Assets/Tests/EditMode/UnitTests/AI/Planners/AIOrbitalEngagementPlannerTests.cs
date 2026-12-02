@@ -9,6 +9,7 @@ using Rebellion.AI.Selectors;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Tests.AI.Helpers;
 
@@ -109,7 +110,7 @@ namespace Rebellion.Tests.AI.Fleets
             CapitalShip attackingShip = scenario.FriendlyFleet.GetChildren<CapitalShip>()[0];
             ConfigureCombatShip(attackingShip, hullStrength: 1200);
             attackingShip.SetPrimaryWeapon(
-                PrimaryWeaponType.LaserCannon,
+                HardpointWeaponType.LaserCannon,
                 new[] { 60, 60, 90, 90, 0 }
             );
             CapitalShip defendingShip = scenario
@@ -117,7 +118,7 @@ namespace Rebellion.Tests.AI.Fleets
                 .GetChildren<CapitalShip>()[0];
             ConfigureCombatShip(defendingShip, hullStrength: 1400);
             defendingShip.SetPrimaryWeapon(
-                PrimaryWeaponType.Turbolaser,
+                HardpointWeaponType.Turbolaser,
                 new[] { 15, 0, 30, 30, 0 }
             );
             scenario = scenario.WithContext(
@@ -290,7 +291,7 @@ namespace Rebellion.Tests.AI.Fleets
             ship.MaxHullStrength = hullStrength;
             ship.CurrentHullStrength = hullStrength;
             ship.MaxShieldStrength = 0;
-            ship.HardpointGroups.Clear();
+            ship.GetHardpoints().Clear();
         }
 
         private sealed class EngagementScenario

@@ -1,5 +1,6 @@
 using NUnit.Framework;
 using Rebellion.Game;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 
@@ -51,7 +52,11 @@ namespace Rebellion.Tests.Gameplay
         private static CapitalShip CreateTurbolaserShip()
         {
             CapitalShip ship = new CapitalShip { Maneuverability = 2, WeaponRecharge = 3 };
-            ship.SetPrimaryWeaponStrength(PrimaryWeaponType.Turbolaser, PrimaryWeaponArc.Fore, 4);
+            ship.SetPrimaryWeaponStrength(
+                HardpointWeaponType.Turbolaser,
+                TacticalWeaponArc.Forward,
+                4
+            );
             return ship;
         }
     }

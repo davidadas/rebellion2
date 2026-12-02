@@ -47,7 +47,7 @@ namespace Rebellion.Tactical
     /// </summary>
     public sealed class TacticalCombatScheduler
     {
-        private const uint _periodMilliseconds = 1000;
+        internal const uint PeriodMilliseconds = 1000;
         private readonly Func<uint> _clock;
         private readonly ITacticalCombatSchedulerSteps _steps;
         private readonly ActiveBattle.ClockState _state;
@@ -55,6 +55,8 @@ namespace Rebellion.Tactical
 
         public uint Progress => _state.Progress;
         public uint SystemTime => _state.SystemTime;
+        internal uint MillisecondsIntoPeriod =>
+            unchecked(_state.LastSample - _state.CoarseBase) % PeriodMilliseconds;
 
         /// <summary>
         /// Borrows an explicit clock and the encounter operations whose ordering this scheduler owns.
@@ -131,12 +133,12 @@ namespace Rebellion.Tactical
             }
 
             uint elapsed = unchecked(now - _state.CoarseBase);
-            if (elapsed >= _periodMilliseconds)
-                elapsed = elapsed % _periodMilliseconds + _periodMilliseconds;
+            if (elapsed >= PeriodMilliseconds)
+                elapsed = elapsed % PeriodMilliseconds + PeriodMilliseconds;
 
             _steps.DrainCommands();
 
-            if (elapsed >= _periodMilliseconds)
+            if (elapsed >= PeriodMilliseconds)
             {
                 if (_state.Phase == ActiveBattle.ClockPhase.Movement)
                 {
@@ -149,7 +151,7 @@ namespace Rebellion.Tactical
                     scaledFrameMilliseconds = 0;
 
                 _state.Phase = ActiveBattle.ClockPhase.Commands;
-                elapsed -= _periodMilliseconds;
+                elapsed -= PeriodMilliseconds;
                 _state.Progress = unchecked(Progress + 1);
             }
 
@@ -170,7 +172,7 @@ namespace Rebellion.Tactical
 
             if (!float.IsNaN(scaledFrameMilliseconds) && scaledFrameMilliseconds != 0)
                 scaledFrameMilliseconds =
-                    unchecked(SampleClock() - _state.MovementBase) % _periodMilliseconds;
+                    unchecked(SampleClock() - _state.MovementBase) % PeriodMilliseconds;
             if (
                 !float.IsNaN(scaledFrameMilliseconds)
                 && scaledFrameMilliseconds != 0

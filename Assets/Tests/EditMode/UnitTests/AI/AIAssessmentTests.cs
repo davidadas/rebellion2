@@ -13,6 +13,7 @@ using Rebellion.Game.FogOfWar;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Missions;
 using Rebellion.Game.Scripting;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.Tests.AI.Helpers;
@@ -3419,8 +3420,8 @@ namespace Rebellion.Tests.AI
             game.AttachNode(inboundShip, inboundFleet);
             AITestSceneBuilder.RevealPlanet(game, empire, planet);
             inboundShip.SetPrimaryWeaponStrength(
-                PrimaryWeaponType.Turbolaser,
-                PrimaryWeaponArc.Fore,
+                HardpointWeaponType.Turbolaser,
+                TacticalWeaponArc.Forward,
                 300
             );
 

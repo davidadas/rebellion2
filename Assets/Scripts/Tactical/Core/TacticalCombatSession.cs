@@ -52,7 +52,6 @@ namespace Rebellion.Tactical
         private readonly TacticalCombatMotion _motion = new();
         private readonly TacticalCombatSide[] _sides;
         private readonly TacticalCombatTargeting _targeting;
-        private readonly Action<TacticalCombatSound> _queueCombatSound;
         internal TacticalCombatDamage Damage { get; } = new();
         private readonly int[] _nextGroupID = new int[2];
         private readonly IRandomNumberProvider _random;
@@ -280,7 +279,6 @@ namespace Rebellion.Tactical
                 () => IsPaused,
                 presentationClock
             );
-            _queueCombatSound = Audio.Enqueue;
             Damage.SystemChangeRequested += QueueSystemChange;
             Damage.LethalHit += ReportDestruction;
             Damage.ImpactApplied += (unit, weapon, impact) =>
@@ -296,6 +294,8 @@ namespace Rebellion.Tactical
             foreach (CombatUnit unit in this._units)
             {
                 _unitsByID.Add(unit.InstanceID, unit);
+                if (!unit.IsBattleStation && unit.GetWeaponTimers().Count != 0)
+                    _independentlyArmedUnits.Add(unit);
                 if (!unit.IsBattleStation)
                     _registeredMobileUnits.Add(unit);
                 if (unit.IsBattleStation)

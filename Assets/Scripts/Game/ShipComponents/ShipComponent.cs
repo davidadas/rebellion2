@@ -1,3 +1,6 @@
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
 using Rebellion.SceneGraph;
 using Rebellion.Util.Serialization;
 
@@ -13,6 +16,16 @@ namespace Rebellion.Game.ShipComponents
         public bool Targetable { get; set; }
 
         /// <summary>
+        /// The optional model node to which the component is attached. An omitted path uses the hull.
+        /// </summary>
+        public string ModelNodePath { get; set; }
+
+        /// <summary>
+        /// The optional unscaled position, with positive X to starboard and positive Z forward.
+        /// </summary>
+        public Vector3? Position { get; set; }
+
+        /// <summary>
         /// Copies state shared by every ship component.
         /// </summary>
         /// <param name="copy">The destination component.</param>
@@ -20,6 +33,8 @@ namespace Rebellion.Game.ShipComponents
         {
             copy.Health = Health;
             copy.Targetable = Targetable;
+            copy.ModelNodePath = ModelNodePath;
+            copy.Position = Position;
             CopyStateTo(copy);
         }
 
@@ -83,6 +98,11 @@ namespace Rebellion.Game.ShipComponents
     {
         public int Capacity { get; set; }
         public int RechargeRate { get; set; }
+        public List<ShieldArc> Arcs { get; set; }
+
+        internal int TotalCapacity => Arcs?.Count > 0 ? Arcs.Sum(arc => arc.Capacity) : Capacity;
+        internal int TotalRechargeRate =>
+            Arcs?.Count > 0 ? Arcs.Sum(arc => arc.RechargeRate) : RechargeRate;
 
         /// <summary>
         /// Creates an independent copy of this shield generator.
@@ -94,10 +114,28 @@ namespace Rebellion.Game.ShipComponents
             {
                 Capacity = Capacity,
                 RechargeRate = RechargeRate,
+                Arcs = Arcs?.ConvertAll(arc => arc.CreateCopy()),
             };
             CopyComponentStateTo(copy);
             return copy;
         }
+    }
+
+    /// <summary>
+    /// Describes the shield pool covering one ship-relative direction.
+    /// </summary>
+    [PersistableObject]
+    public sealed class ShieldArc
+    {
+        public TacticalWeaponArc Arc { get; set; }
+        public int Capacity { get; set; }
+        public int RechargeRate { get; set; }
+
+        /// <summary>
+        /// Copies the authored directional shield ratings.
+        /// </summary>
+        /// <returns>An independent copy of the shield facing.</returns>
+        internal ShieldArc CreateCopy() => (ShieldArc)MemberwiseClone();
     }
 
     /// <summary>

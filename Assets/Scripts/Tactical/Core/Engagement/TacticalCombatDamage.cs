@@ -81,12 +81,20 @@ namespace Rebellion.Tactical
                 unit.ShieldRechargeSample = (float)recharge;
                 return recharge;
             }
-            float scaled = unit.ScaleByHull(unit.ShieldRechargeSample);
+            return GetCapitalShieldRecharge(unit, unit.ShieldRechargeSample);
+        }
+
+        /// <summary>
+        /// Calculates how much shield charge the ship can recover this update.
+        /// </summary>
+        /// <param name="unit">Ship receiving the recharge.</param>
+        /// <param name="rechargeRate">Authored recharge rating.</param>
+        /// <returns>The charge available for this update.</returns>
+        private static double GetCapitalShieldRecharge(CombatUnit unit, float rechargeRate)
+        {
+            float scaled = unit.ScaleByHull(rechargeRate);
             double remaining =
-                scaled
-                - (double)unit.ShieldRechargeSample
-                    * 0.25f
-                    * unit.GetDamage(TacticalShipSystem.Shields);
+                scaled - (double)rechargeRate * 0.25f * unit.GetDamage(TacticalShipSystem.Shields);
             return double.IsNaN(remaining) || remaining < 0 ? 0 : remaining;
         }
 
@@ -122,11 +130,29 @@ namespace Rebellion.Tactical
                 unit.ShieldLimit = (float)limit;
                 unit.Shields = (float)(limit > unit.Shields ? unit.Shields : limit);
             }
-            double recharge = GetShieldRecharge(unit) * seconds;
-            if (unit.ShieldLimit - unit.Shields > 0)
+            if (unit.HasDirectionalShields && unit.Unit is Rebellion.Game.Units.CapitalShip ship)
             {
-                double charged = recharge + unit.Shields;
-                unit.Shields = (float)(charged >= unit.ShieldLimit ? unit.ShieldLimit : charged);
+                foreach (ShieldArc arc in ship.ShieldGenerator.Arcs)
+                {
+                    float current = unit.GetShieldCharge(arc.Arc);
+                    if (current < arc.Capacity)
+                    {
+                        double charged =
+                            current + GetCapitalShieldRecharge(unit, arc.RechargeRate) * seconds;
+                        unit.SetShieldCharge(arc.Arc, (float)Math.Min(charged, arc.Capacity));
+                    }
+                }
+            }
+            else
+            {
+                double recharge = GetShieldRecharge(unit) * seconds;
+                if (unit.ShieldLimit - unit.Shields > 0)
+                {
+                    double charged = recharge + unit.Shields;
+                    unit.Shields = (float)(
+                        charged >= unit.ShieldLimit ? unit.ShieldLimit : charged
+                    );
+                }
             }
             if (unit.IsFighter)
                 return;
@@ -168,6 +194,8 @@ namespace Rebellion.Tactical
         /// <param name="random">The battle's random-number stream.</param>
         /// <param name="attackerInstanceID">The firing unit's identity for a lethal impact report.</param>
         /// <param name="playSound">The encounter audio callback, when playback is available.</param>
+        /// <param name="impactArc">Direction of the incoming shot for directional shields.</param>
+        /// <param name="useAuthoredDamage">Whether to apply the projectile's damage directly.</param>
         /// <returns>The affected surface, destruction, or no impact for an inactive target.</returns>
         internal TacticalCombatImpactKind ApplyHit(
             CombatUnit unit,
@@ -177,7 +205,9 @@ namespace Rebellion.Tactical
             float attackerTurnBudget,
             IRandomNumberProvider random,
             string attackerInstanceID,
-            Action<TacticalCombatSound> playSound = null
+            Action<TacticalCombatSound> playSound = null,
+            TacticalWeaponArc impactArc = TacticalWeaponArc.Forward,
+            bool useAuthoredDamage = false
         )
         {
             if (!unit.IsAlive)
@@ -187,19 +217,26 @@ namespace Rebellion.Tactical
             }
 
             float previousHull = unit.Hull;
-            float previousShields = unit.Shields;
+            float previousShields = unit.GetShieldCharge(impactArc);
             double applied = damage;
-            if (unit.IsFighter && weapon != HardpointWeaponType.TorpedoLauncher)
+            if (!useAuthoredDamage)
             {
-                float ratio = (float)((double)ownTurnBudget / attackerTurnBudget);
-                applied /= Math.Max(ratio, 0.1f);
+                if (unit.IsFighter && weapon != HardpointWeaponType.TorpedoLauncher)
+                {
+                    float ratio = (float)((double)ownTurnBudget / attackerTurnBudget);
+                    applied /= Math.Max(ratio, 0.1f);
+                }
+                applied = Math.Max(applied, 1);
             }
-            applied = Math.Max(applied, 1);
             double remainingShields = (double)previousShields - applied;
-            unit.Shields = (float)remainingShields;
-            if (!(remainingShields >= 0))
+            bool absorbed = remainingShields >= 0;
+            float shieldCharge = absorbed ? (float)remainingShields : 0;
+            if (unit.HasDirectionalShields)
+                unit.SetShieldCharge(impactArc, shieldCharge);
+            else
+                unit.Shields = shieldCharge;
+            if (!absorbed)
             {
-                unit.Shields = 0;
                 if (weapon == HardpointWeaponType.IonCannon)
                 {
                     playSound?.Invoke(TacticalCombatAudio.GetImpactSound(weapon, true));
@@ -231,7 +268,7 @@ namespace Rebellion.Tactical
             if (!unit.IsFighter)
             {
                 double progress =
-                    100.0 / previousShields * ((double)previousShields - unit.Shields);
+                    100.0 / previousShields * ((double)previousShields - shieldCharge);
                 float chance = progress < 1 ? 1 : (float)progress;
                 if (!(random.NextInt(0, 101) > chance))
                     SystemChangeRequested?.Invoke(

@@ -3,6 +3,7 @@ using NUnit.Framework;
 using Rebellion.Content;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Results;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Tactical;
 
@@ -29,7 +30,10 @@ namespace Rebellion.Tests.Tactical
             Assert.AreEqual(100, second.Hull);
             Assert.AreEqual(0, second.GetDamage(TacticalShipSystem.Engines));
             Assert.AreEqual(0, ship.SystemDamage.Engines);
-            Assert.AreNotSame(first.Batteries[0], second.Batteries[0]);
+            Assert.AreNotSame(
+                first.GetBatteryHardpoints(TacticalWeaponArc.Forward),
+                second.GetBatteryHardpoints(TacticalWeaponArc.Forward)
+            );
         }
 
         [TestCase(0, 1, 0, true)]

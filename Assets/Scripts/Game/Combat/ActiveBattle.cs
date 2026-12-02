@@ -198,6 +198,7 @@ namespace Rebellion.Game.Combat
         internal sealed class ResumeState
         {
             public uint RandomState { get; set; }
+            public double? WeaponTimeMilliseconds { get; set; }
             public CombatSide PlayerSide { get; set; }
             public float BattleDepth { get; set; }
             public int? ScenerySeed { get; set; }
@@ -432,6 +433,9 @@ namespace Rebellion.Game.Combat
             public Vector3 Position { get; set; }
             public HardpointWeaponType Weapon { get; set; }
             public TacticalWeaponArc? FiringArc { get; set; }
+            public int? HardpointIndex { get; set; }
+            public int[] BatteryMountIndices { get; set; }
+            public double? DueMilliseconds { get; set; }
             public float Strength { get; set; }
             public TacticalShipSystem System { get; set; }
             public bool IsRepair { get; set; }
@@ -650,6 +654,7 @@ namespace Rebellion.Game.Combat
             Withdraw,
             Destroy,
             Scuttle,
+            FireWeapon,
         }
 
         internal enum BriefingStage

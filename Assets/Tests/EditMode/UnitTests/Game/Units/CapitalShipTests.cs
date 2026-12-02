@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Xml.Linq;
 using NUnit.Framework;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
@@ -133,7 +134,8 @@ namespace Rebellion.Tests.Game.Units
             );
             Assert.AreEqual(6, ship.GetOperationalHyperdrive());
             string saved = SerializationHelper.Serialize(ship);
-            StringAssert.Contains("<Hyperdrives>", saved);
+            StringAssert.Contains("<Components>", saved);
+            StringAssert.DoesNotContain("<Hyperdrives>", saved);
             StringAssert.Contains("<HyperdriveDamage>", saved);
             StringAssert.DoesNotContain("<PrimaryDrive>", saved);
             StringAssert.DoesNotContain("<BackupHyperdrive>", saved);
@@ -147,17 +149,16 @@ namespace Rebellion.Tests.Game.Units
             _capitalShip.Hyperdrives = new[]
             {
                 new Hyperdrive { Rating = 4 },
-                new Hyperdrive { Rating = 8 },
+                null,
                 new Hyperdrive { Rating = 10 },
             };
-            _capitalShip.Hyperdrives[1] = null;
             _capitalShip.SystemDamage.SetHyperdriveDamage(0, 1);
 
             CapitalShip restored = SerializationHelper.Deserialize<CapitalShip>(
                 SerializationHelper.Serialize(_capitalShip)
             );
 
-            Assert.AreEqual(3, restored.Hyperdrives.Length);
+            Assert.AreEqual(3, restored.Hyperdrives.Count);
             Assert.AreEqual(0, restored.GetHyperdriveRating(1));
             Assert.AreEqual(10, restored.GetOperationalHyperdrive());
         }
@@ -197,6 +198,71 @@ namespace Rebellion.Tests.Game.Units
             copy.Hyperdrives[2].Rating = 3;
             Assert.AreEqual(8, copy.GetOperationalHyperdrive());
             Assert.AreEqual(2, _capitalShip.GetOperationalHyperdrive());
+        }
+
+        [Test]
+        public void Deserialize_TypedEquipment_RewritesItAsTheComponentsList()
+        {
+            const string xml =
+                "<CapitalShip>"
+                + "<Engine><SublightSpeed>3</SublightSpeed></Engine>"
+                + "<ShieldGenerator><Capacity>270</Capacity><RechargeRate>11</RechargeRate></ShieldGenerator>"
+                + "<Hyperdrives><Hyperdrive><Rating>4</Rating></Hyperdrive></Hyperdrives>"
+                + "<StarfighterBay><Capacity>3</Capacity></StarfighterBay>"
+                + "<GravityWellGenerator />"
+                + "</CapitalShip>";
+
+            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(xml);
+            XElement saved = XElement.Parse(SerializationHelper.Serialize(ship));
+            XElement equipment = saved.Element("Components");
+            Assert.IsNotNull(equipment);
+            Assert.AreEqual(3, (int)equipment.Element("Engine").Element("SublightSpeed"));
+            Assert.AreEqual(270, ship.MaxShieldStrength);
+            Assert.AreEqual(11, ship.ShieldRechargeRate);
+            Assert.AreEqual(4, ship.GetHyperdriveRating(0));
+            Assert.AreEqual(3, ship.StarfighterCapacity);
+            Assert.IsTrue(ship.HasGravityWell);
+            Assert.IsNull(saved.Element("Engine"));
+            Assert.IsNull(saved.Element("Hyperdrives"));
+            Assert.IsNull(equipment.Element("Engine").Element("Position"));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void Deserialize_ComponentsList_PreservesPlacementsAndWinsOverOlderFields(
+            bool legacyFirst
+        )
+        {
+            const string legacy =
+                "<Engine><SublightSpeed>9</SublightSpeed></Engine>"
+                + "<Hyperdrives><Hyperdrive><Rating>9</Rating></Hyperdrive></Hyperdrives>";
+            const string components =
+                "<Components>"
+                + "<Engine><Position X=\"1\" Y=\"2\" Z=\"3\"/><SublightSpeed>3</SublightSpeed></Engine>"
+                + "<Hyperdrive><Rating>4</Rating></Hyperdrive>"
+                + "<Engine><ModelNodePath>Engines/Port</ModelNodePath><Position X=\"-1\" Y=\"2\" Z=\"3\"/></Engine>"
+                + "<Hyperdrive><Rating>2</Rating></Hyperdrive>"
+                + "</Components>";
+            string order = legacyFirst ? legacy + components : components + legacy;
+            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(
+                "<CapitalShip>" + order + "</CapitalShip>"
+            );
+
+            Assert.AreEqual(3, ship.SublightSpeed);
+            CollectionAssert.AreEqual(
+                new[] { 4, 2 },
+                ship.Hyperdrives.Select(drive => drive.Rating)
+            );
+            CapitalShip copy = (CapitalShip)ship.CreateCopy();
+            Assert.AreEqual(4, copy.GetComponents().Count);
+            Assert.AreNotSame(ship.GetComponents()[2], copy.GetComponents()[2]);
+            CapitalShip restored = SerializationHelper.Deserialize<CapitalShip>(
+                SerializationHelper.Serialize(copy)
+            );
+            Assert.AreEqual(new System.Numerics.Vector3(1, 2, 3), restored.Engine.Position);
+            Engine port = restored.GetComponents().OfType<Engine>().Last();
+            Assert.AreEqual("Engines/Port", port.ModelNodePath);
+            Assert.AreEqual(new System.Numerics.Vector3(-1, 2, 3), port.Position);
         }
 
         [Test]
@@ -711,59 +777,42 @@ namespace Rebellion.Tests.Game.Units
             Assert.AreEqual(2, count);
         }
 
-        [TestCase("", "")]
-        [TestCase("<HardpointGroups />", "")]
-        [TestCase("", "<HardpointGroups />")]
-        public void Deserialize_LegacyPrimaryWeapons_InstallsHardpointsAndPreservesRange(
-            string before,
-            string after
-        )
+        [Test]
+        public void Deserialize_PositionedHardpoints_ReadsStrengthByFacingAndPreservesRange()
         {
-            string legacy =
-                "<CapitalShip>"
-                + before
-                + "<PrimaryWeapons><Entry>"
-                + "<Key><PrimaryWeaponType>Turbolaser</PrimaryWeaponType></Key>"
-                + "<Value><ArrayOfInt><int>10</int><int>20</int><int>30</int><int>40</int>"
-                + "<int>16777217</int></ArrayOfInt></Value></Entry></PrimaryWeapons>"
-                + after
-                + "</CapitalShip>";
-
-            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(legacy);
-
-            Assert.AreEqual(
-                10,
-                ship.GetPrimaryWeaponStrength(PrimaryWeaponType.Turbolaser, PrimaryWeaponArc.Fore)
+            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(
+                "<CapitalShip><Hardpoints>"
+                    + "<Hardpoint><Position X=\"-1\" Y=\"0.5\" Z=\"0\"/><FacingDegrees>270</FacingDegrees>"
+                    + "<FiringArcs><Arc><StartDegrees>310</StartDegrees><SweepDegrees>100</SweepDegrees></Arc></FiringArcs>"
+                    + "<Weapon><WeaponType>Turbolaser</WeaponType><Projectile><Damage>30</Damage></Projectile>"
+                    + "<Range>16777217</Range></Weapon></Hardpoint>"
+                    + "</Hardpoints></CapitalShip>"
             );
-            Assert.AreEqual(
-                20,
-                ship.GetPrimaryWeaponStrength(PrimaryWeaponType.Turbolaser, PrimaryWeaponArc.Aft)
-            );
+
             Assert.AreEqual(
                 30,
-                ship.GetPrimaryWeaponStrength(PrimaryWeaponType.Turbolaser, PrimaryWeaponArc.Port)
+                ship.GetWeaponStrength(HardpointWeaponType.Turbolaser, TacticalWeaponArc.Port)
             );
             Assert.AreEqual(
-                40,
-                ship.GetPrimaryWeaponStrength(
-                    PrimaryWeaponType.Turbolaser,
-                    PrimaryWeaponArc.Starboard
-                )
+                0,
+                ship.GetWeaponStrength(HardpointWeaponType.Turbolaser, TacticalWeaponArc.Starboard)
             );
-            Assert.AreEqual(16777217, ship.GetPrimaryWeaponRange(PrimaryWeaponType.Turbolaser));
+            Assert.AreEqual(16777217, ship.GetWeaponRange(HardpointWeaponType.Turbolaser));
             string saved = SerializationHelper.Serialize(ship);
-            StringAssert.Contains("<HardpointGroups>", saved);
-            StringAssert.DoesNotContain("<PrimaryWeapons>", saved);
+            StringAssert.Contains("<FacingDegrees>270</FacingDegrees>", saved);
+            StringAssert.Contains("<FiringArcs>", saved);
+            StringAssert.Contains("<Arc>", saved);
+            Assert.AreEqual(100, ship.GetHardpoints()[0].FiringArcs[0].SweepDegrees);
         }
 
         [Test]
-        public void GetPrimaryWeaponStrength_WeaponRangeValues_IgnoresRange()
+        public void GetWeaponStrength_WeaponRangeValues_IgnoresRange()
         {
-            _capitalShip.SetPrimaryWeapon(PrimaryWeaponType.Turbolaser, 10, 20, 30, 40, 900);
-            _capitalShip.SetPrimaryWeapon(PrimaryWeaponType.IonCannon, 1, 2, 3, 4, 900);
-            _capitalShip.SetPrimaryWeapon(PrimaryWeaponType.LaserCannon, 5, 0, 0, 0, 900);
+            _capitalShip.SetPrimaryWeapon(HardpointWeaponType.Turbolaser, 10, 20, 30, 40, 900);
+            _capitalShip.SetPrimaryWeapon(HardpointWeaponType.IonCannon, 1, 2, 3, 4, 900);
+            _capitalShip.SetPrimaryWeapon(HardpointWeaponType.LaserCannon, 5, 0, 0, 0, 900);
 
-            int strength = _capitalShip.GetPrimaryWeaponStrength();
+            int strength = _capitalShip.GetWeaponStrength();
 
             Assert.AreEqual(115, strength);
         }
@@ -880,8 +929,8 @@ namespace Rebellion.Tests.Game.Units
                 MaxShieldStrength = shieldStrength,
             };
             ship.SetPrimaryWeaponStrength(
-                PrimaryWeaponType.Turbolaser,
-                PrimaryWeaponArc.Fore,
+                HardpointWeaponType.Turbolaser,
+                TacticalWeaponArc.Forward,
                 attackStrength
             );
             return ship;

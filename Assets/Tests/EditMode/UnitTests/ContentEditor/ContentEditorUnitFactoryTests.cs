@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Xml.Linq;
 using NUnit.Framework;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
 using Rebellion.Util.Serialization;
@@ -64,18 +65,20 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
-        public void Create_CapitalShip_ProvidesIndependentZeroedWeaponArcsAndNoCargo()
+        public void Create_CapitalShip_StartsWithNoHardpointsOrCargo()
         {
             XElement definition = ContentEditorUnitFactory.Create("CapitalShip");
             using StringReader text = new StringReader(definition.ToString());
             CapitalShip unit = (CapitalShip)
                 new GameSerializer(typeof(CapitalShip)).Deserialize(text);
 
-            Assert.AreEqual(CapitalShip.PrimaryWeaponArcs.Count, unit.HardpointGroups.Count);
-            foreach (PrimaryWeaponType weapon in Enum.GetValues(typeof(PrimaryWeaponType)))
+            Assert.IsEmpty(unit.GetHardpoints());
+            Assert.IsNotNull(definition.Element("Hardpoints"));
+            Assert.IsNull(definition.Element("PrimaryWeapons"));
+            foreach (HardpointWeaponType weapon in Enum.GetValues(typeof(HardpointWeaponType)))
             {
-                Assert.AreEqual(0, unit.GetPrimaryWeaponStrength(weapon));
-                Assert.AreEqual(0, unit.GetPrimaryWeaponRange(weapon));
+                Assert.AreEqual(0, unit.GetWeaponStrength(weapon));
+                Assert.AreEqual(0, unit.GetWeaponRange(weapon));
             }
             Assert.AreEqual(unit.MaxHullStrength, unit.CurrentHullStrength);
             Assert.IsNotNull(definition.Element(nameof(CapitalShip.HyperdriveCount)));

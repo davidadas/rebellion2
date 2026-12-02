@@ -694,18 +694,27 @@ namespace Rebellion.Tactical
                     && Formation.StableUpdates >= 5
                 )
                 {
-                    TacticalWeaponArc arc =
-                        TacticalCombatFireControl.GetStrongestArc(unit, false)
-                        ?? TacticalWeaponArc.Forward;
-                    Vector3 delta = target.Position - unit.Position;
-                    double angle = (int)arc * (double)MathF.PI * 0.5;
-                    double cosine = Math.Cos(angle);
-                    double sine = Math.Sin(angle);
-                    heading = new Vector3(
-                        (float)(delta.X * (double)(float)cosine - sine * delta.Z),
-                        delta.Y,
-                        (float)(delta.X * sine + cosine * delta.Z)
-                    );
+                    if (
+                        !TacticalCombatFireControl.TryGetAuthoredAttackHeading(
+                            unit,
+                            target,
+                            out heading
+                        )
+                    )
+                    {
+                        TacticalWeaponArc arc =
+                            TacticalCombatFireControl.GetStrongestArc(unit, false)
+                            ?? TacticalWeaponArc.Forward;
+                        Vector3 delta = target.Position - unit.Position;
+                        double angle = (int)arc * (double)MathF.PI * 0.5;
+                        double cosine = Math.Cos(angle);
+                        double sine = Math.Sin(angle);
+                        heading = new Vector3(
+                            (float)(delta.X * (double)(float)cosine - sine * delta.Z),
+                            delta.Y,
+                            (float)(delta.X * sine + cosine * delta.Z)
+                        );
+                    }
                 }
                 else
                     heading = unit.Heading;

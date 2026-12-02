@@ -19,6 +19,196 @@ namespace Rebellion.Tests.Tactical
     [TestFixture]
     public sealed class TacticalCombatSessionTests
     {
+        [TestCase(1, 1, TacticalWeaponArc.Forward)]
+        [TestCase(1, -1, TacticalWeaponArc.Starboard)]
+        [TestCase(0, -1, TacticalWeaponArc.Aft)]
+        [TestCase(-1, -1, TacticalWeaponArc.Port)]
+        [TestCase(-1, 1, TacticalWeaponArc.Forward)]
+        [TestCase(0, 0, TacticalWeaponArc.Forward)]
+        public void Advance_ExplicitStandardFiringArc_PreservesOriginalBearingRules(
+            int x,
+            int z,
+            TacticalWeaponArc expected
+        )
+        {
+            List<(TacticalWeaponArc? Arc, float Strength, int? Mount)> implicitShots = Shoot(
+                explicitArc: false
+            );
+            List<(TacticalWeaponArc? Arc, float Strength, int? Mount)> explicitShots = Shoot(
+                explicitArc: true
+            );
+
+            Assert.That(implicitShots, Is.Not.Empty);
+            Assert.That(implicitShots[0].Arc, Is.EqualTo(expected));
+            Assert.That(explicitShots, Is.EqualTo(implicitShots));
+
+            List<(TacticalWeaponArc?, float, int?)> Shoot(bool explicitArc)
+            {
+                CapitalShip attacker = CreateShip("a", 1000, 20);
+                CapitalShip defender = CreateShip("b", 1000, 0);
+                attacker.SublightSpeed = defender.SublightSpeed = 0;
+                attacker.Maneuverability = defender.Maneuverability = 0;
+                if (explicitArc)
+                    foreach (Hardpoint mount in attacker.GetHardpoints())
+                        mount.FiringArcs = new() { mount.CreateStandardFiringArc() };
+
+                TacticalCombatSession session = CreateSession(attacker, defender);
+                CombatUnit source = session.GetUnit("a");
+                session.GetUnit("b").Position = source.Position + new Vector3(30 * x, 20, 30 * z);
+                List<(TacticalWeaponArc?, float, int?)> shots = new();
+                session.ShotFired += shot =>
+                {
+                    if (shot.Source == source)
+                        shots.Add((shot.Arc, shot.Strength, shot.HardpointIndex));
+                };
+
+                AdvanceSeconds(session, 20);
+                return shots;
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Advance_AuthoredFiringArc_OnlyFiresMountWithUnrestrictedCoverage(
+            bool independent
+        )
+        {
+            CapitalShip attacker = CreateShip("a", 1000, 0);
+            CapitalShip defender = CreateShip("b", 1000, 0);
+            attacker.SublightSpeed = defender.SublightSpeed = 0;
+            attacker.GetHardpoints().Clear();
+            foreach (
+                List<FiringArcSector> arc in new List<FiringArcSector>[]
+                {
+                    new()
+                    {
+                        new()
+                        {
+                            StartDegrees = 255,
+                            SweepDegrees = 30,
+                            MinElevationDegrees = 10,
+                            MaxElevationDegrees = 20,
+                        },
+                    },
+                    new()
+                    {
+                        new()
+                        {
+                            StartDegrees = 255,
+                            SweepDegrees = 30,
+                            MaxElevationDegrees = 5,
+                        },
+                    },
+                    new()
+                    {
+                        new(),
+                        new() { Mode = FiringArcMode.TraverseOnly },
+                    },
+                    new() { new() { Mode = FiringArcMode.Blocked } },
+                }
+            )
+                attacker
+                    .GetHardpoints()
+                    .Add(
+                        new Hardpoint
+                        {
+                            FacingDegrees = 90,
+                            FiringArcs = arc,
+                            Weapon = new()
+                            {
+                                WeaponType = HardpointWeaponType.Turbolaser,
+                                FireIndependently = independent,
+                                Range = 150,
+                                MinCooldownSeconds = 30,
+                                Projectile = new()
+                                {
+                                    Damage = 12,
+                                    DeliveryMode = WeaponDeliveryMode.Hitscan,
+                                },
+                            },
+                        }
+                    );
+
+            TacticalCombatSession session = CreateSession(attacker, defender);
+            session.GetUnit("b").Position += 20 * Vector3.UnitY;
+            List<TacticalCombatShot> shots = new();
+            session.ShotFired += shots.Add;
+
+            AdvanceSeconds(session, 20);
+
+            Assert.That(shots, Is.Not.Empty);
+            foreach (TacticalCombatShot shot in shots)
+                if (independent)
+                    Assert.AreEqual(0, shot.HardpointIndex);
+                else
+                    CollectionAssert.AreEqual(new[] { 0 }, shot.BatteryMountIndices);
+            Assert.That(session.GetUnit("b").Hull, Is.LessThan(1000));
+        }
+
+        [Test]
+        public void Advance_IndependentlyTimedWeapons_UseTheCooldownAfterTheirOwnLastShot()
+        {
+            CapitalShip source = CreateShip("a", 1000, 0);
+            CapitalShip target = CreateShip("b", 1000, 0);
+            source.SublightSpeed = target.SublightSpeed = 0;
+            source.GetHardpoints().Clear();
+            foreach (double cooldown in new[] { 1.0345, 1.5 })
+                source
+                    .GetHardpoints()
+                    .Add(
+                        new()
+                        {
+                            Weapon = new()
+                            {
+                                WeaponType = HardpointWeaponType.LaserCannon,
+                                FireIndependently = true,
+                                Range = 100,
+                                MinCooldownSeconds = cooldown,
+                                ShotsPerVolley = 2,
+                                FireIntervalSeconds = 0.125f,
+                                Projectile = new()
+                                {
+                                    Damage = 2,
+                                    DeliveryMode = WeaponDeliveryMode.Hitscan,
+                                },
+                            },
+                        }
+                    );
+
+            TacticalCombatSession session = CreateSession(source, target);
+            List<int>[] shots = { new(), new() };
+            int elapsed = 0;
+            session.ShotFired += shot => shots[shot.HardpointIndex.Value].Add(elapsed);
+
+            for (elapsed = 5; elapsed <= 5300; elapsed += 5)
+                session.Advance(5);
+
+            Assert.That(shots[0].Count, Is.GreaterThanOrEqualTo(4));
+            Assert.That(shots[1].Count, Is.GreaterThanOrEqualTo(4));
+            Assert.AreEqual(0, session.GetUnit("a").GetBatteryCapacity(TacticalWeaponArc.Forward));
+            Assert.AreEqual(125, shots[0][1] - shots[0][0]);
+            Assert.AreEqual(125, shots[1][1] - shots[1][0]);
+            Assert.AreEqual(1035, shots[0][2] - shots[0][1]);
+            Assert.AreEqual(1500, shots[1][2] - shots[1][1]);
+            Assert.AreEqual(
+                1000 - 2 * shots.Sum(weapon => weapon.Count),
+                session.GetUnit("b").Hull
+            );
+
+            TacticalCombatSession coarse = CreateSession(source, target);
+            int[] coarseShots = new int[2];
+            coarse.ShotFired += shot => coarseShots[shot.HardpointIndex.Value]++;
+            coarse.Advance(5);
+            for (int time = 5; time < 5300; )
+            {
+                int frame = Math.Min(250, 5300 - time);
+                coarse.Advance(frame);
+                time += frame;
+            }
+            CollectionAssert.AreEqual(shots.Select(weapon => weapon.Count), coarseShots);
+            Assert.AreEqual(session.GetUnit("b").Hull, coarse.GetUnit("b").Hull);
+        }
+
         [TestCase(HardpointWeaponType.LaserCannon)]
         [TestCase(HardpointWeaponType.Turbolaser)]
         [TestCase(HardpointWeaponType.TorpedoLauncher)]
@@ -46,20 +236,21 @@ namespace Rebellion.Tests.Tactical
         {
             CapitalShip attacker = CreateShip("a", 1000, 0);
             attacker.WeaponRecharge = 10;
-            attacker.HardpointGroups.Clear();
-            foreach (
-                (string arc, string sound) in new[] { ("Forward", "bow-gun"), ("Aft", "stern-gun") }
-            )
+            attacker.GetHardpoints().Clear();
+            foreach ((int facing, string sound) in new[] { (0, "bow-gun"), (180, "stern-gun") })
             {
-                attacker.HardpointGroups.Add(
-                    SerializationHelper.Deserialize<HardpointGroup>(
-                        $"<HardpointGroup><Arc>{arc}</Arc><Hardpoints><Hardpoint>"
-                            + $"<FiringSound>{sound}</FiringSound><Weapon>"
-                            + "<WeaponType>LaserCannon</WeaponType><Damage>10</Damage><Range>100</Range>"
-                            + "</Weapon></Hardpoint></Hardpoints></HardpointGroup>"
-                    )
-                );
+                attacker
+                    .GetHardpoints()
+                    .Add(
+                        SerializationHelper.Deserialize<Hardpoint>(
+                            $"<Hardpoint><FacingDegrees>{facing}</FacingDegrees>"
+                                + $"<Weapon><FiringSound>{sound}</FiringSound>"
+                                + "<WeaponType>LaserCannon</WeaponType><Projectile><Damage>10</Damage></Projectile><Range>100</Range>"
+                                + "</Weapon></Hardpoint>"
+                        )
+                    );
             }
+
             TacticalCombatDefinition definition =
                 SerializationHelper.Deserialize<TacticalCombatDefinition>(
                     "<TacticalCombatDefinition><Sounds><TacticalCombatSoundDefinition>"
@@ -70,6 +261,7 @@ namespace Rebellion.Tests.Tactical
                         + "<Path>test/stern-laser</Path></TacticalCombatSoundClip></Variants>"
                         + "</TacticalCombatSoundDefinition></Sounds></TacticalCombatDefinition>"
                 );
+
             TacticalCombatSession session = CreateSession(
                 attacker,
                 CreateShip("b", 1000, 0),
@@ -3021,13 +3213,7 @@ namespace Rebellion.Tests.Tactical
             }
             CapitalShip ship = CreateShip("a", 1000, 0);
             ship.WeaponRecharge = 10;
-            PrimaryWeaponType lane = weapon switch
-            {
-                HardpointWeaponType.LaserCannon => PrimaryWeaponType.LaserCannon,
-                HardpointWeaponType.IonCannon => PrimaryWeaponType.IonCannon,
-                _ => PrimaryWeaponType.Turbolaser,
-            };
-            ship.SetPrimaryWeapon(lane, new[] { 10, 10, 10, 10, 100 });
+            ship.SetPrimaryWeapon(weapon, new[] { 10, 10, 10, 10, 100 });
             return CreateSession(ship, CreateShip("b", 1000, 0));
         }
 
@@ -3251,7 +3437,7 @@ namespace Rebellion.Tests.Tactical
                 WeaponRecharge = strength,
             };
             ship.SetPrimaryWeapon(
-                PrimaryWeaponType.Turbolaser,
+                HardpointWeaponType.Turbolaser,
                 new[] { strength, strength, strength, strength, 100 }
             );
             return ship;

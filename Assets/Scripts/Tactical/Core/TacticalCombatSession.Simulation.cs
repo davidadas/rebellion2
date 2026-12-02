@@ -36,9 +36,16 @@ namespace Rebellion.Tactical
         /// </summary>
         /// <param name="command">The requested mutation.</param>
         /// <param name="delay">The additional command delay.</param>
-        private void QueueCommand(Command command, int delay = 0)
+        private void QueueCommand(Command command, int delay = 0) =>
+            QueueCommandAt(SystemTime + delay, command);
+
+        /// <summary>
+        /// Restores or enqueues a command at an absolute battle tick.
+        /// </summary>
+        /// <param name="time">Battle tick when the command is due.</param>
+        /// <param name="command">Command to enqueue.</param>
+        private void QueueCommandAt(int time, Command command)
         {
-            int time = SystemTime + delay;
             if (!_commands.TryGetValue(time, out Queue<Command> bucket))
             {
                 bucket = new();
@@ -58,7 +65,13 @@ namespace Rebellion.Tactical
                 shot.FiringDelay
             );
             QueueCommand(
-                new Command(CommandKind.Hit, shot.Source, shot.Target, shot),
+                new Command(
+                    CommandKind.Hit,
+                    shot.Source,
+                    shot.Target,
+                    shot,
+                    position: shot.Target.HasDirectionalShields ? shot.Source.Position : default
+                ),
                 shot.ImpactDelay
             );
         }
@@ -535,7 +548,8 @@ namespace Rebellion.Tactical
         /// Applies one queued mutation after resolving its current participation guards.
         /// </summary>
         /// <param name="command">The due command.</param>
-        private void ApplyCommand(Command command)
+        /// <param name="dueMilliseconds">Due time for independently scheduled weapon commands.</param>
+        private void ApplyCommand(Command command, double dueMilliseconds = 0)
         {
             CombatUnit source = command.Source;
             CombatUnit target = command.Target;
@@ -644,6 +658,9 @@ namespace Rebellion.Tactical
                         ShotFired?.Invoke(command.Shot);
                     }
                     break;
+                case CommandKind.FireWeapon:
+                    FireInstalledWeapon(command.Shot, command.Value, dueMilliseconds);
+                    break;
                 case CommandKind.Hit:
                     if (IsActiveDisplayObject(target))
                     {
@@ -655,7 +672,14 @@ namespace Rebellion.Tactical
                             TacticalCombatMotion.GetManeuverability(source),
                             _random,
                             source.InstanceID,
-                            _queueCombatSound
+                            cue => Audio.EnqueueImpactSound(command.Shot, cue),
+                            target.HasDirectionalShields
+                                ? TacticalCombatGeometry.GetWeaponArc(
+                                    target.Heading,
+                                    command.Position - target.Position
+                                )
+                                : TacticalWeaponArc.Forward,
+                            useAuthoredDamage: command.Shot.IsIndependentFire
                         );
                         RefreshTractorContribution(target);
                         if (impact == TacticalCombatImpactKind.Destroyed)

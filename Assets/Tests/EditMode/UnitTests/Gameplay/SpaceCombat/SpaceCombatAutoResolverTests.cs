@@ -5,6 +5,7 @@ using System.Xml;
 using NUnit.Framework;
 using Rebellion.Game;
 using Rebellion.Game.Results;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.SceneGraph;
@@ -126,8 +127,8 @@ namespace Rebellion.Tests.Gameplay
         {
             CapitalShip attacker = CreateShip("attacker", 100, 0);
             attacker.SetPrimaryWeaponStrength(
-                PrimaryWeaponType.LaserCannon,
-                PrimaryWeaponArc.Fore,
+                HardpointWeaponType.LaserCannon,
+                TacticalWeaponArc.Forward,
                 8
             );
             attacker.WeaponRecharge = 8;
@@ -160,8 +161,8 @@ namespace Rebellion.Tests.Gameplay
             CapitalShip attacker = CreateShip("attacker", 100, 0);
             attacker.Maneuverability = 2;
             attacker.SetPrimaryWeaponStrength(
-                PrimaryWeaponType.LaserCannon,
-                PrimaryWeaponArc.Fore,
+                HardpointWeaponType.LaserCannon,
+                TacticalWeaponArc.Forward,
                 8
             );
             attacker.WeaponRecharge = 80;
@@ -195,8 +196,8 @@ namespace Rebellion.Tests.Gameplay
                 flagship.CurrentHullStrength = 0;
             CapitalShip escort = CreateShip("escort", 100, 0);
             escort.SetPrimaryWeaponStrength(
-                PrimaryWeaponType.LaserCannon,
-                PrimaryWeaponArc.Fore,
+                HardpointWeaponType.LaserCannon,
+                TacticalWeaponArc.Forward,
                 8
             );
             escort.WeaponRecharge = 8;
@@ -247,8 +248,8 @@ namespace Rebellion.Tests.Gameplay
         {
             CapitalShip attacker = CreateShip("attacker", 100, 0);
             attacker.SetPrimaryWeaponStrength(
-                PrimaryWeaponType.LaserCannon,
-                PrimaryWeaponArc.Fore,
+                HardpointWeaponType.LaserCannon,
+                TacticalWeaponArc.Forward,
                 8
             );
             attacker.WeaponRecharge = 8;
@@ -300,8 +301,8 @@ namespace Rebellion.Tests.Gameplay
         {
             CapitalShip attacker = CreateShip("attacker", 100, 0);
             attacker.SetPrimaryWeaponStrength(
-                PrimaryWeaponType.LaserCannon,
-                PrimaryWeaponArc.Fore,
+                HardpointWeaponType.LaserCannon,
+                TacticalWeaponArc.Forward,
                 60
             );
             attacker.WeaponRecharge = 20;
@@ -320,16 +321,16 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(expected, GetShipOutcome(result, target).HullAfter);
         }
 
-        [TestCase(PrimaryWeaponType.LaserCannon, 8)]
-        [TestCase(PrimaryWeaponType.Turbolaser, 9)]
-        [TestCase(PrimaryWeaponType.IonCannon, 10)]
+        [TestCase(HardpointWeaponType.LaserCannon, 8)]
+        [TestCase(HardpointWeaponType.Turbolaser, 9)]
+        [TestCase(HardpointWeaponType.IonCannon, 10)]
         public void Resolve_CapitalShipAgainstFighters_UsesWeaponCategoryEffectiveness(
-            PrimaryWeaponType weapon,
+            HardpointWeaponType weapon,
             int expected
         )
         {
             CapitalShip attacker = CreateShip("attacker", 100, 0);
-            attacker.SetPrimaryWeaponStrength(weapon, PrimaryWeaponArc.Fore, 20);
+            attacker.SetPrimaryWeaponStrength(weapon, TacticalWeaponArc.Forward, 20);
             attacker.WeaponRecharge = 2;
             Starfighter target = CreateFighter("target", 10, 0);
             target.ShieldStrength = 0;
@@ -353,8 +354,8 @@ namespace Rebellion.Tests.Gameplay
         {
             CapitalShip attacker = CreateShip("attacker", 100, 0);
             attacker.SetPrimaryWeaponStrength(
-                PrimaryWeaponType.LaserCannon,
-                PrimaryWeaponArc.Fore,
+                HardpointWeaponType.LaserCannon,
+                TacticalWeaponArc.Forward,
                 20
             );
             attacker.WeaponRecharge = 8;
@@ -476,7 +477,7 @@ namespace Rebellion.Tests.Gameplay
         public void Resolve_WeaponRange_DoesNotGateSustainedFire(int range)
         {
             CapitalShip attacker = CreateShip("attacker", 100, 10);
-            attacker.SetPrimaryWeaponRange(PrimaryWeaponType.Turbolaser, range);
+            attacker.SetPrimaryWeaponRange(HardpointWeaponType.Turbolaser, range);
             CapitalShip target = CreatePassiveTarget("target", 100);
             GameConfig.SpaceCombatConfig config = CreateConfig();
 
@@ -1314,11 +1315,11 @@ namespace Rebellion.Tests.Gameplay
             );
             CapitalShip defender = CreateShip("defender", hull: 1000, weaponStrength: 0);
             defender.SetPrimaryWeaponStrength(
-                PrimaryWeaponType.LaserCannon,
-                PrimaryWeaponArc.Fore,
+                HardpointWeaponType.LaserCannon,
+                TacticalWeaponArc.Forward,
                 60
             );
-            defender.SetPrimaryWeaponRange(PrimaryWeaponType.LaserCannon, 100);
+            defender.SetPrimaryWeaponRange(HardpointWeaponType.LaserCannon, 100);
             defender.WeaponRecharge = 60;
             defender.SublightSpeed = 10;
             GameConfig.SpaceCombatConfig config = CreateConfig();
@@ -2391,11 +2392,11 @@ namespace Rebellion.Tests.Gameplay
             CapitalShip planetDestroyer = CreatePlanetDestroyer("planet-destroyer");
             CapitalShip picket = CreateShip("picket", hull: 1000, weaponStrength: 0);
             picket.SetPrimaryWeaponStrength(
-                PrimaryWeaponType.LaserCannon,
-                PrimaryWeaponArc.Fore,
+                HardpointWeaponType.LaserCannon,
+                TacticalWeaponArc.Forward,
                 500
             );
-            picket.SetPrimaryWeaponRange(PrimaryWeaponType.LaserCannon, 100);
+            picket.SetPrimaryWeaponRange(HardpointWeaponType.LaserCannon, 100);
             picket.WeaponRecharge = 500;
             Starfighter torpedoFighter = CreateTorpedoFighter("y-wing", 12);
 
@@ -2681,12 +2682,12 @@ namespace Rebellion.Tests.Gameplay
             int armedArcCount = armEveryArc ? 4 : 1;
             for (int arc = 0; arc < armedArcCount; arc++)
                 ship.SetPrimaryWeaponStrength(
-                    PrimaryWeaponType.Turbolaser,
-                    (PrimaryWeaponArc)arc,
+                    HardpointWeaponType.Turbolaser,
+                    CapitalShip.WeaponArcs[arc],
                     weaponStrength
                 );
             if (weaponStrength > 0)
-                ship.SetPrimaryWeaponRange(PrimaryWeaponType.Turbolaser, 100);
+                ship.SetPrimaryWeaponRange(HardpointWeaponType.Turbolaser, 100);
             return ship;
         }
 
@@ -2703,7 +2704,7 @@ namespace Rebellion.Tests.Gameplay
             ship.SublightSpeed = 6;
             ship.Maneuverability = 3;
             ship.WeaponRecharge = 8;
-            ship.SetPrimaryWeapon(PrimaryWeaponType.LaserCannon, new[] { 120, 90, 120, 120, 17 });
+            ship.SetPrimaryWeapon(HardpointWeaponType.LaserCannon, new[] { 120, 90, 120, 120, 17 });
             return ship;
         }
 
@@ -2720,8 +2721,8 @@ namespace Rebellion.Tests.Gameplay
             ship.SublightSpeed = 4;
             ship.Maneuverability = 1;
             ship.WeaponRecharge = 20;
-            ship.SetPrimaryWeapon(PrimaryWeaponType.Turbolaser, new[] { 100, 40, 60, 60, 50 });
-            ship.SetPrimaryWeapon(PrimaryWeaponType.IonCannon, new[] { 100, 40, 40, 40, 35 });
+            ship.SetPrimaryWeapon(HardpointWeaponType.Turbolaser, new[] { 100, 40, 60, 60, 50 });
+            ship.SetPrimaryWeapon(HardpointWeaponType.IonCannon, new[] { 100, 40, 40, 40, 35 });
             return ship;
         }
 

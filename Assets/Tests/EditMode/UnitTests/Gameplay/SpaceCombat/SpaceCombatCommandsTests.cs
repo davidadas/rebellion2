@@ -727,7 +727,7 @@ namespace Rebellion.Tests.Gameplay
                 ManufacturingStatus = ManufacturingStatus.Complete,
                 WeaponRecharge = 2,
             };
-            carrier.SetPrimaryWeapon(PrimaryWeaponType.Turbolaser, new[] { 1, 0, 0, 0, 100 });
+            carrier.SetPrimaryWeapon(HardpointWeaponType.Turbolaser, new[] { 1, 0, 0, 0, 100 });
             CapitalShip survivor = new CapitalShip
             {
                 InstanceID = "survivor",
@@ -739,7 +739,7 @@ namespace Rebellion.Tests.Gameplay
                 ManufacturingStatus = ManufacturingStatus.Complete,
                 WeaponRecharge = 1,
             };
-            survivor.SetPrimaryWeapon(PrimaryWeaponType.Turbolaser, new[] { 1000, 0, 0, 0, 100 });
+            survivor.SetPrimaryWeapon(HardpointWeaponType.Turbolaser, new[] { 1000, 0, 0, 0, 100 });
             game.AttachNode(carrier, allianceFleet);
             game.AttachNode(survivor, allianceFleet);
 
@@ -879,8 +879,8 @@ namespace Rebellion.Tests.Gameplay
             Fleet allianceFleet = CreateFleet(game, "f2", "alliance", planet, 1, 100, 0);
             CapitalShip empireShip = empireFleet.GetChildren<CapitalShip>().Single();
             CapitalShip allianceShip = allianceFleet.GetChildren<CapitalShip>().Single();
-            empireShip.HardpointGroups.Clear();
-            allianceShip.HardpointGroups.Clear();
+            empireShip.GetHardpoints().Clear();
+            allianceShip.GetHardpoints().Clear();
             SpaceCombatCommands manager = MakeSpaceCombat(game);
 
             TryResolveCombat(manager, empireFleet, allianceFleet, out List<GameResult> results);
@@ -1022,8 +1022,8 @@ namespace Rebellion.Tests.Gameplay
             Fleet fleet = CreateFleet(game, "fleet", owner, planet, 1, 10000, 6, 0);
             CapitalShip ship = fleet.GetChildren<CapitalShip>().Single();
             ship.SublightSpeed = 6;
-            ship.HardpointGroups.Clear();
-            ship.SetPrimaryWeapon(PrimaryWeaponType.LaserCannon, new[] { 60, 60, 60, 60, 100 });
+            ship.GetHardpoints().Clear();
+            ship.SetPrimaryWeapon(HardpointWeaponType.LaserCannon, new[] { 60, 60, 60, 60, 100 });
             Starfighter enemy = new Starfighter
             {
                 InstanceID = "enemy-fighter",
@@ -1915,8 +1915,8 @@ namespace Rebellion.Tests.Gameplay
 
             Fleet empireFleet = CreateFleet(game, "ef1", "empire", combatPlanet, 1, 100, 0);
             Fleet allianceFleet = CreateFleet(game, "af1", "alliance", combatPlanet, 1, 100, 0);
-            empireFleet.GetChildren<CapitalShip>()[0].HardpointGroups.Clear();
-            allianceFleet.GetChildren<CapitalShip>()[0].HardpointGroups.Clear();
+            empireFleet.GetChildren<CapitalShip>()[0].GetHardpoints().Clear();
+            allianceFleet.GetChildren<CapitalShip>()[0].GetHardpoints().Clear();
 
             SpaceCombatCommands manager = MakeSpaceCombat(game);
 
@@ -3185,7 +3185,7 @@ namespace Rebellion.Tests.Gameplay
                 CurrentHullStrength = 500,
                 WeaponRecharge = 100,
             };
-            ship.SetPrimaryWeapon(PrimaryWeaponType.Turbolaser, new[] { 100, 0, 0, 0, 100 });
+            ship.SetPrimaryWeapon(HardpointWeaponType.Turbolaser, new[] { 100, 0, 0, 0, 100 });
             game.AttachNode(ship, fleet);
 
             Starfighter fighter = new Starfighter
@@ -3259,7 +3259,7 @@ namespace Rebellion.Tests.Gameplay
             survivor.CurrentHullStrength = 1000000;
             survivor.ShieldRechargeRate = 0;
             survivor.WeaponRecharge = 1;
-            survivor.SetPrimaryWeapon(PrimaryWeaponType.Turbolaser, new[] { 1000, 0, 0, 0, 100 });
+            survivor.SetPrimaryWeapon(HardpointWeaponType.Turbolaser, new[] { 1000, 0, 0, 0, 100 });
             Starfighter displaced = AttachWithdrawalFighter(game, destroyedCarrier, "displaced", 0);
             Starfighter resident = AttachWithdrawalFighter(game, survivor, "resident", 60);
             Fleet enemy = combat.GetChildren<Fleet>().Single(candidate => candidate != fleet);
@@ -4005,7 +4005,7 @@ namespace Rebellion.Tests.Gameplay
                 ManufacturingStatus = ManufacturingStatus.Complete,
                 WeaponRecharge = 2,
             };
-            weakShip.SetPrimaryWeapon(PrimaryWeaponType.Turbolaser, new[] { 1, 0, 0, 0, 100 });
+            weakShip.SetPrimaryWeapon(HardpointWeaponType.Turbolaser, new[] { 1, 0, 0, 0, 100 });
             CapitalShip strongShip = new CapitalShip
             {
                 InstanceID = "strong",
@@ -4016,7 +4016,10 @@ namespace Rebellion.Tests.Gameplay
                 ManufacturingStatus = ManufacturingStatus.Complete,
                 WeaponRecharge = 1,
             };
-            strongShip.SetPrimaryWeapon(PrimaryWeaponType.Turbolaser, new[] { 1000, 0, 0, 0, 100 });
+            strongShip.SetPrimaryWeapon(
+                HardpointWeaponType.Turbolaser,
+                new[] { 1000, 0, 0, 0, 100 }
+            );
             allianceFleet.AddChild(weakShip);
             weakShip.SetParent(allianceFleet);
             allianceFleet.AddChild(strongShip);
@@ -4343,10 +4346,10 @@ namespace Rebellion.Tests.Gameplay
                 CreatePendingEncounter();
             CapitalShip empireShip = empireFleet.GetChildren<CapitalShip>().Single();
             CapitalShip allianceShip = allianceFleet.GetChildren<CapitalShip>().Single();
-            empireShip.HardpointGroups.Clear();
-            allianceShip.HardpointGroups.Clear();
+            empireShip.GetHardpoints().Clear();
+            allianceShip.GetHardpoints().Clear();
             allianceShip.SetPrimaryWeapon(
-                PrimaryWeaponType.Turbolaser,
+                HardpointWeaponType.Turbolaser,
                 new[] { 100, 0, 0, 0, 100 }
             );
 
@@ -4663,7 +4666,7 @@ namespace Rebellion.Tests.Gameplay
                 .ToArray();
             foreach (CapitalShip ship in ships)
                 ConfigureDeploymentCapital(ship, 0, 0, 10, 10);
-            ships[1].SetPrimaryWeaponRange(PrimaryWeaponType.Turbolaser, 20);
+            ships[1].SetPrimaryWeaponRange(HardpointWeaponType.Turbolaser, 20);
             ships[1].SystemDamage.Weapons = 4;
             ships[0].SublightSpeed = 8;
             ships[2].SublightSpeed = 8;
@@ -4787,11 +4790,10 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void BeginTacticalCombat_TwoForwardGroups_ShareOneBattery()
+        public void BeginTacticalCombat_TwoForwardMounts_ShareOneBattery()
         {
             (_, SpaceCombatCommands commands, CapitalShip attacker) = CreateTacticalEncounter();
-            HardpointGroup extra = new() { Arc = TacticalWeaponArc.Forward };
-            extra
+            attacker
                 .GetHardpoints()
                 .Add(
                     new Hardpoint
@@ -4799,15 +4801,14 @@ namespace Rebellion.Tests.Gameplay
                         Weapon = new WeaponData
                         {
                             WeaponType = HardpointWeaponType.Turbolaser,
-                            Damage = 12,
+                            Projectile = new() { Damage = 12 },
                             Range = 20,
                         },
                     }
                 );
-            attacker.HardpointGroups.Add(extra);
-            int weaponStrength = attacker.GetPrimaryWeaponStrength(
-                PrimaryWeaponType.Turbolaser,
-                PrimaryWeaponArc.Fore
+            int weaponStrength = attacker.GetWeaponStrength(
+                HardpointWeaponType.Turbolaser,
+                TacticalWeaponArc.Forward
             );
 
             Assert.IsTrue(commands.CanTakeCommand);
@@ -4818,7 +4819,7 @@ namespace Rebellion.Tests.Gameplay
                 weaponStrength,
                 unit.GetWeaponStrength(TacticalWeaponArc.Forward, HardpointWeaponType.Turbolaser)
             );
-            Assert.AreEqual(4, unit.Batteries.Count);
+            Assert.AreEqual(2, unit.GetBatteryHardpoints(TacticalWeaponArc.Forward).Count);
         }
 
         [Test]
@@ -5645,10 +5646,10 @@ namespace Rebellion.Tests.Gameplay
         {
             ship.TypeID = "CSEM006";
             ship.SublightSpeed = 4;
-            ship.SetPrimaryWeapon(PrimaryWeaponType.LaserCannon, new[] { laser, 0, 0, 0, range });
-            ship.SetPrimaryWeapon(PrimaryWeaponType.IonCannon, new[] { ion, 0, 0, 0, range });
+            ship.SetPrimaryWeapon(HardpointWeaponType.LaserCannon, new[] { laser, 0, 0, 0, range });
+            ship.SetPrimaryWeapon(HardpointWeaponType.IonCannon, new[] { ion, 0, 0, 0, range });
             ship.SetPrimaryWeapon(
-                PrimaryWeaponType.Turbolaser,
+                HardpointWeaponType.Turbolaser,
                 new[] { turbolaser, 0, 0, 0, range }
             );
         }
@@ -6032,7 +6033,7 @@ namespace Rebellion.Tests.Gameplay
                     ManufacturingStatus = ManufacturingStatus.Complete,
                 };
                 fighterHunter.SetPrimaryWeapon(
-                    PrimaryWeaponType.LaserCannon,
+                    HardpointWeaponType.LaserCannon,
                     new[] { 1000, 0, 0, 0, 100 }
                 );
                 game.AttachNode(fighterHunter, attackingFleet);
@@ -6055,7 +6056,7 @@ namespace Rebellion.Tests.Gameplay
             destroyedCarrier.StarfighterCapacity = displacedFighterHyperdrives.Count;
             destroyedCarrier.WeaponRecharge = 20;
             destroyedCarrier.SublightSpeed = 10;
-            destroyedCarrier.SetPrimaryWeapon(PrimaryWeaponType.Turbolaser, 20, 0, 0, 0, 100);
+            destroyedCarrier.SetPrimaryWeapon(HardpointWeaponType.Turbolaser, 20, 0, 0, 0, 100);
             CapitalShip recoveryCarrier = retreatingShips[1];
             recoveryCarrier.StarfighterCapacity = recoveryCapacity;
             recoveryCarrier.SublightSpeed = 10;
@@ -6260,7 +6261,14 @@ namespace Rebellion.Tests.Gameplay
                 // Add weapon arcs
                 if (weaponPower > 0)
                 {
-                    ship.SetPrimaryWeapon(PrimaryWeaponType.Turbolaser, weaponPower, 0, 0, 0, 100);
+                    ship.SetPrimaryWeapon(
+                        HardpointWeaponType.Turbolaser,
+                        weaponPower,
+                        0,
+                        0,
+                        0,
+                        100
+                    );
                 }
 
                 fleet.AddChild(ship);

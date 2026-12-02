@@ -12,6 +12,7 @@ using Rebellion.Game.GameEvents;
 using Rebellion.Game.Messages;
 using Rebellion.Game.PlayerRequests;
 using Rebellion.Game.Results;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.Generation;
@@ -1045,7 +1046,7 @@ namespace Rebellion.Tests.Managers
                 ship.WeaponRecharge = 1000;
                 if (ship.OwnerInstanceID == arriving.OwnerInstanceID)
                     ship.SetPrimaryWeapon(
-                        PrimaryWeaponType.Turbolaser,
+                        HardpointWeaponType.Turbolaser,
                         5000,
                         5000,
                         5000,

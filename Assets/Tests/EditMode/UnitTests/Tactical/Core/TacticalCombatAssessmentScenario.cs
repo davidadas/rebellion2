@@ -5,6 +5,7 @@ using Rebellion.AI.Planners;
 using Rebellion.AI.Tactical;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Results;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.Tactical;
@@ -252,7 +253,7 @@ namespace Rebellion.Tests.Tactical
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
             ship.SetPrimaryWeapon(
-                PrimaryWeaponType.Turbolaser,
+                HardpointWeaponType.Turbolaser,
                 new[] { strength, strength, strength, strength, 100 }
             );
             CombatUnit unit = TacticalCombatDeployment.CreateUnit(ship, side, index);
