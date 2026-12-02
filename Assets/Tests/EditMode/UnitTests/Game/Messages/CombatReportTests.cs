@@ -168,6 +168,7 @@ namespace Rebellion.Tests.Game.Messages
                 CombatType = CombatReportType.SpaceBattle,
                 PlanetInstanceID = "PLANET1",
                 PlanetName = "Test System",
+                RawResourceDamage = 2,
                 Winner = CombatSide.Attacker,
                 AttackerOutcome = SpaceCombatSideOutcome.Active,
                 DefenderOutcome = SpaceCombatSideOutcome.Destroyed,
@@ -214,6 +215,7 @@ namespace Rebellion.Tests.Game.Messages
             Assert.AreEqual(report.Read, deserializedReport.Read);
             Assert.AreEqual(report.CombatType, deserializedReport.CombatType);
             Assert.AreEqual(report.PlanetName, deserializedReport.PlanetName);
+            Assert.AreEqual(report.RawResourceDamage, deserializedReport.RawResourceDamage);
             Assert.AreEqual(report.DefenderOutcome, deserializedReport.DefenderOutcome);
             Assert.AreEqual(
                 report.AttackingUnits[0].DisplayName,

@@ -1367,7 +1367,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ClearPlanetOwnership_ActiveMobileHeadquarters_RetainsHeadquartersOwnership()
+        public void ClearPlanetOwnership_ActiveMobileHeadquarters_ProducesDestruction()
         {
             _empire.Settings.Headquarters = new HeadquartersSettings
             {
@@ -1387,14 +1387,22 @@ namespace Rebellion.Tests.Gameplay
             };
             _game.AttachNode(headquarters, _targetPlanet);
             _empire.HeadquartersUnitInstanceID = headquarters.InstanceID;
+            GameResultBus bus = new();
+            using HeadquartersObserver observer = new(_game);
+            observer.Connect(bus);
 
-            _commands.ClearPlanetOwnership(_targetPlanet);
+            List<GameResult> results = bus.Publish(_commands.ClearPlanetOwnership(_targetPlanet));
 
             Assert.IsNull(_targetPlanet.OwnerInstanceID);
-            Assert.AreEqual(_empire.InstanceID, headquarters.OwnerInstanceID);
-            Assert.AreEqual(_targetPlanet.InstanceID, _empire.HQInstanceID);
-            Assert.IsTrue(_targetPlanet.IsHeadquarters);
-            Assert.IsTrue(new HeadquartersQueries(_game).CanMove(headquarters));
+            Assert.IsNull(_game.GetSceneNodeByInstanceID<Building>(headquarters.InstanceID));
+            Assert.IsNull(_empire.HQInstanceID);
+            Assert.IsTrue(_empire.HasLostHeadquarters);
+            Assert.IsFalse(_targetPlanet.IsHeadquarters);
+            HeadquartersDestroyedResult destroyed = results
+                .OfType<HeadquartersDestroyedResult>()
+                .Single();
+            Assert.AreSame(_empire, destroyed.Defender);
+            Assert.IsNull(destroyed.Attacker);
         }
 
         [Test]
@@ -1408,6 +1416,38 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.IsNull(_targetPlanet.GetOwnerInstanceID());
             Assert.IsEmpty(_targetPlanet.PopularSupport);
+        }
+
+        [TestCase(null)]
+        [TestCase("")]
+        public void ClearPlanetOwnership_AlreadyNeutral_PreservesHeadquarters(string owner)
+        {
+            AssertNeutralHeadquartersPreserved(
+                owner,
+                () => _commands.ClearPlanetOwnership(_targetPlanet)
+            );
+        }
+
+        [TestCase(null)]
+        [TestCase("")]
+        public void TransferPlanet_AlreadyNeutral_PreservesHeadquarters(string owner)
+        {
+            AssertNeutralHeadquartersPreserved(
+                owner,
+                () => _commands.TransferPlanet(_targetPlanet, null)
+            );
+        }
+
+        [Test]
+        public void TransferPlanet_AlreadyOwned_PreservesUprising()
+        {
+            _game.ChangeOwnership(_targetPlanet, _empire.InstanceID);
+            _targetPlanet.BeginUprising();
+
+            PlanetOwnershipChangedResult result = _commands.TransferPlanet(_targetPlanet, _empire);
+
+            Assert.IsNull(result);
+            Assert.IsTrue(_targetPlanet.IsInUprising);
         }
 
         [Test]
@@ -1612,6 +1652,50 @@ namespace Rebellion.Tests.Gameplay
             PlanetSector planetSector = planet.GetParentOfType<PlanetSector>();
             _game.CurrentTick = tick;
             new FogOfWarCommands(_game).ObservePlanet(faction, planet);
+        }
+
+        /// <summary>
+        /// Verifies that a redundant neutral ownership request preserves a stationed headquarters.
+        /// </summary>
+        /// <param name="owner">The neutral owner representation stored on the planet.</param>
+        /// <param name="execute">The ownership request being tested.</param>
+        private void AssertNeutralHeadquartersPreserved(
+            string owner,
+            Func<PlanetOwnershipChangedResult> execute
+        )
+        {
+            _game.ChangeOwnership(_targetPlanet, _empire.InstanceID);
+            _empire.Settings.Headquarters = new HeadquartersSettings { IsMobile = true };
+            _empire.HQInstanceID = _targetPlanet.InstanceID;
+            _targetPlanet.IsHeadquarters = true;
+            _targetPlanet.EnergyCapacity = 1;
+            Building headquarters = new()
+            {
+                InstanceID = "mobile-headquarters",
+                OwnerInstanceID = _empire.InstanceID,
+                BuildingType = BuildingType.Headquarters,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            _game.AttachNode(headquarters, _targetPlanet);
+            _empire.HeadquartersUnitInstanceID = headquarters.InstanceID;
+            _game.ChangeOwnership(_targetPlanet, null);
+            _targetPlanet.OwnerInstanceID = owner;
+            GameResultBus bus = new();
+            using HeadquartersObserver observer = new(_game);
+            observer.Connect(bus);
+
+            PlanetOwnershipChangedResult change = execute();
+            List<GameResult> results = bus.Publish(change);
+
+            Assert.IsNull(change);
+            Assert.IsEmpty(results);
+            Assert.AreSame(
+                headquarters,
+                _game.GetSceneNodeByInstanceID<Building>(headquarters.InstanceID)
+            );
+            Assert.AreEqual(_empire.InstanceID, headquarters.OwnerInstanceID);
+            Assert.IsFalse(_empire.HasLostHeadquarters);
+            Assert.IsTrue(_targetPlanet.IsHeadquarters);
         }
 
         /// <summary>

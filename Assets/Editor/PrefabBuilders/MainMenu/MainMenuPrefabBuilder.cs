@@ -1425,7 +1425,6 @@ public static class MainMenuPrefabBuilder
 
         Button button = buttonObject.GetComponent<Button>();
         Image image = buttonObject.GetComponent<Image>();
-        SetBoundSprite(image, "Application/MainMenu/UI/ui_mainmenu_exit_01");
         button.transition = Selectable.Transition.ColorTint;
         button.targetGraphic = image;
 
