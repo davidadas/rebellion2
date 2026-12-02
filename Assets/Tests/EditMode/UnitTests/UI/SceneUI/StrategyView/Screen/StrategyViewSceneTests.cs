@@ -96,6 +96,9 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Screen
                 Assert.AreEqual(0f, contentGroup.alpha);
                 Assert.IsFalse(contentGroup.interactable);
                 Assert.IsFalse(contentGroup.blocksRaycasts);
+                Assert.IsFalse(
+                    prefabRoot.GetComponentInChildren<GameChatView>(true).gameObject.activeSelf
+                );
             }
             finally
             {

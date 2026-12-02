@@ -70,6 +70,23 @@ Ray tracing is unavailable in this pipeline version and has no menu control. TAA
 perspective and orthographic cameras. Opaque model and planet materials provide motion-vector
 passes for temporal anti-aliasing and object motion blur.
 
+## Gameplay chat
+
+Multiplayer games start with chat expanded without taking keyboard focus. Drag its header to move it
+or drag its bottom-right grip to resize it. Double-click the header, click its minimize control, or
+press Escape while editing to collapse the complete panel into a small draggable Chat button.
+Click that button or press Enter outside text entry to expand and focus the conversation.
+
+Received messages pulse the collapsed button and play a short notification through the SFX volume;
+disable **Chat sounds** in **Options → Audio** to silence it. Sending stays silent. Chat travels
+directly over the admitted peer connection, independently of simulation orders and campaign reports.
+It does not trigger advisor announcements or add saved messages. Reloading or rejoining starts an
+empty conversation. The Messages window's former chat slot now displays story-event reports.
+
+Modal dialogs temporarily hide chat and release its keyboard focus while preserving the current
+conversation and draft. Resizing the game window keeps the panel on-screen. Built single-player
+games hide chat; the Unity editor enables a local preview for layout and interaction testing.
+
 ## Toolkit launch pages
 
 The launcher opens **Library** for mod management and **Projects** for editing.

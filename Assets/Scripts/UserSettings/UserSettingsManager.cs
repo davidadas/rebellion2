@@ -643,7 +643,11 @@ public sealed class UserSettingsManager
     {
         Settings ??= CreateDefaults();
         if (_audioManager != null)
-            Settings.Audio = _audioManager.CreateSettingsSnapshot();
+        {
+            UserAudioSettings audio = _audioManager.CreateSettingsSnapshot();
+            audio.ChatSoundsEnabled = Settings.Audio?.ChatSoundsEnabled ?? true;
+            Settings.Audio = audio;
+        }
         if (
             _inputManager != null
             && _inputManager.TrySaveBindingOverrides(out string bindingOverrides)

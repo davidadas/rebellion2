@@ -18,11 +18,6 @@ using UnityEngine.EventSystems;
 public interface IMessagesWindowActions
 {
     /// <summary>
-    /// Gets whether the current player can submit a message to the other player.
-    /// </summary>
-    bool CanSendPeerChat { get; }
-
-    /// <summary>
     /// Opens a combat report in the battle-result view.
     /// </summary>
     /// <param name="report">The durable combat report.</param>
@@ -48,13 +43,6 @@ public interface IMessagesWindowActions
     /// <param name="missionInstanceId">The active mission identifier.</param>
     /// <returns>A task containing true when the mission was aborted.</returns>
     Task<bool> TryAbortMissionAsync(string missionInstanceId);
-
-    /// <summary>
-    /// Submits entered chat text through the active session without changing its whitespace.
-    /// </summary>
-    /// <param name="rawText">The unmodified multiline message.</param>
-    /// <returns>True when the session accepted the submission.</returns>
-    Task<bool> SendPeerChatAsync(string rawText);
 }
 
 /// <summary>
@@ -161,9 +149,6 @@ public sealed class MessagesWindowController
         MessagesWindowSession session = new MessagesWindowSession(window);
         RefreshSession(session);
         sessions.Add(view, session);
-        view.ChatRequested += HandleChatRequested;
-        view.PeerChatDraftChanged += HandlePeerChatDraftChanged;
-        view.PeerChatSendRequested += HandlePeerChatSendRequested;
         view.CloseRequested += HandleCloseRequested;
         view.ContextRequested += HandleContextRequested;
         view.ControlPressed += HandleControlPressed;
@@ -202,7 +187,7 @@ public sealed class MessagesWindowController
     private async Task OpenTabAsync(MessagesWindowView view, MessagesTab tab)
     {
         MessagesWindowSession session = GetSession(view);
-        int generation = session.ComposerGeneration;
+        int generation = session.Generation;
         if (session.DetailVisible)
             await messageActions.ConsumeContinuationAsync(session.GetSelectedMessage());
         StopMessageDetailAudio();
@@ -213,7 +198,7 @@ public sealed class MessagesWindowController
                 markDirty();
         }
 
-        if (!IsCurrentSession(view, session) || generation != session.ComposerGeneration)
+        if (!IsCurrentSession(view, session) || generation != session.Generation)
             return;
         session.SelectTab(requestedTab);
         RefreshSession(session);
@@ -279,7 +264,6 @@ public sealed class MessagesWindowController
         await messageActions.MarkReadAsync(currentMessage);
         if (
             !IsCurrentSession(view, session)
-            || session.ComposerVisible
             || session.SelectedMessageId != currentMessage?.InstanceID
         )
             return;
@@ -362,11 +346,7 @@ public sealed class MessagesWindowController
                 HasNavigationTarget(selectedMessage),
                 window.X,
                 window.Y,
-                missionContinuationChoiceVisible,
-                actions?.CanSendPeerChat == true,
-                session.ComposerVisible ? session.ComposerDraft : null,
-                session.SendingPeerChat,
-                session.ComposerStatus
+                missionContinuationChoiceVisible
             )
         );
     }
@@ -584,87 +564,6 @@ public sealed class MessagesWindowController
     }
 
     /// <summary>
-    /// Opens an empty player-message draft in the requesting window.
-    /// </summary>
-    /// <param name="view">The requesting Messages view.</param>
-    private async void HandleChatRequested(MessagesWindowView view)
-    {
-        if (
-            !TryGetSession(view, out MessagesWindowSession session)
-            || actions?.CanSendPeerChat != true
-        )
-            return;
-
-        FocusWindow(view);
-        int generation = session.ComposerGeneration;
-        if (session.DetailVisible)
-            await messageActions.ConsumeContinuationAsync(session.GetSelectedMessage());
-        if (!IsCurrentSession(view, session) || generation != session.ComposerGeneration)
-            return;
-        StopMessageDetailAudio();
-        session.OpenComposer();
-        RequestRender();
-    }
-
-    /// <summary>
-    /// Records player input without changing whitespace or resetting view focus.
-    /// </summary>
-    /// <param name="view">The editor's owning Messages view.</param>
-    /// <param name="rawText">The unmodified multiline draft.</param>
-    private void HandlePeerChatDraftChanged(MessagesWindowView view, string rawText)
-    {
-        if (TryGetSession(view, out MessagesWindowSession session))
-            session.SetComposerDraft(rawText);
-    }
-
-    /// <summary>
-    /// Submits a draft through the active session and applies only its matching completion.
-    /// </summary>
-    /// <param name="view">The submitting Messages view.</param>
-    private async void HandlePeerChatSendRequested(MessagesWindowView view)
-    {
-        await SubmitPeerChatAsync(view);
-    }
-
-    /// <summary>
-    /// Submits the current draft without allowing overlapping or stale presentation changes.
-    /// </summary>
-    /// <param name="view">The submitting Messages view.</param>
-    /// <returns>A task that completes after the active session accepts or rejects the draft.</returns>
-    public async Task SubmitPeerChatAsync(MessagesWindowView view)
-    {
-        if (
-            !TryGetSession(view, out MessagesWindowSession session)
-            || actions?.CanSendPeerChat != true
-            || !session.BeginPeerChatSubmission()
-        )
-            return;
-
-        int generation = session.ComposerGeneration;
-        string rawText = session.ComposerDraft;
-        RequestRender();
-        bool accepted;
-        try
-        {
-            accepted = await actions.SendPeerChatAsync(rawText);
-        }
-        catch (Exception exception)
-        {
-            GameLogger.LogException(exception);
-            accepted = false;
-        }
-
-        if (
-            view == null
-            || !TryGetSession(view, out MessagesWindowSession current)
-            || !ReferenceEquals(current, session)
-        )
-            return;
-        if (session.CompletePeerChatSubmission(generation, accepted))
-            RequestRender();
-    }
-
-    /// <summary>
     /// Focuses and closes the window associated with a view request.
     /// </summary>
     /// <param name="view">The requesting Messages view.</param>
@@ -673,12 +572,12 @@ public sealed class MessagesWindowController
         FocusWindow(view);
         if (TryGetSession(view, out MessagesWindowSession session))
         {
-            int generation = session.ComposerGeneration;
+            int generation = session.Generation;
             if (session.DetailVisible)
                 await messageActions.ConsumeContinuationAsync(session.GetSelectedMessage());
             StopMessageDetailAudio();
             await AcknowledgeWindowAsync(session.Window);
-            if (IsCurrentSession(view, session) && generation == session.ComposerGeneration)
+            if (IsCurrentSession(view, session) && generation == session.Generation)
                 closeWindow(session.Window);
         }
     }
@@ -721,11 +620,7 @@ public sealed class MessagesWindowController
 
         Message message = session.GetSelectedMessage();
         await messageActions.MarkReadAsync(message);
-        if (
-            !IsCurrentSession(view, session)
-            || session.ComposerVisible
-            || session.SelectedMessageId != message?.InstanceID
-        )
+        if (!IsCurrentSession(view, session) || session.SelectedMessageId != message?.InstanceID)
             return;
         if (TryOpenCombatReport(session, message))
             return;
@@ -745,10 +640,10 @@ public sealed class MessagesWindowController
             return;
 
         FocusWindow(view);
-        int generation = session.ComposerGeneration;
+        int generation = session.Generation;
         if (session.DetailVisible)
             await messageActions.ConsumeContinuationAsync(session.GetSelectedMessage());
-        if (!IsCurrentSession(view, session) || generation != session.ComposerGeneration)
+        if (!IsCurrentSession(view, session) || generation != session.Generation)
             return;
         StopMessageDetailAudio();
         session.HideDetail();
@@ -814,11 +709,7 @@ public sealed class MessagesWindowController
 
         session.SelectOnly(message);
         await messageActions.MarkReadAsync(message);
-        if (
-            !IsCurrentSession(view, session)
-            || session.ComposerVisible
-            || session.SelectedMessageId != message?.InstanceID
-        )
+        if (!IsCurrentSession(view, session) || session.SelectedMessageId != message?.InstanceID)
             return;
         if (TryOpenCombatReport(session, message))
             return;
@@ -1021,9 +912,6 @@ public sealed class MessagesWindowController
 
         StopMessageDetailAudio();
         Message continuation = session.DetailVisible ? session.GetSelectedMessage() : null;
-        view.ChatRequested -= HandleChatRequested;
-        view.PeerChatDraftChanged -= HandlePeerChatDraftChanged;
-        view.PeerChatSendRequested -= HandlePeerChatSendRequested;
         view.CloseRequested -= HandleCloseRequested;
         view.ContextRequested -= HandleContextRequested;
         view.ControlPressed -= HandleControlPressed;
@@ -1079,11 +967,7 @@ public sealed class MessagesWindowController
             await messageActions.ConsumeContinuationAsync(previousMessage);
         Message message = session.GetSelectedMessage();
         await messageActions.MarkReadAsync(message);
-        if (
-            !IsCurrentSession(view, session)
-            || session.ComposerVisible
-            || session.SelectedMessageId != message?.InstanceID
-        )
+        if (!IsCurrentSession(view, session) || session.SelectedMessageId != message?.InstanceID)
             return;
         if (session.DetailVisible && moved)
         {

@@ -70,6 +70,24 @@ namespace Rebellion.Tests.Multiplayer
             Assert.AreEqual("Offline", _coordinator.Status);
         }
 
+        [TestCase(null)]
+        [TestCase("")]
+        [TestCase(" \t\n ")]
+        [TestCase("Incoming at <coordinates> & ready")]
+        public async Task SendPeerChatAsync_WithoutAdmittedPeer_RejectsWithoutConversationAsync(
+            string text
+        )
+        {
+            bool received = false;
+            _coordinator.PeerChatReceived += _ => received = true;
+
+            bool accepted = await _coordinator.SendPeerChatAsync(text);
+
+            Assert.That(accepted, Is.False);
+            Assert.That(_coordinator.CanSendPeerChat, Is.False);
+            Assert.That(received, Is.False);
+        }
+
         [Test]
         public void DiscardRecovery_NoCheckpoint_LeavesCoordinatorOffline()
         {

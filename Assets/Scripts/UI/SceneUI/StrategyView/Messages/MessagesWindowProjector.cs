@@ -24,10 +24,6 @@ internal static class MessagesWindowProjector
     /// <param name="x">The window's source-space x coordinate.</param>
     /// <param name="y">The window's source-space y coordinate.</param>
     /// <param name="missionContinuationChoiceVisible">Whether the selected report owns a continuing mission choice.</param>
-    /// <param name="canComposeChat">Whether the active session accepts player chat.</param>
-    /// <param name="composerDraft">The active draft, or null when the editor is closed.</param>
-    /// <param name="sendingPeerChat">Whether the draft is awaiting submission acceptance.</param>
-    /// <param name="composerStatus">The optional submission status.</param>
     /// <returns>The complete immutable messages presentation.</returns>
     internal static MessagesWindowRenderData Project(
         UIContext uiContext,
@@ -40,18 +36,12 @@ internal static class MessagesWindowProjector
         bool hasNavigationTarget,
         int x,
         int y,
-        bool missionContinuationChoiceVisible = false,
-        bool canComposeChat = false,
-        string composerDraft = null,
-        bool sendingPeerChat = false,
-        string composerStatus = null
+        bool missionContinuationChoiceVisible = false
     )
     {
         IReadOnlyList<Message> safeMessages = messages ?? Array.Empty<Message>();
         int selectedIndex = FindMessageIndex(safeMessages, selectedMessageId);
-        bool composing = composerDraft != null;
-        bool showDetail =
-            !composing && detailVisible && selectedIndex >= 0 && selectedIndex < safeMessages.Count;
+        bool showDetail = detailVisible && selectedIndex >= 0 && selectedIndex < safeMessages.Count;
         MessagesWindowTheme theme = uiContext?.GetPlayerFactionTheme()?.StrategyWindows?.Messages;
 
         return new MessagesWindowRenderData(
@@ -61,14 +51,12 @@ internal static class MessagesWindowProjector
             CreateCommandBarRenderData(
                 uiContext,
                 theme,
-                showDetail || composing,
+                showDetail,
                 safeMessages.Count,
                 notificationsEnabled,
-                !composing && hasNavigationTarget,
-                canComposeChat,
-                composing
+                hasNavigationTarget
             ),
-            showDetail || composing
+            showDetail
                 ? null
                 : CreateIndexPanelRenderData(
                     uiContext,
@@ -85,14 +73,6 @@ internal static class MessagesWindowProjector
                     selectedIndex,
                     missionContinuationChoiceVisible
                 )
-                : null,
-            composing
-                ? new MessagesChatComposerRenderData(
-                    composerDraft,
-                    canComposeChat,
-                    sendingPeerChat,
-                    composerStatus
-                )
                 : null
         );
     }
@@ -106,8 +86,6 @@ internal static class MessagesWindowProjector
     /// <param name="messageCount">The active tab's message count.</param>
     /// <param name="notificationsEnabled">Whether notifications are enabled.</param>
     /// <param name="hasNavigationTarget">Whether the selected detail has a target.</param>
-    /// <param name="canComposeChat">Whether the active session accepts player chat.</param>
-    /// <param name="composing">Whether the editor is already open.</param>
     /// <returns>The immutable command-bar presentation.</returns>
     private static MessagesCommandBarRenderData CreateCommandBarRenderData(
         UIContext uiContext,
@@ -115,9 +93,7 @@ internal static class MessagesWindowProjector
         bool panel,
         int messageCount,
         bool notificationsEnabled,
-        bool hasNavigationTarget,
-        bool canComposeChat,
-        bool composing
+        bool hasNavigationTarget
     )
     {
         return new MessagesCommandBarRenderData(
@@ -132,13 +108,6 @@ internal static class MessagesWindowProjector
                 true,
                 hasNavigationTarget,
                 false
-            ),
-            CreateCommandButton(
-                uiContext,
-                theme?.ChatCommandButton,
-                true,
-                canComposeChat && !composing,
-                composing
             )
         );
     }
@@ -382,7 +351,7 @@ internal static class MessagesWindowProjector
             MessagesTab.Manufacturing => theme?.ManufacturingButton?.GetImagePath(active),
             MessagesTab.Defense => theme?.DefenseButton?.GetImagePath(active),
             MessagesTab.Conflict => theme?.ConflictButton?.GetImagePath(active),
-            MessagesTab.Chat => theme?.ChatButton?.GetImagePath(active),
+            MessagesTab.Story => theme?.StoryButton?.GetImagePath(active),
             MessagesTab.Advice => theme?.AdviceButton?.GetImagePath(active),
             _ => null,
         };
