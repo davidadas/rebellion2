@@ -570,7 +570,6 @@ namespace Rebellion.Gameplay
                 if (
                     building.ManufacturingStatus != ManufacturingStatus.Complete
                     || building.Movement != null
-                    || (newOwner == null && ShouldRetainOwnershipOnNeutralPlanet(building))
                 )
                     continue;
 
@@ -579,9 +578,9 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Determines whether a mobile headquarters retains faction ownership on a neutral planet.
+        /// Determines whether an arriving mobile headquarters retains faction ownership on a neutral planet.
         /// </summary>
-        /// <param name="building">The building being evaluated during a control change or arrival.</param>
+        /// <param name="building">The building completing arrival.</param>
         /// <returns>True when the building is its faction's retained mobile headquarters.</returns>
         internal bool ShouldRetainOwnershipOnNeutralPlanet(Building building)
         {

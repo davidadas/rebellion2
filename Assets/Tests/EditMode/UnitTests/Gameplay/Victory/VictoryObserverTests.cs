@@ -253,6 +253,134 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreSame(attacker, results.OfType<VictoryResult>().Single().Winner);
         }
 
+        [TestCase(GameVictoryCondition.Headquarters)]
+        [TestCase(GameVictoryCondition.Conquest)]
+        public void Connect_MobileHeadquartersNeutralized_QueuesVictoryImmediately(
+            GameVictoryCondition victoryCondition
+        )
+        {
+            (GameRoot game, Faction empire, Faction rebels, Planet coruscant) = BuildScene(
+                victoryCondition
+            );
+            game.ChangeOwnership(coruscant, empire.InstanceID);
+            Planet headquarters = game.GetSceneNodeByInstanceID<Planet>(rebels.HQInstanceID);
+            AddMobileHeadquarters(game, rebels, headquarters);
+            AddConquestOfficers(game, rebels, empire, coruscant);
+            GameResultBus bus = new();
+            using HeadquartersObserver headquartersObserver = new(game);
+            using VictoryObserver victoryObserver = CreateObserver(game);
+            headquartersObserver.Connect(bus);
+            victoryObserver.Connect(bus);
+            PlanetaryControlCommands control = new(
+                game,
+                new PlanetaryControlQueries(game),
+                new FogOfWarQueries(game)
+            );
+
+            List<GameResult> results = bus.Publish(control.ClearPlanetOwnership(headquarters));
+
+            VictoryResult victory = results.OfType<VictoryResult>().Single();
+            Assert.AreSame(empire, victory.Winner);
+            CollectionAssert.AreEqual(new[] { rebels }, victory.DefeatedFactions);
+            Assert.AreEqual(game.CurrentTick, victory.Tick);
+            Assert.IsNull(headquarters.OwnerInstanceID);
+        }
+
+        [Test]
+        public void Connect_LeaderCapturedAfterHeadquartersNeutralized_QueuesVictory()
+        {
+            (GameRoot game, Faction empire, Faction rebels, Planet coruscant) = BuildScene(
+                GameVictoryCondition.Conquest
+            );
+            game.ChangeOwnership(coruscant, empire.InstanceID);
+            Planet headquarters = game.GetSceneNodeByInstanceID<Planet>(rebels.HQInstanceID);
+            AddMobileHeadquarters(game, rebels, headquarters);
+            AddConquestOfficers(game, rebels, empire, coruscant);
+            Officer luke = game.GetSceneNodeByInstanceID<Officer>("LUKE_SKYWALKER");
+            luke.IsCaptured = false;
+            luke.CaptorInstanceID = null;
+            GameResultBus bus = new();
+            using HeadquartersObserver headquartersObserver = new(game);
+            using VictoryObserver victoryObserver = CreateObserver(game);
+            headquartersObserver.Connect(bus);
+            victoryObserver.Connect(bus);
+            PlanetaryControlCommands control = new(
+                game,
+                new PlanetaryControlQueries(game),
+                new FogOfWarQueries(game)
+            );
+            List<GameResult> neutralization = bus.Publish(
+                control.ClearPlanetOwnership(headquarters)
+            );
+            Assert.IsEmpty(neutralization.OfType<VictoryResult>());
+            luke.IsCaptured = true;
+            luke.CaptorInstanceID = empire.InstanceID;
+
+            List<GameResult> results = bus.Publish(
+                new OfficerCaptureStateResult
+                {
+                    TargetOfficer = luke,
+                    IsCaptured = true,
+                    CaptorInstanceID = empire.InstanceID,
+                    Tick = game.CurrentTick,
+                }
+            );
+
+            Assert.AreSame(empire, results.OfType<VictoryResult>().Single().Winner);
+        }
+
+        /// <summary>
+        /// Creates a faction's stationed mobile headquarters on its current headquarters planet.
+        /// </summary>
+        /// <param name="game">The game containing the faction and planet.</param>
+        /// <param name="faction">The headquarters owner.</param>
+        /// <param name="planet">The headquarters location.</param>
+        private static void AddMobileHeadquarters(GameRoot game, Faction faction, Planet planet)
+        {
+            faction.Settings.Headquarters = new HeadquartersSettings { IsMobile = true };
+            Building headquarters = new()
+            {
+                InstanceID = "mobile-headquarters",
+                OwnerInstanceID = faction.InstanceID,
+                BuildingType = BuildingType.Headquarters,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            planet.EnergyCapacity = 1;
+            planet.IsHeadquarters = true;
+            game.AttachNode(headquarters, planet);
+            faction.HeadquartersUnitInstanceID = headquarters.InstanceID;
+        }
+
+        /// <summary>
+        /// Creates the two captured officers required by conquest objectives.
+        /// </summary>
+        /// <param name="game">The game containing the officers.</param>
+        /// <param name="owner">The officers' faction.</param>
+        /// <param name="captor">The faction holding the officers.</param>
+        /// <param name="prison">The planet containing the prisoners.</param>
+        private static void AddConquestOfficers(
+            GameRoot game,
+            Faction owner,
+            Faction captor,
+            Planet prison
+        )
+        {
+            foreach (string id in new[] { "LUKE_SKYWALKER", "MON_MOTHMA" })
+            {
+                owner.Settings.ConquestOfficerInstanceIDs.Add(id);
+                game.AttachNode(
+                    new Officer
+                    {
+                        InstanceID = id,
+                        OwnerInstanceID = owner.InstanceID,
+                        IsCaptured = true,
+                        CaptorInstanceID = captor.InstanceID,
+                    },
+                    prison
+                );
+            }
+        }
+
         /// <summary>
         /// Creates a victory observer for the supplied game.
         /// </summary>
