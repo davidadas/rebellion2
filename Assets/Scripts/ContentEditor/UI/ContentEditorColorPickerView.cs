@@ -412,7 +412,7 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
     internal bool Commit() => CommitColor(hexInput.text);
 
     /// <summary>
-    /// Validates and submits a color when it differs from the accepted display value.
+    /// Submits a valid tint or clears the authored color when the draft is blank.
     /// </summary>
     /// <param name="value">The proposed color.</param>
     /// <returns>Whether the color is valid and accepted.</returns>
@@ -420,16 +420,20 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
     {
         if (field == null || rendering || linked)
             return true;
-        if (string.IsNullOrWhiteSpace(value) && string.IsNullOrEmpty(acceptedHex))
-            return true;
-        if (!TryParseColor(value, out Color color))
+
+        string normalized;
+        if (string.IsNullOrWhiteSpace(value))
+            normalized = string.Empty;
+        else if (TryParseColor(value, out Color color))
+            normalized = FormatColor(color);
+        else
         {
             ShowError("Enter a hexadecimal color such as FF0000.");
             return false;
         }
 
-        string normalized = FormatColor(color);
-        if (string.Equals(normalized, acceptedHex, StringComparison.OrdinalIgnoreCase))
+        string currentValue = normalized.Length == 0 ? field.Value : acceptedHex;
+        if (string.Equals(normalized, currentValue, StringComparison.OrdinalIgnoreCase))
         {
             RenderAcceptedValue();
             return true;

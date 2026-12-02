@@ -3234,6 +3234,52 @@ namespace Rebellion.Tests.ContentEditor.Integration
         }
 
         [Test]
+        public void ValidateFields_ClearedTint_RestoresArtworkColorsAfterSave()
+        {
+            ContentPackEditorRecord theme = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .Single(record =>
+                    record.Kind == nameof(FactionTheme) && record.Catalog.Faction == "Alliance"
+                );
+            const string colorMember = nameof(FactionColorScheme.ActiveWindowTitleColorHex);
+            ContentPackEditorField tint = ContentEditorContentSections
+                .FactionColorFields(theme)
+                .Single(field => field.MemberName == colorMember);
+            project.SetField(tint, "123456");
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find("factions/Alliance"));
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.GetComponentInChildren<TMP_Text>()?.text == "Colors")
+                .onClick.Invoke();
+            var picker = view.GetComponentsInChildren<ContentEditorColorPickerView>()
+                .Single(item => item.Field.MemberName == colorMember);
+            TMP_InputField input = picker.GetComponentInChildren<TMP_InputField>();
+            Assert.AreEqual("123456", input.text);
+            input.text = string.Empty;
+            input.onEndEdit.Invoke(input.text);
+
+            Assert.IsTrue(view.ValidateFields());
+            ContentPackEditorStorage.Save(project);
+            using ContentPackEditorProject saved = ContentPackEditorStorage.OpenFolder(
+                project.ContentRootPath,
+                project.PackRootPath
+            );
+            ContentPackEditorRecord savedTheme = saved
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .Single(record =>
+                    record.Kind == nameof(FactionTheme) && record.Catalog.Faction == "Alliance"
+                );
+            Assert.IsNull(
+                ContentEditorPresentation
+                    .GetFactionTheme(savedTheme)
+                    .GetMaskTint(FactionMaskColor.ActiveWindowTitleColorHex)
+            );
+        }
+
+        [Test]
         public void ValidateFields_InvalidColorDraft_BlocksSave()
         {
             ContentEditorNavigation navigation = new();
