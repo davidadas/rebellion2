@@ -324,6 +324,37 @@ namespace Rebellion.Tests.Gameplay
 
         [TestCase(false)]
         [TestCase(true)]
+        public void HandleResults_UnchangedPlanetOwnership_PreservesHeadquarters(bool neutral)
+        {
+            (GameRoot game, Faction faction, Planet origin, _, Building headquarters) = CreateGame(
+                isMobile: true
+            );
+            Faction owner = neutral ? null : faction;
+            game.ChangeOwnership(origin, owner?.InstanceID);
+
+            List<GameResult> results = new HeadquartersObserver(game).HandleResults(
+                new[]
+                {
+                    new PlanetOwnershipChangedResult
+                    {
+                        Planet = origin,
+                        PreviousOwner = owner,
+                        NewOwner = owner,
+                    },
+                }
+            );
+
+            Assert.IsEmpty(results);
+            Assert.AreSame(
+                headquarters,
+                game.GetSceneNodeByInstanceID<Building>(headquarters.InstanceID)
+            );
+            Assert.AreEqual(faction.InstanceID, headquarters.OwnerInstanceID);
+            Assert.IsFalse(faction.HasLostHeadquarters);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
         public void HandleResults_HeadquartersInTransit_PreservesHeadquarters(bool hostile)
         {
             (GameRoot game, Faction faction, Planet origin, _, Building headquarters) = CreateGame(
