@@ -48,6 +48,7 @@ public sealed class AppBootstrap : MonoBehaviour
     private CancelStack _cancelStack;
     private ContentPreloadManifest _mainMenuApplicationPreload;
     private ContentAssets _contentAssets;
+    private Texture2D _defaultCursorTexture;
     private ContentModelCache _contentModelCache;
     private ContentPack _contentPack;
     private ContentPack _menuPack;
@@ -188,12 +189,12 @@ public sealed class AppBootstrap : MonoBehaviour
             _strategyPreloadID
         );
         _contentAssets = new ContentAssets(_contentPack.FileResolver, _contentPack.Definition);
-        Texture2D cursorTexture =
+        _defaultCursorTexture =
             _contentAssets.GetCursor(_defaultCursorAddress)
             ?? throw new InvalidOperationException(
                 $"Application cursor is missing: {_defaultCursorAddress}"
             );
-        Cursor.SetCursor(cursorTexture, Vector2.zero, CursorMode.Auto);
+        Cursor.SetCursor(_defaultCursorTexture, Vector2.zero, CursorMode.Auto);
         _contentModelCache = new ContentModelCache(_contentAssets);
         GameLaunchContext.Reset(_contentPack);
         audioManager = AudioManager.EnsureExists(transform);
@@ -369,6 +370,18 @@ public sealed class AppBootstrap : MonoBehaviour
     internal static bool RecoverInterruptedMultiplayerLoad(Exception interruption = null)
     {
         return LoadingScreenController.RecoverInterruptedMultiplayerLoad(Instance, interruption);
+    }
+
+    /// <summary>
+    /// Restores the application's cursor after temporary pointer feedback ends.
+    /// </summary>
+    internal static void RestoreDefaultCursor()
+    {
+        Cursor.SetCursor(
+            Instance != null ? Instance._defaultCursorTexture : null,
+            Vector2.zero,
+            CursorMode.Auto
+        );
     }
 
     /// <summary>
