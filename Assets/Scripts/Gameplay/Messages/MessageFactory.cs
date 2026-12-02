@@ -2899,7 +2899,7 @@ namespace Rebellion.Gameplay
                 result.PlanetDestroyed
                 || result.HeadquartersDestroyed
                 || result.EnergyCapacityDamage > 0
-                || result.AllocatedEnergyDamage > 0
+                || result.RawResourceDamage > 0
                 || result.DestroyedBuildings.Any()
                 || result.DestroyedRegiments.Any()
             )

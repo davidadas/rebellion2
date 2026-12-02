@@ -5659,7 +5659,11 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                     .Select(fields => fields.Selection)
             )
             .ToArray();
-        string[] mediaAddresses = media.Select(asset => asset?.Value).ToArray();
+        string[] mediaAddresses = media
+            .Concat(controlFields.Select(fields => fields.Animation))
+            .Concat(controlFields.Select(fields => fields.Pressed))
+            .Select(asset => asset?.Value)
+            .ToArray();
         int width = Mathf.Max(1, Mathf.FloorToInt(fieldScroll.ScrollArea.ViewportWidth - 8));
         int label = 0;
         int top = 4;
@@ -5695,6 +5699,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                                     ImagePath = control.CanReplaceImage
                                         ? controlFields[index].Media.Value
                                         : null,
+                                    AnimationImagePath = controlFields[index].Animation?.Value,
+                                    PressedImagePath = controlFields[index].Pressed?.Value,
                                     ModelPath =
                                         control.Model != null
                                             ? controlFields[index].Media.Value
@@ -5769,8 +5775,10 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         for (int index = 0; index < controls.Count; index++)
         {
             ContentPackEditorField art = controlFields[index].Media;
+            ContentPackEditorField animation = controlFields[index].Animation;
+            ContentPackEditorField pressed = controlFields[index].Pressed;
             ContentPackEditorField selection = controlFields[index].Selection;
-            if (art == null && selection == null)
+            if (art == null && animation == null && pressed == null && selection == null)
                 continue;
             MainMenuArtwork.Control control =
                 mainMenuPreview?.EditableControls[index] ?? controls[index];
@@ -5778,6 +5786,19 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             if (art != null)
                 rows.Add(
                     new(art.Caption, art, control.Graphic, control.ArtworkName, sections: sections)
+                );
+            if (animation != null)
+                rows.Add(
+                    new(
+                        animation.Caption,
+                        animation,
+                        builtInName: "30-frame lever animation",
+                        sections: sections
+                    )
+                );
+            if (pressed != null)
+                rows.Add(
+                    new(pressed.Caption, pressed, builtInName: "Pressed lever", sections: sections)
                 );
             if (selection != null)
                 rows.Add(

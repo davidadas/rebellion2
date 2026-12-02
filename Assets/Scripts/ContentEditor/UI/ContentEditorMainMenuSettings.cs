@@ -49,6 +49,8 @@ internal static class ContentEditorMainMenuSettings
     /// <returns>The editable fields for the control.</returns>
     internal static (
         ContentPackEditorField Media,
+        ContentPackEditorField Animation,
+        ContentPackEditorField Pressed,
         ContentPackEditorField Selection,
         ContentEditorArtworkPlacement Placement,
         ContentEditorArtworkPlacement SelectionPlacement
@@ -74,6 +76,7 @@ internal static class ContentEditorMainMenuSettings
             control.Model != null ? nameof(MainMenuControlLayout.ModelPath)
             : control.CanReplaceImage ? nameof(MainMenuControlLayout.ImagePath)
             : null;
+        bool animatedExit = control.ID == "ExitButton";
         return (
             mediaMember == null
                 ? null
@@ -85,6 +88,26 @@ internal static class ContentEditorMainMenuSettings
                     control.Model != null ? "Model"
                         : control.IsRenderedBackdrop ? "Static image override"
                         : "Image",
+                    attach
+                ),
+            !animatedExit
+                ? null
+                : ContentPackEditorField.CreateOptional(
+                    record,
+                    entry,
+                    nameof(MainMenuControlLayout.AnimationImagePath),
+                    typeof(string),
+                    "Animation image",
+                    attach
+                ),
+            !animatedExit
+                ? null
+                : ContentPackEditorField.CreateOptional(
+                    record,
+                    entry,
+                    nameof(MainMenuControlLayout.PressedImagePath),
+                    typeof(string),
+                    "Pressed image",
                     attach
                 ),
             control.Selection == null

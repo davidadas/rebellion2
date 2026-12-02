@@ -168,6 +168,7 @@ namespace Rebellion.Game.Messages
         public int StrikeAttempts { get; set; }
         public int SuccessfulStrikes { get; set; }
         public int EnergyCapacityDamage { get; set; }
+        public int RawResourceDamage { get; set; }
         public int AllocatedEnergyDamage { get; set; }
         public bool HeadquartersDestroyed { get; set; }
         public bool PlanetDestroyed { get; set; }
@@ -210,6 +211,7 @@ namespace Rebellion.Game.Messages
                 StrikeAttempts = StrikeAttempts,
                 SuccessfulStrikes = SuccessfulStrikes,
                 EnergyCapacityDamage = EnergyCapacityDamage,
+                RawResourceDamage = RawResourceDamage,
                 AllocatedEnergyDamage = AllocatedEnergyDamage,
                 HeadquartersDestroyed = HeadquartersDestroyed,
                 PlanetDestroyed = PlanetDestroyed,
@@ -455,7 +457,7 @@ namespace Rebellion.Game.Messages
                 StrikeAttempts = result.StrikeAttempts,
                 SuccessfulStrikes = result.SuccessfulStrikes,
                 EnergyCapacityDamage = result.EnergyCapacityDamage,
-                AllocatedEnergyDamage = result.AllocatedEnergyDamage,
+                RawResourceDamage = result.RawResourceDamage,
                 HeadquartersDestroyed = result.HeadquartersDestroyed,
                 PlanetDestroyed = result.PlanetDestroyed,
                 AttackingUnits = CaptureUnits(result.AttackingUnits),

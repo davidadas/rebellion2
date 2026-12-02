@@ -51,9 +51,6 @@ namespace Rebellion.Gameplay
         /// </summary>
         public bool CanCaptureSettledState => IsCaptureBoundaryClear && Tick.IsSettled;
 
-        internal bool CanCaptureSaveState =>
-            IsCaptureBoundaryClear && (Tick.IsSettled || Tick.CanCaptureTacticalCombat);
-
         private bool IsCaptureBoundaryClear =>
             IsOperationBoundaryClear && !HasPendingGameplayResults && !HasPendingOwnershipChanges;
 
@@ -79,15 +76,6 @@ namespace Rebellion.Gameplay
         internal GameEventCommands GameEventCommands { get; private set; }
 
         internal GameResultBus Results { get; private set; }
-
-        /// <summary>
-        /// Captures work that is suspended while a local tactical battle is open.
-        /// </summary>
-        internal void PrepareSave()
-        {
-            if (Tick.CanCaptureTacticalCombat)
-                Tick.CaptureTacticalCombat();
-        }
 
         /// <summary>
         /// Prepares a game graph and constructs its connected runtime components.

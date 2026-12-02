@@ -1023,7 +1023,7 @@ internal sealed class BattleAlertWindowProjector
                 result.PlanetDestroyed
                 || result.HeadquartersDestroyed
                 || result.EnergyCapacityDamage > 0
-                || result.AllocatedEnergyDamage > 0
+                || result.RawResourceDamage > 0
                 || result.DefendingUnits?.Any(unit => unit?.Destroyed == true) == true
             );
     }
