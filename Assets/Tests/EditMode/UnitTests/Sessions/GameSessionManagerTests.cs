@@ -1025,7 +1025,7 @@ namespace Rebellion.Tests.Managers
 
         [TestCase(false)]
         [TestCase(true)]
-        public async Task SaveGameAsync_TacticalEncounter_ResumesBattleAndSuspendedTickAsync(
+        public async Task TacticalEncounter_RejectsNewSavesAndResumesExistingSavesAsync(
             bool replaceSession
         )
         {
@@ -1066,11 +1066,21 @@ namespace Rebellion.Tests.Managers
             battle.SetTarget(battle.GetGroup(attacker), target);
             battle.Advance(50);
             battle.Advance(50);
-            battle.IsPaused = true;
 
-            Assert.IsTrue(_sessionManager.CanSave);
-            Assert.IsFalse(session.CanCaptureSettledState);
-            Assert.IsTrue(await _sessionManager.SaveGameAsync("in_combat", "In Combat"));
+            Assert.IsFalse(_sessionManager.CanRequestSave);
+            Assert.IsFalse(await _sessionManager.QuickSaveAsync());
+            Assert.IsFalse(
+                File.Exists(_saveGameManager.GetSaveFilePath(SaveGameManager.QuickSaveFileName))
+            );
+
+            battle.IsPaused = true;
+            Assert.IsFalse(_sessionManager.CanSave);
+            Assert.IsFalse(await _sessionManager.SaveGameAsync("in_combat", "In Combat"));
+            Assert.IsFalse(File.Exists(_saveGameManager.GetSaveFilePath("in_combat")));
+
+            // Exercise the checkpoint format written when tactical saving was available.
+            session.Tick.CaptureTacticalCombat();
+            _saveGameManager.SaveGameData(game, "in_combat", "In Combat");
             int tick = game.CurrentTick;
             int battleTime = battle.SystemTime;
             string location = planet.InstanceID;
@@ -1104,6 +1114,7 @@ namespace Rebellion.Tests.Managers
             Assert.IsTrue(battle.WasRestored);
             Assert.IsTrue(battle.IsPaused);
             Assert.IsFalse(session.Tick.IsSettled);
+            Assert.IsFalse(_sessionManager.CanRequestSave);
             Assert.AreEqual(battleTime, battle.SystemTime);
             Assert.AreEqual(location, restored.ActiveBattle.PlanetInstanceID);
             Assert.AreEqual(tick, restored.CurrentTick);
@@ -1121,6 +1132,8 @@ namespace Rebellion.Tests.Managers
             Assert.IsTrue(session.Tick.IsSettled);
             Assert.AreEqual(tick, restored.CurrentTick);
             Assert.AreEqual(1, completedTicks);
+            Assert.IsTrue(await _sessionManager.SaveGameAsync("after_combat", "After Combat"));
+            Assert.IsNull(_saveGameManager.LoadGameData("after_combat").ActiveBattle);
             Faction recipient = restored.GetFactionByOwnerInstanceID(arriving.OwnerInstanceID);
             Assert.AreEqual(
                 1,
