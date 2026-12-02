@@ -20,6 +20,54 @@ namespace Rebellion.Tests.Tactical
     [TestFixture]
     public sealed class TacticalCombatSessionTests
     {
+        [TestCase(1, 1, TacticalWeaponArc.Forward)]
+        [TestCase(1, -1, TacticalWeaponArc.Starboard)]
+        [TestCase(0, -1, TacticalWeaponArc.Aft)]
+        [TestCase(-1, -1, TacticalWeaponArc.Port)]
+        [TestCase(-1, 1, TacticalWeaponArc.Forward)]
+        [TestCase(0, 0, TacticalWeaponArc.Forward)]
+        public void Advance_ExplicitStandardFiringArc_PreservesOriginalBearingRules(
+            int x,
+            int z,
+            TacticalWeaponArc expected
+        )
+        {
+            List<(TacticalWeaponArc? Arc, float Strength, int? Mount)> implicitShots = Shoot(
+                explicitArc: false
+            );
+            List<(TacticalWeaponArc? Arc, float Strength, int? Mount)> explicitShots = Shoot(
+                explicitArc: true
+            );
+
+            Assert.That(implicitShots, Is.Not.Empty);
+            Assert.That(implicitShots[0].Arc, Is.EqualTo(expected));
+            Assert.That(explicitShots, Is.EqualTo(implicitShots));
+
+            List<(TacticalWeaponArc?, float, int?)> Shoot(bool explicitArc)
+            {
+                CapitalShip attacker = CreateShip("a", 1000, 20);
+                CapitalShip defender = CreateShip("b", 1000, 0);
+                attacker.SublightSpeed = defender.SublightSpeed = 0;
+                attacker.Maneuverability = defender.Maneuverability = 0;
+                if (explicitArc)
+                    foreach (Hardpoint mount in attacker.GetHardpoints())
+                        mount.FiringArc = new() { mount.CreateStandardFiringArc() };
+
+                TacticalCombatSession session = CreateSession(attacker, defender);
+                CombatUnit source = session.GetUnit("a");
+                session.GetUnit("b").Position = source.Position + new Vector3(30 * x, 20, 30 * z);
+                List<(TacticalWeaponArc?, float, int?)> shots = new();
+                session.ShotFired += shot =>
+                {
+                    if (shot.Source == source)
+                        shots.Add((shot.Arc, shot.Strength, shot.HardpointIndex));
+                };
+
+                AdvanceSeconds(session, 20);
+                return shots;
+            }
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void Advance_AuthoredFiringArc_OnlyFiresMountWithUnrestrictedCoverage(

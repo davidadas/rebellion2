@@ -20,9 +20,7 @@ namespace Rebellion.Game.ShipComponents
             get => _facingDegrees;
             set
             {
-                _facingDegrees = value % 360;
-                if (_facingDegrees < 0)
-                    _facingDegrees += 360;
+                _facingDegrees = NormalizeDegrees(value);
                 BatteryArc = _facingDegrees switch
                 {
                     > 45 and <= 135 => TacticalWeaponArc.Starboard,
@@ -48,6 +46,59 @@ namespace Rebellion.Game.ShipComponents
         /// </summary>
         [PersistableIgnore]
         public TacticalWeaponArc BatteryArc { get; private set; }
+
+        /// <summary>
+        /// Whether this mount overrides its ordinary firing coverage.
+        /// An explicitly saved standard sector uses the same battery and boundary rules as an omitted one.
+        /// </summary>
+        [PersistableIgnore]
+        public bool HasCustomFiringArc =>
+            FiringArc is { Count: > 0 } sectors
+            && (sectors.Count != 1 || !MatchesStandardFiringArc(sectors[0]));
+
+        /// <summary>
+        /// Creates the mount-relative sector for the standard firing coverage.
+        /// Stock capital batteries cover a horizontal quarter turn with unrestricted elevation.
+        /// </summary>
+        /// <returns>The sector an editor can display or use as a starting point.</returns>
+        public FiringArcSector CreateStandardFiringArc()
+        {
+            (float start, float sweep) = GetStandardFiringAngles();
+            return new FiringArcSector { StartDegrees = start, SweepDegrees = sweep };
+        }
+
+        private bool MatchesStandardFiringArc(FiringArcSector sector)
+        {
+            if (
+                sector
+                is not {
+                    Mode: FiringArcMode.Fire,
+                    MinElevationDegrees: -90,
+                    MaxElevationDegrees: 90,
+                }
+            )
+                return false;
+
+            (float start, float sweep) = GetStandardFiringAngles();
+            return sector.SweepDegrees == sweep && NormalizeDegrees(sector.StartDegrees) == start;
+        }
+
+        private (float Start, float Sweep) GetStandardFiringAngles()
+        {
+            bool independent = Weapon?.FiresIndependently == true;
+            float sweep =
+                independent && FiringArcDegrees > 0 && float.IsFinite(FiringArcDegrees)
+                    ? Math.Min(FiringArcDegrees, 360)
+                    : 90;
+            float center = independent ? 0 : (int)BatteryArc * 90 - FacingDegrees;
+            return (NormalizeDegrees(center - sweep / 2), sweep);
+        }
+
+        private static float NormalizeDegrees(float value)
+        {
+            float angle = value % 360;
+            return angle < 0 ? angle + 360 : angle;
+        }
 
         /// <summary>
         /// Creates an independent copy of the hardpoint.

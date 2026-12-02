@@ -50,6 +50,12 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     private RectTransform modelActions;
 
     [SerializeField]
+    private Button drawArcButton;
+
+    [SerializeField]
+    private TMP_Text drawArcLabel;
+
+    [SerializeField]
     private TMP_Text modelZoomLabel;
 
     [SerializeField]
@@ -361,6 +367,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             modelPreview.RangeEdited += EditRangeFromModel;
             resetModelViewButton.onClick.AddListener(modelPreview.ResetView);
             fitCombatMapButton.onClick.AddListener(modelPreview.FitCombatMap);
+            drawArcButton.onClick.AddListener(modelPreview.ToggleArcDrawing);
+            firingArcEditor.LayoutChanged += Refresh;
             changeModelButton.onClick.AddListener(ImportCurrentModel);
         }
         fieldScroll.WidthChanged += HandleWidthChanged;
@@ -409,6 +417,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             modelPreview.RangeEdited -= EditRangeFromModel;
             resetModelViewButton.onClick.RemoveListener(modelPreview.ResetView);
             fitCombatMapButton.onClick.RemoveListener(modelPreview.FitCombatMap);
+            drawArcButton.onClick.RemoveListener(modelPreview.ToggleArcDrawing);
+            firingArcEditor.LayoutChanged -= Refresh;
             changeModelButton.onClick.RemoveListener(ImportCurrentModel);
         }
         fieldScroll.WidthChanged -= HandleWidthChanged;
@@ -480,7 +490,6 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         if (record != selectedRecord)
         {
             selectedHardpoint = null;
-            hardpointBattery = 0;
             hardpointViewToRestore = null;
             showOutputArtworkBackground = true;
             showIllustrationBackground = true;
@@ -506,7 +515,12 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             ContentEditorFieldView field in fieldViews.Where(field => field.gameObject.activeSelf)
         )
             field.Commit();
-        return fieldViews.All(field => !field.gameObject.activeSelf || !field.HasRejectedDraft);
+        bool accepted = fieldViews.All(field =>
+            !field.gameObject.activeSelf || !field.HasRejectedDraft
+        );
+        if (accepted)
+            firingArcEditor?.Commit();
+        return accepted;
     }
 
     /// <summary>
@@ -1595,7 +1609,10 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 ? 38
                 : 24
             : 0;
-        int cardChromeHeight = 2 * inset + headerHeight + gap + actionHeight + helpHeight;
+        bool stackDraw = editingHardpoints && bounds.width < 510;
+        int drawHeight = stackDraw ? actionHeight + 6 : 0;
+        int cardChromeHeight =
+            2 * inset + headerHeight + gap + actionHeight + drawHeight + helpHeight;
         ContentPackEditorField model = fields.FirstOrDefault();
         ContentPackEditorField details = editingHardpoints ? fields.ElementAtOrDefault(1) : null;
         string detailAddress = details?.Values.FirstOrDefault();
@@ -1685,16 +1702,25 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             : TextWrappingModes.NoWrap;
         changeModelButton.transform.SetSiblingIndex(editingHardpoints ? 0 : 1);
         int actionsTop = previewTop + previewHeight + gap;
+        int buttonTop = actionsTop + (editingHardpoints && ready ? helpHeight : 0);
         LayoutModelActions(
             previewWidth,
-            actionsTop + (editingHardpoints && ready ? helpHeight : 0),
+            buttonTop,
             actionHeight,
             ready,
             showHelp: !editingHardpoints,
             placementActions: editingHardpoints
         );
+        drawArcButton.gameObject.SetActive(editingHardpoints && ready);
         if (editingHardpoints && ready)
         {
+            int drawWidth = Mathf.Min(142, previewWidth);
+            int drawLeft = inset + previewWidth - drawWidth;
+            int drawTop = stackDraw ? buttonTop + actionHeight + 6 : buttonTop;
+            modelCard.SetChildRect(
+                (RectTransform)drawArcButton.transform,
+                new Rect(drawLeft, drawTop, drawWidth, actionHeight)
+            );
             modelHelp.gameObject.SetActive(true);
             modelCard.SetChildRect(
                 modelHelp.rectTransform,
@@ -1738,10 +1764,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         modelCard.SetChildRect(modelActions, new Rect(actionsX, top, actionsWidth, height));
 
         int zoomX = placementActions ? inset + width - zoomWidth : actionsX - spacing - zoomWidth;
-        modelZoomLabel.gameObject.SetActive(
-            ready
-                && (placementActions ? zoomX >= actionsX + actionsWidth + spacing : zoomX >= inset)
-        );
+        modelZoomLabel.gameObject.SetActive(ready && !placementActions && zoomX >= inset);
         if (modelZoomLabel.gameObject.activeSelf)
         {
             modelCard.SetChildRect(
@@ -1785,13 +1808,19 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             return;
         changeModelButton.interactable = modelPreview.CanPlaceOnHull;
         changeModelLabel.text = modelPreview.PlacingOnHull ? "Cancel placement" : "Place on hull";
+        bool drawing = modelPreview.DrawingArc;
+        drawArcButton.interactable = modelPreview.CanDrawArc;
+        drawArcLabel.text = drawing ? "Cancel draw" : "Draw arc";
         modelHelp.text =
-            modelPreview.PlacingOnHull ? "Click to place. Drag to rotate. Scroll to zoom."
-            : selectedHardpoint == null ? "Choose a battery or add a hardpoint."
-            : modelPreview.FramingCombatMap
-                ? "Green sets range. Blue sets bearing. Purple sets elevation."
-            : "Blue sets bearing. Purple sets elevation.";
+            drawing ? "Drag corner to corner. The top and bottom lines snap to \u00b190\u00b0."
+            : modelPreview.PlacingOnHull ? "Click the hull to place the hardpoint."
+            : selectedHardpoint == null ? "Add a hardpoint to place it on the ship."
+            : modelPreview.FramingCombatMap ? "Drag the green handle to adjust range."
+            : modelPreview.CanDrawArc ? "Drag the gold grip to aim or pull an edge to resize."
+            : "Click a hardpoint to select it.";
     }
+
+    internal bool TryCancelArcDrawing() => modelPreview != null && modelPreview.CancelArcDrawing();
 
     /// <summary>
     /// Updates magnification while scrolling the preview.
@@ -6523,7 +6552,6 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         setupTasks.Clear();
         setupEntries.Clear();
         selectedHardpoint = null;
-        hardpointBattery = 0;
     }
 
     /// <summary>

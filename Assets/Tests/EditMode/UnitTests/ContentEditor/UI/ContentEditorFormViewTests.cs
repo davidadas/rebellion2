@@ -2221,19 +2221,24 @@ namespace Rebellion.Tests.ContentEditor.UI
             Canvas.ForceUpdateCanvases();
 
             Assert.That(model.rect.width * model.rect.height, Is.LessThan(wideArea));
-            Assert.That(
-                view.GetComponentsInChildren<ContentEditorFiringArc>(),
-                Has.Length.EqualTo(1)
-            );
+            var arcEditor = view.GetComponentsInChildren<ContentEditorFiringArc>().Single();
+            Assert.IsEmpty(arcEditor.GetComponentsInChildren<TMP_InputField>());
+            UIComponentTestHelper.InvokeLifecycle(arcEditor, "Awake");
+            arcEditor
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.name == "FiringArcOptions")
+                .onClick.Invoke();
+            Assert.That(arcEditor.GetComponentsInChildren<TMP_InputField>(), Has.Length.EqualTo(4));
             Assert.That(
                 view.GetComponentsInChildren<CollectionEditorView>(),
-                Has.Length.EqualTo(2)
+                Has.Length.EqualTo(1)
             );
         }
 
-        [TestCase(850)]
-        [TestCase(1050)]
-        public void Render_Hardpoints_EditorZoomOutShrinksThePreview(int width)
+        [TestCase(850, 0.8f)]
+        [TestCase(1050, 0.8f)]
+        [TestCase(1050, 0.65f)]
+        public void Render_Hardpoints_EditorZoomOutShrinksThePreview(int width, float zoom)
         {
             RectTransform form = (RectTransform)view.transform;
             Vector2 window = new(width, 690);
@@ -2249,7 +2254,6 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .Single(rect => rect.name == "ModelViewport");
             Vector2 original = model.rect.size;
 
-            const float zoom = 0.8f;
             form.parent.localScale = Vector3.one * zoom;
             form.sizeDelta = window / zoom;
             view.Refresh();
@@ -2257,27 +2261,32 @@ namespace Rebellion.Tests.ContentEditor.UI
 
             Assert.That(model.rect.width * zoom, Is.LessThan(original.x));
             Assert.That(model.rect.height * zoom, Is.LessThan(original.y));
+            if (width >= 870)
+                Assert.That(model.rect.width * zoom, Is.GreaterThan(width / 2f));
         }
 
         [Test]
-        public void Render_Hardpoints_AddsToSelectedBatteryAndRemovesThroughProjectHistory()
+        public void Render_Hardpoints_AddsBesideSelectedMountAndRemovesThroughProjectHistory()
         {
             ContentPackEditorRecord ship = project
                 .GetCatalogs()
                 .First(catalog => catalog.Name == "Capital ships")
                 .Records.First();
             ship.Element.Element("Hardpoints")?.Remove();
+            ship.Element.Add(
+                new XElement(
+                    "Hardpoints",
+                    ContentEditorUnitFactory.CreateHardpoint(TacticalWeaponArc.Forward, false),
+                    ContentEditorUnitFactory.CreateHardpoint(TacticalWeaponArc.Port, false)
+                )
+            );
             SelectRecord(ship);
             RenderSection(ContentEditorContentSections.HardpointsSection);
             Assert.IsFalse(project.IsDirty);
-            CollectionEditorView[] collections =
-                view.GetComponentsInChildren<CollectionEditorView>();
-            CollectionEditorView batteries = collections.Single(control =>
-                control.GetComponentInChildren<TMP_Text>().text == "Battery"
-            );
-            CollectionEditorView mounts = collections.Single(control => control != batteries);
-            TMP_Dropdown battery = batteries.GetComponentInChildren<TMP_Dropdown>();
-            battery.value = (int)TacticalWeaponArc.Port;
+            CollectionEditorView mounts = view.GetComponentsInChildren<CollectionEditorView>()
+                .Single();
+            TMP_Dropdown picker = mounts.GetComponentInChildren<TMP_Dropdown>();
+            picker.value = 1;
             Assert.IsFalse(project.IsDirty);
 
             view.CollectionAddRequested += (collection, entry) =>
@@ -2289,10 +2298,11 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .GetComponentsInChildren<Button>()
                 .Single(button => button.GetComponentInChildren<TMP_Text>().text == "Add hardpoint")
                 .onClick.Invoke();
-            Assert.AreEqual("Port battery (1)", battery.options[battery.value].text);
+            Assert.That(picker.value, Is.EqualTo(2));
+            Assert.That(picker.options[picker.value].text, Does.EndWith("Port"));
             using var reader = ship.Element.CreateReader();
             var authored = (CapitalShip)new GameSerializer(typeof(CapitalShip)).Deserialize(reader);
-            Hardpoint hardpoint = authored.GetHardpoints().Single();
+            Hardpoint hardpoint = authored.GetHardpoints().Last();
             Assert.AreEqual(TacticalWeaponArc.Port, hardpoint.BatteryArc);
             Assert.IsFalse(hardpoint.Weapon.FiresIndependently);
 
@@ -2320,8 +2330,17 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .GetComponentInChildren<TMP_Dropdown>();
             firingMode.value = firingMode.options.FindIndex(option => option.text == "Independent");
             view.Refresh();
-            Assert.AreEqual("Independent weapons (1)", battery.options[battery.value].text);
-            Assert.AreEqual("true", (string)ship.Element.Descendants("FireIndependently").Single());
+            Assert.That(picker.options[picker.value].text, Does.EndWith("Independent"));
+            Assert.AreEqual(
+                "true",
+                (string)
+                    ship
+                        .Element.Element("Hardpoints")
+                        .Elements()
+                        .Last()
+                        .Element("Weapon")
+                        .Element("FireIndependently")
+            );
 
             view.CollectionRemoveRequested += (collection, index) =>
             {
@@ -2332,7 +2351,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .GetComponentsInChildren<Button>()
                 .Single(button => button.name == "Delete")
                 .onClick.Invoke();
-            Assert.IsEmpty(ship.Element.Element("Hardpoints").Elements());
+            Assert.That(ship.Element.Element("Hardpoints").Elements().Count(), Is.EqualTo(2));
             Assert.IsTrue(project.Undo());
             ContentPackEditorRecord restored = project
                 .GetCatalogs()
@@ -2340,7 +2359,13 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .Records.First();
             Assert.AreEqual(
                 "true",
-                (string)restored.Element.Descendants("FireIndependently").Single()
+                (string)
+                    restored
+                        .Element.Element("Hardpoints")
+                        .Elements()
+                        .Last()
+                        .Element("Weapon")
+                        .Element("FireIndependently")
             );
         }
 

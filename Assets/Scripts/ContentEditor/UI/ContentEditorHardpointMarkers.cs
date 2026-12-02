@@ -14,6 +14,31 @@ internal sealed class ContentEditorHardpointMarkers : MaskableGraphic
         EndBearing,
         MinElevation,
         MaxElevation,
+        Aim,
+    }
+
+    internal readonly struct ArcVolume
+    {
+        internal readonly Vector3[] Vertices;
+        internal readonly int[] Triangles;
+        internal readonly Vector3[] Outline;
+        internal readonly bool Restricted;
+        internal readonly bool Selected;
+
+        internal ArcVolume(
+            Vector3[] vertices,
+            int[] triangles,
+            Vector3[] outline,
+            bool restricted,
+            bool selected
+        )
+        {
+            Vertices = vertices;
+            Triangles = triangles;
+            Outline = outline;
+            Restricted = restricted;
+            Selected = selected;
+        }
     }
 
     private const float _pickRadius = 13f;
@@ -34,48 +59,39 @@ internal sealed class ContentEditorHardpointMarkers : MaskableGraphic
     private static readonly Color32 _elevationHandle = new(194, 151, 255, 255);
     private static readonly Color32 _rangeHandle = new(105, 231, 174, 255);
     private Vector3[] points = Array.Empty<Vector3>();
-    private Vector3[] arc = Array.Empty<Vector3>();
+    private ArcVolume[] volumes = Array.Empty<ArcVolume>();
     private Vector3[] arcHandles = Array.Empty<Vector3>();
-    private (Vector3 Origin, Vector3[] Perimeter, float InnerFraction) arcArea;
+    private Vector3? handleOrigin;
     private Vector3[] mapBoundary = Array.Empty<Vector3>();
+    private Vector3[] drawingGuide = Array.Empty<Vector3>();
     private Vector3? shipCenter;
     private Vector3? placementPreview;
     private (Vector3 Origin, Vector3 Grip)? rangeGuide;
-    private Color32 arcColor;
     private int selected = -1;
 
     /// <summary>
-    /// Displays the mount locations with the selected region's projected coverage.
+    /// Displays mounted guns, their angular coverage, and the current view's controls.
     /// </summary>
-    /// <param name="locations">The marker positions.</param>
-    /// <param name="selection">The selected marker.</param>
-    /// <param name="coverage">Pairs of points forming the arc outline.</param>
-    /// <param name="blocked">Whether that region blocks fire.</param>
-    /// <param name="handles">The viewport position of each editable limit.</param>
-    /// <param name="smallShip">The model center to mark when zoomed out.</param>
-    /// <param name="boundary">The projected edges of a combat map.</param>
-    /// <param name="area">The sector perimeter and its inner radius as a fraction of its reach.</param>
-    /// <param name="range">The range line and its grip in viewport coordinates.</param>
     internal void Render(
         Vector3[] locations,
         int selection,
-        Vector3[] coverage,
-        bool blocked,
+        ArcVolume[] coverage,
         Vector3[] handles,
-        Vector3? smallShip = null,
-        Vector3[] boundary = null,
-        (Vector3 Origin, Vector3[] Perimeter, float InnerFraction) area = default,
-        (Vector3 Origin, Vector3 Grip)? range = null
+        Vector3? guideOrigin,
+        Vector3? smallShip,
+        Vector3[] boundary,
+        Vector3[] aimingGuide,
+        (Vector3 Origin, Vector3 Grip)? range
     )
     {
         points = locations;
         selected = selection;
-        arc = coverage;
-        arcColor = blocked ? _blockedArc : _fireArc;
+        volumes = coverage;
         arcHandles = handles;
+        handleOrigin = guideOrigin;
         shipCenter = smallShip;
         mapBoundary = boundary ?? Array.Empty<Vector3>();
-        arcArea = area;
+        drawingGuide = aimingGuide;
         rangeGuide = range;
         SetVerticesDirty();
     }
@@ -145,7 +161,12 @@ internal sealed class ContentEditorHardpointMarkers : MaskableGraphic
     protected override void OnPopulateMesh(VertexHelper mesh)
     {
         mesh.Clear();
-        DrawArcArea(mesh);
+        foreach (ArcVolume volume in volumes)
+            if (!volume.Restricted)
+                DrawVolume(mesh, volume);
+        foreach (ArcVolume volume in volumes)
+            if (volume.Restricted)
+                DrawVolume(mesh, volume);
         for (int index = 0; index + 1 < mapBoundary.Length; index += 2)
             DrawLine(
                 mesh,
@@ -153,8 +174,13 @@ internal sealed class ContentEditorHardpointMarkers : MaskableGraphic
                 mapBoundary[index + 1],
                 new Color32(92, 123, 212, 180)
             );
-        for (int index = 0; index + 1 < arc.Length; index += 2)
-            DrawLine(mesh, arc[index], arc[index + 1], arcColor);
+        for (int index = 0; index + 1 < drawingGuide.Length; index += 2)
+            DrawLine(
+                mesh,
+                drawingGuide[index],
+                drawingGuide[index + 1],
+                new Color32(195, 219, 239, 122)
+            );
         if (rangeGuide is { } range)
             DrawLine(mesh, range.Origin, range.Grip, _rangeHandle);
         if (shipCenter is { } ship && IsVisible(ship))
@@ -174,8 +200,21 @@ internal sealed class ContentEditorHardpointMarkers : MaskableGraphic
             if (!IsVisible(arcHandles[index]))
                 continue;
             Vector2 center = ToLocal(arcHandles[index]);
+            if (handleOrigin is { } origin && (ArcHandle)index != ArcHandle.Aim)
+            {
+                Color32 guide = (ArcHandle)index is ArcHandle.MinElevation or ArcHandle.MaxElevation
+                    ? _elevationHandle
+                    : _bearingHandle;
+                guide.a = 160;
+                DrawLine(mesh, origin, arcHandles[index], guide);
+            }
             switch ((ArcHandle)index)
             {
+                case ArcHandle.Aim:
+                    DrawPoint(mesh, center, 9f, _selectedColor);
+                    AddDisk(mesh, center, 6f, _outline);
+                    AddDisk(mesh, center, 2.5f, _selectedColor);
+                    break;
                 case ArcHandle.MinElevation:
                 case ArcHandle.MaxElevation:
                     AddDisk(mesh, center, 9f, _outline, sides: 4, rotation: Mathf.PI / 4);
@@ -205,43 +244,26 @@ internal sealed class ContentEditorHardpointMarkers : MaskableGraphic
         shipCenter is not { } ship
         || (ToLocal(point) - ToLocal(ship)).sqrMagnitude > _shipClearance * _shipClearance;
 
-    private void DrawArcArea(VertexHelper mesh)
+    private void DrawVolume(VertexHelper mesh, ArcVolume volume)
     {
-        if (arcArea.Perimeter is not { Length: > 1 } perimeter)
-            return;
-
-        Color32 fill = arcColor;
-        fill.a = 88;
-        Vector2 origin = ToLocal(arcArea.Origin);
-        int first = mesh.currentVertCount;
-        if (arcArea.InnerFraction == 0)
+        Color32 stroke = volume.Restricted ? _blockedArc : _fireArc;
+        Color32 fill = stroke;
+        fill.a = volume.Selected ? (byte)46 : (byte)25;
+        if (volume.Triangles.Length > 0)
         {
-            mesh.AddVert(origin, fill, Vector2.zero);
-            for (int index = 0; index < perimeter.Length; index++)
-            {
-                mesh.AddVert(ToLocal(perimeter[index]), fill, Vector2.zero);
-                if (index > 0)
-                    mesh.AddTriangle(first, first + index, first + index + 1);
-            }
-            return;
+            int first = mesh.currentVertCount;
+            foreach (Vector3 point in volume.Vertices)
+                mesh.AddVert(ToLocal(point), fill, Vector2.zero);
+            for (int index = 0; index < volume.Triangles.Length; index += 3)
+                mesh.AddTriangle(
+                    first + volume.Triangles[index],
+                    first + volume.Triangles[index + 1],
+                    first + volume.Triangles[index + 2]
+                );
         }
-
-        for (int index = 0; index < perimeter.Length; index++)
-        {
-            Vector2 edge = ToLocal(perimeter[index]);
-            mesh.AddVert(
-                Vector2.LerpUnclamped(origin, edge, arcArea.InnerFraction),
-                fill,
-                Vector2.zero
-            );
-            mesh.AddVert(edge, fill, Vector2.zero);
-            if (index > 0)
-            {
-                int inner = first + 2 * index;
-                mesh.AddTriangle(inner - 2, inner - 1, inner + 1);
-                mesh.AddTriangle(inner - 2, inner + 1, inner);
-            }
-        }
+        stroke.a = volume.Selected ? (byte)224 : (byte)126;
+        for (int index = 0; index + 1 < volume.Outline.Length; index += 2)
+            DrawLine(mesh, volume.Outline[index], volume.Outline[index + 1], stroke);
     }
 
     /// <summary>

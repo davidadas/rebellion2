@@ -12,6 +12,7 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using ArcHandle = ContentEditorHardpointMarkers.ArcHandle;
+using ArcVolume = ContentEditorHardpointMarkers.ArcVolume;
 using Object = UnityEngine.Object;
 using ShipPosition = System.Numerics.Vector3;
 
@@ -28,6 +29,7 @@ public sealed class ContentEditorModelPreview
         IPointerExitHandler
 {
     private const int _maxTextureDimension = 1920;
+    private const float _fullElevationGuide = 0.94f;
     private static readonly Vector2 _initialViewAngles = new(25f, 65f);
     private static readonly Vector2 _mapViewAngles = new(55f, 180f);
     private static readonly float _mapDepth = TacticalCombatFactory.GetBattleDepth(largestSide: 1);
@@ -64,12 +66,16 @@ public sealed class ContentEditorModelPreview
 
     private float? appliedModelScale;
     private ContentEditorHardpointMarkers markers;
-    private FiringArcSector shownArc;
+    private IReadOnlyList<FiringArcSector> shownArcs = Array.Empty<FiringArcSector>();
+    private int selectedArc = -1;
     private IReadOnlyList<ShipComponent> components = Array.Empty<ShipComponent>();
     private int selectedHardpoint = -1;
     private int draggedHardpoint = -1;
     private int dragPointer;
     private ArcDrag arcDrag;
+    private ViewState? viewBeforeDrawing;
+    private Vector2? drawStart;
+    private FiringArcSector drawnArc;
     private (double Original, double Value, float PointerX)? rangeDrag;
     private Vector3 dragOffset;
     private ShipPosition draggedPosition;
@@ -87,6 +93,16 @@ public sealed class ContentEditorModelPreview
     internal bool LoadFailed { get; private set; }
     internal float Zoom => zoom;
     internal bool FramingCombatMap => framingCombatMap;
+    internal bool DrawingArc => viewBeforeDrawing.HasValue;
+    internal bool CanDrawArc => modelMount != null && SelectedArc != null && !PlacingOnHull;
+
+    private Hardpoint SelectedMount =>
+        (uint)selectedHardpoint < (uint)components.Count
+            ? components[selectedHardpoint] as Hardpoint
+            : null;
+
+    private FiringArcSector SelectedArc =>
+        (uint)selectedArc < (uint)shownArcs.Count ? shownArcs[selectedArc] : null;
 
     internal readonly struct ViewState
     {
@@ -103,7 +119,8 @@ public sealed class ContentEditorModelPreview
     }
 
     internal ViewState? CurrentView =>
-        modelMount != null ? new ViewState(viewAngles, zoom, framingCombatMap) : null;
+        viewBeforeDrawing
+        ?? (modelMount != null ? new ViewState(viewAngles, zoom, framingCombatMap) : null);
     internal event Action ViewChanged;
     internal event Action<FiringArcSector, bool> ArcDragged;
     internal event Action<double, bool> RangeEdited;
@@ -127,6 +144,17 @@ public sealed class ContentEditorModelPreview
     {
         if (modelMount == null || eventData.button != PointerEventData.InputButton.Left)
             return;
+
+        if (DrawingArc)
+        {
+            if (
+                drawStart.HasValue
+                && eventData.pointerId == dragPointer
+                && TryGetPreviewPoint(eventData, out var point)
+            )
+                DraftArc(point);
+            return;
+        }
 
         if (rangeDrag != null)
         {
@@ -155,7 +183,7 @@ public sealed class ContentEditorModelPreview
             return;
         }
 
-        viewAngles.x = Mathf.Clamp(viewAngles.x - eventData.delta.y * 0.25f, -80f, 80f);
+        viewAngles.x = Mathf.Clamp(viewAngles.x - eventData.delta.y * 0.25f, -90f, 90f);
         viewAngles.y = Mathf.Repeat(viewAngles.y + eventData.delta.x * 0.25f, 360f);
         RotateModel(modelMount.transform);
         UpdateMarkers();
@@ -168,7 +196,13 @@ public sealed class ContentEditorModelPreview
     /// <param name="eventData">The wheel movement over the preview.</param>
     public void OnScroll(PointerEventData eventData)
     {
-        if (modelMount == null || draggedHardpoint >= 0 || arcDrag != null || rangeDrag != null)
+        if (
+            modelMount == null
+            || DrawingArc
+            || draggedHardpoint >= 0
+            || arcDrag != null
+            || rangeDrag != null
+        )
             return;
 
         float steps = Mathf.Clamp(eventData.scrollDelta.y, -1f, 1f);
@@ -184,10 +218,8 @@ public sealed class ContentEditorModelPreview
         if (modelMount == null)
             return;
 
-        framingCombatMap = false;
-        viewAngles = _initialViewAngles;
-        RotateModel(modelMount.transform);
-        SetZoom(1f);
+        CancelArcDrawing();
+        RestoreView(new ViewState(_initialViewAngles, 1f, false));
     }
 
     internal void RestoreView(ViewState view)
@@ -199,6 +231,36 @@ public sealed class ContentEditorModelPreview
     }
 
     /// <summary>
+    /// Faces the selected arc so a corner-to-corner drag can set its entire coverage.
+    /// </summary>
+    internal void ToggleArcDrawing()
+    {
+        if (CancelArcDrawing() || !CanDrawArc || SelectedMount is not { } mount)
+            return;
+
+        viewBeforeDrawing = CurrentView;
+        draggedHardpoint = -1;
+        arcDrag = null;
+        rangeDrag = null;
+        float bearing = GetArcBounds(mount, SelectedArc).center.x;
+        RestoreView(new ViewState(new Vector2(0f, bearing), 1f, false));
+    }
+
+    internal bool CancelArcDrawing() => FinishDrawingArc(null);
+
+    private bool FinishDrawingArc(FiringArcSector edit)
+    {
+        if (viewBeforeDrawing is not { } previous)
+            return false;
+        viewBeforeDrawing = null;
+        drawStart = null;
+        drawnArc = null;
+        RestoreView(previous);
+        ArcDragged?.Invoke(edit, edit != null);
+        return true;
+    }
+
+    /// <summary>
     /// Frames the centered ship, the battlefield, and weapon reach in the main viewport.
     /// </summary>
     internal void FitCombatMap()
@@ -206,6 +268,7 @@ public sealed class ContentEditorModelPreview
         if (modelMount == null)
             return;
 
+        CancelArcDrawing();
         SetHullPlacement(false);
         framingCombatMap = true;
         viewAngles = _mapViewAngles;
@@ -286,6 +349,11 @@ public sealed class ContentEditorModelPreview
                 1.16f * Mathf.Max(placementViewExtents.y, placementViewExtents.x / camera.aspect)
             );
         Vector3 center = modelCenter;
+        if (DrawingArc && SelectedMount is { } mount)
+        {
+            center = MuzzlePosition(mount);
+            fit = Mathf.Max(fit, modelRadius * 1.1f / safeAspect);
+        }
         if (framingCombatMap && modelMount != null)
         {
             center = modelMount.transform.position;
@@ -481,6 +549,7 @@ public sealed class ContentEditorModelPreview
                 .All(matches => matches)
         )
         {
+            CancelArcDrawing();
             draggedHardpoint = -1;
             arcDrag = null;
             rangeDrag = null;
@@ -495,16 +564,23 @@ public sealed class ContentEditorModelPreview
 
     internal void ClearHardpoints()
     {
+        ViewState? previous = viewBeforeDrawing;
+        viewBeforeDrawing = null;
+        drawStart = null;
+        drawnArc = null;
         draggedHardpoint = -1;
         arcDrag = null;
         selectedHardpoint = -1;
         components = Array.Empty<ShipComponent>();
         selectHardpoint = null;
         moveHardpoint = null;
-        shownArc = null;
+        shownArcs = Array.Empty<FiringArcSector>();
+        selectedArc = -1;
         weaponRangeDraft = null;
         rangeDrag = null;
         SetHullPlacement(false);
+        if (previous is { } view && modelMount != null)
+            RestoreView(view);
         if (framingCombatMap)
             ResetView();
         SetCombatMapBackground(null);
@@ -529,6 +605,7 @@ public sealed class ContentEditorModelPreview
     {
         if (!CanPlaceOnHull)
             return;
+        CancelArcDrawing();
         if (framingCombatMap)
             ResetView();
         else if (zoom < 1f)
@@ -540,9 +617,10 @@ public sealed class ContentEditorModelPreview
     /// Highlights the chart's selected arc at the weapon mount.
     /// </summary>
     /// <param name="arc">The highlighted arc, if selected.</param>
-    internal void ShowFiringArc(FiringArcSector arc)
+    internal void ShowFiringArcs(IReadOnlyList<FiringArcSector> arcs, int selection)
     {
-        shownArc = arc;
+        shownArcs = arcs;
+        selectedArc = selection;
         UpdateMarkers();
     }
 
@@ -584,6 +662,22 @@ public sealed class ContentEditorModelPreview
             || !TryGetPreviewPoint(eventData, out Vector2 cursor)
         )
             return;
+        if (DrawingArc && SelectedMount is { } mount)
+        {
+            (Vector3 muzzle, float radius) = GetAngularFrame(mount);
+            if (radius <= 0f)
+                return;
+            Vector3 offset = OffsetInView(cursor, muzzle);
+            bool onStop =
+                Mathf.Abs(offset.y) >= radius * _fullElevationGuide
+                && Mathf.Abs(offset.x) <= radius;
+            if (offset.sqrMagnitude > radius * radius && !onStop)
+                return;
+            drawStart = DrawingAnglesAt(cursor, muzzle, radius);
+            drawnArc = null;
+            dragPointer = eventData.pointerId;
+            return;
+        }
         if (markers.PickRangeHandle(cursor))
         {
             double range = AuthoredWeaponRange;
@@ -620,6 +714,16 @@ public sealed class ContentEditorModelPreview
             if (range.Value != range.Original && value != range.Original)
                 RangeEdited?.Invoke(value, true);
             UpdateMarkers();
+            return;
+        }
+        if (DrawingArc)
+        {
+            if (eventData.pointerId == dragPointer)
+            {
+                drawStart = null;
+                if (drawnArc != null)
+                    FinishDrawingArc(drawnArc);
+            }
             return;
         }
         if (arcDrag != null && eventData.pointerId == dragPointer)
@@ -762,10 +866,7 @@ public sealed class ContentEditorModelPreview
                 markers.gameObject.SetActive(false);
             return;
         }
-        Hardpoint mount =
-            (uint)selectedHardpoint < (uint)components.Count
-                ? components[selectedHardpoint] as Hardpoint
-                : null;
+        Hardpoint mount = SelectedMount;
         markers ??= CreateHardpointOverlay(transform);
         markers.gameObject.SetActive(true);
         if (framingCombatMap && rangeDrag == null)
@@ -780,23 +881,39 @@ public sealed class ContentEditorModelPreview
             if (position.HasValue || ComponentNode(index) != null)
                 points[index] = Project(index, position.GetValueOrDefault());
         }
-        var (outline, handles, area) =
-            !PlacingOnHull && shownArc != null && mount != null
-                ? ProjectFiringArc(mount, shownArc)
-                : (Array.Empty<Vector3>(), Array.Empty<Vector3>(), default);
-        Vector3[] boundary = null;
+        ArcVolume[] volumes = Array.Empty<ArcVolume>();
+        Vector3[] handles = Array.Empty<Vector3>();
+        Vector3? handleOrigin = null;
+        Vector3[] drawGuide = Array.Empty<Vector3>();
+        Vector3[] boundary = framingCombatMap ? ProjectMapBoundary() : null;
         Vector3? smallShip = null;
-        if (framingCombatMap)
+        if (
+            framingCombatMap
+            && modelRadius * ((RectTransform)transform).rect.height < 20 * camera.orthographicSize
+        )
+            smallShip = camera.WorldToViewportPoint(modelCenter);
+
+        if (!PlacingOnHull && mount != null && SelectedArc is { } arc)
         {
-            var (reachOutline, mapBoundary, reachArea) = ProjectCombatMap(mount, shownArc);
-            outline = outline.Concat(reachOutline).ToArray();
-            boundary = mapBoundary;
-            area = reachArea;
-            if (modelRadius * ((RectTransform)transform).rect.height < 20 * camera.orthographicSize)
-                smallShip = camera.WorldToViewportPoint(modelCenter);
+            (Vector3 muzzle, float guideRadius) = GetAngularFrame(mount);
+            Vector3 origin = framingCombatMap ? modelMount.transform.position : muzzle;
+            float radius = framingCombatMap ? SelectedWeaponRange : guideRadius;
+            if (radius > 0)
+                volumes = ProjectVolumes(mount, origin, radius);
+            if (!framingCombatMap && guideRadius > 0)
+            {
+                if (DrawingArc)
+                    drawGuide = ProjectDrawingGuide(muzzle, guideRadius);
+                else
+                {
+                    handles = ProjectLimits(mount, arc, muzzle, guideRadius);
+                    handleOrigin = camera.WorldToViewportPoint(muzzle);
+                }
+            }
         }
+
         bool showRange =
-            framingCombatMap && mount != null && shownArc != null && RangeEdited != null;
+            framingCombatMap && mount != null && SelectedArc != null && RangeEdited != null;
         if (rangeReadout != null)
         {
             rangeReadout.gameObject.SetActive(showRange);
@@ -810,12 +927,12 @@ public sealed class ContentEditorModelPreview
         markers.Render(
             points,
             draggedHardpoint >= 0 ? draggedHardpoint : selectedHardpoint,
-            outline,
-            shownArc?.Mode != FiringArcMode.Fire,
+            volumes,
             handles,
+            handleOrigin,
             smallShip,
             boundary,
-            area,
+            drawGuide,
             showRange ? ProjectRangeGuide() : null
         );
     }
@@ -828,21 +945,15 @@ public sealed class ContentEditorModelPreview
         combatMapBackground.gameObject.SetActive(background != null);
     }
 
-    private (
-        Vector3[] Outline,
-        Vector3[] Boundary,
-        (Vector3 Origin, Vector3[] Perimeter, float InnerFraction) Area
-    ) ProjectCombatMap(Hardpoint mount, FiringArcSector arc)
+    private Vector3[] ProjectMapBoundary()
     {
         float half = 0.5f * _mapDepth;
         Transform ship = modelMount.transform;
-        Vector3 origin = ship.position;
-        Vector3 center = camera.WorldToViewportPoint(origin);
         Vector3 bottomLeft = ProjectMapPoint(half, half);
         Vector3 bottomRight = ProjectMapPoint(-half, half);
         Vector3 topRight = ProjectMapPoint(-half, -half);
         Vector3 topLeft = ProjectMapPoint(half, -half);
-        Vector3[] boundary =
+        return new[]
         {
             bottomLeft,
             bottomRight,
@@ -854,35 +965,8 @@ public sealed class ContentEditorModelPreview
             bottomLeft,
         };
 
-        Rect bounds = mount != null && arc != null ? GetArcBounds(mount, arc) : default;
-        float range = SelectedWeaponRange;
-        // Project the furthest horizontal reach at any allowed elevation.
-        float el = Mathf.Clamp(0, bounds.yMin, bounds.yMax);
-        List<Vector3> outline = new();
-        Vector3[] perimeter = Array.Empty<Vector3>();
-        if (range > 0 && bounds.width > 0 && float.IsFinite(bounds.xMax))
-        {
-            perimeter = SampleBearingArc(bounds, ProjectReach);
-            for (int index = 1; index < perimeter.Length; index++)
-            {
-                outline.Add(perimeter[index - 1]);
-                outline.Add(perimeter[index]);
-            }
-            if (bounds.width < 360)
-            {
-                outline.Add(center);
-                outline.Add(perimeter[0]);
-                outline.Add(center);
-                outline.Add(perimeter[^1]);
-            }
-        }
-
-        return (outline.ToArray(), boundary, (center, perimeter, 0));
-
         Vector3 ProjectMapPoint(float x, float z) =>
             camera.WorldToViewportPoint(ship.TransformPoint(new Vector3(x, 0, z)));
-
-        Vector3 ProjectReach(float yaw) => ProjectArcDirection(origin, range, yaw, el);
     }
 
     /// <summary>
@@ -924,11 +1008,7 @@ public sealed class ContentEditorModelPreview
     /// <returns>The aiming origin and the length of its guides.</returns>
     private (Vector3 Origin, float Distance) GetAngularFrame(Hardpoint mount)
     {
-        ShipPosition position =
-            draggedHardpoint == selectedHardpoint
-                ? draggedPosition
-                : mount.Position.GetValueOrDefault();
-        Vector3 muzzle = GetComponentWorldPosition(selectedHardpoint, position);
+        Vector3 muzzle = MuzzlePosition(mount);
         Vector3 point = camera.WorldToViewportPoint(muzzle);
         float margin =
             2
@@ -937,129 +1017,287 @@ public sealed class ContentEditorModelPreview
                 Mathf.Min(point.x, 1 - point.x) * camera.aspect,
                 Mathf.Min(point.y, 1 - point.y)
             );
-        float guideRadius = modelRadius * 0.75f;
-        if (framingCombatMap)
+        return (muzzle, Mathf.Clamp(margin * 0.86f, 0, modelRadius));
+    }
+
+    private Vector3 MuzzlePosition(Hardpoint mount) =>
+        GetComponentWorldPosition(
+            selectedHardpoint,
+            draggedHardpoint == selectedHardpoint
+                ? draggedPosition
+                : mount.Position.GetValueOrDefault()
+        );
+
+    private Vector3[] ProjectDrawingGuide(Vector3 center, float radius)
+    {
+        const int steps = 48;
+        Vector3[] lines = new Vector3[2 * steps + 8];
+        for (int index = 0; index < steps; index++)
         {
-            float height = ((RectTransform)transform).rect.height;
-            // Give the arc grips room to move even when the hull spans only a few pixels.
-            if (height > 0)
-                guideRadius = Mathf.Max(
-                    guideRadius,
-                    2 * camera.orthographicSize * Mathf.Min(88f / height, 0.23f)
-                );
+            lines[2 * index] = Edge(index);
+            lines[2 * index + 1] = Edge(index + 1);
         }
-        return (muzzle, Mathf.Clamp(margin * 0.84f, 0, guideRadius));
+        lines[^8] = Edge(0);
+        lines[^7] = Edge(steps / 2);
+        lines[^6] = Edge(steps / 4);
+        lines[^5] = Edge(steps * 3 / 4);
+        lines[^4] = At(-1f, _fullElevationGuide);
+        lines[^3] = At(1f, _fullElevationGuide);
+        lines[^2] = At(-1f, -_fullElevationGuide);
+        lines[^1] = At(1f, -_fullElevationGuide);
+        return lines;
+
+        Vector3 Edge(int index)
+        {
+            float angle = index * (2f * Mathf.PI / steps);
+            return At(Mathf.Cos(angle), Mathf.Sin(angle));
+        }
+
+        Vector3 At(float x, float y) =>
+            camera.WorldToViewportPoint(
+                center + radius * (camera.transform.right * x + camera.transform.up * y)
+            );
     }
 
     /// <summary>
-    /// Projects the mount's bearing and elevation controls.
+    /// Projects the outer surface and limits of each angular volume through the ship camera.
     /// </summary>
-    /// <param name="mount">The selected weapon mount.</param>
-    /// <param name="arc">The highlighted bearing and elevation bounds.</param>
-    /// <returns>The projected guides and colored arc.</returns>
-    private (
-        Vector3[] Outline,
-        Vector3[] Handles,
-        (Vector3 Origin, Vector3[] Perimeter, float InnerFraction) Area
-    ) ProjectFiringArc(Hardpoint mount, FiringArcSector arc)
+    private ArcVolume[] ProjectVolumes(Hardpoint mount, Vector3 origin, float radius)
     {
-        if (!float.IsFinite(arc.StartDegrees + arc.SweepDegrees))
-            return (Array.Empty<Vector3>(), Array.Empty<Vector3>(), default);
+        var regions = shownArcs
+            .Select(arc =>
+                (Bounds: GetArcBounds(mount, arc), Blocked: arc.Mode != FiringArcMode.Fire)
+            )
+            .ToArray();
+        Rect[] blocked = regions
+            .Where(region => region.Blocked)
+            .Select(region => region.Bounds)
+            .ToArray();
+        ArcVolume[] volumes = new ArcVolume[regions.Length];
+        for (int index = 0; index < regions.Length; index++)
+        {
+            var region = regions[index];
+            volumes[index] = ProjectVolume(
+                origin,
+                radius,
+                region.Bounds,
+                region.Blocked ? Array.Empty<Rect>() : blocked,
+                region.Blocked,
+                index == selectedArc
+            );
+        }
+        return volumes;
+    }
 
+    private ArcVolume ProjectVolume(
+        Vector3 origin,
+        float radius,
+        Rect bounds,
+        IReadOnlyList<Rect> blocked,
+        bool restricted,
+        bool selected
+    )
+    {
+        // Split the shell exactly at blocked boundaries, including arcs across zero bearing.
+        SortedSet<float> bearingCuts = new() { bounds.xMin, bounds.center.x, bounds.xMax };
+        SortedSet<float> elevationCuts = new() { bounds.yMin, bounds.center.y, bounds.yMax };
+        List<Rect> exclusions = new();
+        foreach (Rect block in blocked)
+        {
+            for (int turn = -1; turn <= 1; turn++)
+            {
+                float left = Mathf.Max(bounds.xMin, block.xMin + turn * 360f);
+                float right = Mathf.Min(bounds.xMax, block.xMax + turn * 360f);
+                float bottom = Mathf.Max(bounds.yMin, block.yMin);
+                float top = Mathf.Min(bounds.yMax, block.yMax);
+                if (left >= right || bottom >= top)
+                    continue;
+                exclusions.Add(Rect.MinMaxRect(left, bottom, right, top));
+                bearingCuts.Add(left);
+                bearingCuts.Add(right);
+                elevationCuts.Add(bottom);
+                elevationCuts.Add(top);
+            }
+        }
+
+        float[] bearings = SampleAngles(bearingCuts);
+        float[] elevations = SampleAngles(elevationCuts);
+        int columns = bearings.Length;
+        int lastRow = (elevations.Length - 1) * columns;
+        int pivot = columns * elevations.Length;
+        Vector3[] vertices = new Vector3[pivot + 1];
+        vertices[pivot] = camera.WorldToViewportPoint(origin);
+        for (int y = 0; y < elevations.Length; y++)
+        for (int x = 0; x < columns; x++)
+            vertices[y * columns + x] = ProjectArcDirection(
+                origin,
+                radius,
+                bearings[x],
+                elevations[y]
+            );
+        List<int> triangles = new();
+        int rows = elevations.Length - 1;
+        int cells = columns - 1;
+        bool[,] covered = new bool[rows, cells];
+        for (int y = 1; y < elevations.Length; y++)
+        {
+            for (int x = 1; x < columns; x++)
+            {
+                Vector2 center = new(
+                    (bearings[x - 1] + bearings[x]) * 0.5f,
+                    (elevations[y - 1] + elevations[y]) * 0.5f
+                );
+                if (exclusions.Exists(block => block.Contains(center)))
+                    continue;
+                covered[y - 1, x - 1] = true;
+                int end = y * columns + x;
+                AddTriangle(end - columns - 1, end - columns, end);
+                AddTriangle(end - columns - 1, end, end - 1);
+            }
+        }
+
+        // Close the volume back to the gun along the outside and the blocked cutouts.
+        bool wraps = bounds.width >= 360f;
+        for (int y = 0; y < rows; y++)
+        {
+            for (int x = 0; x < cells; x++)
+            {
+                if (!covered[y, x])
+                    continue;
+                int first = y * columns + x;
+                if (y == 0 || !covered[y - 1, x])
+                    AddTriangle(pivot, first, first + 1);
+                if (y == rows - 1 || !covered[y + 1, x])
+                    AddTriangle(pivot, first + columns, first + columns + 1);
+                if (x == 0 ? !wraps || !covered[y, cells - 1] : !covered[y, x - 1])
+                    AddTriangle(pivot, first, first + columns);
+                if (x == cells - 1 ? !wraps || !covered[y, 0] : !covered[y, x + 1])
+                    AddTriangle(pivot, first + 1, first + columns + 1);
+            }
+        }
+
+        List<Vector3> outline = new();
+        for (int x = 1; x < columns; x++)
+        {
+            AddEdge(x - 1, x);
+            AddEdge(lastRow + x - 1, lastRow + x);
+        }
+        if (bounds.width < 360f)
+        {
+            for (int y = 1; y < elevations.Length; y++)
+            {
+                AddEdge((y - 1) * columns, y * columns);
+                AddEdge(y * columns - 1, (y + 1) * columns - 1);
+            }
+            AddRay(0);
+            AddRay(columns - 1);
+            AddRay(lastRow);
+            AddRay(pivot - 1);
+
+            void AddRay(int corner)
+            {
+                outline.Add(vertices[pivot]);
+                outline.Add(vertices[corner]);
+            }
+        }
+
+        return new ArcVolume(
+            vertices,
+            triangles.ToArray(),
+            outline.ToArray(),
+            restricted,
+            selected
+        );
+
+        void AddTriangle(int a, int b, int c)
+        {
+            triangles.Add(a);
+            triangles.Add(b);
+            triangles.Add(c);
+        }
+
+        void AddEdge(int from, int to)
+        {
+            outline.Add(vertices[from]);
+            outline.Add(vertices[to]);
+        }
+    }
+
+    private static float[] SampleAngles(SortedSet<float> cuts)
+    {
+        List<float> points = new();
+        foreach (float end in cuts)
+        {
+            if (points.Count > 0)
+            {
+                float start = points[^1];
+                int steps = Mathf.CeilToInt((end - start) / 10f);
+                for (int step = 1; step < steps; step++)
+                    points.Add(Mathf.Lerp(start, end, (float)step / steps));
+            }
+            points.Add(end);
+        }
+        return points.ToArray();
+    }
+
+    private Vector3[] ProjectLimits(
+        Hardpoint mount,
+        FiringArcSector arc,
+        Vector3 origin,
+        float radius
+    )
+    {
         Rect bounds = GetArcBounds(mount, arc);
-        float left = bounds.xMin;
-        float right = bounds.xMax;
-        float bottom = bounds.yMin;
-        float top = bounds.yMax;
-        Vector3[] handles = new Vector3[(int)ArcHandle.MaxElevation + 1];
-
-        List<Vector3> segments = new();
-        (Vector3 aimOrigin, float angularDistance) = GetAngularFrame(mount);
-        Vector3 aimCenter = camera.WorldToViewportPoint(aimOrigin);
-        Vector3[] perimeter = Array.Empty<Vector3>();
-        if (angularDistance > 0)
+        Vector3[] handles = new Vector3[(int)ArcHandle.Aim + 1];
+        for (int index = 0; index < handles.Length; index++)
         {
-            if (!framingCombatMap)
-                perimeter = SampleBearingArc(
-                    bounds,
-                    yaw => ProjectArcDirection(aimOrigin, angularDistance, yaw, bounds.center.y)
-                );
-            AddAimRay(ArcHandle.StartBearing, left, bounds.center.y);
-            if (bounds.width < 360)
-                AddAimRay(ArcHandle.EndBearing, right, bounds.center.y);
-            AddAimRay(ArcHandle.MinElevation, bounds.center.x, bottom);
-            AddAimRay(ArcHandle.MaxElevation, bounds.center.x, top);
+            ArcHandle handle = (ArcHandle)index;
+            if (handle == ArcHandle.EndBearing && bounds.width >= 360f)
+                continue;
+            Vector2 angles = GripAngles(handle, bounds);
+            handles[index] = ProjectArcDirection(origin, radius, angles.x, angles.y);
         }
-        return (segments.ToArray(), handles, (aimCenter, perimeter, 0.64f));
-
-        void AddAimRay(ArcHandle handle, float yaw, float pitch)
-        {
-            Vector3 end = ProjectArcDirection(aimOrigin, angularDistance, yaw, pitch);
-            end.z = aimCenter.z;
-            segments.Add(aimCenter);
-            segments.Add(end);
-            if (ArcDragged != null)
-                handles[(int)handle] = end;
-        }
+        return handles;
     }
 
-    private static Vector3[] SampleBearingArc(Rect bounds, Func<float, Vector3> project)
-    {
-        int steps = Mathf.Max(1, Mathf.CeilToInt(bounds.width / 5f));
-        Vector3[] perimeter = new Vector3[steps + 1];
-        for (int index = 0; index <= steps; index++)
-            perimeter[index] = project(Mathf.Lerp(bounds.xMin, bounds.xMax, (float)index / steps));
-        return perimeter;
-    }
+    private static Vector2 GripAngles(ArcHandle handle, Rect bounds) =>
+        handle switch
+        {
+            ArcHandle.StartBearing => new Vector2(bounds.xMin, bounds.center.y),
+            ArcHandle.EndBearing => new Vector2(bounds.xMax, bounds.center.y),
+            ArcHandle.MinElevation => new Vector2(bounds.center.x, bounds.yMin),
+            ArcHandle.MaxElevation => new Vector2(bounds.center.x, bounds.yMax),
+            _ => bounds.center,
+        };
 
-    /// <summary>
-    /// Converts a mount-relative arc to the ship-relative angles shown in the model view.
-    /// </summary>
-    /// <param name="mount">The weapon mount.</param>
-    /// <param name="arc">The selected coverage.</param>
-    /// <returns>The unwrapped bearing and elevation limits.</returns>
     private static Rect GetArcBounds(Hardpoint mount, FiringArcSector arc)
     {
-        float left = mount.FacingDegrees + arc.StartDegrees;
-        float bottom = Mathf.Clamp(arc.MinElevationDegrees, -90, 90);
+        float left = Mathf.Repeat(mount.FacingDegrees + arc.StartDegrees, 360f);
+        float bottom = Mathf.Clamp(arc.MinElevationDegrees, -90f, 90f);
         return Rect.MinMaxRect(
             left,
             bottom,
-            left + Mathf.Clamp(arc.SweepDegrees, 0, 360),
-            Mathf.Clamp(arc.MaxElevationDegrees, bottom, 90)
+            left + Mathf.Clamp(arc.SweepDegrees, 0f, 360f),
+            Mathf.Clamp(arc.MaxElevationDegrees, bottom, 90f)
         );
     }
 
-    /// <summary>
-    /// Projects a point on the arc given its ship-relative angles.
-    /// </summary>
-    /// <param name="origin">The scene origin of the coverage.</param>
-    /// <param name="radius">The drawn distance from the origin.</param>
-    /// <param name="yaw">The bearing in degrees.</param>
-    /// <param name="pitch">The elevation in degrees.</param>
-    /// <returns>The position within the preview viewport.</returns>
-    private Vector3 ProjectArcDirection(Vector3 origin, float radius, float yaw, float pitch)
+    private Vector3 ProjectArcDirection(Vector3 origin, float radius, float yaw, float pitch) =>
+        camera.WorldToViewportPoint(
+            origin + modelMount.transform.TransformDirection(ArcDirection(yaw, pitch)) * radius
+        );
+
+    private static Vector3 ArcDirection(float yaw, float pitch)
     {
         float elevation = pitch * Mathf.Deg2Rad;
         float bearing = yaw * Mathf.Deg2Rad;
-        float level = Mathf.Abs(pitch) >= 90 ? 0 : Mathf.Cos(elevation);
-        Vector3 direction = new(
+        float level = Mathf.Abs(pitch) >= 90f ? 0f : Mathf.Cos(elevation);
+        return new Vector3(
             -Mathf.Sin(bearing) * level,
             Mathf.Sin(elevation),
             -Mathf.Cos(bearing) * level
         );
-        return camera.WorldToViewportPoint(
-            origin + modelMount.transform.TransformDirection(direction) * radius
-        );
     }
-
-    /// <summary>
-    /// Converts a viewport displacement into the preview's UI dimensions for hit testing.
-    /// </summary>
-    /// <param name="value">A position or displacement in normalized viewport coordinates.</param>
-    /// <returns>The same value in the viewport's UI units.</returns>
-    private Vector2 InViewportPixels(Vector2 value) =>
-        Vector2.Scale(value, ((RectTransform)transform).rect.size);
 
     /// <summary>
     /// Captures a handle's position and the bounds that must stay fixed for its gesture.
@@ -1069,134 +1307,188 @@ public sealed class ContentEditorModelPreview
     private bool TryGrabArcHandle(Vector2 cursor)
     {
         if (
-            shownArc == null
-            || (uint)selectedHardpoint >= (uint)components.Count
-            || components[selectedHardpoint] is not Hardpoint mount
+            SelectedArc is not { } arc
+            || SelectedMount is not { } mount
             || !markers.TryPickHandle(cursor, out ArcHandle handle, out Vector2 anchor)
         )
             return false;
 
-        (Vector3 origin, float angularDistance) = GetAngularFrame(mount);
-        Rect bounds = GetArcBounds(mount, shownArc);
-        float angle = handle switch
-        {
-            ArcHandle.StartBearing => bounds.xMin,
-            ArcHandle.EndBearing => bounds.xMax,
-            ArcHandle.MinElevation => bounds.yMin,
-            _ => bounds.yMax,
-        };
+        (Vector3 origin, float radius) = GetAngularFrame(mount);
+        Rect bounds = GetArcBounds(mount, arc);
+        Vector2 angles = GripAngles(handle, bounds);
+        Vector3 direction = modelMount.transform.TransformDirection(
+            ArcDirection(angles.x, angles.y)
+        );
         arcDrag = new ArcDrag
         {
             Handle = handle,
-            Original = shownArc,
+            Original = arc,
             Bounds = bounds,
             Facing = mount.FacingDegrees,
             Origin = origin,
-            Radius = angularDistance,
+            Radius = radius,
             Offset = cursor - anchor,
-            InitialAngle = angle,
-            Angle = angle,
+            NearSide = Vector3.Dot(direction, camera.transform.forward) <= 0f,
+            PointerBearing = angles.x,
         };
         return true;
     }
 
-    /// <summary>
-    /// Previews the grabbed limit without writing the pack during the gesture.
-    /// </summary>
-    /// <param name="cursor">The current pointer position in the viewport.</param>
+    private void DraftArc(Vector2 cursor)
+    {
+        if (SelectedMount is not { } mount || SelectedArc is not { } arc)
+            return;
+        (Vector3 origin, float radius) = GetAngularFrame(mount);
+        Vector2 start = drawStart.Value;
+        Vector2 next = DrawingAnglesAt(cursor, origin, radius);
+        next.x = start.x + Mathf.DeltaAngle(start.x, next.x);
+        if (Mathf.Abs(next.x - start.x) < 0.5f || Mathf.Abs(next.y - start.y) < 0.5f)
+        {
+            if (drawnArc != null)
+                ArcDragged?.Invoke(null, false);
+            drawnArc = null;
+            return;
+        }
+        drawnArc = new FiringArcSector
+        {
+            StartDegrees = Mathf.Repeat(
+                RoundAngle(Mathf.Min(start.x, next.x)) - mount.FacingDegrees,
+                360f
+            ),
+            SweepDegrees = RoundAngle(Mathf.Abs(start.x - next.x)),
+            MinElevationDegrees = RoundAngle(Mathf.Min(start.y, next.y)),
+            MaxElevationDegrees = RoundAngle(Mathf.Max(start.y, next.y)),
+            Mode = arc.Mode,
+        };
+        ArcDragged?.Invoke(drawnArc, false);
+    }
+
     private void DragArcHandle(Vector2 cursor)
     {
         ArcDrag drag = arcDrag;
+        Rect bounds = drag.Bounds;
         Vector2 target = cursor - drag.Offset;
-        float angle = FindHandleAngle(drag, target);
-        if (angle == drag.Angle)
-            return;
-        drag.Angle = angle;
-        FiringArcSector coverage = new()
-        {
-            StartDegrees = drag.Original.StartDegrees,
-            SweepDegrees = drag.Original.SweepDegrees,
-            MinElevationDegrees = drag.Original.MinElevationDegrees,
-            MaxElevationDegrees = drag.Original.MaxElevationDegrees,
-            Mode = drag.Original.Mode,
-        };
+        Vector2 angles = AnglesAt(target, drag.Origin, drag.Radius, drag.NearSide);
+        drag.PointerBearing += Mathf.DeltaAngle(drag.PointerBearing, angles.x);
+
+        float start = bounds.xMin;
+        float end = bounds.xMax;
+        float bottom = bounds.yMin;
+        float top = bounds.yMax;
         switch (drag.Handle)
         {
             case ArcHandle.StartBearing:
-                coverage.StartDegrees = Mathf.Repeat(angle - drag.Facing, 360);
-                coverage.SweepDegrees = drag.Bounds.xMax - angle;
+                start = Mathf.Clamp(RoundAngle(drag.PointerBearing), end - 360f, end - 0.5f);
                 break;
             case ArcHandle.EndBearing:
-                coverage.SweepDegrees = angle - drag.Bounds.xMin;
+                end = Mathf.Clamp(RoundAngle(drag.PointerBearing), start + 0.5f, start + 360f);
                 break;
             case ArcHandle.MinElevation:
-                coverage.MinElevationDegrees = angle;
+                bottom = AtElevationStop(drag, target, -90f)
+                    ? -90f
+                    : Mathf.Clamp(RoundAngle(angles.y), -90f, top);
                 break;
             case ArcHandle.MaxElevation:
-                coverage.MaxElevationDegrees = angle;
+                top = AtElevationStop(drag, target, 90f)
+                    ? 90f
+                    : Mathf.Clamp(RoundAngle(angles.y), bottom, 90f);
+                break;
+            case ArcHandle.Aim:
+                float yaw = RoundAngle(drag.PointerBearing - bounds.center.x);
+                float pitch = Mathf.Clamp(
+                    RoundAngle(angles.y - bounds.center.y),
+                    -90f - bottom,
+                    90f - top
+                );
+                start += yaw;
+                end += yaw;
+                bottom += pitch;
+                top += pitch;
                 break;
         }
-        drag.Coverage = angle == drag.InitialAngle ? null : coverage;
+        drag.Coverage =
+            Mathf.Abs(start - bounds.xMin) < 0.05f
+            && Mathf.Abs(end - bounds.xMax) < 0.05f
+            && Mathf.Abs(bottom - bounds.yMin) < 0.05f
+            && Mathf.Abs(top - bounds.yMax) < 0.05f
+                ? null
+                : new FiringArcSector
+                {
+                    StartDegrees =
+                        start == bounds.xMin
+                            ? drag.Original.StartDegrees
+                            : Mathf.Repeat(start - drag.Facing, 360f),
+                    SweepDegrees = drag.Handle is ArcHandle.StartBearing or ArcHandle.EndBearing
+                        ? end - start
+                        : drag.Original.SweepDegrees,
+                    MinElevationDegrees = bottom,
+                    MaxElevationDegrees = top,
+                    Mode = drag.Original.Mode,
+                };
         ArcDragged?.Invoke(drag.Coverage, false);
     }
 
-    /// <summary>
-    /// Finds the point on one angular boundary's projected path closest to the cursor.
-    /// </summary>
-    /// <param name="drag">The fixed bounds and preceding angle.</param>
-    /// <param name="target">The desired handle position in viewport coordinates.</param>
-    /// <returns>The updated angle in degrees.</returns>
-    private float FindHandleAngle(ArcDrag drag, Vector2 target)
+    private Vector2 DrawingAnglesAt(Vector2 cursor, Vector3 origin, float radius)
     {
-        Rect bounds = drag.Bounds;
-        (float min, float max) = drag.Handle switch
+        Vector2 angles = AnglesAt(cursor, origin, radius, true);
+        Vector3 offset = OffsetInView(cursor, origin) / radius;
+        float blend = Mathf.InverseLerp(0.74f, _fullElevationGuide, Mathf.Abs(offset.y));
+        if (blend > 0f)
         {
-            ArcHandle.StartBearing => (bounds.xMax - 360, bounds.xMax - 1),
-            ArcHandle.EndBearing => (bounds.xMin + 1, bounds.xMin + 360),
-            ArcHandle.MinElevation => (-90, bounds.yMax),
-            _ => (bounds.yMin, 90),
-        };
-        bool bearing = drag.Handle is ArcHandle.StartBearing or ArcHandle.EndBearing;
-        float best = drag.Angle;
-        float error = Distance(best);
-        Check(drag.InitialAngle);
-        float lo = Mathf.Max(min, drag.Angle - 70);
-        float hi = Mathf.Min(max, drag.Angle + 70);
-        for (int index = 0; index <= 32; index++)
-            Check(Mathf.Lerp(lo, hi, index / 32f));
-        float closest = best;
-        for (int step = -5; step <= 5; step++)
-            Check(closest + step);
-        return best;
-
-        void Check(float candidate)
-        {
-            if (candidate != drag.InitialAngle)
-                candidate = Mathf.Clamp(Mathf.Round(candidate), min, max);
-            float distance = Distance(candidate);
-            if (distance < error)
-            {
-                best = candidate;
-                error = distance;
-            }
+            // Bearing stays editable along the stops, where the spherical arc converges to a pole.
+            float bearing =
+                viewAngles.y - Mathf.Asin(Mathf.Clamp(offset.x, -1f, 1f)) * Mathf.Rad2Deg;
+            angles.x = Mathf.LerpAngle(angles.x, bearing, blend);
+            angles.y = Mathf.Lerp(angles.y, 90f * Mathf.Sign(offset.y), blend);
         }
-
-        float Distance(float angle)
-        {
-            Vector2 point = ProjectArcDirection(
-                drag.Origin,
-                drag.Radius,
-                bearing ? angle : bounds.center.x,
-                bearing ? bounds.center.y : angle
-            );
-            return InViewportPixels(point - target).sqrMagnitude
-                + 0.02f * Mathf.Abs(angle - drag.Angle);
-        }
+        return angles;
     }
 
-    /// <summary>
-    /// Holds the fixed arc and the current draft for one model-view gesture.
-    /// </summary>
+    private bool AtElevationStop(ArcDrag drag, Vector2 target, float elevation)
+    {
+        Vector2 pole = ProjectArcDirection(
+            drag.Origin,
+            drag.Radius,
+            drag.Bounds.center.x,
+            elevation
+        );
+        Vector2 preceding = ProjectArcDirection(
+            drag.Origin,
+            drag.Radius,
+            drag.Bounds.center.x,
+            elevation - 15f * Mathf.Sign(elevation)
+        );
+        Vector2 size = ((RectTransform)transform).rect.size;
+        Vector2 pull = Vector2.Scale(target - pole, size);
+        if (pull.sqrMagnitude <= 10f * 10f)
+            return true;
+
+        Vector2 outward = Vector2.Scale(pole - preceding, size).normalized;
+        float past = Vector2.Dot(pull, outward);
+        return past > 0f && Mathf.Abs(pull.x * outward.y - pull.y * outward.x) <= 24f;
+    }
+
+    private Vector3 OffsetInView(Vector2 cursor, Vector3 origin) =>
+        camera.ViewportToWorldPoint(
+            new Vector3(cursor.x, cursor.y, camera.WorldToViewportPoint(origin).z)
+        ) - origin;
+
+    private Vector2 AnglesAt(Vector2 cursor, Vector3 origin, float radius, bool nearSide)
+    {
+        Vector3 flat = Vector3.ClampMagnitude(OffsetInView(cursor, origin), radius);
+        float depth = Mathf.Sqrt(Mathf.Max(0f, radius * radius - flat.sqrMagnitude));
+        Vector3 direction = modelMount.transform.InverseTransformDirection(
+            flat + camera.transform.forward * (nearSide ? -depth : depth)
+        );
+        float horizontal = new Vector2(direction.x, direction.z).magnitude;
+        return new Vector2(
+            Mathf.Atan2(-direction.x, -direction.z) * Mathf.Rad2Deg,
+            Mathf.Atan2(direction.y, horizontal) * Mathf.Rad2Deg
+        );
+    }
+
+    private static float RoundAngle(float angle) => Mathf.Round(angle * 10f) / 10f;
+
     private sealed class ArcDrag
     {
         public ArcHandle Handle;
@@ -1206,8 +1498,8 @@ public sealed class ContentEditorModelPreview
         public Vector3 Origin;
         public float Radius;
         public Vector2 Offset;
-        public float InitialAngle;
-        public float Angle;
+        public bool NearSide;
+        public float PointerBearing;
         public FiringArcSector Coverage;
     }
 

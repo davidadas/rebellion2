@@ -22,22 +22,14 @@ namespace Rebellion.Tests.ContentEditor.UI
     public sealed class ContentEditorModelPreviewTests
     {
         [Test]
-        public void FiringArcs_DraggingAnElevationEdge_PreservesTheOtherBand()
+        public void FiringArcs_DraggingOneRegion_PreviewsAndCommitsOnlyThatRegion()
         {
-            GameObject chart = new(
-                "Firing arc chart",
-                typeof(RectTransform),
-                typeof(ContentEditorFiringArc)
-            );
+            GameObject panel = new("Firing arcs", typeof(ContentEditorFiringArc));
             try
             {
-                RectTransform plot = (RectTransform)chart.transform;
-                plot.sizeDelta = new Vector2(360, 180);
-                var editor = chart.GetComponent<ContentEditorFiringArc>();
+                var editor = panel.GetComponent<ContentEditorFiringArc>();
                 FiringArcSector low = new()
                 {
-                    StartDegrees = 348.125f,
-                    SweepDegrees = 40.75f,
                     MinElevationDegrees = -45,
                     MaxElevationDegrees = -10,
                 };
@@ -48,71 +40,57 @@ namespace Rebellion.Tests.ContentEditor.UI
                     MinElevationDegrees = 10.5f,
                     MaxElevationDegrees = 60,
                 };
-                List<FiringArcSector> saved = null;
+                FiringArcSector changed = new()
+                {
+                    StartDegrees = high.StartDegrees,
+                    SweepDegrees = high.SweepDegrees,
+                    MinElevationDegrees = high.MinElevationDegrees,
+                    MaxElevationDegrees = 70,
+                };
+                IReadOnlyList<FiringArcSector> shown = null;
+                IReadOnlyList<FiringArcSector> saved = null;
                 editor.Bind(
                     new Hardpoint
                     {
                         FiringArc = new() { low, high },
                     },
                     true,
-                    arcs => saved = new List<FiringArcSector>(arcs),
-                    _ => { }
+                    arcs => saved = arcs,
+                    (arcs, _) => shown = arcs
                 );
-                Vector2 edge = RectTransformUtility.WorldToScreenPoint(
-                    null,
-                    plot.TransformPoint(new Vector3(0, 59, 0))
-                );
-                PointerEventData pointer = new(null) { position = edge };
-                editor.OnPointerDown(pointer);
-                pointer.position = edge + 10 * Vector2.up;
-                pointer.dragging = true;
-                editor.OnDrag(pointer);
+                editor.SelectRegion(1);
+                editor.EditFromModel(changed, complete: false);
+                Assert.That(shown, Is.EqualTo(new[] { low, changed }));
                 Assert.IsNull(saved);
-                editor.OnPointerUp(pointer);
-
-                Assert.That(saved, Has.Count.EqualTo(2));
-                Assert.That(saved[0], Is.SameAs(low));
-                Assert.That(saved[1].StartDegrees, Is.EqualTo(348.125f));
-                Assert.That(saved[1].SweepDegrees, Is.EqualTo(40.75f));
-                Assert.That(saved[1].MinElevationDegrees, Is.EqualTo(10.5f));
-                Assert.That(saved[1].MaxElevationDegrees, Is.EqualTo(70f));
-                Assert.That(high.MaxElevationDegrees, Is.EqualTo(60f));
+                editor.EditFromModel(changed, complete: true);
+                Assert.That(saved, Is.EqualTo(new[] { low, changed }));
+                Assert.That(high.MaxElevationDegrees, Is.EqualTo(60));
             }
             finally
             {
-                UnityEngine.Object.DestroyImmediate(chart);
+                UnityEngine.Object.DestroyImmediate(panel);
             }
         }
 
         [Test]
-        public void FiringArcs_ClickingStockCoverage_DoesNotWriteAnOverride()
+        public void FiringArcs_SelectingStockCoverage_KeepsThePackClean()
         {
-            GameObject chart = new(
-                "Firing arc chart",
-                typeof(RectTransform),
-                typeof(ContentEditorFiringArc)
-            );
+            GameObject panel = new("Firing arcs", typeof(ContentEditorFiringArc));
             try
             {
-                RectTransform plot = (RectTransform)chart.transform;
-                plot.sizeDelta = new Vector2(360, 180);
-                var editor = chart.GetComponent<ContentEditorFiringArc>();
+                var editor = panel.GetComponent<ContentEditorFiringArc>();
                 editor.Bind(
                     new Hardpoint(),
                     true,
-                    _ => Assert.Fail("Click should only select."),
-                    _ => { }
+                    _ => Assert.Fail("Selection should not write an arc."),
+                    (_, _) => { }
                 );
-                PointerEventData pointer = new(null)
-                {
-                    position = RectTransformUtility.WorldToScreenPoint(null, plot.position),
-                };
-                editor.OnPointerDown(pointer);
-                editor.OnPointerUp(pointer);
+                editor.SelectRegion(0);
+                editor.EditFromModel(null, complete: true);
             }
             finally
             {
-                UnityEngine.Object.DestroyImmediate(chart);
+                UnityEngine.Object.DestroyImmediate(panel);
             }
         }
 
@@ -239,14 +217,18 @@ namespace Rebellion.Tests.ContentEditor.UI
                 );
                 preview.ShowComponents(new[] { mount }, 0, null, null);
                 FiringArcSector coverageDraft = null;
+                FiringArcSector appliedArc = null;
                 double editedRange = 0;
                 int commits = 0;
                 preview.ArcDragged += (coverage, complete) =>
                 {
                     coverageDraft = coverage;
-                    preview.ShowFiringArc(coverage);
                     if (complete)
+                    {
+                        appliedArc = coverage;
                         commits++;
+                    }
+                    preview.ShowFiringArcs(new[] { coverage ?? appliedArc }, 0);
                 };
                 preview.RangeEdited += (range, complete) =>
                 {
@@ -255,34 +237,124 @@ namespace Rebellion.Tests.ContentEditor.UI
                     if (complete)
                         commits++;
                 };
-                preview.ShowFiringArc(
-                    new FiringArcSector
-                    {
-                        StartDegrees = 315,
-                        SweepDegrees = 90,
-                        MinElevationDegrees = -25,
-                        MaxElevationDegrees = 30,
-                    }
-                );
+                FiringArcSector initialArc = new()
+                {
+                    StartDegrees = 315,
+                    SweepDegrees = 90,
+                    MinElevationDegrees = -25,
+                    MaxElevationDegrees = 30,
+                };
+                appliedArc = initialArc;
+                preview.ShowFiringArcs(new[] { initialArc }, 0);
 
                 Canvas.ForceUpdateCanvases();
                 var markers = image
                     .transform.Find("Hardpoint markers")
                     .GetComponent<ContentEditorHardpointMarkers>();
-                Mesh angleMesh = markers.canvasRenderer.GetMesh();
-                Color32 fireFill = new(93, 220, 229, 88);
-                Assert.That(angleMesh.colors32, Does.Contain(fireFill));
-                Color32 purple = new(194, 151, 255, 255);
-                Color32 blue = new(74, 217, 245, 255);
+                Color32 fireFill = new(93, 220, 229, 46);
+                Color32 aim = new(255, 200, 85, 255);
                 Color32 green = new(105, 231, 174, 255);
                 var pointer = new PointerEventData(null);
-                DragGrip(purple, 6, 30, 45);
+
+                float tallCoverage = SurfaceHeight();
+                preview.ShowFiringArcs(
+                    new[]
+                    {
+                        new FiringArcSector
+                        {
+                            StartDegrees = 315,
+                            SweepDegrees = 90,
+                            MinElevationDegrees = -5,
+                            MaxElevationDegrees = 5,
+                        },
+                        new FiringArcSector
+                        {
+                            StartDegrees = 80,
+                            SweepDegrees = 20,
+                            MinElevationDegrees = -10,
+                            MaxElevationDegrees = 10,
+                        },
+                    },
+                    0
+                );
+                Assert.That(SurfaceHeight(), Is.LessThan(tallCoverage));
+                Assert.That(
+                    markers.canvasRenderer.GetMesh().colors32,
+                    Does.Contain(new Color32(93, 220, 229, 25))
+                );
+
+                preview.ShowFiringArcs(new[] { initialArc }, 0);
+                Quaternion startingOrientation = ship.rotation;
+                preview.ToggleArcDrawing();
+                Assert.IsTrue(preview.DrawingArc);
+                Vector3 muzzle = ship.TransformPoint(
+                    TacticalCombatUnitDefinition.ToModelPosition(position) * 3
+                );
+                Vector2 muzzleScreen = ScreenPoint(camera, image.rectTransform, muzzle);
+                pointer.position = muzzleScreen + new Vector2(-90, -42);
+                preview.OnPointerDown(pointer);
+                preview.OnPointerUp(pointer);
+                Assert.That(commits, Is.Zero);
+                Assert.IsTrue(preview.DrawingArc);
+
+                preview.OnPointerDown(pointer);
+                pointer.position = muzzleScreen + new Vector2(105, 67);
+                preview.OnDrag(pointer);
                 Assert.That(coverageDraft, Is.Not.Null);
-                Assert.That(coverageDraft.MaxElevationDegrees, Is.EqualTo(45).Within(1));
-                Assert.That(coverageDraft.MinElevationDegrees, Is.EqualTo(-25));
+                Assert.That(coverageDraft.SweepDegrees, Is.InRange(5f, 90f));
+                Assert.That(coverageDraft.MinElevationDegrees, Is.InRange(-25f, 0f));
+                Assert.That(coverageDraft.MaxElevationDegrees, Is.InRange(5f, 45f));
                 Assert.That(commits, Is.Zero);
                 preview.OnPointerUp(pointer);
                 Assert.That(commits, Is.EqualTo(1));
+                Assert.IsFalse(preview.DrawingArc);
+                Assert.That(
+                    Quaternion.Angle(startingOrientation, ship.rotation),
+                    Is.LessThan(0.01f)
+                );
+
+                FiringArcSector beforeAim = appliedArc;
+                float bearing = beforeAim.StartDegrees + beforeAim.SweepDegrees / 2;
+                float pitch = (beforeAim.MinElevationDegrees + beforeAim.MaxElevationDegrees) / 2;
+                DragGrip(aim, 18, pitch, pitch + 6, bearing, bearing + 8);
+                Assert.That(coverageDraft, Is.Not.Null);
+                Assert.That(
+                    Mathf.DeltaAngle(beforeAim.StartDegrees, coverageDraft.StartDegrees),
+                    Is.EqualTo(8f).Within(0.2f)
+                );
+                Assert.That(
+                    coverageDraft.SweepDegrees,
+                    Is.EqualTo(beforeAim.SweepDegrees).Within(0.01f)
+                );
+                Assert.That(
+                    coverageDraft.MinElevationDegrees,
+                    Is.EqualTo(beforeAim.MinElevationDegrees + 6f).Within(0.2f)
+                );
+                Assert.That(commits, Is.EqualTo(1));
+                preview.OnPointerUp(pointer);
+                Assert.That(commits, Is.EqualTo(2));
+
+                preview.ToggleArcDrawing();
+                Vector3 levelMuzzle = ship.TransformPoint(
+                    TacticalCombatUnitDefinition.ToModelPosition(position) * 3
+                );
+                Vector2 drawCenter = ScreenPoint(camera, image.rectTransform, levelMuzzle);
+                float nearEdge = image.rectTransform.rect.height * 0.47f;
+                pointer.position = drawCenter + new Vector2(-85f, -nearEdge);
+                preview.OnPointerDown(pointer);
+                pointer.position = drawCenter + new Vector2(100f, nearEdge);
+                preview.OnDrag(pointer);
+                Assert.That(coverageDraft, Is.Not.Null);
+                Assert.That(coverageDraft.MinElevationDegrees, Is.EqualTo(-90f));
+                Assert.That(coverageDraft.MaxElevationDegrees, Is.EqualTo(90f));
+                Assert.That(coverageDraft.SweepDegrees, Is.InRange(20f, 90f));
+                Assert.IsTrue(preview.CancelArcDrawing());
+                Assert.That(commits, Is.EqualTo(2));
+                Assert.IsFalse(preview.DrawingArc);
+                Assert.That(
+                    Quaternion.Angle(startingOrientation, ship.rotation),
+                    Is.LessThan(0.01f)
+                );
 
                 preview.FitCombatMap();
                 Assert.That(preview.FramingCombatMap, Is.True);
@@ -313,26 +385,15 @@ namespace Rebellion.Tests.ContentEditor.UI
                 Assert.That(boundaryHeights.Min(), Is.LessThan(0));
                 Assert.That(boundaryHeights.Max(), Is.GreaterThan(0));
 
-                DragGrip(purple, 6, 45, 65);
-                Assert.That(coverageDraft.MaxElevationDegrees, Is.EqualTo(65).Within(1));
-                Assert.That(coverageDraft.MinElevationDegrees, Is.EqualTo(-25));
-                Assert.That(commits, Is.EqualTo(1));
-                preview.OnPointerUp(pointer);
-                Assert.That(commits, Is.EqualTo(2));
-
-                float bearingPitch = (-25 + coverageDraft.MaxElevationDegrees) / 2;
-                DragGrip(blue, 18, bearingPitch, bearingPitch, 45, 25);
-                Assert.That(coverageDraft.SweepDegrees, Is.EqualTo(70).Within(1));
-                Assert.That(coverageDraft.StartDegrees, Is.EqualTo(315));
-                Assert.That(commits, Is.EqualTo(2));
-                preview.OnPointerUp(pointer);
-                Assert.That(commits, Is.EqualTo(3));
-
                 Quaternion originalView = ship.rotation;
                 preview.OnDrag(new PointerEventData(null) { delta = new Vector2(80, 20) });
                 Assert.That(Quaternion.Angle(originalView, ship.rotation), Is.GreaterThan(1));
-                preview.ShowFiringArc(
-                    new FiringArcSector { StartDegrees = 135, SweepDegrees = 90 }
+                preview.ShowFiringArcs(
+                    new[]
+                    {
+                        new FiringArcSector { StartDegrees = 135, SweepDegrees = 90 },
+                    },
+                    0
                 );
                 Assert.That(camera.orthographicSize, Is.EqualTo(mapScale));
                 Assert.That(editedRange, Is.Zero);
@@ -347,9 +408,9 @@ namespace Rebellion.Tests.ContentEditor.UI
                 Assert.That(rangeReadout.text, Is.EqualTo("Range 42"));
                 Assert.That(camera.orthographicSize, Is.EqualTo(mapScale));
                 AssertRearCoverage(42, fireFill);
-                Assert.That(commits, Is.EqualTo(3));
+                Assert.That(commits, Is.EqualTo(2));
                 preview.OnPointerUp(pointer);
-                Assert.That(commits, Is.EqualTo(4));
+                Assert.That(commits, Is.EqualTo(3));
 
                 pointer.position = GripCenter(green, 6);
                 preview.OnPointerDown(pointer);
@@ -357,31 +418,35 @@ namespace Rebellion.Tests.ContentEditor.UI
                 preview.OnDrag(pointer);
                 Assert.That(editedRange, Is.Zero);
                 preview.OnPointerUp(pointer);
-                Assert.That(commits, Is.EqualTo(5));
+                Assert.That(commits, Is.EqualTo(4));
 
                 preview.PreviewWeaponRange(1.034567);
                 pointer.position = GripCenter(green, 6);
                 preview.OnPointerDown(pointer);
                 preview.OnPointerUp(pointer);
-                Assert.That(commits, Is.EqualTo(5));
+                Assert.That(commits, Is.EqualTo(4));
 
                 preview.PreviewWeaponRange(2_000_000);
                 Assert.That(
                     Vector2.Distance(GripCenter(green, 6), RangePoint(2_000_000)),
                     Is.LessThan(0.01f)
                 );
-                Assert.That(commits, Is.EqualTo(5));
+                Assert.That(commits, Is.EqualTo(4));
                 Assert.That(camera.orthographicSize, Is.EqualTo(2_000_000 * 1.12f).Within(1f));
-                preview.ShowFiringArc(
-                    new FiringArcSector
+                preview.ShowFiringArcs(
+                    new[]
                     {
-                        StartDegrees = 135,
-                        SweepDegrees = 90,
-                        Mode = FiringArcMode.Blocked,
-                    }
+                        new FiringArcSector
+                        {
+                            StartDegrees = 135,
+                            SweepDegrees = 90,
+                            Mode = FiringArcMode.Blocked,
+                        },
+                    },
+                    0
                 );
                 Canvas.ForceUpdateCanvases();
-                Color32 blockedFill = new(229, 102, 119, 88);
+                Color32 blockedFill = new(229, 102, 119, 46);
                 Assert.That(markers.canvasRenderer.GetMesh().colors32, Does.Contain(blockedFill));
                 AssertRearCoverage(2_000_000, blockedFill);
                 preview.ResetView();
@@ -389,6 +454,34 @@ namespace Rebellion.Tests.ContentEditor.UI
                 Assert.That(rangeReadout.gameObject.activeSelf, Is.False);
                 Assert.That(camera.targetTexture, Is.SameAs(renderTarget));
                 Assert.That(camera.orthographicSize, Is.EqualTo(closeUp));
+
+                appliedArc = initialArc;
+                preview.ShowFiringArcs(new[] { initialArc }, 0);
+                Color32 elevationGrip = new(194, 151, 255, 255);
+                DragGrip(elevationGrip, 6, 30f, 88f);
+                Assert.That(coverageDraft.MaxElevationDegrees, Is.EqualTo(90f));
+                Assert.That(coverageDraft.MinElevationDegrees, Is.EqualTo(-25f));
+                Assert.That(coverageDraft.SweepDegrees, Is.EqualTo(initialArc.SweepDegrees));
+                preview.OnPointerUp(pointer);
+
+                DragGrip(elevationGrip, 12, -25f, -88f);
+                Assert.That(coverageDraft.MinElevationDegrees, Is.EqualTo(-90f));
+                Assert.That(coverageDraft.MaxElevationDegrees, Is.EqualTo(90f));
+                Assert.That(coverageDraft.SweepDegrees, Is.EqualTo(initialArc.SweepDegrees));
+                preview.OnPointerUp(pointer);
+
+                float SurfaceHeight()
+                {
+                    Canvas.ForceUpdateCanvases();
+                    Mesh mesh = markers.canvasRenderer.GetMesh();
+                    Vector3[] vertices = mesh.vertices;
+                    float[] surface = mesh
+                        .colors32.Select((color, index) => (color, index))
+                        .Where(item => item.color.Equals(fireFill))
+                        .Select(item => vertices[item.index].y)
+                        .ToArray();
+                    return surface.Max() - surface.Min();
+                }
 
                 Vector2 RangePoint(float range) =>
                     ScreenPoint(
@@ -427,16 +520,16 @@ namespace Rebellion.Tests.ContentEditor.UI
                 )
                 {
                     Vector2 grip = GripCenter(color, gripVertices);
-                    Vector3 muzzle = ship.TransformPoint(
+                    Vector3 origin = ship.TransformPoint(
                         TacticalCombatUnitDefinition.ToModelPosition(position) * 3
                     );
-                    Vector2 muzzleScreen = ScreenPoint(camera, image.rectTransform, muzzle);
+                    Vector2 originScreen = ScreenPoint(camera, image.rectTransform, origin);
                     float distance =
-                        Vector2.Distance(grip, muzzleScreen)
-                        / Vector2.Distance(AnglePoint(muzzle, fromYaw, fromPitch, 1), muzzleScreen);
+                        Vector2.Distance(grip, originScreen)
+                        / Vector2.Distance(AnglePoint(origin, fromYaw, fromPitch, 1), originScreen);
                     pointer.position = grip;
                     preview.OnPointerDown(pointer);
-                    pointer.position = AnglePoint(muzzle, toYaw, toPitch, distance);
+                    pointer.position = AnglePoint(origin, toYaw, toPitch, distance);
                     preview.OnDrag(pointer);
                 }
 

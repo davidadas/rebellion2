@@ -303,7 +303,7 @@ namespace Rebellion.Tactical
                 unit.Unit is CapitalShip ship
                 && ship.GetHardpoints()
                     .Exists(mount =>
-                        mount.FiringArc?.Count > 0
+                        mount.HasCustomFiringArc
                         && mount.Weapon is { FiresIndependently: false } weapon
                         && Array.IndexOf(_batteryWeapons, weapon.WeaponType) >= 0
                     );
@@ -571,11 +571,10 @@ namespace Rebellion.Tactical
                     || weapon.WeaponType != type
                 )
                     continue;
-                bool canFire =
-                    mount.FiringArc?.Count > 0
-                        ? weapon.Range >= distance
-                            && TacticalCombatGeometry.IsInFiringArc(mount, unit.Heading, delta)
-                        : standardCoverage;
+                bool canFire = mount.HasCustomFiringArc
+                    ? weapon.Range >= distance
+                        && TacticalCombatGeometry.IsInFiringArc(mount, unit.Heading, delta)
+                    : standardCoverage;
                 if (!canFire)
                     continue;
                 participating?.Add(index);

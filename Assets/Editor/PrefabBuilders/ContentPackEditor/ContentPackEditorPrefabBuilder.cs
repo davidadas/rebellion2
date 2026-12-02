@@ -830,101 +830,76 @@ public static class ContentPackEditorPrefabBuilder
         Assign(form, "changeModelLabel", change.GetComponentInChildren<TMP_Text>());
         Button fitMap = Button("FitCombatMap", actions, "Fit map");
         Assign(form, "fitCombatMapButton", fitMap);
+
+        Button draw = Button("DrawArc", card.transform, "Draw arc");
+        Assign(form, "drawArcButton", draw);
+        Assign(form, "drawArcLabel", draw.GetComponentInChildren<TMP_Text>());
         panel.gameObject.SetActive(false);
     }
 
     /// <summary>
-    /// Builds one direct editor for a mount's paired bearing and elevation ranges.
+    /// Builds the region picker and exact angles beside the ship preview.
     /// </summary>
-    /// <param name="form">The hardpoint inspector.</param>
-    /// <param name="parent">The scroll content that owns the inspector.</param>
     private static void BuildFiringArcWorkspace(ContentEditorFormView form, Transform parent)
     {
         RectTransform panel = Layer("FiringArcPanel", parent);
+        var editor = panel.gameObject.AddComponent<ContentEditorFiringArc>();
         TextMeshProUGUI heading = Label("FiringArcHeading", panel, "Firing arcs", 17);
         heading.fontStyle = FontStyles.Bold;
-        Row(heading.rectTransform, 0, 28, right: 92);
+        Row(heading.rectTransform, 0, 28, right: 100);
 
-        Button reset = PlainButton("ResetFiringArc", panel, "Reset arcs");
-        PlaceHeaderAction(reset, 0);
+        Button options = PlainButton("FiringArcOptions", panel, "Options");
+        var optionsRect = (RectTransform)options.transform;
+        optionsRect.anchorMin = optionsRect.anchorMax = optionsRect.pivot = Vector2.one;
+        optionsRect.anchoredPosition = Vector2.zero;
+        optionsRect.sizeDelta = new Vector2(100, 28);
 
-        RectTransform plot = Layer("FiringArcPlot", panel);
-        Row(plot, 34, 119, left: 32, right: 18);
-        var chart = plot.gameObject.AddComponent<ContentEditorFiringArc>();
-        chart.raycastTarget = true;
+        TMP_Dropdown region = Dropdown("FiringArcRegion", panel);
+        Row(region.GetComponent<RectTransform>(), 34, 32);
+        TMP_Text summary = Label("FiringArcSummary", panel, string.Empty, 15, muted: true);
+        Row(summary.rectTransform, 33, 22);
 
-        for (int index = 0; index < 5; index++)
-        {
-            TextMeshProUGUI tick = Label(
-                "BearingTick",
-                plot,
-                $"{index * 90 - 180}°",
-                12,
-                muted: true
-            );
-            RectTransform rect = tick.rectTransform;
-            tick.alignment = TextAlignmentOptions.Center;
-            tick.raycastTarget = false;
-            rect.anchorMin = rect.anchorMax = new Vector2(index / 4f, 0);
-            rect.pivot = new Vector2(0.5f, 1);
-            rect.anchoredPosition = new Vector2(0, -2);
-            rect.sizeDelta = new Vector2(40, 17);
-        }
-        for (int index = 0; index < 3; index++)
-        {
-            TextMeshProUGUI tick = Label(
-                "ElevationTick",
-                plot,
-                $"{index * 90 - 90}°",
-                12,
-                muted: true
-            );
-            RectTransform rect = tick.rectTransform;
-            tick.alignment = TextAlignmentOptions.MidlineRight;
-            tick.raycastTarget = false;
-            rect.anchorMin = rect.anchorMax = new Vector2(0, index / 2f);
-            rect.pivot = new Vector2(1, 0.5f);
-            rect.anchoredPosition = new Vector2(-4, 0);
-            rect.sizeDelta = new Vector2(28, 18);
-        }
+        RectTransform details = Layer("FiringArcOptionsContent", panel);
+        Row(details, 59, 110);
+        RectTransform angles = Layer("FiringArcAngles", details);
+        Row(angles, 0, 54);
+        AddAngle("bearing", "Bearing", 0);
+        AddAngle("width", "Width", 1);
+        AddAngle("bottom", "Bottom", 2);
+        AddAngle("top", "Top", 3);
 
-        TMP_Text readout = Label("FiringArcReadout", panel, string.Empty, 13, muted: true);
-        Row(readout.rectTransform, 173, 22);
-        readout.raycastTarget = false;
-        RectTransform actions = ActionRow(panel, 198, 32);
+        RectTransform actions = ActionRow(details, 62, 32);
         var layout = actions.GetComponent<HorizontalLayoutGroup>();
         layout.spacing = 8;
         layout.childControlWidth = layout.childForceExpandWidth = true;
         layout.childControlHeight = layout.childForceExpandHeight = true;
-        Button fire = Button("AddFireArc", actions, "Add fire");
-        Button block = Button("AddBlockedArc", actions, "Add block");
-        Button remove = Button("RemoveFiringArc", actions, "Remove arc");
 
-        TMP_Text help = Label(
-            "FiringArcHelp",
-            panel,
-            "Drag to draw or move an arc. Drag an edge to resize.",
-            12,
-            muted: true
-        );
-        Row(help.rectTransform, 234, 18);
-        help.raycastTarget = false;
-
-        Assign(chart, "readout", readout);
-        Assign(chart, "addFire", fire);
-        Assign(chart, "addBlock", block);
-        Assign(chart, "remove", remove);
-        Assign(chart, "reset", reset);
+        Assign(editor, "options", options);
+        Assign(editor, "optionsLabel", options.GetComponentInChildren<TMP_Text>());
+        Assign(editor, "details", details);
+        Assign(editor, "summary", summary);
+        Assign(editor, "region", region);
+        Assign(editor, "addFire", Button("AddFireArc", actions, "Add fire"));
+        Assign(editor, "addBlock", Button("AddBlockedArc", actions, "Add block"));
+        Assign(editor, "remove", Button("RemoveFiringArc", actions, "Remove"));
+        Assign(editor, "reset", Button("ResetFiringArc", actions, "Use stock"));
         Assign(form, "firingArcPanel", panel);
-        Assign(form, "firingArcEditor", chart);
+        Assign(form, "firingArcEditor", editor);
         panel.gameObject.SetActive(false);
 
-        static void PlaceHeaderAction(Button button, int right)
+        void AddAngle(string field, string label, int column)
         {
-            var rect = (RectTransform)button.transform;
-            rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.one;
-            rect.anchoredPosition = new Vector2(-right, 0);
-            rect.sizeDelta = new Vector2(92, 28);
+            RectTransform cell = Layer(label, angles);
+            cell.anchorMin = new Vector2(column / 4f, 0);
+            cell.anchorMax = new Vector2((column + 1) / 4f, 1);
+            cell.offsetMin = Vector2.zero;
+            cell.offsetMax = new Vector2(column == 3 ? 0 : -8, 0);
+            TMP_Text caption = Label("Label", cell, label + " \u00b0", 14, muted: true);
+            Row(caption.rectTransform, 0, 18);
+            TMP_InputField input = Input("Angle", cell, string.Empty);
+            input.contentType = TMP_InputField.ContentType.DecimalNumber;
+            Row(input.GetComponent<RectTransform>(), 22, 32);
+            Assign(editor, field, input);
         }
 
         static void Row(RectTransform rect, int top, int height, int left = 0, int right = 0)
