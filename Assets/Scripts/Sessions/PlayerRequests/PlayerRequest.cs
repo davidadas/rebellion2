@@ -39,7 +39,6 @@ namespace Rebellion.Game.PlayerRequests
         SetManufacturingOrder,
         RetargetManufacturing,
         ToggleManufacturingReservation,
-        SendPeerChat,
         RespondToSpeed,
         BeginTacticalCombat,
         CompleteTacticalCombat,

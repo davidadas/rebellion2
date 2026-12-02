@@ -20,7 +20,8 @@
         "Rebellion.Multiplayer",
         "Rebellion.Gameplay",
         "Rebellion.AI",
-        "Rebellion.Tactical.Core"
+        "Rebellion.Tactical.Core",
+        "ContentPackEditorAssembly"
     ],
     "includePlatforms": [],
     "overrideReferences": true,

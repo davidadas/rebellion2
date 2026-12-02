@@ -79,7 +79,6 @@ namespace Rebellion.Multiplayer
                 PlayerRequestKind.RetargetManufacturing => typeof(RetargetManufacturingRequest),
                 PlayerRequestKind.ToggleManufacturingReservation =>
                     typeof(ToggleManufacturingReservationRequest),
-                PlayerRequestKind.SendPeerChat => typeof(SendPeerChatRequest),
                 _ => throw new InvalidDataException("The player request kind is unsupported."),
             };
         }

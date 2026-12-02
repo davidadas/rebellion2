@@ -687,6 +687,13 @@ public static class StrategyViewPrefabBuilder
         StrategyController controller = EnableRuntimeComponent(
             root.AddComponent<StrategyController>()
         );
+        GameChatPrefabBuilder.Build();
+        GameObject chat = (GameObject)
+            PrefabUtility.InstantiatePrefab(
+                AssetDatabase.LoadAssetAtPath<GameObject>(GameChatPrefabBuilder.PrefabPath),
+                ui.transform
+            );
+        AssignReference(controller, "gameChat", chat.GetComponent<GameChatView>());
         GameFlowController gameFlowController = EnableRuntimeComponent(
             root.AddComponent<GameFlowController>()
         );
@@ -5037,21 +5044,6 @@ public static class StrategyViewPrefabBuilder
             31
         );
         Button signalTargetButton = CreateButton(signalTargetButtonImage);
-        RawImage chatCommandButtonImage = CreateRawButton(
-            "ChatCommandButtonImage",
-            commandBarTransform,
-            messagesTheme?.ChatCommandButton?.UpImagePath
-        );
-        SetSourceRect(
-            chatCommandButtonImage.rectTransform,
-            messagesTheme?.ChatCommandButton?.SourceLayout,
-            423,
-            255,
-            32,
-            31
-        );
-        Button chatCommandButton = CreateButton(chatCommandButtonImage);
-
         RectTransform tabs = CreateSourceRectLayer("Tabs", indexPanelTransform, 470, 331);
         string[] messageTabPreviewPaths =
         {
@@ -5063,7 +5055,7 @@ public static class StrategyViewPrefabBuilder
             messagesTheme?.ManufacturingButton?.UpImagePath,
             messagesTheme?.DefenseButton?.UpImagePath,
             messagesTheme?.ConflictButton?.UpImagePath,
-            messagesTheme?.ChatButton?.UpImagePath,
+            messagesTheme?.StoryButton?.UpImagePath,
             messagesTheme?.AdviceButton?.UpImagePath,
         };
         int[] messageTabSourceX = { 0, 38, 76, 114, 151, 189, 227, 264, 301, 338 };
@@ -5250,13 +5242,10 @@ public static class StrategyViewPrefabBuilder
         for (int index = 0; index < detailLayerOrder.Length; index++)
             detailLayerOrder[index].SetAsLastSibling();
 
-        MessagesChatComposerView chatComposer = BuildMessagesChatComposer(window.transform);
-
         Transform[] windowLayerOrder =
         {
             indexPanelTransform,
             detailPanelTransform,
-            chatComposer.transform,
             overlay.transform,
             commandBarTransform,
         };
@@ -5268,7 +5257,6 @@ public static class StrategyViewPrefabBuilder
         AssignReference(view, "commandBar", commandBar);
         AssignReference(view, "indexPanel", indexPanel);
         AssignReference(view, "detailPanel", detailPanel);
-        AssignReference(view, "chatComposer", chatComposer);
 
         AssignReference(commandBar, "buttonStripImage", buttonStrip);
         AssignReference(commandBar, "closeButtonImage", closeButtonImage);
@@ -5306,14 +5294,6 @@ public static class StrategyViewPrefabBuilder
             signalTargetButtonImage.GetComponent<RawImagePressVisual>()
         );
         AssignReference(commandBar, "signalTargetButton", signalTargetButton);
-        AssignReference(commandBar, "chatButtonImage", chatCommandButtonImage);
-        AssignReference(
-            commandBar,
-            "chatButtonPressVisual",
-            chatCommandButtonImage.GetComponent<RawImagePressVisual>()
-        );
-        AssignReference(commandBar, "chatButton", chatCommandButton);
-
         AssignReference(indexPanel, "backgroundImage", background);
         AssignReferenceArray(indexPanel, "tabImages", tabSlots);
         AssignReferenceArray(indexPanel, "tabPressVisuals", tabPressVisuals);
@@ -5470,91 +5450,6 @@ public static class StrategyViewPrefabBuilder
         AssetDatabase.SaveAssets();
         AssetDatabase.Refresh();
         return saved.GetComponent<MessagesWindowView>();
-    }
-
-    /// <summary>
-    /// Authors a player-message editor from the shared native text and button controls.
-    /// </summary>
-    /// <param name="parent">The owning Messages window.</param>
-    /// <returns>The configured chat editor.</returns>
-    private static MessagesChatComposerView BuildMessagesChatComposer(Transform parent)
-    {
-        RectTransform panel = CreateSourceRectLayer("ChatComposer", parent, 470, 331);
-        MessagesChatComposerView composer = EnableRuntimeComponent(
-            panel.gameObject.AddComponent<MessagesChatComposerView>()
-        );
-        RawImage body = CreateRawButton(
-            "ChatBodyImage",
-            panel,
-            "Application/Strategy/UI/Windows/ui_strategyview_messages_window_detail_body"
-        );
-        SetSourceRect(body.rectTransform, 12, 13, 400, 306);
-        body.raycastTarget = true;
-        RawImage strip = CreateRawButton(
-            "ChatHeaderStripImage",
-            panel,
-            "Application/Strategy/UI/Windows/ui_strategyview_messages_window_detail_strip"
-        );
-        SetSourceRect(strip.rectTransform, 12, 13, 400, 18);
-        TextMeshProUGUI heading = CreateTextLabel("ChatHeading", panel);
-        heading.text = "Send message";
-        heading.color = Color.white;
-        heading.fontSize = 13;
-        SetSourceRect(heading.rectTransform, 22, 13, 376, 18);
-
-        TMP_InputField draftInput = CreateTextInputField(
-            "ChatDraftInput",
-            panel,
-            string.Empty,
-            20,
-            39,
-            384,
-            224
-        );
-        draftInput.lineType = TMP_InputField.LineType.MultiLineNewline;
-        draftInput.characterLimit = 0;
-        draftInput.richText = false;
-        draftInput.restoreOriginalTextOnEscape = false;
-        SetSourceRect(draftInput.textViewport, 4, 4, 376, 216);
-        SetSourceRect(draftInput.textComponent.rectTransform, 0, 0, 376, 216);
-        draftInput.textComponent.fontSize = 13;
-        draftInput.textComponent.textWrappingMode = TextWrappingModes.Normal;
-        draftInput.textComponent.alignment = TextAlignmentOptions.TopLeft;
-        draftInput.textComponent.richText = false;
-        if (draftInput.placeholder is TMP_Text placeholder)
-            placeholder.text = string.Empty;
-
-        TextMeshProUGUI status = CreateTextLabel("ChatStatus", panel);
-        status.text = string.Empty;
-        status.color = Color.white;
-        status.fontSize = 11;
-        status.richText = false;
-        status.textWrappingMode = TextWrappingModes.Normal;
-        SetSourceRect(status.rectTransform, 22, 278, 208, 34);
-        Button cancel = MenuPrefabBuilder.CreateMenuActionButton(
-            panel,
-            "ChatCancelButton",
-            "Cancel",
-            240,
-            Color.white
-        );
-        SetSourceRect(cancel.transform as RectTransform, 240, 282, 76, 22);
-        Button send = MenuPrefabBuilder.CreateMenuActionButton(
-            panel,
-            "ChatSendButton",
-            "Send",
-            326,
-            Color.white
-        );
-        SetSourceRect(send.transform as RectTransform, 326, 282, 76, 22);
-        send.interactable = false;
-
-        AssignReference(composer, "draftInput", draftInput);
-        AssignReference(composer, "sendButton", send);
-        AssignReference(composer, "cancelButton", cancel);
-        AssignReference(composer, "statusText", status);
-        panel.gameObject.SetActive(false);
-        return composer;
     }
 
     /// <summary>

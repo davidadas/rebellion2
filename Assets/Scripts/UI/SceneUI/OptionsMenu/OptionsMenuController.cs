@@ -286,7 +286,8 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
                 _statusIsError || recoveryMessage != null,
                 canLoad: _allowSaveLoad,
                 inputSettings: _settingsSession.Input,
-                inTacticalCombat: _inTacticalCombat
+                inTacticalCombat: _inTacticalCombat,
+                chatSoundsEnabled: _settingsSession.Audio.ChatSoundsEnabled
             )
         );
     }
@@ -680,6 +681,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         target.TacticalToggleRequested += HandleTacticalToggle;
         target.GameplayToggleRequested += HandleGameplayToggle;
         target.AnalyticsToggleRequested += HandleAnalyticsToggle;
+        target.ChatSoundsToggleRequested += HandleChatSoundsToggle;
         target.UserInterfaceToggleRequested += HandleUserInterfaceToggle;
         target.IdleBarLocationRequested += HandleIdleBarLocationRequested;
         target.GameLaunchSpeedRequested += HandleGameLaunchSpeedRequested;
@@ -1348,6 +1350,15 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     }
 
     /// <summary>
+    /// Toggles received chat sounds and refreshes their displayed state.
+    /// </summary>
+    private void HandleChatSoundsToggle()
+    {
+        _settingsSession.ToggleChatSounds();
+        MarkDirty();
+    }
+
+    /// <summary>
     /// Toggles analytics collection and marks settings dirty.
     /// </summary>
     private void HandleAnalyticsToggle()
@@ -1499,6 +1510,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         destroyed.TacticalToggleRequested -= HandleTacticalToggle;
         destroyed.GameplayToggleRequested -= HandleGameplayToggle;
         destroyed.AnalyticsToggleRequested -= HandleAnalyticsToggle;
+        destroyed.ChatSoundsToggleRequested -= HandleChatSoundsToggle;
         destroyed.UserInterfaceToggleRequested -= HandleUserInterfaceToggle;
         destroyed.IdleBarLocationRequested -= HandleIdleBarLocationRequested;
         destroyed.GameLaunchSpeedRequested -= HandleGameLaunchSpeedRequested;

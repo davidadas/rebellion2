@@ -41,6 +41,91 @@ namespace Rebellion.Tests.UI.Components
         }
 
         [Test]
+        public void ApplySourceLayout_WindowCoordinates_PreservesTheChildPositionWhenItsParentMoves()
+        {
+            GameObject window = new("Window", typeof(RectTransform));
+            _image.transform.SetParent(window.transform, false);
+            _text.transform.SetParent(_image.transform, false);
+            UILayout.SetSourceRect(_image.rectTransform, 20, 30, 200, 100);
+            UILayout.SetSourceRect(_text.rectTransform, 5, 7, 70, 20);
+            Dictionary<RectTransform, RectInt> rectangles = new();
+            SourceRectLayout layout = new()
+            {
+                X = 50,
+                Y = 60,
+                Width = 100,
+                Height = 40,
+            };
+            try
+            {
+                UILayout.ApplySourceLayout(
+                    _text.rectTransform,
+                    layout,
+                    rectangles,
+                    window.transform
+                );
+                Assert.That(
+                    UILayout.GetSourceRect(_text.rectTransform).position,
+                    Is.EqualTo(new Vector2Int(30, 30))
+                );
+                UILayout.SetSourcePosition(_image.rectTransform, 30, 40);
+                UILayout.ApplySourceLayout(
+                    _text.rectTransform,
+                    layout,
+                    rectangles,
+                    window.transform
+                );
+                Assert.That(
+                    UILayout.GetSourceRect(_text.rectTransform, window.transform),
+                    Is.EqualTo(new RectInt(50, 60, 100, 40))
+                );
+                UILayout.ApplySourceLayout(_text.rectTransform, null, rectangles, window.transform);
+                Assert.That(
+                    UILayout.GetSourceRect(_text.rectTransform),
+                    Is.EqualTo(new RectInt(5, 7, 70, 20))
+                );
+            }
+            finally
+            {
+                _text.transform.SetParent(null, false);
+                _image.transform.SetParent(null, false);
+                UnityEngine.Object.DestroyImmediate(window);
+            }
+        }
+
+        [Test]
+        public void ApplyTextLayout_ConfiguredThenCleared_RestoresAuthoredBoundsAndWrapping()
+        {
+            UILayout.SetSourceRect(_text.rectTransform, 10, 20, 200, 40);
+            _text.overflowMode = TextOverflowModes.Overflow;
+            _text.textWrappingMode = TextWrappingModes.NoWrap;
+            Dictionary<RectTransform, RectInt> rectangles = new();
+            Dictionary<TMP_Text, (TextOverflowModes Overflow, TextWrappingModes Wrapping)> modes =
+                new();
+            UILayout.ApplyTextLayout(
+                _text,
+                new SourceRectLayout
+                {
+                    X = 30,
+                    Y = 40,
+                    Width = 100,
+                    Height = 60,
+                },
+                rectangles,
+                modes
+            );
+            Assert.That(_text.overflowMode, Is.EqualTo(TextOverflowModes.Ellipsis));
+            Assert.That(_text.textWrappingMode, Is.EqualTo(TextWrappingModes.Normal));
+            UILayout.ApplyTextLayout(_text, null, rectangles, modes);
+            Assert.That(
+                UILayout.GetSourceRect(_text.rectTransform),
+                Is.EqualTo(new RectInt(10, 20, 200, 40))
+            );
+            Assert.That(_text.overflowMode, Is.EqualTo(TextOverflowModes.Overflow));
+            Assert.That(_text.textWrappingMode, Is.EqualTo(TextWrappingModes.NoWrap));
+        }
+
+        [Test]
         public void ArrangeWrappingRow_NarrowContainer_WrapsWholeControlsWithoutChangingTheirWidths()
         {
             var items = new[]

@@ -89,12 +89,64 @@ public sealed class ContentPackEditorProject : IDisposable
     /// <summary>
     /// Restores settings and artwork to their last successful save.
     /// </summary>
-    public void DiscardChanges()
+    public void DiscardChanges() => DiscardChanges(false);
+
+    /// <summary>
+    /// Discards editor settings after the user chooses how to handle applied artwork.
+    /// </summary>
+    /// <param name="keepArtworkOnDisk">Whether to keep current artwork files on disk.</param>
+    internal void DiscardChanges(bool keepArtworkOnDisk)
     {
         RestoreDocumentSave();
-        history.DiscardChanges();
+        history.DiscardChanges(keepArtworkOnDisk);
         catalogs = null;
         RefreshDefinition();
+    }
+
+    /// <summary>
+    /// Loads the file from disk and retains pending edits to other documents.
+    /// </summary>
+    /// <param name="document">The project-owned document to replace.</param>
+    /// <param name="diskDocuments">The loaded document and its refreshed registrations.</param>
+    /// <param name="definition">The pack definition when refreshing document registrations.</param>
+    internal void ReloadDocument(
+        ContentPackEditorDocument document,
+        IReadOnlyList<ContentPackEditorDocument> diskDocuments,
+        ContentPackDefinition definition = null
+    )
+    {
+        if (!documents.Contains(document))
+            throw new ArgumentException(
+                "The file is no longer open in this project.",
+                nameof(document)
+            );
+        Dictionary<ContentPackEditorDocument, ContentPackEditorDocumentState> savePoints = null;
+        List<ContentPackEditorDocument> updated;
+        if (definition == null)
+        {
+            ContentPackEditorDocument disk = diskDocuments.Single(item =>
+                item.Address == document.Address
+            );
+            updated = documents.ConvertAll(item => item == document ? disk : item);
+        }
+        else
+        {
+            var merged = diskDocuments.ToDictionary(item => item.Address, StringComparer.Ordinal);
+            foreach (ContentPackEditorDocument pending in documents)
+            {
+                if (pending == document || !pending.IsDirty)
+                    continue;
+                if (!merged.TryGetValue(pending.Address, out ContentPackEditorDocument fresh))
+                    merged[pending.Address] = pending;
+                else if (fresh != pending)
+                    (savePoints ??= new())[fresh] = fresh.ReapplyDraft(pending);
+            }
+            updated = merged.Values.ToList();
+        }
+        history.ReloadDocuments(updated, savePoints);
+        documents = updated;
+        Definition = definition ?? Definition;
+        catalogs = null;
     }
 
     /// <summary>

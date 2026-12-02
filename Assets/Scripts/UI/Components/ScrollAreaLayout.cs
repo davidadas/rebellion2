@@ -67,10 +67,12 @@ public sealed class ScrollAreaLayout : MonoBehaviour
     }
 
     /// <summary>
-    /// Reserves space to the left of or above the scrolling controls in the same pane.
+    /// Reserves space for fixed controls beside or above the scrolling viewport.
     /// </summary>
+    /// <param name="inset">The nonnegative left and top offsets in layout coordinates.</param>
     public void SetViewportInset(Vector2 inset)
     {
+        inset = Vector2.Max(Vector2.zero, inset);
         if (viewportInset == inset)
             return;
         viewportInset = inset;

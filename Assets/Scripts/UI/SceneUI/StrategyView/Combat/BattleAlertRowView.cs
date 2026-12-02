@@ -40,11 +40,15 @@ public sealed class BattleAlertRowView : MonoBehaviour
 
         VerifyReferences();
         RectInt rowRect = UILayout.GetSourceRect(transform as RectTransform);
+        int gap = Mathf.RoundToInt(iconTextGap);
+        RectInt availableIconSlot = iconSlotRect;
+        availableIconSlot.width = Math.Min(iconSlotRect.width, rowRect.width - gap - 1);
         Vector2Int iconSize =
             data.IconTexture == null
                 ? Vector2Int.zero
-                : UILayout.GetFittedImageSize(data.IconTexture, iconSlotRect);
-        int gap = iconSize.x == 0 ? 0 : Mathf.RoundToInt(iconTextGap);
+                : UILayout.GetFittedImageSize(data.IconTexture, availableIconSlot);
+        if (iconSize.x == 0)
+            gap = 0;
         float preferredTextWidth = textField
             .GetPreferredValues(data.Text, rowRect.width, textSlotRect.height)
             .x;
@@ -53,8 +57,8 @@ public sealed class BattleAlertRowView : MonoBehaviour
         int contentWidth = iconSize.x + gap + textWidth;
         int contentX = Math.Max(0, (rowRect.width - contentWidth) / 2);
 
-        UILayout.SetImageTexture(iconImage, data.IconTexture);
-        if (data.IconTexture != null)
+        UILayout.SetImageTexture(iconImage, iconSize.x > 0 ? data.IconTexture : null);
+        if (iconSize.x > 0)
         {
             UILayout.SetSourceRect(
                 iconImage.rectTransform,

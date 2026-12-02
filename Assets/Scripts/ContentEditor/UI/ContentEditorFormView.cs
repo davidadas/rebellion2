@@ -302,6 +302,10 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     public bool HasOpenChoice =>
         generationTask.IsExpanded
         || artworkViewSelector.IsExpanded
+        || interfaceScopeSelector.IsExpanded
+        || interfaceElementSelector.IsExpanded
+        || interfaceWindowSelector.IsExpanded
+        || interfaceStateSelector.IsExpanded
         || setupCollections.Any(view => view.gameObject.activeSelf && view.HasOpenChoice)
         || collectionDropdown.IsExpanded
         || shipDesignDropdown.IsExpanded
@@ -331,6 +335,14 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             || setupCollectionTemplate == null
             || setupUnitsTemplate == null
             || artworkViewSelector == null
+            || interfaceScopeSelector == null
+            || interfaceOpenButton == null
+            || interfaceSharedHeaderButton == null
+            || interfaceWorkspace == null
+            || interfaceElementSelector == null
+            || interfaceWindowSelector == null
+            || interfaceStateSelector == null
+            || interfacePaneButton == null
             || artworkSectorPreview == null
             || artworkWindowPreview == null
             || artworkDisabledWindowPreview == null
@@ -360,6 +372,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             || stateBackgroundToggle == null
         )
             throw new MissingReferenceException(name + " has incomplete form references.");
+        BindMessageBrowser();
         bound = true;
         generationTask.onValueChanged.AddListener(SelectGenerationTask);
         if (modelPreview != null && resetModelViewButton != null)
@@ -390,6 +403,13 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         curveDropdown.onValueChanged.AddListener(SelectCurve);
         addScoreButton.onClick.AddListener(AddScore);
         artworkViewSelector.onValueChanged.AddListener(SelectFactionArtworkCategory);
+        interfaceScopeSelector.onValueChanged.AddListener(SelectInterfaceScope);
+        interfaceOpenButton.onClick.AddListener(OpenInterfaceWorkspace);
+        interfaceSharedHeaderButton.onClick.AddListener(OpenSharedInterfaceHeader);
+        interfaceElementSelector.onValueChanged.AddListener(SelectInterfaceElement);
+        interfaceWindowSelector.onValueChanged.AddListener(SelectInterfacePanel);
+        interfaceStateSelector.onValueChanged.AddListener(SelectInterfaceState);
+        interfacePaneButton.onClick.AddListener(ToggleInterfacePane);
         artworkSectorPreview.ArtworkOpened += OpenWindowArtwork;
         artworkSectorPreview.ArtworkMoved += MoveWindowArtwork;
         artworkWindowPreview.ArtworkOpened += OpenWindowArtwork;
@@ -411,6 +431,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     {
         if (!bound)
             return;
+        messageSearch.onValueChanged.RemoveListener(SearchMessages);
+        messageList.Clear();
         generationTask.onValueChanged.RemoveListener(SelectGenerationTask);
         if (modelPreview != null && resetModelViewButton != null)
         {
@@ -437,6 +459,13 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         curveDropdown.onValueChanged.RemoveListener(SelectCurve);
         addScoreButton.onClick.RemoveListener(AddScore);
         artworkViewSelector.onValueChanged.RemoveListener(SelectFactionArtworkCategory);
+        interfaceScopeSelector.onValueChanged.RemoveListener(SelectInterfaceScope);
+        interfaceOpenButton.onClick.RemoveListener(OpenInterfaceWorkspace);
+        interfaceSharedHeaderButton.onClick.RemoveListener(OpenSharedInterfaceHeader);
+        interfaceElementSelector.onValueChanged.RemoveListener(SelectInterfaceElement);
+        interfaceWindowSelector.onValueChanged.RemoveListener(SelectInterfacePanel);
+        interfaceStateSelector.onValueChanged.RemoveListener(SelectInterfaceState);
+        interfacePaneButton.onClick.RemoveListener(ToggleInterfacePane);
         artworkSectorPreview.ArtworkOpened -= OpenWindowArtwork;
         artworkSectorPreview.ArtworkMoved -= MoveWindowArtwork;
         artworkWindowPreview.ArtworkOpened -= OpenWindowArtwork;
@@ -499,6 +528,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             showStateArtworkBackground = true;
             artworkStateSize = 0;
         }
+        if (value != project || page?.Key != selectedPage?.Key)
+            messageSearch.SetTextWithoutNotify(string.Empty);
         project = value;
         assets = contentAssets;
         selectedRecord = record;
@@ -588,6 +619,9 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// </summary>
     public void Clear()
     {
+        HideInterfaceWorkspace();
+        HideMessageBrowser();
+        messageSearch.SetTextWithoutNotify(string.Empty);
         videoStills?.Clear();
         videoResolutions = null;
         ClearMainMenuPreview();
@@ -641,6 +675,17 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         selectedRecord = null;
         selectedPage = null;
         catalogs = Array.Empty<ContentPackEditorCatalog>();
+        interfaceThemes = Array.Empty<ContentPackEditorRecord>();
+        interfaceThemeKey = null;
+        interfaceElements = Array.Empty<ContentPackEditorField[]>();
+        interfaceSharedControls = Array.Empty<(Graphic, ContentEditorArtworkPlacement)>();
+        interfaceRegions = Array.Empty<(string, string, RectInt, ContentPackEditorField[])>();
+        foreach (ContentEditorArtworkEditTarget target in interfaceRegionTargets)
+        {
+            target.Clear();
+            target.gameObject.SetActive(false);
+        }
+        interfaceSelectionOwner = null;
         probabilityGrid = null;
     }
 
@@ -662,6 +707,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <returns>Whether the field has a visible control in the current form.</returns>
     public bool FocusField(ContentPackEditorField field, string validationError = null)
     {
+        if (selectedPage?.InterfaceCategory != null)
+            SelectInterfaceArtwork(field);
         if (IsMissionReportSection)
         {
             ContentEditorMissionReport report = ActiveMissionPage.MissionReports.FirstOrDefault(
@@ -688,6 +735,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         if (item != null && selectedCollection != item)
         {
             selectedCollection = item;
+            if (IsFactionMessages)
+                messageSearch.SetTextWithoutNotify(string.Empty);
             RenderFields(true);
         }
         ContentEditorFieldView row = fieldViews.SingleOrDefault(item =>
@@ -974,7 +1023,14 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <summary>
     /// Publishes a committed field without owning workspace selection.
     /// </summary>
-    private void HandleFieldChanged() => Changed?.Invoke();
+    private void HandleFieldChanged()
+    {
+        if (IsFactionMessages)
+            RenderMessageList();
+        if (selectedPage?.InterfaceCategory != null)
+            RefreshInterfacePreview();
+        Changed?.Invoke();
+    }
 
     /// <summary>
     /// Refreshes the hardpoint controls and preview after a committed field edit.
@@ -1095,6 +1151,14 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             videoStills?.Clear();
             videoResolutions = null;
         }
+        if (!IsFactionMessages)
+            HideMessageBrowser();
+        bool sharedSectorLayout =
+            selectedPage?.Key == ContentEditorContentSections.PlanetSectorWindowPageKey
+            && section == "General";
+        if (sharedSectorLayout || selectedPage?.InterfaceCategory == null)
+            HideInterfaceWorkspace();
+        messagePreviewSlot.gameObject.SetActive(false);
         bool mainMenu =
             selectedPage?.Key == ContentEditorMainMenuSettings.PageKey && section == "General";
         if (!mainMenu)
@@ -1178,7 +1242,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             RenderMainMenu();
             return;
         }
-        if (selectedPage?.Key == ContentEditorContentSections.PlanetSectorWindowPageKey)
+        if (sharedSectorLayout)
         {
             RenderPlanetSectorWindow();
             return;
@@ -1186,6 +1250,11 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         if (selectedPage?.Key == ContentEditorContentSections.PlanetWindowHeaderPageKey)
         {
             RenderPlanetWindowHeader();
+            return;
+        }
+        if (selectedPage?.InterfaceCategory != null)
+        {
+            RenderInterfaceWorkspace();
             return;
         }
         if (selectedPage?.Key == ContentEditorContentSections.ConfirmationWindowPageKey)
@@ -1232,6 +1301,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 RenderFactionColors();
             else if (section == "Default backgrounds")
                 RenderFactionDefaultBackgrounds();
+            else if (section == "Messages")
+                RenderFactionMessages();
             else
                 RenderCombinedPage();
             return;
@@ -1239,6 +1310,11 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         if (selectedRecord.Kind == "GameGenerationConfig")
         {
             RenderGenerationSettings();
+            return;
+        }
+        if (selectedPage?.MissionID != null && section == "General")
+        {
+            RenderCombinedPage();
             return;
         }
         if (
@@ -4677,25 +4753,23 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     {
         previewPane.SetActive(false);
         float width = fieldScroll.ScrollArea.ViewportWidth;
-        bool neutral = selectedPage.Key == ContentEditorContentSections.NeutralThemePageKey;
+        ContentPackEditorRecord theme = GetInterfaceTheme();
+        bool neutral =
+            theme != null
+            && FactionThemes.IsNeutral(theme.Element.Element("FactionInstanceID")?.Value);
+        bool workspace = selectedPage.InterfaceCategory != null;
+        IReadOnlyList<ContentPackEditorField> availableFields = workspace
+            ? theme?.GetFields()
+            : selectedPage.Fields;
         IEnumerable<string> categoryNames = ContentEditorContentSections.FactionArtworkCategories;
-        if (neutral)
-            categoryNames = categoryNames
-                .Concat(
-                    new[]
-                    {
-                        "Galaxy map icons",
-                        "Other artwork",
-                        ContentEditorContentSections.FacilityResearchIconsArtworkCategory,
-                    }
-                )
-                .OrderBy(name => name, StringComparer.Ordinal);
+        if (workspace)
+            categoryNames = new[] { selectedPage.InterfaceCategory };
         var categories = categoryNames
             .Select(name => new
             {
                 Name = name,
-                Fields = selectedPage
-                    .Fields.Where(field =>
+                Fields = (availableFields ?? Array.Empty<ContentPackEditorField>())
+                    .Where(field =>
                         ContentEditorContentSections.IsFactionInterfaceField(field, neutral)
                         && ContentEditorContentSections.FactionArtworkCategory(field, neutral)
                             == name
@@ -4704,8 +4778,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             })
             .Where(category => category.Fields.Length > 0)
             .ToArray();
-        int y = 4;
         int labelIndex = 0;
+        int y = theme == null ? 4 : PlaceInterfaceScope(theme, width, ref labelIndex);
         if (categories.Length == 0)
         {
             y += PlaceLabel(
@@ -4726,11 +4800,12 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 && categories.Any(category => category.Name == _defaultFactionArtworkCategory)
                     ? _defaultFactionArtworkCategory
                     : categories[0].Name;
-        y = PlaceFactionArtworkViewSelector(
-            categories.Select(category => category.Name).ToArray(),
-            y,
-            width
-        );
+        if (!workspace)
+            y = PlaceFactionArtworkViewSelector(
+                categories.Select(category => category.Name).ToArray(),
+                y,
+                width
+            );
         var category = categories.Single(category =>
             category.Name == selectedFactionArtworkCategory
         );
@@ -4793,9 +4868,9 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             );
         }
 
-        ContentPackEditorField[] fields = neutral
-            ? visibleFields.Concat(category.Fields.Except(visibleFields)).ToArray()
-            : visibleFields;
+        ContentPackEditorField[] fields = visibleFields
+            .Concat(category.Fields.Except(visibleFields))
+            .ToArray();
         var rows = fields.Select(
             (field, index) =>
             {
@@ -4808,7 +4883,14 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                     && (sector || window)
                 )
                     sections = sections.Prepend("More artwork for this view").ToArray();
-                return new InterfaceArtworkRow(field.Caption, field, sections: sections);
+                return new InterfaceArtworkRow(
+                    field.Caption,
+                    field,
+                    stockTexture: category.Name == "Common controls"
+                        ? ResolveArtworkTexture(field)
+                        : null,
+                    sections: sections
+                );
             }
         );
         y = PlaceInterfaceArtworkRows(rows, y, width, ref labelIndex);
@@ -4894,24 +4976,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         bool showWindowControls = false
     )
     {
-        ContentPackEditorRecord sector = catalogs
-            .Where(catalog => catalog.IsMap)
-            .SelectMany(catalog => catalog.Records)
-            .Where(record => record.Kind == "PlanetSector" && record.Planets.Count > 0)
-            .Where(record =>
-                record.Planets.All(planet =>
-                    planet
-                        .Element.Element("PlanetIconPath")
-                        ?.Value.Contains("asteroid", StringComparison.OrdinalIgnoreCase) != true
-                )
-            )
-            .OrderBy(record => record.Planets.Count < 3)
-            .ThenBy(record => record.Planets.Count)
-            .ThenBy(record => record.Name, StringComparer.Ordinal)
-            .FirstOrDefault();
-        ContentPackEditorRecord theme = selectedPage.RelatedRecords.FirstOrDefault(record =>
-            record.Kind == "FactionTheme"
-        );
+        ContentPackEditorRecord sector = GetInterfacePreviewSector();
+        ContentPackEditorRecord theme = GetInterfaceTheme();
         if (sector == null || theme == null && !showWindowControls)
         {
             return y
@@ -5004,7 +5070,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         int y = 4;
         y +=
             PlaceLabel(
-                "Click Swap or Close to select it. Drag or use the arrow keys or WASD to move it.",
+                "Applies to all factions. Drag Swap or Close to move it, or select it and use the arrow keys.",
                 label++,
                 4,
                 y,
@@ -5347,9 +5413,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <returns>The first position below the enlarged preview and its instruction.</returns>
     private int PlaceArtworkWindowPreview(string category, int y, float width, ref int labelIndex)
     {
-        ContentPackEditorRecord theme = selectedPage.RelatedRecords.FirstOrDefault(record =>
-            record.Kind == "FactionTheme"
-        );
+        ContentPackEditorRecord theme = GetInterfaceTheme();
         if (theme == null)
             return y;
 
@@ -5359,9 +5423,9 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
 
         ContentPackEditorField[] themeFields = theme
             .GetFields()
-            .Concat(selectedPage.Fields.Where(field => field.Record.Kind == "FactionTheme"))
+            .Concat(selectedPage.Fields.Where(field => field.Record.Key == theme.Key))
             .ToArray();
-        bool neutral = selectedPage.Key == ContentEditorContentSections.NeutralThemePageKey;
+        bool neutral = FactionThemes.IsNeutral(theme.Element.Element("FactionInstanceID")?.Value);
         ContentPackEditorField[] surfaceFields = themeFields
             .Where(field =>
                 ContentEditorContentSections.IsFactionInterfaceField(field, neutral)
@@ -5848,6 +5912,10 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         artworkFieldTops.Clear();
         mainMenuThumbnails.Clear();
         artworkViewSelector.gameObject.SetActive(false);
+        interfaceScopeSelector.gameObject.SetActive(false);
+        interfaceWorkspace.gameObject.SetActive(false);
+        interfaceOpenButton.gameObject.SetActive(false);
+        interfaceSharedHeaderButton.gameObject.SetActive(false);
         ArtworkViewOptions = Array.Empty<string>();
         artworkSectorPreview.Clear();
         RawImage backdrop = artworkSectorPreview.GetComponent<RawImage>();
@@ -5871,15 +5939,14 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             imageIndex = 0;
         bool collection =
             selectedPage.Key.StartsWith("factions/", StringComparison.Ordinal)
-            && section is "Messages" or "Ship names";
-        string itemName = section == "Messages" ? "Message" : "NamePool";
+            && section == "Ship names";
         if (collection)
         {
             collectionItems = selectedPage
                 .Fields.Select(field =>
                     field
                         .XmlElement.AncestorsAndSelf()
-                        .FirstOrDefault(element => element.Name.LocalName == itemName)
+                        .FirstOrDefault(element => element.Name.LocalName == "NamePool")
                 )
                 .Where(item => item != null)
                 .Distinct()
@@ -5887,17 +5954,13 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             if (!collectionItems.Contains(selectedCollection))
                 selectedCollection = collectionItems.FirstOrDefault();
             addMessageButton.gameObject.SetActive(true);
-            addMessageButton.GetComponentInChildren<TMP_Text>().text =
-                section == "Messages" ? "Add starting message" : "Add ship name pool";
-            addMessageButton.gameObject.name =
-                section == "Messages" ? "AddFactionMessage" : "AddShipNamePool";
+            addMessageButton.GetComponentInChildren<TMP_Text>().text = "Add ship name pool";
+            addMessageButton.gameObject.name = "AddShipNamePool";
             UILayout.SetSourceRect((RectTransform)addMessageButton.transform, 4, 0, 190, 32);
             y =
                 44
                 + PlaceLabel(
-                    section == "Messages"
-                        ? "Messages shown when a new game starts."
-                        : "Select a pool to edit its ship names.",
+                    "Select a pool to edit its ship names.",
                     headingIndex++,
                     4,
                     44,
@@ -5910,15 +5973,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 collectionDropdown.ClearOptions();
                 collectionDropdown.AddOptions(
                     collectionItems
-                        .Select(item =>
-                            itemName == "Message"
-                                ? (
-                                    item.Element("Title")?.Value is { Length: > 0 } title
-                                        ? title
-                                        : "Untitled message"
-                                )
-                                : "Pool " + item.Element("NamePoolID")?.Value
-                        )
+                        .Select(item => "Pool " + item.Element("NamePoolID")?.Value)
                         .ToList()
                 );
                 collectionDropdown.SetValueWithoutNotify(
@@ -5929,24 +5984,14 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                     (RectTransform)collectionDropdown.transform,
                     4,
                     y,
-                    Mathf.RoundToInt(width - (section == "Messages" ? 152 : 8)),
-                    34
-                );
-                removeMessageButton.gameObject.SetActive(section == "Messages");
-                UILayout.SetSourceRect(
-                    (RectTransform)removeMessageButton.transform,
-                    Mathf.RoundToInt(width - 140),
-                    y,
-                    132,
+                    Mathf.RoundToInt(width - 8),
                     34
                 );
                 y += 50;
             }
             else
                 y += PlaceLabel(
-                    section == "Messages"
-                        ? "No starting messages. Add one to get started."
-                        : "No ship name pools. Add one to get started.",
+                    "No ship name pools. Add one to get started.",
                     headingIndex++,
                     4,
                     y,
@@ -5977,6 +6022,12 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                     ? (selectedPage.MissionID == null ? record.Name : record.Catalog.Faction)
                         + " encyclopedia"
                 : record.Kind == "GameConfig" ? "Mission rules"
+                : record.Kind == "FactionTheme" && selectedPage.MissionID != null
+                    ? FactionThemes.IsNeutral(record.Element.Element("FactionInstanceID")?.Value)
+                            ? "Default artwork"
+                        : record.Catalog.Faction + " artwork"
+                : record.Kind == "FactionTheme" && selectedPage.Key == "galaxy/map-icons"
+                    ? "Map icons"
                 : record.Kind == "FactionTheme" ? "Theme settings"
                 : record.Element.Element("FactionDataPath") != null ? "Content files"
                 : section;
@@ -6044,7 +6095,11 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                         false,
                         field.HelpText
                     );
-                if (section is "Artwork" or "Default backgrounds")
+                if (
+                    section is "Artwork" or "Default backgrounds"
+                    || record.Kind == nameof(FactionTheme)
+                        && field.MediaType == ContentPackEditorMediaType.Image
+                )
                     y = PlaceArtworkImagePreview(field, y, width, ref imageIndex, ref headingIndex);
                 y += PlaceField(
                     field,
@@ -6055,7 +6110,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                     stacked ? 0 : Mathf.Min(280, width * 0.45f)
                 );
             }
-            if (collection && itemName == "NamePool")
+            if (collection)
                 y = PlaceShipNameAssignment(
                     record,
                     y + 12,

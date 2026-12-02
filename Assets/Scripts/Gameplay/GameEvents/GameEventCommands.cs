@@ -644,8 +644,25 @@ namespace Rebellion.Gameplay.GameEvents
                     sourceEventInstanceID: gameEvent?.InstanceID,
                     sourceKind: "Event"
                 );
+            bool deferEmptySelection =
+                gameEvent.Schedule is GameEventSchedule recurringSchedule
+                && IsRecurring(recurringSchedule);
             foreach (GameBinding binding in gameEvent.Bindings)
-                GameBindingResolver.Bind(binding, _game, _provider, context);
+            {
+                if (!deferEmptySelection)
+                {
+                    GameBindingResolver.Bind(binding, _game, _provider, context);
+                    continue;
+                }
+
+                if (GameBindingResolver.TryBind(binding, _game, _provider, context))
+                    continue;
+
+                if (_game.CurrentTick >= state.NextEligibleTick)
+                    RearmRecurringSchedule(gameEvent, state);
+                results = new List<GameResult>();
+                return false;
+            }
             if (ShouldCompleteSchedule(gameEvent, state, context))
             {
                 results = new List<GameResult>();
@@ -682,11 +699,22 @@ namespace Rebellion.Gameplay.GameEvents
             bool isComplete =
                 HasReachedMaximumActivations(gameEvent, eventState) || state.IsComplete;
             if (!isComplete)
-            {
-                GetRepeatRange(gameEvent, out int minimum, out int maximum);
-                state.NextEligibleTick = _game.CurrentTick + RollRange(minimum, maximum);
-            }
+                RearmRecurringSchedule(gameEvent, state);
             return true;
+        }
+
+        /// <summary>
+        /// Schedules the next attempt for an incomplete recurring event.
+        /// </summary>
+        /// <param name="gameEvent">The recurring event definition.</param>
+        /// <param name="state">The runtime schedule state to update.</param>
+        private void RearmRecurringSchedule(GameEvent gameEvent, GameEventState state)
+        {
+            if (gameEvent.Schedule == null || !IsRecurring(gameEvent.Schedule))
+                return;
+
+            GetRepeatRange(gameEvent, out int minimum, out int maximum);
+            state.NextEligibleTick = _game.CurrentTick + RollRange(minimum, maximum);
         }
 
         /// <summary>

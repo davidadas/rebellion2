@@ -273,12 +273,14 @@ namespace Rebellion.Gameplay
         /// <param name="destinations">Candidate destinations in preference order.</param>
         /// <param name="sourceEventInstanceID">The event requesting movement, when applicable.</param>
         /// <param name="reactions">The result collection receiving accepted movement outcomes.</param>
+        /// <param name="scriptedDeparture">The officers' shared departure planet, when supplied by a script.</param>
         /// <returns>True when a destination accepted and received the movement request.</returns>
         internal bool TryRequestMove(
             IReadOnlyList<IMovable> units,
             IReadOnlyList<ContainerNode> destinations,
             string sourceEventInstanceID,
-            List<GameResult> reactions
+            List<GameResult> reactions,
+            Planet scriptedDeparture = null
         )
         {
             if (units == null || units.Count == 0 || destinations == null)
@@ -295,7 +297,8 @@ namespace Rebellion.Gameplay
                         destination,
                         reactions,
                         out rejectionReason,
-                        sourceEventInstanceID
+                        sourceEventInstanceID,
+                        scriptedDeparture
                     )
                 )
                     return true;
@@ -1236,13 +1239,15 @@ namespace Rebellion.Gameplay
         /// <param name="results">The collection receiving movement results.</param>
         /// <param name="rejectionReason">The reason validation rejected the order, or null when accepted.</param>
         /// <param name="sourceEventInstanceID">The event that requested the movement, if any.</param>
+        /// <param name="scriptedDeparture">The officers' shared departure planet, when supplied by a script.</param>
         /// <returns>True when the movement group was accepted.</returns>
         private bool TryExecuteMoveGroupClearingWaypoints(
             List<IMovable> units,
             ContainerNode destination,
             ICollection<GameResult> results,
             out string rejectionReason,
-            string sourceEventInstanceID = null
+            string sourceEventInstanceID = null,
+            Planet scriptedDeparture = null
         )
         {
             if (
@@ -1251,7 +1256,8 @@ namespace Rebellion.Gameplay
                     destination,
                     results,
                     out rejectionReason,
-                    sourceEventInstanceID
+                    sourceEventInstanceID,
+                    scriptedDeparture
                 )
             )
                 return false;
@@ -1270,13 +1276,15 @@ namespace Rebellion.Gameplay
         /// <param name="results">The collection receiving movement results.</param>
         /// <param name="rejectionReason">The reason validation rejected the order, or null when accepted.</param>
         /// <param name="sourceEventInstanceID">The event that requested the movement, if any.</param>
+        /// <param name="scriptedDeparture">The officers' shared departure planet, when supplied by a script.</param>
         /// <returns>True when the movement group was accepted.</returns>
         private bool TryExecuteMoveGroup(
             List<IMovable> units,
             ContainerNode destination,
             ICollection<GameResult> results,
             out string rejectionReason,
-            string sourceEventInstanceID = null
+            string sourceEventInstanceID = null,
+            Planet scriptedDeparture = null
         )
         {
             rejectionReason = null;
@@ -1289,12 +1297,17 @@ namespace Rebellion.Gameplay
                     units,
                     destination,
                     out List<ContainerNode> destinations,
-                    out rejectionReason
+                    out rejectionReason,
+                    scriptedDeparture
                 )
             )
                 return false;
 
-            int groupTransitTicks = CalculateGroupTransitTicks(units, destinations);
+            int groupTransitTicks = CalculateGroupTransitTicks(
+                units,
+                destinations,
+                scriptedDeparture
+            );
             string movementGroupID = _game.GenerateRuntimeIdentifier();
             for (int index = 0; index < units.Count; index++)
             {
@@ -1310,7 +1323,8 @@ namespace Rebellion.Gameplay
                         out string moveRejectionReason,
                         movementGroupID,
                         sourceEventInstanceID,
-                        groupTransitTicks
+                        groupTransitTicks,
+                        scriptedDeparture: scriptedDeparture
                     )
                     && moveRejectionReason != null
                 )
@@ -1325,10 +1339,12 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="units">The validated movable units.</param>
         /// <param name="destinations">The resolved destination for each unit.</param>
+        /// <param name="scriptedDeparture">The officers' shared departure planet, when supplied by a script.</param>
         /// <returns>The longest individual transit duration in the group.</returns>
         private int CalculateGroupTransitTicks(
             IReadOnlyList<IMovable> units,
-            IReadOnlyList<ContainerNode> destinations
+            IReadOnlyList<ContainerNode> destinations,
+            Planet scriptedDeparture = null
         )
         {
             int personnelTravelTimePercent = MovementQueries.GetPersonnelGroupTravelTimePercent(
@@ -1341,16 +1357,19 @@ namespace Rebellion.Gameplay
                 ContainerNode destination = destinations[index];
                 if (
                     MovementQueries.IsManufacturingDestinationChange(unit)
-                    || ReferenceEquals(unit.GetParent(), destination)
+                    || (scriptedDeparture == null && ReferenceEquals(unit.GetParent(), destination))
                 )
                     continue;
 
-                Planet originPlanet = unit.GetParentOfType<Planet>();
+                Planet originPlanet = scriptedDeparture ?? unit.GetParentOfType<Planet>();
                 Planet destinationPlanet = MovementQueries.RequireDestinationPlanet(destination);
                 if (ReferenceEquals(originPlanet, destinationPlanet))
                     continue;
 
-                Point originPosition = unit.Movement?.CurrentPosition ?? originPlanet.GetPosition();
+                Point originPosition =
+                    scriptedDeparture?.GetPosition()
+                    ?? unit.Movement?.CurrentPosition
+                    ?? originPlanet.GetPosition();
                 groupTransitTicks = Math.Max(
                     groupTransitTicks,
                     _queries.CalculateTransitTicks(
@@ -2374,7 +2393,7 @@ namespace Rebellion.Gameplay
             if (string.IsNullOrEmpty(ownerID))
             {
                 unit.Movement = null;
-                GameLogger.Warning($"{unit.GetDisplayName()} has no owner — cannot evacuate.");
+                GameLogger.Warning($"{unit.GetDisplayName()} has no owner; cannot evacuate.");
                 return false;
             }
 
@@ -2759,6 +2778,7 @@ namespace Rebellion.Gameplay
         /// null to inspect the current planet state.
         /// </param>
         /// <param name="resolveEncounterOnArrival">Whether personnel resolve a hostile encounter at arrival.</param>
+        /// <param name="scriptedDeparture">The officers' shared departure planet, when supplied by a script.</param>
         /// <returns>True when the movement order was accepted; otherwise false.</returns>
         private bool ExecuteAcceptedMove(
             IMovable unit,
@@ -2769,7 +2789,8 @@ namespace Rebellion.Gameplay
             string sourceEventInstanceID = null,
             int? transitTicksOverride = null,
             bool? opposingBlockadeAtDeparture = null,
-            bool resolveEncounterOnArrival = false
+            bool resolveEncounterOnArrival = false,
+            Planet scriptedDeparture = null
         )
         {
             rejectionReason = null;
@@ -2798,17 +2819,24 @@ namespace Rebellion.Gameplay
                 return true;
             }
 
-            Point originPosition = unit.Movement?.CurrentPosition ?? originPlanet.GetPosition();
+            Planet departurePlanet = scriptedDeparture ?? originPlanet;
+            Point originPosition =
+                scriptedDeparture?.GetPosition()
+                ?? unit.Movement?.CurrentPosition
+                ?? originPlanet.GetPosition();
             int transitTicks =
                 transitTicksOverride
                 ?? _queries.CalculateTransitTicks(
                     unit,
                     originPosition,
-                    originPlanet,
+                    departurePlanet,
                     destinationPlanet
                 );
 
-            if (unit.GetParent() == destination)
+            if (
+                unit.GetParent() == destination
+                && (scriptedDeparture == null || scriptedDeparture == destinationPlanet)
+            )
             {
                 bool endedTransit = unit.Movement != null;
                 unit.Movement = null;
@@ -2827,7 +2855,7 @@ namespace Rebellion.Gameplay
                 return true;
             }
 
-            if (destinationPlanet == originPlanet)
+            if (destinationPlanet == departurePlanet)
             {
                 MoveNode(unit, destination, results);
                 ClaimUncolonizedDestinationFromRegiment(unit, destination, results);
@@ -2849,7 +2877,9 @@ namespace Rebellion.Gameplay
             }
 
             string previousLocationID =
-                unit.Movement?.PreviousLocationInstanceID ?? unit.ParentInstanceID;
+                scriptedDeparture?.InstanceID
+                ?? unit.Movement?.PreviousLocationInstanceID
+                ?? unit.ParentInstanceID;
             MoveNode(unit, destination, results);
             ClaimUncolonizedDestinationFromRegiment(unit, destination, results);
 
@@ -2870,7 +2900,7 @@ namespace Rebellion.Gameplay
                 new GameObjectEnrouteResult
                 {
                     GameObject = unit,
-                    PreviousPlanet = originPlanet,
+                    PreviousPlanet = departurePlanet,
                     Tick = _game.CurrentTick,
                 }
             );

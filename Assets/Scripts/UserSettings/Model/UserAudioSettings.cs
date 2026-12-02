@@ -11,6 +11,7 @@ public sealed class UserAudioSettings
     public float SfxVolume = 1f;
     public float AmbienceVolume = 1f;
     public float VideoVolume = 1f;
+    public bool ChatSoundsEnabled = true;
 
     /// <summary>
     /// Clamps volume settings to valid values.

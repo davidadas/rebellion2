@@ -45,6 +45,21 @@ public sealed class ContentEditorSectorPreview
     /// </summary>
     internal IReadOnlyList<ContentPackEditorField> RenderedFields => renderedFields;
 
+    internal bool SelectOnSingleClick { get; set; }
+
+    /// <summary>
+    /// Opens a represented icon immediately when this preview is used by the interface workspace.
+    /// </summary>
+    /// <param name="field">The selected icon setting.</param>
+    /// <returns>Whether the editor handled the selection.</returns>
+    internal bool TrySelectArtwork(ContentPackEditorField field)
+    {
+        if (!SelectOnSingleClick || field == null)
+            return false;
+        ArtworkOpened?.Invoke(field);
+        return true;
+    }
+
     /// <summary>
     /// Applies the pack's presentation to the same sector view used by the game.
     /// </summary>

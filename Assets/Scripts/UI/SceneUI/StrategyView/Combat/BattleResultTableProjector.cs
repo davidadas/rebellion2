@@ -262,7 +262,14 @@ internal sealed class BattleResultTableProjector
                         )
                         : null,
                     unit.Captured ? GetTexture(uiContext, unit.CapturedOverlayImagePath) : null,
-                    unit.ArtworkLayerOrder
+                    GameplayArtworkOrder.Resolve(
+                        unit.ArtworkLayerOrder,
+                        unit.Category
+                            is CombatReportUnitCategory.CapitalShip
+                                or CombatReportUnitCategory.Starfighter
+                            ? GameplayArtworkOrder.ShipDefault
+                            : null
+                    )
                 )
             );
         }
@@ -410,7 +417,7 @@ internal sealed class BattleResultTableProjector
                 GetWithdrawingOverlayTexture(uiContext, node, state),
                 GetDamagedOverlayTexture(uiContext, node, state),
                 unit.Captured ? GetTexture(uiContext, node.CapturedOverlayImagePath) : null,
-                node.ArtworkLayerOrder
+                GameplayArtworkLayout.GetUnitOrder(node)
             )
         );
     }

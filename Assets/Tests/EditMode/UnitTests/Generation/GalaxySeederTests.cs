@@ -177,7 +177,7 @@ namespace Rebellion.Tests.Generation
             Assert.AreEqual(
                 7,
                 empireOwned,
-                "Empire should own 7 planets (25% strong + 10% weak of 20) — the Weak half was previously dropped."
+                "Empire should own 7 planets (25% strong + 10% weak of 20); the Weak half was previously dropped."
             );
         }
 

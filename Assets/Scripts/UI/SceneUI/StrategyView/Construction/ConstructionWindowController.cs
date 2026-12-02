@@ -369,6 +369,11 @@ public sealed class ConstructionWindowController
             session.BuildCount,
             canStartSelections
         );
+        view.ApplyLayout(
+            getUIContext()
+                ?.GetTheme(session.Planet?.OwnerFactionId)
+                ?.StrategyWindows?.Facility?.ConstructionLayout
+        );
         view.Render(
             projector.CreateRenderData(
                 window.X,

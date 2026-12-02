@@ -9,7 +9,6 @@ using Rebellion.Game;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
-using Rebellion.Game.Messages;
 using Rebellion.Game.PlayerRequests;
 using Rebellion.Game.Results;
 using Rebellion.Game.ShipComponents;
@@ -173,49 +172,6 @@ namespace Rebellion.Tests.PlayerRequests
             );
             Assert.AreSame(battle, combat.ActiveTacticalCombat);
             Assert.IsTrue(combat.HasPendingDecision);
-        }
-
-        [TestCase("FNEMP1", "FNALL1")]
-        [TestCase("FNALL1", "FNEMP1")]
-        public void Execute_PeerChatDuringSharedBattle_DeliversWithoutReleasingCombat(
-            string sender,
-            string recipient
-        )
-        {
-            (SpaceCombatCommands combat, PendingCombatResult pending, _, _) =
-                PrepareTacticalRequestEncounter();
-            TacticalCombatSession battle = AdmitTacticalRequestBattle(pending);
-            int sentHistory = _game
-                .GetFactionByOwnerInstanceID(sender)
-                .Messages.Values.Sum(messages => messages.Count);
-            int receivedHistory = _game
-                .GetFactionByOwnerInstanceID(recipient)
-                .Messages[MessageType.Chat]
-                .Count;
-
-            PlayerRequestOutcome outcome = _executor.Execute(
-                sender,
-                new SendPeerChatRequest { Text = "Battle message" }
-            );
-
-            Assert.IsTrue(outcome.Accepted);
-            Assert.AreEqual(
-                receivedHistory + 1,
-                _game.GetFactionByOwnerInstanceID(recipient).Messages[MessageType.Chat].Count
-            );
-            Assert.AreEqual(
-                "Battle message",
-                _game.GetFactionByOwnerInstanceID(recipient).Messages[MessageType.Chat].Last().Body
-            );
-            Assert.AreEqual(
-                sentHistory,
-                _game
-                    .GetFactionByOwnerInstanceID(sender)
-                    .Messages.Values.Sum(messages => messages.Count)
-            );
-            Assert.AreSame(battle, combat.ActiveTacticalCombat);
-            Assert.IsTrue(combat.HasPendingDecision);
-            Assert.IsFalse(battle.IsComplete);
         }
 
         [TestCase("planet")]

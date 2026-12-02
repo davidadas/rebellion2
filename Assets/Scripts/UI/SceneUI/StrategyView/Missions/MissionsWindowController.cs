@@ -41,6 +41,7 @@ public sealed class MissionsWindowController : IStrategyContextMenuProvider, ICo
     private readonly Func<int, int, Vector2Int> getWindowPosition;
     private readonly Action markDirty;
     private readonly MissionsWindowProjector projector;
+    private readonly Func<UIContext> getUIContext;
     private readonly Dictionary<MissionsWindowView, MissionsWindowSession> sessions =
         new Dictionary<MissionsWindowView, MissionsWindowSession>();
     private readonly TargetingController targetingController;
@@ -69,6 +70,7 @@ public sealed class MissionsWindowController : IStrategyContextMenuProvider, ICo
     )
     {
         projector = new MissionsWindowProjector(getUIContext, findVisibleNode);
+        this.getUIContext = getUIContext;
         this.targetingController =
             targetingController ?? throw new ArgumentNullException(nameof(targetingController));
         this.windowLayer = windowLayer ?? throw new ArgumentNullException(nameof(windowLayer));
@@ -197,6 +199,9 @@ public sealed class MissionsWindowController : IStrategyContextMenuProvider, ICo
 
         MissionsWindowSession session = GetSession(view);
 
+        view.ApplyLayout(
+            getUIContext()?.GetPlayerFactionTheme()?.StrategyWindows?.Missions?.Layout
+        );
         view.Render(projector.Build(session, window, active));
     }
 

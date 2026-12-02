@@ -102,10 +102,11 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
     /// <summary>
     /// Ends continuous gestures before restoring the project's last saved settings and artwork.
     /// </summary>
-    public void DiscardChanges()
+    /// <param name="keepArtworkOnDisk">Whether to keep the artwork files already on disk.</param>
+    public void DiscardChanges(bool keepArtworkOnDisk = false)
     {
         session.EndMapEdit();
-        Project?.DiscardChanges();
+        Project?.DiscardChanges(keepArtworkOnDisk);
     }
 
     /// <summary>

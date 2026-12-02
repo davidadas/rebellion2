@@ -93,6 +93,67 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Fleet
         }
 
         [Test]
+        public void ApplyLayout_NarrowUnitList_KeepsTheWholeDetailCardInTheViewport()
+        {
+            _view.ApplyLayout(
+                new FleetWindowLayout
+                {
+                    UnitListArea = new SourceRectLayout
+                    {
+                        X = 104,
+                        Y = 125,
+                        Width = 60,
+                        Height = 166,
+                    },
+                }
+            );
+            _view.Render(
+                CreateRenderData(
+                    true,
+                    new[] { CreateFleetRow("Fleet", true) },
+                    new[] { CreateDetailItem("Ship") }
+                )
+            );
+
+            ScrollAreaView scroll = FindComponent<ScrollAreaView>("DetailItemsScrollArea");
+            RectInt card = FindDetailItems().Single().GetSelectionBounds();
+            Assert.LessOrEqual(card.xMax, scroll.ViewportWidth);
+        }
+
+        [Test]
+        public void ApplyLayout_BannerBoundsChange_AllLayersMoveAndReturnToTheirDefaults()
+        {
+            RectTransform[] layers =
+            {
+                FindComponent<RawImage>("BannerImage").rectTransform,
+                FindComponent<RawImage>("BannerEnrouteOverlayImage").rectTransform,
+                FindComponent<RawImage>("BannerDamagedOverlayImage").rectTransform,
+            };
+            RectInt[] authored = layers.Select(UILayout.GetSourceRect).ToArray();
+            RectInt bounds = new RectInt(120, 48, 75, 32);
+
+            _view.ApplyLayout(
+                new FleetWindowLayout
+                {
+                    BannerArea = new SourceRectLayout
+                    {
+                        X = bounds.x,
+                        Y = bounds.y,
+                        Width = bounds.width,
+                        Height = bounds.height,
+                    },
+                }
+            );
+
+            foreach (RectTransform layer in layers)
+                Assert.AreEqual(bounds, UILayout.GetSourceRect(layer));
+
+            _view.ApplyLayout(null);
+
+            CollectionAssert.AreEqual(authored, layers.Select(UILayout.GetSourceRect));
+        }
+
+        [Test]
         public void Render_TreeConnector_DrawsTwoContinuousSegments()
         {
             _view.Render(
@@ -775,22 +836,25 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Fleet
         [Test]
         public void Render_CustomArtworkThenDefault_RestoresBannerAndRowLayering()
         {
+            FleetWindowRenderData defaultData = CreateRenderData(
+                true,
+                new[] { CreateFleetRow("Default ship", true) },
+                Array.Empty<StrategyUnitCardRenderData>()
+            );
+            _view.Render(defaultData);
             string[] bannerOrder = FindObject("BannerImage")
                 .transform.parent.Cast<Transform>()
                 .Select(child => child.name)
                 .ToArray();
-            FleetListRowView template = _viewObject
-                .GetComponentsInChildren<FleetListRowView>(true)
-                .Single(row => row.name == "FleetListRowTemplate");
-            string[] rowOrder = FindRowObject(template, "IconImage")
+            string[] rowOrder = FindRowObject(FindFleetRows().Single(), "IconImage")
                 .transform.parent.Cast<Transform>()
                 .Select(child => child.name)
                 .ToArray();
             GameplayArtworkLayer[] custom =
             {
-                GameplayArtworkLayer.Damage,
-                GameplayArtworkLayer.Travel,
                 GameplayArtworkLayer.Entity,
+                GameplayArtworkLayer.Travel,
+                GameplayArtworkLayer.Damage,
                 GameplayArtworkLayer.Captured,
             };
             _view.Render(
@@ -802,23 +866,17 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Fleet
                 )
             );
 
-            Assert.Less(
+            Assert.Greater(
                 FindObject("BannerDamagedOverlayImage").transform.GetSiblingIndex(),
                 FindObject("BannerImage").transform.GetSiblingIndex()
             );
             FleetListRowView row = FindFleetRows().Single();
-            Assert.Less(
+            Assert.Greater(
                 FindRowObject(row, "DamagedOverlayImage").transform.GetSiblingIndex(),
                 FindRowObject(row, "IconImage").transform.GetSiblingIndex()
             );
 
-            _view.Render(
-                CreateRenderData(
-                    true,
-                    new[] { CreateFleetRow("Default ship", true) },
-                    Array.Empty<StrategyUnitCardRenderData>()
-                )
-            );
+            _view.Render(defaultData);
 
             CollectionAssert.AreEqual(
                 bannerOrder,
@@ -832,6 +890,52 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Fleet
                     .transform.parent.Cast<Transform>()
                     .Select(child => child.name)
             );
+        }
+
+        [Test]
+        public void Render_NarrowFleetStatusArtwork_FitsAtIconOrigin()
+        {
+            var statusTexture = new Texture2D(275, 113);
+            try
+            {
+                var renderRow = new FleetListRowRenderData(
+                    "Fleet",
+                    _texture,
+                    statusTexture,
+                    statusTexture,
+                    null,
+                    null,
+                    null,
+                    null
+                );
+                _view.Render(
+                    CreateRenderData(
+                        true,
+                        new[] { renderRow },
+                        Array.Empty<StrategyUnitCardRenderData>()
+                    )
+                );
+
+                FleetListRowView row = FindFleetRows().Single();
+                RectInt icon = UILayout.GetSourceRect(
+                    (RectTransform)FindRowObject(row, "IconImage").transform
+                );
+                var expected = new RectInt(icon.x, icon.y, 61, 25);
+                Transform travel = FindRowObject(row, "EnrouteOverlayImage").transform;
+                Transform damage = FindRowObject(row, "DamagedOverlayImage").transform;
+
+                Assert.AreEqual(expected, UILayout.GetSourceRect((RectTransform)travel));
+                Assert.AreEqual(expected, UILayout.GetSourceRect((RectTransform)damage));
+                Assert.Less(travel.GetSiblingIndex(), damage.GetSiblingIndex());
+                Assert.Less(
+                    damage.GetSiblingIndex(),
+                    FindRowObject(row, "IconImage").transform.GetSiblingIndex()
+                );
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(statusTexture);
+            }
         }
 
         /// <summary>

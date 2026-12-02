@@ -17,6 +17,9 @@ namespace Rebellion.Gameplay
     /// </summary>
     public sealed class MissionQueries
     {
+        internal static readonly IReadOnlyList<MissionEncounterPhase> DepartureEncounterPhases =
+            new[] { MissionEncounterPhase.DepartureStart, MissionEncounterPhase.DepartureComplete };
+
         private static readonly MissionEncounterPhase[] _unprotectedPhases =
         {
             MissionEncounterPhase.DepartureStart,
@@ -783,48 +786,33 @@ namespace Rebellion.Gameplay
             AddMissionOrigins(allDecoys, seenOrigins, origins);
             foreach (Planet origin in origins)
             {
-                List<IMissionParticipant> departingParticipants = new List<IMissionParticipant>();
-                foreach (IMissionParticipant participant in mainParticipants)
+                foreach (MissionEncounterPhase phase in DepartureEncounterPhases)
                 {
-                    if (participant.GetParentOfType<Planet>() == origin)
-                        departingParticipants.Add(participant);
+                    List<IMissionParticipant> departingParticipants = new();
+                    foreach (IMissionParticipant participant in mainParticipants)
+                    {
+                        if (IsAtDepartureCheckpoint(participant, origin, phase))
+                            departingParticipants.Add(participant);
+                    }
+                    if (
+                        !ApplyFoilEncounterOdds(
+                            mission,
+                            origin,
+                            objective,
+                            phase,
+                            departingParticipants,
+                            allDecoys,
+                            GetDepartureDecoyIndexes(allDecoys, origin, phase),
+                            observedDetectorSource,
+                            ref survivingByDecoyPool,
+                            ref reusableSurvival,
+                            minimumOverallProbability,
+                            objectiveSuccessProbability,
+                            reusableDecoys
+                        )
+                    )
+                        return null;
                 }
-                if (
-                    !ApplyFoilEncounterOdds(
-                        mission,
-                        origin,
-                        objective,
-                        MissionEncounterPhase.DepartureStart,
-                        departingParticipants,
-                        allDecoys,
-                        GetDecoyIndexesAtPlanet(allDecoys, origin),
-                        observedDetectorSource,
-                        ref survivingByDecoyPool,
-                        ref reusableSurvival,
-                        minimumOverallProbability,
-                        objectiveSuccessProbability,
-                        reusableDecoys
-                    )
-                )
-                    return null;
-                if (
-                    !ApplyFoilEncounterOdds(
-                        mission,
-                        origin,
-                        objective,
-                        MissionEncounterPhase.DepartureComplete,
-                        departingParticipants,
-                        allDecoys,
-                        GetDecoyIndexesAtPlanet(allDecoys, origin),
-                        observedDetectorSource,
-                        ref survivingByDecoyPool,
-                        ref reusableSurvival,
-                        minimumOverallProbability,
-                        objectiveSuccessProbability,
-                        reusableDecoys
-                    )
-                )
-                    return null;
             }
 
             IReadOnlyList<int> allDecoyIndexes = Enumerable.Range(0, allDecoys.Count).ToList();
@@ -1146,6 +1134,11 @@ namespace Rebellion.Gameplay
             double probability = 1d;
             foreach (MissionEncounterPhase phase in _unprotectedPhases)
             {
+                if (
+                    phase == MissionEncounterPhase.DepartureStart
+                    && !IsAtDepartureCheckpoint(participants[0], origin, phase)
+                )
+                    continue;
                 if (probability <= 0)
                 {
                     if (minimumOverallProbability <= 0)
@@ -1549,36 +1542,25 @@ namespace Rebellion.Gameplay
                 .ToList();
             foreach (Planet origin in origins)
             {
-                IReadOnlyList<IMissionParticipant> departingParticipants = mainParticipants
-                    .Where(participant => participant.GetParentOfType<Planet>() == origin)
-                    .ToList();
-                IReadOnlyList<int> decoyIndexes = GetDecoyIndexesAtPlanet(allDecoys, origin);
-                ApplyEncounterOdds(
-                    mission,
-                    origin,
-                    objective,
-                    MissionEncounterPhase.DepartureStart,
-                    departingParticipants,
-                    allDecoys,
-                    decoyIndexes,
-                    observedDetectorSource,
-                    ref survivingByDecoyPool,
-                    ref foilProbability,
-                    ref personnelLossProbability
-                );
-                ApplyEncounterOdds(
-                    mission,
-                    origin,
-                    objective,
-                    MissionEncounterPhase.DepartureComplete,
-                    departingParticipants,
-                    allDecoys,
-                    decoyIndexes,
-                    observedDetectorSource,
-                    ref survivingByDecoyPool,
-                    ref foilProbability,
-                    ref personnelLossProbability
-                );
+                foreach (MissionEncounterPhase phase in DepartureEncounterPhases)
+                {
+                    IReadOnlyList<IMissionParticipant> departingParticipants = mainParticipants
+                        .Where(participant => IsAtDepartureCheckpoint(participant, origin, phase))
+                        .ToList();
+                    ApplyEncounterOdds(
+                        mission,
+                        origin,
+                        objective,
+                        phase,
+                        departingParticipants,
+                        allDecoys,
+                        GetDepartureDecoyIndexes(allDecoys, origin, phase),
+                        observedDetectorSource,
+                        ref survivingByDecoyPool,
+                        ref foilProbability,
+                        ref personnelLossProbability
+                    );
+                }
             }
 
             IReadOnlyList<int> allDecoyIndexes = Enumerable.Range(0, allDecoys.Count).ToList();
@@ -1805,21 +1787,42 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Returns the indexes of decoys currently stationed at a planet.
+        /// Checks whether a participant is physically present at a departure checkpoint.
+        /// </summary>
+        /// <param name="participant">The participant preparing to depart.</param>
+        /// <param name="planet">The origin system.</param>
+        /// <param name="phase">The departure checkpoint.</param>
+        /// <returns>True for surface participants at the ground checkpoint or any participant in the system at the orbital checkpoint.</returns>
+        internal static bool IsAtDepartureCheckpoint(
+            IMissionParticipant participant,
+            Planet planet,
+            MissionEncounterPhase phase
+        ) =>
+            planet != null
+            && (
+                phase == MissionEncounterPhase.DepartureStart
+                    ? participant.GetParent() == planet
+                    : participant.GetParentOfType<Planet>() == planet
+            );
+
+        /// <summary>
+        /// Returns the indexes of decoys present at a departure checkpoint.
         /// </summary>
         /// <param name="decoys">Every mission decoy.</param>
         /// <param name="planet">The planet to match.</param>
+        /// <param name="phase">The departure checkpoint.</param>
         /// <returns>The matching indexes.</returns>
-        private static IReadOnlyList<int> GetDecoyIndexesAtPlanet(
+        private static IReadOnlyList<int> GetDepartureDecoyIndexes(
             IReadOnlyList<IMissionParticipant> decoys,
-            Planet planet
+            Planet planet,
+            MissionEncounterPhase phase
         )
         {
             int count = decoys.Count;
             List<int> indexes = new List<int>();
             for (int index = 0; index < count; index++)
             {
-                if (decoys[index].GetParentOfType<Planet>() == planet)
+                if (IsAtDepartureCheckpoint(decoys[index], planet, phase))
                     indexes.Add(index);
             }
             return indexes;

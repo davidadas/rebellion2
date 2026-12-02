@@ -584,7 +584,7 @@ namespace Rebellion.Tests.Game.Units
             admiral.SetBaseRating(SkillRating.Leadership, 50);
             ship.AddChild(admiral);
 
-            // Admiral's Leadership does not count — only Generals contribute assault personnel.
+            // Admiral's Leadership does not count; only Generals contribute assault personnel.
             // (0 / 10 + 1) * 100 = 1 * 100 = 100
             Assert.AreEqual(100, fleet.GetAssaultStrength(10));
         }

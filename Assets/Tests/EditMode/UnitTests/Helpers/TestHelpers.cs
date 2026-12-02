@@ -99,7 +99,7 @@ public static class SceneTestExtensions
 }
 
 /// <summary>
-/// Always returns the minimum value — use when tests need every action to succeed.
+/// Always returns the minimum value; use when tests need every action to succeed.
 /// Replaces AlwaysSucceedRNG in MissionCommandsTests and DiplomacyMissionTests.
 /// </summary>
 public class StubRNG : IRandomNumberProvider
@@ -239,13 +239,13 @@ public class StubMission : Mission
     protected override BaseSceneNode CreateNodeCopy() => new StubMission();
 
     /// <summary>
-    /// Default constructor — sets empty participant lists.
+    /// Creates empty participant lists.
     /// Use when the mission only needs to exist as a parent node, not in the scene graph.
     /// </summary>
     public StubMission() { }
 
     /// <summary>
-    /// Full constructor — use when the mission is attached to a planet in the scene graph.
+    /// Initializes a mission attached to a planet in the scene graph.
     /// Runs for exactly 1 tick and always succeeds.
     /// </summary>
     /// <param name="ownerInstanceId">The owner instance id.</param>
@@ -993,7 +993,7 @@ public static class MissionTestFactory
 
 /// <summary>
 /// Static factories for common game entities used in tests.
-/// Each method returns an unattached entity — call game.AttachNode() as needed.
+/// Each method returns an unattached entity; call game.AttachNode() as needed.
 /// </summary>
 public static class EntityFactory
 {

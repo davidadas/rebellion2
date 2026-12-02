@@ -218,6 +218,8 @@ public sealed class OptionsMenuRenderData
     public int AutosavesToKeep { get; }
     public bool AnalyticsEnabled { get; }
 
+    public bool ChatSoundsEnabled { get; }
+
     public IReadOnlyList<float> Volumes { get; }
     public UserInputSettings InputSettings { get; }
     public bool InTacticalCombat { get; }
@@ -267,6 +269,7 @@ public sealed class OptionsMenuRenderData
     /// <param name="canLoad">Whether the owning interaction permits saved-game loading.</param>
     /// <param name="inputSettings">The current user input settings.</param>
     /// <param name="inTacticalCombat">Whether this menu belongs to a space battle.</param>
+    /// <param name="chatSoundsEnabled">Whether incoming chat messages play a sound.</param>
     public OptionsMenuRenderData(
         int x,
         int y,
@@ -297,7 +300,8 @@ public sealed class OptionsMenuRenderData
         bool statusIsError = false,
         bool canLoad = true,
         UserInputSettings inputSettings = null,
-        bool inTacticalCombat = false
+        bool inTacticalCombat = false,
+        bool chatSoundsEnabled = true
     )
     {
         X = x;
@@ -317,6 +321,7 @@ public sealed class OptionsMenuRenderData
         AutosaveIntervalTicks = autosaveIntervalTicks;
         AutosavesToKeep = autosavesToKeep;
         AnalyticsEnabled = analyticsEnabled;
+        ChatSoundsEnabled = chatSoundsEnabled;
         Volumes = volumes ?? Array.Empty<float>();
         Bindings = bindings ?? Array.Empty<OptionsBindingRow>();
         SaveSlots = saveSlots ?? Array.Empty<OptionsSaveSlot>();

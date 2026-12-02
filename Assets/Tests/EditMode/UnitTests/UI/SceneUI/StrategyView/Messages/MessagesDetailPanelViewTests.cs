@@ -47,6 +47,115 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
         }
 
         [Test]
+        public void ApplyLayout_CustomRegions_BoundsImagesTextAndNavigationAcrossRepeatedRenders()
+        {
+            _view.ApplyLayout(
+                new MessagesWindowLayout
+                {
+                    DetailImageArea = new SourceRectLayout
+                    {
+                        X = 25,
+                        Y = 30,
+                        Width = 100,
+                        Height = 70,
+                    },
+                    HeaderArea = new SourceRectLayout
+                    {
+                        X = 25,
+                        Y = 110,
+                        Width = 200,
+                        Height = 20,
+                    },
+                    TextArea = new SourceRectLayout
+                    {
+                        X = 25,
+                        Y = 140,
+                        Width = 200,
+                        Height = 100,
+                    },
+                    NextButtonArea = new SourceRectLayout
+                    {
+                        X = 260,
+                        Y = 20,
+                        Width = 24,
+                        Height = 20,
+                    },
+                    PreviousButtonArea = new SourceRectLayout
+                    {
+                        X = 230,
+                        Y = 20,
+                        Width = 24,
+                        Height = 20,
+                    },
+                }
+            );
+
+            _view.Render(
+                CreateDetail("A message that wraps inside its configured text area.", false, false)
+            );
+            _view.Render(
+                CreateDetail("A message that wraps inside its configured text area.", false, false)
+            );
+
+            RectInt image = UILayout.GetSourceRect(
+                FindComponent<RawImage>("DetailCardImage").rectTransform
+            );
+            Assert.That(image.xMin, Is.GreaterThanOrEqualTo(25));
+            Assert.That(image.xMax, Is.LessThanOrEqualTo(125));
+            Assert.That(image.yMin, Is.GreaterThanOrEqualTo(30));
+            Assert.That(image.yMax, Is.LessThanOrEqualTo(100));
+            Assert.That(
+                _view.LayoutRegions[nameof(MessagesWindowLayout.NextButtonArea)],
+                Is.EqualTo(new RectInt(260, 20, 24, 20))
+            );
+            Assert.That(
+                _view.LayoutRegions[nameof(MessagesWindowLayout.TextArea)],
+                Is.EqualTo(new RectInt(25, 140, 200, 100))
+            );
+            Assert.That(
+                FindDetailLines().All(line => line.rectTransform.rect.width <= 200),
+                Is.True
+            );
+        }
+
+        [Test]
+        public void ApplyLayout_MissionChoiceTextBounds_RestoreNormalTextBoundsAfterTheChoice()
+        {
+            _view.ApplyLayout(
+                new MessagesWindowLayout
+                {
+                    TextArea = new SourceRectLayout
+                    {
+                        X = 25,
+                        Y = 140,
+                        Width = 200,
+                        Height = 100,
+                    },
+                    MissionChoiceTextArea = new SourceRectLayout
+                    {
+                        X = 25,
+                        Y = 160,
+                        Width = 200,
+                        Height = 50,
+                    },
+                }
+            );
+            _view.Render(CreateDetail("Continue the mission?", false, false, true));
+            ScrollAreaView text = _view.GetComponentInChildren<ScrollAreaView>();
+            Assert.That(
+                UILayout.GetSourceRect((RectTransform)text.transform),
+                Is.EqualTo(new RectInt(25, 160, 200, 50))
+            );
+
+            _view.Render(CreateDetail("A normal message.", false, false));
+
+            Assert.That(
+                UILayout.GetSourceRect((RectTransform)text.transform),
+                Is.EqualTo(new RectInt(25, 140, 200, 100))
+            );
+        }
+
+        [Test]
         public void Render_NullData_ThrowsArgumentNullException()
         {
             Assert.Throws<ArgumentNullException>(() => _view.Render(null));

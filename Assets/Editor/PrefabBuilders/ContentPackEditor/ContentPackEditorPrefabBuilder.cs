@@ -367,6 +367,22 @@ public static class ContentPackEditorPrefabBuilder
         }
         Assign(view, "propertiesTab", tabButtons[0]);
         Assign(view, "artworkTab", tabButtons[1]);
+        RawImage interfaceLink = Layer("InterfaceLinkIcon", tabButtons[1].transform)
+            .gameObject.AddComponent<RawImage>();
+        interfaceLink.texture =
+            AssetDatabase.LoadAssetAtPath<Texture2D>(_locationLinkIconPath)
+            ?? throw new FileNotFoundException("The location-link icon is missing.");
+        interfaceLink
+            .gameObject.AddComponent<ContentTextureBinding>()
+            .SetAddress(_locationLinkIconAddress);
+        interfaceLink.raycastTarget = false;
+        BindColor(interfaceLink, ContentEditorColorRole.TextButton, tabButtons[1]);
+        Rect(interfaceLink.rectTransform, 0, 0, 16, 16);
+        interfaceLink.rectTransform.anchorMin = interfaceLink.rectTransform.anchorMax = Vector2.one;
+        interfaceLink.rectTransform.pivot = Vector2.one;
+        interfaceLink.rectTransform.anchoredPosition = new Vector2(-6, -9);
+        interfaceLink.gameObject.SetActive(false);
+        Assign(view, "interfaceLinkIcon", interfaceLink);
         Assign(view, "audioTab", tabButtons[2]);
         Assign(view, "advancedTab", tabButtons[3]);
         tabButtons[4].name = "EncyclopediaTab";
@@ -476,6 +492,24 @@ public static class ContentPackEditorPrefabBuilder
         );
         artworkViewSelector.gameObject.SetActive(false);
         Assign(form, "artworkViewSelector", artworkViewSelector);
+        TMP_Dropdown interfaceScope = Dropdown("InterfaceScope", fields.ScrollArea.ContentRoot);
+        interfaceScope.gameObject.SetActive(false);
+        Assign(form, "interfaceScopeSelector", interfaceScope);
+        Button openInterface = PlainButton(
+            "OpenInterface",
+            fields.ScrollArea.ContentRoot,
+            "Open in Interfaces"
+        );
+        openInterface.gameObject.SetActive(false);
+        Assign(form, "interfaceOpenButton", openInterface);
+        Button sharedHeader = PlainButton(
+            "SharedInterfaceHeader",
+            fields.ScrollArea.ContentRoot,
+            "Edit shared header (all factions)"
+        );
+        sharedHeader.gameObject.SetActive(false);
+        Assign(form, "interfaceSharedHeaderButton", sharedHeader);
+        BuildInterfaceWorkspace(fields, form, interfaceScope, sharedHeader);
         RawImage artworkSectorSurface = Layer("ArtworkSectorPreview", fields.ScrollArea.ContentRoot)
             .gameObject.AddComponent<RawImage>();
         BindColor(artworkSectorSurface, ContentEditorColorRole.Panel);
@@ -497,6 +531,7 @@ public static class ContentPackEditorPrefabBuilder
         ContentEditorArtworkWindowPreview artworkWindowPreview =
             artworkWindowSurface.gameObject.AddComponent<ContentEditorArtworkWindowPreview>();
         StrategyViewPrefabBuilder.CreateArtworkWindowPreviews(artworkWindowSurface.transform);
+        BuildCommonControlsPreview(artworkWindowSurface.transform);
         StrategyViewPrefabBuilder.CreatePlanetWindowHeaderPreview(artworkWindowSurface.transform);
         CommonUIPrefabBuilder.CreateConfirmationArtworkPreview(artworkWindowSurface.transform);
         BuildStrategyPreviewZoom(fields.ScrollArea.ContentRoot, artworkWindowPreview);
@@ -515,6 +550,7 @@ public static class ContentPackEditorPrefabBuilder
         StrategyViewPrefabBuilder.CreateArtworkWindowPreviews(
             artworkDisabledWindowSurface.transform
         );
+        BuildCommonControlsPreview(artworkDisabledWindowSurface.transform);
         artworkDisabledWindowSurface.gameObject.SetActive(false);
         Assign(form, "artworkDisabledWindowPreview", artworkDisabledWindowPreview);
         ContentEditorMainMenuPreview mainMenuPreview =
@@ -585,6 +621,7 @@ public static class ContentPackEditorPrefabBuilder
         );
         removeMessage.gameObject.SetActive(false);
         Assign(form, "removeMessageButton", removeMessage);
+        BuildMessageBrowser(fields, form);
         LineChartGraphic curve = Layer("ProbabilityCurve", fields.ScrollArea.ContentRoot)
             .gameObject.AddComponent<LineChartGraphic>();
         BindColor(curve, ContentEditorColorRole.Accent);
@@ -1009,6 +1046,235 @@ public static class ContentPackEditorPrefabBuilder
         Assign(row, "thumbnailSlot", thumbnailSlot);
         Assign(row, "thumbnail", thumbnail);
         return row;
+    }
+
+    /// <summary>
+    /// Authors the starting-message browser using shared search, scrolling, and selectable rows.
+    /// </summary>
+    /// <param name="fields">The inspector's scroll layout.</param>
+    /// <param name="form">The owner of message selection and editing.</param>
+    private static void BuildMessageBrowser(ScrollAreaLayout fields, ContentEditorFormView form)
+    {
+        RectTransform browser = Layer("MessageBrowser", fields.transform);
+        Rect(browser, 0, 0, 300, 500);
+        TextMeshProUGUI count = Label("MessageCount", browser, "Messages", 14, true);
+        TMP_InputField search = Input("MessageSearch", browser, "Search messages...");
+        ScrollAreaLayout list = Scroll("MessageList", browser);
+        RectTransform root = Layer("MessageTemplate", list.ScrollArea.ContentRoot);
+        Rect(root, 0, 0, 280, 84);
+        RawImage hit = root.gameObject.AddComponent<RawImage>();
+        BindColor(hit, ContentEditorColorRole.Panel);
+        hit.canvasRenderer.cullTransparentMesh = false;
+        ContentEditorMessageRowView row =
+            root.gameObject.AddComponent<ContentEditorMessageRowView>();
+        RectTransform slot = Layer("Background", root);
+        Rect(slot, 8, 10, 84, 64);
+        RawImage image = Layer("Thumbnail", slot).gameObject.AddComponent<RawImage>();
+        Stretch(image.rectTransform);
+        image.raycastTarget = false;
+        image.gameObject.AddComponent<AspectRatioFitter>().aspectMode = AspectRatioFitter
+            .AspectMode
+            .FitInParent;
+        TextMeshProUGUI empty = Label("NoBackground", slot, "No image", 11, true);
+        Stretch(empty.rectTransform);
+        TextMeshProUGUI title = Label("Title", root, "Message", 14);
+        Stretch(title.rectTransform, 104, 8, 10, 26);
+        title.alignment = TextAlignmentOptions.TopLeft;
+        title.textWrappingMode = TextWrappingModes.Normal;
+        title.maxVisibleLines = 2;
+        title.overflowMode = TextOverflowModes.Ellipsis;
+        title.raycastTarget = false;
+        TextMeshProUGUI category = Label("Category", root, "Advice", 12, true);
+        Stretch(category.rectTransform, 104, 58, 10, 8);
+        category.alignment = TextAlignmentOptions.MidlineLeft;
+        category.raycastTarget = false;
+        Assign(row, "hitArea", hit);
+        Assign(row, "thumbnail", image);
+        Assign(row, "emptyImage", empty);
+        Assign(row, "title", title);
+        Assign(row, "category", category);
+        root.gameObject.SetActive(false);
+        browser.gameObject.SetActive(false);
+        Image previewSlot = Surface(
+            "MessageBackgroundPreview",
+            fields.ScrollArea.ContentRoot,
+            ContentEditorColorRole.Panel
+        );
+        RawImage preview = Layer("Background", previewSlot.transform)
+            .gameObject.AddComponent<RawImage>();
+        Stretch(preview.rectTransform);
+        preview.raycastTarget = false;
+        preview.gameObject.AddComponent<AspectRatioFitter>().aspectMode = AspectRatioFitter
+            .AspectMode
+            .FitInParent;
+        TextMeshProUGUI previewEmpty = Label(
+            "NoBackground",
+            previewSlot.transform,
+            "Background unavailable",
+            13,
+            true
+        );
+        Stretch(previewEmpty.rectTransform);
+        previewSlot.gameObject.SetActive(false);
+        Assign(form, "messagePreviewEmpty", previewEmpty);
+        Assign(form, "messageBrowser", browser);
+        Assign(form, "messageSearch", search);
+        Assign(form, "messageCount", count);
+        Assign(form, "messageListScroll", list);
+        Assign(form, "messageRowTemplate", row);
+        Assign(form, "messagePreviewSlot", previewSlot.rectTransform);
+        Assign(form, "messagePreview", preview);
+    }
+
+    /// <summary>
+    /// Authors the fixed preview toolbar and element picker beside the scrolling properties.
+    /// </summary>
+    /// <param name="fields">The inspector's scroll host.</param>
+    /// <param name="form">The owner of the interface controls.</param>
+    /// <param name="scope">The faction selector shared with interface navigation.</param>
+    /// <param name="sharedHeader">The route to shared header settings.</param>
+    private static void BuildInterfaceWorkspace(
+        ScrollAreaLayout fields,
+        ContentEditorFormView form,
+        TMP_Dropdown scope,
+        Button sharedHeader
+    )
+    {
+        RectTransform workspace = Layer("InterfaceWorkspace", fields.transform);
+        Stretch(workspace);
+        RectTransform toolbar = Layer("InterfaceControls", workspace);
+        RectTransform scopeGroup = Layer("Scope", toolbar);
+        TextMeshProUGUI scopeLabel = Label("Label", scopeGroup, "Editing", 14);
+        Rect(scopeLabel.rectTransform, 0, 8, 64, 32);
+        scope.transform.SetParent(scopeGroup, false);
+        Rect((RectTransform)scope.transform, 64, 0, 180, 36);
+        TMP_Dropdown window = Dropdown("InterfacePanel", toolbar);
+        TMP_Dropdown state = Dropdown("InterfaceState", toolbar);
+        state.ClearOptions();
+        state.AddOptions(new List<string> { "Normal", "Disabled" });
+        Button pane = PlainButton("InterfacePane", toolbar, "Show properties");
+        sharedHeader.transform.SetParent(toolbar, false);
+        RectTransform elementGroup = Layer("Element", workspace);
+        TextMeshProUGUI elementLabel = Label("Label", elementGroup, "Element", 14);
+        Rect(elementLabel.rectTransform, 0, 8, 60, 32);
+        TMP_Dropdown element = Dropdown("InterfaceElement", elementGroup);
+        Stretch((RectTransform)element.transform, 64, 0, 0, 0);
+        RectTransform canvas = Surface(
+            "Canvas",
+            workspace,
+            ContentEditorColorRole.Panel
+        ).rectTransform;
+        RectTransform artworkSlot = Layer("ArtworkSlot", canvas);
+        Stretch(artworkSlot);
+        RawImage artwork = Layer("Artwork", artworkSlot).gameObject.AddComponent<RawImage>();
+        Stretch(artwork.rectTransform);
+        artwork.raycastTarget = false;
+        artwork.gameObject.AddComponent<AspectRatioFitter>().aspectMode = AspectRatioFitter
+            .AspectMode
+            .FitInParent;
+        TextMeshProUGUI hint = Label(
+            "PreviewHint",
+            workspace,
+            "Select a control in the preview or choose an element.",
+            13,
+            true
+        );
+        Assign(form, "interfaceWorkspace", workspace);
+        Assign(form, "interfaceToolbar", toolbar);
+        Assign(form, "interfaceScopeGroup", scopeGroup);
+        Assign(form, "interfaceElementGroup", elementGroup);
+        Assign(form, "interfaceCanvas", canvas);
+        Assign(form, "interfaceAssetPreview", artwork);
+        Assign(form, "interfaceWindowSelector", window);
+        Assign(form, "interfaceStateSelector", state);
+        Assign(form, "interfacePaneButton", pane);
+        Assign(form, "interfaceElementSelector", element);
+        Assign(form, "interfaceHint", hint);
+        workspace.gameObject.SetActive(false);
+    }
+
+    /// <summary>
+    /// Shows shared control artwork in recognizable title-bar, checkbox, and save-slot examples.
+    /// </summary>
+    /// <param name="parent">The composed preview surface.</param>
+    private static void BuildCommonControlsPreview(Transform parent)
+    {
+        RectTransform root = Layer("CommonControlsPreview", parent);
+        Rect(root, 0, 0, 450, 330);
+        TextMeshProUGUI title = Label("Titles", root, "Window title bars", 16, true);
+        Rect(title.rectTransform, 24, 16, 400, 26);
+        BuildCommonControlImage(
+            root,
+            "ActiveTitle",
+            "WindowTitleTheme.ActiveImagePath",
+            new RectInt(24, 50, 400, 26)
+        );
+        BuildCommonControlImage(
+            root,
+            "InactiveTitle",
+            "WindowTitleTheme.InactiveImagePath",
+            new RectInt(24, 88, 400, 26)
+        );
+        TextMeshProUGUI active = Label("ActiveCaption", root, "Active window", 14);
+        Rect(active.rectTransform, 36, 52, 280, 24);
+        TextMeshProUGUI inactive = Label("InactiveCaption", root, "Inactive window", 14);
+        Rect(inactive.rectTransform, 36, 90, 280, 24);
+        TextMeshProUGUI checkboxes = Label("Checkboxes", root, "Checkboxes", 16, true);
+        Rect(checkboxes.rectTransform, 24, 138, 400, 26);
+        BuildCommonControlImage(
+            root,
+            "CheckedFrame",
+            "StrategyCheckboxTheme.FrameImagePath",
+            new RectInt(24, 176, 24, 24)
+        );
+        BuildCommonControlImage(
+            root,
+            "Checkmark",
+            "StrategyCheckboxTheme.CheckMarkImagePath",
+            new RectInt(28, 180, 16, 16)
+        );
+        BuildCommonControlImage(
+            root,
+            "UncheckedFrame",
+            "StrategyCheckboxTheme.FrameImagePath",
+            new RectInt(228, 176, 24, 24)
+        );
+        TextMeshProUGUI checkedLabel = Label("CheckedCaption", root, "Checked", 14);
+        Rect(checkedLabel.rectTransform, 60, 176, 150, 28);
+        TextMeshProUGUI uncheckedLabel = Label("UncheckedCaption", root, "Unchecked", 14);
+        Rect(uncheckedLabel.rectTransform, 264, 176, 150, 28);
+        TextMeshProUGUI saves = Label("SaveSlots", root, "Save slot", 16, true);
+        Rect(saves.rectTransform, 24, 226, 400, 26);
+        BuildCommonControlImage(
+            root,
+            "SaveIcon",
+            "SavedGameSlotIconImagePath",
+            new RectInt(24, 264, 72, 53)
+        );
+        TextMeshProUGUI save = Label("SaveCaption", root, "Saved game", 14);
+        Rect(save.rectTransform, 116, 272, 280, 32);
+        foreach (TMP_Text label in root.GetComponentsInChildren<TMP_Text>())
+            label.raycastTarget = false;
+        root.gameObject.SetActive(false);
+    }
+
+    /// <summary>
+    /// Binds one example image to its editable theme setting.
+    /// </summary>
+    /// <param name="parent">The example canvas.</param>
+    /// <param name="name">The graphic's identifier.</param>
+    /// <param name="member">The exact theme property represented.</param>
+    /// <param name="bounds">Its example rectangle.</param>
+    private static void BuildCommonControlImage(
+        Transform parent,
+        string name,
+        string member,
+        RectInt bounds
+    )
+    {
+        RawImage image = Layer(name, parent).gameObject.AddComponent<RawImage>();
+        Rect(image.rectTransform, bounds.x, bounds.y, bounds.width, bounds.height);
+        image.gameObject.AddComponent<ContentEditorThemeTextureBinding>().SetMemberPath(member);
     }
 
     /// <summary>

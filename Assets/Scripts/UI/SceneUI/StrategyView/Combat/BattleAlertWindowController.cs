@@ -187,6 +187,7 @@ public sealed class BattleAlertWindowController
         if (window == null)
             throw new ArgumentNullException(nameof(window));
 
+        view.ApplyLayout(GetBattleTheme()?.Layout);
         view.Render(CreateRenderData(view, GetPlayerFactionID(), window.X, window.Y));
     }
 
