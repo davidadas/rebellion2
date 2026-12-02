@@ -764,7 +764,7 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu
         }
 
         [Test]
-        public void InitializeContent_ExitOverrideUsesAnimationDirectory_LoadsPackAnimation()
+        public void InitializeContent_ExitOverrideUsesAnimationImage_LoadsPackAnimation()
         {
             RecordingContentAssetSource contentAssets = new(TestContent.Assets);
             MainMenuLayout layout = new()
@@ -774,7 +774,7 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu
                     new MainMenuControlLayout
                     {
                         ID = "ExitButton",
-                        AnimationImageRoot = "Pack/Animations/Exit",
+                        AnimationImagePath = "Pack/Animations/Exit",
                     },
                 },
             };
@@ -784,8 +784,7 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu
             Assert.IsTrue(
                 GetField<Button>("exitButton").GetComponent<UISpriteAnimation>().IsAnimated
             );
-            Assert.Contains("Pack/Animations/Exit/frame-001", contentAssets.RequestedSprites);
-            Assert.Contains("Pack/Animations/Exit/frame-030", contentAssets.RequestedSprites);
+            Assert.Contains("Pack/Animations/Exit", contentAssets.RequestedTextures);
         }
 
         [Test]
@@ -853,7 +852,7 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu
                     {
                         ID = "ExitButton",
                         ImagePath = "Pack/MainMenu/custom-exit",
-                        AnimationImageRoot = "Pack/Animations/Exit",
+                        AnimationImagePath = "Pack/Animations/Exit",
                     },
                 },
             };
@@ -862,7 +861,7 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu
                 _view.InitializeContent(TestContent.Assets, layout)
             );
 
-            StringAssert.Contains("both a static image and animation frames", exception.Message);
+            StringAssert.Contains("both a static image and an animation image", exception.Message);
         }
 
         [Test]
@@ -982,6 +981,8 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu
         {
             private readonly IContentAssetSource source;
 
+            public System.Collections.Generic.List<string> RequestedTextures { get; } = new();
+
             public System.Collections.Generic.List<string> RequestedSprites { get; } = new();
 
             public Sprite CustomSprite =>
@@ -1001,7 +1002,13 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu
             /// </summary>
             /// <param name="address">The requested texture address.</param>
             /// <returns>The resolved texture.</returns>
-            public Texture2D GetTexture(string address) => source.GetTexture(address);
+            public Texture2D GetTexture(string address)
+            {
+                RequestedTextures.Add(address);
+                return address == "Pack/Animations/Exit"
+                    ? source.GetTexture("Application/MainMenu/UI/ui_mainmenu_exit_animation")
+                    : source.GetTexture(address);
+            }
 
             /// <summary>
             /// Records and resolves a sprite request.
@@ -1011,9 +1018,8 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu
             public Sprite GetSprite(string address)
             {
                 RequestedSprites.Add(address);
-                return address == "Pack/MainMenu/custom-exit-pressed" ? CustomSprite
-                    : address.StartsWith("Pack/Animations/Exit/", StringComparison.Ordinal)
-                        ? source.GetSprite("Application/MainMenu/UI/ui_mainmenu_exit_01")
+                return address == "Pack/MainMenu/custom-exit-pressed"
+                    ? CustomSprite
                     : source.GetSprite(address);
             }
 

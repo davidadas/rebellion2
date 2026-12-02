@@ -1482,13 +1482,13 @@ namespace Rebellion.Tests.ContentEditor.UI
                 new[]
                 {
                     nameof(MainMenuControlLayout.ImagePath),
-                    nameof(MainMenuControlLayout.AnimationImageRoot),
+                    nameof(MainMenuControlLayout.AnimationImagePath),
                     nameof(MainMenuControlLayout.PressedImagePath),
                 },
                 images.Select(field => field.MemberName)
             );
-            Assert.IsTrue(
-                images.Single(field => field.MemberName == "AnimationImageRoot").IsMediaDirectory
+            Assert.IsFalse(
+                images.Single(field => field.MemberName == "AnimationImagePath").IsMediaDirectory
             );
         }
 
@@ -1518,25 +1518,19 @@ namespace Rebellion.Tests.ContentEditor.UI
         [Test]
         public void Render_MainMenuCustomExitAnimation_ShowsFirstFrameAndFollowsPlayback()
         {
-            const string animationRoot = "Pack/PreviewFrames";
+            const string animationPath = "Pack/PreviewFrames/exit-animation";
             string frameDirectory = Path.Combine(project.PackRootPath, "PreviewFrames");
             Directory.CreateDirectory(frameDirectory);
-            for (int frame = 1; frame <= 30; frame++)
-            {
-                string source = TestContent.Pack.FileResolver.ResolveFile(
-                    "Application/MainMenu/UI/ui_mainmenu_exit_" + frame.ToString("00"),
-                    ".png",
-                    ".jpg",
-                    ".jpeg"
-                );
-                File.Copy(
-                    source,
-                    Path.Combine(
-                        frameDirectory,
-                        "frame-" + frame.ToString("000") + Path.GetExtension(source)
-                    )
-                );
-            }
+            string source = TestContent.Pack.FileResolver.ResolveFile(
+                "Application/MainMenu/UI/ui_mainmenu_exit_animation",
+                ".png",
+                ".jpg",
+                ".jpeg"
+            );
+            File.Copy(
+                source,
+                Path.Combine(frameDirectory, "exit-animation" + Path.GetExtension(source))
+            );
             ContentEditorNavigation navigation = new();
             navigation.Render(project.GetCatalogs());
             ContentEditorTreeNode page = navigation.Find(ContentEditorMainMenuSettings.PageKey);
@@ -1556,7 +1550,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 layout.Add(exit);
             }
             exit.SetElementValue(nameof(MainMenuControlLayout.ImagePath), null);
-            exit.SetElementValue(nameof(MainMenuControlLayout.AnimationImageRoot), animationRoot);
+            exit.SetElementValue(nameof(MainMenuControlLayout.AnimationImagePath), animationPath);
             project.SetDocumentText(page.Record.Catalog.Document, document.ToString());
             assets = ownedAssets = new ContentAssets(project.CreateResolver());
             navigation.Render(project.GetCatalogs());
@@ -1569,7 +1563,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 preview.EditableControls.Single(control => control.ID == "ExitButton").Graphic
                 as Image;
             UISpriteAnimation animation = exitImage.GetComponent<UISpriteAnimation>();
-            Assert.AreSame(assets.GetSprite(animationRoot + "/frame-001"), exitImage.sprite);
+            Assert.AreSame(assets.GetTexture(animationPath), exitImage.sprite.texture);
             Assert.IsFalse(animation.enabled);
 
             preview.SetPlayback(true);

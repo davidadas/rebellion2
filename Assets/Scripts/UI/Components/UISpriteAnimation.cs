@@ -29,32 +29,37 @@ public sealed class UISpriteAnimation
     public bool IsAnimated => frames.Length > 1;
 
     /// <summary>
-    /// Installs an ordered animation and optional pressed-state sprite.
+    /// Installs a sprite-sheet animation and optional pressed-state sprite.
     /// </summary>
-    /// <param name="animationFrames">The ordered animation frames, or an empty collection for a static image.</param>
+    /// <param name="animationSheet">The texture containing frames in row order, or null for a static image.</param>
+    /// <param name="frameCount">The number of playable frames in the sheet.</param>
+    /// <param name="columns">The number of frames in each sheet row.</param>
     /// <param name="intervalSeconds">The time between animation frames.</param>
     /// <param name="pressedStateSprite">The optional sprite displayed while the pointer is held.</param>
     public void Configure(
-        Sprite[] animationFrames,
+        Texture2D animationSheet,
+        int frameCount,
+        int columns,
         float intervalSeconds,
         Sprite pressedStateSprite = null
     )
     {
-        if (animationFrames == null)
-            throw new ArgumentNullException(nameof(animationFrames));
-        if (animationFrames.Length > 1 && intervalSeconds <= 0f)
+        if (animationSheet != null && frameCount <= 0)
+            throw new ArgumentOutOfRangeException(nameof(frameCount));
+        if (animationSheet != null && columns <= 0)
+            throw new ArgumentOutOfRangeException(nameof(columns));
+        if (animationSheet != null && frameCount > 1 && intervalSeconds <= 0f)
             throw new ArgumentOutOfRangeException(
                 nameof(intervalSeconds),
                 "An animated image requires a positive frame interval."
             );
-        if (Array.Exists(animationFrames, frame => frame == null))
-            throw new ArgumentException(
-                "Animation frames cannot contain null.",
-                nameof(animationFrames)
-            );
 
         RestoreCurrentFrame();
-        frames = animationFrames;
+        ReleaseFrames();
+        frames =
+            animationSheet == null
+                ? Array.Empty<Sprite>()
+                : CreateFrames(animationSheet, frameCount, columns);
         frameIntervalSeconds = intervalSeconds;
         pressedSprite = pressedStateSprite;
         releasedSprite = null;
@@ -129,6 +134,14 @@ public sealed class UISpriteAnimation
     }
 
     /// <summary>
+    /// Releases runtime sprites created for the current animation sheet.
+    /// </summary>
+    private void OnDestroy()
+    {
+        ReleaseFrames();
+    }
+
+    /// <summary>
     /// Returns the image controlled by this behavior.
     /// </summary>
     /// <returns>The required image component.</returns>
@@ -153,5 +166,65 @@ public sealed class UISpriteAnimation
         else if (releasedSprite != null)
             ResolveImage().sprite = releasedSprite;
         releasedSprite = null;
+    }
+
+    /// <summary>
+    /// Creates ordered sprite views into one evenly divided animation texture.
+    /// </summary>
+    /// <param name="sheet">The source sprite-sheet texture.</param>
+    /// <param name="frameCount">The number of frames to create.</param>
+    /// <param name="columns">The number of frames in each row.</param>
+    /// <returns>The generated frames in row order from the top left.</returns>
+    private static Sprite[] CreateFrames(Texture2D sheet, int frameCount, int columns)
+    {
+        int rows = (frameCount - 1) / columns + 1;
+        if (sheet.width % columns != 0 || sheet.height % rows != 0)
+        {
+            throw new ArgumentException(
+                $"Animation sheet {sheet.width}x{sheet.height} cannot be divided into {columns} columns and {rows} rows.",
+                nameof(sheet)
+            );
+        }
+
+        int frameWidth = sheet.width / columns;
+        int frameHeight = sheet.height / rows;
+        var sprites = new Sprite[frameCount];
+        for (int index = 0; index < frameCount; index++)
+        {
+            int column = index % columns;
+            int row = index / columns;
+            sprites[index] = Sprite.Create(
+                sheet,
+                new Rect(
+                    column * frameWidth,
+                    sheet.height - (row + 1) * frameHeight,
+                    frameWidth,
+                    frameHeight
+                ),
+                new Vector2(0.5f, 0.5f),
+                100f,
+                0,
+                SpriteMeshType.FullRect
+            );
+            sprites[index].name = $"{sheet.name} frame {index + 1}";
+        }
+        return sprites;
+    }
+
+    /// <summary>
+    /// Destroys the transient sprites created from the current sheet without touching its texture.
+    /// </summary>
+    private void ReleaseFrames()
+    {
+        foreach (Sprite frame in frames)
+        {
+            if (frame == null)
+                continue;
+            if (Application.isPlaying)
+                Destroy(frame);
+            else
+                DestroyImmediate(frame);
+        }
+        frames = Array.Empty<Sprite>();
     }
 }

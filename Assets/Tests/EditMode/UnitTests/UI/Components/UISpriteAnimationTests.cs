@@ -12,6 +12,7 @@ namespace Rebellion.Tests.UI.Components
         private GameObject gameObject;
         private Image image;
         private UISpriteAnimation animation;
+        private Texture2D animationTexture;
         private Texture2D firstTexture;
         private Texture2D secondTexture;
         private Texture2D pressedTexture;
@@ -32,6 +33,7 @@ namespace Rebellion.Tests.UI.Components
             );
             image = gameObject.GetComponent<Image>();
             animation = gameObject.GetComponent<UISpriteAnimation>();
+            animationTexture = new Texture2D(2, 1);
             firstSprite = CreateSprite(out firstTexture);
             secondSprite = CreateSprite(out secondTexture);
             pressedSprite = CreateSprite(out pressedTexture);
@@ -47,6 +49,7 @@ namespace Rebellion.Tests.UI.Components
             UnityEngine.Object.DestroyImmediate(firstSprite);
             UnityEngine.Object.DestroyImmediate(secondSprite);
             UnityEngine.Object.DestroyImmediate(pressedSprite);
+            UnityEngine.Object.DestroyImmediate(animationTexture);
             UnityEngine.Object.DestroyImmediate(firstTexture);
             UnityEngine.Object.DestroyImmediate(secondTexture);
             UnityEngine.Object.DestroyImmediate(pressedTexture);
@@ -55,9 +58,10 @@ namespace Rebellion.Tests.UI.Components
         [Test]
         public void Configure_MultipleFrames_InstallsFirstFrameAndReportsAnimated()
         {
-            animation.Configure(new[] { firstSprite, secondSprite }, 0.1f);
+            animation.Configure(animationTexture, 2, 2, 0.1f);
 
-            Assert.AreSame(firstSprite, image.sprite);
+            Assert.AreSame(animationTexture, image.sprite.texture);
+            Assert.AreEqual(new Rect(0f, 0f, 1f, 1f), image.sprite.rect);
             Assert.IsTrue(animation.IsAnimated);
         }
 
@@ -65,7 +69,7 @@ namespace Rebellion.Tests.UI.Components
         public void Configure_AnimatedFramesWithInvalidInterval_Throws()
         {
             Assert.Throws<ArgumentOutOfRangeException>(() =>
-                animation.Configure(new[] { firstSprite, secondSprite }, 0f)
+                animation.Configure(animationTexture, 2, 2, 0f)
             );
         }
 
@@ -73,7 +77,7 @@ namespace Rebellion.Tests.UI.Components
         public void OnPointerDown_RepeatedPrimaryPress_SwapsAndRestoresOriginalSprite()
         {
             image.sprite = firstSprite;
-            animation.Configure(Array.Empty<Sprite>(), 0f, pressedSprite);
+            animation.Configure(null, 0, 0, 0f, pressedSprite);
             PointerEventData eventData = new(null) { button = PointerEventData.InputButton.Left };
 
             animation.OnPointerDown(eventData);

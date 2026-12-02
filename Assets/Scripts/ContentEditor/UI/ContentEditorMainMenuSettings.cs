@@ -95,9 +95,9 @@ internal static class ContentEditorMainMenuSettings
                 : ContentPackEditorField.CreateOptional(
                     record,
                     entry,
-                    nameof(MainMenuControlLayout.AnimationImageRoot),
+                    nameof(MainMenuControlLayout.AnimationImagePath),
                     typeof(string),
-                    "Animation frames",
+                    "Animation image",
                     attach
                 ),
             !animatedExit

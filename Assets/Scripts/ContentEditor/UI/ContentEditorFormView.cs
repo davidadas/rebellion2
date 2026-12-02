@@ -5102,7 +5102,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                                     ImagePath = control.CanReplaceImage
                                         ? controlFields[index].Media.Value
                                         : null,
-                                    AnimationImageRoot = controlFields[index].Animation?.Value,
+                                    AnimationImagePath = controlFields[index].Animation?.Value,
                                     PressedImagePath = controlFields[index].Pressed?.Value,
                                     ModelPath =
                                         control.Model != null

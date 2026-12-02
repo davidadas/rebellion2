@@ -7,7 +7,8 @@ using UnityEngine.UI;
 /// </summary>
 public static class MainMenuExitPresentation
 {
-    private const string _defaultAnimationRoot = "Application/MainMenu/UI/ui_mainmenu_exit_";
+    private const string _defaultAnimationAddress =
+        "Application/MainMenu/UI/ui_mainmenu_exit_animation";
     private const string _defaultPressedSpriteAddress =
         "Application/MainMenu/UI/ui_mainmenu_exit_pressed";
     private const int _frameCount = 30;
@@ -32,23 +33,20 @@ public static class MainMenuExitPresentation
             throw new ArgumentNullException(nameof(contentAssets));
 
         bool staticOverride = !string.IsNullOrWhiteSpace(layout?.ImagePath);
-        bool animationOverride = !string.IsNullOrWhiteSpace(layout?.AnimationImageRoot);
+        bool animationOverride = !string.IsNullOrWhiteSpace(layout?.AnimationImagePath);
         if (staticOverride && animationOverride)
         {
             throw new InvalidOperationException(
-                "The exit control cannot define both a static image and animation frames."
+                "The exit control cannot define both a static image and an animation image."
             );
         }
 
-        Sprite[] frames =
-            staticOverride ? Array.Empty<Sprite>()
-            : animationOverride
-                ? LoadFrames(
-                    contentAssets,
-                    index =>
-                        layout.AnimationImageRoot.TrimEnd('/') + "/frame-" + index.ToString("000")
-                )
-            : LoadFrames(contentAssets, index => _defaultAnimationRoot + index.ToString("00"));
+        Texture2D animationSheet = staticOverride
+            ? null
+            : ContentBindings.RequireTexture(
+                contentAssets,
+                animationOverride ? layout.AnimationImagePath : _defaultAnimationAddress
+            );
         string pressedAddress = layout?.PressedImagePath;
         if (string.IsNullOrWhiteSpace(pressedAddress) && !staticOverride && !animationOverride)
             pressedAddress = _defaultPressedSpriteAddress;
@@ -58,31 +56,7 @@ public static class MainMenuExitPresentation
         UISpriteAnimation animation =
             image.GetComponent<UISpriteAnimation>()
             ?? image.gameObject.AddComponent<UISpriteAnimation>();
-        animation.Configure(frames, _frameIntervalSeconds, pressedSprite);
+        animation.Configure(animationSheet, _frameCount, 6, _frameIntervalSeconds, pressedSprite);
         return animation;
-    }
-
-    /// <summary>
-    /// Loads one complete Exit animation using a caller-owned frame address convention.
-    /// </summary>
-    /// <param name="contentAssets">The active content source.</param>
-    /// <param name="getAddress">Returns the content address for a one-based frame index.</param>
-    /// <returns>The loaded animation frames.</returns>
-    private static Sprite[] LoadFrames(
-        IContentAssetSource contentAssets,
-        Func<int, string> getAddress
-    )
-    {
-        Sprite[] frames = new Sprite[_frameCount];
-        for (int index = 0; index < frames.Length; index++)
-        {
-            string address = getAddress(index + 1);
-            frames[index] =
-                contentAssets.GetSprite(address)
-                ?? throw new InvalidOperationException(
-                    $"Required main menu animation frame is missing: {address}"
-                );
-        }
-        return frames;
     }
 }
