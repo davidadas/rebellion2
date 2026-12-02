@@ -281,13 +281,15 @@ public sealed class ContentEditorFieldView : MonoBehaviour
         {
             value.anchorMin = value.anchorMax = value.pivot = Vector2.up;
             value.anchoredPosition = new Vector2(valueLeft, -valueTop);
-            float textWidth = input.textComponent.GetPreferredValues(input.text).x;
-            float padding = input.textViewport.offsetMin.x - input.textViewport.offsetMax.x;
+            float maximumWidth = 120;
+            if (field.Record.Kind == "CapitalShip")
+            {
+                float textWidth = input.textComponent.GetPreferredValues(input.text).x;
+                float padding = input.textViewport.offsetMin.x - input.textViewport.offsetMax.x;
+                maximumWidth = Mathf.Max(maximumWidth, Mathf.Ceil(textWidth + padding + 4));
+            }
             value.sizeDelta = new Vector2(
-                Mathf.Min(
-                    Mathf.Max(120, Mathf.Ceil(textWidth + padding + 4)),
-                    Mathf.Max(1, bounds.width - valueLeft - valueRight)
-                ),
+                Mathf.Min(maximumWidth, Mathf.Max(1, bounds.width - valueLeft - valueRight)),
                 valueHeight
             );
         }
@@ -849,8 +851,12 @@ public sealed class ContentEditorFieldView : MonoBehaviour
             bool isChecklist =
                 !isPicker && field.IsList && (choiceValues.Count > 0 || referenceLabels != null);
             bool booleanValue = false;
+            bool hardpointChoice =
+                isChoice
+                && field.Record.Kind == "CapitalShip"
+                && field.Group == ContentEditorContentSections.HardpointsSection;
             bool showBoolean =
-                !isChoice && field.IsBoolean && bool.TryParse(field.Value, out booleanValue);
+                !hardpointChoice && field.IsBoolean && bool.TryParse(field.Value, out booleanValue);
             bool emptyReference = referenceLabels != null && choiceValues.Count == 0;
             choiceDropdown.gameObject.SetActive(
                 isChoice || field.IsMediaDirectory || emptyReference

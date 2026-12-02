@@ -23,7 +23,9 @@ public sealed class ContentEditorModelPreview
         IDragHandler,
         IScrollHandler,
         IPointerDownHandler,
-        IPointerUpHandler
+        IPointerUpHandler,
+        IPointerMoveHandler,
+        IPointerExitHandler
 {
     private const int _maxTextureDimension = 1920;
     private static readonly Vector2 _initialViewAngles = new(25f, 65f);
@@ -75,6 +77,7 @@ public sealed class ContentEditorModelPreview
     private Action<int, ShipPosition> moveHardpoint;
     private MeshFilter[] hullMeshes = Array.Empty<MeshFilter>();
     private MeshCollider[] hullColliders;
+    private bool hullTransformsDirty;
 
     internal Texture Texture => texture;
     internal bool CanPlaceOnHull =>
@@ -156,6 +159,7 @@ public sealed class ContentEditorModelPreview
         viewAngles.y = Mathf.Repeat(viewAngles.y + eventData.delta.x * 0.25f, 360f);
         RotateModel(modelMount.transform);
         UpdateMarkers();
+        OnPointerMove(eventData);
     }
 
     /// <summary>
@@ -169,6 +173,7 @@ public sealed class ContentEditorModelPreview
 
         float steps = Mathf.Clamp(eventData.scrollDelta.y, -1f, 1f);
         SetZoom(zoom * Mathf.Pow(1.05f, steps));
+        OnPointerMove(eventData);
     }
 
     /// <summary>
@@ -317,14 +322,12 @@ public sealed class ContentEditorModelPreview
     /// <param name="ready">Reflows the form when the preview becomes visible.</param>
     /// <param name="reportError">Reports a load error while the selection is current.</param>
     /// <param name="modelScale">The authored scale of the model in the battle.</param>
-    /// <param name="fitCombatMap">Whether to start with the battlefield in view.</param>
     internal void Show(
         ContentAssets assets,
         string modelAddress,
         Action ready,
         Action<string> reportError,
-        float? modelScale = null,
-        bool fitCombatMap = false
+        float? modelScale = null
     )
     {
         if (
@@ -342,7 +345,7 @@ public sealed class ContentEditorModelPreview
         address = modelAddress;
         appliedModelScale = modelScale;
         pending = new CancellationTokenSource();
-        _ = LoadAsync(assets, modelAddress, pending.Token, ready, reportError, fitCombatMap);
+        _ = LoadAsync(assets, modelAddress, pending.Token, ready, reportError);
     }
 
     /// <summary>
@@ -394,15 +397,13 @@ public sealed class ContentEditorModelPreview
     /// <param name="cancellation">The token invalidated when the selection changes.</param>
     /// <param name="ready">The callback that reveals the rendered texture.</param>
     /// <param name="reportError">The callback that reports a GLB load failure.</param>
-    /// <param name="fitCombatMap">Whether to start with the battlefield in view.</param>
     /// <returns>The model load and framing task.</returns>
     private async Task LoadAsync(
         ContentAssets assets,
         string modelAddress,
         CancellationToken cancellation,
         Action ready,
-        Action<string> reportError,
-        bool fitCombatMap
+        Action<string> reportError
     )
     {
         ContentModelCache loading = new(assets);
@@ -434,12 +435,6 @@ public sealed class ContentEditorModelPreview
                     filter.sharedMesh != null && filter.GetComponent<Renderer>()?.enabled == true
                 )
                 .ToArray();
-            if (fitCombatMap)
-            {
-                framingCombatMap = true;
-                viewAngles = _mapViewAngles;
-                RotateModel(modelMount.transform);
-            }
             UpdateMarkers();
             mount = null;
             loaded = null;
@@ -524,10 +519,21 @@ public sealed class ContentEditorModelPreview
     /// </summary>
     internal void ToggleHullPlacement()
     {
-        bool active = !PlacingOnHull && CanPlaceOnHull;
-        if (active && framingCombatMap)
+        if (PlacingOnHull)
+            SetHullPlacement(false);
+        else
+            BeginHullPlacement();
+    }
+
+    internal void BeginHullPlacement()
+    {
+        if (!CanPlaceOnHull)
+            return;
+        if (framingCombatMap)
             ResetView();
-        SetHullPlacement(active);
+        else if (zoom < 1f)
+            SetZoom(1f);
+        SetHullPlacement(true);
     }
 
     /// <summary>
@@ -545,8 +551,24 @@ public sealed class ContentEditorModelPreview
         if (PlacingOnHull == active)
             return;
         PlacingOnHull = active;
+        markers?.ShowPlacementPreview(null);
+        UpdateMarkers();
         PlacementChanged?.Invoke();
     }
+
+    public void OnPointerMove(PointerEventData eventData)
+    {
+        if (!PlacingOnHull || markers == null)
+            return;
+        Vector3? point =
+            TryGetPreviewPoint(eventData, out Vector2 cursor)
+            && TryGetHullPoint(cursor, out Vector3 hit)
+                ? camera.WorldToViewportPoint(hit)
+                : null;
+        markers.ShowPlacementPreview(point);
+    }
+
+    public void OnPointerExit(PointerEventData eventData) => markers?.ShowPlacementPreview(null);
 
     /// <summary>
     /// Grabs a visible marker while retaining its view depth and the pointer offset.
@@ -622,14 +644,13 @@ public sealed class ContentEditorModelPreview
             PlacingOnHull
             && !eventData.dragging
             && TryGetPreviewPoint(eventData, out Vector2 cursor)
+            && TryGetHullPoint(cursor, out Vector3 hit)
         )
         {
-            if (cursor.x < 0f || cursor.x > 1f || cursor.y < 0f || cursor.y > 1f)
-                return;
-            if (!TryGetHullPosition(cursor, out ShipPosition position))
-                return;
+            int index = selectedHardpoint;
+            ShipPosition position = FromPreviewWorld(index, hit);
             SetHullPlacement(false);
-            moveHardpoint?.Invoke(selectedHardpoint, position);
+            moveHardpoint?.Invoke(index, position);
         }
     }
 
@@ -644,7 +665,7 @@ public sealed class ContentEditorModelPreview
             || !RectTransformUtility.ScreenPointToLocalPointInRectangle(
                 image,
                 eventData.position,
-                eventData.pressEventCamera,
+                eventData.pressEventCamera ?? eventData.enterEventCamera,
                 out Vector2 local
             )
         )
@@ -699,10 +720,10 @@ public sealed class ContentEditorModelPreview
         return TacticalCombatUnitDefinition.ToShipPosition(offset);
     }
 
-    private bool TryGetHullPosition(Vector2 cursor, out ShipPosition position)
+    private bool TryGetHullPoint(Vector2 cursor, out Vector3 position)
     {
         position = default;
-        if (!CanPlaceOnHull)
+        if (!CanPlaceOnHull || cursor.x < 0f || cursor.x > 1f || cursor.y < 0f || cursor.y > 1f)
             return false;
         hullColliders ??= hullMeshes
             .Select(filter =>
@@ -712,7 +733,11 @@ public sealed class ContentEditorModelPreview
                 return collider;
             })
             .ToArray();
-        Physics.SyncTransforms();
+        if (hullTransformsDirty)
+        {
+            Physics.SyncTransforms();
+            hullTransformsDirty = false;
+        }
         Ray ray = camera.ViewportPointToRay(new Vector3(cursor.x, cursor.y));
         float distance = camera.farClipPlane;
         bool found = false;
@@ -720,7 +745,7 @@ public sealed class ContentEditorModelPreview
             if (collider.Raycast(ray, out RaycastHit hit, distance))
             {
                 distance = hit.distance;
-                position = FromPreviewWorld(selectedHardpoint, hit.point);
+                position = hit.point;
                 found = true;
             }
         return found;
@@ -756,7 +781,7 @@ public sealed class ContentEditorModelPreview
                 points[index] = Project(index, position.GetValueOrDefault());
         }
         var (outline, handles, area) =
-            shownArc != null && mount != null
+            !PlacingOnHull && shownArc != null && mount != null
                 ? ProjectFiringArc(mount, shownArc)
                 : (Array.Empty<Vector3>(), Array.Empty<Vector3>(), default);
         Vector3[] boundary = null;
@@ -1332,5 +1357,6 @@ public sealed class ContentEditorModelPreview
     {
         mount.rotation = Quaternion.Inverse(Quaternion.Euler(viewAngles.x, viewAngles.y, 0));
         mount.position = modelCenter - mount.TransformVector(modelCenterInMount);
+        hullTransformsDirty = true;
     }
 }

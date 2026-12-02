@@ -2288,8 +2288,11 @@ public sealed class ContentPackEditorController : MonoBehaviour
         {
             try
             {
-                // Undo and discard can replace the project records before asset creation starts.
-                if (project != null && (replacement != null || value == project))
+                // Discard can replace a ship and its mounts before the asset store is ready.
+                if (
+                    project != null
+                    && (replacement != null || (value == project && workspace.IsEditingCapitalShip))
+                )
                     workspace.RenderProject(project, previous);
                 else if (replacement != null)
                 {

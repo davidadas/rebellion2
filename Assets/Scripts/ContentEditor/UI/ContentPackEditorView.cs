@@ -1011,6 +1011,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         }
         else
         {
+            workbenchLayout.SetReadableHardpointScale(false);
             form.HidePreview();
             map.gameObject.SetActive(false);
             form.gameObject.SetActive(false);
@@ -1496,6 +1497,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         textRedoTarget = null;
         project = null;
         projectWorkspace.SetActive(false);
+        workbenchLayout.SetReadableHardpointScale(false);
         welcomePane.SetActive(!modManager.IsOpen);
         editingProject = false;
         projectLabel.gameObject.SetActive(false);
@@ -2245,6 +2247,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         selectedRecord = record;
         selectedPage = data.Page;
         section = data.Section;
+        workbenchLayout.SetReadableHardpointScale(IsEditingHardpoints);
         BindInspectorXml();
         textRedoTarget = null;
         navigation.Render(catalogs);
@@ -2315,6 +2318,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     internal void RenderSection(string name)
     {
         section = name;
+        workbenchLayout.SetReadableHardpointScale(IsEditingHardpoints);
         RenderTabSelection();
         bool advanced = section == "Advanced";
         if (advanced)
@@ -2337,6 +2341,11 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         );
         RenderFields();
     }
+
+    private bool IsEditingHardpoints =>
+        selectedRecord?.Kind == nameof(CapitalShip)
+        && selectedPage?.Fields == null
+        && section == ContentEditorContentSections.HardpointsSection;
 
     /// <summary>
     /// Binds the XML for the current page, including optional authored main-menu layout.
@@ -2432,7 +2441,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         );
         modelTab.gameObject.SetActive(
             selectedPage?.Fields == null
-                && ContentEditorContentSections.FindUnitModel(selectedRecord, catalogs) != null
+                && ContentEditorContentSections.FindCapitalShipModel(selectedRecord, catalogs)
+                    != null
         );
         hardpointsTab.gameObject.SetActive(
             selectedPage?.Fields == null && selectedRecord.Kind == nameof(CapitalShip)

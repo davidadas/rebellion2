@@ -56,9 +56,9 @@ public sealed class ScrollAreaLayout : MonoBehaviour
             new Vector2(scrollbarWidth, Mathf.Max(24, viewportSize.y))
         );
         scrollArea.SetContentHeight(contentHeight, scrollStep, false);
-        bool widthChanged = !Mathf.Approximately(lastWidth, viewportSize.x);
+        bool widthChanged = !Mathf.Approximately(lastWidth, rect.width - viewportInset.x);
         bool heightChanged = !Mathf.Approximately(lastHeight, viewportSize.y);
-        lastWidth = viewportSize.x;
+        lastWidth = rect.width - viewportInset.x;
         lastHeight = viewportSize.y;
         if (widthChanged)
             WidthChanged?.Invoke();

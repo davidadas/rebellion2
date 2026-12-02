@@ -1670,10 +1670,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .OrderBy(field => ((RectTransform)field.transform).anchoredPosition.y)
                 .First();
             RectTransform targetRect = (RectTransform)target.transform;
-            RectTransform content = fields.ScrollArea.ContentRoot;
-            Vector3[] corners = new Vector3[4];
-            targetRect.GetWorldCorners(corners);
-            float expectedOffset = content.rect.yMax - content.InverseTransformPoint(corners[1]).y;
+            float expectedOffset = -targetRect.anchoredPosition.y;
             Assert.Greater(expectedOffset, 0);
 
             Assert.IsTrue(view.FocusField(target.Field));
@@ -2047,7 +2044,10 @@ namespace Rebellion.Tests.ContentEditor.UI
 
         [TestCase(700, false)]
         [TestCase(1280, true)]
-        public void Render_UnitGeneral_UsesSharedCardsAndFitsItsFields(int width, bool twoColumns)
+        public void Render_CapitalShipGeneral_UsesSharedCardsAndFitsItsFields(
+            int width,
+            bool twoColumns
+        )
         {
             ((RectTransform)view.transform).sizeDelta = new Vector2(width, 900);
             Canvas.ForceUpdateCanvases();
@@ -3223,18 +3223,11 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .First(record => record.Kind == "Officer");
             SelectRecord(unit);
             RenderSection("Artwork");
-            string[] artworkCards = view.GetComponentsInChildren<ContentEditorCardView>()
-                .Select(card => card.name)
-                .ToArray();
-            Assert.IsNotEmpty(artworkCards);
+            Assert.IsNotEmpty(view.GetComponentsInChildren<ContentEditorCardView>());
 
             RenderSection("General");
 
-            string[] generalCards = view.GetComponentsInChildren<ContentEditorCardView>()
-                .Select(card => card.name)
-                .ToArray();
-            CollectionAssert.Contains(generalCards, "InspectorCard-Identity");
-            CollectionAssert.IsEmpty(generalCards.Intersect(artworkCards));
+            Assert.IsEmpty(view.GetComponentsInChildren<ContentEditorCardView>());
         }
 
         [Test]

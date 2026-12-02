@@ -66,7 +66,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void Render_ShipModelCatalog_KeepsModelDefinitionsOffTheContentTree()
+        public void Render_CapitalShipModelCatalog_KeepsModelDefinitionsOffTheContentTree()
         {
             ContentPackEditorCatalog ships = Catalog(
                 "CapitalShips",
@@ -74,6 +74,13 @@ namespace Rebellion.Tests.ContentEditor.UI
                 "Pack/Factions/SideA/Data/ships.xml",
                 "SHIP1",
                 "Named ship"
+            );
+            ContentPackEditorCatalog fighters = Catalog(
+                "Starfighters",
+                "Starfighter",
+                "Pack/Factions/SideA/Data/fighters.xml",
+                "FIGHTER1",
+                "Named fighter"
             );
             string path = Path.Combine(directory, "tactical-combat.xml");
             ContentPackEditorCatalog tactical = new(
@@ -83,10 +90,12 @@ namespace Rebellion.Tests.ContentEditor.UI
                     path,
                     "<TacticalCombatDefinition><Units><TacticalCombatUnitDefinition>"
                         + "<UnitTypeID>SHIP1</UnitTypeID><ModelPath>Pack/Assets/ship</ModelPath>"
+                        + "</TacticalCombatUnitDefinition><TacticalCombatUnitDefinition>"
+                        + "<UnitTypeID>FIGHTER1</UnitTypeID><ModelPath>Pack/Assets/fighter</ModelPath>"
                         + "</TacticalCombatUnitDefinition></Units></TacticalCombatDefinition>"
                 )
             );
-            ContentPackEditorCatalog[] catalogs = { ships, tactical };
+            ContentPackEditorCatalog[] catalogs = { ships, fighters, tactical };
             ContentEditorNavigation navigation = new();
             navigation.Render(catalogs);
             navigation.SetExpanded(true);
@@ -97,7 +106,13 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.IsTrue(navigation.GetRows(string.Empty).Any(node => node.Record == ship));
             Assert.AreSame(
                 tactical,
-                ContentEditorContentSections.FindUnitModel(ship, catalogs)?.Catalog
+                ContentEditorContentSections.FindCapitalShipModel(ship, catalogs)?.Catalog
+            );
+            Assert.IsNull(
+                ContentEditorContentSections.FindCapitalShipModel(
+                    fighters.Records.Single(),
+                    catalogs
+                )
             );
         }
 

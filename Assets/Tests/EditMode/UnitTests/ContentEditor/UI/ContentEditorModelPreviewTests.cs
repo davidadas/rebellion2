@@ -498,7 +498,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         {
             string folder = Path.Combine(Path.GetTempPath(), "model-hardpoints-" + Guid.NewGuid());
             Directory.CreateDirectory(folder);
-            GameObject rig = new("Preview rig");
+            GameObject rig = new("Preview rig", typeof(Canvas));
             try
             {
                 WriteTriangle(Path.Combine(folder, "ship.glb"));
@@ -519,6 +519,8 @@ namespace Rebellion.Tests.ContentEditor.UI
                 preview.ResizeViewport(800, 500);
                 const float scale = 3f;
                 await ShowAsync(preview, assets, "Pack/ship", scale);
+                Assert.That(preview.FramingCombatMap, Is.False);
+                float fittedShip = camera.orthographicSize;
 
                 Transform mount = rig.transform.Find("Preview model");
                 ShipPosition position = new(0.25f, 0.3f, 0f);
@@ -554,6 +556,22 @@ namespace Rebellion.Tests.ContentEditor.UI
                 Vector3 movedPoint = camera.WorldToViewportPoint(ToWorld(changes[0]));
                 Assert.That(Vector3.Distance(movedPoint, end), Is.LessThan(0.0001f));
 
+                if (attached)
+                {
+                    preview.OnScroll(new PointerEventData(null) { scrollDelta = Vector2.down });
+                    Assert.That(preview.Zoom, Is.LessThan(1f));
+                }
+                else
+                {
+                    preview.FitCombatMap();
+                    Assert.That(preview.FramingCombatMap, Is.True);
+                }
+                Assert.IsTrue(preview.CanPlaceOnHull);
+                preview.BeginHullPlacement();
+                Assert.That(preview.PlacingOnHull, Is.True);
+                Assert.That(preview.FramingCombatMap, Is.False);
+                Assert.That(camera.orthographicSize, Is.EqualTo(fittedShip).Within(0.0001f));
+
                 MeshFilter surface = mount.GetComponentInChildren<MeshFilter>();
                 Vector3[] vertices = surface.sharedMesh.vertices;
                 int[] triangle = surface.sharedMesh.GetIndices(0);
@@ -571,8 +589,29 @@ namespace Rebellion.Tests.ContentEditor.UI
                 Vector3 hull = surface.transform.TransformPoint(
                     (vertices[triangle[0]] + vertices[triangle[1]] + vertices[triangle[2]]) / 3
                 );
-                Assert.IsTrue(preview.CanPlaceOnHull);
-                preview.ToggleHullPlacement();
+                var markers = image
+                    .transform.Find("Hardpoint markers")
+                    .GetComponent<ContentEditorHardpointMarkers>();
+                Color32 placementCenter = Color.white;
+                pointer.position = Screen(camera.WorldToViewportPoint(hull));
+                preview.OnPointerMove(pointer);
+                Canvas.ForceUpdateCanvases();
+                Assert.That(
+                    markers.canvasRenderer.GetMesh().colors32,
+                    Does.Contain(placementCenter)
+                );
+                Assert.That(changes, Has.Count.EqualTo(1));
+
+                pointer.position = Screen(new Vector3(-0.1f, 0.5f, 1f));
+                preview.OnPointerMove(pointer);
+                preview.OnPointerUp(pointer);
+                Canvas.ForceUpdateCanvases();
+                Assert.That(
+                    markers.canvasRenderer.GetMesh().colors32.Contains(placementCenter),
+                    Is.False
+                );
+                Assert.That(changes, Has.Count.EqualTo(1));
+
                 pointer.position = Screen(camera.WorldToViewportPoint(hull));
                 preview.OnPointerDown(pointer);
                 preview.OnPointerUp(pointer);

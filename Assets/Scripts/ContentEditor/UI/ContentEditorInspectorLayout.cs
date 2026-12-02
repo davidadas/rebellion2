@@ -15,17 +15,20 @@ internal static class ContentEditorInspectorLayout
         "Command and missions",
         "Loyalty",
         "Force",
+        "Production",
         "Movement",
         "Durability",
         "Weapons",
         "Capacity",
-        "Production",
         "Coordinates",
         "Description",
         "Artwork",
         "Audio",
         "Properties",
     };
+
+    private static readonly int _productionOrder = Array.IndexOf(_groups, "Production");
+    private static readonly int _capacityOrder = Array.IndexOf(_groups, "Capacity");
 
     /// <summary>
     /// Includes optional unit authoring controls without adding XML until they are edited.
@@ -138,6 +141,11 @@ internal static class ContentEditorInspectorLayout
     /// <returns>The section order.</returns>
     internal static int GetOrder(ContentPackEditorField field)
     {
-        return Array.IndexOf(_groups, ContentPackEditorFieldMetadata.GetInspectorGroup(field));
+        int order = Array.IndexOf(_groups, ContentPackEditorFieldMetadata.GetInspectorGroup(field));
+        if (field.Record.Kind != nameof(CapitalShip))
+            return order;
+        if (order == _productionOrder)
+            return _capacityOrder;
+        return order > _productionOrder && order <= _capacityOrder ? order - 1 : order;
     }
 }

@@ -25,6 +25,7 @@ public sealed class ContentEditorWorkbenchLayout : UIBehaviour
     [SerializeField]
     private SplitterView splitter;
     private float split = 0.205f;
+    private bool readableHardpointScale;
     public float Zoom { get; private set; } = 1;
     public float Split => split;
     public event Action Changed;
@@ -68,6 +69,18 @@ public sealed class ContentEditorWorkbenchLayout : UIBehaviour
     }
 
     /// <summary>
+    /// Keeps the hardpoint workspace readable when the window shrinks.
+    /// </summary>
+    /// <param name="enabled">Whether the hardpoint workspace is active.</param>
+    internal void SetReadableHardpointScale(bool enabled)
+    {
+        if (readableHardpointScale == enabled)
+            return;
+        readableHardpointScale = enabled;
+        ApplyLayout();
+    }
+
+    /// <summary>
     /// Moves the divider while keeping both panes usable.
     /// </summary>
     /// <param name="fraction">The desired horizontal fraction of the workbench.</param>
@@ -99,10 +112,16 @@ public sealed class ContentEditorWorkbenchLayout : UIBehaviour
         if (explorer == null || inspector == null || divider == null)
             return;
         Rect bounds = ((RectTransform)transform).rect;
-        Canvas canvas = GetComponentInParent<Canvas>();
-        float screenScale =
-            canvas != null && canvas.renderMode != RenderMode.WorldSpace ? canvas.scaleFactor : 1f;
-        float zoom = Zoom * Mathf.Max(1f, _readableScale / Mathf.Max(0.01f, screenScale));
+        float zoom = Zoom;
+        if (readableHardpointScale)
+        {
+            Canvas canvas = GetComponentInParent<Canvas>();
+            float screenScale =
+                canvas != null && canvas.renderMode != RenderMode.WorldSpace
+                    ? canvas.scaleFactor
+                    : 1f;
+            zoom *= Mathf.Max(1f, _readableScale / Mathf.Max(0.01f, screenScale));
+        }
         float minimum = Mathf.Min(bounds.width * 0.4f, 20 + 240 * zoom);
         float maximum = Mathf.Max(minimum, bounds.width - 28 - 400 * zoom);
         float x = Mathf.Clamp(bounds.width * split, minimum, maximum);

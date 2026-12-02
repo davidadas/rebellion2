@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Xml.Linq;
 using Rebellion.Game.Missions;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Util.Serialization;
 
@@ -187,6 +188,8 @@ internal static class ContentPackEditorFieldSchema
         {
             if (element.Name.LocalName.StartsWith("ArrayOf", StringComparison.Ordinal))
                 return parentType;
+            if (itemType != typeof(ShipComponent))
+                return itemType;
             return SerializationMetadata
                     .GetTypes(element.Name.LocalName)
                     .SingleOrDefault(type => itemType.IsAssignableFrom(type))

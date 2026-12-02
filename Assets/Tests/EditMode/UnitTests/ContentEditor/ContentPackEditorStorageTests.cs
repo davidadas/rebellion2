@@ -899,11 +899,11 @@ namespace Rebellion.Tests.ContentEditor
             ContentPackEditorRecord other = catalogs
                 .SelectMany(catalog => catalog.Records)
                 .Single(record => record.Kind == "CapitalShip" && record.ID == "other");
-            ContentPackEditorRecord model = ContentEditorContentSections.FindUnitModel(
+            ContentPackEditorRecord model = ContentEditorContentSections.FindCapitalShipModel(
                 ship,
                 catalogs
             );
-            Assert.IsNull(ContentEditorContentSections.FindUnitModel(other, catalogs));
+            Assert.IsNull(ContentEditorContentSections.FindCapitalShipModel(other, catalogs));
             ContentPackEditorField field = ContentEditorContentSections.ModelFields(model).First();
             Assert.AreEqual(ContentPackEditorMediaType.Model, field.MediaType);
             Assert.AreEqual("Pack/Data/high", field.Value);

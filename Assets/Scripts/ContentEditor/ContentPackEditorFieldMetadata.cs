@@ -746,7 +746,7 @@ internal static class ContentPackEditorFieldMetadata
         if (
             member.Contains("Speed", StringComparison.Ordinal)
             || member.Contains("Hyperdrive", StringComparison.Ordinal)
-            || member is "Agility" or "Maneuverability" or "FormationPriority"
+            || member is "Agility" or "Maneuverability"
         )
             return "Movement";
         if (
@@ -755,6 +755,7 @@ internal static class ContentPackEditorFieldMetadata
             || member.Contains("Bombard", StringComparison.Ordinal)
             || member
                 is "LaserCannon"
+                    or "FormationPriority"
                     or "IonCannon"
                     or "Torpedoes"
                     or "LaserRange"

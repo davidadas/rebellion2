@@ -408,17 +408,17 @@ internal static class ContentEditorContentSections
     }
 
     /// <summary>
-    /// Finds the authored tactical entry for the selected ship or fighter.
+    /// Finds the authored tactical entry for the selected capital ship.
     /// </summary>
     /// <param name="unit">The selected unit record.</param>
     /// <param name="catalogs">The pack's editable documents.</param>
     /// <returns>The unit's tactical entry, if the pack defines one.</returns>
-    internal static ContentPackEditorRecord FindUnitModel(
+    internal static ContentPackEditorRecord FindCapitalShipModel(
         ContentPackEditorRecord unit,
         IReadOnlyList<ContentPackEditorCatalog> catalogs
     )
     {
-        if (unit?.Kind is not ("CapitalShip" or "Starfighter"))
+        if (unit?.Kind != nameof(CapitalShip))
             return null;
 
         foreach (ContentPackEditorCatalog catalog in catalogs)
@@ -1248,10 +1248,11 @@ internal static class ContentEditorContentSections
             .GetFields()
             .Where(field => standalone || IsEncyclopediaField(field))
             .ToList();
-        fields.RemoveAll(field =>
-            (field.Group is "Description" or "EncyclopediaDescription")
-            && field.Group != descriptionMember
-        );
+        if (record.Kind == nameof(CapitalShip))
+            fields.RemoveAll(field =>
+                (field.Group is "Description" or "EncyclopediaDescription")
+                && field.Group != descriptionMember
+            );
         string[] optional =
         {
             standalone ? "ImagePath" : "EncyclopediaImagePath",

@@ -873,7 +873,7 @@ public sealed class ContentPackEditorProject : IDisposable
     {
         RequireOwnedRecord(record);
         if (owner != record.Element && !owner.Ancestors().Contains(record.Element))
-            throw new ArgumentException("Choose a current collection.", nameof(owner));
+            throw new ArgumentException("Choose a current setup entry.", nameof(owner));
         return new ContentPackEditorCollection(record, owner, path);
     }
 
@@ -889,7 +889,15 @@ public sealed class ContentPackEditorProject : IDisposable
             collection.Owner != collection.Record.Element
             && !collection.Owner.Ancestors().Contains(collection.Record.Element)
         )
-            throw new ArgumentException("Choose a current collection.", nameof(collection));
+            throw new ArgumentException("Choose a current setup entry.", nameof(collection));
+        if (
+            entry != null
+            && (
+                entry.Parent != null
+                || entry.Name != SerializationMetadata.GetElementName(collection.ItemType)
+            )
+        )
+            throw new ArgumentException("Choose an entry for this collection.", nameof(entry));
         entry ??=
             collection.ItemType == typeof(Hardpoint)
                 ? ContentEditorUnitFactory.CreateHardpoint(
@@ -897,11 +905,6 @@ public sealed class ContentPackEditorProject : IDisposable
                     independent: false
                 )
                 : ContentEditorGenerationFactory.Create(collection.ItemType);
-        if (
-            entry.Parent != null
-            || entry.Name != SerializationMetadata.GetElementName(collection.ItemType)
-        )
-            throw new ArgumentException("Choose an entry for this collection.", nameof(entry));
         using (
             BeginEdit(
                 collection.ItemType == typeof(Hardpoint)
@@ -1019,7 +1022,7 @@ public sealed class ContentPackEditorProject : IDisposable
             collection.Owner != collection.Record.Element
             && !collection.Owner.Ancestors().Contains(collection.Record.Element)
         )
-            throw new ArgumentException("Choose a current collection.", nameof(collection));
+            throw new ArgumentException("Choose a current setup entry.", nameof(collection));
         XElement entry = collection.Entries.ElementAt(index);
         using (
             BeginEdit(

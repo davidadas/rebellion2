@@ -687,7 +687,10 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         }
         RectTransform rect = (RectTransform)row.transform;
         float top = -rect.anchoredPosition.y;
-        if (rect.parent.TryGetComponent(out ContentEditorCardView card))
+        if (
+            selectedRecord?.Kind == "CapitalShip"
+            && rect.parent.TryGetComponent(out ContentEditorCardView card)
+        )
             top -= card.RectTransform.anchoredPosition.y;
         if (artworkFieldTops.TryGetValue(field.XmlElement, out int artworkTop))
             top = artworkTop;
@@ -1265,7 +1268,10 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         previewPane.SetActive(false);
         if (unit && section == "General")
         {
-            RenderUnitGeneral(fields);
+            if (selectedRecord.Kind == "CapitalShip")
+                RenderCapitalShipGeneral(fields);
+            else
+                RenderUnitFields(fields.OrderBy(ContentEditorInspectorLayout.GetOrder).ToArray());
             return;
         }
         if (unit && section == "Artwork")
@@ -1533,7 +1539,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <returns>The fields available to the model inspector.</returns>
     private IReadOnlyList<ContentPackEditorField> GetModelFields() =>
         ContentEditorContentSections.ModelFields(
-            ContentEditorContentSections.FindUnitModel(selectedRecord, catalogs)
+            ContentEditorContentSections.FindCapitalShipModel(selectedRecord, catalogs)
         );
 
     /// <summary>
@@ -1653,8 +1659,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 RenderFields(false);
             },
             ShowModelPreviewError,
-            modelScale,
-            fitCombatMap: editingHardpoints
+            modelScale
         );
 
         Texture texture = modelPreview.Texture;
@@ -1781,7 +1786,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         changeModelButton.interactable = modelPreview.CanPlaceOnHull;
         changeModelLabel.text = modelPreview.PlacingOnHull ? "Cancel placement" : "Place on hull";
         modelHelp.text =
-            modelPreview.PlacingOnHull ? "Click the hull to place the hardpoint."
+            modelPreview.PlacingOnHull ? "Click to place. Drag to rotate. Scroll to zoom."
             : selectedHardpoint == null ? "Choose a battery or add a hardpoint."
             : modelPreview.FramingCombatMap
                 ? "Green sets range. Blue sets bearing. Purple sets elevation."
@@ -6875,6 +6880,167 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     }
 
     /// <summary>
+    /// Arranges units into compact identity, skill, production, and eligibility columns.
+    /// </summary>
+    /// <param name="fields">The typed fields for the unit.</param>
+    private void RenderUnitFields(ContentPackEditorField[] fields)
+    {
+        float viewportWidth = fieldScroll.ScrollArea.ViewportWidth;
+        int columns = Mathf.Clamp(Mathf.FloorToInt((viewportWidth + 24) / 324), 1, 3);
+        float width = (viewportWidth - (columns - 1) * 24) / columns;
+        float[] top = new float[columns];
+        if (ContentEditorUnitArtworkLayout.IsHeadquartersIcon(selectedRecord))
+        {
+            previewPane.SetActive(false);
+            fields = fields.Where(field => field.MemberName is "TypeID" or "DisplayName").ToArray();
+            ContentPackEditorField display = selectedRecord.GetField("DisplayImagePath");
+            Texture2D icon = ResolveArtworkTexture(display);
+            if (icon != null && TryGetArtworkDimensions(display, out Vector2Int size))
+            {
+                int imageIndex = 0;
+                PlaceArtworkComposition(
+                    "Headquarters",
+                    4,
+                    4,
+                    size.x,
+                    size.y,
+                    size,
+                    null,
+                    icon,
+                    Array.Empty<Texture2D>(),
+                    ref imageIndex
+                );
+                top[0] = size.y + 12;
+            }
+        }
+        else
+            top[0] = RenderPreview(selectedRecord.ImageAddress, width, columns == 1 ? 160 : 280);
+        int fieldIndex = 0,
+            groupIndex = 0;
+        foreach (
+            IGrouping<string, ContentPackEditorField> group in fields.GroupBy(
+                ContentPackEditorFieldMetadata.GetInspectorGroup
+            )
+        )
+        {
+            int column = group.Key switch
+            {
+                "Skills" or "Durability" or "Weapons" => 1,
+                "Command and missions" or "Loyalty" or "Force" or "Production" => 2,
+                _ => 0,
+            };
+            column = Mathf.Min(column, columns - 1);
+            float x = column * (width + 24);
+            top[column] +=
+                PlaceLabel(group.Key, groupIndex++, x + 4, top[column] + 10, width - 8, true) + 18;
+            if (group.Key == "Skills" && selectedRecord.Kind is "Officer" or "SpecialForce")
+            {
+                ContentPackEditorField[] skillFields = group.ToArray();
+                bool hasVariance = skillFields.Any(field =>
+                    field.MemberName.EndsWith("Variance", StringComparison.Ordinal)
+                );
+                PlaceLabel(
+                    "Base",
+                    groupIndex++,
+                    x + width - (hasVariance ? 164 : 80),
+                    top[column],
+                    72,
+                    false
+                );
+                if (hasVariance)
+                    PlaceLabel("Variance", groupIndex++, x + width - 80, top[column], 80, false);
+                top[column] += 30;
+                foreach (
+                    ContentPackEditorField field in skillFields.Where(field =>
+                        !field.MemberName.EndsWith("Variance", StringComparison.Ordinal)
+                    )
+                )
+                {
+                    int captionHeight = PlaceLabel(
+                        field.Caption,
+                        groupIndex++,
+                        x + 4,
+                        top[column] + 4,
+                        width - 180,
+                        false,
+                        field.HelpText
+                    );
+                    int rowHeight = PlaceField(
+                        field,
+                        fieldIndex++,
+                        x + width - (hasVariance ? 164 : 80),
+                        top[column],
+                        80,
+                        0,
+                        48
+                    );
+                    string key =
+                        field.Group == "Ratings"
+                            ? field.Name.Replace(" ", string.Empty)
+                            : field.MemberName;
+                    ContentPackEditorField variance = skillFields.FirstOrDefault(candidate =>
+                        candidate.MemberName == key + "Variance"
+                    );
+                    if (variance != null)
+                        rowHeight = Mathf.Max(
+                            rowHeight,
+                            PlaceField(
+                                variance,
+                                fieldIndex++,
+                                x + width - 80,
+                                top[column],
+                                80,
+                                0,
+                                48
+                            )
+                        );
+                    top[column] += Mathf.Max(rowHeight, captionHeight + 12);
+                }
+            }
+            else
+            {
+                IReadOnlyList<string> previousSections = Array.Empty<string>();
+                foreach (ContentPackEditorField field in group)
+                {
+                    top[column] = PlaceSections(
+                        field.SectionPath,
+                        previousSections,
+                        ref groupIndex,
+                        x + 4,
+                        top[column],
+                        width - 8
+                    );
+                    previousSections = field.SectionPath;
+                    bool stacked =
+                        field.IsMultiline || field.IsList || (!field.IsBoolean && width < 340);
+                    if (stacked)
+                    {
+                        top[column] += PlaceLabel(
+                            field.Caption,
+                            groupIndex++,
+                            x + 4,
+                            top[column],
+                            width - 8,
+                            false,
+                            field.HelpText
+                        );
+                    }
+                    top[column] += PlaceField(
+                        field,
+                        fieldIndex++,
+                        x,
+                        top[column],
+                        width,
+                        stacked ? 0 : width * 0.6f
+                    );
+                }
+            }
+            top[column] += 22;
+        }
+        fieldScroll.SetContentHeight(Mathf.Max(top), !reflowingFields);
+    }
+
+    /// <summary>
     /// Places a pooled shared field at an explicit content-space position.
     /// </summary>
     /// <param name="field">The authored value.</param>
@@ -6973,7 +7139,10 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 && view.Field.Name == field.Name
                 && view.Field.MemberName == field.MemberName
         )
-        && view.Field.XmlAttributeName == field.XmlAttributeName;
+        && (
+            field.Record.Kind != "CapitalShip"
+            || view.Field.XmlAttributeName == field.XmlAttributeName
+        );
 
     /// <summary>
     /// Places a pooled heading or skill caption without introducing another boxed panel.

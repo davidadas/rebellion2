@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Xml.Linq;
+using Rebellion.Game.Units;
 using UnityEngine;
 
 /// <summary>
@@ -186,6 +187,10 @@ internal sealed class ContentEditorArtworkPreviewContent
         Texture2D display = Resolve(record, "DisplayImagePath");
         Texture2D small = Resolve(record, "SmallDisplayImagePath") ?? display;
         int.TryParse(record.Element.Element("MaintenanceCost")?.Value, out int maintenanceCost);
+        string descriptionMember =
+            record.Kind == nameof(CapitalShip)
+                ? ContentEditorContentSections.EncyclopediaDescriptionMember(record)
+                : "EncyclopediaDescription";
         return new ContentEditorArtworkPreviewEntity(
             record.Name,
             small,
@@ -193,9 +198,7 @@ internal sealed class ContentEditorArtworkPreviewContent
             Resolve(record, "MessageImagePath") ?? display ?? small,
             Resolve(record, "EncyclopediaImagePath") ?? display ?? small,
             ResolveEncyclopediaBackground(record),
-            record
-                .Element.Element(ContentEditorContentSections.EncyclopediaDescriptionMember(record))
-                ?.Value,
+            record.Element.Element(descriptionMember)?.Value,
             maintenanceCost
         );
     }

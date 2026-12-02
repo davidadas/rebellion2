@@ -39,6 +39,7 @@ internal sealed class ContentEditorHardpointMarkers : MaskableGraphic
     private (Vector3 Origin, Vector3[] Perimeter, float InnerFraction) arcArea;
     private Vector3[] mapBoundary = Array.Empty<Vector3>();
     private Vector3? shipCenter;
+    private Vector3? placementPreview;
     private (Vector3 Origin, Vector3 Grip)? rangeGuide;
     private Color32 arcColor;
     private int selected = -1;
@@ -76,6 +77,14 @@ internal sealed class ContentEditorHardpointMarkers : MaskableGraphic
         mapBoundary = boundary ?? Array.Empty<Vector3>();
         arcArea = area;
         rangeGuide = range;
+        SetVerticesDirty();
+    }
+
+    internal void ShowPlacementPreview(Vector3? point)
+    {
+        if (placementPreview == point)
+            return;
+        placementPreview = point;
         SetVerticesDirty();
     }
 
@@ -183,6 +192,12 @@ internal sealed class ContentEditorHardpointMarkers : MaskableGraphic
             Vector2 center = ToLocal(grip);
             AddDisk(mesh, center, 10f, _outline, sides: 4);
             AddDisk(mesh, center, 7f, _rangeHandle, sides: 4);
+        }
+        if (placementPreview is { } placement && IsVisible(placement))
+        {
+            Vector2 center = ToLocal(placement);
+            DrawPoint(mesh, center, 7f, _selectedColor);
+            AddDisk(mesh, center, 2f, Color.white);
         }
     }
 

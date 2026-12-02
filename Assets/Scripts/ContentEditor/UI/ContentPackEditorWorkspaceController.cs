@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using System.Xml.Linq;
 using Rebellion.Game.Messages;
 using Rebellion.Game.ShipComponents;
+using Rebellion.Game.Units;
 using UnityEngine;
 
 /// <summary>
@@ -20,6 +21,7 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
     private ContentAssets assets;
 
     public ContentPackEditorProject Project => session.Project;
+    internal bool IsEditingCapitalShip => session.Selection.Record?.Kind == nameof(CapitalShip);
 
     /// <summary>
     /// Connects the workspace's semantic editing requests to their application owner.

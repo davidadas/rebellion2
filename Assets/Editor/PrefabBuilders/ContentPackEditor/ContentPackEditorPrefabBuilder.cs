@@ -2120,28 +2120,18 @@ public static class ContentPackEditorPrefabBuilder
     {
         RectTransform root = Layer("CropSize", parent);
         Rect(root, 572, 526, 320, 28);
-        Slider slider = BuildSliderTrack(root, ContentEditorColorRole.Accent);
-        slider.minValue = 0.1f;
-        slider.maxValue = 1;
-        slider.value = 1;
-        return slider;
-    }
-
-    private static Slider BuildSliderTrack(
-        RectTransform root,
-        ContentEditorColorRole handleColor,
-        int trackInset = 10
-    )
-    {
         Image hit = root.gameObject.AddComponent<Image>();
         hit.color = Color.clear;
         hit.canvasRenderer.cullTransparentMesh = false;
         Slider slider = root.gameObject.AddComponent<Slider>();
+        slider.minValue = 0.1f;
+        slider.maxValue = 1;
+        slider.value = 1;
         Image track = Surface("Track", root, ContentEditorColorRole.Input);
-        Stretch(track.rectTransform, 7, trackInset, 7, trackInset);
+        Stretch(track.rectTransform, 7, 10, 7, 10);
         RectTransform area = Layer("HandleArea", root);
         Stretch(area, 7, 2, 7, 2);
-        Image handle = Surface("Handle", area, handleColor);
+        Image handle = Surface("Handle", area, ContentEditorColorRole.Accent);
         handle.rectTransform.anchorMin = handle.rectTransform.anchorMax = new Vector2(0, 0.5f);
         handle.rectTransform.sizeDelta = new Vector2(14, 0);
         slider.handleRect = handle.rectTransform;
