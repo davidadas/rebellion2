@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -143,7 +144,7 @@ public sealed class ContentEditorRecordRowView : SelectableListRowView
                 ? await assets.LoadTextureAsync(address)
                 : assets.GetTexture(address);
         }
-        catch (ArgumentException)
+        catch (Exception exception) when (exception is ArgumentException or InvalidDataException)
         {
             return;
         }

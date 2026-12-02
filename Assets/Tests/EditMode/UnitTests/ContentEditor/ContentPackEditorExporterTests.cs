@@ -125,6 +125,38 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
+        public async Task ValidateWorkingCopyAsync_LocalMedia_ReadsReferencedMediaFromTheProjectAsync()
+        {
+            using ContentPackEditorProject project = CreateLoadableProject();
+            string assets = Path.Combine(project.PackRootPath, "Assets");
+            Directory.CreateDirectory(assets);
+            File.Copy(
+                Path.Combine(contentRoot, "Application", "Audio", "tone.wav"),
+                Path.Combine(assets, "tone.wav")
+            );
+            ContentPackEditorRecord manifest = project
+                .GetCatalogs()
+                .Single(catalog => catalog.Document.Address == "Pack/pack.xml")
+                .DocumentRecord;
+            project.SetField(manifest.GetField("MainMenuMusicPath"), "Pack/Assets/tone");
+            using FileStream unused = File.Open(
+                Path.Combine(assets, "unused.mp4"),
+                FileMode.CreateNew,
+                FileAccess.Write,
+                FileShare.None
+            );
+            List<string> progress = new();
+
+            await ContentPackEditorExporter.ValidateWorkingCopyAsync(
+                project,
+                progress.Add,
+                CancellationToken.None
+            );
+
+            Assert.That(progress, Does.Contain("Checking media: Pack/Assets/tone"));
+        }
+
+        [Test]
         public async Task WriteArchiveAsync_TwoInheritedPacks_RecordsBothExactReleasesAsync()
         {
             ContentPackEditorProject parent = CreateLoadableProject();
