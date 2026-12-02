@@ -89,6 +89,12 @@ namespace Rebellion.Tactical
             }
 
             double total = shot.Source.GetBatteryWeaponStrength(arc, shot.Weapon);
+            if (shot.BatteryMountIndices != null)
+            {
+                total = 0;
+                foreach (int index in shot.BatteryMountIndices)
+                    total += shot.GetParticipatingWeapon(index)?.VolleyDamage ?? 0;
+            }
             if (!(total > 0))
             {
                 ShotFired?.Invoke(shot);
@@ -98,7 +104,7 @@ namespace Rebellion.Tactical
             IReadOnlyList<Hardpoint> hardpoints = shot.BatteryHardpoints;
             for (int index = 0; index < hardpoints.Count; index++)
             {
-                WeaponData weapon = shot.GetParticipatingWeapon(hardpoints[index]);
+                WeaponData weapon = shot.GetParticipatingWeapon(index);
                 if (weapon == null)
                     continue;
 

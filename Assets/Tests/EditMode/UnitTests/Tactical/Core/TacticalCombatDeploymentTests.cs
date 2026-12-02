@@ -4,6 +4,7 @@ using System.Numerics;
 using NUnit.Framework;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Results;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Tactical;
 using CapitalShipRank = Rebellion.Tactical.TacticalCombatDeployment.CapitalShipRank;
@@ -104,7 +105,7 @@ namespace Rebellion.Tests.Tactical
                 WeaponRecharge = 10,
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
-            ship.SetPrimaryWeapon(PrimaryWeaponType.LaserCannon, new[] { 5, 0, 0, 0, range });
+            ship.SetPrimaryWeapon(HardpointWeaponType.LaserCannon, new[] { 5, 0, 0, 0, range });
             return TacticalCombatDeployment.CreateUnit(ship, CombatSide.Attacker, index);
         }
     }

@@ -20,8 +20,10 @@ namespace Rebellion.Tactical
         public int ImpactDelay { get; }
         public TacticalWeaponArc? Arc { get; }
         public int? HardpointIndex { get; }
-        public WeaponData MountedWeapon =>
-            HardpointIndex is int index ? ResolveMountedWeapon(Source, Arc, index) : null;
+        internal int[] BatteryMountIndices { get; }
+        public Hardpoint Mount =>
+            HardpointIndex is int index ? ResolveHardpoint(Source, Arc, index) : null;
+        public WeaponData MountedWeapon => Mount?.Weapon;
         public bool IsIndependentFire => MountedWeapon?.FiresIndependently == true;
         public int FiringDelay => Weapon == HardpointWeaponType.IonCannon ? 1 : 0;
 
@@ -30,10 +32,12 @@ namespace Rebellion.Tactical
         /// <summary>
         /// Checks whether the mount contributes to this battery discharge.
         /// </summary>
-        /// <param name="hardpoint">Mount in the firing battery.</param>
+        /// <param name="index">Mount's position within the firing battery.</param>
         /// <returns>The contributing weapon, or null when it did not fire.</returns>
-        internal WeaponData GetParticipatingWeapon(Hardpoint hardpoint) =>
-            hardpoint?.Weapon is { VolleyDamage: not 0, FiresIndependently: false } weapon
+        internal WeaponData GetParticipatingWeapon(int index) =>
+            (BatteryMountIndices == null || Array.BinarySearch(BatteryMountIndices, index) >= 0)
+            && ResolveMountedWeapon(Source, Arc, index)
+                is { VolleyDamage: not 0, FiresIndependently: false } weapon
             && weapon.WeaponType == Weapon
                 ? weapon
                 : null;
@@ -78,10 +82,8 @@ namespace Rebellion.Tactical
             CombatUnit source,
             TacticalWeaponArc? arc
         ) =>
-            source != null
-            && arc is TacticalWeaponArc direction
-            && (uint)direction < (uint)source.Batteries.Count
-                ? source.Batteries[(int)direction].GetHardpoints()
+            source != null && arc is TacticalWeaponArc direction
+                ? source.GetBatteryHardpoints(direction)
                 : Array.Empty<Hardpoint>();
 
         /// <summary>
@@ -101,6 +103,27 @@ namespace Rebellion.Tactical
             TacticalWeaponArc? arc = null,
             int? hardpointIndex = null
         )
+            : this(source, target, weapon, strength, arc, hardpointIndex, null) { }
+
+        /// <summary>
+        /// Captures the mounts admitted by aiming when a modified battery discharges.
+        /// </summary>
+        /// <param name="source">The firing unit.</param>
+        /// <param name="target">The unit receiving the shot.</param>
+        /// <param name="weapon">The weapon category.</param>
+        /// <param name="strength">The damage before target modifiers.</param>
+        /// <param name="arc">The firing battery.</param>
+        /// <param name="hardpointIndex">An individual mount for a single-gun shot.</param>
+        /// <param name="batteryMountIndices">The mounts participating in a shared volley.</param>
+        internal TacticalCombatShot(
+            CombatUnit source,
+            CombatUnit target,
+            HardpointWeaponType weapon,
+            float strength,
+            TacticalWeaponArc? arc,
+            int? hardpointIndex,
+            int[] batteryMountIndices
+        )
         {
             Source = source;
             Target = target;
@@ -108,6 +131,7 @@ namespace Rebellion.Tactical
             Strength = strength;
             Arc = arc;
             HardpointIndex = hardpointIndex;
+            BatteryMountIndices = batteryMountIndices;
             ImpactDelay = weapon
                 is HardpointWeaponType.IonCannon
                     or HardpointWeaponType.TorpedoLauncher
@@ -275,16 +299,17 @@ namespace Rebellion.Tactical
             TacticalCombatOrder order = group.ActiveOrder;
             if (random.NextInt(0, 3) != 0 || order == TacticalCombatOrder.HoldFire)
                 return;
+            bool aimIndividually = ShouldAimMountsIndividually(unit);
             CombatUnit primary = group.PrimaryTarget;
             int status = 2;
             if (primary != null)
             {
                 if (GetStrongestArc(unit, primary.IsFighter, batteryOnly: true) == null)
                     return;
-                status = TryDesignatedTarget(unit, primary);
+                status = TryDesignatedTarget(unit, primary, aimIndividually);
             }
             for (int index = 0; index < group.ComputedTargets.Count && status == 2; index++)
-                status = TryDesignatedTarget(unit, group.ComputedTargets[index]);
+                status = TryDesignatedTarget(unit, group.ComputedTargets[index], aimIndividually);
             TractorTargetRequested?.Invoke(unit, primary);
             if (
                 order is not TacticalCombatOrder.HoldFire and not TacticalCombatOrder.AttackFighters
@@ -300,6 +325,11 @@ namespace Rebellion.Tactical
             for (int index = 0; index < _neighbors.Count; index++)
             {
                 CombatUnit candidate = _neighbors[index];
+                if (aimIndividually)
+                {
+                    ScoreAuthoredBatteries(unit, candidate, opportunity: true);
+                    continue;
+                }
                 TacticalWeaponArc arc = GetFiringArc(unit, candidate.Position - unit.Position);
                 if (!unit.IsBatteryReady(arc))
                     continue;
@@ -310,7 +340,38 @@ namespace Rebellion.Tactical
                 ScoreOpportunity(unit, candidate, arc, _laserLane, distance);
                 ScoreOpportunity(unit, candidate, arc, _turbolaserLane, distance);
             }
-            FireSelectedBattery(unit);
+            FireSelectedBattery(unit, aimIndividually);
+        }
+
+        /// <summary>
+        /// Checks whether a capital ship needs to aim each mount within its shared batteries.
+        /// </summary>
+        /// <param name="unit">The firing ship or squadron.</param>
+        /// <returns>Whether any battery lane has different ranges or a custom arc.</returns>
+        private static bool ShouldAimMountsIndividually(CombatUnit unit)
+        {
+            if (unit.Unit is not CapitalShip ship)
+                return false;
+
+            int lanes = _batteryWeapons.Length;
+            Span<double> ranges = stackalloc double[4 * lanes];
+            ranges.Fill(double.NaN);
+            foreach (Hardpoint mount in ship.GetHardpoints())
+            {
+                if (mount?.Weapon is not { FiresIndependently: false, VolleyDamage: not 0 } weapon)
+                    continue;
+                int lane = Array.IndexOf(_batteryWeapons, weapon.WeaponType);
+                if (lane < 0)
+                    continue;
+                if (mount.HasCustomFiringArc || !(weapon.Range >= 0))
+                    return true;
+                int index = (int)mount.BatteryArc * lanes + lane;
+                if (double.IsNaN(ranges[index]))
+                    ranges[index] = weapon.Range;
+                else if (ranges[index] != weapon.Range)
+                    return true;
+            }
+            return false;
         }
 
         /// <summary>
@@ -321,6 +382,128 @@ namespace Rebellion.Tactical
         /// <returns>The strongest clockwise battery, or null when no battery can damage the target.</returns>
         public static TacticalWeaponArc? GetStrongestArc(CombatUnit unit, bool targetIsFighter) =>
             GetStrongestArc(unit, targetIsFighter, batteryOnly: false);
+
+        /// <summary>
+        /// Selects the heading that exposes the most usable weapon damage when a mount has
+        /// authored coverage. Weapon coverage stays constant between consecutive arc edges.
+        /// </summary>
+        internal static bool TryGetAuthoredAttackHeading(
+            CombatUnit unit,
+            CombatUnit target,
+            out Vector3 heading
+        )
+        {
+            heading = unit.Heading;
+            if (
+                unit.Unit is not CapitalShip ship
+                || !ship.GetHardpoints()
+                    .Exists(mount =>
+                        mount?.Weapon is { VolleyDamage: > 0 } weapon
+                        && (
+                            mount.HasCustomFiringArc
+                            || weapon.FiresIndependently
+                                && (
+                                    mount.FacingDegrees != (int)mount.BatteryArc * 90
+                                    || mount.FiringArcDegrees > 0
+                                )
+                        )
+                    )
+            )
+                return false;
+
+            Vector3 delta = target.Position - unit.Position;
+            if (delta.X == 0 && delta.Z == 0)
+                return true;
+
+            double distance = TacticalCombatGeometry.MeasureTargetDistance(delta);
+            double elevation = TacticalCombatGeometry.GetElevation(delta);
+            double bearing = Math.Atan2(delta.X, delta.Z);
+            List<(Hardpoint Mount, double Damage)> weapons = new();
+            List<double> edges = new();
+            foreach (Hardpoint mount in ship.GetHardpoints())
+            {
+                if (
+                    mount?.Weapon is not { VolleyDamage: > 0 } weapon
+                    || !(weapon.Range >= distance)
+                )
+                    continue;
+                double damage = weapon.FiresIndependently
+                    ? GetIndependentAttackRate(weapon, target.IsFighter)
+                    : GetRangeScalar(weapon.WeaponType, target.IsFighter) * weapon.VolleyDamage;
+                if (!(damage > 0))
+                    continue;
+
+                weapons.Add((mount, damage));
+                if (mount.HasCustomFiringArc)
+                {
+                    foreach (FiringArcSector arc in mount.FiringArcs)
+                        AddEdges(mount, arc);
+                }
+                else
+                    AddEdges(mount, mount.CreateStandardFiringArc());
+            }
+
+            double bestDamage = ScoreHeading(heading);
+            float bestAlignment = Vector3.Dot(unit.Heading, heading);
+            edges.Sort();
+            for (int index = 0; index < edges.Count; index++)
+            {
+                double start = edges[index];
+                double end = index + 1 < edges.Count ? edges[index + 1] : edges[0] + 360;
+                if (end <= start)
+                    continue;
+                double angle = bearing - (start + end) * (Math.PI / 360);
+                Vector3 candidate = new((float)Math.Sin(angle), 0, (float)Math.Cos(angle));
+                double damage = ScoreHeading(candidate);
+                float alignment = Vector3.Dot(unit.Heading, candidate);
+                if (
+                    damage > bestDamage
+                    || damage > 0 && damage == bestDamage && alignment > bestAlignment
+                )
+                {
+                    heading = candidate;
+                    bestDamage = damage;
+                    bestAlignment = alignment;
+                }
+            }
+            return true;
+
+            void AddEdges(Hardpoint mount, FiringArcSector arc)
+            {
+                if (
+                    !TacticalCombatGeometry.CoversElevation(arc, elevation)
+                    || !(arc.SweepDegrees > 0 && arc.SweepDegrees < 360)
+                    || !double.IsFinite(arc.StartDegrees + (double)mount.FacingDegrees)
+                )
+                    return;
+                double start = (arc.StartDegrees + (double)mount.FacingDegrees) % 360;
+                if (start < 0)
+                    start += 360;
+                edges.Add(start);
+                edges.Add((start + arc.SweepDegrees) % 360);
+            }
+
+            double ScoreHeading(Vector3 candidate)
+            {
+                TacticalWeaponArc standardArc = TacticalCombatGeometry.GetWeaponArc(
+                    candidate,
+                    delta
+                );
+                double total = 0;
+                foreach (var weapon in weapons)
+                    if (
+                        TacticalCombatGeometry.CanAimMount(
+                            weapon.Mount,
+                            candidate,
+                            delta,
+                            standardArc,
+                            false
+                        )
+                    )
+                        total += weapon.Damage;
+                return total;
+            }
+        }
 
         /// <summary>
         /// Chooses the battery with the highest estimated damage against the target class.
@@ -415,9 +598,16 @@ namespace Rebellion.Tactical
         /// </summary>
         /// <param name="unit">The firing unit.</param>
         /// <param name="target">The designated target.</param>
+        /// <param name="aimIndividually">Whether each mount needs its own range or arc check.</param>
         /// <returns>One for unavailable charge, two for out of range, three for no damage, or four for a discharge.</returns>
-        private int TryDesignatedTarget(CombatUnit unit, CombatUnit target)
+        private int TryDesignatedTarget(CombatUnit unit, CombatUnit target, bool aimIndividually)
         {
+            if (aimIndividually)
+            {
+                ClearScores();
+                ScoreAuthoredBatteries(unit, target, opportunity: false);
+                return FireSelectedBattery(unit, aimIndividually: true) == 4 ? 4 : 2;
+            }
             if (target.IsFighter && !unit.IsBatteryReady(TacticalWeaponArc.Forward))
                 return 1;
             Vector3 delta = target.Position - unit.Position;
@@ -452,6 +642,94 @@ namespace Rebellion.Tactical
                 _targets[(int)arc, weapon] = target;
             }
             return FireSelectedBattery(unit);
+        }
+
+        /// <summary>
+        /// Scores the ready batteries using the individual arcs of their installed guns.
+        /// </summary>
+        /// <param name="unit">The firing unit.</param>
+        /// <param name="target">The proposed target.</param>
+        /// <param name="opportunity">Whether the target is an opportunistic fighter.</param>
+        private void ScoreAuthoredBatteries(CombatUnit unit, CombatUnit target, bool opportunity)
+        {
+            Vector3 delta = target.Position - unit.Position;
+            TacticalWeaponArc standardArc = GetFiringArc(unit, delta);
+            double distance = TacticalCombatGeometry.MeasureTargetDistance(delta);
+            for (int index = 0; index < 4; index++)
+            {
+                TacticalWeaponArc arc = (TacticalWeaponArc)index;
+                if (!unit.IsBatteryReady(arc))
+                    continue;
+                for (int lane = 0; lane < _batteryWeapons.Length; lane++)
+                {
+                    HardpointWeaponType type = _batteryWeapons[lane];
+                    if (type == HardpointWeaponType.IonCannon && (target.IsFighter || opportunity))
+                        continue;
+                    double strength = GetAimedBatteryStrength(
+                        unit,
+                        arc,
+                        type,
+                        delta,
+                        standardArc,
+                        distance
+                    );
+                    double damage =
+                        (double)_shotScale * GetTargetScale(type, target.IsFighter) * strength;
+                    float score = opportunity ? unit.ScaleByHull((float)damage) : (float)damage;
+                    if (!(score > _scores[index, lane]))
+                        continue;
+                    _scores[index, lane] = score;
+                    _targets[index, lane] = target;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Totals the guns that can engage this target, optionally recording the firing mount indices.
+        /// </summary>
+        /// <param name="unit">The firing unit.</param>
+        /// <param name="arc">The battery being scored.</param>
+        /// <param name="type">The weapon category.</param>
+        /// <param name="delta">The target position relative to the ship.</param>
+        /// <param name="standardArc">The battery covering the bearing under standard rules.</param>
+        /// <param name="distance">The distance to the target.</param>
+        /// <param name="participating">A list to receive indices of contributing mounts.</param>
+        /// <returns>The combined strength of the contributing mounts.</returns>
+        private static double GetAimedBatteryStrength(
+            CombatUnit unit,
+            TacticalWeaponArc arc,
+            HardpointWeaponType type,
+            Vector3 delta,
+            TacticalWeaponArc standardArc,
+            double distance,
+            List<int> participating = null
+        )
+        {
+            IReadOnlyList<Hardpoint> mounts = unit.GetBatteryHardpoints(arc);
+            double strength = 0;
+            for (int index = 0; index < mounts.Count; index++)
+            {
+                Hardpoint mount = mounts[index];
+                if (
+                    mount.Weapon is not { FiresIndependently: false, VolleyDamage: not 0 } weapon
+                    || weapon.WeaponType != type
+                )
+                    continue;
+                bool canFire =
+                    weapon.Range >= distance
+                    && TacticalCombatGeometry.CanAimMount(
+                        mount,
+                        unit.Heading,
+                        delta,
+                        standardArc,
+                        unit.IsFighter
+                    );
+                if (!canFire)
+                    continue;
+                participating?.Add(index);
+                strength += weapon.VolleyDamage;
+            }
+            return strength;
         }
 
         /// <summary>
@@ -498,8 +776,9 @@ namespace Rebellion.Tactical
         /// Discharges all qualifying lanes on the highest-scoring battery.
         /// </summary>
         /// <param name="unit">The firing unit.</param>
+        /// <param name="aimIndividually">Whether to capture participation by individual hardpoint.</param>
         /// <returns>Three when no damage is available, otherwise four.</returns>
-        private int FireSelectedBattery(CombatUnit unit)
+        private int FireSelectedBattery(CombatUnit unit, bool aimIndividually = false)
         {
             int selected = -1;
             float best = 0;
@@ -517,9 +796,9 @@ namespace Rebellion.Tactical
             }
             if (selected < 0)
                 return 3;
-            FireLane(unit, selected, _ionLane);
-            FireLane(unit, selected, _laserLane);
-            FireLane(unit, selected, _turbolaserLane);
+            FireLane(unit, selected, _ionLane, aimIndividually);
+            FireLane(unit, selected, _laserLane, aimIndividually);
+            FireLane(unit, selected, _turbolaserLane, aimIndividually);
             return 4;
         }
 
@@ -529,7 +808,8 @@ namespace Rebellion.Tactical
         /// <param name="unit">The firing unit.</param>
         /// <param name="arc">The selected clockwise battery.</param>
         /// <param name="lane">The selected weapon lane.</param>
-        private void FireLane(CombatUnit unit, int arc, int lane)
+        /// <param name="aimIndividually">Whether to capture participation by individual hardpoint.</param>
+        private void FireLane(CombatUnit unit, int arc, int lane, bool aimIndividually)
         {
             CombatUnit target = _targets[arc, lane];
             float strength = _scores[arc, lane];
@@ -541,8 +821,36 @@ namespace Rebellion.Tactical
                 || unit.Status == CombatUnitStatus.PreparingHyperspace
             )
                 return;
+            TacticalWeaponArc direction = (TacticalWeaponArc)arc;
+            if (aimIndividually)
+            {
+                Vector3 delta = target.Position - unit.Position;
+                List<int> participating = new();
+                double charge = GetAimedBatteryStrength(
+                    unit,
+                    direction,
+                    weapon,
+                    delta,
+                    GetFiringArc(unit, delta),
+                    TacticalCombatGeometry.MeasureTargetDistance(delta),
+                    participating
+                );
+                ShotRequested?.Invoke(
+                    new TacticalCombatShot(
+                        unit,
+                        target,
+                        weapon,
+                        strength,
+                        direction,
+                        null,
+                        participating.ToArray()
+                    )
+                );
+                unit.DischargeBattery(direction, charge);
+                return;
+            }
             ShotRequested?.Invoke(
-                new TacticalCombatShot(unit, target, weapon, strength, (TacticalWeaponArc)arc)
+                new TacticalCombatShot(unit, target, weapon, strength, direction)
             );
             if (
                 weapon == HardpointWeaponType.LaserCannon
@@ -558,7 +866,7 @@ namespace Rebellion.Tactical
                         GetTorpedoDamage(unit)
                     )
                 );
-            unit.DischargeBattery((TacticalWeaponArc)arc, weapon);
+            unit.DischargeBattery(direction, weapon);
         }
 
         /// <summary>

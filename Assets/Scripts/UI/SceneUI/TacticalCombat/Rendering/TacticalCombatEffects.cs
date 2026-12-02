@@ -14,6 +14,7 @@ namespace Rebellion.Tactical.Rendering
     {
         private readonly Transform _parent;
         private readonly Func<CombatUnit, Vector3> _getPosition;
+        private readonly Func<TacticalCombatShot, Vector3> _getShotOrigin;
         private readonly Mesh[] _meshes;
         private readonly Material[] _materials;
         private readonly Dictionary<Color, Material> _authoredMaterials = new();
@@ -35,15 +36,19 @@ namespace Rebellion.Tactical.Rendering
         /// <param name="shader">The unlit tactical effect shader.</param>
         /// <param name="battleDepth">The deployment span used by the station emitter geometry.</param>
         /// <param name="getPosition">Resolves a participant's current encounter-local rendering position.</param>
+        /// <param name="getShotOrigin">Resolves the muzzle position for a discharge.</param>
         public TacticalCombatEffects(
             Transform parent,
             Shader shader,
             float battleDepth,
-            Func<CombatUnit, Vector3> getPosition
+            Func<CombatUnit, Vector3> getPosition,
+            Func<TacticalCombatShot, Vector3> getShotOrigin
         )
         {
             _parent = parent;
             _getPosition = getPosition ?? throw new ArgumentNullException(nameof(getPosition));
+            _getShotOrigin =
+                getShotOrigin ?? throw new ArgumentNullException(nameof(getShotOrigin));
             _meshes = new[]
             {
                 CreateMesh(new[] { 0, 1, 2, 2, 1, 0 }),
@@ -151,7 +156,7 @@ namespace Rebellion.Tactical.Rendering
             }
             Beam beam = Acquire();
             beam.Configure(
-                _getPosition(shot.Source),
+                _getShotOrigin(shot),
                 shot.Target,
                 _meshes[variant],
                 material,

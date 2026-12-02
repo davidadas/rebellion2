@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using Rebellion.SceneGraph;
 using Rebellion.Util.Serialization;
 
@@ -15,6 +16,16 @@ namespace Rebellion.Game.ShipComponents
         public bool Targetable { get; set; }
 
         /// <summary>
+        /// The optional model node to which the component is attached. An omitted path uses the hull.
+        /// </summary>
+        public string ModelNodePath { get; set; }
+
+        /// <summary>
+        /// The optional unscaled position, with positive X to starboard and positive Z forward.
+        /// </summary>
+        public Vector3? Position { get; set; }
+
+        /// <summary>
         /// Copies state shared by every ship component.
         /// </summary>
         /// <param name="copy">The destination component.</param>
@@ -22,6 +33,8 @@ namespace Rebellion.Game.ShipComponents
         {
             copy.Health = Health;
             copy.Targetable = Targetable;
+            copy.ModelNodePath = ModelNodePath;
+            copy.Position = Position;
             CopyStateTo(copy);
         }
 

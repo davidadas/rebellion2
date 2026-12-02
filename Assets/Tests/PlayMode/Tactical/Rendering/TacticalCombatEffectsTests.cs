@@ -34,7 +34,8 @@ namespace Rebellion.Tests.Tactical.Rendering
                 _root.transform,
                 Shader.Find("Rebellion/Tactical fighter"),
                 100,
-                GetPresentationPosition
+                GetPresentationPosition,
+                shot => GetPresentationPosition(shot.Source)
             );
         }
 
@@ -95,15 +96,14 @@ namespace Rebellion.Tests.Tactical.Rendering
         [Test]
         public void Advance_SeparateMountedWeapons_UseTheirOwnBurstIntervalsAndProjectileSettings()
         {
-            TacticalCombatShot shot = CreateShot(HardpointWeaponType.LaserCannon);
             TacticalWeaponArc arc = TacticalWeaponArc.Forward;
-            List<Hardpoint> hardpoints = shot.Source.Batteries[(int)arc].GetHardpoints();
-            hardpoints.Add(
-                new()
+            TacticalCombatShot shot = CreateShot(
+                HardpointWeaponType.LaserCannon,
+                new Hardpoint
                 {
                     Weapon = new()
                     {
-                        WeaponType = shot.Weapon,
+                        WeaponType = HardpointWeaponType.LaserCannon,
                         ShotsPerVolley = 3,
                         FireIntervalSeconds = 0.25f,
                         Projectile = new()
@@ -114,20 +114,17 @@ namespace Rebellion.Tests.Tactical.Rendering
                             Width = 0.01f,
                         },
                     },
-                }
-            );
-            hardpoints.Add(
-                new()
+                },
+                new Hardpoint
                 {
                     Weapon = new()
                     {
-                        WeaponType = shot.Weapon,
+                        WeaponType = HardpointWeaponType.LaserCannon,
                         ShotsPerVolley = 2,
                         FireIntervalSeconds = 0.5f,
                     },
                 }
             );
-
             _effects.ShowShot(new(shot.Source, shot.Target, shot.Weapon, 6, arc, 0), 0, false);
             _effects.ShowShot(new(shot.Source, shot.Target, shot.Weapon, 4, arc, 1), 0, false);
             Assert.AreEqual(2, _root.GetComponentsInChildren<MeshRenderer>().Length);
@@ -147,24 +144,21 @@ namespace Rebellion.Tests.Tactical.Rendering
         [Test]
         public void Advance_IndividuallyTimedWeapon_RendersOnlyTheShotItReceives()
         {
-            TacticalCombatShot template = CreateShot(HardpointWeaponType.LaserCannon);
-            TacticalWeaponArc arc = TacticalWeaponArc.Forward;
-            template
-                .Source.Batteries[(int)arc]
-                .GetHardpoints()
-                .Add(
-                    new()
+            TacticalCombatShot template = CreateShot(
+                HardpointWeaponType.LaserCannon,
+                new Hardpoint
+                {
+                    Weapon = new()
                     {
-                        Weapon = new()
-                        {
-                            WeaponType = template.Weapon,
-                            MinCooldownSeconds = 1,
-                            FireIndependently = true,
-                            ShotsPerVolley = 3,
-                            FireIntervalSeconds = 0.25f,
-                        },
-                    }
-                );
+                        WeaponType = HardpointWeaponType.LaserCannon,
+                        MinCooldownSeconds = 1,
+                        FireIndependently = true,
+                        ShotsPerVolley = 3,
+                        FireIntervalSeconds = 0.25f,
+                    },
+                }
+            );
+            TacticalWeaponArc arc = TacticalWeaponArc.Forward;
             TacticalCombatShot shot = new(
                 template.Source,
                 template.Target,
@@ -291,16 +285,22 @@ namespace Rebellion.Tests.Tactical.Rendering
         /// Creates a discharge between two separate campaign-backed ship captures.
         /// </summary>
         /// <param name="weapon">The effect's weapon category.</param>
+        /// <param name="mounts">The weapon mounts installed before deployment.</param>
         /// <returns>A captured shot with a fixed ten-unit span.</returns>
-        private static TacticalCombatShot CreateShot(HardpointWeaponType weapon)
+        private static TacticalCombatShot CreateShot(
+            HardpointWeaponType weapon,
+            params Hardpoint[] mounts
+        )
         {
+            CapitalShip attacker = new CapitalShip
+            {
+                InstanceID = "source",
+                MaxHullStrength = 100,
+                CurrentHullStrength = 100,
+            };
+            attacker.GetHardpoints().AddRange(mounts);
             CombatUnit source = TacticalCombatDeployment.CreateUnit(
-                new CapitalShip
-                {
-                    InstanceID = "source",
-                    MaxHullStrength = 100,
-                    CurrentHullStrength = 100,
-                },
+                attacker,
                 CombatSide.Attacker,
                 1
             );

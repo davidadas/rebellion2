@@ -104,9 +104,18 @@ namespace Rebellion.Tests.Game.Combat
             combatant.MovementDelay = 1e-9f;
             battle.Resume = new ActiveBattle.ResumeState();
             battle.Resume.Groups.Add(new ActiveBattle.GroupState { PrimaryTargetLost = true });
+            battle.Resume.Commands.Add(
+                new ActiveBattle.CommandState
+                {
+                    Kind = ActiveBattle.CommandKind.Fire,
+                    SourceID = "ship",
+                    BatteryMountIndices = new[] { 1, 4 },
+                }
+            );
 
             string xml = SerializationHelper.Serialize(battle);
             Assert.That(xml, Does.Contain("<Combatants>").And.Not.Contain("<Participants>"));
+            Assert.That(xml, Does.Contain("<BatteryMountIndices>"));
 
             ActiveBattle restored = SerializationHelper.Deserialize<ActiveBattle>(xml);
             CombatUnit restoredCombatant = restored.GetCombatant("ship");
@@ -117,6 +126,10 @@ namespace Rebellion.Tests.Game.Combat
             Assert.IsTrue(restoredCombatant.TractorCommandPending);
             Assert.AreEqual(combatant.MovementDelay, restoredCombatant.MovementDelay);
             Assert.IsTrue(restored.Resume.Groups[0].PrimaryTargetLost);
+            CollectionAssert.AreEqual(
+                new[] { 1, 4 },
+                restored.Resume.Commands[0].BatteryMountIndices
+            );
         }
 
         [Test]
@@ -288,13 +301,14 @@ namespace Rebellion.Tests.Game.Combat
                 MaxHullStrength = 100,
                 Engine = new Engine { SublightSpeed = 10, Maneuverability = 3 },
             };
-            HardpointGroup group = new() { Arc = TacticalWeaponArc.Starboard };
             foreach (int damage in new[] { 7, 11 })
-                group
+                source
                     .GetHardpoints()
                     .Add(
                         new Hardpoint
                         {
+                            Position = new(2, 0.5f, damage),
+                            FacingDegrees = 90,
                             FiringArcDegrees = 25,
                             Weapon = new WeaponData
                             {
@@ -304,22 +318,23 @@ namespace Rebellion.Tests.Game.Combat
                             },
                         }
                     );
-            source.HardpointGroups.Add(group);
             Assert.AreEqual(
                 18,
-                source.GetPrimaryWeaponStrength(
-                    PrimaryWeaponType.LaserCannon,
-                    PrimaryWeaponArc.Starboard
+                source.GetWeaponStrength(
+                    HardpointWeaponType.LaserCannon,
+                    TacticalWeaponArc.Starboard
                 )
             );
-            Assert.AreEqual(200, source.GetPrimaryWeaponRange(PrimaryWeaponType.LaserCannon));
+            Assert.AreEqual(200, source.GetWeaponRange(HardpointWeaponType.LaserCannon));
             CombatUnit unit = game.ActiveBattle.AddCombatant(source);
             TacticalCombatDeployment.InitializeUnit(unit, null, CombatSide.Attacker, 1);
             unit.DischargeBattery(TacticalWeaponArc.Starboard, HardpointWeaponType.LaserCannon);
             TacticalCombatFireControl.RechargeBatteries(unit, 1, 6);
 
             string xml = SerializationHelper.Serialize(game);
-            Assert.That(xml, Does.Contain("<HardpointGroups>").And.Not.Contain("<PrimaryWeapons>"));
+            Assert.That(xml, Does.Contain("<Hardpoints>").And.Not.Contain("<HardpointGroups>"));
+            Assert.That(xml, Does.Contain("<Position X=\"2\" Y=\"0.5\" Z=\"7\""));
+            Assert.That(xml, Does.Not.Contain("<Arc>Starboard</Arc>"));
             CombatUnit restored = SerializationHelper
                 .Deserialize<GameRoot>(xml)
                 .ActiveBattle.GetCombatant("ship");
@@ -349,8 +364,18 @@ namespace Rebellion.Tests.Game.Combat
             Assert.AreEqual(10, ((CapitalShip)restored.Unit).SublightSpeed);
             TacticalCombatFireControl.RechargeBatteries(restored, 1, 12);
             Assert.IsTrue(restored.IsBatteryReady(TacticalWeaponArc.Starboard));
-            Assert.AreEqual(25, restored.Batteries[1].GetHardpoints()[0].FiringArcDegrees);
-            Assert.AreNotSame(group, unit.Batteries[1]);
+            Assert.AreEqual(
+                25,
+                restored.GetBatteryHardpoints(TacticalWeaponArc.Starboard)[0].FiringArcDegrees
+            );
+            Assert.AreEqual(
+                new Vector3(2, 0.5f, 7),
+                restored.GetBatteryHardpoints(TacticalWeaponArc.Starboard)[0].Position
+            );
+            Assert.AreNotSame(
+                source.GetHardpoints()[0],
+                unit.GetBatteryHardpoints(TacticalWeaponArc.Starboard)[0]
+            );
         }
 
         [TestCase(false)]
@@ -377,7 +402,7 @@ namespace Rebellion.Tests.Game.Combat
         }
 
         [Test]
-        public void Deserialize_ActiveBattleWithLegacySystemsAndWeapons_RestoresLiveState()
+        public void Deserialize_ActiveBattleWithLegacySystems_RestoresLiveState()
         {
             const string xml =
                 @"<CombatUnit>
@@ -392,12 +417,10 @@ namespace Rebellion.Tests.Game.Combat
                     <Hull>35.5</Hull>
                     <Shields>12.25</Shields>
                   </Systems>
-                  <Weapons>
-                    <Charge><Single>1.5</Single><Single>0</Single><Single>0</Single><Single>0</Single></Charge>
-                    <Ready><UInt32>0</UInt32><UInt32>0</UInt32><UInt32>0</UInt32><UInt32>0</UInt32></Ready>
-                    <RechargeOrder><Int32>0</Int32><Int32>-1</Int32><Int32>-1</Int32><Int32>-1</Int32></RechargeOrder>
-                    <RechargeCount>1</RechargeCount>
-                  </Weapons>
+                  <BatteryCharge><Single>1.5</Single><Single>0</Single><Single>0</Single><Single>0</Single></BatteryCharge>
+                  <BatteryReady><UInt32>0</UInt32><UInt32>0</UInt32><UInt32>0</UInt32><UInt32>0</UInt32></BatteryReady>
+                  <BatteryRechargeOrder><Int32>0</Int32><Int32>-1</Int32><Int32>-1</Int32><Int32>-1</Int32></BatteryRechargeOrder>
+                  <BatteryRechargeCount>1</BatteryRechargeCount>
                 </CombatUnit>";
 
             CombatUnit restored = SerializationHelper.Deserialize<CombatUnit>(xml);

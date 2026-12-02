@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Xml;
+using System.Xml.Linq;
 using NUnit.Framework;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
@@ -632,6 +633,38 @@ namespace Rebellion.Tests.Managers
             GameRoot loadedGame = _saveGameManager.LoadGameData(_saveFileName);
 
             Assert.AreEqual(GameMetadata.CurrentSaveVersion, loadedGame.Metadata.SaveVersion);
+        }
+
+        [TestCase("PrimaryWeapons")]
+        [TestCase("HardpointGroups")]
+        [TestCase("FiringArc")]
+        public void LoadGameData_ObsoleteWeaponFormat_RejectsTheCampaign(string member)
+        {
+            GameRoot game = new GameRoot();
+            PlanetSector sector = new PlanetSector { InstanceID = "sector" };
+            Planet planet = new Planet { InstanceID = "planet" };
+            Fleet fleet = new Fleet { InstanceID = "fleet" };
+            game.AttachNode(sector, game.Galaxy);
+            game.AttachNode(planet, sector);
+            game.AttachNode(fleet, planet);
+            game.AttachNode(new CapitalShip { InstanceID = "ship" }, fleet);
+            _saveGameManager.SaveGameData(game, _saveFileName);
+            string path = _saveGameManager.GetSaveFilePath(_saveFileName);
+            XDocument xml = XDocument.Load(path);
+            XElement ship = xml.Descendants(nameof(CapitalShip)).Single();
+            if (member == "FiringArc")
+                ship.SetElementValue("Hardpoints", null);
+            ship.Add(
+                member == "FiringArc"
+                    ? new XElement("Hardpoints", new XElement("Hardpoint", new XElement(member)))
+                    : new XElement(member)
+            );
+            xml.Save(path);
+
+            InvalidDataException error = Assert.Throws<InvalidDataException>(() =>
+                _saveGameManager.LoadGameData(_saveFileName)
+            );
+            StringAssert.Contains("previous ship weapon format", error.Message);
         }
 
         [Test]

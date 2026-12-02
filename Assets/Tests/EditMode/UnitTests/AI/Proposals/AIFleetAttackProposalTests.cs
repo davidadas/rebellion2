@@ -14,6 +14,7 @@ using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Results;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.Tests.AI.Helpers;
@@ -57,9 +58,9 @@ namespace Rebellion.Tests.AI.Fleets
             CapitalShip attackingShip = attacker.GetChildren<CapitalShip>().Single();
             attackingShip.MaxHullStrength = 1000;
             attackingShip.CurrentHullStrength = 1000;
-            attackingShip.HardpointGroups.Clear();
+            attackingShip.GetHardpoints().Clear();
             attackingShip.SetPrimaryWeapon(
-                PrimaryWeaponType.Turbolaser,
+                HardpointWeaponType.Turbolaser,
                 new[] { 250, 250, 250, 250, 0 }
             );
             Fleet defender = EntityFactory.CreateFleet("defender", enemy.InstanceID);

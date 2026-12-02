@@ -149,6 +149,7 @@ namespace Rebellion.Tactical
                 Weapon = command.Shot.Weapon,
                 FiringArc = command.Shot.Arc,
                 HardpointIndex = command.Shot.HardpointIndex,
+                BatteryMountIndices = command.Shot.BatteryMountIndices,
                 Strength = command.Shot.Strength,
                 System = command.Change.System,
                 IsRepair = command.Change.IsRepair,
@@ -277,7 +278,8 @@ namespace Rebellion.Tactical
                     state.Weapon,
                     state.Strength,
                     state.FiringArc,
-                    state.HardpointIndex
+                    state.HardpointIndex,
+                    state.BatteryMountIndices
                 )
                 : default;
             TacticalSystemEvent change =

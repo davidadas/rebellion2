@@ -18,7 +18,7 @@ namespace Rebellion.Tests.Multiplayer.Tactical
         {
             using PeerPair peers = new("FNEMP1");
             peers.StartDay();
-            peers.Begin(MultiplayerRole.Guest, false);
+            peers.Begin(MultiplayerRole.Guest);
             int hostShots = 0;
             int guestShots = 0;
             peers.HostDriver.Session.ShotFired += _ => hostShots++;

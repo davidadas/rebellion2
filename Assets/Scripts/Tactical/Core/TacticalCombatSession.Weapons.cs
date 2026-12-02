@@ -69,7 +69,7 @@ namespace Rebellion.Tactical
                     if (mount?.Weapon is not { FiresIndependently: true } weapon)
                         continue;
 
-                    CombatUnit target = SelectWeaponTarget(unit, group, timer.Arc, mount);
+                    CombatUnit target = SelectWeaponTarget(unit, group, mount);
                     if (target == null)
                         continue;
                     timer.FiringBurst = true;
@@ -106,20 +106,18 @@ namespace Rebellion.Tactical
         /// </summary>
         /// <param name="source">Firing unit.</param>
         /// <param name="group">Group supplying target priorities.</param>
-        /// <param name="arc">Battery direction.</param>
         /// <param name="mount">Mount preparing to fire.</param>
         /// <returns>The target that the mount can engage, if any.</returns>
         private static CombatUnit SelectWeaponTarget(
             CombatUnit source,
             TacticalCombatGroup group,
-            TacticalWeaponArc arc,
             Hardpoint mount
         )
         {
-            if (CanAimAt(source, group.PrimaryTarget, arc, mount))
+            if (CanAimAt(source, group.PrimaryTarget, mount))
                 return group.PrimaryTarget;
             foreach (CombatUnit candidate in group.ComputedTargets)
-                if (CanAimAt(source, candidate, arc, mount))
+                if (CanAimAt(source, candidate, mount))
                     return candidate;
             return null;
         }
@@ -129,15 +127,9 @@ namespace Rebellion.Tactical
         /// </summary>
         /// <param name="source">Firing unit.</param>
         /// <param name="target">Proposed target.</param>
-        /// <param name="arc">Battery direction.</param>
         /// <param name="mount">Mount whose aim is being checked.</param>
         /// <returns>Whether the mount can fire at the target.</returns>
-        private static bool CanAimAt(
-            CombatUnit source,
-            CombatUnit target,
-            TacticalWeaponArc arc,
-            Hardpoint mount
-        )
+        private static bool CanAimAt(CombatUnit source, CombatUnit target, Hardpoint mount)
         {
             if (target?.IsTargetable != true || target.Side == source.Side)
                 return false;
@@ -145,23 +137,16 @@ namespace Rebellion.Tactical
             if (!(TacticalCombatGeometry.MeasureTargetDistance(delta) <= mount.Weapon.Range))
                 return false;
 
-            float width = mount.FiringArcDegrees;
-            if (!(width > 0) || !float.IsFinite(width))
-                return source.IsFighter
-                    || TacticalCombatGeometry.GetWeaponArc(source.Heading, delta) == arc;
-            Vector3 facing = new(source.Heading.X, 0, source.Heading.Z);
-            Vector3 bearing = new(delta.X, 0, delta.Z);
-            Vector3 outward = arc switch
-            {
-                TacticalWeaponArc.Starboard => new(facing.Z, 0, -facing.X),
-                TacticalWeaponArc.Aft => -facing,
-                TacticalWeaponArc.Port => new(-facing.Z, 0, facing.X),
-                _ => facing,
-            };
-            double span = Math.Sqrt((double)outward.LengthSquared() * bearing.LengthSquared());
-            return span == 0
-                || Vector3.Dot(outward, bearing)
-                    >= span * Math.Cos(Math.Min(width, 360) * Math.PI / 360);
+            TacticalWeaponArc standardArc = source.IsFighter
+                ? TacticalWeaponArc.Forward
+                : TacticalCombatGeometry.GetWeaponArc(source.Heading, delta);
+            return TacticalCombatGeometry.CanAimMount(
+                mount,
+                source.Heading,
+                delta,
+                standardArc,
+                source.IsFighter
+            );
         }
 
         /// <summary>
@@ -189,7 +174,7 @@ namespace Rebellion.Tactical
             if (
                 mount?.Weapon is not { FiresIndependently: true } weapon
                 || !CanFireIndependentWeapon(unit)
-                || !CanAimAt(unit, shot.Target, arc, mount)
+                || !CanAimAt(unit, shot.Target, mount)
             )
             {
                 timer.FiringBurst = false;

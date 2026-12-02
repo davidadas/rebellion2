@@ -1,6 +1,7 @@
 using System;
 using Rebellion.Content;
 using Rebellion.Game;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 
@@ -108,7 +109,7 @@ internal static class TacticalTestData
             ManufacturingStatus = ManufacturingStatus.Complete,
             CanDestroyPlanets = typeID == StationTypeID,
         };
-        ship.SetPrimaryWeapon(PrimaryWeaponType.Turbolaser, new[] { 20, 20, 20, 20, 100 });
+        ship.SetPrimaryWeapon(HardpointWeaponType.Turbolaser, new[] { 20, 20, 20, 20, 100 });
         return ship;
     }
 

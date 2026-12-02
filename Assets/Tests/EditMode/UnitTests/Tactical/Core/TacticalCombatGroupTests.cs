@@ -24,7 +24,7 @@ namespace Rebellion.Tests.Tactical
                 SublightSpeed = 1,
                 WeaponRecharge = 1,
             };
-            ship.SetPrimaryWeapon(PrimaryWeaponType.Turbolaser, new[] { 1, 1, 1, 1, 6 });
+            ship.SetPrimaryWeapon(HardpointWeaponType.Turbolaser, new[] { 1, 1, 1, 1, 6 });
             CombatUnit member = TacticalCombatDeployment.CreateUnit(ship, CombatSide.Attacker, 1);
             CombatUnit target = TacticalCombatDeployment.CreateUnit(
                 new CapitalShip
@@ -120,7 +120,7 @@ namespace Rebellion.Tests.Tactical
                     CurrentHullStrength = 100,
                     WeaponRecharge = 1,
                 };
-                ship.SetPrimaryWeapon(PrimaryWeaponType.Turbolaser, new[] { 1, 1, 1, 1, 100 });
+                ship.SetPrimaryWeapon(HardpointWeaponType.Turbolaser, new[] { 1, 1, 1, 1, 100 });
                 members[index] = TacticalCombatDeployment.CreateUnit(
                     ship,
                     CombatSide.Attacker,
@@ -309,6 +309,52 @@ namespace Rebellion.Tests.Tactical
             Assert.AreEqual(Vector3.UnitX, group.GetMemberHeading(member));
         }
 
+        [TestCase(false, false)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        [TestCase(true, true)]
+        public void GetMemberHeading_AuthoredRearArc_TurnsSoTheWeaponCanFire(
+            bool independentlyFired,
+            bool blockedCenter
+        )
+        {
+            CapitalShip ship = new() { InstanceID = "rear-weapon", MaxHullStrength = 1000 };
+            Hardpoint hardpoint = new()
+            {
+                FiringArcs = new()
+                {
+                    new() { StartDegrees = 135, SweepDegrees = 90 },
+                },
+                Weapon = new()
+                {
+                    WeaponType = HardpointWeaponType.Turbolaser,
+                    Range = 100,
+                    FireIndependently = independentlyFired,
+                    Projectile = new() { Damage = 100 },
+                },
+            };
+            if (blockedCenter)
+                hardpoint.FiringArcs.Add(
+                    new()
+                    {
+                        StartDegrees = 170,
+                        SweepDegrees = 20,
+                        Mode = FiringArcMode.Blocked,
+                    }
+                );
+            ship.GetHardpoints().Add(hardpoint);
+            CombatUnit member = TacticalCombatDeployment.CreateUnit(ship, CombatSide.Attacker, 1);
+            member.Position = Vector3.Zero;
+            member.Heading = Vector3.UnitZ;
+            TacticalCombatGroup group = CreateStationaryEngagement(member, Vector3.UnitZ * 50);
+
+            Vector3 heading = group.GetMemberHeading(member);
+            Vector3 delta = group.PrimaryTarget.Position - member.Position;
+
+            Assert.That(heading.Z, Is.LessThan(0));
+            Assert.That(TacticalCombatGeometry.IsInFiringArc(hardpoint, heading, delta), Is.True);
+        }
+
         [Test]
         public void GetMemberHeading_ClearedStrongestBattery_RetainsAuthoredAlignment()
         {
@@ -426,7 +472,7 @@ namespace Rebellion.Tests.Tactical
                 MaxHullStrength = 100,
                 CurrentHullStrength = 100,
             };
-            ship.SetPrimaryWeapon(PrimaryWeaponType.LaserCannon, weapons);
+            ship.SetPrimaryWeapon(HardpointWeaponType.LaserCannon, weapons);
             return TacticalCombatDeployment.CreateUnit(ship, side, id);
         }
 

@@ -11,6 +11,7 @@ using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.PlayerRequests;
 using Rebellion.Game.Results;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.PlayerRequests;
@@ -358,7 +359,7 @@ namespace Rebellion.Tests.PlayerRequests
             host.WeaponRecharge = 1;
             host.ShieldRechargeRate = 5;
             host.SystemDamage.Weapons = 1;
-            host.SetPrimaryWeapon(PrimaryWeaponType.Turbolaser, new[] { 100000, 0, 0, 0, 100 });
+            host.SetPrimaryWeapon(HardpointWeaponType.Turbolaser, new[] { 100000, 0, 0, 0, 100 });
             guest.TypeID = "ALCS008";
             guest.MaxHullStrength = guest.CurrentHullStrength = 10;
             _session = new GameSession(_game, TacticalTestData.CreateCatalog(_game.Config));

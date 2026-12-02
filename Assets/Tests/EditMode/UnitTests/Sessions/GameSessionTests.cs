@@ -16,6 +16,7 @@ using Rebellion.Game.Missions;
 using Rebellion.Game.Research;
 using Rebellion.Game.Results;
 using Rebellion.Game.Scripting;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.Gameplay.GameEvents;
@@ -4057,7 +4058,7 @@ namespace Rebellion.Tests.Gameplay
             if (weaponPower > 0)
             {
                 ship.SetPrimaryWeapon(
-                    PrimaryWeaponType.Turbolaser,
+                    HardpointWeaponType.Turbolaser,
                     weaponPower,
                     weaponPower,
                     weaponPower,

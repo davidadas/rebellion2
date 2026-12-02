@@ -1048,7 +1048,7 @@ namespace Rebellion.Tests.Gameplay
                     ship.WeaponRecharge = 1;
                     if (factionId == playerFactionId)
                         ship.SetPrimaryWeapon(
-                            PrimaryWeaponType.Turbolaser,
+                            HardpointWeaponType.Turbolaser,
                             new[] { 100000, 100000, 100000, 100000, 100 }
                         );
                 }
@@ -1083,7 +1083,7 @@ namespace Rebellion.Tests.Gameplay
         {
             ship.WeaponRecharge = 1000;
             ship.SetPrimaryWeapon(
-                PrimaryWeaponType.Turbolaser,
+                HardpointWeaponType.Turbolaser,
                 new[] { 1000, 1000, 1000, 1000, 100 }
             );
         }

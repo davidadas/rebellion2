@@ -13,6 +13,7 @@ using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Research;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Tests.AI.Helpers;
 
@@ -1735,7 +1736,7 @@ namespace Rebellion.Tests.AI.Fleets
                 TargetPlanetId = enemy.InstanceID,
             };
             CapitalShip targetShip = targetFleet.GetChildren<CapitalShip>().Single();
-            targetShip.SetPrimaryWeapon(PrimaryWeaponType.Turbolaser, new[] { 100, 0, 0, 0 });
+            targetShip.SetPrimaryWeapon(HardpointWeaponType.Turbolaser, new[] { 100, 0, 0, 0 });
             CapitalShip inboundShip = AITestSceneBuilder.CreateCapitalShip(
                 "inbound-ship",
                 empire.InstanceID,

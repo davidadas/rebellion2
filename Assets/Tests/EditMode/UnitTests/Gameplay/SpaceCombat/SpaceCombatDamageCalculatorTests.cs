@@ -1,5 +1,6 @@
 using NUnit.Framework;
 using Rebellion.Game;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 
@@ -26,7 +27,7 @@ namespace Rebellion.Tests.Gameplay
         public void GetDamageRate_FourIdenticalArcs_UsesOneStrongestArc()
         {
             CapitalShip ship = CreateShip(100, recharge: 20);
-            ship.SetPrimaryWeapon(PrimaryWeaponType.Turbolaser, new[] { 100, 100, 100, 100, 10 });
+            ship.SetPrimaryWeapon(HardpointWeaponType.Turbolaser, new[] { 100, 100, 100, 100, 10 });
             SpaceCombatDamageCalculator calculator = new SpaceCombatDamageCalculator(
                 ship,
                 CreateConfig()
@@ -39,9 +40,9 @@ namespace Rebellion.Tests.Gameplay
         public void GetDamageRate_MixedArcs_SelectsByWeightedBankBeforeRechargeNormalization()
         {
             CapitalShip ship = CreateShip(0, recharge: 30);
-            ship.SetPrimaryWeapon(PrimaryWeaponType.LaserCannon, new[] { 90, 0, 0, 0, 10 });
-            ship.SetPrimaryWeapon(PrimaryWeaponType.IonCannon, new[] { 10, 0, 0, 0, 10 });
-            ship.SetPrimaryWeapon(PrimaryWeaponType.Turbolaser, new[] { 0, 20, 0, 0, 10 });
+            ship.SetPrimaryWeapon(HardpointWeaponType.LaserCannon, new[] { 90, 0, 0, 0, 10 });
+            ship.SetPrimaryWeapon(HardpointWeaponType.IonCannon, new[] { 10, 0, 0, 0, 10 });
+            ship.SetPrimaryWeapon(HardpointWeaponType.Turbolaser, new[] { 0, 20, 0, 0, 10 });
             SpaceCombatDamageCalculator calculator = new SpaceCombatDamageCalculator(
                 ship,
                 CreateConfig()
@@ -54,8 +55,8 @@ namespace Rebellion.Tests.Gameplay
         public void GetDamageRate_EqualWeightedArcs_KeepsTheFirstArc()
         {
             CapitalShip ship = CreateShip(0, recharge: 20);
-            ship.SetPrimaryWeapon(PrimaryWeaponType.LaserCannon, new[] { 4, 0, 0, 0, 10 });
-            ship.SetPrimaryWeapon(PrimaryWeaponType.Turbolaser, new[] { 0, 1, 0, 0, 10 });
+            ship.SetPrimaryWeapon(HardpointWeaponType.LaserCannon, new[] { 4, 0, 0, 0, 10 });
+            ship.SetPrimaryWeapon(HardpointWeaponType.Turbolaser, new[] { 0, 1, 0, 0, 10 });
             SpaceCombatDamageCalculator calculator = new SpaceCombatDamageCalculator(
                 ship,
                 CreateConfig()
@@ -81,8 +82,8 @@ namespace Rebellion.Tests.Gameplay
         public void GetDamageRate_WeaponCategories_RoundTheRunningSumAfterEachContribution()
         {
             CapitalShip ship = CreateShip(1, recharge: 1);
-            ship.SetPrimaryWeapon(PrimaryWeaponType.LaserCannon, new[] { 1, 0, 0, 0, 10 });
-            ship.SetPrimaryWeapon(PrimaryWeaponType.IonCannon, new[] { 16777216, 0, 0, 0, 10 });
+            ship.SetPrimaryWeapon(HardpointWeaponType.LaserCannon, new[] { 1, 0, 0, 0, 10 });
+            ship.SetPrimaryWeapon(HardpointWeaponType.IonCannon, new[] { 16777216, 0, 0, 0, 10 });
             GameConfig.SpaceCombatConfig config = CreateConfig();
             config.LaserCannonCapitalDamageMultiplier = 1;
             SpaceCombatDamageCalculator calculator = new SpaceCombatDamageCalculator(ship, config);
@@ -162,8 +163,8 @@ namespace Rebellion.Tests.Gameplay
         public void GetDamageRate_IonWeaponsAgainstFighters_ConsumeBankWithoutDealingDamage()
         {
             CapitalShip ship = CreateShip(0, 20);
-            ship.SetPrimaryWeapon(PrimaryWeaponType.LaserCannon, new[] { 10, 0, 0, 0, 10 });
-            ship.SetPrimaryWeapon(PrimaryWeaponType.IonCannon, new[] { 30, 0, 0, 0, 10 });
+            ship.SetPrimaryWeapon(HardpointWeaponType.LaserCannon, new[] { 10, 0, 0, 0, 10 });
+            ship.SetPrimaryWeapon(HardpointWeaponType.IonCannon, new[] { 30, 0, 0, 0, 10 });
             SpaceCombatDamageCalculator calculator = new SpaceCombatDamageCalculator(
                 ship,
                 CreateConfig()
@@ -182,8 +183,8 @@ namespace Rebellion.Tests.Gameplay
             );
             ship.WeaponRecharge = 200;
             ship.SetPrimaryWeaponStrength(
-                PrimaryWeaponType.Turbolaser,
-                PrimaryWeaponArc.Fore,
+                HardpointWeaponType.Turbolaser,
+                TacticalWeaponArc.Forward,
                 1000
             );
 
@@ -194,14 +195,18 @@ namespace Rebellion.Tests.Gameplay
         public void Constructor_ActivePrimaryCategories_DetermineMaximumRange()
         {
             CapitalShip ship = CreateShip(0, 20);
-            ship.SetPrimaryWeapon(PrimaryWeaponType.LaserCannon, new[] { 1, 0, 0, 0, 30 });
-            ship.SetPrimaryWeapon(PrimaryWeaponType.IonCannon, new[] { 0, 0, 0, 0, 100 });
+            ship.SetPrimaryWeapon(HardpointWeaponType.LaserCannon, new[] { 1, 0, 0, 0, 30 });
+            ship.SetPrimaryWeapon(HardpointWeaponType.IonCannon, new[] { 0, 0, 0, 0, 100 });
             SpaceCombatDamageCalculator calculator = new SpaceCombatDamageCalculator(
                 ship,
                 CreateConfig()
             );
-            ship.SetPrimaryWeaponStrength(PrimaryWeaponType.LaserCannon, PrimaryWeaponArc.Fore, 0);
-            ship.SetPrimaryWeaponRange(PrimaryWeaponType.LaserCannon, 90);
+            ship.SetPrimaryWeaponStrength(
+                HardpointWeaponType.LaserCannon,
+                TacticalWeaponArc.Forward,
+                0
+            );
+            ship.SetPrimaryWeaponRange(HardpointWeaponType.LaserCannon, 90);
 
             Assert.IsTrue(calculator.HasLasers);
             Assert.IsTrue(calculator.HasWeapons);
@@ -441,7 +446,7 @@ namespace Rebellion.Tests.Gameplay
         private static CapitalShip CreateShip(int weapons, int recharge)
         {
             CapitalShip ship = new CapitalShip { WeaponRecharge = recharge };
-            ship.SetPrimaryWeapon(PrimaryWeaponType.Turbolaser, new[] { weapons, 0, 0, 0, 10 });
+            ship.SetPrimaryWeapon(HardpointWeaponType.Turbolaser, new[] { weapons, 0, 0, 0, 10 });
             return ship;
         }
 
