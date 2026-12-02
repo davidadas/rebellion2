@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using Rebellion.Util.Logging;
 using UnityEngine;
 using UnityEngine.UI;
@@ -24,6 +25,9 @@ public sealed class CutscenePlayer : MonoBehaviour
     private bool isEnding;
     private Color authoredScreenColor;
     private CutsceneSkipInput skipInput;
+    private Rect authoredUvRect;
+    private LinuxCutsceneDecoder linuxDecoder;
+    private Texture2D decodedTexture;
 
     /// <summary>
     /// Applies the effective volume for video playback.
@@ -32,6 +36,7 @@ public sealed class CutscenePlayer : MonoBehaviour
     internal void SetVolume(float volume)
     {
         audioSource.volume = Mathf.Clamp01(volume);
+        linuxDecoder?.SetVolume(audioSource.volume);
     }
 
     /// <summary>
@@ -56,6 +61,7 @@ public sealed class CutscenePlayer : MonoBehaviour
         audioSource.playOnAwake = false;
         audioSource.ignoreListenerPause = true;
         authoredScreenColor = screen.color;
+        authoredUvRect = screen.uvRect;
         BlankScreen();
     }
 
@@ -71,6 +77,7 @@ public sealed class CutscenePlayer : MonoBehaviour
         }
 
         BlankScreen();
+        ReleaseLinuxPlayback();
         onFinished = null;
     }
 
@@ -81,6 +88,7 @@ public sealed class CutscenePlayer : MonoBehaviour
     /// <param name="finished">The callback invoked after playback ends or is skipped.</param>
     public void Play(VideoClip clip, Action finished)
     {
+        ReleaseLinuxPlayback();
         isEnding = false;
         onFinished = finished;
 
@@ -103,9 +111,46 @@ public sealed class CutscenePlayer : MonoBehaviour
     /// <param name="finished">The callback invoked after playback ends or is skipped.</param>
     public void Play(string videoUrl, Action finished)
     {
+        ReleaseLinuxPlayback();
+        if (TryPlayLinuxMp4(videoUrl, finished))
+            return;
+
         ConfigureUrlPlayback(videoUrl, finished);
         videoPlayer.Play();
         audioSource.Play();
+    }
+
+    /// <summary>
+    /// Starts local MP4 playback through the Linux decoder when available.
+    /// </summary>
+    /// <param name="videoUrl">The local video file URL.</param>
+    /// <param name="finished">The callback invoked after playback ends or is skipped.</param>
+    /// <returns>Whether the Linux decoder started playback.</returns>
+    private bool TryPlayLinuxMp4(string videoUrl, Action finished)
+    {
+        if (
+            Application.platform != RuntimePlatform.LinuxPlayer
+            || !Uri.TryCreate(videoUrl, UriKind.Absolute, out Uri uri)
+            || !uri.IsFile
+            || !string.Equals(
+                Path.GetExtension(uri.LocalPath),
+                ".mp4",
+                StringComparison.OrdinalIgnoreCase
+            )
+        )
+            return false;
+
+        linuxDecoder = LinuxCutsceneDecoder.TryOpen(videoUrl, audioSource.volume, out string error);
+        if (linuxDecoder == null)
+        {
+            GameLogger.Warning($"Linux cutscene decoder unavailable: {error}", this);
+            return false;
+        }
+
+        isEnding = false;
+        onFinished = finished;
+        BlankScreen();
+        return true;
     }
 
     /// <summary>
@@ -139,7 +184,79 @@ public sealed class CutscenePlayer : MonoBehaviour
             return;
 
         if (IsSkipPressed())
+        {
             Skip();
+            return;
+        }
+
+        if (linuxDecoder != null)
+            UpdateLinuxPlayback();
+    }
+
+    /// <summary>
+    /// Presents the latest Linux frame or completes playback when the decoder stops.
+    /// </summary>
+    private void UpdateLinuxPlayback()
+    {
+        switch (linuxDecoder.Poll(out LinuxCutsceneDecoder.Frame frame))
+        {
+            case LinuxCutsceneDecoder.PlaybackState.FrameReady:
+                UploadLinuxFrame(frame);
+                break;
+            case LinuxCutsceneDecoder.PlaybackState.Error:
+                GameLogger.Warning($"Cutscene playback failed: {linuxDecoder.Error}", this);
+                EndCutscene();
+                break;
+            case LinuxCutsceneDecoder.PlaybackState.Finished:
+                EndCutscene();
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Uploads a decoded frame and reveals the display when the frame is ready.
+    /// </summary>
+    /// <param name="frame">The pixels and dimensions supplied by the Linux decoder.</param>
+    private void UploadLinuxFrame(LinuxCutsceneDecoder.Frame frame)
+    {
+        if (
+            decodedTexture == null
+            || decodedTexture.width != frame.Width
+            || decodedTexture.height != frame.Height
+        )
+        {
+            if (decodedTexture != null)
+                Destroy(decodedTexture);
+
+            decodedTexture = new Texture2D(frame.Width, frame.Height, TextureFormat.RGBA32, false);
+        }
+
+        decodedTexture.LoadRawTextureData(frame.Pixels, frame.ByteCount);
+        decodedTexture.Apply(false);
+        if (screen.texture == decodedTexture)
+            return;
+
+        screen.uvRect = new Rect(
+            authoredUvRect.x,
+            1f - authoredUvRect.y,
+            authoredUvRect.width,
+            -authoredUvRect.height
+        );
+        RevealFrame(decodedTexture);
+    }
+
+    /// <summary>
+    /// Stops the Linux audio and video pipeline and releases its Unity texture.
+    /// </summary>
+    private void ReleaseLinuxPlayback()
+    {
+        linuxDecoder?.Dispose();
+        linuxDecoder = null;
+        if (decodedTexture == null)
+            return;
+
+        Destroy(decodedTexture);
+        decodedTexture = null;
     }
 
     /// <summary>
@@ -228,6 +345,7 @@ public sealed class CutscenePlayer : MonoBehaviour
 
         videoPlayer.loopPointReached -= HandleFinished;
         BlankScreen();
+        ReleaseLinuxPlayback();
 
         videoPlayer.Stop();
         audioSource.Stop();
@@ -257,6 +375,7 @@ public sealed class CutscenePlayer : MonoBehaviour
         {
             screen.texture = null;
             screen.color = Color.black;
+            screen.uvRect = authoredUvRect;
         }
         if (videoPlayer == null)
             return;
