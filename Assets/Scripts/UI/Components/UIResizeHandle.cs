@@ -102,7 +102,7 @@ public sealed class UIResizeHandle
     {
         dragging = false;
         if (!hovered)
-            Cursor.SetCursor(null, Vector2.zero, CursorMode.Auto);
+            AppBootstrap.RestoreDefaultCursor();
     }
 
     /// <summary>
@@ -123,7 +123,7 @@ public sealed class UIResizeHandle
     {
         hovered = false;
         if (!dragging)
-            Cursor.SetCursor(null, Vector2.zero, CursorMode.Auto);
+            AppBootstrap.RestoreDefaultCursor();
     }
 
     /// <summary>
@@ -132,7 +132,7 @@ public sealed class UIResizeHandle
     private void OnDisable()
     {
         if (hovered || dragging)
-            Cursor.SetCursor(null, Vector2.zero, CursorMode.Auto);
+            AppBootstrap.RestoreDefaultCursor();
         hovered = dragging = false;
     }
 
@@ -156,16 +156,16 @@ public sealed class UIResizeHandle
     {
         if (resizeCursor == null)
         {
-            const int size = 32;
+            const int size = 24;
             bool[] shape = new bool[size * size];
             for (int y = 0; y < size; y++)
             for (int x = 0; x < size; x++)
                 shape[y * size + x] =
-                    x >= 6 && x <= 25 && Mathf.Abs(x + y - 31) <= 1
-                    || x >= 5 && x <= 13 && y >= 24 && y <= 26
-                    || x >= 5 && x <= 7 && y >= 18 && y <= 26
-                    || x >= 18 && x <= 26 && y >= 5 && y <= 7
-                    || x >= 24 && x <= 26 && y >= 5 && y <= 13;
+                    x >= 4 && x <= 19 && Mathf.Abs(x + y - 23) <= 1
+                    || x >= 4 && x <= 10 && y >= 18 && y <= 19
+                    || x >= 4 && x <= 5 && y >= 13 && y <= 19
+                    || x >= 13 && x <= 19 && y >= 4 && y <= 5
+                    || x >= 18 && x <= 19 && y >= 4 && y <= 10;
             Color32[] pixels = new Color32[shape.Length];
             for (int y = 1; y < size - 1; y++)
             for (int x = 1; x < size - 1; x++)
@@ -186,6 +186,6 @@ public sealed class UIResizeHandle
             resizeCursor.SetPixels32(pixels);
             resizeCursor.Apply();
         }
-        Cursor.SetCursor(resizeCursor, new Vector2(15, 15), CursorMode.Auto);
+        Cursor.SetCursor(resizeCursor, new Vector2(11, 11), CursorMode.Auto);
     }
 }
