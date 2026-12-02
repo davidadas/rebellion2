@@ -736,6 +736,14 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu
         }
 
         [Test]
+        public void AuthoredPrefab_ExitLever_HasNoNumberedFrameBinding()
+        {
+            Button exitButton = GetField<Button>("exitButton");
+
+            Assert.IsNull(exitButton.GetComponent<ContentSpriteBinding>());
+        }
+
+        [Test]
         public void ExitLever_PointerDown_RaisesExitAudioCue()
         {
             string requestedPath = null;

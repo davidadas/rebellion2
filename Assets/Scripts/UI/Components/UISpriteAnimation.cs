@@ -163,7 +163,7 @@ public sealed class UISpriteAnimation
         pressed = false;
         if (frames.Length > 0)
             ResolveImage().sprite = frames[Mathf.Clamp(frameIndex, 0, frames.Length - 1)];
-        else if (releasedSprite != null)
+        else
             ResolveImage().sprite = releasedSprite;
         releasedSprite = null;
     }
