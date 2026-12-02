@@ -14,7 +14,7 @@ namespace Rebellion.PlayerRequests
         /// </summary>
         /// <param name="actor">The authenticated responding faction.</param>
         /// <param name="request">The pending encounter and host-issued entry metadata.</param>
-        /// <returns>The accepted response, optional withdrawal result, or explicit rejection.</returns>
+        /// <returns>An accepted response with any resolved result, or an explicit rejection.</returns>
         private PlayerRequestOutcome BeginTacticalCombat(
             Faction actor,
             BeginTacticalCombatRequest request

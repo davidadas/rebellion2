@@ -404,8 +404,16 @@ public static class OptionsMenuPrefabBuilder
         {
             UserGameplayOption.PauseAfterEnemyBombardment,
             UserGameplayOption.PauseWhenSpaceBattleBegins,
+            UserGameplayOption.EnableTacticalCombat,
         };
-        string[] labels = { "Pause After Enemy Bombardment", "Pause on Space Battles" };
+        string[] labels =
+        {
+            "Pause After Enemy Bombardment",
+            "Pause on Space Battles",
+            "Enable Original 3D Combat",
+        };
+        const int firstToggleY = 214;
+        const int toggleSpacing = 26;
         OptionsToggleRowView[] rows = new OptionsToggleRowView[options.Length + 2];
         rows[0] = disableBriefingsRow;
         rows[1] = autosaveRow;
@@ -417,18 +425,25 @@ public static class OptionsMenuPrefabBuilder
                 (int)options[i],
                 labels[i],
                 20,
-                214 + i * 26
+                firstToggleY + i * toggleSpacing
             );
         }
 
-        CreateOptionsSectionHeader(gameplayContent, "AnalyticsHeader", "ANALYTICS", 272, accent);
+        int analyticsHeaderY = firstToggleY + options.Length * toggleSpacing + 6;
+        CreateOptionsSectionHeader(
+            gameplayContent,
+            "AnalyticsHeader",
+            "ANALYTICS",
+            analyticsHeaderY,
+            accent
+        );
         OptionsToggleRowView analyticsRow = CreateOptionsToggleRow(
             gameplayContent,
             "AnalyticsCollection",
             0,
             "Share Analytics",
             20,
-            298
+            analyticsHeaderY + toggleSpacing
         );
 
         AssignReferenceArray(view, "_gameplayRows", rows);
@@ -440,7 +455,7 @@ public static class OptionsMenuPrefabBuilder
             new Color(0.875f, 0.910f, 0.941f),
             120
         );
-        SetSourceRect((RectTransform)legalDocuments.transform, 229, 271, 120, 18);
+        SetSourceRect((RectTransform)legalDocuments.transform, 229, analyticsHeaderY - 1, 120, 18);
         AssignReference(view, "_legalDocumentsButton", legalDocuments);
         AssignReference(view, "_analyticsRow", analyticsRow);
         AssignReference(view, "_gameLaunchSpeedDropdown", gameLaunchSpeedDropdown);

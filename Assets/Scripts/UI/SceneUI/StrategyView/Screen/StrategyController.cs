@@ -2258,12 +2258,18 @@ public sealed class StrategyController
     /// <param name="option">The option.</param>
     private void PauseForGameplayOption(UserGameplayOption option)
     {
-        UserGameplaySettings settings = AppBootstrap
-            .Instance?.GetUserSettingsManager()
-            ?.Settings?.Gameplay;
-        if (settings?.IsEnabled(option) == true)
+        if (IsGameplayOptionEnabled(option))
             gameManager?.SetGameSpeed(TickSpeed.Paused);
     }
+
+    /// <summary>
+    /// Checks the local player's gameplay preference.
+    /// </summary>
+    /// <param name="option">The preference controlling the strategy action.</param>
+    /// <returns>True when the player enabled the option.</returns>
+    private static bool IsGameplayOptionEnabled(UserGameplayOption option) =>
+        AppBootstrap.Instance?.GetUserSettingsManager()?.Settings?.Gameplay?.IsEnabled(option)
+        == true;
 
     /// <summary>
     /// Returns the saved mission-odds visibility, defaulting to visible before settings initialize.
@@ -4219,11 +4225,12 @@ public sealed class StrategyController
     }
 
     /// <summary>
-    /// Checks deployment availability while retaining shared battle entry in the ordered request channel.
+    /// Checks whether the player opted in and the pending battle supports manual command.
     /// </summary>
     /// <returns>Whether the current participant can request manual combat.</returns>
     private bool CanTakeTacticalCommand() =>
-        session.GetService<SpaceCombatCommands>().CanTakeCommand
+        IsGameplayOptionEnabled(UserGameplayOption.EnableTacticalCombat)
+        && session.GetService<SpaceCombatCommands>().CanTakeCommand
         && (
             tacticalCoordinator?.IsMultiplayerGame != true
             || tacticalCoordinator.IsSynchronized
