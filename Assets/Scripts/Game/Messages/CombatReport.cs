@@ -172,6 +172,7 @@ namespace Rebellion.Game.Messages
         public int AllocatedEnergyDamage { get; set; }
         public bool HeadquartersDestroyed { get; set; }
         public bool PlanetDestroyed { get; set; }
+        public int DefenseFireAbsorbedByShields { get; set; }
         public List<CombatReportUnit> AttackingUnits { get; set; } = new List<CombatReportUnit>();
         public List<CombatReportUnit> DefendingUnits { get; set; } = new List<CombatReportUnit>();
         public List<CombatReportShipDamage> ShipDamage { get; set; } =
@@ -215,6 +216,7 @@ namespace Rebellion.Game.Messages
                 AllocatedEnergyDamage = AllocatedEnergyDamage,
                 HeadquartersDestroyed = HeadquartersDestroyed,
                 PlanetDestroyed = PlanetDestroyed,
+                DefenseFireAbsorbedByShields = DefenseFireAbsorbedByShields,
                 AttackingUnits = AttackingUnits?.Select(item => item.CreateCopy()).ToList(),
                 DefendingUnits = DefendingUnits?.Select(item => item.CreateCopy()).ToList(),
                 ShipDamage = ShipDamage?.Select(item => item.CreateCopy()).ToList(),
@@ -460,6 +462,7 @@ namespace Rebellion.Game.Messages
                 RawResourceDamage = result.RawResourceDamage,
                 HeadquartersDestroyed = result.HeadquartersDestroyed,
                 PlanetDestroyed = result.PlanetDestroyed,
+                DefenseFireAbsorbedByShields = result.DefenseFireAbsorbedByShields,
                 AttackingUnits = CaptureUnits(result.AttackingUnits),
                 DefendingUnits = CaptureUnits(result.DefendingUnits),
                 ShipDamage = (result.AttackerShipDamage ?? new List<ShipDamageResult>())

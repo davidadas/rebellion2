@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Rebellion.Game.Messages;
 using Rebellion.Game.Results;
 
@@ -664,17 +665,26 @@ internal abstract class BattleResultPresentation
         /// <returns>The requested summary.</returns>
         internal override string GetSummary(UIContext uiContext, string playerFactionId)
         {
+            if (report.CombatType == CombatReportType.Bombardment)
+            {
+                return BattleAlertWindowProjector.GetBombardmentSummary(
+                    uiContext,
+                    report.AttackerOwnerInstanceID,
+                    report.DefenderOwnerInstanceID,
+                    report.PlanetName,
+                    report
+                        .ShipDamage?.Where(damage => damage != null)
+                        .Select(damage => (damage.UnitName, damage.HullBefore, damage.HullAfter)),
+                    report.DefenseFireAbsorbedByShields,
+                    report.Body
+                );
+            }
+
             if (!string.IsNullOrEmpty(report.Body))
                 return report.Body;
 
             return report.CombatType switch
             {
-                CombatReportType.Bombardment => BattleAlertWindowProjector.GetBombardmentSummary(
-                    uiContext,
-                    report.AttackerOwnerInstanceID,
-                    report.DefenderOwnerInstanceID,
-                    report.PlanetName
-                ),
                 CombatReportType.PlanetaryAssault =>
                     BattleAlertWindowProjector.GetPlanetaryAssaultSummary(
                         uiContext,
@@ -775,11 +785,7 @@ internal abstract class BattleResultPresentation
         /// <returns>The requested bombardment summary image path.</returns>
         private string GetBombardmentSummaryImagePath(BattleAlertWindowTheme theme)
         {
-            if (
-                report.AttackingUnits?.Exists(unit =>
-                    unit != null && (unit.Damaged || unit.Destroyed)
-                ) == true
-            )
+            if (report.AttackingUnits?.Exists(unit => unit?.Destroyed == true) == true)
                 return theme?.BombardmentAttackerLossesImagePath;
             if (
                 report.PlanetDestroyed
