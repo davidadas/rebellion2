@@ -112,13 +112,26 @@ public sealed partial class ContentEditorFormView
     {
         var pane = (RectTransform)fieldScroll.transform;
         float zoom = pane.parent.localScale.x;
+        float displayScale = Mathf.Max(
+            0.1f,
+            pane.GetComponentInParent<Canvas>()?.rootCanvas.scaleFactor ?? 1f
+        );
         int width = Mathf.RoundToInt(pane.rect.width * zoom);
         int height = Mathf.RoundToInt(pane.rect.height * zoom);
         const int gap = 12;
+        const int inspectorPixels = 238;
+        const int previewPixels = 365;
+        int minimumInspector = Mathf.Max(340, Mathf.CeilToInt(inspectorPixels / displayScale));
         bool beside =
-            Mathf.Min(width, pane.rect.width) >= 870 && Mathf.Min(height, pane.rect.height) >= 320;
+            Mathf.Min(width, pane.rect.width) >= 870
+            && Mathf.Min(height, pane.rect.height) >= 320
+            && width * displayScale >= inspectorPixels + previewPixels + gap * displayScale;
         int reservedWidth = beside
-            ? Mathf.Clamp(Mathf.RoundToInt(width * 0.28f), 340, 410) + gap
+            ? Mathf.Clamp(
+                Mathf.RoundToInt(width * 0.28f),
+                minimumInspector,
+                Mathf.Max(410, minimumInspector)
+            ) + gap
             : 24;
         float zoomOut = Mathf.Max(0f, 1f - zoom);
         int viewerWidth = Mathf.RoundToInt((width - reservedWidth) * (1f - 0.42f * zoomOut) / zoom);

@@ -2266,6 +2266,36 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public void Render_Hardpoints_SmallDisplayKeepsTheInspectorReadableThenStacksIt()
+        {
+            RectTransform form = (RectTransform)view.transform;
+            form.sizeDelta = new Vector2(1240, 760);
+            var canvas = form.GetComponentInParent<Canvas>().rootCanvas;
+            canvas.scaleFactor = 0.56f;
+            SelectRecord(
+                project
+                    .GetCatalogs()
+                    .First(catalog => catalog.Name == "Capital ships")
+                    .Records.First()
+            );
+            RenderSection(ContentEditorContentSections.HardpointsSection);
+            ScrollAreaLayout fields = view.GetComponentsInChildren<ScrollAreaLayout>(true).Single();
+            var model = view.GetComponentsInChildren<ContentEditorCardView>()
+                .Single(card => card.name == "ModelCard");
+            RectInt viewer = UILayout.GetSourceRect(model.RectTransform);
+            RectInt inspector = UILayout.GetSourceRect(fields.ScrollArea.ScrollRoot);
+            Assert.That(inspector.xMin, Is.GreaterThan(viewer.xMax));
+            Assert.That(inspector.width * canvas.scaleFactor, Is.GreaterThanOrEqualTo(224f));
+
+            canvas.scaleFactor = 0.42f;
+            view.Refresh();
+            Canvas.ForceUpdateCanvases();
+            viewer = UILayout.GetSourceRect(model.RectTransform);
+            inspector = UILayout.GetSourceRect(fields.ScrollArea.ScrollRoot);
+            Assert.That(inspector.yMin, Is.GreaterThan(viewer.yMax));
+        }
+
+        [Test]
         public void Render_Hardpoints_FullElevationAndOriginalAreDirectUndoableActions()
         {
             ContentPackEditorRecord ship = project

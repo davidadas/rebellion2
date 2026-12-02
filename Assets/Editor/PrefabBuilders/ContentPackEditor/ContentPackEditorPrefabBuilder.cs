@@ -830,6 +830,7 @@ public static class ContentPackEditorPrefabBuilder
         Assign(form, "changeModelLabel", change.GetComponentInChildren<TMP_Text>());
         Button fitMap = Button("FitCombatMap", actions, "Range view");
         Assign(form, "fitCombatMapButton", fitMap);
+        Assign(form, "fitCombatMapLabel", fitMap.GetComponentInChildren<TMP_Text>());
 
         Button draw = Button("DrawArc", card.transform, "Draw arc");
         Assign(form, "drawArcButton", draw);

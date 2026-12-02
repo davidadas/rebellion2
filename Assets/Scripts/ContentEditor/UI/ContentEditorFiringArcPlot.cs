@@ -30,7 +30,10 @@ internal sealed class ContentEditorFiringArcPlot : MaskableGraphic
     private TMP_Text[] bearingLabels;
     private TMP_Text[] elevationLabels;
     private TMP_Text coordinates;
+    private Button lowerLimit;
+    private Button upperLimit;
     private Vector2? pointerAngles;
+    private ArcHandle? hoveredHandle;
     private IReadOnlyList<FiringArcSector> arcs = Array.Empty<FiringArcSector>();
     private float firstBearing;
     private float mountFacing;
@@ -53,12 +56,22 @@ internal sealed class ContentEditorFiringArcPlot : MaskableGraphic
         }
     }
 
-    internal void InitializeLabels(TMP_Text template)
+    internal void InitializeLabels(TMP_Text template, Action<ArcHandle> setLimit)
     {
         if (template == null)
             return;
         bearingLabels = Array.ConvertAll(_bearingNames, text => MakeLabel(template, text, 17));
         elevationLabels = Array.ConvertAll(_elevationNames, text => MakeLabel(template, text, 16));
+        lowerLimit = MakeLimitButton(
+            elevationLabels[0],
+            "Set lower elevation to -90 degrees",
+            () => setLimit(ArcHandle.MinElevation)
+        );
+        upperLimit = MakeLimitButton(
+            elevationLabels[^1],
+            "Set upper elevation to 90 degrees",
+            () => setLimit(ArcHandle.MaxElevation)
+        );
         coordinates = MakeLabel(template, string.Empty, 16);
         coordinates.color = _pointer;
         coordinates.alignment = TextAlignmentOptions.MidlineRight;
@@ -87,6 +100,12 @@ internal sealed class ContentEditorFiringArcPlot : MaskableGraphic
         mountFacing = facing;
         arcs = regions;
         selection = selected;
+        if (lowerLimit != null)
+        {
+            FiringArcSector arc = (uint)selection < (uint)arcs.Count ? arcs[selection] : null;
+            lowerLimit.interactable = arc?.MinElevationDegrees > -90f;
+            upperLimit.interactable = arc?.MaxElevationDegrees < 90f;
+        }
         SetVerticesDirty();
     }
 
@@ -115,7 +134,21 @@ internal sealed class ContentEditorFiringArcPlot : MaskableGraphic
             nearest = distance;
             best = handle;
         }
-        return best;
+        if (best != null || (uint)selection >= (uint)arcs.Count)
+            return best;
+
+        Rect plot = PlotBounds;
+        FiringArcSector arc = arcs[selection];
+        float bearing = firstBearing + 360f * Mathf.InverseLerp(plot.xMin, plot.xMax, point.x);
+        float fromStart = Mathf.Repeat(bearing - mountFacing - arc.StartDegrees, 360f);
+        if (fromStart > arc.SweepDegrees)
+            return null;
+
+        float lower = Mathf.Abs(point.y - ElevationPosition(plot, arc.MinElevationDegrees));
+        float upper = Mathf.Abs(point.y - ElevationPosition(plot, arc.MaxElevationDegrees));
+        if (Mathf.Min(lower, upper) * size.y > 10f)
+            return null;
+        return lower < upper ? ArcHandle.MinElevation : ArcHandle.MaxElevation;
     }
 
     internal Vector2? HandlePosition(ArcHandle handle)
@@ -126,8 +159,8 @@ internal sealed class ContentEditorFiringArcPlot : MaskableGraphic
         Rect plot = PlotBounds;
         float start = mountFacing + arc.StartDegrees;
         float sweep = Mathf.Clamp(arc.SweepDegrees, 0f, 360f);
-        float lower = Mathf.Lerp(plot.yMin, plot.yMax, (arc.MinElevationDegrees + 90f) / 180f);
-        float upper = Mathf.Lerp(plot.yMin, plot.yMax, (arc.MaxElevationDegrees + 90f) / 180f);
+        float lower = ElevationPosition(plot, arc.MinElevationDegrees);
+        float upper = ElevationPosition(plot, arc.MaxElevationDegrees);
         float center = sweep >= 360f ? plot.center.x : BearingPosition(plot, start + sweep / 2f);
         float midHeight = (upper + lower) / 2f;
         return handle switch
@@ -164,9 +197,11 @@ internal sealed class ContentEditorFiringArcPlot : MaskableGraphic
     internal void TrackPointer(Vector2? point)
     {
         Vector2? angles = point is { } position ? ReadAngles(position) : null;
-        if (angles == pointerAngles)
+        ArcHandle? handle = point is { } cursor ? PickHandle(cursor) : null;
+        if (angles == pointerAngles && handle == hoveredHandle)
             return;
         pointerAngles = angles;
+        hoveredHandle = handle;
         if (coordinates != null)
             coordinates.text = angles is { } value
                 ? $"Bearing {Mathf.Repeat(value.x, 360f):0.#}°  ·  Elevation {value.y:+0.#;-0.#;0}°"
@@ -260,8 +295,8 @@ internal sealed class ContentEditorFiringArcPlot : MaskableGraphic
         float width = Mathf.Clamp01(arc.SweepDegrees / 360f) * plot.width;
         float start =
             width >= plot.width ? plot.xMin : BearingPosition(plot, mountFacing + arc.StartDegrees);
-        float lower = Mathf.Lerp(plot.yMin, plot.yMax, (arc.MinElevationDegrees + 90f) / 180f);
-        float upper = Mathf.Lerp(plot.yMin, plot.yMax, (arc.MaxElevationDegrees + 90f) / 180f);
+        float lower = ElevationPosition(plot, arc.MinElevationDegrees);
+        float upper = ElevationPosition(plot, arc.MaxElevationDegrees);
         Color32 stroke =
             arc.Mode == FiringArcMode.Fire
                 ? new Color32(107, 227, 238, 255)
@@ -277,8 +312,20 @@ internal sealed class ContentEditorFiringArcPlot : MaskableGraphic
         void DrawSegment(float left, float right, bool startsHere, bool endsHere)
         {
             AddBox(mesh, Rect.MinMaxRect(left, lower, right, upper), fill);
-            AddHorizontal(mesh, lower, left, right, stroke);
-            AddHorizontal(mesh, upper, left, right, stroke);
+            AddHorizontal(
+                mesh,
+                lower,
+                left,
+                right,
+                selected && hoveredHandle == ArcHandle.MinElevation ? _elevationHandle : stroke
+            );
+            AddHorizontal(
+                mesh,
+                upper,
+                left,
+                right,
+                selected && hoveredHandle == ArcHandle.MaxElevation ? _elevationHandle : stroke
+            );
             if (startsHere)
                 AddVertical(mesh, left, lower, upper, stroke);
             if (endsHere)
@@ -289,6 +336,32 @@ internal sealed class ContentEditorFiringArcPlot : MaskableGraphic
     private float BearingPosition(Rect plot, float bearing) =>
         plot.xMin + plot.width * (Mathf.Repeat(bearing - firstBearing, 360f) / 360f);
 
+    private static float ElevationPosition(Rect plot, float degrees) =>
+        Mathf.Lerp(plot.yMin, plot.yMax, (degrees + 90f) / 180f);
+
+    private Button MakeLimitButton(TMP_Text label, string name, Action setLimit)
+    {
+        GameObject control = new(name, typeof(RectTransform), typeof(Image), typeof(Button));
+        control.transform.SetParent(transform, false);
+        Button button = control.GetComponent<Button>();
+        button.targetGraphic = control.GetComponent<Image>();
+        ColorBlock colors = button.colors;
+        colors.normalColor = new Color32(57, 49, 79, 255);
+        colors.highlightedColor = colors.selectedColor = new Color32(90, 70, 124, 255);
+        colors.pressedColor = new Color32(112, 90, 151, 255);
+        colors.disabledColor = new Color32(28, 33, 47, 255);
+        button.colors = colors;
+        button.onClick.AddListener(() => setLimit());
+
+        RectTransform text = label.rectTransform;
+        text.SetParent(control.transform, false);
+        text.anchorMin = Vector2.zero;
+        text.anchorMax = Vector2.one;
+        text.offsetMin = text.offsetMax = Vector2.zero;
+        label.alignment = TextAlignmentOptions.Center;
+        return button;
+    }
+
     private TMP_Text MakeLabel(TMP_Text template, string text, float fontSize)
     {
         TMP_Text label = Instantiate(template, transform);
@@ -296,6 +369,7 @@ internal sealed class ContentEditorFiringArcPlot : MaskableGraphic
         label.color = new Color32(225, 233, 241, 255);
         label.fontSize = fontSize;
         label.fontStyle = FontStyles.Bold;
+        label.alignment = TextAlignmentOptions.Center;
         label.textWrappingMode = TextWrappingModes.NoWrap;
         label.raycastTarget = false;
         label.gameObject.SetActive(true);
@@ -314,28 +388,44 @@ internal sealed class ContentEditorFiringArcPlot : MaskableGraphic
             TMP_Text label = bearingLabels[index];
             label.text = index == 1 && width < 480f ? "Stbd" : _bearingNames[index];
             Place(
-                label,
+                label.rectTransform,
                 new Vector2(
                     Mathf.Clamp(BearingPosition(plot, index * 90f), labelInset, 1f - labelInset),
                     plot.yMin
                 ),
-                new Vector2(0, -18)
+                new Vector2(0, -18),
+                new Vector2(92f, 22f)
             );
         }
         for (int index = 0; index < elevationLabels.Length; index++)
         {
             Vector2 point = new(plot.xMin, plot.yMin + index * plot.height / 4f);
-            Place(elevationLabels[index], point, new Vector2(-29f, 0));
+            Button limit =
+                index == 0 ? lowerLimit
+                : index == elevationLabels.Length - 1 ? upperLimit
+                : null;
+            if (limit != null)
+                Place(
+                    (RectTransform)limit.transform,
+                    point,
+                    new Vector2(-29f, 0),
+                    new Vector2(52, 29)
+                );
+            else
+                Place(
+                    elevationLabels[index].rectTransform,
+                    point,
+                    new Vector2(-29f, 0),
+                    new Vector2(92f, 22f)
+                );
         }
 
-        static void Place(TMP_Text label, Vector2 point, Vector2 offset)
+        static void Place(RectTransform rect, Vector2 point, Vector2 offset, Vector2 size)
         {
-            RectTransform rect = label.rectTransform;
             rect.anchorMin = rect.anchorMax = point;
             rect.pivot = new Vector2(0.5f, 0.5f);
             rect.anchoredPosition = offset;
-            rect.sizeDelta = new Vector2(92f, 22f);
-            label.alignment = TextAlignmentOptions.Center;
+            rect.sizeDelta = size;
         }
     }
 

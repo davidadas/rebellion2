@@ -68,6 +68,9 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     private Button fitCombatMapButton;
 
     [SerializeField]
+    private TMP_Text fitCombatMapLabel;
+
+    [SerializeField]
     private TMP_Text modelFileName;
 
     [SerializeField]
@@ -366,7 +369,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             modelPreview.ArcDragged += firingArcEditor.EditFromModel;
             modelPreview.RangeEdited += EditRangeFromModel;
             resetModelViewButton.onClick.AddListener(modelPreview.ResetView);
-            fitCombatMapButton.onClick.AddListener(modelPreview.FitCombatMap);
+            fitCombatMapButton.onClick.AddListener(modelPreview.ToggleRangeView);
             drawArcButton.onClick.AddListener(modelPreview.ToggleArcDrawing);
             firingArcEditor.LayoutChanged += Refresh;
             changeModelButton.onClick.AddListener(ImportCurrentModel);
@@ -416,7 +419,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             modelPreview.ArcDragged -= firingArcEditor.EditFromModel;
             modelPreview.RangeEdited -= EditRangeFromModel;
             resetModelViewButton.onClick.RemoveListener(modelPreview.ResetView);
-            fitCombatMapButton.onClick.RemoveListener(modelPreview.FitCombatMap);
+            fitCombatMapButton.onClick.RemoveListener(modelPreview.ToggleRangeView);
             drawArcButton.onClick.RemoveListener(modelPreview.ToggleArcDrawing);
             firingArcEditor.LayoutChanged -= Refresh;
             changeModelButton.onClick.RemoveListener(ImportCurrentModel);
@@ -1807,17 +1810,22 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         )
             return;
         changeModelButton.interactable = modelPreview.CanPlaceOnHull;
-        changeModelLabel.text = modelPreview.PlacingOnHull ? "Cancel placement" : "Move on hull";
+        changeModelLabel.text =
+            modelPreview.PlacingNewHardpoint ? "Cancel add"
+            : modelPreview.PlacingOnHull ? "Cancel move"
+            : "Move on hull";
+        if (fitCombatMapLabel != null)
+            fitCombatMapLabel.text = modelPreview.RangeViewSelected ? "Ship view" : "Range view";
         bool drawing = modelPreview.DrawingArc;
         drawArcButton.interactable = modelPreview.CanDrawArc;
-        drawArcLabel.text = drawing ? "Cancel draw" : "Draw arc";
+        drawArcLabel.text = drawing ? "Done" : "Draw arc";
         modelHelp.text =
-            drawing ? "Drag to draw or resize. Click a direction to center it."
+            drawing ? "Drag to draw or resize. Click ±90° to extend one edge."
             : modelPreview.PlacingNewHardpoint ? "Click the hull to add a hardpoint. Esc cancels."
             : modelPreview.PlacingOnHull ? "Click the hull to move the hardpoint. Esc cancels."
             : selectedHardpoint == null ? "Add a hardpoint to place it on the ship."
             : modelPreview.FramingCombatMap ? "Drag the green handle to adjust range."
-            : modelPreview.CanDrawArc ? "Drag the gold grip to aim or pull an edge to resize."
+            : modelPreview.CanDrawArc ? "Click a mount to select it. Drag grips to aim or resize."
             : "Click a hardpoint to select it.";
     }
 

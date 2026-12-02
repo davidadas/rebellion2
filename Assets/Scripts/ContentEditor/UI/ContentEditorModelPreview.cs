@@ -76,6 +76,7 @@ public sealed class ContentEditorModelPreview
     private int? cancelledPointer;
     private ArcDrag arcDrag;
     private ViewState? viewBeforeDrawing;
+    private ViewState? shipViewBeforeMap;
     private (Vector2 Press, FiringArcSector Original, ArcHandle? Handle)? arcDrawing;
     private FiringArcSector drawnArc;
     private (double Original, double Value, float PointerX)? rangeDrag;
@@ -98,6 +99,7 @@ public sealed class ContentEditorModelPreview
     internal bool LoadFailed { get; private set; }
     internal float Zoom => zoom;
     internal bool FramingCombatMap => framingCombatMap;
+    internal bool RangeViewSelected => viewBeforeDrawing?.CombatMap ?? framingCombatMap;
     internal bool DrawingArc => viewBeforeDrawing.HasValue;
     internal bool CanDrawArc => modelMount != null && SelectedArc != null && !PlacingOnHull;
     private bool HasHardpointDrag =>
@@ -230,7 +232,7 @@ public sealed class ContentEditorModelPreview
             return;
 
         CancelArcDrawing();
-        RestoreView(new ViewState(_initialViewAngles, 1f, false));
+        RestoreShipView(new ViewState(_initialViewAngles, 1f, false));
     }
 
     internal void RestoreView(ViewState view)
@@ -256,11 +258,11 @@ public sealed class ContentEditorModelPreview
         if (firingArcPlot == null)
         {
             firingArcPlot = CreateOverlay<ContentEditorFiringArcPlot>(transform, "Firing arc plot");
-            firingArcPlot.InitializeLabels(rangeReadout);
+            firingArcPlot.InitializeLabels(rangeReadout, SetPlottedElevationLimit);
         }
         firingArcPlot.Begin(GetArcBounds(mount, SelectedArc).center.x);
         if (framingCombatMap)
-            RestoreView(new ViewState(_initialViewAngles, 1f, false));
+            RestoreView(shipViewBeforeMap ?? new ViewState(_initialViewAngles, 1f, false));
         else
         {
             UpdateMarkers();
@@ -268,9 +270,7 @@ public sealed class ContentEditorModelPreview
         }
     }
 
-    internal bool CancelArcDrawing() => FinishDrawingArc(null);
-
-    private bool FinishDrawingArc(FiringArcSector edit)
+    internal bool CancelArcDrawing()
     {
         if (viewBeforeDrawing is not { } previous)
             return false;
@@ -279,24 +279,57 @@ public sealed class ContentEditorModelPreview
         drawnArc = null;
         firingArcPlot.gameObject.SetActive(false);
         RestoreView(previous);
-        ArcDragged?.Invoke(edit, edit != null);
+        ArcDragged?.Invoke(null, false);
         return true;
     }
 
+    private void SetPlottedElevationLimit(ArcHandle handle)
+    {
+        if (
+            !DrawingArc
+            || arcDrawing.HasValue
+            || SelectedMount is not { } mount
+            || SelectedArc is not { } arc
+        )
+            return;
+
+        float elevation = handle == ArcHandle.MinElevation ? -90f : 90f;
+        FiringArcSector edit = AdjustArc(
+            arc,
+            GetArcBounds(mount, arc),
+            mount.FacingDegrees,
+            handle,
+            new Vector2(0, elevation)
+        );
+        if (edit != null)
+            ArcDragged?.Invoke(edit, true);
+    }
+
     /// <summary>
-    /// Frames the centered ship, the battlefield, and weapon reach in the main viewport.
+    /// Switches between the battlefield scale and the last close-up camera pose.
     /// </summary>
-    internal void FitCombatMap()
+    internal void ToggleRangeView()
     {
         if (modelMount == null)
             return;
 
         CancelArcDrawing();
         SetHullPlacement(false);
-        framingCombatMap = true;
-        viewAngles = _mapViewAngles;
-        RotateModel(modelMount.transform);
-        SetZoom(1f);
+        if (framingCombatMap)
+        {
+            RestoreShipView();
+            return;
+        }
+        shipViewBeforeMap = CurrentView;
+        RestoreView(new ViewState(_mapViewAngles, 1f, true));
+    }
+
+    private void RestoreShipView(ViewState? view = null)
+    {
+        ViewState closeUp =
+            view ?? shipViewBeforeMap ?? new ViewState(_initialViewAngles, 1f, false);
+        shipViewBeforeMap = null;
+        RestoreView(closeUp);
     }
 
     /// <summary>
@@ -603,8 +636,9 @@ public sealed class ContentEditorModelPreview
         SetHullPlacement(false);
         if (previous is { } view && modelMount != null)
             RestoreView(view);
-        if (framingCombatMap)
-            ResetView();
+        if (framingCombatMap && modelMount != null)
+            RestoreShipView();
+        shipViewBeforeMap = null;
         SetCombatMapBackground(null);
         if (rangeReadout != null)
             rangeReadout.gameObject.SetActive(false);
@@ -631,8 +665,8 @@ public sealed class ContentEditorModelPreview
         CancelArcDrawing();
         CancelHullPlacement();
         if (framingCombatMap)
-            ResetView();
-        else if (zoom < 1f)
+            RestoreShipView();
+        if (zoom < 1f)
             SetZoom(1f);
         placeNewHardpoint = placeNew;
         SetHullPlacement(true);
@@ -810,8 +844,10 @@ public sealed class ContentEditorModelPreview
                         firingArcPlot.CenterOn(firingArcPlot.ReadAngles(release).x);
                 }
                 arcDrawing = null;
-                if (drawnArc != null)
-                    FinishDrawingArc(drawnArc);
+                FiringArcSector edit = drawnArc;
+                drawnArc = null;
+                if (edit != null)
+                    ArcDragged?.Invoke(edit, true);
             }
             return;
         }

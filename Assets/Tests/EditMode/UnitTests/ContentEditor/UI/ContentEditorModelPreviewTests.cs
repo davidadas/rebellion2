@@ -283,7 +283,14 @@ namespace Rebellion.Tests.ContentEditor.UI
                     Does.Contain(new Color32(93, 220, 229, 25))
                 );
 
-                preview.ShowFiringArcs(new[] { initialArc }, 0);
+                appliedArc = new FiringArcSector
+                {
+                    StartDegrees = initialArc.StartDegrees,
+                    SweepDegrees = initialArc.SweepDegrees,
+                    MinElevationDegrees = -45,
+                    MaxElevationDegrees = initialArc.MaxElevationDegrees,
+                };
+                preview.ShowFiringArcs(new[] { appliedArc }, 0);
                 Quaternion startingOrientation = ship.rotation;
                 preview.ToggleArcDrawing();
                 Assert.IsTrue(preview.DrawingArc);
@@ -310,6 +317,8 @@ namespace Rebellion.Tests.ContentEditor.UI
                 Assert.That(commits, Is.Zero);
                 preview.OnPointerUp(pointer);
                 Assert.That(commits, Is.EqualTo(1));
+                Assert.IsTrue(preview.DrawingArc);
+                Assert.IsTrue(preview.CancelArcDrawing());
                 Assert.IsFalse(preview.DrawingArc);
                 Assert.That(
                     Quaternion.Angle(startingOrientation, ship.rotation),
@@ -354,7 +363,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                     Is.LessThan(0.01f)
                 );
 
-                preview.FitCombatMap();
+                preview.ToggleRangeView();
                 Assert.That(preview.FramingCombatMap, Is.True);
                 Assert.That(camera.targetTexture, Is.SameAs(renderTarget));
                 Assert.That(rig.GetComponentsInChildren<Camera>(), Has.Length.EqualTo(1));
@@ -463,6 +472,19 @@ namespace Rebellion.Tests.ContentEditor.UI
                 Assert.That(camera.targetTexture, Is.SameAs(renderTarget));
                 Assert.That(camera.orthographicSize, Is.EqualTo(closeUp));
 
+                preview.OnDrag(new PointerEventData(null) { delta = new Vector2(80, 35) });
+                preview.OnScroll(new PointerEventData(null) { scrollDelta = Vector2.up });
+                Quaternion shipPose = ship.rotation;
+                float shipZoom = camera.orthographicSize;
+                preview.ToggleRangeView();
+                Assert.IsTrue(preview.FramingCombatMap);
+                preview.OnDrag(new PointerEventData(null) { delta = new Vector2(-70, 30) });
+                preview.ToggleRangeView();
+                Assert.IsFalse(preview.FramingCombatMap);
+                Assert.That(Quaternion.Angle(shipPose, ship.rotation), Is.LessThan(0.01f));
+                Assert.That(camera.orthographicSize, Is.EqualTo(shipZoom).Within(0.0001f));
+                preview.ResetView();
+
                 appliedArc = initialArc;
                 preview.ShowFiringArcs(new[] { initialArc }, 0);
                 Color32 elevationGrip = new(194, 151, 255, 255);
@@ -493,7 +515,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 Assert.That(appliedArc.MaxElevationDegrees, Is.EqualTo(30f));
 
                 float preservedBearing = appliedArc.StartDegrees;
-                preview.ToggleArcDrawing();
+                Assert.IsTrue(preview.DrawingArc);
                 pointer.position = PlotPoint(0.25f, 0);
                 preview.OnPointerDown(pointer);
                 pointer.position = PlotPoint(0.25f, 1);
@@ -506,13 +528,17 @@ namespace Rebellion.Tests.ContentEditor.UI
 
                 appliedArc = initialArc;
                 preview.ShowFiringArcs(new[] { initialArc }, 0);
-                preview.ToggleArcDrawing();
                 Vector2 topHandle = chart
                     .HandlePosition(ContentEditorHardpointMarkers.ArcHandle.MaxElevation)
                     .Value;
-                pointer.position = ViewportPoint(topHandle);
+                Vector2 awayFromGrip = topHandle + Vector2.right * (chart.PlotBounds.width * 0.09f);
+                Assert.That(
+                    chart.PickHandle(awayFromGrip),
+                    Is.EqualTo(ContentEditorHardpointMarkers.ArcHandle.MaxElevation)
+                );
+                pointer.position = ViewportPoint(awayFromGrip);
                 preview.OnPointerDown(pointer);
-                pointer.position = PlotPoint(0.5f, 1.04f);
+                pointer.position = PlotPoint(0.59f, 1.04f);
                 preview.OnDrag(pointer);
                 preview.OnPointerUp(pointer);
                 Assert.That(appliedArc.StartDegrees, Is.EqualTo(initialArc.StartDegrees));
@@ -523,8 +549,31 @@ namespace Rebellion.Tests.ContentEditor.UI
                 );
                 Assert.That(appliedArc.MaxElevationDegrees, Is.EqualTo(90f));
 
+                appliedArc = initialArc;
+                preview.ShowFiringArcs(new[] { initialArc }, 0);
+                var limits = chart.GetComponentsInChildren<Button>();
+                Button upperLimit = limits.Single(button => button.name.StartsWith("Set upper"));
+                Button lowerLimit = limits.Single(button => button.name.StartsWith("Set lower"));
+                int beforeLimits = commits;
+
+                Assert.IsTrue(upperLimit.interactable);
+                upperLimit.onClick.Invoke();
+                Assert.That(appliedArc.MaxElevationDegrees, Is.EqualTo(90f));
+                Assert.That(appliedArc.MinElevationDegrees, Is.EqualTo(-25f));
+                Assert.IsFalse(upperLimit.interactable);
+                Assert.IsTrue(preview.DrawingArc);
+
+                Assert.IsTrue(lowerLimit.interactable);
+                lowerLimit.onClick.Invoke();
+                Assert.That(appliedArc.MinElevationDegrees, Is.EqualTo(-90f));
+                Assert.That(appliedArc.MaxElevationDegrees, Is.EqualTo(90f));
+                Assert.That(appliedArc.StartDegrees, Is.EqualTo(initialArc.StartDegrees));
+                Assert.That(appliedArc.SweepDegrees, Is.EqualTo(initialArc.SweepDegrees));
+                Assert.IsFalse(lowerLimit.interactable);
+                Assert.IsTrue(preview.DrawingArc);
+                Assert.That(commits, Is.EqualTo(beforeLimits + 2));
+
                 int beforeCentering = commits;
-                preview.ToggleArcDrawing();
                 pointer.position = PlotPoint(0f, 0.66f);
                 preview.OnPointerDown(pointer);
                 preview.OnPointerUp(pointer);
@@ -741,7 +790,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 }
                 else
                 {
-                    preview.FitCombatMap();
+                    preview.ToggleRangeView();
                     Assert.That(preview.FramingCombatMap, Is.True);
                 }
                 Assert.IsTrue(preview.CanPlaceOnHull);
