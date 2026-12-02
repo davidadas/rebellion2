@@ -96,6 +96,7 @@ namespace Rebellion.Game.Combat
         private float[] _shieldChargeByArc;
 
         private List<Hardpoint>[] _batteries;
+        private bool _hasCustomWeaponAim;
 
         [PersistableMember(Name = "Systems")]
         [PersistableIgnore]
@@ -408,6 +409,18 @@ namespace Rebellion.Game.Combat
             (uint)arc < 4 && GetBattery(arc) is { } mounts ? mounts : Array.Empty<Hardpoint>();
 
         /// <summary>
+        /// Gets whether the detached ship carries a weapon with its own aiming angles.
+        /// </summary>
+        internal bool HasCustomWeaponAim
+        {
+            get
+            {
+                _batteries ??= CreateBatteries();
+                return _hasCustomWeaponAim;
+            }
+        }
+
+        /// <summary>
         /// Gets the detached mounts indexed for one tactical recharge battery.
         /// </summary>
         /// <param name="arc">The direction to look up.</param>
@@ -425,7 +438,22 @@ namespace Rebellion.Game.Combat
             if (Unit is CapitalShip ship)
             {
                 foreach (Hardpoint mount in ship.GetHardpoints())
+                {
                     (groups[(int)mount.BatteryArc] ??= new List<Hardpoint>()).Add(mount);
+                    if (
+                        !_hasCustomWeaponAim
+                        && mount.Weapon is { VolleyDamage: > 0 } weapon
+                        && (
+                            mount.HasCustomFiringArc
+                            || weapon.FiresIndependently
+                                && (
+                                    mount.FacingDegrees != (int)mount.BatteryArc * 90
+                                    || mount.FiringArcDegrees > 0
+                                )
+                        )
+                    )
+                        _hasCustomWeaponAim = true;
+                }
             }
             else if (Unit is Starfighter fighter)
             {
