@@ -449,7 +449,7 @@ namespace Rebellion.Gameplay
             }
 
             if (type is BombardmentType.General or BombardmentType.DestroyPlanet)
-                AddEnergyTargets(planet, targets);
+                AddResourceTargets(planet, targets);
 
             return targets;
         }
@@ -528,11 +528,11 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Adds damageable energy-capacity targets to a target list.
+        /// Adds damageable planetary resource-capacity targets to a target list.
         /// </summary>
-        /// <param name="planet">Planet supplying the energy pools.</param>
+        /// <param name="planet">Planet supplying the resource capacities.</param>
         /// <param name="targets">Target list to update.</param>
-        private void AddEnergyTargets(Planet planet, List<BombardmentTarget> targets)
+        private void AddResourceTargets(Planet planet, List<BombardmentTarget> targets)
         {
             if (planet.EnergyCapacity > 0)
             {
@@ -545,12 +545,12 @@ namespace Rebellion.Gameplay
                 );
             }
 
-            if (planet.AllocatedEnergy > 0)
+            if (planet.NumRawResourceNodes > 0)
             {
                 targets.Add(
                     new BombardmentTarget
                     {
-                        Type = BombardmentTargetType.AllocatedEnergy,
+                        Type = BombardmentTargetType.RawResources,
                         Resistance = _game.Config.Combat.Bombardment.AllocatedEnergyResistance,
                     }
                 );
@@ -603,9 +603,9 @@ namespace Rebellion.Gameplay
                     planet.EnergyCapacity--;
                     result.EnergyCapacityDamage++;
                     break;
-                case BombardmentTargetType.AllocatedEnergy:
-                    planet.AllocatedEnergy--;
-                    result.AllocatedEnergyDamage++;
+                case BombardmentTargetType.RawResources:
+                    planet.NumRawResourceNodes--;
+                    result.RawResourceDamage++;
                     break;
             }
 
@@ -752,7 +752,7 @@ namespace Rebellion.Gameplay
             Building,
             Headquarters,
             EnergyCapacity,
-            AllocatedEnergy,
+            RawResources,
         }
     }
 }
