@@ -394,21 +394,7 @@ namespace Rebellion.Tactical
         )
         {
             heading = unit.Heading;
-            if (
-                unit.Unit is not CapitalShip ship
-                || !ship.GetHardpoints()
-                    .Exists(mount =>
-                        mount?.Weapon is { VolleyDamage: > 0 } weapon
-                        && (
-                            mount.HasCustomFiringArc
-                            || weapon.FiresIndependently
-                                && (
-                                    mount.FacingDegrees != (int)mount.BatteryArc * 90
-                                    || mount.FiringArcDegrees > 0
-                                )
-                        )
-                    )
-            )
+            if (unit.Unit is not CapitalShip ship || !unit.HasCustomWeaponAim)
                 return false;
 
             Vector3 delta = target.Position - unit.Position;
@@ -520,6 +506,7 @@ namespace Rebellion.Tactical
         {
             TacticalWeaponArc? selected = null;
             float best = 0;
+            bool includeIndependent = !batteryOnly && unit.GetWeaponTimers().Count != 0;
             for (int index = 0; index < 4; index++)
             {
                 TacticalWeaponArc arc = (TacticalWeaponArc)index;
@@ -543,7 +530,7 @@ namespace Rebellion.Tactical
                         HardpointWeaponType.LaserCannon,
                         targetIsFighter
                     );
-                if (!batteryOnly)
+                if (includeIndependent)
                     total += GetIndependentAttackRate(unit, arc, targetIsFighter);
                 if (total > best)
                 {
