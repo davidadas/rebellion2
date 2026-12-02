@@ -306,11 +306,12 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TryExecute_GeneralBombardment_CanDamageBothEnergyPools()
+        public void TryExecute_GeneralBombardment_CanDamageEnergyAndRawResources()
         {
             GameRoot game = CreateGame();
             (Planet planet, _) = CreatePlanet(game, "p1", "empire", energy: 1);
-            planet.AllocatedEnergy = 1;
+            planet.NumRawResourceNodes = 1;
+            planet.AllocatedEnergy = 3;
             Fleet fleet = AddBombardmentFleet(game, planet, "alliance", bombardment: 2);
 
             BombardmentResult result = MakeBombardment(
@@ -320,9 +321,10 @@ namespace Rebellion.Tests.Gameplay
                 .TryExecute(new List<Fleet> { fleet }, planet, BombardmentType.General);
 
             Assert.AreEqual(1, result.EnergyCapacityDamage);
-            Assert.AreEqual(1, result.AllocatedEnergyDamage);
+            Assert.AreEqual(1, result.RawResourceDamage);
             Assert.Zero(planet.EnergyCapacity);
-            Assert.Zero(planet.AllocatedEnergy);
+            Assert.Zero(planet.NumRawResourceNodes);
+            Assert.AreEqual(3, planet.AllocatedEnergy);
         }
 
         [Test]

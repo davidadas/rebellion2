@@ -785,6 +785,7 @@ internal abstract class BattleResultPresentation
                 report.PlanetDestroyed
                 || report.HeadquartersDestroyed
                 || report.EnergyCapacityDamage > 0
+                || report.RawResourceDamage > 0
                 || report.AllocatedEnergyDamage > 0
                 || report.DefendingUnits?.Exists(unit => unit?.Destroyed == true) == true
             )

@@ -913,7 +913,7 @@ namespace Rebellion.Game.Results
         public int StrikeAttempts { get; set; }
         public int SuccessfulStrikes { get; set; }
         public int EnergyCapacityDamage { get; set; }
-        public int AllocatedEnergyDamage { get; set; }
+        public int RawResourceDamage { get; set; }
         public bool HeadquartersDestroyed { get; set; }
         public bool PlanetDestroyed { get; set; }
         public string PlanetDestroyerTypeID { get; set; }

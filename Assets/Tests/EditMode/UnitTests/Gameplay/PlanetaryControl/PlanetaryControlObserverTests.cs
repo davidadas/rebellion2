@@ -897,9 +897,9 @@ namespace Rebellion.Tests.Gameplay
 
         [TestCase(1, 0)]
         [TestCase(0, 1)]
-        public void HandleResults_EnergyInfrastructureDamage_AppliesCivilianBombardmentPenalty(
+        public void HandleResults_ResourceCapacityDamage_AppliesCivilianBombardmentPenalty(
             int energyCapacityDamage,
-            int allocatedEnergyDamage
+            int rawResourceDamage
         )
         {
             _targetPlanet.GetParentOfType<PlanetSector>().SectorType = PlanetSectorType.OuterRim;
@@ -928,7 +928,7 @@ namespace Rebellion.Tests.Gameplay
                         Planet = _targetPlanet,
                         AttackingFaction = _rebels,
                         EnergyCapacityDamage = energyCapacityDamage,
-                        AllocatedEnergyDamage = allocatedEnergyDamage,
+                        RawResourceDamage = rawResourceDamage,
                     },
                 }
             );
