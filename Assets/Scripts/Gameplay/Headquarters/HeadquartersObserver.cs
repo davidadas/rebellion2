@@ -448,36 +448,32 @@ namespace Rebellion.Gameplay
             if (loss != null)
                 reactions.Add(loss);
 
-            if (
-                previousOwner?.Settings?.Headquarters?.IsMobile != true
-                || newOwner == null
-                || newOwner == previousOwner
-                || planet == null
+            if (planet == null || newOwner == previousOwner)
+                return;
+
+            foreach (
+                Building headquarters in planet
+                    .GetChildren<Building>()
+                    .Where(building =>
+                        building.BuildingType == BuildingType.Headquarters
+                        && building.Movement == null
+                    )
+                    .ToList()
             )
-                return;
+            {
+                Faction owner = FindHeadquartersFaction(headquarters);
+                if (owner is not { HasLostHeadquarters: false } || newOwner == owner)
+                    continue;
 
-            Building headquarters = planet
-                .GetChildren<Building>()
-                .SingleOrDefault(building =>
-                    building.InstanceID == previousOwner.HeadquartersUnitInstanceID
+                HeadquartersDestroyedResult destroyed = ApplyRemoval(
+                    headquarters,
+                    planet,
+                    newOwner,
+                    result.Tick
                 );
-            if (headquarters == null)
-                return;
-
-            _game.DeleteNode(headquarters);
-            planet.IsHeadquarters = false;
-            previousOwner.HQInstanceID = null;
-            previousOwner.HasLostHeadquarters = true;
-            reactions.Add(
-                new HeadquartersDestroyedResult
-                {
-                    Headquarters = headquarters,
-                    Planet = planet,
-                    Defender = previousOwner,
-                    Attacker = newOwner,
-                    Tick = result.Tick,
-                }
-            );
+                _game.DeleteNode(headquarters);
+                reactions.Add(destroyed);
+            }
         }
 
         /// <summary>

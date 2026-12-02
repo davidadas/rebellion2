@@ -618,6 +618,8 @@ internal static class ContentPackEditorFieldMetadata
         bool assetValue =
             field.MemberName.EndsWith("Path", StringComparison.Ordinal)
             || field.MemberName.EndsWith("Address", StringComparison.Ordinal)
+            || field.MemberName.EndsWith("Root", StringComparison.Ordinal)
+            || field.MemberName.EndsWith("Directories", StringComparison.Ordinal)
             || field.Values.Any(value =>
                 value.StartsWith("Pack/", StringComparison.Ordinal)
                 || value.StartsWith("Application/", StringComparison.Ordinal)

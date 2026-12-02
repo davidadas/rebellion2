@@ -712,18 +712,35 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu
         [Test]
         public void ExitLever_PointerPress_ShowsAndRestoresPressedVisual()
         {
+            _view.InitializeContent(TestContent.Assets);
             Button exitButton = GetField<Button>("exitButton");
-            EventTrigger trigger = exitButton.GetComponent<EventTrigger>();
             GameObject pressedImage = GetField<GameObject>("exitPressedImage");
             Image defaultImage = exitButton.targetGraphic as Image;
+            UISpriteAnimation animation = exitButton.GetComponent<UISpriteAnimation>();
+            PointerEventData pointer = new(EventSystem.current)
+            {
+                button = PointerEventData.InputButton.Left,
+            };
+            Sprite released = defaultImage.sprite;
 
-            InvokeTrigger(trigger, EventTriggerType.PointerDown);
-            Assert.IsTrue(pressedImage.activeSelf);
-            Assert.IsFalse(defaultImage.enabled);
-
-            InvokeTrigger(trigger, EventTriggerType.PointerUp);
+            animation.OnPointerDown(pointer);
+            Assert.AreSame(
+                TestContent.Assets.GetSprite("Application/MainMenu/UI/ui_mainmenu_exit_pressed"),
+                defaultImage.sprite
+            );
             Assert.IsFalse(pressedImage.activeSelf);
-            Assert.IsTrue(defaultImage.enabled);
+
+            animation.OnPointerUp(pointer);
+            Assert.AreSame(released, defaultImage.sprite);
+            Assert.IsFalse(pressedImage.activeSelf);
+        }
+
+        [Test]
+        public void AuthoredPrefab_ExitLever_HasNoNumberedFrameBinding()
+        {
+            Button exitButton = GetField<Button>("exitButton");
+
+            Assert.IsNull(exitButton.GetComponent<ContentSpriteBinding>());
         }
 
         [Test]
@@ -752,6 +769,107 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu
             );
 
             Assert.AreEqual(0, cueCount);
+        }
+
+        [Test]
+        public void InitializeContent_ExitOverrideUsesAnimationImage_LoadsPackAnimation()
+        {
+            RecordingContentAssetSource contentAssets = new(TestContent.Assets);
+            MainMenuLayout layout = new()
+            {
+                Controls = new()
+                {
+                    new MainMenuControlLayout
+                    {
+                        ID = "ExitButton",
+                        AnimationImagePath = "Pack/Animations/Exit",
+                    },
+                },
+            };
+
+            _view.InitializeContent(contentAssets, layout);
+
+            Assert.IsTrue(
+                GetField<Button>("exitButton").GetComponent<UISpriteAnimation>().IsAnimated
+            );
+            Assert.Contains("Pack/Animations/Exit", contentAssets.RequestedTextures);
+        }
+
+        [Test]
+        public void InitializeContent_ExitOverrideUsesCustomImage_DisablesAuthoredAnimation()
+        {
+            MainMenuLayout layout = new()
+            {
+                Controls = new()
+                {
+                    new MainMenuControlLayout
+                    {
+                        ID = "ExitButton",
+                        ImagePath = "Pack/MainMenu/custom-exit",
+                    },
+                },
+            };
+
+            _view.InitializeContent(TestContent.Assets, layout);
+
+            Assert.IsFalse(
+                GetField<Button>("exitButton").GetComponent<UISpriteAnimation>().IsAnimated
+            );
+        }
+
+        [Test]
+        public void InitializeContent_ExitOverrideUsesPressedImage_SwapsAndRestoresStaticImage()
+        {
+            RecordingContentAssetSource contentAssets = new(TestContent.Assets);
+            MainMenuLayout layout = new()
+            {
+                Controls = new()
+                {
+                    new MainMenuControlLayout
+                    {
+                        ID = "ExitButton",
+                        ImagePath = "Pack/MainMenu/custom-exit",
+                        PressedImagePath = "Pack/MainMenu/custom-exit-pressed",
+                    },
+                },
+            };
+            _view.InitializeContent(contentAssets, layout);
+            Image image = GetField<Button>("exitButton").targetGraphic as Image;
+            Sprite released = image.sprite;
+            UISpriteAnimation animation = image.GetComponent<UISpriteAnimation>();
+            PointerEventData pointer = new(EventSystem.current)
+            {
+                button = PointerEventData.InputButton.Left,
+            };
+
+            animation.OnPointerDown(pointer);
+            Assert.AreSame(contentAssets.CustomSprite, image.sprite);
+
+            animation.OnPointerUp(pointer);
+            Assert.AreSame(released, image.sprite);
+        }
+
+        [Test]
+        public void InitializeContent_ExitOverrideDefinesStaticAndAnimation_RejectsAmbiguousArtwork()
+        {
+            MainMenuLayout layout = new()
+            {
+                Controls = new()
+                {
+                    new MainMenuControlLayout
+                    {
+                        ID = "ExitButton",
+                        ImagePath = "Pack/MainMenu/custom-exit",
+                        AnimationImagePath = "Pack/Animations/Exit",
+                    },
+                },
+            };
+
+            InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() =>
+                _view.InitializeContent(TestContent.Assets, layout)
+            );
+
+            StringAssert.Contains("both a static image and an animation image", exception.Message);
         }
 
         [Test]
@@ -864,6 +982,65 @@ namespace Rebellion.Tests.UI.SceneUI.MainMenu
             {
                 if (entry != null && entry.eventID == eventType)
                     entry.callback.Invoke(new BaseEventData(null));
+            }
+        }
+
+        private sealed class RecordingContentAssetSource : IContentAssetSource
+        {
+            private readonly IContentAssetSource source;
+
+            public System.Collections.Generic.List<string> RequestedTextures { get; } = new();
+
+            public System.Collections.Generic.List<string> RequestedSprites { get; } = new();
+
+            public Sprite CustomSprite =>
+                source.GetSprite("Application/MainMenu/UI/ui_mainmenu_exit_pressed");
+
+            /// <summary>
+            /// Wraps a content source and records requested sprite addresses.
+            /// </summary>
+            /// <param name="source">The content source supplying test assets.</param>
+            public RecordingContentAssetSource(IContentAssetSource source)
+            {
+                this.source = source;
+            }
+
+            /// <summary>
+            /// Delegates texture requests to the wrapped source.
+            /// </summary>
+            /// <param name="address">The requested texture address.</param>
+            /// <returns>The resolved texture.</returns>
+            public Texture2D GetTexture(string address)
+            {
+                RequestedTextures.Add(address);
+                return address == "Pack/Animations/Exit"
+                    ? source.GetTexture("Application/MainMenu/UI/ui_mainmenu_exit_animation")
+                    : source.GetTexture(address);
+            }
+
+            /// <summary>
+            /// Records and resolves a sprite request.
+            /// </summary>
+            /// <param name="address">The requested sprite address.</param>
+            /// <returns>The resolved sprite.</returns>
+            public Sprite GetSprite(string address)
+            {
+                RequestedSprites.Add(address);
+                return address == "Pack/MainMenu/custom-exit-pressed"
+                    ? CustomSprite
+                    : source.GetSprite(address);
+            }
+
+            /// <summary>
+            /// Records and resolves a bordered sprite request.
+            /// </summary>
+            /// <param name="address">The requested sprite address.</param>
+            /// <param name="border">The requested sprite border.</param>
+            /// <returns>The resolved sprite.</returns>
+            public Sprite GetSprite(string address, Vector4 border)
+            {
+                RequestedSprites.Add(address);
+                return source.GetSprite(address, border);
             }
         }
     }

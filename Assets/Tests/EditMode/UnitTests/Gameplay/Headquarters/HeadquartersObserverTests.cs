@@ -237,6 +237,157 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void HandleResults_MobileHeadquartersNeutralized_ReturnsDestructionLoss()
+        {
+            (GameRoot game, Faction faction, Planet origin, _, Building headquarters) = CreateGame(
+                isMobile: true
+            );
+            game.ChangeOwnership(headquarters, null);
+
+            List<GameResult> results = new HeadquartersObserver(game).HandleResults(
+                new[]
+                {
+                    new PlanetOwnershipChangedResult
+                    {
+                        Planet = origin,
+                        PreviousOwner = faction,
+                        Tick = 12,
+                    },
+                }
+            );
+
+            HeadquartersDestroyedResult destroyed = results
+                .OfType<HeadquartersDestroyedResult>()
+                .Single();
+            Assert.AreSame(headquarters, destroyed.Headquarters);
+            Assert.AreSame(faction, destroyed.Defender);
+            Assert.IsNull(destroyed.Attacker);
+            Assert.AreEqual(12, destroyed.Tick);
+            Assert.IsTrue(faction.HasLostHeadquarters);
+            Assert.IsNull(faction.HQInstanceID);
+            Assert.IsFalse(origin.IsHeadquarters);
+            Assert.IsNull(game.GetSceneNodeByInstanceID<Building>(headquarters.InstanceID));
+        }
+
+        [Test]
+        public void HandleResults_NeutralPlanetClaimed_DestroysForeignHeadquarters()
+        {
+            (GameRoot game, Faction faction, Planet origin, _, Building headquarters) = CreateGame(
+                isMobile: true
+            );
+            Faction attacker = new() { InstanceID = "empire" };
+            game.GetFactions().Add(attacker);
+            game.ChangeOwnership(headquarters, attacker.InstanceID);
+
+            List<GameResult> results = new HeadquartersObserver(game).HandleResults(
+                new[]
+                {
+                    new PlanetOwnershipChangedResult
+                    {
+                        Planet = origin,
+                        NewOwner = attacker,
+                        Tick = 12,
+                    },
+                }
+            );
+
+            HeadquartersDestroyedResult destroyed = results
+                .OfType<HeadquartersDestroyedResult>()
+                .Single();
+            Assert.AreSame(faction, destroyed.Defender);
+            Assert.AreSame(attacker, destroyed.Attacker);
+            Assert.IsTrue(faction.HasLostHeadquarters);
+            Assert.IsNull(game.GetSceneNodeByInstanceID<Building>(headquarters.InstanceID));
+        }
+
+        [Test]
+        public void HandleResults_HeadquartersOwnerClaimsNeutralPlanet_PreservesHeadquarters()
+        {
+            (GameRoot game, Faction faction, Planet origin, _, Building headquarters) = CreateGame(
+                isMobile: true
+            );
+
+            List<GameResult> results = new HeadquartersObserver(game).HandleResults(
+                new[]
+                {
+                    new PlanetOwnershipChangedResult { Planet = origin, NewOwner = faction },
+                }
+            );
+
+            Assert.IsEmpty(results);
+            Assert.AreSame(
+                headquarters,
+                game.GetSceneNodeByInstanceID<Building>(headquarters.InstanceID)
+            );
+            Assert.IsFalse(faction.HasLostHeadquarters);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void HandleResults_UnchangedPlanetOwnership_PreservesHeadquarters(bool neutral)
+        {
+            (GameRoot game, Faction faction, Planet origin, _, Building headquarters) = CreateGame(
+                isMobile: true
+            );
+            Faction owner = neutral ? null : faction;
+            game.ChangeOwnership(origin, owner?.InstanceID);
+
+            List<GameResult> results = new HeadquartersObserver(game).HandleResults(
+                new[]
+                {
+                    new PlanetOwnershipChangedResult
+                    {
+                        Planet = origin,
+                        PreviousOwner = owner,
+                        NewOwner = owner,
+                    },
+                }
+            );
+
+            Assert.IsEmpty(results);
+            Assert.AreSame(
+                headquarters,
+                game.GetSceneNodeByInstanceID<Building>(headquarters.InstanceID)
+            );
+            Assert.AreEqual(faction.InstanceID, headquarters.OwnerInstanceID);
+            Assert.IsFalse(faction.HasLostHeadquarters);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void HandleResults_HeadquartersInTransit_PreservesHeadquarters(bool hostile)
+        {
+            (GameRoot game, Faction faction, Planet origin, _, Building headquarters) = CreateGame(
+                isMobile: true
+            );
+            Faction attacker = new() { InstanceID = "empire" };
+            game.GetFactions().Add(attacker);
+            headquarters.Movement = TestMovement.Create(transitTicks: 10, ticksElapsed: 1);
+            faction.HQInstanceID = null;
+            origin.IsHeadquarters = false;
+
+            List<GameResult> results = new HeadquartersObserver(game).HandleResults(
+                new[]
+                {
+                    new PlanetOwnershipChangedResult
+                    {
+                        Planet = origin,
+                        PreviousOwner = faction,
+                        NewOwner = hostile ? attacker : null,
+                    },
+                }
+            );
+
+            Assert.IsEmpty(results);
+            Assert.AreSame(
+                headquarters,
+                game.GetSceneNodeByInstanceID<Building>(headquarters.InstanceID)
+            );
+            Assert.IsFalse(faction.HasLostHeadquarters);
+            Assert.IsNotNull(headquarters.Movement);
+        }
+
+        [Test]
         public void HandleResults_OtherFactionHeadquartersDestroyed_PreservesOwnHeadquarters()
         {
             (GameRoot game, Faction first, Planet firstPlanet, _, Building firstHeadquarters) =
