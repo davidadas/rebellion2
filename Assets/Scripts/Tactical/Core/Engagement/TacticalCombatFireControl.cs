@@ -384,6 +384,128 @@ namespace Rebellion.Tactical
             GetStrongestArc(unit, targetIsFighter, batteryOnly: false);
 
         /// <summary>
+        /// Selects the heading that exposes the most usable weapon damage when a mount has
+        /// authored coverage. Weapon coverage stays constant between consecutive arc edges.
+        /// </summary>
+        internal static bool TryGetAuthoredAttackHeading(
+            CombatUnit unit,
+            CombatUnit target,
+            out Vector3 heading
+        )
+        {
+            heading = unit.Heading;
+            if (
+                unit.Unit is not CapitalShip ship
+                || !ship.GetHardpoints()
+                    .Exists(mount =>
+                        mount?.Weapon is { VolleyDamage: > 0 } weapon
+                        && (
+                            mount.HasCustomFiringArc
+                            || weapon.FiresIndependently
+                                && (
+                                    mount.FacingDegrees != (int)mount.BatteryArc * 90
+                                    || mount.FiringArcDegrees > 0
+                                )
+                        )
+                    )
+            )
+                return false;
+
+            Vector3 delta = target.Position - unit.Position;
+            if (delta.X == 0 && delta.Z == 0)
+                return true;
+
+            double distance = TacticalCombatGeometry.MeasureTargetDistance(delta);
+            double elevation = TacticalCombatGeometry.GetElevation(delta);
+            double bearing = Math.Atan2(delta.X, delta.Z);
+            List<(Hardpoint Mount, double Damage)> weapons = new();
+            List<double> edges = new();
+            foreach (Hardpoint mount in ship.GetHardpoints())
+            {
+                if (
+                    mount?.Weapon is not { VolleyDamage: > 0 } weapon
+                    || !(weapon.Range >= distance)
+                )
+                    continue;
+                double damage = weapon.FiresIndependently
+                    ? GetIndependentAttackRate(weapon, target.IsFighter)
+                    : GetRangeScalar(weapon.WeaponType, target.IsFighter) * weapon.VolleyDamage;
+                if (!(damage > 0))
+                    continue;
+
+                weapons.Add((mount, damage));
+                if (mount.HasCustomFiringArc)
+                {
+                    foreach (FiringArcSector arc in mount.FiringArcs)
+                        AddEdges(mount, arc);
+                }
+                else
+                    AddEdges(mount, mount.CreateStandardFiringArc());
+            }
+
+            double bestDamage = ScoreHeading(heading);
+            float bestAlignment = Vector3.Dot(unit.Heading, heading);
+            edges.Sort();
+            for (int index = 0; index < edges.Count; index++)
+            {
+                double start = edges[index];
+                double end = index + 1 < edges.Count ? edges[index + 1] : edges[0] + 360;
+                if (end <= start)
+                    continue;
+                double angle = bearing - (start + end) * (Math.PI / 360);
+                Vector3 candidate = new((float)Math.Sin(angle), 0, (float)Math.Cos(angle));
+                double damage = ScoreHeading(candidate);
+                float alignment = Vector3.Dot(unit.Heading, candidate);
+                if (
+                    damage > bestDamage
+                    || damage > 0 && damage == bestDamage && alignment > bestAlignment
+                )
+                {
+                    heading = candidate;
+                    bestDamage = damage;
+                    bestAlignment = alignment;
+                }
+            }
+            return true;
+
+            void AddEdges(Hardpoint mount, FiringArcSector arc)
+            {
+                if (
+                    !TacticalCombatGeometry.CoversElevation(arc, elevation)
+                    || !(arc.SweepDegrees > 0 && arc.SweepDegrees < 360)
+                    || !double.IsFinite(arc.StartDegrees + (double)mount.FacingDegrees)
+                )
+                    return;
+                double start = (arc.StartDegrees + (double)mount.FacingDegrees) % 360;
+                if (start < 0)
+                    start += 360;
+                edges.Add(start);
+                edges.Add((start + arc.SweepDegrees) % 360);
+            }
+
+            double ScoreHeading(Vector3 candidate)
+            {
+                TacticalWeaponArc standardArc = TacticalCombatGeometry.GetWeaponArc(
+                    candidate,
+                    delta
+                );
+                double total = 0;
+                foreach (var weapon in weapons)
+                    if (
+                        TacticalCombatGeometry.CanAimMount(
+                            weapon.Mount,
+                            candidate,
+                            delta,
+                            standardArc,
+                            false
+                        )
+                    )
+                        total += weapon.Damage;
+                return total;
+            }
+        }
+
+        /// <summary>
         /// Chooses the battery with the highest estimated damage against the target class.
         /// </summary>
         /// <param name="unit">Firing unit.</param>
@@ -583,7 +705,6 @@ namespace Rebellion.Tactical
             List<int> participating = null
         )
         {
-            bool standardBearing = arc == standardArc;
             IReadOnlyList<Hardpoint> mounts = unit.GetBatteryHardpoints(arc);
             double strength = 0;
             for (int index = 0; index < mounts.Count; index++)
@@ -596,10 +717,12 @@ namespace Rebellion.Tactical
                     continue;
                 bool canFire =
                     weapon.Range >= distance
-                    && (
-                        mount.HasCustomFiringArc
-                            ? TacticalCombatGeometry.IsInFiringArc(mount, unit.Heading, delta)
-                            : standardBearing
+                    && TacticalCombatGeometry.CanAimMount(
+                        mount,
+                        unit.Heading,
+                        delta,
+                        standardArc,
+                        unit.IsFighter
                     );
                 if (!canFire)
                     continue;

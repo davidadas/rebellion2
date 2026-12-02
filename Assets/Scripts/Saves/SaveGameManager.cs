@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using System.Xml;
 using Rebellion.Game;
 using Rebellion.Game.Combat;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Util.IO;
 using Rebellion.Util.Logging;
@@ -902,6 +903,7 @@ public class SaveGameManager
                 if (
                     type == typeof(CapitalShip) && name is "PrimaryWeapons" or "HardpointGroups"
                     || type == typeof(CombatUnit) && name == "Weapons"
+                    || type == typeof(Hardpoint) && name == "FiringArc"
                 )
                     throw new InvalidDataException(
                         "This save uses the previous ship weapon format. Start a new campaign."

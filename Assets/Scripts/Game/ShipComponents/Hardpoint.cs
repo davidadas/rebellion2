@@ -36,8 +36,8 @@ namespace Rebellion.Game.ShipComponents
         /// <summary>
         /// The mount's authored coverage. An omitted arc uses the standard coverage for the weapon.
         /// </summary>
-        [PersistableCollectionItem(Name = "Sector")]
-        public List<FiringArcSector> FiringArc { get; set; }
+        [PersistableCollectionItem(Name = "Arc")]
+        public List<FiringArcSector> FiringArcs { get; set; }
 
         public WeaponData Weapon { get; set; }
 
@@ -53,7 +53,7 @@ namespace Rebellion.Game.ShipComponents
         /// </summary>
         [PersistableIgnore]
         public bool HasCustomFiringArc =>
-            FiringArc is { Count: > 0 } sectors
+            FiringArcs is { Count: > 0 } sectors
             && (sectors.Count != 1 || !MatchesStandardFiringArc(sectors[0]));
 
         /// <summary>
@@ -110,7 +110,7 @@ namespace Rebellion.Game.ShipComponents
             {
                 FacingDegrees = FacingDegrees,
                 FiringArcDegrees = FiringArcDegrees,
-                FiringArc = FiringArc?.ConvertAll(sector => sector.CreateCopy()),
+                FiringArcs = FiringArcs?.ConvertAll(sector => sector.CreateCopy()),
                 Weapon = Weapon?.CreateCopy(),
             };
             CopyComponentStateTo(copy);

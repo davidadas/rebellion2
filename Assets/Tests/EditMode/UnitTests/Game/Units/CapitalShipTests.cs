@@ -783,6 +783,7 @@ namespace Rebellion.Tests.Game.Units
             CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(
                 "<CapitalShip><Hardpoints>"
                     + "<Hardpoint><Position X=\"-1\" Y=\"0.5\" Z=\"0\"/><FacingDegrees>270</FacingDegrees>"
+                    + "<FiringArcs><Arc><StartDegrees>310</StartDegrees><SweepDegrees>100</SweepDegrees></Arc></FiringArcs>"
                     + "<Weapon><WeaponType>Turbolaser</WeaponType><Projectile><Damage>30</Damage></Projectile>"
                     + "<Range>16777217</Range></Weapon></Hardpoint>"
                     + "</Hardpoints></CapitalShip>"
@@ -799,7 +800,9 @@ namespace Rebellion.Tests.Game.Units
             Assert.AreEqual(16777217, ship.GetWeaponRange(HardpointWeaponType.Turbolaser));
             string saved = SerializationHelper.Serialize(ship);
             StringAssert.Contains("<FacingDegrees>270</FacingDegrees>", saved);
-            StringAssert.DoesNotContain("<Arc>", saved);
+            StringAssert.Contains("<FiringArcs>", saved);
+            StringAssert.Contains("<Arc>", saved);
+            Assert.AreEqual(100, ship.GetHardpoints()[0].FiringArcs[0].SweepDegrees);
         }
 
         [Test]

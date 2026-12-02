@@ -106,7 +106,7 @@ namespace Rebellion.Tests.Tactical
                 },
             };
             if (customArc)
-                longRange.FiringArc = new() { new FiringArcSector() };
+                longRange.FiringArcs = new() { new FiringArcSector() };
             ship.GetHardpoints().Add(shortRange);
             ship.GetHardpoints().Add(longRange);
 

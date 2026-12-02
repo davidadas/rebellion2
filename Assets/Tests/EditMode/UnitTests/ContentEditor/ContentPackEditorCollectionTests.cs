@@ -106,15 +106,15 @@ namespace Rebellion.Tests.ContentEditor
 
             project.SetHardpointFiringArc(ship, mount, sectors);
 
-            Assert.That(mount.Element("FiringArc").Elements("Sector").Count(), Is.EqualTo(2));
+            Assert.That(mount.Element("FiringArcs").Elements("Arc").Count(), Is.EqualTo(2));
             using StringReader xml = new(mount.ToString());
             Hardpoint runtime = (Hardpoint)new GameSerializer(typeof(Hardpoint)).Deserialize(xml);
-            Assert.That(runtime.FiringArc[0].MinElevationDegrees, Is.EqualTo(10.5f));
-            Assert.That(runtime.FiringArc[0].StartDegrees, Is.EqualTo(355f));
-            Assert.That(runtime.FiringArc[1].Mode, Is.EqualTo(FiringArcMode.TraverseOnly));
+            Assert.That(runtime.FiringArcs[0].MinElevationDegrees, Is.EqualTo(10.5f));
+            Assert.That(runtime.FiringArcs[0].StartDegrees, Is.EqualTo(355f));
+            Assert.That(runtime.FiringArcs[1].Mode, Is.EqualTo(FiringArcMode.TraverseOnly));
             Assert.That(
-                ((Hardpoint)runtime.CreateCopy()).FiringArc[1],
-                Is.Not.SameAs(runtime.FiringArc[1])
+                ((Hardpoint)runtime.CreateCopy()).FiringArcs[1],
+                Is.Not.SameAs(runtime.FiringArcs[1])
             );
             Assert.IsTrue(project.Undo());
             Assert.AreEqual(before, ship.Catalog.Document.Text);

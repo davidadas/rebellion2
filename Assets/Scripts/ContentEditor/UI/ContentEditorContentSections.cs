@@ -158,9 +158,9 @@ internal static class ContentEditorContentSections
         {
             FacingDegrees = facing,
             FiringArcDegrees = ReadAngle(mount.Element(nameof(Hardpoint.FiringArcDegrees)), 0),
-            FiringArc = mount
-                .Element(nameof(Hardpoint.FiringArc))
-                ?.Elements("Sector")
+            FiringArcs = mount
+                .Element(nameof(Hardpoint.FiringArcs))
+                ?.Elements("Arc")
                 .Select(sector => new FiringArcSector
                 {
                     StartDegrees = ReadAngle(
@@ -254,7 +254,7 @@ internal static class ContentEditorContentSections
                     .Any(element =>
                         element.Parent == mount
                         && element.Name.LocalName
-                            is nameof(Hardpoint.FiringArc)
+                            is nameof(Hardpoint.FiringArcs)
                                 or nameof(Hardpoint.FiringArcDegrees)
                     )
             )

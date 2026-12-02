@@ -52,7 +52,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 editor.Bind(
                     new Hardpoint
                     {
-                        FiringArc = new() { low, high },
+                        FiringArcs = new() { low, high },
                     },
                     true,
                     arcs => saved = arcs,

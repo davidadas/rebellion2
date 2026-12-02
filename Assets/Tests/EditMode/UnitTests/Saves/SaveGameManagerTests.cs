@@ -637,6 +637,7 @@ namespace Rebellion.Tests.Managers
 
         [TestCase("PrimaryWeapons")]
         [TestCase("HardpointGroups")]
+        [TestCase("FiringArc")]
         public void LoadGameData_ObsoleteWeaponFormat_RejectsTheCampaign(string member)
         {
             GameRoot game = new GameRoot();
@@ -650,7 +651,14 @@ namespace Rebellion.Tests.Managers
             _saveGameManager.SaveGameData(game, _saveFileName);
             string path = _saveGameManager.GetSaveFilePath(_saveFileName);
             XDocument xml = XDocument.Load(path);
-            xml.Descendants(nameof(CapitalShip)).Single().Add(new XElement(member));
+            XElement ship = xml.Descendants(nameof(CapitalShip)).Single();
+            if (member == "FiringArc")
+                ship.SetElementValue("Hardpoints", null);
+            ship.Add(
+                member == "FiringArc"
+                    ? new XElement("Hardpoints", new XElement("Hardpoint", new XElement(member)))
+                    : new XElement(member)
+            );
             xml.Save(path);
 
             InvalidDataException error = Assert.Throws<InvalidDataException>(() =>

@@ -1020,16 +1020,16 @@ public sealed class ContentPackEditorProject : IDisposable
     )
     {
         RequireHardpoint(record, mount);
-        XElement previous = mount.Element(nameof(Hardpoint.FiringArc));
+        XElement previous = mount.Element(nameof(Hardpoint.FiringArcs));
         XElement coverage = null;
         if (sectors?.Count > 0)
         {
             using StringWriter text = new(CultureInfo.InvariantCulture);
             new GameSerializer(typeof(Hardpoint)).Serialize(
                 text,
-                new Hardpoint { FiringArc = sectors.ToList() }
+                new Hardpoint { FiringArcs = sectors.ToList() }
             );
-            coverage = XElement.Parse(text.ToString()).Element(nameof(Hardpoint.FiringArc));
+            coverage = XElement.Parse(text.ToString()).Element(nameof(Hardpoint.FiringArcs));
         }
         if (XNode.DeepEquals(previous, coverage))
             return;

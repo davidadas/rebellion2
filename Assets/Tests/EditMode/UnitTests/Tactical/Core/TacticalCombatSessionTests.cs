@@ -51,7 +51,7 @@ namespace Rebellion.Tests.Tactical
                 attacker.Maneuverability = defender.Maneuverability = 0;
                 if (explicitArc)
                     foreach (Hardpoint mount in attacker.GetHardpoints())
-                        mount.FiringArc = new() { mount.CreateStandardFiringArc() };
+                        mount.FiringArcs = new() { mount.CreateStandardFiringArc() };
 
                 TacticalCombatSession session = CreateSession(attacker, defender);
                 CombatUnit source = session.GetUnit("a");
@@ -114,7 +114,7 @@ namespace Rebellion.Tests.Tactical
                         new Hardpoint
                         {
                             FacingDegrees = 90,
-                            FiringArc = arc,
+                            FiringArcs = arc,
                             Weapon = new()
                             {
                                 WeaponType = HardpointWeaponType.Turbolaser,

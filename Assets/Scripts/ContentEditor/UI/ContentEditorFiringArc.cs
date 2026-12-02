@@ -94,7 +94,7 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
     {
         authored = mount.HasCustomFiringArc;
         original = mount.CreateStandardFiringArc();
-        arcs = mount.FiringArc is { Count: > 0 } ? mount.FiringArc : new[] { original };
+        arcs = mount.FiringArcs is { Count: > 0 } ? mount.FiringArcs : new[] { original };
         submit = apply;
         preview = show;
         selected = newMount ? 0 : Mathf.Clamp(selected, 0, arcs.Count - 1);

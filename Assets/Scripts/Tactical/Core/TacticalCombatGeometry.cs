@@ -12,6 +12,17 @@ namespace Rebellion.Tactical
     {
         private const float _quarterTurnComponent = 0.70710677f;
 
+        internal static double GetElevation(Vector3 delta)
+        {
+            double horizontal = Math.Sqrt((double)delta.X * delta.X + (double)delta.Z * delta.Z);
+            return Math.Atan2(delta.Y, horizontal) * (180 / Math.PI);
+        }
+
+        internal static bool CoversElevation(FiringArcSector arc, double elevation) =>
+            arc != null
+            && elevation >= arc.MinElevationDegrees
+            && elevation <= arc.MaxElevationDegrees;
+
         /// <summary>
         /// Checks a mount's authored horizontal and vertical coverage for the ship-relative bearing.
         /// Restricted sectors take precedence over overlapping firing sectors.
@@ -22,31 +33,71 @@ namespace Rebellion.Tactical
         /// <returns>Whether the mount may shoot in that direction.</returns>
         internal static bool IsInFiringArc(Hardpoint mount, Vector3 heading, Vector3 delta)
         {
-            double horizontal = Math.Sqrt((double)delta.X * delta.X + (double)delta.Z * delta.Z);
-            double elevation = Math.Atan2(delta.Y, horizontal) * (180 / Math.PI);
+            double elevation = GetElevation(delta);
             double yaw =
                 Math.Atan2(delta.X, delta.Z) * (180 / Math.PI)
                 - Math.Atan2(heading.X, heading.Z) * (180 / Math.PI)
                 - mount.FacingDegrees;
             bool canFire = false;
-            foreach (FiringArcSector sector in mount.FiringArc)
+            foreach (FiringArcSector sector in mount.FiringArcs)
             {
+                if (!CoversElevation(sector, elevation))
+                    continue;
                 double offset = (yaw - sector.StartDegrees) % 360;
                 if (offset < 0)
                     offset += 360;
-                if (
-                    !(offset < sector.SweepDegrees)
-                    || !(
-                        elevation >= sector.MinElevationDegrees
-                        && elevation <= sector.MaxElevationDegrees
-                    )
-                )
+                if (!(offset < sector.SweepDegrees))
                     continue;
                 if (sector.Mode != FiringArcMode.Fire)
                     return false;
                 canFire = true;
             }
             return canFire;
+        }
+
+        internal static bool CanAimMount(
+            Hardpoint mount,
+            Vector3 heading,
+            Vector3 delta,
+            TacticalWeaponArc standardArc,
+            bool isFighter
+        )
+        {
+            if (mount.HasCustomFiringArc)
+                return IsInFiringArc(mount, heading, delta);
+            if (!mount.Weapon.FiresIndependently)
+                return mount.BatteryArc == standardArc;
+
+            TacticalWeaponArc arc = mount.BatteryArc;
+            float bearing = mount.FacingDegrees;
+            bool defaultFacing = bearing == (int)arc * 90 || !float.IsFinite(bearing);
+            float width = mount.FiringArcDegrees;
+            if (!(width > 0) || !float.IsFinite(width))
+            {
+                if (isFighter)
+                    return true;
+                if (defaultFacing)
+                    return arc == standardArc;
+                width = 90;
+            }
+
+            Vector3 facing = new(heading.X, 0, heading.Z);
+            Vector3 right = new(facing.Z, 0, -facing.X);
+            Vector3 target = new(delta.X, 0, delta.Z);
+            double radians = bearing * Math.PI / 180;
+            Vector3 outward = defaultFacing
+                ? arc switch
+                {
+                    TacticalWeaponArc.Starboard => right,
+                    TacticalWeaponArc.Aft => -facing,
+                    TacticalWeaponArc.Port => -right,
+                    _ => facing,
+                }
+                : (float)Math.Cos(radians) * facing + (float)Math.Sin(radians) * right;
+            double span = Math.Sqrt((double)outward.LengthSquared() * target.LengthSquared());
+            return span == 0
+                || Vector3.Dot(outward, target)
+                    >= span * Math.Cos(Math.Min(width, 360) * Math.PI / 360);
         }
 
         /// <summary>

@@ -2441,7 +2441,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             Click("FullElevation");
             List<FiringArcSector> arcs = ContentEditorContentSections
                 .ReadHardpoint(mount)
-                .FiringArc;
+                .FiringArcs;
             Assert.That(arcs, Has.Count.EqualTo(2));
             Assert.That(arcs[0].StartDegrees, Is.EqualTo(260));
             Assert.That(arcs[0].SweepDegrees, Is.EqualTo(120));
@@ -2451,7 +2451,7 @@ namespace Rebellion.Tests.ContentEditor.UI
 
             Click("ResetFiringArc");
             Hardpoint restored = ContentEditorContentSections.ReadHardpoint(mount);
-            Assert.That(restored.FiringArc, Has.Count.EqualTo(1));
+            Assert.That(restored.FiringArcs, Has.Count.EqualTo(1));
             Assert.IsFalse(restored.HasCustomFiringArc);
             Assert.IsTrue(project.Undo());
 
