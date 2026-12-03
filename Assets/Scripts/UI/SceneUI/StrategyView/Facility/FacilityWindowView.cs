@@ -225,16 +225,31 @@ public sealed class FacilityWindowView : MonoBehaviour, IPointerClickHandler, IC
             or nameof(FacilityWindowLayout.InventoryTitleArea) => inventoryRoot
                 .gameObject
                 .activeSelf,
-            nameof(FacilityWindowLayout.ShipyardLaneArea) => manufacturingCardViews[0]
-                .gameObject
-                .activeSelf,
-            nameof(FacilityWindowLayout.TrainingLaneArea) => manufacturingCardViews[1]
-                .gameObject
-                .activeSelf,
-            nameof(FacilityWindowLayout.ConstructionLaneArea) => manufacturingCardViews[2]
-                .gameObject
-                .activeSelf,
-            _ => true,
+            _ => GetManufacturingLane(member)?.gameObject.activeSelf ?? true,
+        };
+
+    /// <summary>
+    /// Gets the visible card bounds for selecting a facility layout region.
+    /// </summary>
+    /// <param name="member">The layout member being selected.</param>
+    /// <returns>The interaction bounds in window source coordinates.</returns>
+    public RectInt GetRegionSelectionBounds(string member) =>
+        GetManufacturingLane(member) is { } lane
+            ? UILayout.GetSourceRect(lane.HitArea, transform)
+            : LayoutRegions[member];
+
+    /// <summary>
+    /// Finds the manufacturing card for one layout member.
+    /// </summary>
+    /// <param name="member">The layout member being inspected.</param>
+    /// <returns>The matching card, or null for other regions.</returns>
+    private ManufacturingLaneCardView GetManufacturingLane(string member) =>
+        member switch
+        {
+            nameof(FacilityWindowLayout.ShipyardLaneArea) => manufacturingCardViews[0],
+            nameof(FacilityWindowLayout.TrainingLaneArea) => manufacturingCardViews[1],
+            nameof(FacilityWindowLayout.ConstructionLaneArea) => manufacturingCardViews[2],
+            _ => null,
         };
 
     /// <summary>

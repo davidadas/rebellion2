@@ -140,6 +140,40 @@ public sealed class FinderWindowView : MonoBehaviour
     private Texture[] defaultTwoButtonTextures = Array.Empty<Texture>();
     private Texture[] defaultFourButtonTextures = Array.Empty<Texture>();
     private Texture[] defaultTabTextures = Array.Empty<Texture>();
+    private FinderWindowLayout contentLayout;
+    private readonly Dictionary<RectTransform, RectInt> layoutDefaults = new();
+    private readonly Dictionary<
+        TMP_Text,
+        (TextOverflowModes Overflow, TextWrappingModes Wrapping)
+    > textDefaults = new();
+
+    /// <summary>
+    /// Gets the current text and results bounds in window source coordinates.
+    /// </summary>
+    public IReadOnlyDictionary<string, RectInt> LayoutRegions =>
+        new Dictionary<string, RectInt>
+        {
+            [nameof(FinderWindowLayout.TitleArea)] = UILayout.GetSourceRect(
+                titleTextField.rectTransform,
+                transform
+            ),
+            [nameof(FinderWindowLayout.SearchLabelArea)] = UILayout.GetSourceRect(
+                labelTextField.rectTransform,
+                transform
+            ),
+            [nameof(FinderWindowLayout.SearchArea)] = UILayout.GetSourceRect(
+                (RectTransform)labelInputField.transform,
+                transform
+            ),
+            [nameof(FinderWindowLayout.TabTitleArea)] = UILayout.GetSourceRect(
+                tabTitleTextField.rectTransform,
+                transform
+            ),
+            [nameof(FinderWindowLayout.ResultsArea)] = UILayout.GetSourceRect(
+                (RectTransform)rowsScrollArea.transform,
+                transform
+            ),
+        };
 
     /// <summary>
     /// Raised when an authored command button is pressed.
@@ -204,6 +238,35 @@ public sealed class FinderWindowView : MonoBehaviour
     {
         UnbindControls();
         Destroyed?.Invoke(this);
+    }
+
+    /// <summary>
+    /// Applies the optional title and search bounds and retains the mode-dependent results layout.
+    /// </summary>
+    /// <param name="layout">The owning faction's optional Finder layout.</param>
+    public void ApplyLayout(FinderWindowLayout layout)
+    {
+        contentLayout = layout;
+        UILayout.ApplyTextLayout(
+            titleTextField,
+            layout?.TitleArea,
+            layoutDefaults,
+            textDefaults,
+            transform
+        );
+        UILayout.ApplyTextLayout(
+            labelTextField,
+            layout?.SearchLabelArea,
+            layoutDefaults,
+            textDefaults,
+            transform
+        );
+        UILayout.ApplySourceLayout(
+            (RectTransform)labelInputField.transform,
+            layout?.SearchArea,
+            layoutDefaults,
+            transform
+        );
     }
 
     /// <summary>
@@ -649,6 +712,14 @@ public sealed class FinderWindowView : MonoBehaviour
             template.color,
             UILayout.GetSourceRect(template.rectTransform)
         );
+        if (contentLayout?.TabTitleArea is SourceRectLayout area)
+            UILayout.ApplyTextLayout(
+                tabTitleTextField,
+                area,
+                layoutDefaults,
+                textDefaults,
+                transform
+            );
     }
 
     /// <summary>
@@ -743,7 +814,13 @@ public sealed class FinderWindowView : MonoBehaviour
     {
         RectInt rowsClip = UILayout.GetSourceRect(GetRowsClipTemplate(mode, panel));
         RectInt scrollbar = UILayout.GetSourceRect(GetScrollbarTemplate(mode, panel));
-        RectInt bounds = Union(rowsClip, scrollbar);
+        RectInt templateBounds = Union(rowsClip, scrollbar);
+        SourceRectLayout area = contentLayout?.ResultsArea;
+        RectInt bounds =
+            area == null
+                ? templateBounds
+                : new RectInt(area.X, area.Y, Mathf.Max(1, area.Width), Mathf.Max(1, area.Height));
+        Vector2Int resize = bounds.size - templateBounds.size;
         UILayout.SetSourceRect(
             rowsScrollArea.transform as RectTransform,
             bounds.x,
@@ -752,10 +829,13 @@ public sealed class FinderWindowView : MonoBehaviour
             bounds.height
         );
         rowsScrollArea.SetLayout(
-            new Vector2(rowsClip.x - bounds.x, rowsClip.y - bounds.y),
-            new Vector2(rowsClip.width, rowsClip.height),
-            new Vector2(scrollbar.x - bounds.x, scrollbar.y - bounds.y),
-            new Vector2(scrollbar.width, scrollbar.height)
+            rowsClip.position - templateBounds.position,
+            new Vector2(
+                Mathf.Max(1, rowsClip.width + resize.x),
+                Mathf.Max(1, rowsClip.height + resize.y)
+            ),
+            scrollbar.position - templateBounds.position + new Vector2Int(resize.x, 0),
+            new Vector2(scrollbar.width, Mathf.Max(1, scrollbar.height + resize.y))
         );
     }
 

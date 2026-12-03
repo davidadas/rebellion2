@@ -5067,8 +5067,19 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// Forwards one composed-preview placement gesture to the project-owning workspace.
     /// </summary>
     /// <param name="changes">The authored source coordinates produced by the drag.</param>
-    private void MoveWindowArtwork(IReadOnlyList<ContentEditorArtworkPlacementChange> changes) =>
+    private void MoveWindowArtwork(IReadOnlyList<ContentEditorArtworkPlacementChange> changes)
+    {
+        if (selectedPage?.InterfaceCategory != null)
+        {
+            int index = Array.FindIndex(
+                interfaceElements,
+                fields => changes.Any(change => fields.Any(field => SameField(field, change.Field)))
+            );
+            if (index >= 0)
+                interfaceElementIndex = index;
+        }
         ArtworkPlacementSubmitted?.Invoke(changes);
+    }
 
     /// <summary>
     /// Displays the full default-scenario main menu and presents the editable settings for its slots.

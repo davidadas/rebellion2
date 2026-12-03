@@ -2495,6 +2495,8 @@ namespace Rebellion.Tests.ContentEditor.UI
         [TestCase("Facilities and construction", "Facility", "InventoryArea")]
         [TestCase("Combat", "BattleAlert", "HeaderArea")]
         [TestCase("Encyclopedia", "Encyclopedia", "SearchArea")]
+        [TestCase("Galactic information", "Finder", "SearchArea")]
+        [TestCase("Galactic information", "Finder", "ResultsArea")]
         [TestCase("Status window", "Status", "TextArea")]
         [TestCase("Missions", "Missions", "MissionListArea")]
         [TestCase("Messages", "Messages", "TextArea")]
@@ -3458,11 +3460,17 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .GetComponent<ContentEditorArtworkEditTarget>();
             Assert.That(target, Is.Not.Null);
 
+            RectTransform rect = (RectTransform)target.transform;
+            Vector2 point = RectTransformUtility.WorldToScreenPoint(
+                null,
+                rect.TransformPoint(rect.rect.center)
+            );
             target.OnPointerClick(
                 new PointerEventData(null)
                 {
                     button = PointerEventData.InputButton.Left,
                     clickCount = 1,
+                    position = point,
                 }
             );
 
@@ -3480,6 +3488,109 @@ namespace Rebellion.Tests.ContentEditor.UI
                     .gameObject.activeSelf,
                 Is.True
             );
+        }
+
+        [Test]
+        public void Render_FacilityTrainingCard_StaysSelectedAfterThePointerLeaves()
+        {
+            SelectPage(
+                ConfigureInterfaceWindow(
+                    "Facilities and construction",
+                    new XElement(
+                        "Facility",
+                        new XElement(
+                            "SelectionImagePath",
+                            "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
+                        )
+                    )
+                )
+            );
+            Canvas.ForceUpdateCanvases();
+            ContentEditorArtworkWindowPreview preview =
+                view.GetComponentInChildren<ContentEditorArtworkWindowPreview>();
+            const string targetName = "InterfaceRegion-TrainingLaneArea";
+            var target = preview
+                .GetComponentsInChildren<ContentEditorArtworkEditTarget>()
+                .Single(control => control.name == targetName);
+            RectTransform rect = (RectTransform)target.transform;
+            Vector2 point = RectTransformUtility.WorldToScreenPoint(
+                null,
+                rect.TransformPoint(rect.rect.center)
+            );
+            PointerEventData pointer = new(null)
+            {
+                button = PointerEventData.InputButton.Left,
+                clickCount = 1,
+                position = point,
+            };
+
+            preview.OnPointerClick(pointer);
+            preview.OnPointerExit(pointer);
+
+            var selected = preview
+                .GetComponentsInChildren<ContentEditorArtworkEditTarget>()
+                .Single(control => control.name == targetName);
+            Assert.That(selected.IsEditorSelected, Is.True);
+        }
+
+        [TestCase("Fleet finder", "Fleet Finder")]
+        [TestCase("Officer finder", "Personnel Finder")]
+        [TestCase("Special forces finder", "Special Forces Finder")]
+        public void Render_FinderPanel_ShowsTheSelectedGameplayMode(string panel, string title)
+        {
+            SelectPage(
+                ConfigureInterfaceWindow(
+                    "Galactic information",
+                    new XElement(
+                        "Finder",
+                        new XElement(
+                            "OverlayFrameImagePath",
+                            "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
+                        )
+                    )
+                )
+            );
+            TMP_Dropdown panels = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfacePanel");
+            int index = panels.options.FindIndex(option => option.text == panel);
+            Assert.That(index, Is.GreaterThanOrEqualTo(0));
+
+            panels.value = index;
+
+            FinderWindowView finder = view.GetComponentInChildren<FinderWindowView>();
+            Assert.That(
+                finder.GetComponentsInChildren<TMP_Text>().Any(label => label.text == title),
+                Is.True
+            );
+        }
+
+        [Test]
+        public void Render_MissionResponsePanel_ShowsBothMissionResponseIcons()
+        {
+            ConfigureMessageTheme("Alliance");
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(
+                navigation.Find(ContentEditorContentSections.GetInterfacePageKey("Messages"))
+            );
+
+            TMP_Dropdown panels = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfacePanel");
+            int missionResponse = panels.options.FindIndex(option =>
+                option.text == "Mission response"
+            );
+            Assert.That(missionResponse, Is.GreaterThanOrEqualTo(0));
+
+            panels.value = missionResponse;
+
+            RawImage[] response = view.GetComponentInChildren<MessagesWindowView>()
+                .GetComponentsInChildren<RawImage>()
+                .Where(image =>
+                    image.name is "MissionContinueButton" or "MissionAbortButton"
+                    && image.texture != null
+                )
+                .ToArray();
+            Assert.That(response, Has.Length.EqualTo(2));
         }
 
         [Test]

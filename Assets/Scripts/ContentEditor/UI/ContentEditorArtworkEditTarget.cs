@@ -472,8 +472,8 @@ public sealed class ContentEditorArtworkEditTarget
     public void OnPointerEnter(PointerEventData eventData)
     {
         if (
-            UsesAuthoredHitArea
-            && GetComponentInParent<ContentEditorArtworkWindowPreview>() is { } preview
+            GetComponentInParent<ContentEditorArtworkWindowPreview>() is { } preview
+            && (UsesAuthoredHitArea || preview.SelectOnSingleClick)
         )
         {
             preview.OnPointerMove(eventData);
@@ -493,8 +493,8 @@ public sealed class ContentEditorArtworkEditTarget
     public void OnPointerExit(PointerEventData eventData)
     {
         if (
-            !UsesAuthoredHitArea
-            || GetComponentInParent<ContentEditorArtworkWindowPreview>() == null
+            GetComponentInParent<ContentEditorArtworkWindowPreview>() is not { } preview
+            || !UsesAuthoredHitArea && !preview.SelectOnSingleClick
         )
             SetHovered(false);
     }
@@ -519,22 +519,8 @@ public sealed class ContentEditorArtworkEditTarget
         if (IsPreviewDragging)
             return;
         if (
-            eventData?.button == PointerEventData.InputButton.Left
-            && GetComponentInParent<ContentEditorArtworkWindowPreview>()
-                is { SelectOnSingleClick: true } editor
-            && !UsesAuthoredHitArea
-        )
-        {
-            Select(this);
-            if (editor.TrySelectArtwork(Field))
-            {
-                eventData.Use();
-                return;
-            }
-        }
-        if (
-            UsesAuthoredHitArea
-            && GetComponentInParent<ContentEditorArtworkWindowPreview>() is { } preview
+            GetComponentInParent<ContentEditorArtworkWindowPreview>() is { } preview
+            && (UsesAuthoredHitArea || preview.SelectOnSingleClick)
         )
         {
             preview.OnPointerClick(eventData);

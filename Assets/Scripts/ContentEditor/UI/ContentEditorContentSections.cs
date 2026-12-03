@@ -344,6 +344,7 @@ internal static class ContentEditorContentSections
                 or "Facility"
                 or "AdvisorReport"
                 or "Encyclopedia"
+                or "Finder"
                 or "BattleAlert"
                 or "Defense";
 
@@ -919,7 +920,7 @@ internal static class ContentEditorContentSections
                 "Battle alerts, combatant states, result controls, and victory or defeat presentation.",
             "Encyclopedia" => "Encyclopedia navigation, controls, frames, and category artwork.",
             "Galactic information" =>
-                "Galactic-information categories, frames, close controls, and finder artwork.",
+                "Finder layouts and artwork for systems, fleets, ships, troops, officers, and special forces.",
             "Advisor" => "Advisor animations, reports, objectives, and briefing artwork.",
             "Common controls" =>
                 "Window title bars, checkboxes, and saved-game slot icons, shown with their current artwork.",

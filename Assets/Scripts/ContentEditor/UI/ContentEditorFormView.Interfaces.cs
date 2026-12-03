@@ -423,14 +423,18 @@ public sealed partial class ContentEditorFormView
     /// Offers both the composed window panels and the selected image by itself.
     /// </summary>
     /// <returns>The preview choices for this interface.</returns>
-    private IReadOnlyList<string> GetInterfacePanels() =>
-        (
-            selectedPage.InterfaceCategory == "Planet sector"
-                ? new[] { "SectorPreview" }
-                : artworkWindowPreview.GetWindowNames(selectedPage.InterfaceCategory)
-        )
-            .Append("Artwork")
-            .ToArray();
+    private IReadOnlyList<string> GetInterfacePanels() => (
+            selectedPage.InterfaceCategory == "Planet sector" ? new[] { "SectorPreview" }
+            : selectedPage.InterfaceCategory == "Galactic information"
+                ? ContentEditorArtworkWindowPreview.FinderPanels.Select(panel => panel.Name)
+            : selectedPage.InterfaceCategory == "Messages"
+                ? new[]
+                {
+                    ContentEditorArtworkWindowPreview.MessagesWindowName,
+                    ContentEditorArtworkWindowPreview.MissionResponsePanelName,
+                }
+            : artworkWindowPreview.GetWindowNames(selectedPage.InterfaceCategory)
+        ).Append("Artwork").ToArray();
 
     /// <summary>
     /// Gives panel choices the names visible to the author.
@@ -958,21 +962,32 @@ public sealed partial class ContentEditorFormView
             return;
         }
         interfaceElementIndex = index;
-        if (
-            interfaceRegions.Any(region =>
-                region.Fields.Any(field =>
-                    interfaceElements[index].Any(candidate => SameField(field, candidate))
-                )
+        var region = interfaceRegions.FirstOrDefault(region =>
+            region.Fields.Any(field =>
+                interfaceElements[index].Any(candidate => SameField(field, candidate))
             )
-        )
+        );
+        string nextPanel = region.Member switch
         {
-            interfaceWindowName = interfaceRegions
-                .First(region =>
-                    region.Fields.Any(field =>
-                        interfaceElements[index].Any(candidate => SameField(field, candidate))
-                    )
-                )
-                .Window;
+            nameof(MessagesWindowLayout.MissionChoiceTextArea)
+            or nameof(MessagesWindowLayout.ContinueButtonArea)
+            or nameof(MessagesWindowLayout.AbortButtonArea)
+                when region.Window == ContentEditorArtworkWindowPreview.MessagesWindowName =>
+                ContentEditorArtworkWindowPreview.MissionResponsePanelName,
+            nameof(MessagesWindowLayout.TextArea)
+                when region.Window == ContentEditorArtworkWindowPreview.MessagesWindowName =>
+                region.Window,
+            _ when region.Window != null
+                    && ContentEditorArtworkWindowPreview.GetPreviewWindowName(interfaceWindowName)
+                        != region.Window => GetInterfacePanels()
+                .First(panel =>
+                    ContentEditorArtworkWindowPreview.GetPreviewWindowName(panel) == region.Window
+                ),
+            _ => interfaceWindowName,
+        };
+        if (nextPanel != interfaceWindowName)
+        {
+            interfaceWindowName = nextPanel;
             interfaceWindowSelector.SetValueWithoutNotify(
                 GetInterfacePanels().ToList().IndexOf(interfaceWindowName)
             );
@@ -1193,6 +1208,7 @@ public sealed partial class ContentEditorFormView
                     or "Messages"
                     or "Advisor"
                     or "Encyclopedia"
+                    or "Strategy view"
                 )
             || !FactionThemes.IsNeutral(record.Element.Element("FactionInstanceID")?.Value)
         );
@@ -1209,8 +1225,15 @@ public sealed partial class ContentEditorFormView
         {
             "Status window" => new[] { ("StatusWindow", "Status", "Layout") },
             "Missions" => new[] { ("MissionsWindow", "Missions", "Layout") },
-            "Messages" => new[] { ("MessagesWindow", "Messages", "Layout") },
+            "Messages" => new[]
+            {
+                (ContentEditorArtworkWindowPreview.MessagesWindowName, "Messages", "Layout"),
+            },
             "Fleet window" => new[] { ("FleetWindow", "Fleet", "Layout") },
+            "Galactic information" => new[]
+            {
+                (ContentEditorArtworkWindowPreview.FinderWindowName, "Finder", "Layout"),
+            },
             "Defense window" => new[] { ("DefenseWindow", "Defense", "Layout") },
             "Facilities and construction" => new[]
             {
@@ -1236,7 +1259,13 @@ public sealed partial class ContentEditorFormView
         {
             RectTransform window = (RectTransform)
                 artworkWindowPreview.transform.Find(surface.Window);
-            ContentEditorArtworkWindowPreviewRenderer.Render(window, content, data, assets);
+            ContentEditorArtworkWindowPreviewRenderer.Render(
+                window,
+                content,
+                data,
+                assets,
+                previewPanel: interfaceWindowName
+            );
             XElement strategy =
                 theme.Element.Element(nameof(FactionTheme.StrategyWindows))
                 ?? new XElement(nameof(FactionTheme.StrategyWindows));
@@ -1301,6 +1330,7 @@ public sealed partial class ContentEditorFormView
                 or "GarrisonTextArea"
                 or "ReportArea"
                 or "SearchArea"
+                or "SearchLabelArea"
                 or "IndexTitleArea"
                 or "IndexListArea"
                 or "ArticleTitleArea"
@@ -1337,6 +1367,8 @@ public sealed partial class ContentEditorFormView
             return defense.LayoutRegions;
         if (window.TryGetComponent(out FleetWindowView fleet))
             return fleet.LayoutRegions;
+        if (window.TryGetComponent(out FinderWindowView finder))
+            return finder.LayoutRegions;
         if (window.TryGetComponent(out FacilityWindowView facility))
             return facility.LayoutRegions;
         if (window.TryGetComponent(out ConstructionWindowView construction))
@@ -1366,9 +1398,10 @@ public sealed partial class ContentEditorFormView
             target.gameObject.SetActive(false);
         }
         int index = 0;
-        foreach (
-            var region in interfaceRegions.Where(region => region.Window == interfaceWindowName)
-        )
+        string windowName = ContentEditorArtworkWindowPreview.GetPreviewWindowName(
+            interfaceWindowName
+        );
+        foreach (var region in interfaceRegions.Where(region => region.Window == windowName))
         {
             RectTransform window = (RectTransform)
                 artworkWindowPreview.transform.Find(region.Window);
@@ -1396,7 +1429,9 @@ public sealed partial class ContentEditorFormView
             ContentEditorArtworkEditTarget target = interfaceRegionTargets[index++];
             target.name = "InterfaceRegion-" + region.Member;
             target.transform.SetParent(window, false);
-            RectInt bounds = ReadInterfaceRegions(window)[region.Member];
+            RectInt bounds = window.TryGetComponent(out FacilityWindowView facilityWindow)
+                ? facilityWindow.GetRegionSelectionBounds(region.Member)
+                : ReadInterfaceRegions(window)[region.Member];
             UILayout.SetSourceRect(
                 (RectTransform)target.transform,
                 bounds.x,

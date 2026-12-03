@@ -1249,7 +1249,7 @@ namespace Rebellion.Tests.ContentEditor.Integration
         }
 
         [Test]
-        public void SelectPage_NeutralThemeWithHud_HidesPlayerStrategyView()
+        public void SelectPage_StrategyScreenAfterNeutralTheme_OffersPlayableFactions()
         {
             ContentPackEditorRecord neutral = ContentEditorPresentation.GetNeutralThemeRecord(
                 project.GetCatalogs()
@@ -1274,8 +1274,14 @@ namespace Rebellion.Tests.ContentEditor.Integration
             SelectPage(
                 navigation.Find(ContentEditorContentSections.GetInterfacePageKey("Strategy view"))
             );
-            Assert.That(view.GetComponentsInChildren<ContentEditorFieldView>(), Is.Empty);
-            Assert.That(view.GetComponentInChildren<StrategyHudView>(), Is.Null);
+            TMP_Dropdown scope = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceScope");
+            Assert.That(
+                scope.options.Select(option => option.text),
+                Is.EquivalentTo(new[] { "Alliance", "Empire" })
+            );
+            Assert.That(scope.captionText.text, Is.EqualTo("Alliance").Or.EqualTo("Empire"));
+            Assert.That(view.GetComponentInChildren<StrategyHudView>(), Is.Not.Null);
         }
 
         [Test]

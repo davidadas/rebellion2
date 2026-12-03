@@ -86,6 +86,11 @@ public sealed class ManufacturingLaneCardView : MonoBehaviour, IContentInitializ
     public int Index { get; private set; }
 
     /// <summary>
+    /// Gets the authored click area around the visible manufacturing card.
+    /// </summary>
+    internal RectTransform HitArea => hitAreaImage.rectTransform;
+
+    /// <summary>
     /// Restores destination-link textures from installation content.
     /// </summary>
     /// <param name="contentAssets">The active content asset source.</param>

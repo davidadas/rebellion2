@@ -38,7 +38,20 @@ public sealed class ContentEditorArtworkWindowPreview
     internal const string PlanetHeaderCategory = "Planet Window Header";
     internal const string GalaxyMapCategory = "Galaxy map";
     internal const string GalaxyMapWindowName = "GalaxyMap";
+    internal const string FinderWindowName = "FinderWindow";
+    internal const string MessagesWindowName = "MessagesWindow";
+    internal const string MissionResponsePanelName = "Mission response";
     public const string PlanetHeaderWindowName = "PlanetWindowShell";
+
+    internal static readonly (string Name, FinderMode Mode, bool Alternate)[] FinderPanels =
+    {
+        ("System finder", FinderMode.Systems, false),
+        ("Fleet finder", FinderMode.Fleets, false),
+        ("Ship finder", FinderMode.Fleets, true),
+        ("Troop finder", FinderMode.Troops, false),
+        ("Officer finder", FinderMode.Personnel, false),
+        ("Special forces finder", FinderMode.Personnel, true),
+    };
 
     private static readonly IReadOnlyDictionary<string, string[]> _windowNames = new Dictionary<
         string,
@@ -51,14 +64,14 @@ public sealed class ContentEditorArtworkWindowPreview
         [ContentEditorContentSections.MissionCreateCategory] = new[] { "MissionCreateWindow" },
         ["Facilities and construction"] = new[] { "FacilityWindow", "ConstructionWindow" },
         ["Status window"] = new[] { "StatusWindow" },
-        ["Messages"] = new[] { "MessagesWindow" },
+        ["Messages"] = new[] { MessagesWindowName },
         ["Combat"] = new[] { "BattleAlertWindow" },
         ["Common controls"] = new[] { "CommonControlsPreview" },
         [ConfirmationCategory] = new[] { "ConfirmationDialog" },
         [PlanetHeaderCategory] = new[] { PlanetHeaderWindowName },
         [GalaxyMapCategory] = new[] { GalaxyMapWindowName },
         ["Encyclopedia"] = new[] { "EncyclopediaWindow", EncyclopediaDetailWindowName },
-        ["Galactic information"] = new[] { "FinderWindow" },
+        ["Galactic information"] = new[] { FinderWindowName },
         ["Advisor"] = new[] { "AdvisorReportWindow" },
         ["Strategy view"] = new[] { "StrategyView" },
     };
@@ -135,6 +148,16 @@ public sealed class ContentEditorArtworkWindowPreview
     /// <returns>The authored panel names.</returns>
     internal IReadOnlyList<string> GetWindowNames(string category) =>
         _windowNames.TryGetValue(category, out string[] names) ? names : Array.Empty<string>();
+
+    /// <summary>
+    /// Resolves a preview panel to the gameplay prefab it uses.
+    /// </summary>
+    /// <param name="panel">The selected preview panel.</param>
+    /// <returns>The prefab name that owns the panel's controls.</returns>
+    internal static string GetPreviewWindowName(string panel) =>
+        panel == MissionResponsePanelName ? MessagesWindowName
+        : FinderPanels.Any(entry => entry.Name == panel) ? FinderWindowName
+        : panel;
 
     /// <summary>
     /// Selects artwork immediately when the preview is used as an interface editor.
@@ -408,7 +431,7 @@ public sealed class ContentEditorArtworkWindowPreview
 
         Clear();
         activeCategory = category;
-        activeWindowName = windowName;
+        activeWindowName = GetPreviewWindowName(windowName);
         ContentEditorArtworkPreviewContent content = new(project, theme, assets);
         IReadOnlyList<RectTransform> windows = GetWindows(category);
         gameObject.SetActive(windows.Count > 0);
@@ -435,7 +458,8 @@ public sealed class ContentEditorArtworkWindowPreview
                 content,
                 theme,
                 assets,
-                selectedField
+                selectedField,
+                windowName
             );
             if (window.TryGetComponent(out PlanetWindowHeader header))
                 header.Apply(headerLayout, assets);
@@ -1234,7 +1258,7 @@ public sealed class ContentEditorArtworkWindowPreview
     }
 
     /// <summary>
-    /// Opens artwork beneath transparent gameplay hit areas on a primary-button double click.
+    /// Selects the visible control or opens artwork from a completed primary-button gesture.
     /// </summary>
     /// <param name="eventData">The completed pointer gesture.</param>
     public void OnPointerClick(PointerEventData eventData)
@@ -1247,7 +1271,9 @@ public sealed class ContentEditorArtworkWindowPreview
             return;
         UpdatePointerTarget(eventData);
         ContentEditorArtworkEditTarget.Select(hoveredTarget);
-        if (!TrySelectArtwork(hoveredTarget?.Field))
+        if (TrySelectArtwork(hoveredTarget?.Field))
+            eventData.Use();
+        else
             hoveredTarget?.TryOpen(eventData);
     }
 
