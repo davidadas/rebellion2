@@ -21,18 +21,29 @@ namespace Rebellion.Tests.Tactical
                 MaxHullStrength = 100,
                 CurrentHullStrength = 100,
             };
+            Hardpoint mount = new()
+            {
+                Weapon = new()
+                {
+                    WeaponType = HardpointWeaponType.Turbolaser,
+                    Projectile = new() { Damage = 40 },
+                },
+            };
+            ship.GetHardpoints().Add(mount);
             CombatUnit first = TacticalCombatDeployment.CreateUnit(ship, CombatSide.Attacker, 1);
             CombatUnit second = TacticalCombatDeployment.CreateUnit(ship, CombatSide.Attacker, 1);
 
             first.ApplyHullLoss(20);
             TacticalCombatDamage.ApplyComponentEvent(first, TacticalShipSystem.Engines, false);
+            first.GetBatteryHardpoints(TacticalWeaponArc.Forward)[0].Weapon.Projectile.Damage = 5;
 
             Assert.AreEqual(100, second.Hull);
             Assert.AreEqual(0, second.GetDamage(TacticalShipSystem.Engines));
             Assert.AreEqual(0, ship.SystemDamage.Engines);
-            Assert.AreNotSame(
-                first.GetBatteryHardpoints(TacticalWeaponArc.Forward),
-                second.GetBatteryHardpoints(TacticalWeaponArc.Forward)
+            Assert.AreEqual(40, mount.Weapon.Projectile.Damage);
+            Assert.AreEqual(
+                40,
+                second.GetBatteryHardpoints(TacticalWeaponArc.Forward)[0].Weapon.Projectile.Damage
             );
         }
 
