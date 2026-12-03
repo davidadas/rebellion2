@@ -113,6 +113,33 @@ namespace Rebellion.Tests.Generation
             Assert.AreEqual(1, snapshot.Starfighters.Count);
         }
 
+        [TestCase(true, 0)]
+        [TestCase(false, -1)]
+        public void Seed_EmptyOrbitWithPartialIntel_TracksFleetCoverage(
+            bool revealFleets,
+            int expectedTick
+        )
+        {
+            var (game, sector, planet, _, alliance) = BuildScene();
+            GenerationContext context = Wrap(game);
+            context.Config.StartingIntelligence = new List<StartingIntelligenceProfile>
+            {
+                new()
+                {
+                    Difficulty = context.Summary.Difficulty,
+                    RevealAgents = false,
+                    RevealFleets = revealFleets,
+                },
+            };
+
+            new FogOfWarSeeder().Seed(context);
+
+            PlanetSnapshot snapshot = alliance.Fog.Snapshots[sector.InstanceID].Planets[
+                planet.InstanceID
+            ];
+            Assert.AreEqual(expectedTick, snapshot.FleetsObservedAtTick);
+        }
+
         [TestCase(GameDifficulty.Easy)]
         [TestCase(GameDifficulty.Medium)]
         [TestCase(GameDifficulty.Hard)]

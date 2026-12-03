@@ -41,6 +41,7 @@ namespace Rebellion.Generation
             StartingIntelligenceProfile profile
         )
         {
+            const int startingTick = 0;
             FogOfWarRecorder fog = new FogOfWarRecorder();
             HashSet<(string PlanetID, string ViewerFactionID)> visibilityOverrides =
                 CollectStartingVisibilityOverrides(game, config);
@@ -53,7 +54,7 @@ namespace Rebellion.Generation
                     {
                         if (visibilityOverrides.Contains((planet.InstanceID, faction.InstanceID)))
                         {
-                            fog.RecordPlanetSnapshot(faction, planet, sector, currentTick: 0);
+                            fog.RecordPlanetSnapshot(faction, planet, sector, startingTick);
                             continue;
                         }
 
@@ -65,7 +66,7 @@ namespace Rebellion.Generation
 
                         if (profile.RevealAgents && profile.RevealFleets && profile.RevealBuildings)
                         {
-                            fog.RecordPlanetSnapshot(faction, planet, sector, currentTick: 0);
+                            fog.RecordPlanetSnapshot(faction, planet, sector, startingTick);
                         }
                         else
                         {
@@ -73,8 +74,16 @@ namespace Rebellion.Generation
                                 game,
                                 faction,
                                 SelectStartingObservations(planet, faction, profile),
-                                currentTick: 0
+                                startingTick
                             );
+                            if (profile.RevealFleets)
+                            {
+                                PlanetSnapshot snapshot = faction
+                                    .Fog
+                                    .Snapshots[sector.InstanceID]
+                                    .Planets[planet.InstanceID];
+                                snapshot.FleetsObservedAtTick = startingTick;
+                            }
                         }
                     }
                 }
