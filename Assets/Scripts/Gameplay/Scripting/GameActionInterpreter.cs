@@ -48,7 +48,7 @@ namespace Rebellion.Gameplay.Scripting
         }
 
         /// <summary>
-        /// Executes authored actions in order, logging each failure and continuing the activation.
+        /// Executes authored actions in order until a rejected transfer stops the activation.
         /// </summary>
         /// <param name="actions">The ordered action definitions.</param>
         /// <param name="context">The shared activation state.</param>
@@ -61,7 +61,7 @@ namespace Rebellion.Gameplay.Scripting
         {
             foreach (GameAction action in actions ?? Enumerable.Empty<GameAction>())
             {
-                if (context.RetryRequested)
+                if (context.StopRequested)
                     break;
                 try
                 {
@@ -73,6 +73,7 @@ namespace Rebellion.Gameplay.Scripting
                 }
                 catch (Exception exception)
                 {
+                    context?.CommitEffects();
                     string eventInstanceId = context?.Evaluation?.SourceID ?? "unknown";
                     string actionName = action?.GetType().Name ?? "null";
                     GameLogger.Log(

@@ -328,6 +328,122 @@ namespace Rebellion.Tests.Gameplay.GameEvents
         }
 
         [Test]
+        public void ProcessScheduledEvents_OffMapReturnRejected_RestoresPreparation()
+        {
+            GameRoot game = BuildGame(out Planet empire, out Planet rebels);
+            Officer officer = EntityFactory.CreateOfficer("officer", rebels.GetOwnerInstanceID());
+            game.CreateOffMapLocation("origin", "Origin");
+            OffMapLocation origin = game.GetSceneNodeByInstanceID<OffMapLocation>("origin");
+            game.AttachNode(officer, origin);
+            game.EventRuntime.SetVariable("existing", 4);
+            GameActionCommands actions = new(
+                game,
+                game.Random,
+                movementCommands: CreateMovementCommands(game)
+            );
+            GameEventCommands commands = new(game, game.Random, actions);
+            GameEvent gameEvent = CreateTickEvent("return", 0, repeatable: false);
+            SendUnitsAction transfer = new()
+            {
+                UnitInstanceID = officer.InstanceID,
+                DestinationInstanceID = empire.InstanceID,
+            };
+            gameEvent.Actions.AddRange(
+                new GameAction[]
+                {
+                    new SetEventVariableAction
+                    {
+                        Key = "existing",
+                        Operation = EventVariableOperation.Add,
+                        Operand = 1,
+                    },
+                    new SetEventVariableAction { Key = "new", Operand = 1 },
+                    new CreateOffMapLocationAction
+                    {
+                        InstanceID = "temporary",
+                        DisplayName = "Temporary",
+                    },
+                    transfer,
+                }
+            );
+            game.GetEventPool().Add(gameEvent);
+
+            game.CurrentTick = 1;
+            commands.ProcessScheduledEvents(game.GetEventPool());
+            game.CurrentTick = 2;
+            commands.ProcessScheduledEvents(game.GetEventPool());
+
+            Assert.That(game.EventRuntime.GetVariable("existing"), Is.EqualTo(4));
+            Assert.That(game.EventRuntime.Variables.ContainsKey("new"), Is.False);
+            Assert.That(game.GetSceneNodeByInstanceID<OffMapLocation>("temporary"), Is.Null);
+            Assert.That(game.EventRuntime.GetState(gameEvent.InstanceID).ActivationCount, Is.Zero);
+
+            game.ChangeOwnership(empire, rebels.GetOwnerInstanceID());
+            game.CurrentTick = 3;
+            commands.ProcessScheduledEvents(game.GetEventPool());
+
+            Assert.That(game.EventRuntime.GetVariable("existing"), Is.EqualTo(5));
+            Assert.That(
+                game.EventRuntime.GetState(gameEvent.InstanceID).ActivationCount,
+                Is.EqualTo(1)
+            );
+        }
+
+        [Test]
+        public void ProcessScheduledEvents_TransferRejectedAfterDeparture_PublishesCommittedDeparture()
+        {
+            GameRoot game = BuildGame(out Planet empire, out Planet rebels);
+            Officer departing = EntityFactory.CreateOfficer(
+                "departing",
+                rebels.GetOwnerInstanceID()
+            );
+            Officer blocked = EntityFactory.CreateOfficer("blocked", rebels.GetOwnerInstanceID());
+            game.CreateOffMapLocation("location", "Location");
+            OffMapLocation location = game.GetSceneNodeByInstanceID<OffMapLocation>("location");
+            game.AttachNode(departing, rebels);
+            game.AttachNode(blocked, location);
+            GameActionCommands actions = new(
+                game,
+                game.Random,
+                movementCommands: CreateMovementCommands(game)
+            );
+            GameEventCommands commands = new(game, game.Random, actions);
+            GameEvent gameEvent = CreateTickEvent("transfers", 0, repeatable: false);
+            gameEvent.Actions.AddRange(
+                new GameAction[]
+                {
+                    new SendUnitsAction
+                    {
+                        UnitInstanceID = departing.InstanceID,
+                        DestinationInstanceID = location.InstanceID,
+                    },
+                    new SendUnitsAction
+                    {
+                        UnitInstanceID = blocked.InstanceID,
+                        DestinationInstanceID = empire.InstanceID,
+                    },
+                }
+            );
+            game.GetEventPool().Add(gameEvent);
+
+            game.CurrentTick = 1;
+            List<GameResult> results = commands.ProcessScheduledEvents(game.GetEventPool());
+            game.CurrentTick = 2;
+            List<GameResult> nextResults = commands.ProcessScheduledEvents(game.GetEventPool());
+
+            Assert.That(
+                results.OfType<GameObjectEnrouteResult>().Single().GameObject,
+                Is.SameAs(departing)
+            );
+            Assert.That(nextResults.OfType<GameObjectEnrouteResult>(), Is.Empty);
+            Assert.That(blocked.Movement, Is.Null);
+            Assert.That(
+                game.EventRuntime.GetState(gameEvent.InstanceID).ActivationCount,
+                Is.EqualTo(1)
+            );
+        }
+
+        [Test]
         public void ProcessScheduledEvents_OffMapPrisonerTransferSavedInTransit_ResumesWithNewCaptor()
         {
             GameRoot game = BuildGame(out Planet empire, out Planet rebels);

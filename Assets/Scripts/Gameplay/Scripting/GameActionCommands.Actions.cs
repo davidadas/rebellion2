@@ -25,6 +25,23 @@ namespace Rebellion.Gameplay.Scripting
         /// <param name="context">The current script activation.</param>
         public void Execute(GameAction action, GameActionContext context)
         {
+            // Results and deferred commands can be discarded. Direct changes must either
+            // register an undo step or prevent the activation from being replayed.
+            if (
+                action
+                is not (
+                    null
+                    or SetEventVariableAction
+                    or ReserveOfficersAction
+                    or RevealToFactionAction
+                    or SendMessageAction
+                    or CreateOffMapLocationAction
+                    or SendUnitsAction
+                    or EscortCaptivesAction
+                )
+            )
+                context.CommitEffects();
+
             switch (action)
             {
                 case SetEventVariableAction definition:
@@ -109,10 +126,14 @@ namespace Rebellion.Gameplay.Scripting
                     Execute(definition, context);
                     break;
                 case CreateOffMapLocationAction definition:
-                    context.Game.CreateOffMapLocation(
+                    OffMapLocation location = context.Game.CreateOffMapLocation(
                         definition.InstanceID,
                         definition.DisplayName
                     );
+                    if (location != null)
+                        context.TrackPreparation(() =>
+                            context.Game.RemoveEmptyOffMapLocation(location)
+                        );
                     break;
                 case EscortCaptivesAction definition:
                     Execute(definition, context);
@@ -193,7 +214,9 @@ namespace Rebellion.Gameplay.Scripting
                 "SetEventVariable",
                 "Operand"
             );
-            int previousValue = context.Game.EventRuntime.GetVariable(action.Key);
+            GameEventRuntimeState runtime = context.Game.EventRuntime;
+            int previousValue = runtime.GetVariable(action.Key);
+            bool existed = runtime.Variables.ContainsKey(action.Key);
             int currentValue = action.Operation switch
             {
                 EventVariableOperation.Set => operand,
@@ -204,7 +227,14 @@ namespace Rebellion.Gameplay.Scripting
                     $"Unsupported event variable operation '{action.Operation}'."
                 ),
             };
-            context.Game.EventRuntime.SetVariable(action.Key, currentValue);
+            runtime.SetVariable(action.Key, currentValue);
+            context.TrackPreparation(() =>
+            {
+                if (existed)
+                    runtime.SetVariable(action.Key, previousValue);
+                else
+                    runtime.Variables.Remove(action.Key);
+            });
             return;
         }
 
@@ -611,10 +641,11 @@ namespace Rebellion.Gameplay.Scripting
                 )
             )
             {
-                context.RetryRequested = true;
+                context.StopAfterRejectedTransfer();
                 return;
             }
 
+            context.CommitEffects();
             context.Record(results);
         }
 
@@ -1729,7 +1760,8 @@ namespace Rebellion.Gameplay.Scripting
                 );
                 if (destination == null)
                 {
-                    context.RetryRequested = tracksParent;
+                    if (tracksParent)
+                        context.StopAfterRejectedTransfer();
                     return;
                 }
                 List<GameResult> results = new();
@@ -1740,7 +1772,10 @@ namespace Rebellion.Gameplay.Scripting
                     results,
                     scriptedDeparture
                 );
-                context.RetryRequested = tracksParent && !accepted;
+                if (accepted)
+                    context.CommitEffects();
+                else if (tracksParent)
+                    context.StopAfterRejectedTransfer();
                 context.Record(results);
                 return;
             }
@@ -1815,10 +1850,11 @@ namespace Rebellion.Gameplay.Scripting
                 )
             )
             {
-                context.RetryRequested = true;
+                context.StopAfterRejectedTransfer();
                 return;
             }
 
+            context.CommitEffects();
             foreach (var mission in departedMissions)
                 _missionResolver.ReconcileMissionDeparture(mission.Key, mission.ToList(), results);
             context.Record(results);

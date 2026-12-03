@@ -553,7 +553,8 @@ namespace Rebellion.Game
         /// </summary>
         /// <param name="instanceID">The unique scene-node identifier.</param>
         /// <param name="displayName">The name shown for the location.</param>
-        internal void CreateOffMapLocation(string instanceID, string displayName)
+        /// <returns>The newly registered location, or null if it already exists.</returns>
+        internal OffMapLocation CreateOffMapLocation(string instanceID, string displayName)
         {
             if (string.IsNullOrWhiteSpace(instanceID) || string.IsNullOrWhiteSpace(displayName))
                 throw new InvalidOperationException(
@@ -564,7 +565,7 @@ namespace Rebellion.Game
                     is { } existing
                 && existing.DisplayName == displayName
             )
-                return;
+                return null;
 
             OffMapLocation location = new OffMapLocation
             {
@@ -573,6 +574,19 @@ namespace Rebellion.Game
             };
             AddSceneNodeByInstanceID(location);
             _offMapLocations.Add(location);
+            return location;
+        }
+
+        /// <summary>
+        /// Deregisters an empty off-map location created while preparing an event.
+        /// </summary>
+        /// <param name="location">The location to remove.</param>
+        internal void RemoveEmptyOffMapLocation(OffMapLocation location)
+        {
+            if (location.GetChildren(includeDisabled: true).Count != 0)
+                throw new InvalidOperationException("Cannot remove an occupied off-map location.");
+            if (_offMapLocations.Remove(location))
+                RemoveSceneNodeByInstanceID(location);
         }
 
         /// <summary>
