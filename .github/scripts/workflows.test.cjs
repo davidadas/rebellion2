@@ -133,18 +133,30 @@ test('local and CI coverage include every assembly extracted from the game runti
       if (entry.isDirectory()) visit(file);
       else if (entry.name.endsWith('.asmdef')) {
         const assembly = JSON.parse(readFileSync(file, 'utf8'));
-        if (assembly.name !== 'ContentPackEditorAssembly') assemblies.push(`+${assembly.name}`);
+        if (assembly.name !== 'ContentPackEditorAssembly') assemblies.push(assembly.name);
       }
     }
   };
   visit(sourceRoot);
-  const gameci = runner.jobs.test.steps.find(step => step.uses === 'game-ci/unity-test-runner@v4');
+  const steps = runner.jobs.test.steps;
+  const gameci = steps.find(step => step.uses === 'game-ci/unity-test-runner@v4');
+  const report = steps.find(step => step.name === 'Generate coverage report');
   const local = readFileSync(path.join(root, 'build.sh'), 'utf8').match(/-coverageOptions "([^"]+)"/)[1];
   const filters = options => options.split(';').find(option => option.startsWith('assemblyFilters:'))
     .slice('assemblyFilters:'.length).split(',').sort();
+  const testFilters = filters(gameci.with.coverageOptions);
+  assert.deepEqual(filters(local), testFilters);
+  assert.deepEqual(filters(report.run.match(/--coverageOptions="([^"]+)"/)[1]), testFilters);
 
-  assert.deepEqual(filters(gameci.with.coverageOptions), assemblies.sort());
-  assert.deepEqual(filters(local), assemblies.sort());
+  const matchesAssembly = (filter, name) => {
+    const pattern = filter.slice(1);
+    return pattern.endsWith('*') ? name.startsWith(pattern.slice(0, -1)) : name === pattern;
+  };
+  for (const name of assemblies) {
+    const matchingFilters = testFilters.filter(filter => matchesAssembly(filter, name));
+    assert.ok(matchingFilters.some(filter => filter.startsWith('+')), `Missing coverage for ${name}`);
+    assert.ok(matchingFilters.every(filter => !filter.startsWith('-')), `Excluded ${name} from coverage`);
+  }
 });
 
 test('PR runs omit the media checkout and content credentials', () => {

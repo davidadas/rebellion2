@@ -48,7 +48,7 @@ env:
 jobs:
   test:
     name: Test
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
     environment: production
 
     steps:
