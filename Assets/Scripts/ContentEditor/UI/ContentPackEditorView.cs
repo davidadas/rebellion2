@@ -268,6 +268,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     private AudioSource previewAudio;
 
     private readonly ContentEditorNavigation navigation = new ContentEditorNavigation();
+    private readonly ContentEditorInterfaceThumbnails interfaceThumbnails = new();
+    private bool interfaceThumbnailsPending;
     private SelectableListView<ContentEditorRecordRowView, ContentEditorTreeNode> recordList;
     private IReadOnlyList<ContentPackEditorCatalog> catalogs =
         Array.Empty<ContentPackEditorCatalog>();
@@ -680,6 +682,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         StopAudioPreview();
         FinishMapEdit();
         recordList?.Clear();
+        interfaceThumbnails.Clear();
         if (initialized)
         {
             foreach (MenuBarHeadingView heading in menuHeadings)
@@ -751,6 +754,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// </summary>
     private void LateUpdate()
     {
+        RenderNextInterfaceThumbnail();
         if (!fieldLayoutDirty || selectedRecord == null)
             return;
         fieldLayoutDirty = false;
@@ -914,6 +918,10 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                 : null;
         string sectorKey = project == value ? mapSector?.Key : null;
         string restoredSection = project == value ? section : "General";
+        if (project != value || assets != contentAssets)
+            interfaceThumbnails.Clear();
+        else
+            interfaceThumbnails.Invalidate(selectedPage);
         if (project != value)
         {
             previewScenario = value.Definition.DefaultScenarioID;
@@ -1503,6 +1511,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         publishButton.interactable = false;
         catalogs = Array.Empty<ContentPackEditorCatalog>();
         recordList.Clear();
+        interfaceThumbnails.Clear();
+        interfaceThumbnailsPending = false;
         navigation.Reset();
         form.Clear();
         form.HidePreview();
@@ -1611,7 +1621,12 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                 ? "Planet sector"
                 : categories.FirstOrDefault() ?? category;
         ContentEditorTreeNode page =
-            navigation.Find(ContentEditorContentSections.GetInterfacePageKey(category))
+            (
+                category == form.LastInterfaceCategory
+                    ? navigation.Find(form.LastInterfacePageKey)
+                    : null
+            )
+            ?? navigation.Find(ContentEditorContentSections.GetInterfacePageKey(category))
             ?? navigation
                 .Find("interfaces")
                 ?.Children.FirstOrDefault(node => node.InterfaceCategory != null);
@@ -1683,6 +1698,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             false,
             36,
             (row, node, index) =>
+            {
                 row.Render(
                     node,
                     index,
@@ -1690,9 +1706,46 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                     hasText || navigation.IsExpanded(node),
                     assets,
                     allowDisclosure ? ToggleBranch : null
-                ),
+                );
+                if (ContentEditorInterfaceThumbnails.Supports(node))
+                {
+                    bool ready = interfaceThumbnails.TryGet(node, out Texture2D image);
+                    row.SetInterfaceThumbnail(image);
+                    interfaceThumbnailsPending |=
+                        !ready && ContentEditorInterfaceThumbnails.CanCapture;
+                }
+            },
             revealSelection ? (node, _) => IsSelected(node) : null
         );
+    }
+
+    /// <summary>
+    /// Captures at most one thumbnail for the currently pooled sidebar rows each frame.
+    /// </summary>
+    private void RenderNextInterfaceThumbnail()
+    {
+        if (!interfaceThumbnailsPending || !projectWorkspace.activeInHierarchy)
+            return;
+
+        foreach (ContentEditorRecordRowView row in recordList.Rows)
+        {
+            ContentEditorTreeNode page = row.Node;
+            if (
+                !row.isActiveAndEnabled
+                || !ContentEditorInterfaceThumbnails.Supports(page)
+                || interfaceThumbnails.TryGet(page, out _)
+            )
+                continue;
+
+            Texture2D image = interfaceThumbnails.Capture(
+                page,
+                parent => form.CreateInterfaceThumbnail(page, parent, project, assets)
+            );
+            if (row.isActiveAndEnabled && row.Node?.Key == page.Key)
+                row.SetInterfaceThumbnail(image);
+            return;
+        }
+        interfaceThumbnailsPending = false;
     }
 
     /// <summary>
@@ -2712,6 +2765,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// </summary>
     private void HandleFieldChanged()
     {
+        interfaceThumbnails.Invalidate(selectedPage);
         RefreshProjectState();
         bool selectionWasVisible = navigation.GetRows(searchInput.text).Any(IsSelected);
         navigation.Render(catalogs);

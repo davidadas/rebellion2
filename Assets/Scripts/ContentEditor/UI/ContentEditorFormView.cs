@@ -571,7 +571,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         interfaceThemeKey = null;
         interfaceElements = Array.Empty<ContentPackEditorField[]>();
         interfaceSharedControls = Array.Empty<(Graphic, ContentEditorArtworkPlacement)>();
-        interfaceRegions = Array.Empty<(string, string, RectInt, ContentPackEditorField[])>();
+        interfaceRegions = Array.Empty<(string, string, Graphic, ContentPackEditorField[])>();
         foreach (ContentEditorArtworkEditTarget target in interfaceRegionTargets)
         {
             target.Clear();
@@ -4395,7 +4395,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         bool showWindowControls = false
     )
     {
-        ContentPackEditorRecord sector = GetInterfacePreviewSector();
+        ContentPackEditorRecord sector = GetInterfacePreviewSector(catalogs);
         ContentPackEditorRecord theme = GetInterfaceTheme();
         if (sector == null || theme == null && !showWindowControls)
         {

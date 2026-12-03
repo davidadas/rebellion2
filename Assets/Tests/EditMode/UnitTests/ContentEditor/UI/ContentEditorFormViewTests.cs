@@ -3011,7 +3011,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .GetComponentsInChildren<TMP_Text>()
                 .Single(text => text.name == "LabelTextField0");
             Assert.That(
-                status.LayoutRegions[nameof(StatusWindowLayout.NameArea)],
+                status.LayoutRegions[nameof(StatusWindowLayout.NameArea)].Bounds,
                 Is.EqualTo(UILayout.GetSourceRect(name.rectTransform, status.transform))
             );
         }
@@ -3533,29 +3533,59 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(selected.IsEditorSelected, Is.True);
         }
 
-        [TestCase("Fleet finder", "Fleet Finder")]
-        [TestCase("Officer finder", "Personnel Finder")]
-        [TestCase("Special forces finder", "Special Forces Finder")]
-        public void Render_FinderPanel_ShowsTheSelectedGameplayMode(string panel, string title)
+        [TestCase("Increment button area", "ui_strategyview_construction_increment_button")]
+        [TestCase("Ok button area", "ui_strategyview_construction_ok_button")]
+        public void Render_ConstructionButtonSelected_ShowsItsBuiltInArtwork(
+            string caption,
+            string imageName
+        )
         {
             SelectPage(
                 ConfigureInterfaceWindow(
-                    "Galactic information",
+                    "Facilities and construction",
                     new XElement(
-                        "Finder",
+                        "Facility",
                         new XElement(
-                            "OverlayFrameImagePath",
+                            "SelectionImagePath",
                             "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
                         )
                     )
                 )
             );
-            TMP_Dropdown panels = view.GetComponentsInChildren<TMP_Dropdown>()
-                .Single(control => control.name == "InterfacePanel");
-            int index = panels.options.FindIndex(option => option.text == panel);
+            MenuDropdown elements = view.GetComponentsInChildren<MenuDropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            int index = elements.options.FindIndex(option => option.text == caption);
             Assert.That(index, Is.GreaterThanOrEqualTo(0));
 
-            panels.value = index;
+            elements.value = index;
+
+            Assert.That(
+                elements.captionImage.sprite?.texture,
+                Is.SameAs(assets.GetTexture("Application/Strategy/UI/Windows/" + imageName))
+            );
+        }
+
+        [TestCase("Fleet finder", "Fleet Finder")]
+        [TestCase("Officer finder", "Personnel Finder")]
+        [TestCase("Special forces finder", "Special Forces Finder")]
+        public void Render_FinderPage_ShowsTheNamedGameplayMode(string panel, string title)
+        {
+            ConfigureInterfaceWindow(
+                "Galactic information",
+                new XElement(
+                    "Finder",
+                    new XElement(
+                        "OverlayFrameImagePath",
+                        "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
+                    )
+                )
+            );
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+
+            SelectPage(
+                navigation.Find("interfaces/finders").Children.Single(node => node.Caption == panel)
+            );
 
             FinderWindowView finder = view.GetComponentInChildren<FinderWindowView>();
             Assert.That(

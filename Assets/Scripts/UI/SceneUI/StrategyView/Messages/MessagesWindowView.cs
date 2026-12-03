@@ -32,7 +32,8 @@ public sealed class MessagesWindowView : MonoBehaviour, ICancelable
     /// <summary>
     /// Gets the named source rectangles of the message detail panel.
     /// </summary>
-    public IReadOnlyDictionary<string, RectInt> LayoutRegions => detailPanel.LayoutRegions;
+    public IReadOnlyDictionary<string, WindowLayoutRegion> LayoutRegions =>
+        detailPanel.LayoutRegions;
 
     /// <summary>
     /// Raised when the owning strategy window should close.

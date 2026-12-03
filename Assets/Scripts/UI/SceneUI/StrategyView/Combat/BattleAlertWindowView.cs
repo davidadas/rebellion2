@@ -187,22 +187,22 @@ public sealed class BattleAlertWindowView : MonoBehaviour
     /// <summary>
     /// Gets the effective bounds of the window's editable controls.
     /// </summary>
-    public IReadOnlyDictionary<string, RectInt> LayoutRegions =>
-        new Dictionary<string, RectInt>
+    public IReadOnlyDictionary<string, WindowLayoutRegion> LayoutRegions =>
+        new Dictionary<string, WindowLayoutRegion>
         {
-            [nameof(BattleAlertWindowLayout.TitleArea)] = UILayout.GetSourceRect(
+            [nameof(BattleAlertWindowLayout.TitleArea)] = UILayout.GetLayoutRegion(
                 titleTextField.rectTransform,
                 transform
             ),
-            [nameof(BattleAlertWindowLayout.HeaderArea)] = UILayout.GetSourceRect(
+            [nameof(BattleAlertWindowLayout.HeaderArea)] = UILayout.GetLayoutRegion(
                 headerTextField.rectTransform,
                 transform
             ),
-            [nameof(BattleAlertWindowLayout.SummaryArea)] = UILayout.GetSourceRect(
+            [nameof(BattleAlertWindowLayout.SummaryArea)] = UILayout.GetLayoutRegion(
                 summaryTextField.rectTransform,
                 transform
             ),
-            [nameof(BattleAlertWindowLayout.ForcesArea)] = UILayout.GetSourceRect(
+            [nameof(BattleAlertWindowLayout.ForcesArea)] = UILayout.GetLayoutRegion(
                 (RectTransform)rowsScrollArea.transform,
                 transform
             ),

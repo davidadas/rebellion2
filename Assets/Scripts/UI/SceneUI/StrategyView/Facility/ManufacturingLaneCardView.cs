@@ -91,6 +91,11 @@ public sealed class ManufacturingLaneCardView : MonoBehaviour, IContentInitializ
     internal RectTransform HitArea => hitAreaImage.rectTransform;
 
     /// <summary>
+    /// Gets the currently displayed manufactured unit artwork.
+    /// </summary>
+    internal RawImage EntityImage => entityImage;
+
+    /// <summary>
     /// Restores destination-link textures from installation content.
     /// </summary>
     /// <param name="contentAssets">The active content asset source.</param>

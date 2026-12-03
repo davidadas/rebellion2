@@ -89,6 +89,20 @@ public sealed class MenuDropdown : TMP_Dropdown
     }
 
     /// <summary>
+    /// Loads the current caption's image while the popup is closed.
+    /// </summary>
+    public void LoadSelectedImage()
+    {
+        if (
+            !MultiSelect
+            && loadOptionImage != null
+            && options.ElementAtOrDefault(value) is { } option
+            && option.image == null
+        )
+            ApplyOptionImage(value, option, null, loadOptionImage(value));
+    }
+
+    /// <summary>
     /// Sizes the shared popup from its authored item height before TMP creates the interactive list.
     /// </summary>
     /// <param name="templateObject">The canonical menu popup template.</param>

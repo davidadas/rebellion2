@@ -65,9 +65,9 @@ public sealed partial class ContentEditorFormView
     private (
         string Window,
         string Member,
-        RectInt Bounds,
+        Graphic Artwork,
         ContentPackEditorField[] Fields
-    )[] interfaceRegions = Array.Empty<(string, string, RectInt, ContentPackEditorField[])>();
+    )[] interfaceRegions = Array.Empty<(string, string, Graphic, ContentPackEditorField[])>();
     private readonly List<ContentEditorArtworkEditTarget> interfaceRegionTargets = new();
     private (Graphic Image, ContentEditorArtworkPlacement Placement)[] interfaceSharedControls =
         Array.Empty<(Graphic, ContentEditorArtworkPlacement)>();
@@ -79,6 +79,8 @@ public sealed partial class ContentEditorFormView
 
     internal string LastInterfaceCategory =>
         interfaceSelectionOwner == null ? null : selectedFactionArtworkCategory;
+
+    internal string LastInterfacePageKey => interfaceSelectionOwner;
 
     internal string InterfaceScopeKey => interfaceThemeKey;
 
@@ -213,6 +215,74 @@ public sealed partial class ContentEditorFormView
     }
 
     /// <summary>
+    /// Supplies the same gameplay interface used by the editor for the sidebar capture.
+    /// </summary>
+    /// <param name="page">The sidebar page being rendered.</param>
+    /// <param name="parent">The offscreen canvas.</param>
+    /// <param name="workingProject">The current content pack.</param>
+    /// <param name="media">The pack's asset store.</param>
+    /// <returns>The rendered thumbnail window, when available.</returns>
+    internal RectTransform CreateInterfaceThumbnail(
+        ContentEditorTreeNode page,
+        Transform parent,
+        ContentPackEditorProject workingProject,
+        ContentAssets media
+    )
+    {
+        if (page.Key == ContentEditorMainMenuSettings.PageKey)
+            return mainMenuPreviewTemplate.CreateStill(
+                parent,
+                media,
+                workingProject.Definition.MainMenuLayout
+            );
+
+        ContentPackEditorRecord themeRecord =
+            page.RelatedRecords.FirstOrDefault(record =>
+                !FactionThemes.IsNeutral(
+                    record.Element.Element(nameof(FactionTheme.FactionInstanceID))?.Value
+                )
+            ) ?? page.RelatedRecords.FirstOrDefault();
+        FactionTheme theme =
+            themeRecord == null
+                ? new FactionTheme()
+                : ContentEditorPresentation.GetFactionTheme(themeRecord);
+
+        if (page.Key == ContentEditorContentSections.PlanetSectorWindowPageKey)
+        {
+            ContentPackEditorRecord sector = GetInterfacePreviewSector(
+                workingProject.GetCatalogs()
+            );
+            if (sector == null)
+                return null;
+
+            ContentEditorSectorPreview preview = Instantiate(artworkSectorPreview, parent, false);
+            RectTransform surface = (RectTransform)preview.transform;
+            surface.sizeDelta = new Vector2(420, 420 / preview.AspectRatio);
+            ContentBindings.Apply(surface.gameObject, media);
+            preview.ApplyWindowLayout(workingProject.Definition.PlanetSectorWindowLayout, media);
+            preview.gameObject.SetActive(true);
+            preview.Render(workingProject, sector, media, theme);
+            return surface;
+        }
+        string category = page.Key switch
+        {
+            ContentEditorContentSections.ConfirmationWindowPageKey =>
+                ContentEditorArtworkWindowPreview.ConfirmationCategory,
+            ContentEditorContentSections.PlanetWindowHeaderPageKey =>
+                ContentEditorArtworkWindowPreview.PlanetHeaderCategory,
+            _ => page.InterfaceCategory,
+        };
+        return artworkWindowPreview.CreateThumbnailSurface(
+            parent,
+            category,
+            page.InterfacePanel,
+            workingProject,
+            theme,
+            media
+        );
+    }
+
+    /// <summary>
     /// Shows one large window beside the properties of its selected element.
     /// </summary>
     private void RenderInterfaceWorkspace()
@@ -227,14 +297,17 @@ public sealed partial class ContentEditorFormView
             is { } previous
             ? GetInterfaceElementKey(previous)
             : null;
-        if (interfaceSelectionOwner != category)
+        if (interfaceSelectionOwner != selectedPage.Key)
         {
-            interfaceSelectionOwner = category;
+            interfaceSelectionOwner = selectedPage.Key;
             selectedElement = null;
             interfaceElementIndex = 0;
             interfaceWindowName = null;
             interfacePropertiesOnly = false;
         }
+        IReadOnlyList<string> panels = GetInterfacePanels();
+        if (!panels.Contains(interfaceWindowName))
+            interfaceWindowName = panels.FirstOrDefault();
         bool neutral = FactionThemes.IsNeutral(theme.Element.Element("FactionInstanceID")?.Value);
         interfaceElements = theme
             .GetFields()
@@ -300,9 +373,6 @@ public sealed partial class ContentEditorFormView
         );
         interfaceWorkspace.gameObject.SetActive(true);
         BindInterfaceScope(theme, interfaceToolbar);
-        IReadOnlyList<string> panels = GetInterfacePanels();
-        if (!panels.Contains(interfaceWindowName))
-            interfaceWindowName = panels.FirstOrDefault();
         interfaceWindowSelector.ClearOptions();
         interfaceWindowSelector.AddOptions(panels.Select(GetInterfacePanelName).ToList());
         interfaceWindowSelector.SetValueWithoutNotify(
@@ -380,17 +450,26 @@ public sealed partial class ContentEditorFormView
             inspectorWidth - 8,
             36
         );
-        string[] thumbnailAddresses = interfaceElements
-            .Select(GetInterfaceElementThumbnailAddress)
+        var thumbnails = interfaceElements
+            .Select(fields =>
+                (
+                    Address: GetInterfaceElementThumbnailAddress(fields),
+                    Artwork: GetInterfaceElementArtwork(fields)
+                )
+            )
             .ToArray();
         ContentAssets thumbnailAssets = assets;
         interfaceElementSelector.SetOptions(
             interfaceElements
                 .Select(fields => new TMP_Dropdown.OptionData(GetInterfaceElementName(fields)))
                 .ToList(),
-            thumbnailAddresses.Any(address => address != null)
+            thumbnails.Any(thumbnail => thumbnail.Address != null || thumbnail.Artwork != null)
                 ? index =>
-                    LoadInterfaceElementThumbnailAsync(thumbnailAssets, thumbnailAddresses[index])
+                    LoadInterfaceElementThumbnailAsync(
+                        thumbnailAssets,
+                        thumbnails[index].Address,
+                        thumbnails[index].Artwork
+                    )
                 : null
         );
         interfaceElementSelector.SetValueWithoutNotify(interfaceElementIndex);
@@ -410,6 +489,7 @@ public sealed partial class ContentEditorFormView
         );
         RefreshInterfacePreview();
         RenderInterfaceProperties();
+        interfaceElementSelector.LoadSelectedImage();
         if (!columns && !interfacePropertiesOnly)
             fieldScroll.SetContentHeight(0);
     }
@@ -439,9 +519,8 @@ public sealed partial class ContentEditorFormView
     /// </summary>
     /// <returns>The preview choices for this interface.</returns>
     private IReadOnlyList<string> GetInterfacePanels() => (
-            selectedPage.InterfaceCategory == "Planet sector" ? new[] { "SectorPreview" }
-            : selectedPage.InterfaceCategory == "Galactic information"
-                ? ContentEditorArtworkWindowPreview.FinderPanels.Select(panel => panel.Name)
+            selectedPage.InterfacePanel is string panel ? new[] { panel }
+            : selectedPage.InterfaceCategory == "Planet sector" ? new[] { "SectorPreview" }
             : selectedPage.InterfaceCategory == "Messages"
                 ? new[]
                 {
@@ -535,23 +614,53 @@ public sealed partial class ContentEditorFormView
     }
 
     /// <summary>
+    /// Gets the actual window art displayed by a layout or shared navigation control.
+    /// </summary>
+    /// <param name="fields">The element's artwork states and layout settings.</param>
+    /// <returns>The rendered artwork graphic, when the element has one.</returns>
+    private Graphic GetInterfaceElementArtwork(ContentPackEditorField[] fields) =>
+        interfaceRegions
+            .FirstOrDefault(region =>
+                region.Fields.Any(field => fields.Any(candidate => SameField(field, candidate)))
+            )
+            .Artwork
+        ?? interfaceSharedControls
+            .FirstOrDefault(control =>
+                fields.Any(field => SameField(field, control.Placement.XField))
+            )
+            .Image;
+
+    /// <summary>
     /// Loads an element's thumbnail through the editor asset cache.
     /// </summary>
     /// <param name="assets">The content store that owns the option's artwork.</param>
     /// <param name="address">The optional image address for the element.</param>
+    /// <param name="artwork">The rendered control when the editor only exposes its placement.</param>
     /// <returns>The shared sprite, or null if the artwork is unavailable.</returns>
     private static async Task<Sprite> LoadInterfaceElementThumbnailAsync(
         ContentAssets assets,
-        string address
+        string address,
+        Graphic artwork
     )
     {
-        if (address == null)
-            return null;
         try
         {
-            if (Application.isPlaying && await assets.LoadTextureAsync(address) == null)
+            if (
+                address != null
+                && (!Application.isPlaying || await assets.LoadTextureAsync(address) != null)
+                && assets.GetSprite(address) is { } sprite
+            )
+                return sprite;
+
+            if (artwork == null)
                 return null;
-            return assets.GetSprite(address);
+
+            return artwork switch
+            {
+                RawImage { texture: Texture2D texture } => assets.GetSprite(texture),
+                Image image => image.sprite,
+                _ => null,
+            };
         }
         catch (Exception exception)
             when (exception
@@ -678,7 +787,7 @@ public sealed partial class ContentEditorFormView
                     ),
                 assets
             );
-            ContentPackEditorRecord sample = GetInterfacePreviewSector();
+            ContentPackEditorRecord sample = GetInterfacePreviewSector(catalogs);
             if (sample != null)
                 artworkSectorPreview.Render(
                     project,
@@ -1080,6 +1189,7 @@ public sealed partial class ContentEditorFormView
         interfaceElementSelector.RefreshShownValue();
         RefreshInterfacePreview();
         RenderInterfaceProperties();
+        interfaceElementSelector.LoadSelectedImage();
     }
 
     /// <summary>
@@ -1231,8 +1341,11 @@ public sealed partial class ContentEditorFormView
     /// <summary>
     /// Chooses a populated authored sector for composed interface examples.
     /// </summary>
+    /// <param name="catalogs">The working pack's catalogs.</param>
     /// <returns>A representative sector, or null when none can be displayed.</returns>
-    private ContentPackEditorRecord GetInterfacePreviewSector() =>
+    private static ContentPackEditorRecord GetInterfacePreviewSector(
+        IReadOnlyList<ContentPackEditorCatalog> catalogs
+    ) =>
         catalogs
             .Where(catalog => catalog.IsMap)
             .SelectMany(catalog => catalog.Records)
@@ -1287,7 +1400,7 @@ public sealed partial class ContentEditorFormView
     /// <param name="theme">The theme owning the window settings.</param>
     private void PrepareInterfaceRegions(string category, ContentPackEditorRecord theme)
     {
-        interfaceRegions = Array.Empty<(string, string, RectInt, ContentPackEditorField[])>();
+        interfaceRegions = Array.Empty<(string, string, Graphic, ContentPackEditorField[])>();
         (string Window, string Member, string Layout)[] surfaces = category switch
         {
             "Status window" => new[] { ("StatusWindow", "Status", "Layout") },
@@ -1357,13 +1470,13 @@ public sealed partial class ContentEditorFormView
                                     theme,
                                     layout,
                                     region.Key,
-                                    region.Value,
+                                    region.Value.Bounds,
                                     attach
                                 );
                             return (
                                 surface.Window,
                                 region.Key,
-                                region.Value,
+                                region.Value.Artwork,
                                 CanResizeInterfaceRegion(region.Key)
                                     ? fields
                                     : fields.Take(2).ToArray()
@@ -1422,7 +1535,9 @@ public sealed partial class ContentEditorFormView
     /// </summary>
     /// <param name="window">The represented gameplay window.</param>
     /// <returns>The named rectangles of that window.</returns>
-    private static IReadOnlyDictionary<string, RectInt> ReadInterfaceRegions(RectTransform window)
+    private static IReadOnlyDictionary<string, WindowLayoutRegion> ReadInterfaceRegions(
+        RectTransform window
+    )
     {
         if (window.TryGetComponent(out StatusWindowView status))
             return status.LayoutRegions;
@@ -1498,7 +1613,7 @@ public sealed partial class ContentEditorFormView
             target.transform.SetParent(window, false);
             RectInt bounds = window.TryGetComponent(out FacilityWindowView facilityWindow)
                 ? facilityWindow.GetRegionSelectionBounds(region.Member)
-                : ReadInterfaceRegions(window)[region.Member];
+                : ReadInterfaceRegions(window)[region.Member].Bounds;
             UILayout.SetSourceRect(
                 (RectTransform)target.transform,
                 bounds.x,

@@ -55,6 +55,23 @@ namespace Rebellion.Tests.UI.Components
         }
 
         [UnityTest]
+        public IEnumerator LoadSelectedImage_PopupClosed_UpdatesTheCaption()
+        {
+            TaskCompletionSource<Sprite> image = new();
+            dropdown.SetOptions(
+                new List<TMP_Dropdown.OptionData> { new("Fleet artwork") },
+                _ => image.Task
+            );
+            yield return null;
+
+            dropdown.LoadSelectedImage();
+            image.SetResult(sprite);
+            yield return null;
+
+            Assert.That(dropdown.captionImage.sprite, Is.SameAs(sprite));
+        }
+
+        [UnityTest]
         public IEnumerator Show_DeferredArtwork_PopulatesItsPopupRow()
         {
             TaskCompletionSource<Sprite> image = new();

@@ -445,25 +445,7 @@ public sealed class ContentEditorArtworkWindowPreview
                 )
             )
                 target.Clear();
-            foreach (
-                ContentEditorThemeTextureBinding binding in window.GetComponentsInChildren<ContentEditorThemeTextureBinding>(
-                    true
-                )
-            )
-            {
-                binding.Apply(theme, assets);
-            }
-            ContentEditorArtworkWindowPreviewRenderer.Render(
-                window,
-                content,
-                theme,
-                assets,
-                selectedField,
-                windowName
-            );
-            if (window.TryGetComponent(out PlanetWindowHeader header))
-                header.Apply(headerLayout, assets);
-            DisableGameplayInput(window);
+            RenderWindow(window, content, theme, assets, headerLayout, windowName, selectedField);
             AttachEditCommands(window, themeFields, surfaceFields, assets, state);
             if (category == "Strategy view")
                 AttachHudCounterPlacement(window, themeRecord);
@@ -512,13 +494,123 @@ public sealed class ContentEditorArtworkWindowPreview
         gameObject.SetActive(windows.Count > 0);
         foreach (RectTransform window in windows)
         {
-            ConfirmationDialogView dialog = window.GetComponent<ConfirmationDialogView>();
-            dialog.InitializeContent(assets, artwork);
-            dialog.Show("Are you sure you want to quit?", takeFocus: false);
-            DisableGameplayInput(window);
+            RenderConfirmationWindow(window, assets, artwork);
         }
         activeCategory = ConfirmationCategory;
         Layout(windows);
+    }
+
+    /// <summary>
+    /// Copies the corresponding gameplay window into an offscreen thumbnail surface.
+    /// </summary>
+    /// <param name="parent">The offscreen canvas receiving the copy.</param>
+    /// <param name="category">The editor interface category.</param>
+    /// <param name="panel">The optional gameplay mode represented by the sidebar page.</param>
+    /// <param name="project">The current working pack.</param>
+    /// <param name="theme">The faction presentation for the thumbnail.</param>
+    /// <param name="assets">The pack's resolved artwork.</param>
+    /// <returns>The live thumbnail surface, or null if the window is unavailable.</returns>
+    internal RectTransform CreateThumbnailSurface(
+        Transform parent,
+        string category,
+        string panel,
+        ContentPackEditorProject project,
+        FactionTheme theme,
+        ContentAssets assets
+    )
+    {
+        if (!_windowNames.TryGetValue(category, out string[] names))
+            return null;
+        string name = GetPreviewWindowName(panel) ?? names[0];
+        if (transform.Find(name) is not RectTransform template)
+            return null;
+
+        RectTransform window = Instantiate(template, parent, false);
+        window.name = name;
+        ContentBindings.Apply(window.gameObject, assets);
+        foreach (
+            var editTarget in window.GetComponentsInChildren<ContentEditorArtworkEditTarget>(true)
+        )
+        {
+            editTarget.Clear();
+            editTarget.enabled = false;
+        }
+        window.gameObject.SetActive(true);
+        if (category == ConfirmationCategory)
+        {
+            RenderConfirmationWindow(window, assets, project.Definition.ConfirmationWindowArtwork);
+            window
+                .GetComponent<ConfirmationDialogView>()
+                .SetConfirmationMessageArea(project.Definition.ConfirmationMessageArea);
+        }
+        else
+        {
+            RenderWindow(
+                window,
+                new ContentEditorArtworkPreviewContent(project, theme, assets),
+                theme,
+                assets,
+                project.Definition.PlanetWindowHeaderLayout,
+                panel,
+                null
+            );
+        }
+        return window;
+    }
+
+    /// <summary>
+    /// Applies shared artwork and renders one representative gameplay window.
+    /// </summary>
+    /// <param name="window">The gameplay window copy.</param>
+    /// <param name="content">The sample content for the working pack.</param>
+    /// <param name="theme">The selected faction appearance.</param>
+    /// <param name="assets">The current asset store.</param>
+    /// <param name="headerLayout">The pack's shared header settings.</param>
+    /// <param name="panel">The optional gameplay mode of this preview.</param>
+    /// <param name="selectedField">The control that determines which content is visible.</param>
+    private static void RenderWindow(
+        RectTransform window,
+        ContentEditorArtworkPreviewContent content,
+        FactionTheme theme,
+        ContentAssets assets,
+        PlanetWindowHeaderLayout headerLayout,
+        string panel,
+        ContentPackEditorField selectedField
+    )
+    {
+        foreach (
+            var binding in window.GetComponentsInChildren<ContentEditorThemeTextureBinding>(true)
+        )
+            binding.Apply(theme, assets);
+        ContentEditorArtworkWindowPreviewRenderer.Render(
+            window,
+            content,
+            theme,
+            assets,
+            selectedField,
+            panel
+        );
+        if (window.TryGetComponent(out PlanetWindowHeader header))
+            header.Apply(headerLayout, assets);
+        DisableGameplayInput(window);
+    }
+
+    /// <summary>
+    /// Initializes the confirmation dialog as a representative static window.
+    /// </summary>
+    /// <param name="window">The copied confirmation dialog.</param>
+    /// <param name="assets">The resolved pack artwork.</param>
+    /// <param name="artwork">The pack's optional dialog artwork.</param>
+    private static void RenderConfirmationWindow(
+        RectTransform window,
+        ContentAssets assets,
+        ConfirmationWindowArtwork artwork
+    )
+    {
+        ConfirmationDialogView dialog = window.GetComponent<ConfirmationDialogView>();
+        dialog.InitializeContent(assets, artwork);
+        dialog.Show("Are you sure you want to quit?", takeFocus: false);
+        DisableGameplayInput(window);
     }
 
     /// <summary>

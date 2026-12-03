@@ -1,0 +1,73 @@
+using System.Collections;
+using System.Linq;
+using NUnit.Framework;
+using TMPro;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.TestTools;
+using UnityEngine.UI;
+
+namespace Rebellion.Tests.ContentEditor.UI
+{
+    [TestFixture]
+    [Category("RequiresMedia")]
+    public sealed class ContentPackEditorViewTests : ContentEditorViewTestBase
+    {
+        [UnityTest]
+        public IEnumerator RenderProject_VisibleInterfacePage_ShowsARenderedThumbnail()
+        {
+            if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
+                Assert.Ignore("Sidebar thumbnail capture requires a graphics device.");
+
+            TMP_InputField search = view.GetComponentsInChildren<TMP_InputField>(true)
+                .Single(input => input.name == "Search");
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            var pages = navigation
+                .Find("interfaces")
+                .Children.SelectMany(node =>
+                    node.Record == null ? node.Children : new[] { node }.AsEnumerable()
+                );
+            foreach (ContentEditorTreeNode page in pages)
+            {
+                search.text = page.Caption;
+                for (int frame = 0; frame < 4; frame++)
+                    yield return null;
+
+                ContentEditorRecordRowView row =
+                    view.GetComponentsInChildren<ContentEditorRecordRowView>()
+                        .Single(candidate => candidate.Node?.Key == page.Key);
+                RawImage thumbnail = row.GetComponentsInChildren<RawImage>()
+                    .Single(image => image.name == "Thumbnail");
+                Assert.That(thumbnail.texture, Is.Not.Null, page.Caption);
+                Assert.That(HasVisiblePixels(thumbnail.texture), Is.True, page.Caption);
+            }
+        }
+
+        /// <summary>
+        /// Confirms the offscreen render contains opaque artwork.
+        /// </summary>
+        /// <param name="texture">The displayed sidebar thumbnail.</param>
+        /// <returns>Whether the capture contains a visibly drawn pixel.</returns>
+        private static bool HasVisiblePixels(Texture texture)
+        {
+            RenderTexture previous = RenderTexture.active;
+            RenderTexture target = RenderTexture.GetTemporary(texture.width, texture.height);
+            Texture2D copy = new(texture.width, texture.height, TextureFormat.RGBA32, false);
+            try
+            {
+                Graphics.Blit(texture, target);
+                RenderTexture.active = target;
+                copy.ReadPixels(new Rect(0, 0, copy.width, copy.height), 0, 0);
+                return copy.GetPixels32()
+                    .Any(pixel => pixel.a > 0 && (pixel.r > 0 || pixel.g > 0 || pixel.b > 0));
+            }
+            finally
+            {
+                RenderTexture.active = previous;
+                RenderTexture.ReleaseTemporary(target);
+                Object.Destroy(copy);
+            }
+        }
+    }
+}

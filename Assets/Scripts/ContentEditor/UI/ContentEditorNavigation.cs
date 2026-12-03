@@ -265,6 +265,33 @@ public sealed class ContentEditorNavigation
             foreach (string category in ContentEditorContentSections.FactionArtworkCategories)
             {
                 ContentPackEditorField[] categoryFields = interfaceFields[category].ToArray();
+                if (category == "Galactic information" && interfaceThemes.Length > 0)
+                {
+                    string pageKey = ContentEditorContentSections.GetInterfacePageKey(category);
+                    ContentEditorTreeNode finders = new("interfaces/finders", "Finder windows", 1);
+                    foreach (var panel in ContentEditorArtworkWindowPreview.FinderPanels)
+                    {
+                        string key =
+                            panel.Mode == FinderMode.Systems
+                                ? pageKey
+                                : pageKey + "/" + panel.Name.ToLowerInvariant().Replace(' ', '-');
+                        finders.Children.Add(
+                            new ContentEditorTreeNode(
+                                key,
+                                panel.Name,
+                                2,
+                                pack.DocumentRecord,
+                                pack,
+                                categoryFields,
+                                interfaceThemes,
+                                interfaceCategory: category,
+                                interfacePanel: panel.Name
+                            )
+                        );
+                    }
+                    interfaces.Children.Add(finders);
+                    continue;
+                }
                 bool planetSector = category == ContentEditorContentSections.PlanetSectorCategory;
                 if (categoryFields.Length == 0 && !planetSector)
                     continue;
@@ -1258,6 +1285,7 @@ public sealed class ContentEditorTreeNode
     public string CreationFactionInstanceID { get; }
     public string MissionID { get; }
     internal string InterfaceCategory { get; }
+    internal string InterfacePanel { get; }
     internal ContentPackEditorCatalog MissionArticleCatalog { get; }
     internal IReadOnlyList<ContentEditorTreeNode> MissionPages { get; set; } =
         Array.Empty<ContentEditorTreeNode>();
@@ -1287,6 +1315,7 @@ public sealed class ContentEditorTreeNode
     /// <param name="creationFactionInstanceID">The optional faction selected by a unit creation action.</param>
     /// <param name="missionArticleCatalog">The destination for an absent faction mission article.</param>
     /// <param name="interfaceCategory">The interface surface edited across faction themes.</param>
+    /// <param name="interfacePanel">The optional gameplay mode represented by this page.</param>
     public ContentEditorTreeNode(
         string key,
         string caption,
@@ -1300,7 +1329,8 @@ public sealed class ContentEditorTreeNode
         ContentPackEditorRecord creationParent = null,
         string creationFactionInstanceID = null,
         ContentPackEditorCatalog missionArticleCatalog = null,
-        string interfaceCategory = null
+        string interfaceCategory = null,
+        string interfacePanel = null
     )
     {
         Key = key;
@@ -1312,6 +1342,7 @@ public sealed class ContentEditorTreeNode
         RelatedRecords = relatedRecords ?? Array.Empty<ContentPackEditorRecord>();
         MissionID = missionID;
         InterfaceCategory = interfaceCategory;
+        InterfacePanel = interfacePanel;
         MissionArticleCatalog = missionArticleCatalog;
         CreationCatalog = creationCatalog;
         CreationParent = creationParent;

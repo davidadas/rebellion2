@@ -537,7 +537,38 @@ public sealed class ContentAssets : IContentAssetSource, IDisposable
         if (texture == null)
             return null;
 
-        sprite = Sprite.Create(
+        return CacheSprite(texture, cacheKey, border);
+    }
+
+    /// <summary>
+    /// Reuses a sprite for a texture already drawn by a content control.
+    /// </summary>
+    /// <param name="texture">The rendered texture to display.</param>
+    /// <returns>The cached sprite, or null when there is no texture.</returns>
+    public Sprite GetSprite(Texture2D texture)
+    {
+        ThrowIfDisposed();
+        if (texture == null)
+            return null;
+
+        string key = textureAddresses.TryGetValue(texture, out string address)
+            ? CreateSpriteCacheKey(address, Vector4.zero)
+            : $"Texture/{texture.GetInstanceID()}";
+        if (sprites.TryGetValue(key, out Sprite sprite) && sprite != null)
+            return sprite;
+        return CacheSprite(texture, key, Vector4.zero);
+    }
+
+    /// <summary>
+    /// Creates a full-texture sprite owned by the content store.
+    /// </summary>
+    /// <param name="texture">The backing texture.</param>
+    /// <param name="cacheKey">The sprite's presentation key.</param>
+    /// <param name="border">The optional nine-slice border.</param>
+    /// <returns>The created sprite.</returns>
+    private Sprite CacheSprite(Texture2D texture, string cacheKey, Vector4 border)
+    {
+        Sprite sprite = Sprite.Create(
             texture,
             new Rect(0f, 0f, texture.width, texture.height),
             new Vector2(0.5f, 0.5f),
@@ -547,7 +578,7 @@ public sealed class ContentAssets : IContentAssetSource, IDisposable
             border
         );
         sprite.name = texture.name;
-        sprites.Add(cacheKey, sprite);
+        sprites[cacheKey] = sprite;
         return sprite;
     }
 

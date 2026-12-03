@@ -60,18 +60,18 @@ public sealed class EncyclopediaIndexPanelView : MonoBehaviour
     /// <summary>
     /// Gets the editable content regions in window source coordinates.
     /// </summary>
-    public IReadOnlyDictionary<string, RectInt> LayoutRegions =>
-        new Dictionary<string, RectInt>
+    public IReadOnlyDictionary<string, WindowLayoutRegion> LayoutRegions =>
+        new Dictionary<string, WindowLayoutRegion>
         {
-            [nameof(EncyclopediaContentLayout.SearchArea)] = UILayout.GetSourceRect(
+            [nameof(EncyclopediaContentLayout.SearchArea)] = UILayout.GetLayoutRegion(
                 (RectTransform)entryNameInputField.transform,
                 transform.parent
             ),
-            [nameof(EncyclopediaContentLayout.IndexTitleArea)] = UILayout.GetSourceRect(
+            [nameof(EncyclopediaContentLayout.IndexTitleArea)] = UILayout.GetLayoutRegion(
                 tabTitleTextField.rectTransform,
                 transform.parent
             ),
-            [nameof(EncyclopediaContentLayout.IndexListArea)] = UILayout.GetSourceRect(
+            [nameof(EncyclopediaContentLayout.IndexListArea)] = UILayout.GetLayoutRegion(
                 (RectTransform)rowsScrollArea.transform,
                 transform.parent
             ),

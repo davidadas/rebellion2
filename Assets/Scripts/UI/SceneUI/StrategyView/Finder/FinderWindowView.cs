@@ -150,26 +150,26 @@ public sealed class FinderWindowView : MonoBehaviour
     /// <summary>
     /// Gets the current text and results bounds in window source coordinates.
     /// </summary>
-    public IReadOnlyDictionary<string, RectInt> LayoutRegions =>
-        new Dictionary<string, RectInt>
+    public IReadOnlyDictionary<string, WindowLayoutRegion> LayoutRegions =>
+        new Dictionary<string, WindowLayoutRegion>
         {
-            [nameof(FinderWindowLayout.TitleArea)] = UILayout.GetSourceRect(
+            [nameof(FinderWindowLayout.TitleArea)] = UILayout.GetLayoutRegion(
                 titleTextField.rectTransform,
                 transform
             ),
-            [nameof(FinderWindowLayout.SearchLabelArea)] = UILayout.GetSourceRect(
+            [nameof(FinderWindowLayout.SearchLabelArea)] = UILayout.GetLayoutRegion(
                 labelTextField.rectTransform,
                 transform
             ),
-            [nameof(FinderWindowLayout.SearchArea)] = UILayout.GetSourceRect(
+            [nameof(FinderWindowLayout.SearchArea)] = UILayout.GetLayoutRegion(
                 (RectTransform)labelInputField.transform,
                 transform
             ),
-            [nameof(FinderWindowLayout.TabTitleArea)] = UILayout.GetSourceRect(
+            [nameof(FinderWindowLayout.TabTitleArea)] = UILayout.GetLayoutRegion(
                 tabTitleTextField.rectTransform,
                 transform
             ),
-            [nameof(FinderWindowLayout.ResultsArea)] = UILayout.GetSourceRect(
+            [nameof(FinderWindowLayout.ResultsArea)] = UILayout.GetLayoutRegion(
                 (RectTransform)rowsScrollArea.transform,
                 transform
             ),
