@@ -226,7 +226,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             _view.SetViewportTexture(_view.Renderer.Target);
             AdvanceCameraInput(elapsedSeconds);
             _view.Renderer.AdvanceEffects(elapsedSeconds);
-            _view.Renderer.RenderUnits();
+            _view.Renderer.RenderUnits(elapsedSeconds);
             RefreshNavigationSelection();
             _hudRefresh -= elapsedSeconds;
             if (_hudRefresh <= 0)

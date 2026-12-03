@@ -5,6 +5,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using Rebellion.Content;
 using Rebellion.Game.Combat;
+using Rebellion.Game.ShipComponents;
+using Rebellion.Game.Units;
 using Rebellion.UI;
 using UnityEngine;
 using TacticalCombatEffectDefinition = global::Rebellion.Content.TacticalCombatEffectDefinition;
@@ -208,6 +210,7 @@ namespace Rebellion.Tactical.Rendering
                         ApplyEnvironmentTextures(instance.ModelRoot);
                         instance.ModelRoot.localScale = Vector3.one * definition.ModelScale;
                         visual.ModelDetails[index] = detail.transform;
+                        BindTurrets(visual, index, instance.ModelRoot);
                     }
                 }
                 else
@@ -304,6 +307,29 @@ namespace Rebellion.Tactical.Rendering
                 SetLayer(child, layer);
         }
 
+        private static void BindTurrets(Visual visual, int detail, Transform modelRoot)
+        {
+            if (visual.Unit.Unit is not CapitalShip ship)
+                return;
+
+            foreach (Hardpoint mount in ship.GetHardpoints())
+            {
+                if (
+                    mount.YawPivot == null
+                    && mount.PitchPivot == null
+                    && mount.Muzzles is not { Count: > 0 }
+                )
+                    continue;
+                visual.Turrets ??= new();
+                if (!visual.Turrets.TryGetValue(mount, out TacticalCombatTurret turret))
+                {
+                    turret = new TacticalCombatTurret(mount, visual.ModelDetails.Length);
+                    visual.Turrets.Add(mount, turret);
+                }
+                turret.BindModel(detail, modelRoot);
+            }
+        }
+
         private sealed class Visual
         {
             public CombatUnit Unit { get; }
@@ -312,6 +338,7 @@ namespace Rebellion.Tactical.Rendering
             public MeshRenderer FighterRenderer { get; set; }
             public Texture2D[] FighterTextures { get; set; }
             public Transform[] ModelDetails { get; set; }
+            public Dictionary<Hardpoint, TacticalCombatTurret> Turrets { get; set; }
             public int DetailLevel { get; set; } = 1;
             public TacticalCombatSelectionBox SelectionBox { get; set; }
             public Vector3? StationPosition { get; set; }

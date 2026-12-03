@@ -112,6 +112,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                             ColorHex = "#FF00FF",
                             Length = 0.9f,
                             Width = 0.01f,
+                            LifetimeSeconds = 1.6f,
                         },
                     },
                 },
@@ -125,6 +126,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                     },
                 }
             );
+            _positions[shot.Target] = new Vector3(20, 0, 0);
             _effects.ShowShot(new(shot.Source, shot.Target, shot.Weapon, 6, arc, 0), 0, false);
             _effects.ShowShot(new(shot.Source, shot.Target, shot.Weapon, 4, arc, 1), 0, false);
             Assert.AreEqual(2, _root.GetComponentsInChildren<MeshRenderer>().Length);
@@ -132,13 +134,28 @@ namespace Rebellion.Tests.Tactical.Rendering
             MeshRenderer renderer = beam.GetComponentInChildren<MeshRenderer>();
             Assert.AreEqual(Color.magenta, renderer.sharedMaterial.color);
             Assert.That(renderer.transform.localScale.z, Is.EqualTo(0.9f));
-            Assert.That(renderer.transform.localScale.x, Is.EqualTo(5f).Within(0.00001f));
+            Assert.That(renderer.transform.localScale.x, Is.EqualTo(0.01f));
+            Assert.AreEqual(
+                MeshTopology.Triangles,
+                renderer.GetComponent<MeshFilter>().sharedMesh.GetTopology(0)
+            );
+            Assert.AreEqual(
+                MeshTopology.Lines,
+                _root
+                    .transform.GetChild(1)
+                    .GetComponentInChildren<MeshFilter>()
+                    .sharedMesh.GetTopology(0)
+            );
 
             _effects.Advance(0.25f);
             Assert.AreEqual(Vector3.right * 2, beam.localPosition);
             Assert.AreEqual(3, _root.GetComponentsInChildren<MeshRenderer>().Length);
             _effects.Advance(0.25f);
             Assert.AreEqual(5, _root.GetComponentsInChildren<MeshRenderer>().Length);
+            _effects.Advance(0.6f);
+            Assert.IsTrue(beam.gameObject.activeSelf);
+            _effects.Advance(0.51f);
+            Assert.IsFalse(beam.gameObject.activeSelf);
         }
 
         [Test]

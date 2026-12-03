@@ -16,6 +16,7 @@ namespace Rebellion.Tactical.Rendering
         private readonly Func<CombatUnit, Vector3> _getPosition;
         private readonly Func<TacticalCombatShot, Vector3> _getShotOrigin;
         private readonly Mesh[] _meshes;
+        private readonly Mesh _boltMesh;
         private readonly Material[] _materials;
         private readonly Dictionary<Color, Material> _authoredMaterials = new();
         private readonly List<Beam> _active = new();
@@ -57,6 +58,7 @@ namespace Rebellion.Tactical.Rendering
                 CreateSuperlaserLine(),
                 CreateSuperlaserEmitter(battleDepth),
             };
+            _boltMesh = CreateBoltMesh();
             Color[] colors = { Color.red, Color.green, Color.blue, Color.white };
             _materials = new Material[colors.Length];
             for (int index = 0; index < colors.Length; index++)
@@ -154,11 +156,12 @@ namespace Rebellion.Tactical.Rendering
                 }
                 material = authored;
             }
+            bool hasWidth = projectile is { Width: > 0 and < float.PositiveInfinity };
             Beam beam = Acquire();
             beam.Configure(
                 _getShotOrigin(shot),
                 shot.Target,
-                _meshes[variant],
+                hasWidth ? _boltMesh : _meshes[variant],
                 material,
                 length,
                 shot.Weapon
@@ -168,7 +171,8 @@ namespace Rebellion.Tactical.Rendering
                     : 1,
                 false,
                 null,
-                projectile
+                projectile,
+                hasWidth ? projectile.Width : 1
             );
         }
 
@@ -270,6 +274,54 @@ namespace Rebellion.Tactical.Rendering
             mesh.SetIndices(lines, MeshTopology.Lines, 0);
             mesh.RecalculateBounds();
             return mesh;
+        }
+
+        /// <summary>
+        /// Creates a tapered bolt with a unit diameter and length.
+        /// </summary>
+        private static Mesh CreateBoltMesh()
+        {
+            Vector3[] vertices =
+            {
+                Vector3.zero,
+                new(0.5f, 0, 0.12f),
+                new(0, 0.5f, 0.12f),
+                new(-0.5f, 0, 0.12f),
+                new(0, -0.5f, 0.12f),
+                new(0.5f, 0, 0.88f),
+                new(0, 0.5f, 0.88f),
+                new(-0.5f, 0, 0.88f),
+                new(0, -0.5f, 0.88f),
+                Vector3.forward,
+            };
+            int[] triangles = new int[4 * 12];
+            for (int side = 0; side < 4; side++)
+            {
+                int near = side + 1;
+                int next = (side + 1) % 4 + 1;
+                int far = near + 4;
+                int farNext = next + 4;
+                int index = side * 12;
+                triangles[index] = 0;
+                triangles[index + 1] = near;
+                triangles[index + 2] = next;
+                triangles[index + 3] = near;
+                triangles[index + 4] = far;
+                triangles[index + 5] = next;
+                triangles[index + 6] = next;
+                triangles[index + 7] = far;
+                triangles[index + 8] = farNext;
+                triangles[index + 9] = far;
+                triangles[index + 10] = 9;
+                triangles[index + 11] = farNext;
+            }
+            return new Mesh
+            {
+                name = "Tactical bolt",
+                vertices = vertices,
+                uv = new Vector2[vertices.Length],
+                triangles = triangles,
+            };
         }
 
         /// <summary>
@@ -437,6 +489,7 @@ namespace Rebellion.Tactical.Rendering
             _available.Clear();
             foreach (Mesh mesh in _meshes)
                 UnityEngine.Object.Destroy(mesh);
+            UnityEngine.Object.Destroy(_boltMesh);
             foreach (Material material in _materials)
                 UnityEngine.Object.Destroy(material);
             foreach (Material material in _authoredMaterials.Values)
@@ -499,6 +552,7 @@ namespace Rebellion.Tactical.Rendering
             /// <param name="superlaser">Whether the effect grows from its origin instead of traveling.</param>
             /// <param name="emitter">The optional fixed focusing emitter.</param>
             /// <param name="projectile">The gun's authored projectile settings.</param>
+            /// <param name="width">The geometry's transverse scale.</param>
             public void Configure(
                 Vector3 origin,
                 CombatUnit target,
@@ -508,16 +562,21 @@ namespace Rebellion.Tactical.Rendering
                 float duration,
                 bool superlaser,
                 Mesh emitter,
-                ProjectileData projectile = null
+                ProjectileData projectile = null,
+                float width = 1
             )
             {
                 _origin = origin;
                 _target = target;
-                _duration = projectile is { EffectDurationSeconds: > 0 }
-                    ? projectile.EffectDurationSeconds
-                    : duration;
                 _projectileSpeed = projectile?.Speed ?? 0;
                 _hitscan = projectile?.DeliveryMode == WeaponDeliveryMode.Hitscan;
+                _duration =
+                    projectile is { EffectDurationSeconds: > 0 } ? projectile.EffectDurationSeconds
+                    : !_hitscan
+                    && _projectileSpeed > 0
+                    && projectile is { LifetimeSeconds: > 0 and < float.PositiveInfinity }
+                        ? projectile.LifetimeSeconds.Value
+                    : duration;
                 _elapsed = 0;
                 _superlaserExtent = 0;
                 _superlaser = superlaser;
@@ -525,7 +584,6 @@ namespace Rebellion.Tactical.Rendering
                 _renderer.sharedMaterial = material;
                 Root.transform.localPosition = origin;
                 Vector3 delta = _getPosition(target) - origin;
-                float width = projectile is { Width: > 0 } ? projectile.Width / 0.002f : 1;
                 float extent =
                     _hitscan ? delta.magnitude
                     : projectile is { Length: > 0 } ? projectile.Length
@@ -581,11 +639,15 @@ namespace Rebellion.Tactical.Rendering
                     _mesh.transform.localScale = scale;
                 }
                 else if (_projectileSpeed > 0)
-                    Root.transform.localPosition = Vector3.MoveTowards(
-                        _origin,
-                        target,
-                        _elapsed * _projectileSpeed
-                    );
+                {
+                    Vector3 delta = target - _origin;
+                    float distance = delta.magnitude;
+                    float travelled = _elapsed * _projectileSpeed;
+                    if (travelled >= distance)
+                        return false;
+                    Root.transform.localPosition = _origin + delta * (travelled / distance);
+                    Root.transform.localRotation = Quaternion.LookRotation(delta);
+                }
                 else
                     Root.transform.localPosition = Vector3.LerpUnclamped(
                         _origin,

@@ -41,14 +41,19 @@ namespace Rebellion.Tactical.Rendering
         /// <summary>
         /// Applies current battle positions and presentation visibility.
         /// </summary>
-        public void RenderUnits()
+        public void RenderUnits(float elapsedSeconds = 0)
         {
             UpdateCamera();
             RefreshSelectionBoxes();
             if (_planet != null)
                 _planet.rotation = _battleCamera.transform.rotation;
+            float turretSeconds = _session.IsPaused || IsPresentingArrival ? 0 : elapsedSeconds;
             foreach (Visual visual in _visuals)
                 RefreshVisual(visual);
+            if (turretSeconds > 0)
+                foreach (Visual visual in _visuals)
+                    if (visual.Root.activeSelf && visual.Turrets != null)
+                        AdvanceTurrets(visual, turretSeconds);
         }
 
         /// <summary>
@@ -179,6 +184,17 @@ namespace Rebellion.Tactical.Rendering
                 UpdateModelDetail(visual);
         }
 
+        private void AdvanceTurrets(Visual visual, float elapsedSeconds)
+        {
+            foreach (var (mount, turret) in visual.Turrets)
+            {
+                CombatUnit target = _session.GetTurretTarget(visual.Unit, mount);
+                Vector3? aim =
+                    target != null ? _visualsByIndex[target.Index].Root.transform.position : null;
+                turret.Advance(visual.DetailLevel, aim, elapsedSeconds);
+            }
+        }
+
         /// <summary>
         /// Chooses the arrival transform while it is owned, or the participant's ordinary pose.
         /// </summary>
@@ -245,10 +261,18 @@ namespace Rebellion.Tactical.Rendering
         private Vector3 GetShotOrigin(TacticalCombatShot shot)
         {
             Vector3 origin = GetPresentationPosition(shot.Source);
+            Visual visual = _visualsByIndex[shot.Source.Index];
+            if (
+                shot.Mount is { } mount
+                && visual.Turrets != null
+                && visual.Turrets.TryGetValue(mount, out TacticalCombatTurret turret)
+                && turret.TryTakeMuzzle(visual.DetailLevel, out Vector3 worldMuzzle)
+            )
+                return _modelRoot.InverseTransformPoint(worldMuzzle);
+
             if (shot.Mount?.Position is not { } muzzle || muzzle == default)
                 return origin;
-
-            Transform root = _visualsByIndex[shot.Source.Index].Root.transform;
+            Transform root = visual.Root.transform;
             float scale = GetUnitDefinition(shot.Source)?.ModelScale ?? 1;
             // The rendered ship faces negative Z, while the mount uses positive Z for forward.
             Vector3 localOffset = new(-muzzle.X, muzzle.Y, -muzzle.Z);
