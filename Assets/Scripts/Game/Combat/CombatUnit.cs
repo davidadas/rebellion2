@@ -207,6 +207,9 @@ namespace Rebellion.Game.Combat
         public int Index { get; internal set; }
         public string TractorTargetID { get; internal set; }
 
+        [PersistableMember]
+        internal bool TractorCommandPending { get; set; }
+
         public Vector3 DesiredMovement { get; internal set; }
         public Vector3 DesiredHeading { get; internal set; }
         public float TurnRate { get; internal set; }

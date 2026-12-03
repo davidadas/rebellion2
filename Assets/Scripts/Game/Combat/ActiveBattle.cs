@@ -76,6 +76,7 @@ namespace Rebellion.Game.Combat
         ObjectGroup,
         FighterGroup,
         StationTarget,
+        CapitalShips,
     }
 
     /// <summary>
@@ -314,6 +315,8 @@ namespace Rebellion.Game.Combat
             public bool ActiveCloseAttack { get; set; }
             public TacticalCombatFormationKind RequestedFormation { get; set; }
             public float OrbitPhase { get; set; }
+            public bool PrimaryTargetLost { get; set; }
+            public Vector3? AttackApproachDirection { get; set; }
             public float MinimumRange { get; set; }
             public float MaximumRange { get; set; }
             public float MovementDistance { get; set; }
