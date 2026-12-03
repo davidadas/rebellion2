@@ -2294,14 +2294,14 @@ public sealed class ContentPackEditorController : MonoBehaviour
     /// <summary>
     /// Checks the working project before saving all changed documents.
     /// </summary>
-    private async void SavePack() => await SaveCurrentProject();
+    private async void SavePack() => await SaveCurrentProjectAsync();
 
     /// <summary>
     /// Checks the working definitions and lets the author save with validation errors.
     /// </summary>
     /// <param name="saved">The action to run once all pending edits have been saved.</param>
     /// <returns>The completion of the check and immediate save or confirmation.</returns>
-    private async Task SaveCurrentProject(Action saved = null)
+    private async Task SaveCurrentProjectAsync(Action saved = null)
     {
         ContentPackEditorProject source = project;
         bool hasUnappliedInput = false;
@@ -3147,7 +3147,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
             }
             if (project?.IsDirty == true)
                 view.ConfirmUnsaved(
-                    async () => await SaveCurrentProject(next),
+                    async () => await SaveCurrentProjectAsync(next),
                     () => RunOperation(() => DiscardCurrentProject(next))
                 );
             else
@@ -3231,7 +3231,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
         if (project?.IsDirty != true)
             return true;
         view.ConfirmUnsaved(
-            async () => await SaveCurrentProject(ApproveQuit),
+            async () => await SaveCurrentProjectAsync(ApproveQuit),
             () => RunOperation(() => DiscardCurrentProject(ApproveQuit))
         );
         return false;
