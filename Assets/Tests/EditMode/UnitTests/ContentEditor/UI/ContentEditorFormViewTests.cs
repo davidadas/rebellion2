@@ -5100,7 +5100,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             ContentEditorArtworkWindowPreview windows =
                 view.GetComponentInChildren<ContentEditorArtworkWindowPreview>(true);
             foreach (Transform child in windows.GetComponentsInChildren<Transform>(true))
-                child.name = "Renamed " + child.GetInstanceID();
+                child.name = "Renamed " + child.GetEntityId();
 
             view.Refresh();
 
