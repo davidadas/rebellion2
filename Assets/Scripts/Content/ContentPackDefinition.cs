@@ -322,6 +322,9 @@ public sealed class ContentFactionDefinition
     public string DisplayName { get; set; }
 
     [XmlElement]
+    public string EditorIconImagePath { get; set; }
+
+    [XmlElement]
     public string FactionDataPath { get; set; }
 
     [XmlElement]

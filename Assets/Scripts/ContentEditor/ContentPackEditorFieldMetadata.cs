@@ -182,6 +182,10 @@ internal static class ContentPackEditorFieldMetadata
         ["InstanceID"] =
             "Identifies this specific character, planet, or faction. Use a unique ID within the pack.",
         ["HQInstanceID"] = "The planet instance ID identifying this faction's headquarters.",
+        [nameof(ContentFactionDefinition.EditorIconImagePath)] =
+            "Faction logo shown in the editor, saved-game lists, and custom game presets.",
+        [nameof(FactionTheme.SavedGameSlotIconImagePath)] =
+            "Badge shown in saved-game lists when the faction has no icon in its manifest.",
         ["DisallowedMissionTypeIDs"] = "Checked missions cannot be started by this faction.",
         ["AllowedMissionTypeIDs"] =
             "Checked missions can be performed by this special forces unit.",
@@ -456,6 +460,8 @@ internal static class ContentPackEditorFieldMetadata
             "FallbackNamePoolID" => "Fallback pool",
             "Names" when field.XmlElement.Parent?.Name.LocalName == "NamePool" => "Ship names",
             "BackgroundImagePath" => "Background override",
+            nameof(ContentFactionDefinition.EditorIconImagePath) => "Faction icon",
+            nameof(FactionTheme.SavedGameSlotIconImagePath) => "Save badge fallback",
             nameof(FactionTheme.MainMenuMedallionModelPath) => "Main menu medallion",
             nameof(FactionTheme.IntroCutscenePath) => "Campaign intro",
             nameof(FactionTheme.VictoryCutscenePath) => "Victory",
@@ -705,6 +711,8 @@ internal static class ContentPackEditorFieldMetadata
     /// <returns>The group heading.</returns>
     internal static string GetInspectorGroup(ContentPackEditorField field)
     {
+        if (field.MemberName == nameof(ContentFactionDefinition.EditorIconImagePath))
+            return "Identity";
         if (field.MediaType == ContentPackEditorMediaType.Audio)
             return "Audio";
         if (field.IsMedia)
