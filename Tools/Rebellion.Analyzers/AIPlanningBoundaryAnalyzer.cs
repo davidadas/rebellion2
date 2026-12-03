@@ -109,6 +109,9 @@ namespace Rebellion.Analyzers
                 return false;
 
             string relative = normalized.Substring(rootIndex + _planningDirectory.Length);
+            if (relative.Equals("AIStrategicPlan.cs", StringComparison.OrdinalIgnoreCase))
+                return true;
+
             int separator = relative.IndexOf('/');
             return separator > 0 && _planningAreas.Contains(relative.Substring(0, separator));
         }

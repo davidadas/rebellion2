@@ -37,6 +37,7 @@ namespace Rebellion.Analyzers.Tests
         [TestCase("Scorers/Scorer.cs")]
         [TestCase("Demands/Demand.cs")]
         [TestCase("Selectors/Selector.cs")]
+        [TestCase("AIStrategicPlan.cs")]
         public async Task AuthoritativeSceneQuery_InPlanningArea_ReportsDiagnosticAsync(string file)
         {
             ImmutableArray<Diagnostic> diagnostics = await AnalyzeAsync(

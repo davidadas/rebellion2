@@ -14,7 +14,7 @@ public sealed class FinderWindowRowBuilder
 {
     private readonly IReadOnlyList<GalaxyMapSector> sectors;
     private readonly IReadOnlyList<Faction> factions;
-    private readonly IReadOnlyList<Officer> registeredOfficers;
+    private readonly Func<IReadOnlyList<Officer>> getKnownOfficers;
     private readonly string playerFactionId;
     private readonly Func<string, IReadOnlyList<string>> getSpecialForcesColumnTypeIds;
     private readonly Func<string, IReadOnlyList<string>> getTroopColumnTypeIds;
@@ -27,19 +27,19 @@ public sealed class FinderWindowRowBuilder
     /// <param name="playerFactionId">The player faction identifier.</param>
     /// <param name="getTroopColumnTypeIds">Returns regiment type identifiers in Finder column order.</param>
     /// <param name="getSpecialForcesColumnTypeIds">Returns special-forces type identifiers in Finder column order.</param>
-    /// <param name="registeredOfficers">The authoritative live officer roster, including disabled officers.</param>
+    /// <param name="getKnownOfficers">Returns the faction-visible officer roster, including known disabled officers.</param>
     public FinderWindowRowBuilder(
         IReadOnlyList<GalaxyMapSector> sectors,
         IReadOnlyList<Faction> factions,
         string playerFactionId,
         Func<string, IReadOnlyList<string>> getTroopColumnTypeIds = null,
         Func<string, IReadOnlyList<string>> getSpecialForcesColumnTypeIds = null,
-        IReadOnlyList<Officer> registeredOfficers = null
+        Func<IReadOnlyList<Officer>> getKnownOfficers = null
     )
     {
         this.sectors = sectors ?? throw new ArgumentNullException(nameof(sectors));
         this.factions = factions ?? Array.Empty<Faction>();
-        this.registeredOfficers = registeredOfficers;
+        this.getKnownOfficers = getKnownOfficers ?? (() => Array.Empty<Officer>());
         this.playerFactionId = playerFactionId;
         this.getTroopColumnTypeIds = getTroopColumnTypeIds;
         this.getSpecialForcesColumnTypeIds = getSpecialForcesColumnTypeIds;
@@ -265,12 +265,7 @@ public sealed class FinderWindowRowBuilder
 
         if (string.Equals(ownerId, playerFactionId, StringComparison.Ordinal))
         {
-            Faction ownedFaction = factions.FirstOrDefault(faction =>
-                string.Equals(faction.InstanceID, ownerId, StringComparison.Ordinal)
-            );
-            IEnumerable<Officer> officers =
-                registeredOfficers
-                ?? ownedFaction?.GetOwnedUnitsByType<Officer>(includeDisabled: true);
+            IEnumerable<Officer> officers = getKnownOfficers();
             if (officers != null)
             {
                 foreach (Officer officer in officers)
