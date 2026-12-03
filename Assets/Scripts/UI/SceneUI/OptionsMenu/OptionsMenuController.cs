@@ -23,7 +23,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     private readonly SaveGameManager _saveGameManager;
     private readonly Func<IReadOnlyList<SaveGameEntry>> _getSavedGames;
     private readonly IContentAssetSource _contentAssets;
-    private readonly FactionThemeLibrary _factionThemeLibrary;
+    private readonly ContentPack _contentPack;
     private readonly IReadOnlyList<InstalledContentPack> _availablePacks;
     private readonly bool _showModsTab;
     private readonly bool _allowSaveLoad;
@@ -112,10 +112,8 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         _inTacticalCombat = inTacticalCombat;
         _getSavedGames = getSavedGames ?? (() => _saveGameManager.GetSavedGames());
         _contentAssets = _bootstrap.GetContentAssets();
-        _factionThemeLibrary = new FactionThemeLibrary(
-            _bootstrap.GetContentPack().GameData.FactionThemes
-        );
         ContentPack contentPack = _bootstrap.GetContentPack();
+        _contentPack = contentPack;
         _availablePacks = _showModsTab
             ? ContentPackLoader.DiscoverInstalledPacks(contentPack.ContentRootPath)
             : new[]
@@ -1042,10 +1040,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     /// <returns>The configured faction icon, or null when none is available.</returns>
     private Texture2D ResolveSaveFactionIcon(string factionId)
     {
-        if (string.IsNullOrEmpty(factionId))
-            return null;
-
-        string path = _factionThemeLibrary.GetTheme(factionId)?.SavedGameSlotIconImagePath;
+        string path = _contentPack.GetFactionIconImagePath(factionId);
         return string.IsNullOrEmpty(path) ? null : _contentAssets.GetTexture(path);
     }
 

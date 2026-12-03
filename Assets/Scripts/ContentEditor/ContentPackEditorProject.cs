@@ -197,6 +197,24 @@ public sealed class ContentPackEditorProject : IDisposable
     }
 
     /// <summary>
+    /// Applies a complete group of edits, restoring the original values if a change fails.
+    /// </summary>
+    /// <param name="description">The operation shown in the edit menu.</param>
+    /// <param name="apply">The changes to apply together.</param>
+    internal void ApplyEdit(string description, Action apply)
+    {
+        history.ApplyEdit(
+            description,
+            apply,
+            () =>
+            {
+                catalogs = null;
+                RefreshDefinition();
+            }
+        );
+    }
+
+    /// <summary>
     /// Writes pack-owned artwork while retaining file revisions for undo and redo.
     /// </summary>
     /// <param name="path">The destination inside this project.</param>
@@ -1175,6 +1193,16 @@ public sealed class ContentPackEditorProject : IDisposable
             );
         if (XNode.DeepEquals(scope.Element, replacement))
             return source;
+        if (scope.IsAuthoredDocument)
+        {
+            ContentPackEditorDocument document = source.Catalog.Document;
+            using (BeginEdit(document.DisplayName))
+            {
+                document.RestoreText(text);
+                catalogs = null;
+            }
+            return GetCatalogs().Single(catalog => catalog.Document == document).DocumentRecord;
+        }
         XDocument candidate = XDocument.Parse(source.Catalog.Document.Text);
         XElement owner = ContentEditorXmlScope.FindInCopy(source.Element, candidate);
         XElement target = ContentEditorXmlScope.FindInCopy(scope.Element, candidate);

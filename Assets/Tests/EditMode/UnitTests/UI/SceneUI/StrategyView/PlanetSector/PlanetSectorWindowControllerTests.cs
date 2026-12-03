@@ -156,6 +156,30 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.PlanetSector
         }
 
         [Test]
+        public void Open_WithBackgroundImage_RendersUntintedArtwork()
+        {
+            const string address = "Pack/Shared/Strategy/UI/Shell/galaxy-background";
+            Texture2D expected = _uiContext.GetTexture(address);
+            Assert.That(expected, Is.Not.Null);
+            _controller = CreateController(
+                new PlanetSectorWindowLayout
+                {
+                    BackgroundImagePath = address,
+                    BackgroundColorHex = "123456",
+                }
+            );
+            _controller.Initialize(_actions, _actions, _actions, _actions, (_, _) => { }, _ => { });
+
+            Assert.That(_controller.Open(_sector), Is.True);
+
+            RawImage background = GetOpenView(out _)
+                .GetComponentsInChildren<RawImage>()
+                .Single(image => image.name == "DimPanelImage");
+            Assert.That(background.texture, Is.SameAs(expected));
+            Assert.That(background.color, Is.EqualTo(Color.white));
+        }
+
+        [Test]
         public void Open_ExistingSector_ReturnsFalseWithoutAdditionalWindow()
         {
             bool first = _controller.Open(_planetSector);
@@ -1097,10 +1121,13 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.PlanetSector
         }
 
         /// <summary>
-        /// Creates controller.
+        /// Creates a controller for the fixture's strategy view.
         /// </summary>
+        /// <param name="layout">Optional pack-authored sector window overrides.</param>
         /// <returns>The created controller.</returns>
-        private PlanetSectorWindowController CreateController()
+        private PlanetSectorWindowController CreateController(
+            PlanetSectorWindowLayout layout = null
+        )
         {
             return new PlanetSectorWindowController(
                 _fleetCommandController,
@@ -1114,7 +1141,8 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.PlanetSector
                 MarkDirty,
                 (_, _) => _missionCreationAvailable,
                 () => _filterMode,
-                getQuickOpenMapItems: () => _quickOpenMapItems
+                getQuickOpenMapItems: () => _quickOpenMapItems,
+                windowLayout: layout
             );
         }
 

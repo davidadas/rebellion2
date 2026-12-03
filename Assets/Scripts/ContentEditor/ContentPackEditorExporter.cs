@@ -214,6 +214,64 @@ internal static class ContentPackEditorExporter
     }
 
     /// <summary>
+    /// Validates a snapshot of the authored documents against media in the working project.
+    /// </summary>
+    /// <param name="project">The working project, including unsaved edits.</param>
+    /// <param name="progress">The validation progress callback.</param>
+    /// <param name="cancellationToken">The requested cancellation.</param>
+    /// <returns>The non-blocking authoring warnings.</returns>
+    internal static async Task<IReadOnlyList<string>> ValidateWorkingCopyAsync(
+        ContentPackEditorProject project,
+        Action<string> progress,
+        CancellationToken cancellationToken
+    )
+    {
+        string staging = CreateStagingDirectory(Path.GetTempPath());
+        try
+        {
+            IEnumerable<string> documents = Directory
+                .EnumerateFiles(project.ProjectRootPath, "*", SearchOption.AllDirectories)
+                .Where(IsValidationDocument);
+            await WriteSnapshotAsync(project, staging, cancellationToken, documents);
+            using ContentPackEditorProject snapshot = ContentPackEditorStorage.OpenFolder(
+                project.ContentRootPath,
+                staging
+            );
+            ContentFileResolver mediaResolver = project.CreateResolver(snapshot.Definition);
+            if (snapshot.Mod?.ClientOnly == true)
+                mediaResolver.ValidateClientOnlyContent(
+                    ContentPackLoader.ReadThemePaths(
+                        snapshot.CreateResolver(),
+                        snapshot.Definition
+                    ),
+                    path =>
+                        IsValidationDocument(path)
+                        || path.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)
+                        || IsEditorFile(project.PackRootPath, path)
+                );
+            return await ContentEditorPackValidator.ValidateAsync(
+                snapshot,
+                progress,
+                cancellationToken,
+                mediaResolver
+            );
+        }
+        finally
+        {
+            Directory.Delete(staging, true);
+        }
+    }
+
+    /// <summary>
+    /// Identifies XML and schema files needed to load a validation snapshot.
+    /// </summary>
+    /// <param name="path">The project file path.</param>
+    /// <returns>True for definition and schema files.</returns>
+    private static bool IsValidationDocument(string path) =>
+        path.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)
+        || path.EndsWith(".xsd", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
     /// Freezes and validates a project for archive formats that share the same content checks.
     /// </summary>
     /// <param name="project">The editable source project.</param>

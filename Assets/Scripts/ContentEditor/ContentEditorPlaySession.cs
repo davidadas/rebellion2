@@ -98,7 +98,7 @@ public sealed class ContentEditorPlaySession : IDisposable
             summary.Difficulty = options.Difficulty;
             await Task.Yield();
             cancellationToken.ThrowIfCancellationRequested();
-            CampaignContentValidator.ValidateStartup(pack, summary);
+            ContentEditorPackValidator.ValidateStartup(pack, summary);
             Directory.CreateDirectory(session.ProfilePath);
             using FileStream output = new FileStream(
                 session.RequestPath,

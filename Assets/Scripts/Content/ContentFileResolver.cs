@@ -167,7 +167,11 @@ public sealed class ContentFileResolver
     /// Rejects local presentation layers that contain files outside the supported asset and theme contract.
     /// </summary>
     /// <param name="themePaths">The pack-relative theme addresses declared by shared content.</param>
-    internal void ValidateClientOnlyContent(IEnumerable<string> themePaths)
+    /// <param name="skipFile">Optional local files already covered by a staged validation pass.</param>
+    public void ValidateClientOnlyContent(
+        IEnumerable<string> themePaths,
+        Func<string, bool> skipFile = null
+    )
     {
         HashSet<string> themes = themePaths
             .Select(path => _packAddressPrefix + path.Replace('\\', '/'))
@@ -197,6 +201,8 @@ public sealed class ContentFileResolver
                 )
             )
             {
+                if (skipFile?.Invoke(file) == true)
+                    continue;
                 string address = Path.GetRelativePath(modContentRoots[index], file)
                     .Replace('\\', '/');
                 if (

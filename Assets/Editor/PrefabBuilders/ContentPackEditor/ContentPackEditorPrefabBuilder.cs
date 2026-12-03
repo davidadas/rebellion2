@@ -299,9 +299,7 @@ public static class ContentPackEditorPrefabBuilder
         Assign(view, "resetSectionButton", resetSection);
         Assign(view, "deleteButton", delete);
         TextMeshProUGUI title = Label("RecordName", editor, "Create or open a project", 28);
-        Stretch(title.rectTransform, 0, 0, 366, 0);
-        title.rectTransform.anchorMin = Vector2.up;
-        title.rectTransform.offsetMin = new Vector2(0, -38);
+        SetTopStretch(title.rectTransform, 0, 0, 0, 36);
         TextMeshProUGUI subtitle = Label(
             "RecordInfo",
             editor,
@@ -329,9 +327,7 @@ public static class ContentPackEditorPrefabBuilder
         image.raycastTarget = false;
 
         RectTransform tabs = Layer("InspectorTabs", editor);
-        Stretch(tabs, 0, 88, 0, 0);
-        tabs.anchorMin = Vector2.up;
-        tabs.offsetMin = new Vector2(0, -126);
+        SetTopStretch(tabs, 0, 88, 0, 38);
         string[] sections =
         {
             "General",
@@ -525,6 +521,12 @@ public static class ContentPackEditorPrefabBuilder
         ContentEditorArtworkWindowPreview artworkWindowPreview =
             artworkWindowSurface.gameObject.AddComponent<ContentEditorArtworkWindowPreview>();
         StrategyViewPrefabBuilder.CreateArtworkWindowPreviews(artworkWindowSurface.transform);
+        GalaxyMapView galaxyMapPreview = Object.Instantiate(
+            artworkWindowSurface.GetComponentInChildren<GalaxyMapView>(true),
+            artworkWindowSurface.transform
+        );
+        galaxyMapPreview.name = ContentEditorArtworkWindowPreview.GalaxyMapWindowName;
+        galaxyMapPreview.gameObject.SetActive(false);
         BuildCommonControlsPreview(artworkWindowSurface.transform);
         StrategyViewPrefabBuilder.CreatePlanetWindowHeaderPreview(artworkWindowSurface.transform);
         CommonUIPrefabBuilder.CreateConfirmationArtworkPreview(artworkWindowSurface.transform);
@@ -910,6 +912,13 @@ public static class ContentPackEditorPrefabBuilder
         state.ClearOptions();
         state.AddOptions(new List<string> { "Normal", "Disabled" });
         Button pane = PlainButton("InterfacePane", toolbar, "Show properties");
+        UICheckboxView guides = Checkbox(toolbar);
+        guides.name = "ShowGuides";
+        Rect((RectTransform)guides.transform.Find("Frame"), 0, 8, 22, 22);
+        TMP_Text guidesCaption = guides.GetComponentInChildren<TMP_Text>(true);
+        guidesCaption.text = "Show guides";
+        Stretch(guidesCaption.rectTransform, 32, 0, 0, 0);
+        guides.SetIsCheckedWithoutNotify(true);
         sharedHeader.transform.SetParent(toolbar, false);
         RectTransform elementGroup = Layer("Element", workspace);
         TextMeshProUGUI elementLabel = Label("Label", elementGroup, "Element", 14);
@@ -945,6 +954,7 @@ public static class ContentPackEditorPrefabBuilder
         Assign(form, "interfaceWindowSelector", window);
         Assign(form, "interfaceStateSelector", state);
         Assign(form, "interfacePaneButton", pane);
+        Assign(form, "interfaceGuides", guides.GetComponent<Toggle>());
         Assign(form, "interfaceElementSelector", element);
         Assign(form, "interfaceHint", hint);
         workspace.gameObject.SetActive(false);
@@ -1111,7 +1121,7 @@ public static class ContentPackEditorPrefabBuilder
     private static ContentEditorColorPickerView BuildColorPicker(Transform parent)
     {
         RectTransform root = Layer("ColorPickerTemplate", parent);
-        Rect(root, 0, 0, 560, 296);
+        Rect(root, 0, 0, 560, 196);
         Image background = root.gameObject.AddComponent<Image>();
         background.raycastTarget = false;
         BindColor(background, ContentEditorColorRole.Panel);
@@ -1130,7 +1140,7 @@ public static class ContentPackEditorPrefabBuilder
         SetTopStretch(description.rectTransform, 16, 38, 16, 40);
 
         Image sampleBackground = Surface("SampleBackground", root, ContentEditorColorRole.Input);
-        Rect(sampleBackground.rectTransform, 16, 88, 142, 160);
+        Rect(sampleBackground.rectTransform, 16, 72, 112, 112);
         RawImage sample = Layer("Sample", sampleBackground.transform)
             .gameObject.AddComponent<RawImage>();
         sample.raycastTarget = false;
@@ -1138,10 +1148,8 @@ public static class ContentPackEditorPrefabBuilder
         AspectRatioFitter sampleFitter = sample.gameObject.AddComponent<AspectRatioFitter>();
         sampleFitter.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
 
-        Image swatch = Surface("Swatch", root, Color.white);
-        swatch.raycastTarget = false;
         RectTransform wheelRect = Layer("ColorWheel", root);
-        Rect(wheelRect, 174, 88, 160, 160);
+        Rect(wheelRect, 140, 72, 112, 112);
         RawImage wheelImage = wheelRect.gameObject.AddComponent<RawImage>();
         wheelImage.raycastTarget = true;
         ContentEditorColorWheel wheel =
@@ -1149,39 +1157,19 @@ public static class ContentPackEditorPrefabBuilder
         RectTransform selector = BuildColorWheelSelector(wheelRect);
         Assign(wheel, "selector", selector);
 
-        Rect(swatch.rectTransform, 350, 88, 40, 34);
-        TMP_InputField hex = Input("Hex", root, "RRGGBB");
-        RectTransform hexRect = (RectTransform)hex.transform;
-        hexRect.anchorMin = new Vector2(0, 1);
-        hexRect.anchorMax = Vector2.one;
-        hexRect.offsetMin = new Vector2(400, -122);
-        hexRect.offsetMax = new Vector2(-16, -88);
+        TMP_InputField hex = Input("Hex", root, "Hex color");
 
         Slider brightness = BuildColorSlider(
             root,
             "Brightness",
             "Brightness",
-            350,
-            132,
             out TextMeshProUGUI brightnessValue
         );
-        TextMeshProUGUI hueLabel = Label("HueLabel", root, "Hue", 13);
-        Rect(hueLabel.rectTransform, 350, 174, 90, 24);
-        TextMeshProUGUI hueValue = Label("HueValue", root, "0\u00B0", 13, true);
-        hueValue.alignment = TextAlignmentOptions.MidlineRight;
-        SetTopStretch(hueValue.rectTransform, 446, 174, 16, 24);
-        TextMeshProUGUI saturationLabel = Label("SaturationLabel", root, "Saturation", 13);
-        Rect(saturationLabel.rectTransform, 350, 202, 90, 24);
-        TextMeshProUGUI saturationValue = Label("SaturationValue", root, "0%", 13, true);
-        saturationValue.alignment = TextAlignmentOptions.MidlineRight;
-        SetTopStretch(saturationValue.rectTransform, 446, 202, 16, 24);
         TextMeshProUGUI error = Label("Error", root, string.Empty, 12);
         error.color = new Color32(255, 127, 127, 255);
         BindColor(error, ContentEditorColorRole.Error);
-        SetTopStretch(error.rectTransform, 350, 232, 16, 24);
         UICheckboxView primaryColorLink = Checkbox(root);
         primaryColorLink.name = "UsePrimaryColor";
-        Rect((RectTransform)primaryColorLink.transform, 16, 256, 180, 26);
         TextMeshProUGUI linkLabel = primaryColorLink.GetComponentInChildren<TextMeshProUGUI>();
         linkLabel.text = "Use primary color";
         Rect(linkLabel.rectTransform, 34, 0, 146, 26);
@@ -1189,12 +1177,9 @@ public static class ContentPackEditorPrefabBuilder
         Assign(picker, "title", title);
         Assign(picker, "description", description);
         Assign(picker, "sample", sample);
-        Assign(picker, "swatch", swatch);
         Assign(picker, "hexInput", hex);
         Assign(picker, "colorWheel", wheel);
         Assign(picker, "brightnessSlider", brightness);
-        Assign(picker, "hueValue", hueValue);
-        Assign(picker, "saturationValue", saturationValue);
         Assign(picker, "brightnessValue", brightnessValue);
         Assign(picker, "error", error);
         Assign(picker, "primaryColorLink", primaryColorLink);
@@ -1278,25 +1263,16 @@ public static class ContentPackEditorPrefabBuilder
     /// <param name="parent">The color-card root.</param>
     /// <param name="name">The control name.</param>
     /// <param name="caption">The visible caption.</param>
-    /// <param name="left">The card-relative left position.</param>
-    /// <param name="top">The card-relative top position.</param>
     /// <param name="valueLabel">Receives the numeric value label.</param>
     /// <returns>The configured normalized slider.</returns>
     private static Slider BuildColorSlider(
         Transform parent,
         string name,
         string caption,
-        int left,
-        int top,
         out TextMeshProUGUI valueLabel
     )
     {
         RectTransform root = Layer(name + "Slider", parent);
-        root.anchorMin = new Vector2(0, 1);
-        root.anchorMax = Vector2.one;
-        root.pivot = Vector2.up;
-        root.offsetMin = new Vector2(left, -top - 28);
-        root.offsetMax = new Vector2(-16, -top);
         Slider slider = root.gameObject.AddComponent<Slider>();
         slider.minValue = 0;
         slider.maxValue = 1;
@@ -1308,11 +1284,7 @@ public static class ContentPackEditorPrefabBuilder
         Rect(label.rectTransform, 0, 0, 78, 28);
         TextMeshProUGUI value = Label("Value", root, "0", 13, true);
         value.alignment = TextAlignmentOptions.MidlineRight;
-        value.rectTransform.anchorMin = new Vector2(1, 0);
-        value.rectTransform.anchorMax = Vector2.one;
-        value.rectTransform.pivot = Vector2.right;
-        value.rectTransform.anchoredPosition = Vector2.zero;
-        value.rectTransform.sizeDelta = new Vector2(48, 28);
+        UILayout.SetTopRightRect(value.rectTransform, 0, 0, 48, 28);
 
         RectTransform trackRoot = Layer("Track", root);
         trackRoot.anchorMin = new Vector2(0, 0.5f);
@@ -1343,13 +1315,13 @@ public static class ContentPackEditorPrefabBuilder
     }
 
     /// <summary>
-    /// Anchors a label to the top edge of a responsive card.
+    /// Anchors a horizontally stretched control to the top edge of its parent.
     /// </summary>
-    /// <param name="rect">The label transform.</param>
+    /// <param name="rect">The control transform.</param>
     /// <param name="left">The left inset.</param>
     /// <param name="top">The top inset.</param>
     /// <param name="right">The right inset.</param>
-    /// <param name="height">The label height.</param>
+    /// <param name="height">The control height.</param>
     private static void SetTopStretch(RectTransform rect, int left, int top, int right, int height)
     {
         rect.anchorMin = new Vector2(0, 1);

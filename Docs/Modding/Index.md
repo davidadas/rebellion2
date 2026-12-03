@@ -297,8 +297,8 @@ The **Advanced** tab lets you edit the layout XML. Zero offsets restore the gene
 ### Shared interfaces
 
 In **Interfaces > Planet sector window**, use **Shared layout** to place the Swap and Close
-buttons and set the background color. Use **Faction artwork** to edit the sector icons and
-overlays for the selected theme.
+buttons and set a solid color or background image. Use **Faction artwork** to edit the
+sector icons and overlays for the selected theme.
 
 **Planet window header** and **Confirmation window** also apply to all factions. Drag a control
 in the preview to move it, or select it and use the arrow keys or WASD.
@@ -310,6 +310,9 @@ from the assigned video. Use **Replace** to choose a new video and the preview d
 it fullscreen at a supported resolution. Click during playback to return to the editor.
 
 ### Faction and neutral themes
+
+Set **Faction icon** in the faction's **Identity** section to use the same image in the editor,
+save lists, and custom game presets.
 
 In the Content Pack Editor, open a faction's **Colors** tab to set its primary
 color, selected menu text color, and individual interface tints. **Reset colors**
@@ -323,8 +326,8 @@ movable artwork directly, or hold Alt (Option on Mac) and drag to move a custom
 galaxy background. **Fit to view** restores the full scene.
 
 Open a faction's **Messages** tab to find and edit its starting messages.
-Use **Factions > Neutral** for the neutral theme, **Galaxy > Map icons** for neutral star
-markers, and the corresponding page under **Missions** for mission and research artwork.
+In **Galaxy > Map markers**, choose a theme to edit the galaxy stars, unexplored marker, and
+faction headquarters badge. Find mission and research artwork under **Missions**.
 
 ### Unit artwork
 

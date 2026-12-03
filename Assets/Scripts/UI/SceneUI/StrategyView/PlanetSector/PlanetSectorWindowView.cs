@@ -113,7 +113,8 @@ public sealed class PlanetSectorWindowView : MonoBehaviour
     /// Applies pack-wide sector chrome and restores the prefab defaults for unset values.
     /// </summary>
     /// <param name="layout">The optional presentation overrides.</param>
-    public void ApplyLayout(PlanetSectorWindowLayout layout)
+    /// <param name="backgroundTexture">The resolved background image, when configured.</param>
+    public void ApplyLayout(PlanetSectorWindowLayout layout, Texture2D backgroundTexture = null)
     {
         if (background != null)
         {
@@ -127,7 +128,8 @@ public sealed class PlanetSectorWindowView : MonoBehaviour
                 )
             )
                 color = new Color(configured.r, configured.g, configured.b, color.a);
-            background.color = color;
+            background.texture = backgroundTexture;
+            background.color = backgroundTexture != null ? Color.white : color;
         }
 
         if (swapButton != null)
