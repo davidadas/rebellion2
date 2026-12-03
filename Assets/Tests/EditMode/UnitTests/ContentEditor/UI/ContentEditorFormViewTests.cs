@@ -1710,6 +1710,30 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.IsFalse(project.IsDirty);
         }
 
+        [Test]
+        public void Render_FactionIcon_PlacesPickerWithIdentityFields()
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find("factions/Alliance"));
+            RenderSection("General");
+            Canvas.ForceUpdateCanvases();
+
+            ContentEditorFieldView[] fields =
+                view.GetComponentsInChildren<ContentEditorFieldView>();
+            ContentEditorFieldView icon = fields.Single(control =>
+                control.Field.MemberName == nameof(ContentFactionDefinition.EditorIconImagePath)
+            );
+            ContentEditorFieldView headquarters = fields.Single(control =>
+                control.Field.MemberName == "HQInstanceID"
+            );
+            RectInt iconBounds = UILayout.GetSourceRect((RectTransform)icon.transform);
+            RectInt headquartersBounds = UILayout.GetSourceRect(
+                (RectTransform)headquarters.transform
+            );
+            Assert.That(iconBounds.yMax, Is.LessThan(headquartersBounds.yMin));
+        }
+
         [TestCase("RefinementMultiplier")]
         [TestCase("ResourceProcessingPointsPerFacility")]
         public void Render_FactionEconomyRules_ShowsHelpInsideEachFieldRow(string member)

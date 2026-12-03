@@ -5408,6 +5408,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             headingIndex = 0,
             imageIndex = 0;
         bool factionPage = selectedPage.Key.StartsWith("factions/", StringComparison.Ordinal);
+        bool factionIdentity = factionPage && section == "General";
         bool collection = factionPage && section == "Ship names";
         if (collection)
         {
@@ -5481,7 +5482,11 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                         || ContentEditorContentSections.FactionSection(field) == section
                     )
                 )
-                .GroupBy(field => field.Record)
+                .GroupBy(field =>
+                    factionIdentity && field.Record.Kind == "Faction"
+                        ? selectedPage.Record
+                        : field.Record
+                )
         )
         {
             ContentPackEditorRecord record = group.Key;
@@ -5519,7 +5524,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 y += 24;
                 continue;
             }
-            if (factionPage && section == "General" && record.Kind == "Faction")
+            if (factionIdentity && record.Kind == "Faction")
             {
                 y = PlaceInspectorFields(
                     group,

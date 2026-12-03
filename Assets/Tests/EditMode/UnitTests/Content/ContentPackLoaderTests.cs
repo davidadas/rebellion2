@@ -1025,6 +1025,50 @@ namespace Rebellion.Tests.Content
             );
         }
 
+        [TestCase("Pack/Assets/faction-icon", "Pack/Assets/faction-icon")]
+        [TestCase(null, "Pack/Assets/save-badge")]
+        public void OpenExact_FactionIcon_UsesSharedLogoOrThemeBadge(string icon, string expected)
+        {
+            string contentRoot = Path.Combine(Path.GetTempPath(), "faction-icon-" + Guid.NewGuid());
+            try
+            {
+                ContentPack fixture = TestPackFixture.Install(contentRoot);
+                const string factionPath = "Factions/Empire/faction.xml";
+                string manifestPath = Path.Combine(fixture.PackRootPath, factionPath);
+                XDocument manifest = XDocument.Load(manifestPath);
+                manifest.Root.SetElementValue(
+                    nameof(ContentFactionDefinition.EditorIconImagePath),
+                    icon
+                );
+                manifest.Save(manifestPath);
+
+                string themePath = Path.Combine(
+                    fixture.PackRootPath,
+                    "Factions/Empire/Strategy/UI/theme.xml"
+                );
+                XDocument theme = XDocument.Load(themePath);
+                theme
+                    .Root.Element(nameof(FactionTheme))
+                    .SetElementValue(
+                        nameof(FactionTheme.SavedGameSlotIconImagePath),
+                        "Pack/Assets/save-badge"
+                    );
+                theme.Save(themePath);
+
+                ContentPack pack = ContentPackLoader.OpenExact(
+                    contentRoot,
+                    fixture.Definition.ID,
+                    fixture.Scenario.ID,
+                    null
+                );
+                Assert.That(pack.GetFactionIconImagePath("FNEMP1"), Is.EqualTo(expected));
+            }
+            finally
+            {
+                Directory.Delete(contentRoot, true);
+            }
+        }
+
         [Test]
         public void OpenExact_ClientOnlyTheme_AppliesLocalTheme()
         {
