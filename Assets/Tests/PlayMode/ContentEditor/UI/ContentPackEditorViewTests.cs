@@ -23,11 +23,11 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .Single(input => input.name == "Search");
             ContentEditorNavigation navigation = new();
             navigation.Render(project.GetCatalogs());
-            var pages = navigation
-                .Find("interfaces")
-                .Children.SelectMany(node =>
-                    node.Record == null ? node.Children : new[] { node }.AsEnumerable()
-                );
+            var pages = navigation.Find("interfaces").Children;
+            Assert.That(
+                pages.Select(page => page.Caption),
+                Does.Contain("Finder window (encyclopedia)")
+            );
             foreach (ContentEditorTreeNode page in pages)
             {
                 search.text = page.Caption;

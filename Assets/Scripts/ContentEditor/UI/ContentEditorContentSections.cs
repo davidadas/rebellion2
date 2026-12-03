@@ -287,7 +287,7 @@ internal static class ContentEditorContentSections
         {
             "Advisor" => "Advisor report window",
             "Combat" => "Combat preview",
-            "Encyclopedia" => "Galactic encyclopedia",
+            "Encyclopedia" => "Finder window (encyclopedia)",
             "Facilities and construction" => "Facilities and construction windows",
             "Galactic information" => "Galactic information window",
             "Messages" => "Messages window",

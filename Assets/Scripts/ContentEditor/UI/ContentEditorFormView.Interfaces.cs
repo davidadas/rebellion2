@@ -515,20 +515,26 @@ public sealed partial class ContentEditorFormView
     }
 
     /// <summary>
-    /// Offers both the composed window panels and the selected image by itself.
+    /// Uses the page's fixed mode or offers the panels supported by a multi-view interface.
     /// </summary>
     /// <returns>The preview choices for this interface.</returns>
-    private IReadOnlyList<string> GetInterfacePanels() => (
-            selectedPage.InterfacePanel is string panel ? new[] { panel }
-            : selectedPage.InterfaceCategory == "Planet sector" ? new[] { "SectorPreview" }
-            : selectedPage.InterfaceCategory == "Messages"
-                ? new[]
-                {
-                    ContentEditorArtworkWindowPreview.MessagesWindowName,
-                    ContentEditorArtworkWindowPreview.MissionResponsePanelName,
-                }
-            : artworkWindowPreview.GetWindowNames(selectedPage.InterfaceCategory)
-        ).Append("Artwork").ToArray();
+    private IReadOnlyList<string> GetInterfacePanels()
+    {
+        if (selectedPage.InterfacePanel is string panel)
+            return new[] { panel };
+
+        IReadOnlyList<string> windows = selectedPage.InterfaceCategory switch
+        {
+            "Planet sector" => new[] { "SectorPreview" },
+            "Messages" => new[]
+            {
+                ContentEditorArtworkWindowPreview.MessagesWindowName,
+                ContentEditorArtworkWindowPreview.MissionResponsePanelName,
+            },
+            _ => artworkWindowPreview.GetWindowNames(selectedPage.InterfaceCategory),
+        };
+        return windows.Append("Artwork").ToArray();
+    }
 
     /// <summary>
     /// Gives panel choices the names visible to the author.

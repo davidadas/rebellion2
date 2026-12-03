@@ -1441,7 +1441,7 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
         string previewPanel
     )
     {
-        var (_, mode, alternate) = ContentEditorArtworkWindowPreview.FinderPanels.FirstOrDefault(
+        var (_, _, mode, alternate) = ContentEditorArtworkWindowPreview.FinderPanels.FirstOrDefault(
             entry => entry.Name == previewPanel
         );
         FinderWindowTheme finderTheme = theme.StrategyWindows?.Finder;

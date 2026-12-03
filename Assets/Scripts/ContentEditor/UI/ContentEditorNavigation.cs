@@ -268,18 +268,17 @@ public sealed class ContentEditorNavigation
                 if (category == "Galactic information" && interfaceThemes.Length > 0)
                 {
                     string pageKey = ContentEditorContentSections.GetInterfacePageKey(category);
-                    ContentEditorTreeNode finders = new("interfaces/finders", "Finder windows", 1);
                     foreach (var panel in ContentEditorArtworkWindowPreview.FinderPanels)
                     {
                         string key =
                             panel.Mode == FinderMode.Systems
                                 ? pageKey
                                 : pageKey + "/" + panel.Name.ToLowerInvariant().Replace(' ', '-');
-                        finders.Children.Add(
+                        interfaces.Children.Add(
                             new ContentEditorTreeNode(
                                 key,
-                                panel.Name,
-                                2,
+                                $"Finder window ({panel.Subject})",
+                                1,
                                 pack.DocumentRecord,
                                 pack,
                                 categoryFields,
@@ -289,11 +288,11 @@ public sealed class ContentEditorNavigation
                             )
                         );
                     }
-                    interfaces.Children.Add(finders);
                     continue;
                 }
                 bool planetSector = category == ContentEditorContentSections.PlanetSectorCategory;
-                if (categoryFields.Length == 0 && !planetSector)
+                bool encyclopedia = category == "Encyclopedia" && interfaceThemes.Length > 0;
+                if (categoryFields.Length == 0 && !planetSector && !encyclopedia)
                     continue;
                 interfaces.Children.Add(
                     new ContentEditorTreeNode(
@@ -304,7 +303,9 @@ public sealed class ContentEditorNavigation
                         pack,
                         categoryFields,
                         interfaceThemes,
-                        interfaceCategory: categoryFields.Length == 0 ? null : category
+                        interfaceCategory: categoryFields.Length > 0 || encyclopedia
+                            ? category
+                            : null
                     )
                 );
             }

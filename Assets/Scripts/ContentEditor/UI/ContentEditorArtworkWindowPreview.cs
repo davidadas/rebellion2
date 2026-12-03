@@ -43,14 +43,19 @@ public sealed class ContentEditorArtworkWindowPreview
     internal const string MissionResponsePanelName = "Mission response";
     public const string PlanetHeaderWindowName = "PlanetWindowShell";
 
-    internal static readonly (string Name, FinderMode Mode, bool Alternate)[] FinderPanels =
+    internal static readonly (
+        string Name,
+        string Subject,
+        FinderMode Mode,
+        bool Alternate
+    )[] FinderPanels =
     {
-        ("System finder", FinderMode.Systems, false),
-        ("Fleet finder", FinderMode.Fleets, false),
-        ("Ship finder", FinderMode.Fleets, true),
-        ("Troop finder", FinderMode.Troops, false),
-        ("Officer finder", FinderMode.Personnel, false),
-        ("Special forces finder", FinderMode.Personnel, true),
+        ("System finder", "systems", FinderMode.Systems, false),
+        ("Fleet finder", "fleets", FinderMode.Fleets, false),
+        ("Ship finder", "ships", FinderMode.Fleets, true),
+        ("Troop finder", "troops", FinderMode.Troops, false),
+        ("Officer finder", "officers", FinderMode.Personnel, false),
+        ("Special forces finder", "special forces", FinderMode.Personnel, true),
     };
 
     private static readonly IReadOnlyDictionary<string, string[]> _windowNames = new Dictionary<

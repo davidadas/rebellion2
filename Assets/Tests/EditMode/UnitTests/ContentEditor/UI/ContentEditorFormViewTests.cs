@@ -3565,10 +3565,13 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
         }
 
-        [TestCase("Fleet finder", "Fleet Finder")]
-        [TestCase("Officer finder", "Personnel Finder")]
-        [TestCase("Special forces finder", "Special Forces Finder")]
-        public void Render_FinderPage_ShowsTheNamedGameplayMode(string panel, string title)
+        [TestCase("systems", "Planetary System Finder")]
+        [TestCase("fleets", "Fleet Finder")]
+        [TestCase("ships", "Ship Finder")]
+        [TestCase("troops", "Troop Finder")]
+        [TestCase("officers", "Personnel Finder")]
+        [TestCase("special forces", "Special Forces Finder")]
+        public void Render_FinderPage_OpensTheGameplayModeDirectly(string subject, string title)
         {
             ConfigureInterfaceWindow(
                 "Galactic information",
@@ -3584,9 +3587,16 @@ namespace Rebellion.Tests.ContentEditor.UI
             navigation.Render(project.GetCatalogs());
 
             SelectPage(
-                navigation.Find("interfaces/finders").Children.Single(node => node.Caption == panel)
+                navigation
+                    .Find("interfaces")
+                    .Children.Single(node => node.Caption == $"Finder window ({subject})")
             );
 
+            Assert.That(
+                view.GetComponentsInChildren<TMP_Dropdown>()
+                    .Any(control => control.name == "InterfacePanel"),
+                Is.False
+            );
             FinderWindowView finder = view.GetComponentInChildren<FinderWindowView>();
             Assert.That(
                 finder.GetComponentsInChildren<TMP_Text>().Any(label => label.text == title),
