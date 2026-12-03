@@ -147,6 +147,35 @@ namespace Rebellion.Tests.UI.Components.SelectableList
         }
 
         [Test]
+        public void Render_ViewportOnly_ReusesRowsAfterScrolling()
+        {
+            var list = CreateList(viewportOnly: true);
+            FinderWindowRowRenderData[] rows = Enumerable
+                .Range(0, 600)
+                .Select(index => new FinderWindowRowRenderData(
+                    index.ToString(),
+                    $"Result {index}",
+                    false,
+                    Array.Empty<string>()
+                ))
+                .ToArray();
+
+            list.Render(rows, 600 * 25, 25, true, 25, RenderRow);
+            FinderWindowRowView first = list.Rows[0];
+            Assert.LessOrEqual(
+                list.Rows.Count,
+                Mathf.CeilToInt(_scrollArea.ViewportHeight / 25) + 3
+            );
+
+            _scrollArea.VerticalNormalizedPosition = 0;
+
+            Assert.AreSame(first, list.Rows[0]);
+            FinderWindowRowView last = list.Rows.Single(row => row.Index == 599);
+            Assert.AreEqual("599", last.RowId);
+            Assert.AreEqual(599 * 25, GetSourceRect(last).y);
+        }
+
+        [Test]
         public void Hide_RenderedRows_HidesEveryCachedView()
         {
             SelectableListView<FinderWindowRowView, FinderWindowRowRenderData> list = CreateList();
@@ -198,13 +227,207 @@ namespace Rebellion.Tests.UI.Components.SelectableList
             Assert.AreEqual(0, selectionCount);
         }
 
+        [Test]
+        public void Render_ScrolledPastFocusedRow_ArrowKeySelectsNextItem()
+        {
+            EventSystem previous = EventSystem.current;
+            var host = new GameObject("List input events", typeof(EditModeEventSystem));
+            EventSystem events = host.GetComponent<EventSystem>();
+            EventSystem.current = events;
+            try
+            {
+                string selected = null;
+                var list = CreateList((row, _) => selected = row.RowId, viewportOnly: true);
+                var data = Enumerable
+                    .Range(0, 100)
+                    .Select(i => new FinderWindowRowRenderData(
+                        i.ToString(),
+                        $"Result {i}",
+                        false,
+                        Array.Empty<string>()
+                    ))
+                    .ToArray();
+                list.Render(data, data.Length * 25, 25, true, 25, RenderRow);
+                list.Rows[0]
+                    .OnPointerDown(
+                        new PointerEventData(events) { button = PointerEventData.InputButton.Left }
+                    );
+                Assert.AreEqual("0", selected);
+                Assert.AreSame(list.Rows[0].gameObject, events.currentSelectedGameObject);
+                _scrollArea.VerticalNormalizedPosition = 0f;
+
+                ExecuteEvents.Execute(
+                    events.currentSelectedGameObject,
+                    new AxisEventData(events) { moveDir = MoveDirection.Down },
+                    ExecuteEvents.moveHandler
+                );
+
+                Assert.AreEqual(
+                    "1",
+                    selected,
+                    "The arrow key should still advance the list selection after scrolling."
+                );
+                list.Clear();
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(host);
+                if (previous != null)
+                    EventSystem.current = previous;
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Render_ScrollDuringDisclosureInput_PreservesItsBranch(bool keyboardSubmit)
+        {
+            EventSystem previous = EventSystem.current;
+            var host = new GameObject("List input events", typeof(EditModeEventSystem));
+            EventSystem events = host.GetComponent<EventSystem>();
+            EventSystem.current = events;
+            GameObject editor = UIComponentTestHelper.InstantiatePrefab(
+                "Assets/Prefabs/UI/ContentPackEditor/ContentPackEditorRoot.prefab"
+            );
+            try
+            {
+                var template = editor
+                    .GetComponentsInChildren<ContentEditorRecordRowView>(true)
+                    .Single(item => item.name == "RecordTemplate");
+                var list = new SelectableListView<
+                    ContentEditorRecordRowView,
+                    ContentEditorTreeNode
+                >(_scrollArea, template, "BranchRow", null, null, viewportOnly: true);
+                string toggled = null;
+                var data = Enumerable
+                    .Range(0, 100)
+                    .Select(i =>
+                    {
+                        var node = new ContentEditorTreeNode("branch-" + i, "Branch " + i, 0);
+                        node.Children.Add(new ContentEditorTreeNode("child-" + i, "Child " + i, 1));
+                        return node;
+                    })
+                    .ToArray();
+                list.Render(
+                    data,
+                    data.Length * 36,
+                    36,
+                    true,
+                    36,
+                    (row, node, index) =>
+                        row.Render(
+                            node,
+                            index,
+                            false,
+                            true,
+                            null,
+                            expanded => toggled = expanded.Key
+                        )
+                );
+                float maxOffset = data.Length * 36 - _scrollArea.ViewportHeight;
+                _scrollArea.VerticalNormalizedPosition = 1f - 72.25f / maxOffset;
+                var pressedRow = list.Rows.Single(row => row.Index == 3);
+                var button = pressedRow.GetComponentInChildren<UnityEngine.UI.Button>();
+                string pressedKey = pressedRow.Node.Key;
+                float pressedTop =
+                    UILayout.GetSourceRect(pressedRow.transform as RectTransform).y
+                    - _scrollArea.ContentRoot.anchoredPosition.y;
+                var pointer = new PointerEventData(events)
+                {
+                    button = PointerEventData.InputButton.Left,
+                };
+                button.OnPointerDown(pointer);
+                Assert.AreSame(button.gameObject, events.currentSelectedGameObject);
+                if (keyboardSubmit)
+                {
+                    button.OnPointerUp(pointer);
+                    button.OnPointerClick(pointer);
+                    Assert.AreEqual(pressedKey, toggled);
+                    toggled = null;
+                }
+
+                _scrollArea.VerticalNormalizedPosition = 1f - 108.25f / maxOffset;
+
+                if (keyboardSubmit)
+                    ExecuteEvents.Execute(
+                        events.currentSelectedGameObject,
+                        new BaseEventData(events),
+                        ExecuteEvents.submitHandler
+                    );
+                else
+                {
+                    button.OnPointerUp(pointer);
+                    float releasedTop =
+                        UILayout.GetSourceRect(pressedRow.transform as RectTransform).y
+                        - _scrollArea.ContentRoot.anchoredPosition.y;
+                    if (Mathf.Abs(pressedTop - releasedTop) < 0.5f)
+                        button.OnPointerClick(pointer);
+                }
+
+                if (keyboardSubmit)
+                    Assert.AreEqual(pressedKey, toggled);
+                else
+                    Assert.IsNull(toggled);
+                list.Clear();
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(editor);
+                UnityEngine.Object.DestroyImmediate(host);
+                if (previous != null)
+                    EventSystem.current = previous;
+            }
+        }
+
+        [Test]
+        public void Render_DestroyedFocusTarget_RefreshesVisibleRows()
+        {
+            EventSystem previous = EventSystem.current;
+            var host = new GameObject("List input events", typeof(EditModeEventSystem));
+            EventSystem events = host.GetComponent<EventSystem>();
+            EventSystem.current = events;
+            try
+            {
+                var list = CreateList(viewportOnly: true);
+                var data = Enumerable
+                    .Range(0, 100)
+                    .Select(i => new FinderWindowRowRenderData(
+                        i.ToString(),
+                        $"Result {i}",
+                        false,
+                        Array.Empty<string>()
+                    ))
+                    .ToArray();
+                list.Render(data, data.Length * 25, 25, true, 25, RenderRow);
+                var transient = new GameObject("Dismissed focus target");
+                events.SetSelectedGameObject(transient);
+                UnityEngine.Object.DestroyImmediate(transient);
+                Assert.IsTrue(events.currentSelectedGameObject == null);
+                Assert.IsFalse(ReferenceEquals(events.currentSelectedGameObject, null));
+
+                Assert.DoesNotThrow(() => _scrollArea.VerticalNormalizedPosition = 0f);
+                Assert.IsTrue(list.Rows.Any(row => row.Index == 99));
+                list.Clear();
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(host);
+                if (previous != null)
+                    EventSystem.current = previous;
+            }
+        }
+
+        [ExecuteAlways]
+        private sealed class EditModeEventSystem : EventSystem { }
+
         /// <summary>
         /// Creates list.
         /// </summary>
         /// <param name="rowSelected">The row selected.</param>
+        /// <param name="viewportOnly">Whether to limit instantiation to the visible range.</param>
         /// <returns>The created list.</returns>
         private SelectableListView<FinderWindowRowView, FinderWindowRowRenderData> CreateList(
-            Action<FinderWindowRowView, PointerEventData> rowSelected = null
+            Action<FinderWindowRowView, PointerEventData> rowSelected = null,
+            bool viewportOnly = false
         )
         {
             return new SelectableListView<FinderWindowRowView, FinderWindowRowRenderData>(
@@ -212,7 +435,8 @@ namespace Rebellion.Tests.UI.Components.SelectableList
                 _rowTemplate,
                 "SelectableRow",
                 rowSelected,
-                null
+                null,
+                viewportOnly: viewportOnly
             );
         }
 

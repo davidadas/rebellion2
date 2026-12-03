@@ -18,12 +18,6 @@ namespace Rebellion.Gameplay
     internal sealed class MissionResolver
     {
         private const double _percentScale = 100.0;
-        private static readonly MissionEncounterPhase[] _departureEncounterPhases =
-        {
-            MissionEncounterPhase.DepartureStart,
-            MissionEncounterPhase.DepartureComplete,
-        };
-
         private readonly GameRoot _game;
         private readonly IRandomNumberProvider _provider;
         private readonly MovementCommands _movementManager;
@@ -173,20 +167,24 @@ namespace Rebellion.Gameplay
                 .Distinct()
                 .ToList();
 
-            foreach (MissionEncounterPhase phase in _departureEncounterPhases)
+            foreach (MissionEncounterPhase phase in MissionQueries.DepartureEncounterPhases)
             {
                 foreach (Planet origin in origins)
                 {
                     List<IMissionParticipant> mainParticipants = mission
                         .GetMainParticipants()
-                        .Where(participant => participant.GetParentOfType<Planet>() == origin)
+                        .Where(participant =>
+                            MissionQueries.IsAtDepartureCheckpoint(participant, origin, phase)
+                        )
                         .ToList();
                     if (mainParticipants.Count == 0)
                         continue;
 
                     List<IMissionParticipant> decoys = mission
                         .GetDecoyParticipants()
-                        .Where(participant => participant.GetParentOfType<Planet>() == origin)
+                        .Where(participant =>
+                            MissionQueries.IsAtDepartureCheckpoint(participant, origin, phase)
+                        )
                         .ToList();
                     bool foiled = ResolveEncounter(
                         mission,

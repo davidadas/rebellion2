@@ -278,7 +278,8 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
                         string.IsNullOrEmpty(_statusMessage)
                         && _activeTab == OptionsMenuTab.Mods
                         && _bootstrap.ContentRecoveryMessage != null
-                    )
+                    ),
+                chatSoundsEnabled: _settingsSession.Audio.ChatSoundsEnabled
             )
         );
     }
@@ -672,6 +673,7 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
         target.TacticalToggleRequested += HandleTacticalToggle;
         target.GameplayToggleRequested += HandleGameplayToggle;
         target.AnalyticsToggleRequested += HandleAnalyticsToggle;
+        target.ChatSoundsToggleRequested += HandleChatSoundsToggle;
         target.UserInterfaceToggleRequested += HandleUserInterfaceToggle;
         target.IdleBarLocationRequested += HandleIdleBarLocationRequested;
         target.GameLaunchSpeedRequested += HandleGameLaunchSpeedRequested;
@@ -1327,6 +1329,15 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     }
 
     /// <summary>
+    /// Toggles received chat sounds and refreshes their displayed state.
+    /// </summary>
+    private void HandleChatSoundsToggle()
+    {
+        _settingsSession.ToggleChatSounds();
+        MarkDirty();
+    }
+
+    /// <summary>
     /// Toggles analytics collection and marks settings dirty.
     /// </summary>
     private void HandleAnalyticsToggle()
@@ -1408,7 +1419,7 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     }
 
     /// <summary>
-    /// Steps one staged HDRP graphics setting.
+    /// Steps one staged URP graphics setting.
     /// </summary>
     /// <param name="setting">The graphics setting to change.</param>
     /// <param name="delta">The step direction.</param>
@@ -1457,6 +1468,7 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
         destroyed.TacticalToggleRequested -= HandleTacticalToggle;
         destroyed.GameplayToggleRequested -= HandleGameplayToggle;
         destroyed.AnalyticsToggleRequested -= HandleAnalyticsToggle;
+        destroyed.ChatSoundsToggleRequested -= HandleChatSoundsToggle;
         destroyed.UserInterfaceToggleRequested -= HandleUserInterfaceToggle;
         destroyed.IdleBarLocationRequested -= HandleIdleBarLocationRequested;
         destroyed.GameLaunchSpeedRequested -= HandleGameLaunchSpeedRequested;

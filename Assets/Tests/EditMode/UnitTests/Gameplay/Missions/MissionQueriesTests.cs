@@ -910,6 +910,60 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(100, odds.FoilProbability, 0.001);
         }
 
+        [TestCase(false, false, false, 50)]
+        [TestCase(true, false, false, 0)]
+        [TestCase(false, true, false, 50)]
+        [TestCase(true, true, false, 0)]
+        [TestCase(false, false, true, 50)]
+        [TestCase(true, false, true, 0)]
+        public void GetMissionOdds_DepartureFromHostileSystem_CountsGroundDetectorsForSurfaceTeam(
+            bool aboardShip,
+            bool includePersonnelLoss,
+            bool withDecoy,
+            double expectedFoil
+        )
+        {
+            var (game, origin, target, spy, queries) = BuildMissionOddsScene("empire");
+            origin.OwnerInstanceID = "rebels";
+            Regiment detector = CreateCompletedRegiment("detector", "rebels");
+            detector.DetectionRating = 100;
+            game.AttachNode(detector, origin);
+
+            Fleet fleet = EntityFactory.CreateFleet("departure-fleet", "empire");
+            CapitalShip ship = new CapitalShip
+            {
+                InstanceID = "departure-ship",
+                OwnerInstanceID = "empire",
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            game.AttachNode(fleet, origin);
+            game.AttachNode(ship, fleet);
+            if (aboardShip)
+                game.MoveNode(spy, ship);
+
+            List<IMissionParticipant> decoys = new();
+            if (withDecoy)
+            {
+                Officer decoy = EntityFactory.CreateOfficer("decoy", "empire");
+                game.AttachNode(decoy, ship);
+                decoys.Add(decoy);
+            }
+
+            SetFoilTable(game, new Dictionary<int, int> { { -1000, 50 } });
+            SetDecoyTable(game, new Dictionary<int, int> { { -1000, 100 } });
+            MissionOdds odds = queries.GetMissionOdds(
+                CreateContext(
+                    EspionageMission.MissionTypeID,
+                    new List<IMissionParticipant> { spy },
+                    decoys,
+                    target
+                ),
+                includePersonnelLoss: includePersonnelLoss
+            );
+
+            Assert.That(odds.FoilProbability, Is.EqualTo(expectedFoil).Within(0.001));
+        }
+
         [Test]
         public void GetMissionOdds_ValidMission_DoesNotStartMission()
         {

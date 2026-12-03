@@ -49,11 +49,15 @@ internal sealed class ContentPackEditorHistory : IDisposable
     /// Includes a newly authored document in subsequent reversible edits.
     /// </summary>
     /// <param name="document">The project-owned document.</param>
-    internal void Track(ContentPackEditorDocument document)
+    /// <param name="saved">The save point of an already reapplied draft, when present.</param>
+    internal void Track(
+        ContentPackEditorDocument document,
+        ContentPackEditorDocumentState saved = null
+    )
     {
         VerifyActive();
         documents.Add(document);
-        savedDocuments.Add(document, document.CaptureState());
+        savedDocuments.Add(document, saved ?? document.CaptureState());
         document.StateChanged += Record;
     }
 
@@ -82,14 +86,18 @@ internal sealed class ContentPackEditorHistory : IDisposable
     /// <summary>
     /// Restores the last successful save while retaining the workspace if any file cannot be restored.
     /// </summary>
-    internal void DiscardChanges()
+    /// <param name="keepArtworkOnDisk">Whether to leave applied artwork at its disk revision.</param>
+    internal void DiscardChanges(bool keepArtworkOnDisk)
     {
         VerifyActive();
         if (depth != 0)
             throw new InvalidOperationException(
                 "Finish the current edit before discarding changes."
             );
-        RestoreSavedAssets();
+        if (keepArtworkOnDisk)
+            assets.Clear();
+        else
+            RestoreSavedAssets();
         restoring = true;
         try
         {
@@ -104,6 +112,39 @@ internal sealed class ContentPackEditorHistory : IDisposable
         redo.Clear();
         pending.Clear();
         pendingFiles.Clear();
+    }
+
+    /// <summary>
+    /// Adopts reloaded documents while retaining the save points of other open documents.
+    /// </summary>
+    /// <param name="reloaded">The working documents after selecting the disk version.</param>
+    /// <param name="savePoints">The saved states before reapplying drafts to new sources.</param>
+    internal void ReloadDocuments(
+        IReadOnlyList<ContentPackEditorDocument> reloaded,
+        IReadOnlyDictionary<ContentPackEditorDocument, ContentPackEditorDocumentState> savePoints
+    )
+    {
+        VerifyActive();
+        if (depth != 0)
+            throw new InvalidOperationException("Finish the current edit before reloading.");
+        foreach (
+            ContentPackEditorDocument document in documents
+                .Where(document => !reloaded.Contains(document))
+                .ToArray()
+        )
+        {
+            document.StateChanged -= Record;
+            documents.Remove(document);
+            savedDocuments.Remove(document);
+        }
+        foreach (ContentPackEditorDocument document in reloaded)
+            if (!savedDocuments.ContainsKey(document))
+                Track(document, savePoints?.GetValueOrDefault(document));
+
+        // A disk document can reference any applied artwork. Adopt its current files as-is.
+        assets.Clear();
+        undo.Clear();
+        redo.Clear();
     }
 
     /// <summary>
@@ -204,6 +245,50 @@ internal sealed class ContentPackEditorHistory : IDisposable
         if (depth++ == 0)
             description = name;
         return new EditScope(this);
+    }
+
+    /// <summary>
+    /// Applies a complete edit or restores its prior file and document revisions.
+    /// </summary>
+    /// <param name="name">The user-facing edit description.</param>
+    /// <param name="apply">The changes to apply together.</param>
+    /// <param name="documentsRestored">Rebinds catalog records when document revisions were restored.</param>
+    internal void ApplyEdit(string name, Action apply, Action documentsRestored)
+    {
+        if (depth != 0)
+            throw new InvalidOperationException(
+                "Finish the current edit before replacing artwork."
+            );
+        using (BeginEdit(name))
+        {
+            try
+            {
+                apply();
+            }
+            catch (Exception failure)
+            {
+                Edit edit = CapturePendingEdit();
+                try
+                {
+                    RestoreEdit(edit, false);
+                }
+                catch (Exception restoreFailure)
+                {
+                    throw new IOException(
+                        failure.Message
+                            + " The partial edit could not be restored. "
+                            + restoreFailure.Message,
+                        new AggregateException(failure, restoreFailure)
+                    );
+                }
+
+                pending.Clear();
+                pendingFiles.Clear();
+                if (edit.Changes.Count > 0)
+                    documentsRestored();
+                throw;
+            }
+        }
     }
 
     /// <summary>
@@ -315,19 +400,25 @@ internal sealed class ContentPackEditorHistory : IDisposable
             return;
         if (--depth != 0)
             return;
-        Change[] changes = pending
-            .Values.Where(change => !change.Before.Matches(change.After))
-            .ToArray();
+        Edit edit = CapturePendingEdit();
         pending.Clear();
-        ContentEditorAssetChange[] files = pendingFiles
-            .Values.Where(change => change.HasChanges)
-            .ToArray();
         pendingFiles.Clear();
-        if (changes.Length == 0 && files.Length == 0)
+        if (edit.Changes.Count == 0 && edit.Files.Count == 0)
             return;
-        undo.Push(new Edit(description, changes, files));
+        undo.Push(edit);
         redo.Clear();
     }
+
+    /// <summary>
+    /// Captures the effective changes pending in the current edit.
+    /// </summary>
+    /// <returns>The document and file revisions changed by the edit.</returns>
+    private Edit CapturePendingEdit() =>
+        new(
+            description,
+            pending.Values.Where(change => !change.Before.Matches(change.After)).ToArray(),
+            pendingFiles.Values.Where(change => change.HasChanges).ToArray()
+        );
 
     /// <summary>
     /// Moves one complete edit between the history stacks and restores its document text.
@@ -346,6 +437,19 @@ internal sealed class ContentPackEditorHistory : IDisposable
         if (source.Count == 0)
             return false;
         Edit edit = source.Peek();
+        RestoreEdit(edit, forward);
+        source.Pop();
+        destination.Push(edit);
+        return true;
+    }
+
+    /// <summary>
+    /// Restores a complete edit without moving the history stacks.
+    /// </summary>
+    /// <param name="edit">The affected file and document revisions.</param>
+    /// <param name="forward">Whether to restore the resulting state.</param>
+    private void RestoreEdit(Edit edit, bool forward)
+    {
         foreach (ContentEditorAssetChange file in edit.Files)
             file.Verify(forward);
         restoring = true;
@@ -379,9 +483,6 @@ internal sealed class ContentPackEditorHistory : IDisposable
         {
             restoring = false;
         }
-        source.Pop();
-        destination.Push(edit);
-        return true;
     }
 
     /// <summary>

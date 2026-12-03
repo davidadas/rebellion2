@@ -50,6 +50,33 @@ public sealed class EncyclopediaIndexPanelView : MonoBehaviour
     private bool renderedAnyRows;
     private SelectableListView<EncyclopediaWindowRowView, EncyclopediaWindowRowRenderData> rowsList;
 
+    private readonly Dictionary<RectTransform, RectInt> layoutDefaults = new();
+    private readonly Dictionary<
+        TMP_Text,
+        (TextOverflowModes Overflow, TextWrappingModes Wrapping)
+    > textDefaults = new();
+    private float? lineRightInset;
+
+    /// <summary>
+    /// Gets the editable content regions in window source coordinates.
+    /// </summary>
+    public IReadOnlyDictionary<string, RectInt> LayoutRegions =>
+        new Dictionary<string, RectInt>
+        {
+            [nameof(EncyclopediaContentLayout.SearchArea)] = UILayout.GetSourceRect(
+                (RectTransform)entryNameInputField.transform,
+                transform.parent
+            ),
+            [nameof(EncyclopediaContentLayout.IndexTitleArea)] = UILayout.GetSourceRect(
+                tabTitleTextField.rectTransform,
+                transform.parent
+            ),
+            [nameof(EncyclopediaContentLayout.IndexListArea)] = UILayout.GetSourceRect(
+                (RectTransform)rowsScrollArea.transform,
+                transform.parent
+            ),
+        };
+
     /// <summary>
     /// Raised when an index row requests the strategy context menu.
     /// </summary>
@@ -94,6 +121,40 @@ public sealed class EncyclopediaIndexPanelView : MonoBehaviour
             );
             return rowsList;
         }
+    }
+
+    /// <summary>
+    /// Applies optional content regions independently of the shared navigation controls.
+    /// </summary>
+    /// <param name="layout">The selected faction's content layout.</param>
+    public void ApplyContentLayout(EncyclopediaContentLayout layout)
+    {
+        lineRightInset ??=
+            rowsScrollArea.ViewportWidth
+            - UILayout.GetSourceRect(rowTextTemplate.rectTransform).xMax;
+        UILayout.ApplySourceLayout(
+            (RectTransform)entryNameInputField.transform,
+            layout?.SearchArea,
+            layoutDefaults,
+            transform.parent
+        );
+        UILayout.ApplyTextLayout(
+            tabTitleTextField,
+            layout?.IndexTitleArea,
+            layoutDefaults,
+            textDefaults,
+            transform.parent
+        );
+        rowsScrollArea.ApplySourceLayout(layout?.IndexListArea);
+        RectInt line = UILayout.ApplySourceLayout(
+            rowTextTemplate.rectTransform,
+            null,
+            layoutDefaults
+        );
+        rowTextTemplate.rectTransform.SetSizeWithCurrentAnchors(
+            RectTransform.Axis.Horizontal,
+            Mathf.Max(1, rowsScrollArea.ViewportWidth - line.x - lineRightInset.Value)
+        );
     }
 
     /// <summary>

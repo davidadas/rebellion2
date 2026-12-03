@@ -87,12 +87,64 @@ public sealed class ContentPackEditorProject : IDisposable
     /// <summary>
     /// Restores settings and artwork to their last successful save.
     /// </summary>
-    public void DiscardChanges()
+    public void DiscardChanges() => DiscardChanges(false);
+
+    /// <summary>
+    /// Discards editor settings after the user chooses how to handle applied artwork.
+    /// </summary>
+    /// <param name="keepArtworkOnDisk">Whether to keep current artwork files on disk.</param>
+    internal void DiscardChanges(bool keepArtworkOnDisk)
     {
         RestoreDocumentSave();
-        history.DiscardChanges();
+        history.DiscardChanges(keepArtworkOnDisk);
         catalogs = null;
         RefreshDefinition();
+    }
+
+    /// <summary>
+    /// Loads the file from disk and retains pending edits to other documents.
+    /// </summary>
+    /// <param name="document">The project-owned document to replace.</param>
+    /// <param name="diskDocuments">The loaded document and its refreshed registrations.</param>
+    /// <param name="definition">The pack definition when refreshing document registrations.</param>
+    internal void ReloadDocument(
+        ContentPackEditorDocument document,
+        IReadOnlyList<ContentPackEditorDocument> diskDocuments,
+        ContentPackDefinition definition = null
+    )
+    {
+        if (!documents.Contains(document))
+            throw new ArgumentException(
+                "The file is no longer open in this project.",
+                nameof(document)
+            );
+        Dictionary<ContentPackEditorDocument, ContentPackEditorDocumentState> savePoints = null;
+        List<ContentPackEditorDocument> updated;
+        if (definition == null)
+        {
+            ContentPackEditorDocument disk = diskDocuments.Single(item =>
+                item.Address == document.Address
+            );
+            updated = documents.ConvertAll(item => item == document ? disk : item);
+        }
+        else
+        {
+            var merged = diskDocuments.ToDictionary(item => item.Address, StringComparer.Ordinal);
+            foreach (ContentPackEditorDocument pending in documents)
+            {
+                if (pending == document || !pending.IsDirty)
+                    continue;
+                if (!merged.TryGetValue(pending.Address, out ContentPackEditorDocument fresh))
+                    merged[pending.Address] = pending;
+                else if (fresh != pending)
+                    (savePoints ??= new())[fresh] = fresh.ReapplyDraft(pending);
+            }
+            updated = merged.Values.ToList();
+        }
+        history.ReloadDocuments(updated, savePoints);
+        documents = updated;
+        Definition = definition ?? Definition;
+        catalogs = null;
     }
 
     /// <summary>
@@ -142,6 +194,24 @@ public sealed class ContentPackEditorProject : IDisposable
     public IDisposable BeginEdit(string description)
     {
         return history.BeginEdit(description);
+    }
+
+    /// <summary>
+    /// Applies a complete group of edits, restoring the original values if a change fails.
+    /// </summary>
+    /// <param name="description">The operation shown in the edit menu.</param>
+    /// <param name="apply">The changes to apply together.</param>
+    internal void ApplyEdit(string description, Action apply)
+    {
+        history.ApplyEdit(
+            description,
+            apply,
+            () =>
+            {
+                catalogs = null;
+                RefreshDefinition();
+            }
+        );
     }
 
     /// <summary>
@@ -247,6 +317,42 @@ public sealed class ContentPackEditorProject : IDisposable
                 field.SetValue(value);
             LinkRulesOverride(field.Document);
         }
+    }
+
+    /// <summary>
+    /// Shares one selected status image across every officer as one reversible document edit.
+    /// </summary>
+    /// <param name="source">The officer status image selected by the author.</param>
+    /// <returns>The number of officer definitions receiving this image.</returns>
+    public int ApplyOfficerStatusArtwork(ContentPackEditorField source)
+    {
+        RequireOwnedRecord(source.Record);
+        string artwork = ContentEditorUnitArtworkLayout.GetOfficerStatusArtworkName(source);
+        if (artwork == null)
+            throw new ArgumentException("Choose an officer status image.", nameof(source));
+        if (string.IsNullOrWhiteSpace(source.Value))
+            throw new ArgumentException("Choose an image first.", nameof(source));
+
+        string address = source.GetMediaAddress(source.Value);
+        ContentPackEditorField[] targets = GetCatalogs()
+            .SelectMany(catalog => catalog.Records)
+            .Where(record => record.Kind == "Officer")
+            .Select(record => record.GetField(source.MemberName))
+            .ToArray();
+        ContentFileResolver resolver = ContentPackLoader.CreateFolderResolver(
+            ContentRootPath,
+            PackRootPath,
+            Definition
+        );
+        foreach (ContentPackEditorField target in targets)
+            ValidateFieldValues(target, new[] { address }, resolver, null, null);
+        using (BeginEdit($"Apply {artwork} artwork to all officers"))
+            foreach (ContentPackEditorField target in targets)
+            {
+                target.SetValue(address);
+                LinkRulesOverride(target.Document);
+            }
+        return targets.Length;
     }
 
     /// <summary>
@@ -401,7 +507,7 @@ public sealed class ContentPackEditorProject : IDisposable
                 production.Container
             );
         }
-        field.Document.ResetSetting(field.XmlElement, field.XmlAttributeName, field.Container);
+        field.ResetToInherited();
     }
 
     /// <summary>
@@ -436,6 +542,29 @@ public sealed class ContentPackEditorProject : IDisposable
         using (BeginEdit(field.Name))
         {
             field.SetListValues(replacement);
+            LinkRulesOverride(field.Document);
+        }
+    }
+
+    /// <summary>
+    /// Removes one existing audio-list entry without requiring other stored clips to resolve.
+    /// </summary>
+    /// <param name="field">The project-owned audio list.</param>
+    /// <param name="index">The stored entry index, including any empty entries.</param>
+    internal void RemoveAudioClip(ContentPackEditorField field, int index)
+    {
+        RequireOwnedRecord(field.Record);
+        if (
+            !field.IsList
+            || field.IsMediaDirectory
+            || field.MediaType != ContentPackEditorMediaType.Audio
+        )
+            throw new ArgumentException("Choose an audio clip list.", nameof(field));
+        if (index < 0 || index >= field.Values.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        using (BeginEdit("Remove audio clip"))
+        {
+            field.SetListValues(field.Values.Where((_, position) => position != index).ToArray());
             LinkRulesOverride(field.Document);
         }
     }
@@ -1064,6 +1193,16 @@ public sealed class ContentPackEditorProject : IDisposable
             );
         if (XNode.DeepEquals(scope.Element, replacement))
             return source;
+        if (scope.IsAuthoredDocument)
+        {
+            ContentPackEditorDocument document = source.Catalog.Document;
+            using (BeginEdit(document.DisplayName))
+            {
+                document.RestoreText(text);
+                catalogs = null;
+            }
+            return GetCatalogs().Single(catalog => catalog.Document == document).DocumentRecord;
+        }
         XDocument candidate = XDocument.Parse(source.Catalog.Document.Text);
         XElement owner = ContentEditorXmlScope.FindInCopy(source.Element, candidate);
         XElement target = ContentEditorXmlScope.FindInCopy(scope.Element, candidate);

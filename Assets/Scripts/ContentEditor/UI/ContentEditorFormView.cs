@@ -4,6 +4,8 @@ using System.Globalization;
 using System.Linq;
 using System.Xml.Linq;
 using Rebellion.Game;
+using Rebellion.Game.Units;
+using Rebellion.SceneGraph;
 using Rebellion.Util.Logging;
 using Rebellion.Util.Serialization;
 using TMPro;
@@ -17,6 +19,8 @@ using UnityEngine.UI;
 public sealed partial class ContentEditorFormView : MonoBehaviour
 {
     private const string _defaultFactionArtworkCategory = "Planet sector";
+    private const int _inspectorPadding = 16;
+    private const int _previewMargin = 20;
 
     [SerializeField]
     private GameObject previewPane;
@@ -183,7 +187,10 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     private readonly List<CollectionEditorView> setupCollections = new();
     private readonly List<Button> setupUnitButtons = new();
     private readonly Dictionary<string, Button> illustrationReuseButtons = new();
+    private readonly Dictionary<string, Button> officerStatusApplyButtons = new();
     private Button artworkCutsButton;
+    private Button gameplayLayersButton;
+    private Button useSectorBackgroundColorButton;
     private UICheckboxView illustrationBackgroundToggle;
     private readonly Dictionary<string, int> setupTasks = new();
     private readonly Dictionary<string, int> setupEntries = new();
@@ -208,6 +215,9 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     public event Action<ContentPackEditorField> RemoveMessageRequested;
     public event Action<IReadOnlyList<ContentPackEditorField>> ClearFieldsRequested;
     public event Action<ContentPackEditorField> ImportRequested;
+    internal event Action<ContentPackEditorField> MediaReplacementRequested;
+    internal event Action<ContentPackEditorField, int> AudioClipRemovalRequested;
+    internal event Action<ContentPackEditorField> OfficerStatusArtworkRequested;
     public event Action<
         ContentPackEditorField,
         IReadOnlyList<ContentPackEditorField>
@@ -217,6 +227,10 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         ContentEditorArtworkEffect,
         bool
     > ArtworkEffectRequested;
+    internal event Action<
+        ContentPackEditorRecord,
+        ArtworkEffectPreviewFrame
+    > GameplayArtworkRequested;
     public event Action<ContentPackEditorField, string, Vector2Int?> PreviewRequested;
     public event Action<ContentPackEditorField> AssetEditRequested;
     public event Action<string> SectionRequested;
@@ -227,6 +241,10 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     public bool HasOpenChoice =>
         generationTask.IsExpanded
         || artworkViewSelector.IsExpanded
+        || interfaceScopeSelector.IsExpanded
+        || interfaceElementSelector.IsExpanded
+        || interfaceWindowSelector.IsExpanded
+        || interfaceStateSelector.IsExpanded
         || setupCollections.Any(view => view.gameObject.activeSelf && view.HasOpenChoice)
         || collectionDropdown.IsExpanded
         || shipDesignDropdown.IsExpanded
@@ -256,6 +274,15 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             || setupCollectionTemplate == null
             || setupUnitsTemplate == null
             || artworkViewSelector == null
+            || interfaceScopeSelector == null
+            || interfaceOpenButton == null
+            || interfaceSharedHeaderButton == null
+            || interfaceWorkspace == null
+            || interfaceElementSelector == null
+            || interfaceWindowSelector == null
+            || interfaceStateSelector == null
+            || interfacePaneButton == null
+            || interfaceGuides == null
             || artworkSectorPreview == null
             || artworkWindowPreview == null
             || artworkDisabledWindowPreview == null
@@ -285,6 +312,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             || stateBackgroundToggle == null
         )
             throw new MissingReferenceException(name + " has incomplete form references.");
+        BindMessageBrowser();
         bound = true;
         generationTask.onValueChanged.AddListener(SelectGenerationTask);
         fieldScroll.WidthChanged += HandleWidthChanged;
@@ -302,6 +330,14 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         curveDropdown.onValueChanged.AddListener(SelectCurve);
         addScoreButton.onClick.AddListener(AddScore);
         artworkViewSelector.onValueChanged.AddListener(SelectFactionArtworkCategory);
+        interfaceScopeSelector.onValueChanged.AddListener(SelectInterfaceScope);
+        interfaceOpenButton.onClick.AddListener(OpenInterfaceWorkspace);
+        interfaceSharedHeaderButton.onClick.AddListener(OpenSharedInterfaceHeader);
+        interfaceElementSelector.onValueChanged.AddListener(SelectInterfaceElement);
+        interfaceWindowSelector.onValueChanged.AddListener(SelectInterfacePanel);
+        interfaceStateSelector.onValueChanged.AddListener(SelectInterfaceState);
+        interfacePaneButton.onClick.AddListener(ToggleInterfacePane);
+        interfaceGuides.onValueChanged.AddListener(SetInterfaceGuidesVisible);
         artworkSectorPreview.ArtworkOpened += OpenWindowArtwork;
         artworkSectorPreview.ArtworkMoved += MoveWindowArtwork;
         artworkWindowPreview.ArtworkOpened += OpenWindowArtwork;
@@ -323,6 +359,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     {
         if (!bound)
             return;
+        messageSearch.onValueChanged.RemoveListener(SearchMessages);
+        messageList.Clear();
         generationTask.onValueChanged.RemoveListener(SelectGenerationTask);
         fieldScroll.WidthChanged -= HandleWidthChanged;
         addMessageButton.onClick.RemoveListener(RequestAddMessage);
@@ -336,6 +374,14 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         curveDropdown.onValueChanged.RemoveListener(SelectCurve);
         addScoreButton.onClick.RemoveListener(AddScore);
         artworkViewSelector.onValueChanged.RemoveListener(SelectFactionArtworkCategory);
+        interfaceScopeSelector.onValueChanged.RemoveListener(SelectInterfaceScope);
+        interfaceOpenButton.onClick.RemoveListener(OpenInterfaceWorkspace);
+        interfaceSharedHeaderButton.onClick.RemoveListener(OpenSharedInterfaceHeader);
+        interfaceElementSelector.onValueChanged.RemoveListener(SelectInterfaceElement);
+        interfaceWindowSelector.onValueChanged.RemoveListener(SelectInterfacePanel);
+        interfaceStateSelector.onValueChanged.RemoveListener(SelectInterfaceState);
+        interfacePaneButton.onClick.RemoveListener(ToggleInterfacePane);
+        interfaceGuides.onValueChanged.RemoveListener(SetInterfaceGuidesVisible);
         artworkSectorPreview.ArtworkOpened -= OpenWindowArtwork;
         artworkSectorPreview.ArtworkMoved -= MoveWindowArtwork;
         artworkWindowPreview.ArtworkOpened -= OpenWindowArtwork;
@@ -358,6 +404,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             field.Submitted -= SubmitField;
             field.ValidationRequested -= ValidateField;
             field.SelectionRequested -= RequestSelection;
+            field.MediaReplacementRequested -= RequestMediaReplacement;
+            field.AudioClipRemovalRequested -= RequestAudioClipRemoval;
         }
     }
 
@@ -394,6 +442,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             showStateArtworkBackground = true;
             artworkStateSize = 0;
         }
+        if (value != project || page?.Key != selectedPage?.Key)
+            messageSearch.SetTextWithoutNotify(string.Empty);
         project = value;
         assets = contentAssets;
         selectedRecord = record;
@@ -413,7 +463,12 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             ContentEditorFieldView field in fieldViews.Where(field => field.gameObject.activeSelf)
         )
             field.Commit();
-        return fieldViews.All(field => !field.gameObject.activeSelf || !field.HasRejectedDraft);
+        bool colorsAccepted = true;
+        foreach (ContentEditorColorPickerView picker in colorPickers)
+            if (picker.gameObject.activeSelf && !picker.Commit())
+                colorsAccepted = false;
+        return colorsAccepted
+            && fieldViews.All(field => !field.gameObject.activeSelf || !field.HasRejectedDraft);
     }
 
     /// <summary>
@@ -460,6 +515,9 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// </summary>
     public void Clear()
     {
+        HideInterfaceWorkspace();
+        HideMessageBrowser();
+        messageSearch.SetTextWithoutNotify(string.Empty);
         videoStills?.Clear();
         videoResolutions = null;
         ClearMainMenuPreview();
@@ -509,6 +567,17 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         selectedRecord = null;
         selectedPage = null;
         catalogs = Array.Empty<ContentPackEditorCatalog>();
+        interfaceThemes = Array.Empty<ContentPackEditorRecord>();
+        interfaceThemeKey = null;
+        interfaceElements = Array.Empty<ContentPackEditorField[]>();
+        interfaceSharedControls = Array.Empty<(Graphic, ContentEditorArtworkPlacement)>();
+        interfaceRegions = Array.Empty<(string, string, RectInt, ContentPackEditorField[])>();
+        foreach (ContentEditorArtworkEditTarget target in interfaceRegionTargets)
+        {
+            target.Clear();
+            target.gameObject.SetActive(false);
+        }
+        interfaceSelectionOwner = null;
         probabilityGrid = null;
     }
 
@@ -529,6 +598,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <returns>Whether the field has a visible control in the current form.</returns>
     public bool FocusField(ContentPackEditorField field, string validationError = null)
     {
+        if (selectedPage?.InterfaceCategory != null)
+            SelectInterfaceArtwork(field);
         if (IsMissionReportSection)
         {
             ContentEditorMissionReport report = ActiveMissionPage.MissionReports.FirstOrDefault(
@@ -546,6 +617,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         if (item != null && selectedCollection != item)
         {
             selectedCollection = item;
+            if (IsFactionMessages)
+                messageSearch.SetTextWithoutNotify(string.Empty);
             RenderFields(true);
         }
         ContentEditorFieldView row = fieldViews.SingleOrDefault(item =>
@@ -814,13 +887,37 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <summary>
     /// Publishes a committed field without owning workspace selection.
     /// </summary>
-    private void HandleFieldChanged() => Changed?.Invoke();
+    private void HandleFieldChanged()
+    {
+        if (IsFactionMessages)
+            RenderMessageList();
+        if (selectedPage?.InterfaceCategory != null)
+            RefreshInterfacePreview();
+        else if (selectedPage?.Key == ContentEditorContentSections.MapMarkersPageKey)
+            RenderFields(false);
+        Changed?.Invoke();
+    }
 
     /// <summary>
     /// Requests application-owned file selection for a media field.
     /// </summary>
     /// <param name="field">The target field.</param>
     private void RequestImport(ContentPackEditorField field) => ImportRequested?.Invoke(field);
+
+    /// <summary>
+    /// Requests explicit replacement of the selected pack-owned shared artwork.
+    /// </summary>
+    /// <param name="field">The image whose shared file will be replaced.</param>
+    private void RequestMediaReplacement(ContentPackEditorField field) =>
+        MediaReplacementRequested?.Invoke(field);
+
+    /// <summary>
+    /// Forwards removal of one selected audio file to the workspace owner.
+    /// </summary>
+    /// <param name="field">The audio list being edited.</param>
+    /// <param name="index">The selected entry's stored list index.</param>
+    private void RequestAudioClipRemoval(ContentPackEditorField field, int index) =>
+        AudioClipRemovalRequested?.Invoke(field, index);
 
     /// <summary>
     /// Requests application-owned asynchronous media loading.
@@ -851,6 +948,14 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             videoStills?.Clear();
             videoResolutions = null;
         }
+        if (!IsFactionMessages)
+            HideMessageBrowser();
+        bool sharedSectorLayout =
+            selectedPage?.Key == ContentEditorContentSections.PlanetSectorWindowPageKey
+            && section == "General";
+        if (sharedSectorLayout || selectedPage?.InterfaceCategory == null)
+            HideInterfaceWorkspace();
+        messagePreviewSlot.gameObject.SetActive(false);
         bool mainMenu =
             selectedPage?.Key == ContentEditorMainMenuSettings.PageKey && section == "General";
         if (!mainMenu)
@@ -874,8 +979,9 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             button.gameObject.SetActive(false);
         foreach (TextMeshProUGUI group in groupLabels)
             group.gameObject.SetActive(false);
-        foreach (ContentEditorColorPickerView picker in colorPickers)
-            picker.Clear();
+        if (rebind)
+            foreach (ContentEditorColorPickerView picker in colorPickers)
+                picker.Clear();
         imageDropTargets.Clear();
         foreach (RawImage image in articleImages)
             image.gameObject.SetActive(false);
@@ -909,7 +1015,12 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             RenderMainMenu();
             return;
         }
-        if (selectedPage?.Key == ContentEditorContentSections.PlanetSectorWindowPageKey)
+        if (selectedPage?.Key == ContentEditorContentSections.MapMarkersPageKey)
+        {
+            RenderMapMarkers();
+            return;
+        }
+        if (sharedSectorLayout)
         {
             RenderPlanetSectorWindow();
             return;
@@ -917,6 +1028,11 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         if (selectedPage?.Key == ContentEditorContentSections.PlanetWindowHeaderPageKey)
         {
             RenderPlanetWindowHeader();
+            return;
+        }
+        if (selectedPage?.InterfaceCategory != null)
+        {
+            RenderInterfaceWorkspace();
             return;
         }
         if (selectedPage?.Key == ContentEditorContentSections.ConfirmationWindowPageKey)
@@ -963,6 +1079,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 RenderFactionColors();
             else if (section == "Default backgrounds")
                 RenderFactionDefaultBackgrounds();
+            else if (section == "Messages")
+                RenderFactionMessages();
             else
                 RenderCombinedPage();
             return;
@@ -972,12 +1090,28 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             RenderGenerationSettings();
             return;
         }
-        IReadOnlyList<ContentPackEditorField> pageFields =
+        if (selectedPage?.MissionID != null && section == "General")
+        {
+            RenderCombinedPage();
+            return;
+        }
+        if (
             section == "Encyclopedia"
-                ? ContentEditorContentSections.EncyclopediaFields(selectedRecord, catalogs)
-                : selectedPage?.Fields ?? ContentEditorInspectorLayout.GetFields(selectedRecord);
+            || selectedRecord.Kind == "EncyclopediaEntry" && section == "General"
+        )
+        {
+            RenderEncyclopediaFields();
+            return;
+        }
+        IReadOnlyList<ContentPackEditorField> pageFields =
+            selectedPage?.Fields ?? ContentEditorInspectorLayout.GetFields(selectedRecord);
         bool unit = ContentEditorUnitFactory.CanCreate(selectedRecord.Kind);
         ContentPackEditorField[] fields = pageFields.Where(IsInCurrentSection).ToArray();
+        if (selectedRecord.Kind == "Officer" && section == "Audio")
+        {
+            RenderOfficerAudioFields(fields);
+            return;
+        }
         if (selectedPage?.MissionID != null && section == "Rules")
         {
             RenderMissionRules();
@@ -999,7 +1133,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         previewPane.SetActive(false);
         if (unit && section == "General")
         {
-            RenderUnitFields(fields.OrderBy(ContentEditorInspectorLayout.GetOrder).ToArray());
+            RenderUnitFields(fields);
             return;
         }
         if (unit && section == "Artwork")
@@ -1024,16 +1158,10 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             );
             return;
         }
-        string imageAddress =
-            section == "Encyclopedia"
-                ? fields
-                    .FirstOrDefault(field => field.MediaType == ContentPackEditorMediaType.Image)
-                    ?.Value
-                : selectedRecord.ImageAddress;
         int y =
-            section != "Audio" && (!selectedRecord.Catalog.IsMap || section == "Encyclopedia")
+            section != "Audio" && !selectedRecord.Catalog.IsMap
                 ? RenderPreview(
-                    imageAddress,
+                    selectedRecord.ImageAddress,
                     Mathf.Min(440, fieldScroll.ScrollArea.ViewportWidth - 8)
                 )
                 : 0;
@@ -1091,13 +1219,198 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     }
 
     /// <summary>
+    /// Presents an entity or standalone article with its image controls above stats and description.
+    /// </summary>
+    private void RenderEncyclopediaFields()
+    {
+        previewPane.SetActive(false);
+        IReadOnlyList<ContentPackEditorField> fields =
+            ContentEditorContentSections.EncyclopediaFields(selectedRecord, catalogs);
+        float width = fieldScroll.ScrollArea.ViewportWidth;
+        int fieldIndex = 0,
+            labelIndex = 0,
+            imageIndex = 0;
+        int y = PlaceEncyclopediaFields(
+            fields,
+            0,
+            width,
+            ref fieldIndex,
+            ref labelIndex,
+            ref imageIndex
+        );
+        fieldScroll.SetContentHeight(y, !reflowingFields);
+    }
+
+    /// <summary>
+    /// Shows all supported officer responses as compact file selectors, including empty categories.
+    /// </summary>
+    /// <param name="fields">The officer's authored and optional voice response lists.</param>
+    private void RenderOfficerAudioFields(IReadOnlyList<ContentPackEditorField> fields)
+    {
+        previewPane.SetActive(false);
+        float width = fieldScroll.ScrollArea.ViewportWidth;
+        int y = PlaceLabel("Voice lines", 0, 4, 0, width - 8, true) + 4;
+        y +=
+            PlaceLabel(
+                "Add clips for each response. One assigned clip is chosen when the response plays.",
+                1,
+                4,
+                y,
+                width - 8,
+                false
+            ) + 12;
+        int index = 0;
+        foreach (ContentPackEditorField field in fields)
+            y += PlaceField(field, index++, 0, y, width, Mathf.Min(220, width * 0.28f)) + 4;
+        fieldScroll.SetContentHeight(y, !reflowingFields);
+    }
+
+    /// <summary>
+    /// Places the common article controls for entity, reference, faction, and mission pages.
+    /// </summary>
+    /// <param name="fields">The article fields in presentation order.</param>
+    /// <param name="y">The first available vertical position.</param>
+    /// <param name="width">The available inspector width.</param>
+    /// <param name="fieldIndex">The next reusable field control.</param>
+    /// <param name="labelIndex">The next reusable heading.</param>
+    /// <param name="imageIndex">The next reusable inline preview.</param>
+    /// <returns>The first position below the article.</returns>
+    private int PlaceEncyclopediaFields(
+        IReadOnlyList<ContentPackEditorField> fields,
+        int y,
+        float width,
+        ref int fieldIndex,
+        ref int labelIndex,
+        ref int imageIndex
+    )
+    {
+        foreach (
+            IGrouping<string, ContentPackEditorField> group in fields.GroupBy(
+                ContentEditorContentSections.EncyclopediaSection
+            )
+        )
+        {
+            string help = group.Key is "Image" or "Description" ? group.First().HelpText : null;
+            y += PlaceLabel(group.Key, labelIndex++, 4, y, width - 8, true, help) + 8;
+            if (group.Key == "Stats")
+                y = PlaceEncyclopediaStats(group, y, width, ref fieldIndex, ref labelIndex);
+            else
+                foreach (ContentPackEditorField field in group)
+                {
+                    if (group.Key == "Image")
+                    {
+                        if (field.MemberName == "BackgroundImagePath")
+                            y += PlaceLabel(
+                                "Background image",
+                                labelIndex++,
+                                4,
+                                y,
+                                width - 8,
+                                false,
+                                field.HelpText
+                            );
+                        bool unit =
+                            field.Record == selectedRecord
+                            && ContentEditorUnitArtworkLayout.SupportsMember(
+                                selectedRecord,
+                                field.MemberName
+                            )
+                            && !string.IsNullOrWhiteSpace(field.Value)
+                            && ResolveArtworkTexture(field) != null;
+                        if (unit)
+                        {
+                            y += RenderUnitArtworkPreview(field, Mathf.Min(440, width - 8), 280, y);
+                            imageIndex = articleImages.Count(image => image.gameObject.activeSelf);
+                        }
+                        else
+                            y = PlaceArtworkImagePreview(
+                                field,
+                                4,
+                                y,
+                                width,
+                                440,
+                                280,
+                                ref imageIndex,
+                                ref labelIndex
+                            );
+                    }
+                    bool stacked = group.Key is "Image" or "Description";
+                    y += PlaceField(
+                        field,
+                        fieldIndex++,
+                        0,
+                        y,
+                        group.Key == "Image" ? Mathf.Min(448, width) : width,
+                        stacked ? 0 : Mathf.Min(244, width * 0.45f),
+                        showMediaName: group.Key != "Image"
+                    );
+                }
+            y += 16;
+        }
+        return y;
+    }
+
+    /// <summary>
+    /// Edits article stats as aligned label and value rows using their existing field controls.
+    /// </summary>
+    /// <param name="fields">The authored stat members, retaining their list order and owners.</param>
+    /// <param name="y">The first available vertical position.</param>
+    /// <param name="width">The available inspector width.</param>
+    /// <param name="fieldIndex">The next reusable field control.</param>
+    /// <param name="labelIndex">The next reusable column heading.</param>
+    /// <returns>The first position below the stat rows.</returns>
+    private int PlaceEncyclopediaStats(
+        IEnumerable<ContentPackEditorField> fields,
+        int y,
+        float width,
+        ref int fieldIndex,
+        ref int labelIndex
+    )
+    {
+        float labelWidth = (width - 12) * 0.6f;
+        int headingHeight = PlaceLabel("Stat", labelIndex++, 4, y, labelWidth - 8, false);
+        headingHeight = Mathf.Max(
+            headingHeight,
+            PlaceLabel("Value", labelIndex++, labelWidth + 16, y, width - labelWidth - 24, false)
+        );
+        y += headingHeight + 4;
+        foreach (var row in fields.GroupBy(field => field.Container))
+        {
+            int bottom = y;
+            foreach (ContentPackEditorField field in row)
+            {
+                bool value = field.MemberName == "Value";
+                int height = PlaceField(
+                    field,
+                    fieldIndex++,
+                    value ? labelWidth + 12 : 0,
+                    y,
+                    value ? width - labelWidth - 12 : labelWidth,
+                    0
+                );
+                bottom = Mathf.Max(bottom, y + height);
+            }
+            y = bottom;
+        }
+        return y;
+    }
+
+    /// <summary>
     /// Fits a preview into an explicit slot and reserves the same height in the scrolling form.
     /// </summary>
     /// <param name="address">The image used by the current tab.</param>
     /// <param name="width">The available column width.</param>
     /// <param name="maximumHeight">The largest useful image height for this presentation.</param>
+    /// <param name="top">The top of the preview in the form.</param>
+    /// <param name="left">The left edge of the preview in the form.</param>
     /// <returns>The vertical space occupied by the preview and its trailing margin.</returns>
-    private int RenderPreview(string address, float width, float maximumHeight = 280)
+    private int RenderPreview(
+        string address,
+        float width,
+        float maximumHeight = 280,
+        int top = 0,
+        int left = 4
+    )
     {
         ContentPackEditorField unitImage = selectedRecord
             ?.GetFields()
@@ -1109,7 +1422,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 && field.Value == address
             );
         if (unitImage != null)
-            return RenderUnitArtworkPreview(unitImage, width, maximumHeight);
+            return RenderUnitArtworkPreview(unitImage, width, maximumHeight, top, left);
         Texture2D texture = null;
         try
         {
@@ -1129,8 +1442,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         );
         UILayout.SetSourceRect(
             (RectTransform)previewPane.transform,
-            4,
-            0,
+            left,
+            top,
             Mathf.FloorToInt(width - 8),
             height
         );
@@ -1144,7 +1457,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         previewImage.enabled = true;
         previewImage.GetComponent<AspectRatioFitter>().aspectRatio =
             (float)texture.width / texture.height;
-        return height + 20;
+        return height + _previewMargin;
     }
 
     /// <summary>
@@ -1153,11 +1466,15 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <param name="field">The unit artwork selected for the inspector.</param>
     /// <param name="width">The available inspector width.</param>
     /// <param name="maximumHeight">The maximum preview height.</param>
+    /// <param name="top">The preview's vertical position within the current form.</param>
+    /// <param name="left">The preview's horizontal position within the current form.</param>
     /// <returns>The preview height and trailing margin.</returns>
     private int RenderUnitArtworkPreview(
         ContentPackEditorField field,
         float width,
-        float maximumHeight
+        float maximumHeight,
+        int top = 0,
+        int left = 4
     )
     {
         Texture2D texture = ResolveArtworkTexture(field);
@@ -1195,8 +1512,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         int imageIndex = 0;
         PlaceArtworkComposition(
             "Unit-preview",
-            4,
-            0,
+            left,
+            top,
             imageWidth,
             imageHeight,
             dimensions,
@@ -1207,7 +1524,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             fitEntity: true,
             backgroundUv: gameplay.Texture == null ? new Rect(0, 0, 1, 1) : gameplay.Uv
         );
-        return imageHeight + 20;
+        return imageHeight + _previewMargin;
     }
 
     /// <summary>
@@ -1217,10 +1534,14 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <returns>Whether the field belongs in the active inspector tab.</returns>
     private bool IsInCurrentSection(ContentPackEditorField field)
     {
+        if (field.MemberName == nameof(BaseGameEntity.ArtworkLayerOrder))
+            return false;
         if (field.Record.Kind == "ContentPack" && field.Group == "Preloads")
             return false;
         if (selectedRecord.Kind == "PlanetSector" && field.Group == "Planets")
             return false;
+        if (ContentEditorPlanetArtwork.IsImageField(field))
+            return section == ContentEditorPlanetArtwork.GetSection(field);
         if (section == "Encyclopedia")
             return true;
         if (
@@ -2259,6 +2580,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                     false
                 )
             );
+        if (captured != null)
+            states.Add(("Captured", new[] { captured }, captured, false));
         if (damage != null && (transit != null || officer))
             states.Add(
                 (
@@ -2270,8 +2593,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                     true
                 )
             );
-        if (captured != null)
-            states.Add(("Captured", new[] { captured }, captured, false));
+        if (damage == null && transit != null)
+            states.Add(("Combined", new[] { transit }, null, true));
 
         Texture2D baseTexture = ResolveArtworkTexture(baseField);
         var gameplayBackground = showStateArtworkBackground
@@ -2342,6 +2665,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 else if (regiment)
                     stateBackground = defenseTravel;
             }
+            int firstStateImage = imageIndex;
             PlaceArtworkComposition(
                 "State-" + caption.Replace(' ', '-'),
                 Mathf.RoundToInt(x),
@@ -2368,7 +2692,53 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 && overlays.Length == 0
             )
                 PlaceArtworkPlaceholder("Empty image slot", labelIndex++, x, imageY, size.x);
+            var overlayRoles = layers
+                .Where(field =>
+                    (!officerTransit || field != transit) && ResolveArtworkTexture(field) != null
+                )
+                .Select(field =>
+                    field == captured ? GameplayArtworkLayer.Captured
+                    : field == damage ? GameplayArtworkLayer.Damage
+                    : GameplayArtworkLayer.Travel
+                )
+                .Where((_, index) => index < overlays.Length)
+                .ToArray();
+            ArtworkEffectPreviewFrame combined = CreateGameplayArtworkFrame(
+                firstStateImage,
+                imageIndex,
+                size,
+                dimensions,
+                overlayRoles
+            );
             int cardHeight = labelHeight + 4 + size.y;
+            if (action == null && layers.Length > 0)
+            {
+                gameplayLayersButton ??= Instantiate(
+                    setupUnitsTemplate,
+                    fieldScroll.ScrollArea.ContentRoot
+                );
+                gameplayLayersButton.name = "EditCombinedLayers";
+                gameplayLayersButton.GetComponentInChildren<TMP_Text>().text = "Edit layers";
+                gameplayLayersButton.onClick.RemoveAllListeners();
+                ContentPackEditorRecord record = selectedRecord;
+                gameplayLayersButton.onClick.AddListener(() =>
+                {
+                    if (Commit())
+                        GameplayArtworkRequested?.Invoke(
+                            record,
+                            ReadGameplayArtworkFrame(combined)
+                        );
+                });
+                SetFormRect(
+                    (RectTransform)gameplayLayersButton.transform,
+                    x,
+                    imageY + size.y + 8,
+                    Mathf.Min(size.x, 150),
+                    32
+                );
+                gameplayLayersButton.gameObject.SetActive(true);
+                cardHeight += 44;
+            }
             if (action != null)
             {
                 bool canEditEffect = ContentEditorArtworkEffectGenerator.TryGetStyle(
@@ -2405,11 +2775,153 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                         editArtwork: edit,
                         hasEffectArtwork: hasStateArtwork
                     );
+                if (ContentEditorUnitArtworkLayout.GetOfficerStatusArtworkName(action) != null)
+                {
+                    if (!officerStatusApplyButtons.TryGetValue(action.MemberName, out Button apply))
+                    {
+                        apply = Instantiate(setupUnitsTemplate, fieldScroll.ScrollArea.ContentRoot);
+                        officerStatusApplyButtons.Add(action.MemberName, apply);
+                        apply.name = "ApplyOfficerArtwork-" + action.MemberName;
+                        apply.GetComponentInChildren<TMP_Text>().text = "Apply to all";
+                    }
+                    apply.onClick.RemoveAllListeners();
+                    apply.onClick.AddListener(() =>
+                    {
+                        if (Commit())
+                            OfficerStatusArtworkRequested?.Invoke(action);
+                    });
+                    apply.interactable = ResolveArtworkTexture(action) != null;
+                    TMP_Text applyLabel = apply.GetComponentInChildren<TMP_Text>();
+                    int applyWidth = Mathf.CeilToInt(applyLabel.preferredWidth) + 16;
+                    const int importWidth = 120;
+                    const int actionGap = 6;
+                    bool inline = size.x >= importWidth + actionGap + applyWidth;
+                    SetFormRect(
+                        (RectTransform)apply.transform,
+                        inline ? x + importWidth + actionGap : x,
+                        inline ? imageY + size.y + 8 : y + cardHeight + 4,
+                        inline ? applyWidth : size.x,
+                        32
+                    );
+                    apply.gameObject.SetActive(true);
+                    if (!inline)
+                        cardHeight += 40;
+                }
             }
             rowHeight = Mathf.Max(rowHeight, cardHeight);
             x += size.x + gap;
         }
         return y + rowHeight + 8;
+    }
+
+    /// <summary>
+    /// Borrows readable layer images from the asset store when opening pixel-based selection.
+    /// </summary>
+    /// <param name="frame">The displayed composition with its existing crop and placement.</param>
+    /// <returns>The same composition backed by the asset store's readable texture cache.</returns>
+    private ArtworkEffectPreviewFrame ReadGameplayArtworkFrame(ArtworkEffectPreviewFrame frame) =>
+        new(
+            frame.Caption,
+            frame.BaseImage,
+            frame
+                .Layers.Select(layer => new ArtworkEffectLayerPreview(
+                    layer.Index,
+                    layer.Name,
+                    assets.TryGetTextureAddress(layer.Texture, out string address)
+                        ? assets.GetReadableTexture(address)
+                        : layer.Texture,
+                    layer.Bounds,
+                    layer.Offset,
+                    layer.Hidden,
+                    layer.Linked,
+                    layer.ScalePercent,
+                    layer.Uv
+                ))
+                .ToArray(),
+            frame.IsMissing,
+            frame.Size,
+            frame.BaseUv
+        );
+
+    /// <summary>
+    /// Captures the actual card bounds and source crops for the shared layer workspace.
+    /// </summary>
+    /// <param name="first">The first image belonging to this card.</param>
+    /// <param name="end">The first image after this card.</param>
+    /// <param name="size">The displayed card size.</param>
+    /// <param name="target">The gameplay output size.</param>
+    /// <param name="overlayRoles">The identities of the separately drawn status overlays.</param>
+    /// <returns>The linked composition in the unit's drawing order.</returns>
+    private ArtworkEffectPreviewFrame CreateGameplayArtworkFrame(
+        int first,
+        int end,
+        Vector2Int size,
+        Vector2Int target,
+        IReadOnlyList<GameplayArtworkLayer> overlayRoles
+    )
+    {
+        var parts = new Dictionary<GameplayArtworkLayer, RawImage>();
+        RectInt origin = UILayout.GetSourceRect(articleImages[first].rectTransform);
+        RawImage background = null;
+        for (int index = first; index < end; index++)
+        {
+            RawImage image = articleImages[index];
+            if (image.name.EndsWith("-Background", StringComparison.Ordinal))
+                background = image;
+            else if (image.name.EndsWith("-Entity", StringComparison.Ordinal))
+                parts[GameplayArtworkLayer.Entity] = image;
+            else if (image.name.EndsWith("-Transit", StringComparison.Ordinal))
+                parts[GameplayArtworkLayer.Travel] = image;
+            else
+                for (int overlay = 0; overlay < overlayRoles.Count; overlay++)
+                    if (image.name.EndsWith("-Overlay-" + overlay, StringComparison.Ordinal))
+                        parts[overlayRoles[overlay]] = image;
+        }
+        var layers = new List<ArtworkEffectLayerPreview>();
+        foreach (
+            GameplayArtworkLayer layer in ContentEditorGameplayArtworkEditor.ReadOrder(
+                selectedRecord
+            )
+        )
+        {
+            if (!parts.TryGetValue(layer, out RawImage image))
+                continue;
+            image.transform.SetAsLastSibling();
+            RectInt bounds = UILayout.GetSourceRect(image.rectTransform);
+            string label = layer switch
+            {
+                GameplayArtworkLayer.Entity => selectedRecord.Kind == "Officer"
+                    ? "Portrait"
+                    : "Unit",
+                GameplayArtworkLayer.Travel => "Travel",
+                GameplayArtworkLayer.Damage => selectedRecord.Kind == "Officer"
+                    ? "Injured"
+                    : "Damaged",
+                _ => "Captured",
+            };
+            layers.Add(
+                new ArtworkEffectLayerPreview(
+                    (int)layer,
+                    label,
+                    (Texture2D)image.texture,
+                    new Rect(
+                        (bounds.x - origin.x) / (float)size.x,
+                        1 - (bounds.y - origin.y + bounds.height) / (float)size.y,
+                        bounds.width / (float)size.x,
+                        bounds.height / (float)size.y
+                    ),
+                    linked: true,
+                    uv: image.uvRect
+                )
+            );
+        }
+        return new ArtworkEffectPreviewFrame(
+            "Combined",
+            (Texture2D)background?.texture,
+            layers,
+            size: target,
+            baseUv: background?.uvRect
+        );
     }
 
     /// <summary>
@@ -3161,23 +3673,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     {
         previewPane.SetActive(false);
         float width = fieldScroll.ScrollArea.ViewportWidth;
-        int labelIndex = 0;
         int y = 4;
-        string heading =
-            selectedPage.Key == ContentEditorContentSections.NeutralThemePageKey
-                ? "Neutral colors"
-                : "Faction colors";
-        y += PlaceLabel(heading, labelIndex++, 4, y, width - 8, true);
-        y +=
-            PlaceLabel(
-                "Set the faction color, menu text highlight, and individual interface tints.",
-                labelIndex++,
-                4,
-                y,
-                width - 8,
-                false
-            ) + 12;
-
         ContentPackEditorRecord themeRecord = selectedPage.RelatedRecords.FirstOrDefault(record =>
             record.Kind == "FactionTheme"
         );
@@ -3185,7 +3681,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         {
             y += PlaceLabel(
                 "This faction does not have a theme record.",
-                labelIndex++,
+                0,
                 4,
                 y,
                 width - 8,
@@ -3204,14 +3700,13 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             .OrderBy(FactionColorOrder)
             .ThenBy(field => field.Caption, StringComparer.Ordinal)
             .ToArray();
-        int columnCount = width >= 940 ? 2 : 1;
+        int columnCount = width >= 1000 ? 2 : 1;
         const int gap = 16;
-        const int cardHeight = 270;
         float cardWidth = (width - 8 - gap * (columnCount - 1)) / columnCount;
+        int rowHeight = 0;
         for (int index = 0; index < fields.Length; index++)
         {
             int column = index % columnCount;
-            int row = index / columnCount;
             ContentEditorColorPickerView picker = GetColorPicker(index);
             ContentPackEditorField field = fields[index];
             string linkName = ContentEditorContentSections.FactionColorLinkMember(field.MemberName);
@@ -3219,8 +3714,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             picker.Render(
                 field,
                 ResolveFactionColorSample(field, theme),
-                ContentEditorContentSections.FactionColorValue(theme, field.MemberName)
-                    ?? Color.white,
+                ContentEditorContentSections.FactionColorValue(theme, field.MemberName),
                 (
                     link,
                     link != null
@@ -3235,17 +3729,17 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 HandleFieldChanged,
                 ReportValidationError
             );
-            picker.SetLayout(
-                new Rect(
-                    4 + column * (cardWidth + gap),
-                    y + row * (cardHeight + gap),
-                    cardWidth,
-                    cardHeight
-                )
+            rowHeight = Mathf.Max(
+                rowHeight,
+                picker.SetLayout(4 + column * (cardWidth + gap), y, cardWidth)
             );
+            if (column == columnCount - 1 || index == fields.Length - 1)
+            {
+                y += rowHeight + gap;
+                rowHeight = 0;
+            }
         }
-        int rowCount = Mathf.CeilToInt((float)fields.Length / columnCount);
-        fieldScroll.SetContentHeight(y + rowCount * (cardHeight + gap) + 8, !reflowingFields);
+        fieldScroll.SetContentHeight(y, !reflowingFields);
     }
 
     /// <summary>
@@ -3261,12 +3755,15 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     }
 
     /// <summary>
-    /// Resolves the representative shared mask used by one faction color.
+    /// Resolves the original artwork and a white alpha mask for the live tint sample.
     /// </summary>
     /// <param name="field">The authored color field.</param>
     /// <param name="theme">The effective faction theme.</param>
-    /// <returns>The representative mask texture, or null for a plain swatch.</returns>
-    private Texture2D ResolveFactionColorSample(ContentPackEditorField field, FactionTheme theme)
+    /// <returns>The two textures, or empty values for a plain color sample.</returns>
+    private (Texture2D Artwork, Texture2D Mask) ResolveFactionColorSample(
+        ContentPackEditorField field,
+        FactionTheme theme
+    )
     {
         string address = field.MemberName switch
         {
@@ -3296,7 +3793,9 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 ?.Small,
             _ => null,
         };
-        return string.IsNullOrWhiteSpace(address) ? null : assets.GetTexture(address);
+        return string.IsNullOrWhiteSpace(address)
+            ? default
+            : (assets.GetTexture(address), assets.GetAlphaTintedTexture(address, Color.white));
     }
 
     /// <summary>
@@ -3551,8 +4050,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             int start = y;
             y = BeginArtworkPanel(ref panelIndex, "MissionEncyclopedia", y, width);
             y += PlaceLabel("Encyclopedia", labelIndex++, 0, y, width, true) + 8;
-            y = PlaceArtworkFieldGroup(
-                article,
+            y = PlaceEncyclopediaFields(
+                ContentEditorContentSections.OrderEncyclopediaFields(article),
                 y,
                 width,
                 ref fieldIndex,
@@ -3674,35 +4173,32 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     {
         previewPane.SetActive(false);
         float width = fieldScroll.ScrollArea.ViewportWidth;
-        bool neutral = selectedPage.Key == ContentEditorContentSections.NeutralThemePageKey;
+        ContentPackEditorRecord theme = GetInterfaceTheme();
+        bool neutral =
+            theme != null
+            && FactionThemes.IsNeutral(theme.Element.Element("FactionInstanceID")?.Value);
+        bool workspace = selectedPage.InterfaceCategory != null;
+        IReadOnlyList<ContentPackEditorField> availableFields = workspace
+            ? theme?.GetFields()
+            : selectedPage.Fields;
         IEnumerable<string> categoryNames = ContentEditorContentSections.FactionArtworkCategories;
-        if (neutral)
-            categoryNames = categoryNames
-                .Concat(
-                    new[]
-                    {
-                        "Galaxy map icons",
-                        "Other artwork",
-                        ContentEditorContentSections.FacilityResearchIconsArtworkCategory,
-                    }
-                )
-                .OrderBy(name => name, StringComparer.Ordinal);
+        if (workspace)
+            categoryNames = new[] { selectedPage.InterfaceCategory };
         var categories = categoryNames
             .Select(name => new
             {
                 Name = name,
-                Fields = selectedPage
-                    .Fields.Where(field =>
+                Fields = (availableFields ?? Array.Empty<ContentPackEditorField>())
+                    .Where(field =>
                         ContentEditorContentSections.IsFactionInterfaceField(field, neutral)
-                        && ContentEditorContentSections.FactionArtworkCategory(field, neutral)
-                            == name
+                        && ContentEditorContentSections.FactionArtworkCategory(field) == name
                     )
                     .ToArray(),
             })
             .Where(category => category.Fields.Length > 0)
             .ToArray();
-        int y = 4;
         int labelIndex = 0;
+        int y = theme == null ? 4 : PlaceInterfaceScope(theme, width, ref labelIndex);
         if (categories.Length == 0)
         {
             y += PlaceLabel(
@@ -3723,11 +4219,12 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 && categories.Any(category => category.Name == _defaultFactionArtworkCategory)
                     ? _defaultFactionArtworkCategory
                     : categories[0].Name;
-        y = PlaceFactionArtworkViewSelector(
-            categories.Select(category => category.Name).ToArray(),
-            y,
-            width
-        );
+        if (!workspace)
+            y = PlaceFactionArtworkViewSelector(
+                categories.Select(category => category.Name).ToArray(),
+                y,
+                width
+            );
         var category = categories.Single(category =>
             category.Name == selectedFactionArtworkCategory
         );
@@ -3790,9 +4287,9 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             );
         }
 
-        ContentPackEditorField[] fields = neutral
-            ? visibleFields.Concat(category.Fields.Except(visibleFields)).ToArray()
-            : visibleFields;
+        ContentPackEditorField[] fields = visibleFields
+            .Concat(category.Fields.Except(visibleFields))
+            .ToArray();
         var rows = fields.Select(
             (field, index) =>
             {
@@ -3805,7 +4302,14 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                     && (sector || window)
                 )
                     sections = sections.Prepend("More artwork for this view").ToArray();
-                return new InterfaceArtworkRow(field.Caption, field, sections: sections);
+                return new InterfaceArtworkRow(
+                    field.Caption,
+                    field,
+                    stockTexture: category.Name == "Common controls"
+                        ? ResolveArtworkTexture(field)
+                        : null,
+                    sections: sections
+                );
             }
         );
         y = PlaceInterfaceArtworkRows(rows, y, width, ref labelIndex);
@@ -3891,24 +4395,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         bool showWindowControls = false
     )
     {
-        ContentPackEditorRecord sector = catalogs
-            .Where(catalog => catalog.IsMap)
-            .SelectMany(catalog => catalog.Records)
-            .Where(record => record.Kind == "PlanetSector" && record.Planets.Count > 0)
-            .Where(record =>
-                record.Planets.All(planet =>
-                    planet
-                        .Element.Element("PlanetIconPath")
-                        ?.Value.Contains("asteroid", StringComparison.OrdinalIgnoreCase) != true
-                )
-            )
-            .OrderBy(record => record.Planets.Count < 3)
-            .ThenBy(record => record.Planets.Count)
-            .ThenBy(record => record.Name, StringComparer.Ordinal)
-            .FirstOrDefault();
-        ContentPackEditorRecord theme = selectedPage.RelatedRecords.FirstOrDefault(record =>
-            record.Kind == "FactionTheme"
-        );
+        ContentPackEditorRecord sector = GetInterfacePreviewSector();
+        ContentPackEditorRecord theme = GetInterfaceTheme();
         if (sector == null || theme == null && !showWindowControls)
         {
             return y
@@ -3944,7 +4432,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                     ? null
                     : ContentDefinitionSerializer.DeserializeText<PlanetSectorWindowLayout>(
                         layout.ToString(SaveOptions.DisableFormatting)
-                    )
+                    ),
+                assets
             );
             artworkSectorPreview.SetWindowControlsVisible(showWindowControls);
             artworkSectorPreview.Render(project, sector, assets, factionTheme, editableFields);
@@ -4001,7 +4490,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         int y = 4;
         y +=
             PlaceLabel(
-                "Click Swap or Close to select it. Drag or use the arrow keys or WASD to move it.",
+                "Applies to all factions. Drag Swap or Close to move it, or select it and use the arrow keys.",
                 label++,
                 4,
                 y,
@@ -4020,6 +4509,31 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         XElement layout =
             GetPlanetSectorWindowLayout()
             ?? new XElement(nameof(ContentPackDefinition.PlanetSectorWindowLayout));
+        ContentPackEditorField backgroundImage = ContentPackEditorField.CreateOptional(
+            selectedRecord,
+            layout,
+            nameof(PlanetSectorWindowLayout.BackgroundImagePath),
+            typeof(string),
+            "Background image"
+        );
+        y += PlaceField(backgroundImage, 0, 4, y, width - 8, Mathf.Min(180, width / 3)) + 8;
+        if (!string.IsNullOrWhiteSpace(backgroundImage.Value))
+        {
+            useSectorBackgroundColorButton ??= Instantiate(
+                setupUnitsTemplate,
+                fieldScroll.ScrollArea.ContentRoot
+            );
+            Button button = useSectorBackgroundColorButton;
+            button.GetComponentInChildren<TMP_Text>().text = "Use solid color";
+            button.onClick.AddListener(() =>
+            {
+                if (Commit())
+                    ClearFieldsRequested?.Invoke(new[] { backgroundImage });
+            });
+            UILayout.SetSourceRect((RectTransform)button.transform, 4, y, 152, 32);
+            button.gameObject.SetActive(true);
+            y += 40;
+        }
         foreach (RawImagePressVisual control in artworkSectorPreview.GetWindowControls())
         {
             string member =
@@ -4041,7 +4555,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 typeof(string),
                 "Background color"
             ),
-            null,
+            default,
             artworkSectorPreview.DefaultBackgroundColor,
             default,
             (field, value) =>
@@ -4051,14 +4565,12 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                     ContentDefinitionSerializer.DeserializeText<PlanetSectorWindowLayout>(
                         layout.ToString(SaveOptions.DisableFormatting)
                     );
-                artworkSectorPreview.ApplyWindowLayout(updated);
+                artworkSectorPreview.ApplyWindowLayout(updated, assets);
             },
             HandleFieldChanged,
             ReportValidationError
         );
-        const int cardHeight = 270;
-        picker.SetLayout(new Rect(4, y, width - 8, cardHeight));
-        y += cardHeight + 16;
+        y += picker.SetLayout(4, y, width - 8) + 16;
         y = PlaceWindowControlRows(artworkSectorPreview.GetWindowControls(), y, width, ref label);
         fieldScroll.SetContentHeight(y + 20, !reflowingFields);
     }
@@ -4344,9 +4856,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <returns>The first position below the enlarged preview and its instruction.</returns>
     private int PlaceArtworkWindowPreview(string category, int y, float width, ref int labelIndex)
     {
-        ContentPackEditorRecord theme = selectedPage.RelatedRecords.FirstOrDefault(record =>
-            record.Kind == "FactionTheme"
-        );
+        ContentPackEditorRecord theme = GetInterfaceTheme();
         if (theme == null)
             return y;
 
@@ -4356,13 +4866,13 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
 
         ContentPackEditorField[] themeFields = theme
             .GetFields()
-            .Concat(selectedPage.Fields.Where(field => field.Record.Kind == "FactionTheme"))
+            .Concat(selectedPage.Fields.Where(field => field.Record.Key == theme.Key))
             .ToArray();
-        bool neutral = selectedPage.Key == ContentEditorContentSections.NeutralThemePageKey;
+        bool neutral = FactionThemes.IsNeutral(theme.Element.Element("FactionInstanceID")?.Value);
         ContentPackEditorField[] surfaceFields = themeFields
             .Where(field =>
                 ContentEditorContentSections.IsFactionInterfaceField(field, neutral)
-                && ContentEditorContentSections.FactionArtworkCategory(field, neutral) == category
+                && ContentEditorContentSections.FactionArtworkCategory(field) == category
             )
             .ToArray();
         bool hasConfiguredDisabledArtwork = surfaceFields.Any(field =>
@@ -4592,7 +5102,11 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                     .Select(fields => fields.Selection)
             )
             .ToArray();
-        string[] mediaAddresses = media.Select(asset => asset?.Value).ToArray();
+        string[] mediaAddresses = media
+            .Concat(controlFields.Select(fields => fields.Animation))
+            .Concat(controlFields.Select(fields => fields.Pressed))
+            .Select(asset => asset?.Value)
+            .ToArray();
         int width = Mathf.Max(1, Mathf.FloorToInt(fieldScroll.ScrollArea.ViewportWidth - 8));
         int label = 0;
         int top = 4;
@@ -4628,6 +5142,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                                     ImagePath = control.CanReplaceImage
                                         ? controlFields[index].Media.Value
                                         : null,
+                                    AnimationImagePath = controlFields[index].Animation?.Value,
+                                    PressedImagePath = controlFields[index].Pressed?.Value,
                                     ModelPath =
                                         control.Model != null
                                             ? controlFields[index].Media.Value
@@ -4702,8 +5218,10 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         for (int index = 0; index < controls.Count; index++)
         {
             ContentPackEditorField art = controlFields[index].Media;
+            ContentPackEditorField animation = controlFields[index].Animation;
+            ContentPackEditorField pressed = controlFields[index].Pressed;
             ContentPackEditorField selection = controlFields[index].Selection;
-            if (art == null && selection == null)
+            if (art == null && animation == null && pressed == null && selection == null)
                 continue;
             MainMenuArtwork.Control control =
                 mainMenuPreview?.EditableControls[index] ?? controls[index];
@@ -4711,6 +5229,19 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             if (art != null)
                 rows.Add(
                     new(art.Caption, art, control.Graphic, control.ArtworkName, sections: sections)
+                );
+            if (animation != null)
+                rows.Add(
+                    new(
+                        animation.Caption,
+                        animation,
+                        builtInName: "30-frame lever animation",
+                        sections: sections
+                    )
+                );
+            if (pressed != null)
+                rows.Add(
+                    new(pressed.Caption, pressed, builtInName: "Pressed lever", sections: sections)
                 );
             if (selection != null)
                 rows.Add(
@@ -4825,6 +5356,21 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// </summary>
     private void ClearArtworkViewControls()
     {
+        foreach (Button button in officerStatusApplyButtons.Values)
+        {
+            button.onClick.RemoveAllListeners();
+            button.gameObject.SetActive(false);
+        }
+        if (gameplayLayersButton != null)
+        {
+            gameplayLayersButton.onClick.RemoveAllListeners();
+            gameplayLayersButton.gameObject.SetActive(false);
+        }
+        if (useSectorBackgroundColorButton != null)
+        {
+            useSectorBackgroundColorButton.onClick.RemoveAllListeners();
+            useSectorBackgroundColorButton.gameObject.SetActive(false);
+        }
         if (illustrationBackgroundToggle != null)
             illustrationBackgroundToggle.gameObject.SetActive(false);
         foreach (Button button in illustrationReuseButtons.Values)
@@ -4835,6 +5381,11 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         artworkFieldTops.Clear();
         mainMenuThumbnails.Clear();
         artworkViewSelector.gameObject.SetActive(false);
+        interfaceScopeGroup.gameObject.SetActive(false);
+        interfaceScopeSelector.gameObject.SetActive(false);
+        interfaceWorkspace.gameObject.SetActive(false);
+        interfaceOpenButton.gameObject.SetActive(false);
+        interfaceSharedHeaderButton.gameObject.SetActive(false);
         ArtworkViewOptions = Array.Empty<string>();
         artworkSectorPreview.Clear();
         RawImage backdrop = artworkSectorPreview.GetComponent<RawImage>();
@@ -4856,17 +5407,15 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             fieldIndex = 0,
             headingIndex = 0,
             imageIndex = 0;
-        bool collection =
-            selectedPage.Key.StartsWith("factions/", StringComparison.Ordinal)
-            && section is "Messages" or "Ship names";
-        string itemName = section == "Messages" ? "Message" : "NamePool";
+        bool factionPage = selectedPage.Key.StartsWith("factions/", StringComparison.Ordinal);
+        bool collection = factionPage && section == "Ship names";
         if (collection)
         {
             collectionItems = selectedPage
                 .Fields.Select(field =>
                     field
                         .XmlElement.AncestorsAndSelf()
-                        .FirstOrDefault(element => element.Name.LocalName == itemName)
+                        .FirstOrDefault(element => element.Name.LocalName == "NamePool")
                 )
                 .Where(item => item != null)
                 .Distinct()
@@ -4874,17 +5423,13 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             if (!collectionItems.Contains(selectedCollection))
                 selectedCollection = collectionItems.FirstOrDefault();
             addMessageButton.gameObject.SetActive(true);
-            addMessageButton.GetComponentInChildren<TMP_Text>().text =
-                section == "Messages" ? "Add starting message" : "Add ship name pool";
-            addMessageButton.gameObject.name =
-                section == "Messages" ? "AddFactionMessage" : "AddShipNamePool";
+            addMessageButton.GetComponentInChildren<TMP_Text>().text = "Add ship name pool";
+            addMessageButton.gameObject.name = "AddShipNamePool";
             UILayout.SetSourceRect((RectTransform)addMessageButton.transform, 4, 0, 190, 32);
             y =
                 44
                 + PlaceLabel(
-                    section == "Messages"
-                        ? "Messages shown when a new game starts."
-                        : "Select a pool to edit its ship names.",
+                    "Select a pool to edit its ship names.",
                     headingIndex++,
                     4,
                     44,
@@ -4897,15 +5442,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 collectionDropdown.ClearOptions();
                 collectionDropdown.AddOptions(
                     collectionItems
-                        .Select(item =>
-                            itemName == "Message"
-                                ? (
-                                    item.Element("Title")?.Value is { Length: > 0 } title
-                                        ? title
-                                        : "Untitled message"
-                                )
-                                : "Pool " + item.Element("NamePoolID")?.Value
-                        )
+                        .Select(item => "Pool " + item.Element("NamePoolID")?.Value)
                         .ToList()
                 );
                 collectionDropdown.SetValueWithoutNotify(
@@ -4916,24 +5453,14 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                     (RectTransform)collectionDropdown.transform,
                     4,
                     y,
-                    Mathf.RoundToInt(width - (section == "Messages" ? 152 : 8)),
-                    34
-                );
-                removeMessageButton.gameObject.SetActive(section == "Messages");
-                UILayout.SetSourceRect(
-                    (RectTransform)removeMessageButton.transform,
-                    Mathf.RoundToInt(width - 140),
-                    y,
-                    132,
+                    Mathf.RoundToInt(width - 8),
                     34
                 );
                 y += 50;
             }
             else
                 y += PlaceLabel(
-                    section == "Messages"
-                        ? "No starting messages. Add one to get started."
-                        : "No ship name pools. Add one to get started.",
+                    "No ship name pools. Add one to get started.",
                     headingIndex++,
                     4,
                     y,
@@ -4950,7 +5477,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                         || field.XmlElement.AncestorsAndSelf().Contains(selectedCollection)
                     )
                     && (
-                        !selectedPage.Key.StartsWith("factions/", StringComparison.Ordinal)
+                        !factionPage
                         || ContentEditorContentSections.FactionSection(field) == section
                     )
                 )
@@ -4964,48 +5491,56 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                     ? (selectedPage.MissionID == null ? record.Name : record.Catalog.Faction)
                         + " encyclopedia"
                 : record.Kind == "GameConfig" ? "Mission rules"
+                : record.Kind == "FactionTheme" && selectedPage.MissionID != null
+                    ? FactionThemes.IsNeutral(record.Element.Element("FactionInstanceID")?.Value)
+                            ? "Default artwork"
+                        : record.Catalog.Faction + " artwork"
                 : record.Kind == "FactionTheme" ? "Theme settings"
                 : record.Element.Element("FactionDataPath") != null ? "Content files"
                 : section;
             if (article || record.Kind != "Faction")
                 y += PlaceLabel(title, headingIndex++, 4, y, width - 8, true) + 8;
-            if (article && !string.IsNullOrEmpty(record.ImageAddress))
+            if (article)
             {
-                Texture2D texture = assets.GetTexture(record.ImageAddress);
-                if (texture != null)
-                {
-                    RawImage preview = GetArtworkPreviewImage(
-                        ref imageIndex,
-                        "Encyclopedia-" + record.ID
-                    );
-                    preview.texture = texture;
-                    Vector2Int source = UILayout.GetTextureSourceSize(preview.texture);
-                    int imageWidth = Mathf.Min(Mathf.RoundToInt(width - 8), 440);
-                    int imageHeight = Mathf.RoundToInt((float)imageWidth * source.y / source.x);
-                    UILayout.SetSourceRect(preview.rectTransform, 4, y, imageWidth, imageHeight);
-                    preview.enabled = true;
-                    preview.gameObject.SetActive(true);
-                    y += imageHeight + 12;
-                }
+                y = PlaceEncyclopediaFields(
+                    ContentEditorContentSections
+                        .EncyclopediaArticleFields(record)
+                        .Where(field =>
+                            field.MemberName
+                                is not ("TypeID" or "Category" or "VisibleFactionInstanceID")
+                        )
+                        .ToArray(),
+                    y,
+                    width,
+                    ref fieldIndex,
+                    ref headingIndex,
+                    ref imageIndex
+                );
+                y += 24;
+                continue;
+            }
+            if (factionPage && section == "General" && record.Kind == "Faction")
+            {
+                y = PlaceInspectorFields(
+                    group,
+                    width,
+                    y,
+                    Vector2.zero,
+                    ref fieldIndex,
+                    ref headingIndex
+                );
+                continue;
             }
             IReadOnlyDictionary<XElement, string> poolTitles = GetNamePoolTitles(record);
             IReadOnlyList<string> previous = Array.Empty<string>();
             foreach (ContentPackEditorField field in group)
             {
-                if (
-                    article
-                    && field.MemberName is "TypeID" or "Category" or "VisibleFactionInstanceID"
-                )
-                    continue;
                 IReadOnlyList<string> sections = collection
                     ? Array.Empty<string>()
                     : field.SectionPath;
                 if (record.Kind == "FactionTheme")
                     sections = Array.Empty<string>();
-                if (
-                    selectedPage.Key.StartsWith("factions/", StringComparison.Ordinal)
-                    && field.Group is "Settings" or "ShipNamePools" or "Messages"
-                )
+                if (factionPage && field.Group is "ShipNamePools" or "Messages")
                     sections = sections.Skip(1).ToArray();
                 XElement pool = field
                     .XmlElement.AncestorsAndSelf()
@@ -5036,7 +5571,11 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                         false,
                         field.HelpText
                     );
-                if (section is "Artwork" or "Default backgrounds")
+                if (
+                    section is "Artwork" or "Default backgrounds"
+                    || record.Kind == nameof(FactionTheme)
+                        && field.MediaType == ContentPackEditorMediaType.Image
+                )
                     y = PlaceArtworkImagePreview(field, y, width, ref imageIndex, ref headingIndex);
                 y += PlaceField(
                     field,
@@ -5047,7 +5586,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                     stacked ? 0 : Mathf.Min(280, width * 0.45f)
                 );
             }
-            if (collection && itemName == "NamePool")
+            if (collection)
                 y = PlaceShipNameAssignment(
                     record,
                     y + 12,
@@ -5497,7 +6036,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// Switches the current setup task only after accepting pending form edits.
     /// </summary>
     /// <param name="index">The selected task.</param>
-    private void SelectGenerationTask(int index)
+    internal void SelectGenerationTask(int index)
     {
         if (Commit())
             setupTasks[section] = index;
@@ -5878,164 +6417,468 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     }
 
     /// <summary>
-    /// Arranges units into compact identity, skill, production, and eligibility columns.
+    /// Presents a unit's identity and its editable sections in reading order.
     /// </summary>
     /// <param name="fields">The typed fields for the unit.</param>
     private void RenderUnitFields(ContentPackEditorField[] fields)
     {
-        float viewportWidth = fieldScroll.ScrollArea.ViewportWidth;
-        int columns = Mathf.Clamp(Mathf.FloorToInt((viewportWidth + 24) / 324), 1, 3);
-        float width = (viewportWidth - (columns - 1) * 24) / columns;
-        float[] top = new float[columns];
+        float width = fieldScroll.ScrollArea.ViewportWidth;
+        float previewWidth = Mathf.Min(200, width - 2 * _inspectorPadding);
+        int previewHeight = 0;
         if (ContentEditorUnitArtworkLayout.IsHeadquartersIcon(selectedRecord))
         {
-            previewPane.SetActive(false);
             fields = fields.Where(field => field.MemberName is "TypeID" or "DisplayName").ToArray();
             ContentPackEditorField display = selectedRecord.GetField("DisplayImagePath");
             Texture2D icon = ResolveArtworkTexture(display);
             if (icon != null && TryGetArtworkDimensions(display, out Vector2Int size))
             {
                 int imageIndex = 0;
+                int iconWidth = Mathf.Min(size.x, Mathf.Max(1, Mathf.FloorToInt(previewWidth - 8)));
+                int iconHeight = Mathf.CeilToInt((float)iconWidth * size.y / size.x);
                 PlaceArtworkComposition(
                     "Headquarters",
-                    4,
-                    4,
-                    size.x,
-                    size.y,
+                    _inspectorPadding,
+                    _inspectorPadding,
+                    iconWidth,
+                    iconHeight,
                     size,
                     null,
                     icon,
                     Array.Empty<Texture2D>(),
                     ref imageIndex
                 );
-                top[0] = size.y + 12;
+                previewHeight = iconHeight;
             }
         }
         else
-            top[0] = RenderPreview(selectedRecord.ImageAddress, width, columns == 1 ? 160 : 280);
-        int fieldIndex = 0,
-            groupIndex = 0;
+            previewHeight = Mathf.Max(
+                0,
+                RenderPreview(
+                    selectedRecord.ImageAddress,
+                    previewWidth,
+                    112,
+                    _inspectorPadding,
+                    _inspectorPadding
+                ) - _previewMargin
+            );
+
+        int fieldIndex = 0;
+        int labelIndex = 0;
+        int height = PlaceInspectorFields(
+            fields,
+            width,
+            0,
+            new Vector2(previewWidth, previewHeight),
+            ref fieldIndex,
+            ref labelIndex
+        );
+        fieldScroll.SetContentHeight(height, !reflowingFields);
+    }
+
+    /// <summary>
+    /// Places each unit or faction section in a single vertical sequence.
+    /// </summary>
+    /// <param name="fields">The fields on the main inspector page.</param>
+    /// <param name="width">The available form width.</param>
+    /// <param name="top">The top of the inspector section.</param>
+    /// <param name="preview">The artwork dimensions reserved in the identity panel.</param>
+    /// <param name="fieldIndex">The next pooled field.</param>
+    /// <param name="labelIndex">The next pooled label.</param>
+    /// <returns>The position below the complete form.</returns>
+    private int PlaceInspectorFields(
+        IEnumerable<ContentPackEditorField> fields,
+        float width,
+        int top,
+        Vector2 preview,
+        ref int fieldIndex,
+        ref int labelIndex
+    )
+    {
         foreach (
-            IGrouping<string, ContentPackEditorField> group in fields.GroupBy(
-                ContentPackEditorFieldMetadata.GetInspectorGroup
+            IGrouping<string, ContentPackEditorField> group in fields
+                .OrderBy(ContentEditorInspectorLayout.GetOrder)
+                .ThenBy(ContentEditorInspectorLayout.GetFieldOrder)
+                .GroupBy(ContentPackEditorFieldMetadata.GetInspectorGroup)
+        )
+        {
+            bool identity = group.Key == "Identity";
+            float x = _inspectorPadding;
+            float y = top + _inspectorPadding;
+            if (identity && preview.y > 0)
+            {
+                if (width >= 720)
+                    x += preview.x + 16;
+                else
+                    y += preview.y + 12;
+            }
+
+            float innerWidth = width - x - _inspectorPadding;
+            if (!identity)
+                y += PlaceLabel(group.Key, labelIndex++, x + 4, y, innerWidth - 8, true);
+            if (
+                group.Key == "Skills"
+                && group.Any(field =>
+                    field.MemberName.EndsWith("Variance", StringComparison.Ordinal)
+                )
+            )
+                y = PlaceInspectorSkills(
+                    group.ToArray(),
+                    x,
+                    y,
+                    innerWidth,
+                    ref fieldIndex,
+                    ref labelIndex
+                );
+            else if (group.Key == "Weapons" && selectedRecord.Kind == nameof(CapitalShip))
+                y = PlaceInspectorWeapons(group, x, y, innerWidth, ref fieldIndex, ref labelIndex);
+            else
+                y = PlaceInspectorRows(
+                    group,
+                    x,
+                    y,
+                    innerWidth,
+                    ref fieldIndex,
+                    ref labelIndex,
+                    identity ? 136 : 200
+                );
+
+            if (identity)
+                y = Mathf.Max(y, top + _inspectorPadding + preview.y);
+            int bottom = Mathf.CeilToInt(y + _inspectorPadding);
+            PlaceInspectorPanel(top, width, bottom - top);
+            top = bottom + 12;
+        }
+        return top;
+    }
+
+    /// <summary>
+    /// Fits short controls side by side inside their own section and gives long values a full row.
+    /// </summary>
+    /// <param name="fields">The related settings.</param>
+    /// <param name="x">The left edge of the section content.</param>
+    /// <param name="y">The top of the fields.</param>
+    /// <param name="width">The width inside the section.</param>
+    /// <param name="fieldIndex">The next pooled field.</param>
+    /// <param name="labelIndex">The next pooled label.</param>
+    /// <param name="labelWidth">The preferred width for inline captions.</param>
+    /// <returns>The position below the fields.</returns>
+    private float PlaceInspectorRows(
+        IEnumerable<ContentPackEditorField> fields,
+        float x,
+        float y,
+        float width,
+        ref int fieldIndex,
+        ref int labelIndex,
+        float labelWidth = 200
+    )
+    {
+        const float gap = 24;
+        bool wide = width >= 680;
+        float columnWidth = (width - gap) / 2;
+        int column = 0;
+        int rowHeight = 0;
+        IReadOnlyList<string> previous = Array.Empty<string>();
+        foreach (ContentPackEditorField field in fields)
+        {
+            IReadOnlyList<string> sections = field.Group switch
+            {
+                "Settings" or "Ratings" => Array.Empty<string>(),
+                nameof(CapitalShip.PrimaryWeapons) => field
+                    .SectionPath.Select(ContentPackEditorField.FormatName)
+                    .ToArray(),
+                _ => field.SectionPath,
+            };
+            bool stacked =
+                field.IsMultiline
+                || field.IsList
+                || field.IsMedia
+                || (!field.IsBoolean && width < 340);
+            bool fullRow =
+                !wide
+                || stacked
+                || (field.MemberName == "DisplayName" && field.Record.Kind != "Faction");
+            if (fullRow || !sections.SequenceEqual(previous))
+            {
+                y += rowHeight;
+                rowHeight = 0;
+                column = 0;
+            }
+            y = PlaceSections(sections, previous, ref labelIndex, x + 4, y, width - 8);
+            previous = sections;
+            if (stacked)
+                y += PlaceLabel(
+                    field.Caption,
+                    labelIndex++,
+                    x + 4,
+                    y,
+                    width - 8,
+                    false,
+                    field.HelpText
+                );
+
+            float rowWidth = fullRow ? width : columnWidth;
+            int height = PlaceField(
+                field,
+                fieldIndex++,
+                x + column * (columnWidth + gap),
+                y,
+                rowWidth,
+                stacked ? 0 : Mathf.Min(labelWidth, rowWidth * 0.52f),
+                stacked ? 0 : 44,
+                compact: true
+            );
+            rowHeight = Mathf.Max(rowHeight, height);
+            if (fullRow || column == 1)
+            {
+                y += rowHeight;
+                rowHeight = 0;
+                column = 0;
+            }
+            else
+                column = 1;
+        }
+        return y + rowHeight;
+    }
+
+    /// <summary>
+    /// Lines up the existing weapon strengths by firing arc and keeps range with its weapon.
+    /// </summary>
+    /// <param name="fields">The selected ship's weapon settings.</param>
+    /// <param name="x">The left edge of the section content.</param>
+    /// <param name="y">The top of the section fields.</param>
+    /// <param name="width">The available width.</param>
+    /// <param name="fieldIndex">The next pooled field.</param>
+    /// <param name="labelIndex">The next pooled label.</param>
+    /// <returns>The position below all weapon settings.</returns>
+    private float PlaceInspectorWeapons(
+        IEnumerable<ContentPackEditorField> fields,
+        float x,
+        float y,
+        float width,
+        ref int fieldIndex,
+        ref int labelIndex
+    )
+    {
+        const int labelWidth = 136;
+        const int cellWidth = 96;
+        string[] columns = CapitalShip
+            .PrimaryWeaponArcs.Select(arc => arc.ToString())
+            .Append("Range")
+            .ToArray();
+        ContentPackEditorField[] banks = fields
+            .Where(field => field.Group == nameof(CapitalShip.PrimaryWeapons))
+            .ToArray();
+        if (
+            banks.Length == 0
+            || width < labelWidth + columns.Length * cellWidth
+            || banks.Any(field =>
+                !field.IsNumber || field.SectionPath.Count < 2 || !columns.Contains(field.Caption)
+            )
+        )
+            return PlaceInspectorRows(fields, x, y, width, ref fieldIndex, ref labelIndex);
+
+        for (int column = 0; column < columns.Length; column++)
+            PlaceLabel(
+                columns[column],
+                labelIndex++,
+                x + labelWidth + column * cellWidth + 4,
+                y,
+                cellWidth - 8,
+                false
+            );
+        y += 24;
+        foreach (var bank in banks.GroupBy(field => field.XmlElement.Parent))
+        {
+            string name = ContentPackEditorField.FormatName(bank.First().SectionPath[^1]);
+            int height = PlaceLabel(name, labelIndex++, x + 4, y + 12, labelWidth - 12, false) + 12;
+            foreach (ContentPackEditorField field in bank)
+            {
+                int column = Array.IndexOf(columns, field.Caption);
+                height = Mathf.Max(
+                    height,
+                    PlaceField(
+                        field,
+                        fieldIndex++,
+                        x + labelWidth + column * cellWidth,
+                        y,
+                        cellWidth,
+                        0,
+                        44,
+                        compact: true
+                    )
+                );
+            }
+            y += height;
+        }
+        return PlaceInspectorRows(
+            fields.Except(banks),
+            x,
+            y + 8,
+            width,
+            ref fieldIndex,
+            ref labelIndex
+        );
+    }
+
+    /// <summary>
+    /// Draws a theme-colored surface behind the controls in one inspector section.
+    /// </summary>
+    /// <param name="top">The top of the section.</param>
+    /// <param name="width">The complete section width.</param>
+    /// <param name="height">The height measured from the rendered fields.</param>
+    private void PlaceInspectorPanel(int top, float width, int height)
+    {
+        RawImage panel = tableRows.FirstOrDefault(row => !row.gameObject.activeSelf);
+        if (panel == null)
+        {
+            panel = Instantiate(tableRowTemplate, fieldScroll.ScrollArea.ContentRoot);
+            tableRows.Add(panel);
+        }
+        panel.GetComponent<ContentEditorColorBinding>().SetRole(ContentEditorColorRole.Panel);
+        UILayout.SetSourceRect(panel.rectTransform, 0, top, Mathf.FloorToInt(width), height);
+        panel.transform.SetAsFirstSibling();
+        panel.gameObject.SetActive(true);
+    }
+
+    /// <summary>
+    /// Groups mission and research ratings so both tables can be read together.
+    /// </summary>
+    /// <param name="fields">The skill fields for one unit.</param>
+    /// <param name="x">The left edge of the column.</param>
+    /// <param name="y">The top of the ratings.</param>
+    /// <param name="width">The available column width.</param>
+    /// <param name="fieldIndex">The next pooled field.</param>
+    /// <param name="labelIndex">The next pooled label.</param>
+    /// <returns>The position below the ratings.</returns>
+    private float PlaceInspectorSkills(
+        ContentPackEditorField[] fields,
+        float x,
+        float y,
+        float width,
+        ref int fieldIndex,
+        ref int labelIndex
+    )
+    {
+        if (width < 220)
+            return PlaceInspectorRows(fields, x, y, width, ref fieldIndex, ref labelIndex);
+
+        ContentPackEditorField[] research = fields
+            .Where(field => field.MemberName.Contains("Research", StringComparison.Ordinal))
+            .ToArray();
+        if (research.Length == 0 || research.Length == fields.Length)
+            return PlaceSkillRows(fields, x, y, width, ref fieldIndex, ref labelIndex);
+
+        ContentPackEditorField[] ratings = fields.Except(research).ToArray();
+        const float gap = 24;
+        bool beside = width >= 680;
+        float tableWidth = beside ? (width - gap) / 2 : width;
+        float ratingsBottom = PlaceSkillRows(
+            ratings,
+            x,
+            y,
+            tableWidth,
+            ref fieldIndex,
+            ref labelIndex,
+            "Mission ratings"
+        );
+        float researchX = beside ? x + tableWidth + gap : x;
+        float researchTop = beside ? y : ratingsBottom + 12;
+        return Mathf.Max(
+            ratingsBottom,
+            PlaceSkillRows(
+                research,
+                researchX,
+                researchTop,
+                tableWidth,
+                ref fieldIndex,
+                ref labelIndex,
+                "Research"
+            )
+        );
+    }
+
+    /// <summary>
+    /// Keeps each skill's base rating and variance on the same editable row.
+    /// </summary>
+    /// <param name="fields">The related ratings and their variances.</param>
+    /// <param name="x">The left edge of the table.</param>
+    /// <param name="y">The top of the ratings.</param>
+    /// <param name="width">The available table width.</param>
+    /// <param name="fieldIndex">The next pooled field.</param>
+    /// <param name="labelIndex">The next pooled label.</param>
+    /// <param name="title">The name of the rating group shown beside its column headings.</param>
+    /// <returns>The position below the ratings.</returns>
+    private float PlaceSkillRows(
+        ContentPackEditorField[] fields,
+        float x,
+        float y,
+        float width,
+        ref int fieldIndex,
+        ref int labelIndex,
+        string title = null
+    )
+    {
+        bool hasVariance = fields.Any(field =>
+            field.MemberName.EndsWith("Variance", StringComparison.Ordinal)
+        );
+        width = Mathf.Min(width, 344);
+        const float inputWidth = 78;
+        float baseX = x + width - (hasVariance ? inputWidth * 2 + 4 : inputWidth);
+        float varianceX = x + width - inputWidth;
+        int headerHeight = 24;
+        if (title != null)
+            headerHeight = PlaceLabel(title, labelIndex++, x + 4, y, baseX - x - 12, false);
+        PlaceLabel("Base", labelIndex++, baseX + 4, y, inputWidth - 8, false);
+        if (hasVariance)
+            PlaceLabel("Variance", labelIndex++, varianceX + 4, y, inputWidth - 8, false);
+        y += headerHeight;
+        foreach (
+            ContentPackEditorField field in fields.Where(field =>
+                !field.MemberName.EndsWith("Variance", StringComparison.Ordinal)
             )
         )
         {
-            int column = group.Key switch
-            {
-                "Skills" or "Durability" or "Weapons" => 1,
-                "Command and missions" or "Loyalty" or "Force" or "Production" => 2,
-                _ => 0,
-            };
-            column = Mathf.Min(column, columns - 1);
-            float x = column * (width + 24);
-            top[column] +=
-                PlaceLabel(group.Key, groupIndex++, x + 4, top[column] + 10, width - 8, true) + 18;
-            if (group.Key == "Skills" && selectedRecord.Kind is "Officer" or "SpecialForce")
-            {
-                ContentPackEditorField[] skillFields = group.ToArray();
-                bool hasVariance = skillFields.Any(field =>
-                    field.MemberName.EndsWith("Variance", StringComparison.Ordinal)
-                );
-                PlaceLabel(
-                    "Base",
-                    groupIndex++,
-                    x + width - (hasVariance ? 164 : 80),
-                    top[column],
-                    72,
-                    false
-                );
-                if (hasVariance)
-                    PlaceLabel("Variance", groupIndex++, x + width - 80, top[column], 80, false);
-                top[column] += 30;
-                foreach (
-                    ContentPackEditorField field in skillFields.Where(field =>
-                        !field.MemberName.EndsWith("Variance", StringComparison.Ordinal)
-                    )
-                )
-                {
-                    int captionHeight = PlaceLabel(
-                        field.Caption,
-                        groupIndex++,
-                        x + 4,
-                        top[column] + 4,
-                        width - 180,
-                        false,
-                        field.HelpText
-                    );
-                    int rowHeight = PlaceField(
-                        field,
+            int captionHeight = PlaceLabel(
+                field.Caption,
+                labelIndex++,
+                x + 4,
+                y + 12,
+                Mathf.Max(1, baseX - x - 16),
+                false,
+                field.HelpText
+            );
+            int rowHeight = PlaceField(
+                field,
+                fieldIndex++,
+                baseX,
+                y,
+                inputWidth,
+                0,
+                40,
+                compact: true
+            );
+            string key =
+                field.Group == "Ratings" ? field.Name.Replace(" ", string.Empty) : field.MemberName;
+            ContentPackEditorField variance = fields.FirstOrDefault(candidate =>
+                candidate.MemberName == key + "Variance"
+            );
+            if (variance != null)
+                rowHeight = Mathf.Max(
+                    rowHeight,
+                    PlaceField(
+                        variance,
                         fieldIndex++,
-                        x + width - (hasVariance ? 164 : 80),
-                        top[column],
-                        80,
+                        varianceX,
+                        y,
+                        inputWidth,
                         0,
-                        48
-                    );
-                    string key =
-                        field.Group == "Ratings"
-                            ? field.Name.Replace(" ", string.Empty)
-                            : field.MemberName;
-                    ContentPackEditorField variance = skillFields.FirstOrDefault(candidate =>
-                        candidate.MemberName == key + "Variance"
-                    );
-                    if (variance != null)
-                        rowHeight = Mathf.Max(
-                            rowHeight,
-                            PlaceField(
-                                variance,
-                                fieldIndex++,
-                                x + width - 80,
-                                top[column],
-                                80,
-                                0,
-                                48
-                            )
-                        );
-                    top[column] += Mathf.Max(rowHeight, captionHeight + 12);
-                }
-            }
-            else
-            {
-                IReadOnlyList<string> previousSections = Array.Empty<string>();
-                foreach (ContentPackEditorField field in group)
-                {
-                    top[column] = PlaceSections(
-                        field.SectionPath,
-                        previousSections,
-                        ref groupIndex,
-                        x + 4,
-                        top[column],
-                        width - 8
-                    );
-                    previousSections = field.SectionPath;
-                    bool stacked =
-                        field.IsMultiline || field.IsList || (!field.IsBoolean && width < 340);
-                    if (stacked)
-                    {
-                        top[column] += PlaceLabel(
-                            field.Caption,
-                            groupIndex++,
-                            x + 4,
-                            top[column],
-                            width - 8,
-                            false,
-                            field.HelpText
-                        );
-                    }
-                    top[column] += PlaceField(
-                        field,
-                        fieldIndex++,
-                        x,
-                        top[column],
-                        width,
-                        stacked ? 0 : width * 0.6f
-                    );
-                }
-            }
-            top[column] += 22;
+                        40,
+                        compact: true
+                    )
+                );
+            y += Mathf.Max(rowHeight, captionHeight + 12);
         }
-        fieldScroll.SetContentHeight(Mathf.Max(top), !reflowingFields);
+        return y;
     }
 
     /// <summary>
@@ -6054,6 +6897,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <param name="editArtwork">Opens the gameplay artwork editor when one is available.</param>
     /// <param name="hasEffectArtwork">Whether the associated effect image could be loaded.</param>
     /// <param name="videoPreviewAddress">The effective video address for a cutscene action row.</param>
+    /// <param name="showMediaName">Whether the media filename adds context beyond the surrounding preview.</param>
+    /// <param name="compact">Whether to use the compact inspector row spacing.</param>
     private int PlaceField(
         ContentPackEditorField field,
         int index,
@@ -6066,7 +6911,9 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         IReadOnlyDictionary<string, string> referenceLabels = null,
         Action editArtwork = null,
         bool hasEffectArtwork = false,
-        string videoPreviewAddress = null
+        string videoPreviewAddress = null,
+        bool showMediaName = true,
+        bool compact = false
     )
     {
         while (fieldViews.Count <= index)
@@ -6079,6 +6926,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             created.Submitted += SubmitField;
             created.ValidationRequested += ValidateField;
             created.SelectionRequested += RequestSelection;
+            created.MediaReplacementRequested += RequestMediaReplacement;
+            created.AudioClipRemovalRequested += RequestAudioClipRemoval;
             fieldViews.Add(created);
         }
         ContentEditorFieldView view = fieldViews[index];
@@ -6100,10 +6949,11 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             !reflowingFields
             || !view.gameObject.activeSelf
             || !IsBoundTo(view, field)
+            || view.NeedsMediaRefresh
             || view.Field.XmlElement != field.XmlElement && view.Field.Value != field.Value
         )
             view.Render(
-                ContentPackEditorProjector.BuildField(project, field, referenceLabels),
+                ContentPackEditorProjector.BuildField(project, field, referenceLabels, assets),
                 HandleFieldChanged,
                 RequestImport,
                 RequestPreview
@@ -6113,7 +6963,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             return view.SetVideoActionLayout(rect, videoPreviewAddress, videoResolutions);
         return artworkAction
             ? view.SetArtworkActionLayout(rect, editArtwork, hasEffectArtwork)
-            : view.SetLayout(rect, labelWidth);
+            : view.SetLayout(rect, labelWidth, showMediaName, compact);
     }
 
     /// <summary>

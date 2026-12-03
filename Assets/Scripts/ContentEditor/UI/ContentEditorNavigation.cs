@@ -20,6 +20,7 @@ public sealed class ContentEditorNavigation
     private readonly List<ContentEditorTreeNode> roots = new List<ContentEditorTreeNode>();
     private readonly Dictionary<string, string> factionNames = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> factionCatalogIDs = new(StringComparer.Ordinal);
+    private (ContentPackEditorCatalog Catalog, int Revision)[] renderedCatalogs;
 
     /// <summary>
     /// Clears expansion state when changing projects.
@@ -30,14 +31,24 @@ public sealed class ContentEditorNavigation
         roots.Clear();
         factionNames.Clear();
         factionCatalogIDs.Clear();
+        renderedCatalogs = null;
     }
 
     /// <summary>
-    /// Rebuilds the content hierarchy while retaining the author's expanded branches.
+    /// Refreshes the hierarchy when a catalog or its authored XML changes.
     /// </summary>
     /// <param name="catalogs">The project's editable catalogs.</param>
     public void Render(IReadOnlyList<ContentPackEditorCatalog> catalogs)
     {
+        if (
+            catalogs.Count == renderedCatalogs?.Length
+            && !catalogs
+                .Where((catalog, index) => renderedCatalogs[index] != (catalog, catalog.Revision))
+                .Any()
+        )
+            return;
+
+        renderedCatalogs = null;
         roots.Clear();
         factionNames.Clear();
         factionCatalogIDs.Clear();
@@ -96,8 +107,6 @@ public sealed class ContentEditorNavigation
                     && catalog.Name is not "Scenarios" and not "Interface" and not "Asset preloads"
                 )
                 .GroupBy(catalog => catalog.Name)
-                .OrderBy(group => GetCategoryOrder(group.Key))
-                .ThenBy(group => group.Key, StringComparer.Ordinal)
         )
         {
             if (category.Key == "Galaxy map")
@@ -200,7 +209,7 @@ public sealed class ContentEditorNavigation
             interfaces.Children.Add(
                 new ContentEditorTreeNode(
                     ContentEditorMainMenuSettings.PageKey,
-                    "Main Menu",
+                    "Main menu",
                     1,
                     pack.DocumentRecord,
                     pack,
@@ -211,14 +220,10 @@ public sealed class ContentEditorNavigation
                 (string key, string title) in new[]
                 {
                     (
-                        ContentEditorContentSections.PlanetSectorWindowPageKey,
-                        "Planet Sector Window"
-                    ),
-                    (
                         ContentEditorContentSections.PlanetWindowHeaderPageKey,
-                        "Planet Window Header"
+                        "Planet window header"
                     ),
-                    (ContentEditorContentSections.ConfirmationWindowPageKey, "Confirmation Window"),
+                    (ContentEditorContentSections.ConfirmationWindowPageKey, "Confirmation window"),
                 }
             )
                 interfaces.Children.Add(
@@ -232,6 +237,50 @@ public sealed class ContentEditorNavigation
                     )
                 );
             roots.Add(interfaces);
+            ContentPackEditorRecord[] interfaceThemes = catalogs
+                .SelectMany(catalog => catalog.Records)
+                .Where(record => record.Kind == nameof(FactionTheme))
+                .ToArray();
+            var interfaceFields = interfaceThemes
+                .SelectMany(theme =>
+                {
+                    bool neutral = FactionThemes.IsNeutral(
+                        theme.Element.Element(nameof(FactionTheme.FactionInstanceID))?.Value
+                    );
+                    return theme
+                        .GetFields()
+                        .Where(field =>
+                            ContentEditorContentSections.IsFactionInterfaceField(field, neutral)
+                        )
+                        .Select(field =>
+                            (
+                                Category: ContentEditorContentSections.FactionArtworkCategory(
+                                    field
+                                ),
+                                Field: field
+                            )
+                        );
+                })
+                .ToLookup(item => item.Category, item => item.Field, StringComparer.Ordinal);
+            foreach (string category in ContentEditorContentSections.FactionArtworkCategories)
+            {
+                ContentPackEditorField[] categoryFields = interfaceFields[category].ToArray();
+                bool planetSector = category == ContentEditorContentSections.PlanetSectorCategory;
+                if (categoryFields.Length == 0 && !planetSector)
+                    continue;
+                interfaces.Children.Add(
+                    new ContentEditorTreeNode(
+                        ContentEditorContentSections.GetInterfacePageKey(category),
+                        ContentEditorContentSections.InterfaceName(category),
+                        1,
+                        pack.DocumentRecord,
+                        pack,
+                        categoryFields,
+                        interfaceThemes,
+                        interfaceCategory: categoryFields.Length == 0 ? null : category
+                    )
+                );
+            }
             ContentEditorTreeNode factions = roots.FirstOrDefault(node => node.Key == "factions");
             if (factions == null)
             {
@@ -241,6 +290,32 @@ public sealed class ContentEditorNavigation
             ContentPackEditorRecord neutral = ContentEditorPresentation.GetNeutralThemeRecord(
                 catalogs
             );
+            ContentPackEditorRecord[] markerThemes = interfaceThemes
+                .OrderByDescending(theme => theme.Key == neutral?.Key)
+                .ToArray();
+            ContentPackEditorField[] mapIcons = markerThemes
+                .SelectMany(ContentEditorContentSections.MapMarkerFields)
+                .ToArray();
+            if (mapIcons.Length > 0)
+            {
+                ContentEditorTreeNode galaxy = roots.FirstOrDefault(node => node.Key == "galaxy");
+                if (galaxy == null)
+                {
+                    galaxy = new ContentEditorTreeNode("galaxy", "Galaxy", 0);
+                    roots.Add(galaxy);
+                }
+                galaxy.Children.Add(
+                    new ContentEditorTreeNode(
+                        ContentEditorContentSections.MapMarkersPageKey,
+                        "Map markers",
+                        1,
+                        pack.DocumentRecord,
+                        pack,
+                        mapIcons,
+                        markerThemes
+                    )
+                );
+            }
             if (neutral != null)
                 factions.Children.Add(
                     new ContentEditorTreeNode(
@@ -283,14 +358,8 @@ public sealed class ContentEditorNavigation
         );
         if (missions.Children.Count > 0)
             roots.Add(missions);
-        roots.Sort(
-            (left, right) =>
-            {
-                int order = GetCategoryOrder(left.Caption)
-                    .CompareTo(GetCategoryOrder(right.Caption));
-                return order != 0 ? order : StringComparer.Ordinal.Compare(left.Key, right.Key);
-            }
-        );
+        SortRows(roots);
+        renderedCatalogs = catalogs.Select(catalog => (catalog, catalog.Revision)).ToArray();
     }
 
     /// <summary>
@@ -316,7 +385,6 @@ public sealed class ContentEditorNavigation
                     )
                 )
                 .GroupBy(ContentPackEditorFieldMetadata.RuleCategory)
-                .OrderBy(group => group.Key, StringComparer.Ordinal)
         )
             root.Children.Add(
                 new ContentEditorTreeNode(
@@ -511,7 +579,7 @@ public sealed class ContentEditorNavigation
     }
 
     /// <summary>
-    /// Presents shared mission rules and articles without a faction presentation page.
+    /// Presents mission rules, articles, and artwork from their owning themes.
     /// </summary>
     /// <param name="catalogs">The project's authored catalogs.</param>
     /// <param name="missionArticles">The articles that have no faction presentation page.</param>
@@ -522,6 +590,31 @@ public sealed class ContentEditorNavigation
     )
     {
         ContentEditorTreeNode root = new ContentEditorTreeNode("missions", "Missions", 0);
+        ContentPackEditorRecord[] themes = catalogs
+            .SelectMany(catalog => catalog.Records)
+            .Where(record => record.Kind == nameof(FactionTheme))
+            .OrderBy(record =>
+                !FactionThemes.IsNeutral(record.Element.Element("FactionInstanceID")?.Value)
+            )
+            .ThenBy(record => record.Catalog.Faction, StringComparer.Ordinal)
+            .ToArray();
+        ContentPackEditorField[] icons = themes
+            .SelectMany(theme => theme.GetFields())
+            .Where(field =>
+                ContentEditorContentSections.IsFactionMissionIcon(field)
+                && ContentEditorContentSections.IsFactionArtworkField(
+                    field,
+                    FactionThemes.IsNeutral(
+                        field.Record.Element.Element("FactionInstanceID")?.Value
+                    )
+                )
+            )
+            .ToArray();
+        string[] iconKeys = icons
+            .Select(field => field.XmlElement.Parent.Element(nameof(MissionIconTheme.Key))?.Value)
+            .Where(key => !string.IsNullOrEmpty(key))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
         ContentPackEditorRecord[] rules = catalogs
             .Where(catalog => catalog.Name == "Rules")
             .SelectMany(catalog => catalog.Records)
@@ -538,16 +631,19 @@ public sealed class ContentEditorNavigation
         string[] missionIDs = ContentPackEditorFieldSchema
             .MissionIDs.Where(id =>
                 id != MissionTypeIDs.Research
-                || !missionArticles.Any(article =>
-                    article.ID
-                        is MissionIconKeys.ResearchShipDesign
-                            or MissionIconKeys.ResearchFacilityDesign
-                            or MissionIconKeys.ResearchTroopTraining
-                )
+                || !missionArticles
+                    .Select(article => article.ID)
+                    .Concat(iconKeys)
+                    .Any(key =>
+                        key
+                            is MissionIconKeys.ResearchShipDesign
+                                or MissionIconKeys.ResearchFacilityDesign
+                                or MissionIconKeys.ResearchTroopTraining
+                    )
             )
             .Concat(missionArticles.Select(article => article.ID))
+            .Concat(iconKeys)
             .Distinct(StringComparer.Ordinal)
-            .OrderBy(id => id, StringComparer.Ordinal)
             .ToArray();
         foreach (string id in missionIDs)
         {
@@ -563,7 +659,37 @@ public sealed class ContentEditorNavigation
             ContentPackEditorField[] specific = rules
                 .SelectMany(record => fields[record][ruleID])
                 .ToArray();
-            ContentPackEditorRecord primary = articles.FirstOrDefault() ?? rules.FirstOrDefault();
+            ContentPackEditorField[] artwork = icons
+                .Where(field =>
+                    field.XmlElement.Parent.Element(nameof(MissionIconTheme.Key))?.Value == id
+                    && FactionThemes.IsNeutral(
+                        field.Record.Element.Element("FactionInstanceID")?.Value
+                    )
+                )
+                .Concat(
+                    ContentEditorContentSections.FactionMissionIconKeys.Contains(id)
+                        ? themes
+                            .Where(theme =>
+                                !FactionThemes.IsNeutral(
+                                    theme.Element.Element("FactionInstanceID")?.Value
+                                )
+                            )
+                            .SelectMany(theme =>
+                                ContentEditorContentSections.FactionMissionIconFields(theme, id)
+                            )
+                        : icons.Where(field =>
+                            field.XmlElement.Parent.Element(nameof(MissionIconTheme.Key))?.Value
+                                == id
+                            && !FactionThemes.IsNeutral(
+                                field.Record.Element.Element("FactionInstanceID")?.Value
+                            )
+                        )
+                )
+                .ToArray();
+            ContentPackEditorRecord primary =
+                articles.FirstOrDefault()
+                ?? rules.FirstOrDefault()
+                ?? artwork.FirstOrDefault()?.Record;
             if (primary != null)
                 root.Children.Add(
                     new ContentEditorTreeNode(
@@ -574,9 +700,10 @@ public sealed class ContentEditorNavigation
                         primary.Catalog,
                         articles
                             .SelectMany(article => article.GetFields())
+                            .Concat(artwork)
                             .Concat(specific)
                             .ToArray(),
-                        articles,
+                        articles.Concat(artwork.Select(field => field.Record)).Distinct().ToArray(),
                         id
                     )
                 );
@@ -603,9 +730,15 @@ public sealed class ContentEditorNavigation
     {
         if (field == null)
             throw new ArgumentNullException(nameof(field));
+        string artworkPage =
+            ContentEditorContentSections.IsFactionMissionIcon(field) ? "missions/"
+            : ContentPackEditorFieldMetadata.IsMapMarker(field)
+                ? ContentEditorContentSections.MapMarkersPageKey
+            : null;
         return GetRowsForAll()
             .FirstOrDefault(node =>
-                node.Fields?.Any(candidate =>
+                (artworkPage == null || node.Key.StartsWith(artworkPage, StringComparison.Ordinal))
+                && node.Fields?.Any(candidate =>
                     candidate.Record.Key == field.Record.Key
                     && candidate.XmlElement == field.XmlElement
                     && candidate.XmlAttributeName == field.XmlAttributeName
@@ -760,12 +893,7 @@ public sealed class ContentEditorNavigation
             );
         ContentEditorTreeNode group = new ContentEditorTreeNode(key, caption, depth);
         bool factions = catalogs.Any(catalog => catalog.Faction != "Shared");
-        foreach (
-            ContentPackEditorCatalog catalog in catalogs.OrderBy(
-                catalog => catalog.Faction,
-                StringComparer.Ordinal
-            )
-        )
+        foreach (ContentPackEditorCatalog catalog in catalogs)
         {
             ContentEditorTreeNode target = group;
             if (factions)
@@ -777,12 +905,7 @@ public sealed class ContentEditorNavigation
                 );
                 group.Children.Add(target);
             }
-            foreach (
-                ContentPackEditorRecord record in catalog.Records.OrderBy(
-                    record => record.Name,
-                    StringComparer.Ordinal
-                )
-            )
+            foreach (ContentPackEditorRecord record in catalog.Records)
                 target.Children.Add(RecordNode(record, target.Depth + 1));
             if (catalog.Records.Count == 0)
                 target.Children.Add(
@@ -838,9 +961,6 @@ public sealed class ContentEditorNavigation
                 )
             )
             .Distinct()
-            .OrderBy(faction => faction.FactionInstanceID == null && faction.Caption == "Shared")
-            .ThenBy(faction => faction.Caption, StringComparer.Ordinal)
-            .ThenBy(faction => faction.FactionInstanceID, StringComparer.Ordinal)
             .ToArray();
         foreach (var faction in factions)
         {
@@ -859,9 +979,9 @@ public sealed class ContentEditorNavigation
                 depth + 1
             );
             foreach (
-                ContentPackEditorRecord record in records
-                    .Where(record => GetUnitScope(record) == faction)
-                    .OrderBy(record => record.Name, StringComparer.Ordinal)
+                ContentPackEditorRecord record in records.Where(record =>
+                    GetUnitScope(record) == faction
+                )
             )
                 branch.Children.Add(RecordNode(record, depth + 2));
             foreach (ContentPackEditorCatalog destination in destinations)
@@ -974,23 +1094,56 @@ public sealed class ContentEditorNavigation
     }
 
     /// <summary>
-    /// Orders the authoring categories around units, maps, setup, and presentation.
+    /// Sorts sidebar rows by priority and then by displayed name.
     /// </summary>
-    /// <param name="name">The category caption.</param>
-    /// <returns>The stable category order.</returns>
-    private static int GetCategoryOrder(string name)
+    /// <param name="rows">The sibling rows in the content tree.</param>
+    private static void SortRows(List<ContentEditorTreeNode> rows)
     {
-        return name switch
+        rows.Sort(
+            (left, right) =>
+            {
+                int priority = GetRowPriority(left).CompareTo(GetRowPriority(right));
+                if (priority != 0)
+                    return priority;
+
+                int captionOrder = StringComparer.OrdinalIgnoreCase.Compare(
+                    left.Caption,
+                    right.Caption
+                );
+                return captionOrder != 0
+                    ? captionOrder
+                    : StringComparer.Ordinal.Compare(left.Key, right.Key);
+            }
+        );
+        foreach (ContentEditorTreeNode row in rows)
+            SortRows(row.Children);
+    }
+
+    /// <summary>
+    /// Keeps the main sections in workflow order and pins the Galaxy settings above its sectors.
+    /// </summary>
+    /// <param name="row">The sidebar row to order.</param>
+    /// <returns>The row's priority among its siblings.</returns>
+    private static int GetRowPriority(ContentEditorTreeNode row)
+    {
+        if (row.Depth > 0)
+        {
+            if (row.Key == ContentEditorContentSections.MapMarkersPageKey)
+                return 0;
+            return row.CreationCatalog == null ? 1 : 2;
+        }
+
+        return row.Caption switch
         {
             "Factions" => 0,
-            "Galaxy" or "Galaxy map" => 1,
+            "Galaxy" => 1,
             "Units" => 2,
             "Officer traits" => 3,
             "Buildings" => 4,
             "Missions" => 5,
             "Game events" => 6,
-            "Rules" or "Game rules" => 7,
-            "Reference" or "Encyclopedia entries" => 8,
+            "Game rules" => 7,
+            "Reference" => 8,
             "Starting setup" => 10,
             "Pack settings" => 11,
             _ => 9,
@@ -1104,6 +1257,7 @@ public sealed class ContentEditorTreeNode
     public ContentPackEditorRecord CreationParent { get; }
     public string CreationFactionInstanceID { get; }
     public string MissionID { get; }
+    internal string InterfaceCategory { get; }
     internal ContentPackEditorCatalog MissionArticleCatalog { get; }
     internal IReadOnlyList<ContentEditorTreeNode> MissionPages { get; set; } =
         Array.Empty<ContentEditorTreeNode>();
@@ -1132,6 +1286,7 @@ public sealed class ContentEditorTreeNode
     /// <param name="creationParent">The optional parent receiving a nested record.</param>
     /// <param name="creationFactionInstanceID">The optional faction selected by a unit creation action.</param>
     /// <param name="missionArticleCatalog">The destination for an absent faction mission article.</param>
+    /// <param name="interfaceCategory">The interface surface edited across faction themes.</param>
     public ContentEditorTreeNode(
         string key,
         string caption,
@@ -1144,7 +1299,8 @@ public sealed class ContentEditorTreeNode
         ContentPackEditorCatalog creationCatalog = null,
         ContentPackEditorRecord creationParent = null,
         string creationFactionInstanceID = null,
-        ContentPackEditorCatalog missionArticleCatalog = null
+        ContentPackEditorCatalog missionArticleCatalog = null,
+        string interfaceCategory = null
     )
     {
         Key = key;
@@ -1155,6 +1311,7 @@ public sealed class ContentEditorTreeNode
         Fields = fields;
         RelatedRecords = relatedRecords ?? Array.Empty<ContentPackEditorRecord>();
         MissionID = missionID;
+        InterfaceCategory = interfaceCategory;
         MissionArticleCatalog = missionArticleCatalog;
         CreationCatalog = creationCatalog;
         CreationParent = creationParent;

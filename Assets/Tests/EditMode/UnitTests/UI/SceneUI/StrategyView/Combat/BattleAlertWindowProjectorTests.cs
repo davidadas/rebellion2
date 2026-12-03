@@ -1074,7 +1074,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
         }
 
         [Test]
-        public void GetBombardmentSummaryImagePath_CombatSnapshots_SelectLossArtwork()
+        public void GetBombardmentSummaryImagePath_DestroyedAttacker_SelectsLossArtwork()
         {
             BattleAlertWindowTheme theme = new BattleAlertWindowTheme
             {
@@ -1082,9 +1082,16 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
                 BombardmentTargetLossesImagePath = "target-loss",
                 BombardmentNoLossesImagePath = "no-loss",
             };
-            BombardmentResult attackerLoss = new BombardmentResult();
-            attackerLoss.AttackingUnits.Add(
-                new CombatUnitSnapshot(new CapitalShip { InstanceID = "ship" }) { Damaged = true }
+            BombardmentResult attackerDestruction = new BombardmentResult();
+            attackerDestruction.AttackingUnits.Add(
+                new CombatUnitSnapshot(new CapitalShip { InstanceID = "ship" }) { Destroyed = true }
+            );
+            BombardmentResult attackerDamage = new BombardmentResult();
+            attackerDamage.AttackingUnits.Add(
+                new CombatUnitSnapshot(new CapitalShip { InstanceID = "damaged-ship" })
+                {
+                    Damaged = true,
+                }
             );
             BombardmentResult targetLoss = new BombardmentResult();
             targetLoss.DefendingUnits.Add(
@@ -1096,7 +1103,11 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
 
             string attackerPath = BattleAlertWindowProjector.GetBombardmentSummaryImagePath(
                 theme,
-                attackerLoss
+                attackerDestruction
+            );
+            string damagedPath = BattleAlertWindowProjector.GetBombardmentSummaryImagePath(
+                theme,
+                attackerDamage
             );
             string targetPath = BattleAlertWindowProjector.GetBombardmentSummaryImagePath(
                 theme,
@@ -1108,8 +1119,36 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
             );
 
             Assert.AreEqual("attacker-loss", attackerPath);
+            Assert.AreEqual("no-loss", damagedPath);
             Assert.AreEqual("target-loss", targetPath);
             Assert.AreEqual("no-loss", noLossPath);
+        }
+
+        [Test]
+        public void GetBombardmentSummary_DefenseFireOutcomes_DescribesHullAndShieldDamage()
+        {
+            string damagedSummary = BattleAlertWindowProjector.GetBombardmentSummary(
+                null,
+                "attacker",
+                "defender",
+                "Test World",
+                new[] { ("Assault Frigate", 100, 80) },
+                25
+            );
+            string shieldSummary = BattleAlertWindowProjector.GetBombardmentSummary(
+                null,
+                "attacker",
+                "defender",
+                "Test World",
+                defenseFireAbsorbedByShields: 25
+            );
+
+            StringAssert.Contains("Damaged: Assault Frigate (100 → 80 hull).", damagedSummary);
+            StringAssert.Contains("Ship shields absorbed part", damagedSummary);
+            StringAssert.EndsWith(
+                "Planetary defense fire was absorbed by ship shields.",
+                shieldSummary
+            );
         }
 
         /// <summary>

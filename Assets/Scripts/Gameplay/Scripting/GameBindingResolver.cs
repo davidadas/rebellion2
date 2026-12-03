@@ -255,6 +255,27 @@ namespace Rebellion.Gameplay.Scripting
             GameEvaluationContext context
         )
         {
+            if (!TryBind(binding, game, provider, context))
+                throw new InvalidOperationException(
+                    $"Selection binding '{binding.As}' must resolve exactly one object but resolved 0."
+                );
+        }
+
+        /// <summary>
+        /// Resolves the authored source and stores its value when a selection target is available.
+        /// </summary>
+        /// <param name="binding">The authored binding definition.</param>
+        /// <param name="game">The current game state.</param>
+        /// <param name="provider">The random number provider used by selectors and rolls.</param>
+        /// <param name="context">The rule evaluation context that receives the binding.</param>
+        /// <returns>True when the binding was stored; false when its selector resolved no objects.</returns>
+        internal static bool TryBind(
+            GameBinding binding,
+            GameRoot game,
+            IRandomNumberProvider provider,
+            GameEvaluationContext context
+        )
+        {
             int modeCount =
                 (binding.Selectors.Count > 0 ? 1 : 0)
                 + (binding.RollInteger != null ? 1 : 0)
@@ -268,12 +289,12 @@ namespace Rebellion.Gameplay.Scripting
             if (binding.RollInteger != null)
             {
                 context.Bind(binding.As, Roll(binding.RollInteger, provider));
-                return;
+                return true;
             }
             if (binding.RollDouble != null)
             {
                 context.Bind(binding.As, Roll(binding.RollDouble, provider));
-                return;
+                return true;
             }
             if (binding.Sources.Count > 0)
             {
@@ -285,7 +306,7 @@ namespace Rebellion.Gameplay.Scripting
                     binding.As,
                     ResolveSource(binding.Sources[0], game, provider, context)
                 );
-                return;
+                return true;
             }
 
             if (binding.Selectors.Count != 1)
@@ -297,11 +318,14 @@ namespace Rebellion.Gameplay.Scripting
                 .Select(binding.Selectors[0], game, provider, context)
                 .Distinct()
                 .ToArray();
-            if (values.Length != 1)
+            if (values.Length == 0)
+                return false;
+            if (values.Length > 1)
                 throw new InvalidOperationException(
                     $"Selection binding '{binding.As}' must resolve exactly one object but resolved {values.Length}."
                 );
             context.Bind(binding.As, values[0]);
+            return true;
         }
 
         /// <summary>

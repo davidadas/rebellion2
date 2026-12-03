@@ -208,7 +208,7 @@ public sealed class ConstructionOrderController
     /// <param name="producer">The planet performing the manufacturing.</param>
     /// <param name="destination">The node that will receive manufactured units.</param>
     /// <param name="selected">The selected build template.</param>
-    /// <returns>The deployment duration, or null for stationary or unreachable items.</returns>
+    /// <returns>The deployment duration, or null when delivery cannot be evaluated.</returns>
     private int? CalculateDeploymentTicks(
         Planet producer,
         ISceneNode destination,
@@ -227,7 +227,8 @@ public sealed class ConstructionOrderController
                 movable,
                 producer,
                 destinationContainer,
-                out int transitTicks
+                out int transitTicks,
+                ownerInstanceId: producer?.GetOwnerInstanceID()
             )
             ? transitTicks
             : null;

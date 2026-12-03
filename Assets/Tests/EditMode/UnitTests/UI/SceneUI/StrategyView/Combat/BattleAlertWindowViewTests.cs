@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using NUnit.Framework;
+using Rebellion.SceneGraph;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -103,6 +104,49 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
             Assert.AreSame(_texture, FindRowImage(rows[0], "IconImage").texture);
             Assert.IsTrue(FindRowObject(rows[0], "IconImage").activeSelf);
             Assert.IsFalse(secondRow.gameObject.activeSelf);
+        }
+
+        [TestCase(110)]
+        [TestCase(12)]
+        public void Render_ForcesAreaWidthChanges_FitsReusedRowAndRestoresItsWidth(int width)
+        {
+            BattleAlertWindowRenderData data = CreateWindowData(
+                BattleAlertWindowMode.Pending,
+                CreatePending(
+                    BattleAlertPanel.FirstForces,
+                    new[] { new BattleAlertRowRenderData("Friendly capital ships", _texture) }
+                ),
+                null
+            );
+            _view.Render(data);
+            BattleAlertRowView row = FindRows().Single();
+            RectTransform rowRect = (RectTransform)row.transform;
+            float authoredWidth = rowRect.rect.width;
+
+            _view.ApplyLayout(
+                new BattleAlertWindowLayout
+                {
+                    ForcesArea = new SourceRectLayout
+                    {
+                        X = 32,
+                        Y = 70,
+                        Width = width,
+                        Height = 134,
+                    },
+                }
+            );
+            _view.Render(data);
+
+            Assert.AreEqual(width, rowRect.rect.width);
+            Assert.LessOrEqual(
+                UILayout.GetSourceRect(FindRowText(row, "TextField").rectTransform).xMax,
+                width
+            );
+
+            _view.ApplyLayout(null);
+            _view.Render(data);
+
+            Assert.AreEqual(authoredWidth, rowRect.rect.width);
         }
 
         [Test]
@@ -649,6 +693,52 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
             Assert.AreEqual(2, itemTemplates.Length);
             Assert.Throws<ArgumentNullException>(() => itemTemplates[0].Render(null));
             Assert.Throws<ArgumentNullException>(() => itemTemplates[1].Render(null));
+        }
+
+        [TestCase("ResultStandardItemTemplate")]
+        [TestCase("ResultPersonnelItemTemplate")]
+        public void Render_CustomArtworkThenDefault_RestoresResultTemplateLayering(string name)
+        {
+            BattleResultItemView item = _viewObject
+                .GetComponentsInChildren<BattleResultItemView>(true)
+                .Single(view => view.name == name);
+            Transform imageParent = FindItemImage(item, "BaseImage").transform.parent;
+            string[] original = imageParent.Cast<Transform>().Select(child => child.name).ToArray();
+            RectInt slot = item.GetArtworkRect(new Vector2Int(_texture.width, _texture.height));
+            item.Render(
+                new BattleResultItemRenderData(
+                    "Custom",
+                    _texture,
+                    _texture,
+                    _texture,
+                    _texture,
+                    new[]
+                    {
+                        GameplayArtworkLayer.Captured,
+                        GameplayArtworkLayer.Damage,
+                        GameplayArtworkLayer.Travel,
+                        GameplayArtworkLayer.Entity,
+                    }
+                )
+            );
+
+            Assert.Less(
+                FindItemImage(item, "DamagedOverlayImage").transform.GetSiblingIndex(),
+                FindItemImage(item, "BaseImage").transform.GetSiblingIndex()
+            );
+            Assert.AreEqual(
+                slot,
+                item.GetArtworkRect(new Vector2Int(_texture.width, _texture.height))
+            );
+
+            item.Render(
+                new BattleResultItemRenderData("Default", _texture, _texture, _texture, _texture)
+            );
+
+            CollectionAssert.AreEqual(
+                original,
+                imageParent.Cast<Transform>().Select(child => child.name)
+            );
         }
 
         [Test]

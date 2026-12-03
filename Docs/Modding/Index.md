@@ -62,6 +62,24 @@ pack release the mod supports.
 
 Existing mods with a `mod.xml` manifest continue to load.
 
+For a mod that changes only local presentation, add this to its manifest:
+
+```xml
+<ClientOnly>true</ClientOnly>
+```
+
+Client-only mods can replace PNG/JPEG images, WAV/OGG/MP3 audio, MP4/WebM videos, GLB models,
+artwork aliases, and UI theme XML files already declared by the game pack. Other files, including
+unit definitions, rules, scenarios, events, schemas, and pack-manifest overrides, are rejected.
+`ExtendsPack` must be omitted or `false`. Without `ClientOnly`, a mod remains shared gameplay content.
+
+Multiplayer requires matching shared mods, versions, load order, and gameplay data. Each player can
+use different client-only mods. Their enabled local mods remain selected when joining, loading,
+or reconnecting, and are not recorded as required mods in the shared save. Client-only layers apply
+after shared layers; their ordering rules cannot change shared gameplay priority. Shared mods cannot
+require client-only mods. A mod containing both gameplay and presentation changes remains shared;
+publish optional presentation changes as a separate client-only mod.
+
 Use `Requires` for dependencies. Give each required mod an `ID` and optionally a `Version`.
 `LoadAfter` and `LoadBefore` take mod IDs and set the order when those mods are enabled.
 `IncompatibleWith` lists mods that need to be turned off before this one can load.
@@ -234,10 +252,11 @@ It clears the overrides shown in the active tab and uses the inherited or built-
 Resetting the last override removes the unnecessary local file. Undo, redo, exports, and test
 snapshots retain the authored overrides rather than copying displayed defaults into the pack.
 
-Artwork edits count as unsaved changes. Saving the pack commits its current files; discarding
-changes restores the files and settings from the last successful save. Undoing an image change
-after saving marks the pack as unsaved again. If another application changes a file, discard
-stops without overwriting it, and closing retains the recovery files if restoration fails.
+Artwork edits count as unsaved changes. Save commits them, and Discard restores the last save.
+If an XML file changes on disk, **Load disk version** keeps other XML drafts and artwork already
+on disk, and clears undo history. **Overwrite with edits** saves the editor's version of the file.
+**Keep disk files** discards editor changes while keeping the files on disk.
+
 If a save fails partway through writing settings, the editor attempts to restore every written
 document. Blocked restores keep the pack marked as unsaved and retain the preceding files with
 a recovery manifest. After resolving the reported file conflict or permissions, retry Save or
@@ -266,7 +285,7 @@ complete replacement because their lookup order affects which report is selected
 
 ### Main menu
 
-Open **Interfaces > Main Menu** to preview the default scenario's cockpit and launch controls.
+Open **Interfaces > Main menu** to preview the default scenario's cockpit and launch controls.
 The preview starts paused. Select **Play** to see it animate. Drag a highlighted control to move
 it, or double-click its artwork to open the image or model field. The fields below the preview
 also let you edit background artwork. Replacement images for Load Game,
@@ -277,10 +296,12 @@ The **Advanced** tab lets you edit the layout XML. Zero offsets restore the gene
 
 ### Shared interfaces
 
-Open **Interfaces** to edit the **Planet Sector Window**, **Planet Window Header**, and
-**Confirmation Window**. Select an element in the preview to move it by dragging or nudge it with
-the arrow keys or WASD. Click an empty area to clear the selection. The planet window preview
-shows the header and its controls, including the **Header Text** position.
+In **Interfaces > Planet sector window**, use **Shared layout** to place the Swap and Close
+buttons and set a solid color or background image. Use **Faction artwork** to edit the
+sector icons and overlays for the selected theme.
+
+**Planet window header** and **Confirmation window** also apply to all factions. Drag a control
+in the preview to move it, or select it and use the arrow keys or WASD.
 
 ### Cutscenes
 
@@ -296,16 +317,14 @@ restores the inherited or default colors for that theme.
 
 Check **Use primary color** to link a color to the primary palette. Matching
 colors start linked and existing custom colors start independent. In
-**Interfaces > Strategy view**, scroll over the preview, pinch on a Mac trackpad,
+**Interfaces > Strategy screen**, scroll over the preview, pinch on a Mac trackpad,
 or use the zoom buttons. Drag wherever the hand cursor appears to pan. Drag
 movable artwork directly, or hold Alt (Option on Mac) and drag to move a custom
 galaxy background. **Fit to view** restores the full scene.
 
-Open **Factions > Neutral** to preview and edit the neutral theme.
-Double-click an outlined sector icon to open its image settings. Use
-**Galaxy map icons** for neutral star markers and **Facility research icons** for
-facility research artwork. Player HUD artwork is under each faction's
-**Interfaces > Strategy view**.
+Open a faction's **Messages** tab to find and edit its starting messages.
+In **Galaxy > Map markers**, choose a theme to edit the galaxy stars, unexplored marker, and
+faction headquarters badge. Find mission and research artwork under **Missions**.
 
 ### Unit artwork
 
@@ -316,6 +335,15 @@ Uncheck any cut you want to keep before choosing **Save cuts**.
 For capital ships and starfighters, full-size display art can also be framed at native scale
 on an encyclopedia canvas with the configured unit or faction background.
 Message and encyclopedia images can also supply gameplay cuts.
+
+### Planet artwork
+
+The content editor's planet **General** page offers a thumbnail picker for the sector-map image.
+The planet's **Encyclopedia** page has a separate picker for article artwork. Each picker lists
+images already used for that purpose, including inherited images. **Add image…** copies an external
+file into `Pack/Shared/Planets/`; other planets can then select it from the same picker.
+**Replace shared image…** asks for confirmation before updating every planet using that file.
+For inherited artwork, the replacement is written into the mod, leaving the base pack untouched.
 
 ### Artwork layers
 

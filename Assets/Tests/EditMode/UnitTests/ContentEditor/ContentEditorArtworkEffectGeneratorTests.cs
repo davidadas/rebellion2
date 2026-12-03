@@ -294,8 +294,9 @@ namespace Rebellion.Tests.ContentEditor
             Assert.Greater(Mathf.Abs(existing.Bounds.center.y - added.Bounds.center.y), 5);
         }
 
-        [Test]
-        public void CreateDefaultLayers_ShipTravel_SeparatesBackgroundUnitAndEffects()
+        [TestCase("ShipTravel")]
+        [TestCase("Damage")]
+        public void CreateDefaultLayers_ShipEffect_DrawsEffectsBehindUnit(string style)
         {
             Texture2D background = new(_width, _height, TextureFormat.RGBA32, false);
             try
@@ -303,7 +304,7 @@ namespace Rebellion.Tests.ContentEditor
                 using var frame = ContentEditorArtworkEffectGenerator.CreateEditableFrame(
                     sourcePath,
                     null,
-                    ContentEditorArtworkEffectStyle.ShipTravel,
+                    Enum.Parse<ContentEditorArtworkEffectStyle>(style),
                     148,
                     false,
                     background
@@ -315,8 +316,11 @@ namespace Rebellion.Tests.ContentEditor
                     .ToArray();
 
                 Assert.That(roles[0], Is.EqualTo(ContentEditorArtworkLayerRole.Background));
-                Assert.That(roles[1], Is.EqualTo(ContentEditorArtworkLayerRole.Subject));
-                Assert.That(roles.Skip(2), Is.All.EqualTo(ContentEditorArtworkLayerRole.Effect));
+                Assert.That(roles[^1], Is.EqualTo(ContentEditorArtworkLayerRole.Subject));
+                Assert.That(
+                    roles.Skip(1).SkipLast(1),
+                    Is.All.EqualTo(ContentEditorArtworkLayerRole.Effect)
+                );
             }
             finally
             {
@@ -589,6 +593,111 @@ namespace Rebellion.Tests.ContentEditor
             CollectionAssert.AreEqual(
                 DecodePixels(File.ReadAllBytes(imported)),
                 DecodePixels(frame.Bake(layers))
+            );
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void CreateEditableFrame_ReplacedPersonnelArtwork_UsesPlainBackground(
+            bool registeredTravel
+        )
+        {
+            string imported = WritePersonnelCardWithDifferentCutout();
+            using var frame = ContentEditorArtworkEffectGenerator.CreateEditableFrame(
+                sourcePath,
+                null,
+                ContentEditorArtworkEffectStyle.PersonnelTravel,
+                148,
+                false,
+                null,
+                existingPath: registeredTravel ? null : imported,
+                completeTravel: registeredTravel,
+                travelPattern: new ContentEditorTravelPattern(imported, sourcePath),
+                preserveRegisteredTravel: registeredTravel
+            );
+
+            Assert.That(
+                frame.BackgroundLayer.GetPixels32(),
+                Is.All.EqualTo(new Color32(0, 0, 0, 255))
+            );
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Bake_ReplacedPersonnelArtwork_UsesCurrentCutout(bool linkedLayers)
+        {
+            string imported = WritePersonnelCardWithDifferentCutout();
+            using var frame = ContentEditorArtworkEffectGenerator.CreateEditableFrame(
+                sourcePath,
+                null,
+                ContentEditorArtworkEffectStyle.PersonnelTravel,
+                148,
+                false,
+                null,
+                imported
+            );
+            var layers = linkedLayers
+                ? frame.CreateDefaultLayers()
+                : Enumerable
+                    .Range(0, frame.DefaultLayerCount)
+                    .Select(index => new ContentEditorArtworkLayer { Source = index })
+                    .ToList();
+
+            Color32[] pixels = DecodePixels(frame.Bake(layers));
+
+            Assert.That(pixels[24 * _width + 5], Is.EqualTo(new Color32(0, 0, 0, 255)));
+            Assert.That(pixels[24 * _width + 80].a, Is.Zero);
+        }
+
+        [Test]
+        public void GetLayer_ImportedPersonnelCard_AddsStreaksAroundCurrentArtwork()
+        {
+            string imported = WriteEffectImage((_, _) => default);
+            using var frame = ContentEditorArtworkEffectGenerator.CreateEditableFrame(
+                sourcePath,
+                null,
+                ContentEditorArtworkEffectStyle.PersonnelTravel,
+                148,
+                false,
+                null,
+                imported
+            );
+
+            var addition = frame.GetLayer(
+                new ContentEditorArtworkLayer
+                {
+                    Source = -1,
+                    Seed = 149,
+                    VisibleStreakGroup = true,
+                }
+            );
+
+            Assert.That(addition.Texture, Is.Not.Null);
+        }
+
+        [Test]
+        public void Bake_ImportedFacilityCard_PreservesTransparentPadding()
+        {
+            string imported = WriteEffectImage(
+                (x, y) =>
+                    y < 3 ? default
+                    : x >= 12 && x < 105 && y >= 12 && y < 36 ? new Color32(31, 72, 81, 255)
+                    : new Color32(90, 129, 188, 255)
+            );
+            using var frame = ContentEditorArtworkEffectGenerator.CreateEditableFrame(
+                sourcePath,
+                null,
+                ContentEditorArtworkEffectStyle.FacilityTravel,
+                148,
+                false,
+                null,
+                imported,
+                facilityClearance: 0
+            );
+
+            CollectionAssert.AreEqual(
+                DecodePixels(File.ReadAllBytes(imported)),
+                DecodePixels(frame.Bake(frame.CreateDefaultLayers()))
             );
         }
 
@@ -1420,6 +1529,18 @@ namespace Rebellion.Tests.ContentEditor
                 .ToArray();
             return frame.Bake(layers);
         }
+
+        /// <summary>
+        /// Writes an inherited travel card whose cutout differs from the current unit artwork.
+        /// </summary>
+        /// <returns>The fixture travel image path.</returns>
+        private string WritePersonnelCardWithDifferentCutout() =>
+            WriteEffectImage(
+                (x, y) =>
+                    x >= 3 && x < 10 && y >= 20 && y < 29 ? default
+                    : y == 4 && x >= 1 && x < 8 ? new Color32(80, 120, 240, 255)
+                    : new Color32(0, 0, 0, 255)
+            );
 
         /// <summary>
         /// Writes the effect image supplied by a pixel function.

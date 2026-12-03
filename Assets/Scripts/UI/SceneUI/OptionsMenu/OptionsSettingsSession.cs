@@ -32,6 +32,7 @@ internal sealed class OptionsSettingsSession
         new Dictionary<UserInterfaceOption, bool>();
     private UserAnalyticsConsent _snapshotAnalyticsConsent;
 
+    private bool _snapshotChatSoundsEnabled;
     private float[] _snapshotVolumes = Array.Empty<float>();
     private int _snapshotResolutionWidth;
     private int _snapshotResolutionHeight;
@@ -76,7 +77,7 @@ internal sealed class OptionsSettingsSession
     /// <param name="displayManager">The display manager.</param>
     /// <param name="audioManager">The audio manager.</param>
     /// <param name="inputManager">The input manager.</param>
-    /// <param name="graphicsManager">The optional HDRP graphics manager.</param>
+    /// <param name="graphicsManager">The optional URP graphics manager.</param>
     internal OptionsSettingsSession(
         UserSettingsManager userSettings,
         DisplayManager displayManager,
@@ -122,6 +123,7 @@ internal sealed class OptionsSettingsSession
         for (int channel = 0; channel < _snapshotVolumes.Length; channel++)
             SetVolumeValue(channel, _snapshotVolumes[channel]);
 
+        Audio.ChatSoundsEnabled = _snapshotChatSoundsEnabled;
         Video.ResolutionWidth = _snapshotResolutionWidth;
         Video.ResolutionHeight = _snapshotResolutionHeight;
         Video.FullScreenMode = _snapshotFullScreenMode;
@@ -177,6 +179,7 @@ internal sealed class OptionsSettingsSession
                 RebuildResolutions();
                 break;
             case OptionsMenuTab.Audio:
+                Audio.ChatSoundsEnabled = true;
                 for (int channel = 0; channel < 5; channel++)
                     SetVolumeValue(channel, 1f);
                 ApplyAllVolumes();
@@ -280,6 +283,15 @@ internal sealed class OptionsSettingsSession
     }
 
     /// <summary>
+    /// Toggles received chat sounds and marks the session dirty.
+    /// </summary>
+    internal void ToggleChatSounds()
+    {
+        Audio.ChatSoundsEnabled = !Audio.ChatSoundsEnabled;
+        RefreshDirtyState();
+    }
+
+    /// <summary>
     /// Toggles analytics collection and marks the session dirty.
     /// </summary>
     internal void ToggleAnalytics()
@@ -375,7 +387,7 @@ internal sealed class OptionsSettingsSession
     }
 
     /// <summary>
-    /// Stages an adjacent supported value for one HDRP graphics setting.
+    /// Stages an adjacent supported value for one URP graphics setting.
     /// </summary>
     /// <param name="setting">The graphics setting to change.</param>
     /// <param name="delta">The requested direction.</param>
@@ -407,11 +419,6 @@ internal sealed class OptionsSettingsSession
                 break;
             case UserGraphicsSetting.FrameRateLimit:
                 Video.FrameRateLimit = StepValue(_frameRateLimits, Video.FrameRateLimit, delta);
-                break;
-            case UserGraphicsSetting.RayTracing:
-                Video.RayTracing = !Video.RayTracing;
-                if (Video.RayTracing)
-                    Video.AmbientOcclusion = true;
                 break;
             case UserGraphicsSetting.AmbientOcclusion:
                 Video.AmbientOcclusion = !Video.AmbientOcclusion;
@@ -470,6 +477,7 @@ internal sealed class OptionsSettingsSession
     private void CaptureSnapshot()
     {
         _snapshotVolumes = GetVolumes();
+        _snapshotChatSoundsEnabled = Audio.ChatSoundsEnabled;
         _snapshotResolutionWidth = Video.ResolutionWidth;
         _snapshotResolutionHeight = Video.ResolutionHeight;
         _snapshotFullScreenMode = Video.FullScreenMode;
@@ -518,7 +526,8 @@ internal sealed class OptionsSettingsSession
         }
 
         if (
-            UserInterface.IdleBarLocation != _snapshotIdleBarLocation
+            Audio.ChatSoundsEnabled != _snapshotChatSoundsEnabled
+            || UserInterface.IdleBarLocation != _snapshotIdleBarLocation
             || Gameplay.GameLaunchSpeed != _snapshotGameLaunchSpeed
             || Analytics.Consent != _snapshotAnalyticsConsent
         )
@@ -736,7 +745,6 @@ internal sealed class OptionsSettingsSession
             UserGraphicsSetting.FrameRateLimit => Video.FrameRateLimit == 0
                 ? "Unlimited"
                 : $"{Video.FrameRateLimit} FPS",
-            UserGraphicsSetting.RayTracing => GetToggleLabel(Video.RayTracing),
             UserGraphicsSetting.AmbientOcclusion => GetToggleLabel(Video.AmbientOcclusion),
             UserGraphicsSetting.Bloom => GetToggleLabel(Video.Bloom),
             UserGraphicsSetting.MotionBlur => GetToggleLabel(Video.MotionBlur),
@@ -755,7 +763,6 @@ internal sealed class OptionsSettingsSession
         return setting switch
         {
             UserGraphicsSetting.FrameRateLimit => !Video.VerticalSync,
-            UserGraphicsSetting.RayTracing => _graphicsManager?.RayTracingAvailable == true,
             UserGraphicsSetting.HdrOutput => _graphicsManager?.HdrOutputAvailable == true,
             _ => true,
         };

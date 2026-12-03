@@ -23,6 +23,7 @@ public sealed class EncyclopediaWindowController
     private readonly Action<string> playSfx;
     private readonly StrategyWindowLayerView windowLayer;
     private readonly UIWindowManager windowManager;
+    private readonly EncyclopediaWindowLayout layout;
 
     /// <summary>
     /// Creates the Encyclopedia feature controller.
@@ -33,13 +34,15 @@ public sealed class EncyclopediaWindowController
     /// <param name="windowManager">Owns strategy-window creation, focus, and registration.</param>
     /// <param name="getWindowPosition">Returns the authored Encyclopedia placement.</param>
     /// <param name="markDirty">Invalidates strategy presentation after window changes.</param>
+    /// <param name="layout">The pack's optional shared arrow positions.</param>
     public EncyclopediaWindowController(
         Func<UIContext> getUIContext,
         Action<string> playSfx,
         StrategyWindowLayerView windowLayer,
         UIWindowManager windowManager,
         Func<Vector2Int> getWindowPosition,
-        Action markDirty
+        Action markDirty,
+        EncyclopediaWindowLayout layout = null
     )
     {
         this.getUIContext = getUIContext ?? throw new ArgumentNullException(nameof(getUIContext));
@@ -50,6 +53,7 @@ public sealed class EncyclopediaWindowController
         this.getWindowPosition =
             getWindowPosition ?? throw new ArgumentNullException(nameof(getWindowPosition));
         this.markDirty = markDirty ?? throw new ArgumentNullException(nameof(markDirty));
+        this.layout = layout;
     }
 
     /// <summary>
@@ -67,6 +71,8 @@ public sealed class EncyclopediaWindowController
         UIWindow window = view.GetComponent<UIWindow>();
         if (window == null)
             throw new MissingReferenceException($"{view.name} is missing UIWindow.");
+
+        view.ApplyLayout(layout);
 
         EncyclopediaWindowSession session = new EncyclopediaWindowSession(window);
         RefreshSession(session);
@@ -170,6 +176,9 @@ public sealed class EncyclopediaWindowController
 
         EncyclopediaWindowSession session = GetSession(view);
         UIContext uiContext = GetRequiredUIContext();
+        view.ApplyContentLayout(
+            uiContext.GetPlayerFactionTheme()?.StrategyWindows?.Encyclopedia?.Layout
+        );
         view.Render(
             EncyclopediaWindowProjector.CreateRenderData(
                 uiContext,

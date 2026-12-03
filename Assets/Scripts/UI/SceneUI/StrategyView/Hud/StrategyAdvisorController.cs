@@ -644,9 +644,9 @@ public sealed class StrategyAdvisorController : IContextMenuReceiver
         AddMessageCommand(
             alerts,
             faction,
-            StrategyMenuAction.AdvisorChatMessages,
-            "Chat",
-            MessageType.Chat
+            StrategyMenuAction.AdvisorStoryMessages,
+            "Story",
+            MessageType.Story
         );
         return new List<StrategyMenuCommand>
         {
@@ -1017,8 +1017,8 @@ public sealed class StrategyAdvisorController : IContextMenuReceiver
             case StrategyMenuAction.AdvisorConflictMessages:
                 messageType = MessageType.Conflict;
                 return true;
-            case StrategyMenuAction.AdvisorChatMessages:
-                messageType = MessageType.Chat;
+            case StrategyMenuAction.AdvisorStoryMessages:
+                messageType = MessageType.Story;
                 return true;
             case StrategyMenuAction.AdvisorAdviceMessages:
                 messageType = MessageType.Advice;

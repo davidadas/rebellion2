@@ -306,11 +306,12 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TryExecute_GeneralBombardment_CanDamageBothEnergyPools()
+        public void TryExecute_GeneralBombardment_CanDamageEnergyAndRawResources()
         {
             GameRoot game = CreateGame();
             (Planet planet, _) = CreatePlanet(game, "p1", "empire", energy: 1);
-            planet.AllocatedEnergy = 1;
+            planet.NumRawResourceNodes = 1;
+            planet.AllocatedEnergy = 3;
             Fleet fleet = AddBombardmentFleet(game, planet, "alliance", bombardment: 2);
 
             BombardmentResult result = MakeBombardment(
@@ -320,9 +321,10 @@ namespace Rebellion.Tests.Gameplay
                 .TryExecute(new List<Fleet> { fleet }, planet, BombardmentType.General);
 
             Assert.AreEqual(1, result.EnergyCapacityDamage);
-            Assert.AreEqual(1, result.AllocatedEnergyDamage);
+            Assert.AreEqual(1, result.RawResourceDamage);
             Assert.Zero(planet.EnergyCapacity);
-            Assert.Zero(planet.AllocatedEnergy);
+            Assert.Zero(planet.NumRawResourceNodes);
+            Assert.AreEqual(3, planet.AllocatedEnergy);
         }
 
         [Test]
@@ -463,7 +465,30 @@ namespace Rebellion.Tests.Gameplay
                 20,
                 result.AttackerShipDamage[0].HullBefore - result.AttackerShipDamage[0].HullAfter
             );
+            Assert.AreEqual(100, result.DefenseFireAbsorbedByShields);
             Assert.Greater(ship.NextRepairTick, game.CurrentTick);
+        }
+
+        [Test]
+        public void TryExecute_DefenseFireAbsorbedByShields_RecordsShieldEffectWithoutHullDamage()
+        {
+            GameRoot game = CreateGame();
+            (Planet planet, _) = CreatePlanet(game, "p1", "empire", energy: 10);
+            Building lnr = AddBuilding(game, planet, "lnr", "empire", BuildingType.Weapon);
+            lnr.WeaponPower = 30;
+            Fleet fleet = AddBombardmentFleet(game, planet, "alliance", bombardment: 1);
+            CapitalShip ship = fleet.GetChildren<CapitalShip>()[0];
+            ship.MaxShieldStrength = 100;
+
+            BombardmentResult result = MakeBombardment(
+                    game,
+                    new SequenceRNG(intValues: new[] { 0 })
+                )
+                .TryExecute(new List<Fleet> { fleet }, planet, BombardmentType.General);
+
+            Assert.AreEqual(100, ship.CurrentHullStrength);
+            Assert.IsEmpty(result.AttackerShipDamage);
+            Assert.AreEqual(30, result.DefenseFireAbsorbedByShields);
         }
 
         [Test]

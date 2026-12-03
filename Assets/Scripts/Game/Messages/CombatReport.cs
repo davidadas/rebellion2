@@ -52,6 +52,7 @@ namespace Rebellion.Game.Messages
         public string InTransitSmallImagePath { get; set; }
         public string ResultInTransitImagePath { get; set; }
         public string CapturedOverlayImagePath { get; set; }
+        public List<GameplayArtworkLayer> ArtworkLayerOrder { get; set; }
         public bool WasOperational { get; set; }
         public bool Damaged { get; set; }
         public bool Destroyed { get; set; }
@@ -79,6 +80,7 @@ namespace Rebellion.Game.Messages
                 InTransitSmallImagePath = InTransitSmallImagePath,
                 ResultInTransitImagePath = ResultInTransitImagePath,
                 CapturedOverlayImagePath = CapturedOverlayImagePath,
+                ArtworkLayerOrder = ArtworkLayerOrder == null ? null : new(ArtworkLayerOrder),
                 WasOperational = WasOperational,
                 Damaged = Damaged,
                 Destroyed = Destroyed,
@@ -166,9 +168,11 @@ namespace Rebellion.Game.Messages
         public int StrikeAttempts { get; set; }
         public int SuccessfulStrikes { get; set; }
         public int EnergyCapacityDamage { get; set; }
+        public int RawResourceDamage { get; set; }
         public int AllocatedEnergyDamage { get; set; }
         public bool HeadquartersDestroyed { get; set; }
         public bool PlanetDestroyed { get; set; }
+        public int DefenseFireAbsorbedByShields { get; set; }
         public List<CombatReportUnit> AttackingUnits { get; set; } = new List<CombatReportUnit>();
         public List<CombatReportUnit> DefendingUnits { get; set; } = new List<CombatReportUnit>();
         public List<CombatReportShipDamage> ShipDamage { get; set; } =
@@ -208,9 +212,11 @@ namespace Rebellion.Game.Messages
                 StrikeAttempts = StrikeAttempts,
                 SuccessfulStrikes = SuccessfulStrikes,
                 EnergyCapacityDamage = EnergyCapacityDamage,
+                RawResourceDamage = RawResourceDamage,
                 AllocatedEnergyDamage = AllocatedEnergyDamage,
                 HeadquartersDestroyed = HeadquartersDestroyed,
                 PlanetDestroyed = PlanetDestroyed,
+                DefenseFireAbsorbedByShields = DefenseFireAbsorbedByShields,
                 AttackingUnits = AttackingUnits?.Select(item => item.CreateCopy()).ToList(),
                 DefendingUnits = DefendingUnits?.Select(item => item.CreateCopy()).ToList(),
                 ShipDamage = ShipDamage?.Select(item => item.CreateCopy()).ToList(),
@@ -453,9 +459,10 @@ namespace Rebellion.Game.Messages
                 StrikeAttempts = result.StrikeAttempts,
                 SuccessfulStrikes = result.SuccessfulStrikes,
                 EnergyCapacityDamage = result.EnergyCapacityDamage,
-                AllocatedEnergyDamage = result.AllocatedEnergyDamage,
+                RawResourceDamage = result.RawResourceDamage,
                 HeadquartersDestroyed = result.HeadquartersDestroyed,
                 PlanetDestroyed = result.PlanetDestroyed,
+                DefenseFireAbsorbedByShields = result.DefenseFireAbsorbedByShields,
                 AttackingUnits = CaptureUnits(result.AttackingUnits),
                 DefendingUnits = CaptureUnits(result.DefendingUnits),
                 ShipDamage = (result.AttackerShipDamage ?? new List<ShipDamageResult>())
@@ -565,6 +572,8 @@ namespace Rebellion.Game.Messages
                 InTransitSmallImagePath = unit.InTransitSmallImagePath,
                 ResultInTransitImagePath = resultInTransitImagePath,
                 CapturedOverlayImagePath = unit.CapturedOverlayImagePath,
+                ArtworkLayerOrder =
+                    unit.ArtworkLayerOrder == null ? null : new(unit.ArtworkLayerOrder),
                 WasOperational = snapshot.WasOperational,
                 Damaged = snapshot.Damaged,
                 Destroyed = snapshot.Destroyed,

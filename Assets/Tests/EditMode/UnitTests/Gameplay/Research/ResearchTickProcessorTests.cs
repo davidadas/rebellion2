@@ -249,6 +249,26 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void ProcessTick_ReducedResearchSpeed_DelaysFacilityResearchUnlock()
+        {
+            _game.Summary.CustomSettings = new CustomGameSettings
+            {
+                AIDifficultyModifiers = new DifficultyModifiers { ResearchSpeedPercent = 50 },
+            };
+            SetupShipResearchCatalog(("Dreadnaught", 0, 0), ("Frigate", 1, 2));
+            _game.AttachNode(CreateShipyard("SY1"), _planet);
+            _game.CurrentTick = 30;
+
+            _system.ProcessTick(_game);
+
+            Assert.AreEqual(0, _faction.GetHighestUnlockedOrder(ResearchDiscipline.ShipDesign));
+            Assert.AreEqual(
+                1,
+                _faction.GetResearchCapacityRemaining(ResearchDiscipline.ShipDesign)
+            );
+        }
+
+        [Test]
         public void ProcessTick_OnePulseFundsMultipleOrders_EmitsEveryAdvancement()
         {
             SetupShipResearchCatalog(("Dreadnaught", 0, 0), ("Frigate", 1, 12), ("Cruiser", 2, 24));

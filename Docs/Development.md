@@ -54,6 +54,39 @@ and `BUILD_PLAYER_PATH` are set:
 BUILD_TARGET=StandaloneWindows64 BUILD_PLAYER_PATH=build/rebellion2.exe ./build.sh build
 ```
 
+## Rendering
+
+All quality levels use Universal Render Pipeline (URP) 17.4. Runtime GLB models use glTFast's URP
+materials. Keep their shaders in Graphics settings' always-included list because models are loaded
+from external content after the player is built.
+
+Ambient occlusion selects a dedicated renderer per camera without changing shared renderer assets.
+It reconstructs normals from depth and composites after opaque geometry so custom surface shaders
+receive the effect without requiring their own depth-normal or lighting integration.
+`RenderTargetLighting` scopes ambient lighting to each preview camera and restores scene lighting
+after rendering. Enable post-processing alpha output so model and planet backgrounds stay transparent.
+
+Ray tracing is unavailable in this pipeline version and has no menu control. TAA applies to both
+perspective and orthographic cameras. Opaque model and planet materials provide motion-vector
+passes for temporal anti-aliasing and object motion blur.
+
+## Gameplay chat
+
+Multiplayer games start with chat expanded without taking keyboard focus. Drag its header to move it
+or drag its bottom-right grip to resize it. Double-click the header, click its minimize control, or
+press Escape while editing to collapse the complete panel into a small draggable Chat button.
+Click that button or press Enter outside text entry to expand and focus the conversation.
+
+Received messages pulse the collapsed button and play a short notification through the SFX volume;
+disable **Chat sounds** in **Options → Audio** to silence it. Sending stays silent. Chat travels
+directly over the admitted peer connection, independently of simulation orders and campaign reports.
+It does not trigger advisor announcements or add saved messages. Reloading or rejoining starts an
+empty conversation. The Messages window's former chat slot now displays story-event reports.
+
+Modal dialogs temporarily hide chat and release its keyboard focus while preserving the current
+conversation and draft. Resizing the game window keeps the panel on-screen. Single-player games
+hide chat, including games run in the Unity editor.
+
 ## Toolkit launch pages
 
 The launcher opens **Library** for mod management and **Projects** for editing.

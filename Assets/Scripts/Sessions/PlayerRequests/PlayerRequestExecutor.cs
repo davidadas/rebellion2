@@ -136,7 +136,6 @@ namespace Rebellion.PlayerRequests
                         request.Accept
                     )
                 ),
-                SendPeerChatRequest request => SendPeerChat(actor, request),
                 SetManufacturingOrderRequest request => SetManufacturingOrder(actor, request),
                 RetargetManufacturingRequest request => RetargetManufacturing(actor, request),
                 ToggleManufacturingReservationRequest request => Complete(

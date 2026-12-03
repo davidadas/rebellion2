@@ -323,7 +323,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="planet">The planet to transfer.</param>
         /// <param name="newOwner">The faction receiving ownership.</param>
-        /// <returns>The ownership-change result.</returns>
+        /// <returns>The ownership-change result, or null when the owner is unchanged or the planet is destroyed.</returns>
         public PlanetOwnershipChangedResult TransferPlanet(Planet planet, Faction newOwner)
         {
             return ApplyPlanetOwnershipChange(planet, newOwner);
@@ -334,7 +334,7 @@ namespace Rebellion.Gameplay
         /// their support, while uncolonized planets clear support that was assigned by a claim.
         /// </summary>
         /// <param name="planet">The planet whose ownership is being cleared.</param>
-        /// <returns>The ownership-change result.</returns>
+        /// <returns>The ownership-change result, or null when the planet is already neutral or destroyed.</returns>
         public PlanetOwnershipChangedResult ClearPlanetOwnership(Planet planet)
         {
             PlanetOwnershipChangedResult result = ApplyPlanetOwnershipChange(
@@ -342,7 +342,7 @@ namespace Rebellion.Gameplay
                 newOwner: null
             );
 
-            if (!planet.IsColonized)
+            if (result != null && !planet.IsColonized)
                 planet.PopularSupport.Clear();
 
             return result;
@@ -393,7 +393,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="planet">The planet whose ownership is changing.</param>
         /// <param name="newOwner">The receiving faction, or null for neutral control.</param>
-        /// <returns>The completed ownership-change result.</returns>
+        /// <returns>The completed ownership-change result, or null when ownership cannot change.</returns>
         private PlanetOwnershipChangedResult ApplyPlanetOwnershipChange(
             Planet planet,
             Faction newOwner
@@ -402,11 +402,14 @@ namespace Rebellion.Gameplay
             if (planet.IsDestroyed)
                 return null;
 
+            string previousOwnerId = planet.GetOwnerInstanceID();
+            string newOwnerId = newOwner?.InstanceID;
+            if ((previousOwnerId ?? string.Empty) == (newOwnerId ?? string.Empty))
+                return null;
+
             bool ownsControlChange = _controlChangesInProgress.Add(planet.InstanceID);
             try
             {
-                string previousOwnerId = planet.GetOwnerInstanceID();
-                string newOwnerId = newOwner?.InstanceID;
                 Faction previousOwner = string.IsNullOrEmpty(previousOwnerId)
                     ? null
                     : _game.GetFactionByOwnerInstanceID(previousOwnerId);
@@ -570,7 +573,6 @@ namespace Rebellion.Gameplay
                 if (
                     building.ManufacturingStatus != ManufacturingStatus.Complete
                     || building.Movement != null
-                    || (newOwner == null && ShouldRetainOwnershipOnNeutralPlanet(building))
                 )
                     continue;
 
@@ -579,9 +581,9 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Determines whether a mobile headquarters retains faction ownership on a neutral planet.
+        /// Determines whether an arriving mobile headquarters retains faction ownership on a neutral planet.
         /// </summary>
-        /// <param name="building">The building being evaluated during a control change or arrival.</param>
+        /// <param name="building">The building completing arrival.</param>
         /// <returns>True when the building is its faction's retained mobile headquarters.</returns>
         internal bool ShouldRetainOwnershipOnNeutralPlanet(Building building)
         {

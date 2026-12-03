@@ -55,10 +55,14 @@ public sealed class ContentPackEditorController : MonoBehaviour
         view.OpenRequested += ChooseOpenPack;
         view.BrowseFolderRequested += BrowsePackFolder;
         view.ImportRequested += ImportMedia;
+        view.MediaReplacementRequested += ReplaceSharedMedia;
+        view.OfficerStatusArtworkRequested += ApplyOfficerStatusArtwork;
         view.ArtworkCutsRequested += PreviewArtworkCuts;
         view.ArtworkEffectRequested += PreviewArtworkEffect;
+        view.GameplayArtworkRequested += PreviewGameplayArtwork;
         view.SaveRequested += SavePack;
         view.ExportRequested += ExportPack;
+        view.ConvertToModRequested += ConfirmConvertPack;
         packageStore = new ModPackageStore(contentRootPath, new ThunderstoreClient());
         modManager = new ContentEditorModManagerController(
             view.ModManager,
@@ -249,10 +253,14 @@ public sealed class ContentPackEditorController : MonoBehaviour
             view.OpenRequested -= ChooseOpenPack;
             view.BrowseFolderRequested -= BrowsePackFolder;
             view.ImportRequested -= ImportMedia;
+            view.MediaReplacementRequested -= ReplaceSharedMedia;
+            view.OfficerStatusArtworkRequested -= ApplyOfficerStatusArtwork;
             view.ArtworkCutsRequested -= PreviewArtworkCuts;
             view.ArtworkEffectRequested -= PreviewArtworkEffect;
+            view.GameplayArtworkRequested -= PreviewGameplayArtwork;
             view.SaveRequested -= SavePack;
             view.ExportRequested -= ExportPack;
+            view.ConvertToModRequested -= ConfirmConvertPack;
             view.ModManagerRequested -= ShowModManager;
             modManager.OperationChanged -= view.RenderPackageOperation;
             view.CancelPackageOperationRequested -= modManager.Cancel;
@@ -562,6 +570,38 @@ public sealed class ContentPackEditorController : MonoBehaviour
     }
 
     /// <summary>
+    /// Confirms an explicit request to share one officer status image across every faction.
+    /// </summary>
+    /// <param name="field">The selected status image whose assignments will be shared.</param>
+    private void ApplyOfficerStatusArtwork(ContentPackEditorField field)
+    {
+        RunOperation(() =>
+        {
+            if (project == null || !view.CommitFields())
+                return;
+            project.RequireOwnedRecord(field.Record);
+            int count = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .Count(record => record.Kind == "Officer");
+            view.ConfirmOfficerStatusArtwork(
+                field,
+                count,
+                () =>
+                    RunOperation(() =>
+                    {
+                        int changed = project.ApplyOfficerStatusArtwork(field);
+                        OpenProject(project);
+                        view.RenderStatus(
+                            $"Artwork applied to {changed} officers. Undo restores their previous images.",
+                            false
+                        );
+                    })
+            );
+        });
+    }
+
+    /// <summary>
     /// Imports a selected file and applies its content address through the project's normal editing API.
     /// </summary>
     /// <param name="field">The field receiving the imported content address.</param>
@@ -583,6 +623,41 @@ public sealed class ContentPackEditorController : MonoBehaviour
     }
 
     /// <summary>
+    /// Confirms a shared image replacement that writes only into the working pack.
+    /// </summary>
+    /// <param name="field">The selected planet artwork slot.</param>
+    private void ReplaceSharedMedia(ContentPackEditorField field)
+    {
+        RunOperation(() =>
+        {
+            if (project == null || !view.CommitFields())
+                return;
+            project.RequireOwnedRecord(field.Record);
+            string target =
+                ContentEditorPlanetArtwork.GetReplacementPath(project, field)
+                ?? throw new ArgumentException("Choose an existing pack image.");
+            string source = ContentEditorFileDialog.OpenFile(
+                GetImageImportDirectory(),
+                field.MediaExtensions
+            );
+            if (!string.IsNullOrEmpty(source))
+                view.ConfirmMediaReplacement(
+                    Path.GetFileName(target),
+                    ContentPackEditorStorage.HasMatchingMediaFormat(source, target)
+                        ? () =>
+                            RunOperation(() =>
+                            {
+                                ContentEditorPlanetArtwork.Replace(project, field, source);
+                                RememberImageImportDirectory(source);
+                                OpenProject(project);
+                            })
+                        : null,
+                    () => RunOperation(() => ApplyMediaImport(field, source, false))
+                );
+        });
+    }
+
+    /// <summary>
     /// Uses the same preview and replacement flow for selected and dropped files.
     /// </summary>
     /// <param name="field">The media slot receiving the file.</param>
@@ -598,6 +673,11 @@ public sealed class ContentPackEditorController : MonoBehaviour
             throw new ArgumentException("Unsupported file type.");
         if (!File.Exists(source))
             throw new FileNotFoundException("The selected media file does not exist.", source);
+        if (ContentEditorPlanetArtwork.IsImageField(field))
+        {
+            ApplyMediaImport(field, source, false);
+            return;
+        }
         string current = ContentPackEditorStorage.GetReplaceableAssetPath(project, field);
         if (current == null)
         {
@@ -687,7 +767,13 @@ public sealed class ContentPackEditorController : MonoBehaviour
         }
 
         ContentPackEditorField[] emptyCuts = GetFirstArtworkCutTargets(field);
-        using (project.BeginEdit("Import artwork"))
+        using (
+            project.BeginEdit(
+                field.MediaType == ContentPackEditorMediaType.Audio
+                    ? "Import audio clip"
+                    : "Import artwork"
+            )
+        )
         {
             string address = ContentPackEditorStorage.ImportAsset(project, source, field);
             if (field.IsList)
@@ -993,6 +1079,81 @@ public sealed class ContentPackEditorController : MonoBehaviour
     }
 
     /// <summary>
+    /// Reuses the existing artwork workspace to edit a unit's combined layer order.
+    /// </summary>
+    /// <param name="record">The unit being edited.</param>
+    /// <param name="frame">The linked gameplay images with their current placement.</param>
+    private void PreviewGameplayArtwork(
+        ContentPackEditorRecord record,
+        ArtworkEffectPreviewFrame frame
+    )
+    {
+        RunOperation(() =>
+        {
+            var editor = new ContentEditorGameplayArtworkEditor(
+                view,
+                project,
+                record,
+                frame,
+                () =>
+                {
+                    ContentPackEditorStorage.Save(project);
+                    workspace.RenderProject(project, assets);
+                },
+                RunOperation
+            );
+            editor.Show();
+        });
+    }
+
+    /// <summary>
+    /// Applies the active effect to every card size belonging to the selected ship type.
+    /// </summary>
+    /// <param name="record">The selected ship definition.</param>
+    /// <param name="templates">The active effect fitted to each of this ship's output sizes.</param>
+    private async void ApplyArtworkToAllCards(
+        ContentPackEditorRecord record,
+        IReadOnlyList<ContentEditorShipArtworkVariants> templates
+    )
+    {
+        int? changed = null;
+        await RunOperationAsync(async cancellationToken =>
+        {
+            view.RenderStatus("Preparing card artwork. Press Escape to cancel.", false);
+            IReadOnlyList<ContentPackEditorCatalog> catalogs = project.GetCatalogs();
+            try
+            {
+                changed = await ContentEditorShipArtworkVariants.ApplyAsync(
+                    project,
+                    record,
+                    templates,
+                    ResolveArtworkFile,
+                    view.GetShipEffectBackground,
+                    cancellationToken
+                );
+            }
+            catch
+            {
+                if (this != null && project.GetCatalogs() != catalogs)
+                    OpenProject(project);
+                throw;
+            }
+        });
+        if (changed is not int count || this == null)
+            return;
+        RunOperation(() =>
+        {
+            Action reopen = view.CaptureArtworkReopen();
+            OpenProject(project);
+            reopen?.Invoke();
+            view.RenderStatus(
+                $"Artwork applied to {count} cards for {record.Name}. Save pack to keep the changes. Undo restores the entire edit.",
+                false
+            );
+        });
+    }
+
+    /// <summary>
     /// Begins a repeatable preview of the applicable gameplay images for one unit.
     /// </summary>
     /// <param name="selectedField">The state image selected on the artwork page.</param>
@@ -1007,6 +1168,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
         RunOperation(() =>
         {
             ContentPackEditorRecord record = selectedField.Record;
+            string recordKey = record.Key;
             project.RequireOwnedRecord(record);
             if (!ContentEditorArtworkEffectGenerator.TryGetStyle(record, effect, out var style))
                 throw new ArgumentException(
@@ -1727,6 +1889,35 @@ public sealed class ContentPackEditorController : MonoBehaviour
                     || savedRecipes[index] != JsonUtility.ToJson(drafts[index])
                 );
 
+            ContentEditorShipArtworkVariants[] CaptureCardArtwork()
+            {
+                var draft = JsonUtility.FromJson<ContentEditorArtworkRecipe>(
+                    JsonUtility.ToJson(drafts[activeOutput])
+                );
+                for (int index = 0; index < draft.Layers.Count; index++)
+                {
+                    var layer = draft.Layers[index];
+                    layer.Name = LayerName(layer, index, frames[activeOutput], draft);
+                    draft.Layers[index] = layer;
+                }
+                return outputs
+                    .Select(output => new ContentEditorShipArtworkVariants(
+                        output.Field,
+                        frames[activeOutput],
+                        draft
+                    ))
+                    .ToArray();
+            }
+
+            void ApplyToAllCards()
+            {
+                view.ConfirmShipArtworkCards(
+                    record,
+                    effect == ContentEditorArtworkEffect.Travel ? "hyperspace" : "damage",
+                    () => RunOperation(() => ApplyArtworkToAllCards(record, CaptureCardArtwork()))
+                );
+            }
+
             void Save()
             {
                 var images = new List<(ContentPackEditorField Field, byte[] Png, string Layers)>();
@@ -1973,6 +2164,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
                                 ? "Rebuild travel artwork"
                                 : "Regenerate damage artwork",
                         Save = () => RunOperation(Save),
+                        ApplyToAllCards = shipEffects ? () => RunOperation(ApplyToAllCards) : null,
                         Undo =
                             undo.Count == 0
                                 ? null
@@ -1986,6 +2178,19 @@ public sealed class ContentPackEditorController : MonoBehaviour
                             IReadOnlyList<ArtworkEffectPreviewFrame> result = null;
                             RunOperation(() => result = ReadCurrent());
                             return result;
+                        },
+                        Reopen = output =>
+                        {
+                            var refreshed = project
+                                .GetCatalogs()
+                                .SelectMany(catalog => catalog.Records)
+                                .FirstOrDefault(candidate => candidate.Key == recordKey);
+                            if (refreshed != null)
+                                PreviewArtworkEffect(
+                                    refreshed.GetField(outputs[output].Field.MemberName),
+                                    effect,
+                                    false
+                                );
                         },
                         Close = () =>
                         {
@@ -2027,26 +2232,21 @@ public sealed class ContentPackEditorController : MonoBehaviour
         IReadOnlyDictionary<string, byte[]> layerSources = null
     )
     {
-        using (project.BeginEdit(description))
+        IReadOnlyList<ContentPackEditorCatalog> catalogs = project.GetCatalogs();
+        try
         {
-            if (layerSources != null)
-                foreach (var source in layerSources)
-                    ContentPackEditorStorage.StoreArtworkLayerSource(
-                        project,
-                        source.Key,
-                        source.Value
-                    );
-            foreach (var image in images)
-            {
-                string value = ContentPackEditorStorage.WriteGeneratedPng(
-                    project,
-                    image.Field,
-                    image.Png,
-                    preservePrevious: true,
-                    layerRecipe: image.Layers
-                );
-                project.SetField(image.Field, value);
-            }
+            ContentPackEditorStorage.ApplyGeneratedArtwork(
+                project,
+                description,
+                images,
+                layerSources
+            );
+        }
+        catch
+        {
+            if (project.GetCatalogs() != catalogs)
+                OpenProject(project);
+            throw;
         }
         if (persist)
             ContentPackEditorStorage.Save(project);
@@ -2096,28 +2296,48 @@ public sealed class ContentPackEditorController : MonoBehaviour
     /// </summary>
     private void SavePack()
     {
-        RunOperation(SaveCurrentProject);
+        RunOperation(() => SaveCurrentProject());
     }
 
     /// <summary>
-    /// Saves the project or throws before a dependent transition can occur.
+    /// Checks the visible fields before saving or completing a project transition.
     /// </summary>
-    private void SaveCurrentProject()
+    /// <param name="saved">The action to run once the save succeeds.</param>
+    private void SaveCurrentProject(Action saved = null)
     {
         if (project == null)
+        {
+            saved?.Invoke();
             return;
+        }
         if (!view.ValidateFields())
             throw new ArgumentException("Fix the highlighted fields before saving.");
-        PersistCurrentProject();
+        PersistCurrentProject(saved);
     }
 
     /// <summary>
-    /// Persists an already-committed project before dependent validation or transitions.
+    /// Saves committed edits and presents a decision when a source changed on disk.
     /// </summary>
-    private void PersistCurrentProject()
+    /// <param name="saved">The action to run once the save succeeds.</param>
+    /// <param name="overwrites">Approved replacements for this save attempt.</param>
+    private void PersistCurrentProject(
+        Action saved = null,
+        Dictionary<ContentPackEditorDocument, ContentPackEditorFileConflict> overwrites = null
+    )
     {
         string previousBase = project.Definition.BasePackID;
-        ContentPackEditorStorage.Save(project);
+        try
+        {
+            ContentPackEditorStorage.Save(project, overwrites);
+        }
+        catch (IOException exception)
+            when (ContentPackEditorFileConflict.FromException(exception)
+                    is { Document: not null } conflict
+            )
+        {
+            ResolveSaveConflict(conflict, saved, overwrites);
+            return;
+        }
         if (
             previousBase != project.Definition.BasePackID
             || !string.IsNullOrEmpty(project.ArtworkConversionReport)
@@ -2126,10 +2346,56 @@ public sealed class ContentPackEditorController : MonoBehaviour
         else
             view.RefreshProjectState();
         view.RenderStatus("Project saved. " + project.ArtworkConversionReport, false);
+        saved?.Invoke();
     }
 
     /// <summary>
-    /// Saves and validates content with the production loader.
+    /// Loads the disk version or retries the save with an approved replacement.
+    /// </summary>
+    /// <param name="conflict">The changed file and its observed disk revision.</param>
+    /// <param name="saved">The continuation after the requested save.</param>
+    /// <param name="overwrites">The earlier approvals for this save.</param>
+    private void ResolveSaveConflict(
+        ContentPackEditorFileConflict conflict,
+        Action saved,
+        Dictionary<ContentPackEditorDocument, ContentPackEditorFileConflict> overwrites
+    )
+    {
+        ContentPackEditorProject source = project;
+        view.ConfirmFileConflict(
+            ContentEditorPaths.Contains(source.ProjectRootPath, conflict.FilePath)
+                ? Path.GetRelativePath(source.ProjectRootPath, conflict.FilePath)
+                : conflict.FilePath,
+            () =>
+                RunOperation(() =>
+                {
+                    if (project != source)
+                        return;
+                    ContentPackEditorStorage.ReloadDocument(source, conflict.Document);
+                    OpenProject(source);
+                    view.RenderStatus(
+                        "Reloaded " + Path.GetFileName(conflict.FilePath) + " from disk.",
+                        false
+                    );
+                    if (!source.IsDirty)
+                        saved?.Invoke();
+                }),
+            conflict.CanOverwrite
+                ? () =>
+                    RunOperation(() =>
+                    {
+                        if (project != source)
+                            return;
+                        overwrites ??= new();
+                        overwrites[conflict.Document] = conflict;
+                        PersistCurrentProject(saved, overwrites);
+                    })
+                : null
+        );
+    }
+
+    /// <summary>
+    /// Validates the current edits with the production loader using a temporary snapshot.
     /// </summary>
     private async void ValidatePack()
     {
@@ -2139,7 +2405,6 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 return;
             if (!view.CommitFields())
                 throw new ArgumentException("Fix the highlighted fields before validating.");
-            PersistCurrentProject();
             IReadOnlyList<ContentEditorValidationIssue> fieldErrors =
                 ContentEditorPackValidator.GetFieldErrors(project);
             if (fieldErrors.Count > 0)
@@ -2148,11 +2413,12 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 return;
             }
             view.RenderStatus("Validating project. Press Escape to cancel.", false);
-            IReadOnlyList<string> warnings = await ContentEditorPackValidator.ValidateAsync(
-                project,
-                ReportValidationProgress,
-                cancellationToken
-            );
+            IReadOnlyList<string> warnings =
+                await ContentPackEditorExporter.ValidateWorkingCopyAsync(
+                    project,
+                    ReportValidationProgress,
+                    cancellationToken
+                );
             view.RenderValidationResult("Project validated successfully.", warnings);
         });
     }
@@ -2708,6 +2974,49 @@ public sealed class ContentPackEditorController : MonoBehaviour
     }
 
     /// <summary>
+    /// Confirms converting the current editable game pack into a separate mod.
+    /// </summary>
+    private void ConfirmConvertPack()
+    {
+        RunOperation(() =>
+        {
+            if (project == null || !view.CommitFields())
+                return;
+            ContentPackEditorProject source = project;
+            view.ConfirmConvertToMod(() => ConvertPack(source));
+        });
+    }
+
+    /// <summary>
+    /// Writes the converted mod to a new folder chosen by the author.
+    /// </summary>
+    /// <param name="source">The editable game pack to convert.</param>
+    private async void ConvertPack(ContentPackEditorProject source)
+    {
+        await RunOperationAsync(async cancellationToken =>
+        {
+            string folder = ContentEditorFileDialog.OpenFolder(
+                Path.GetDirectoryName(source.ProjectRootPath)
+            );
+            if (string.IsNullOrEmpty(folder))
+                return;
+            string destination = Path.Combine(
+                folder,
+                new DirectoryInfo(source.ProjectRootPath).Name + "-mod"
+            );
+            IReadOnlyList<string> warnings = await ContentPackEditorExporter.ConvertToModAsync(
+                source,
+                destination,
+                ReportValidationProgress,
+                cancellationToken
+            );
+            settingsManager.RememberProject(destination);
+            projects?.RefreshLocal();
+            view.RenderValidationResult("Converted mod saved to " + destination, warnings);
+        });
+    }
+
+    /// <summary>
     /// Restores one project edit, retaining the selected record where possible.
     /// </summary>
     private void Undo()
@@ -2761,29 +3070,13 @@ public sealed class ContentPackEditorController : MonoBehaviour
         {
             if (!view.CommitFields())
             {
-                view.ConfirmDiscard(() =>
-                    RunOperation(() =>
-                    {
-                        DiscardCurrentProject();
-                        next();
-                    })
-                );
+                view.ConfirmDiscard(() => RunOperation(() => DiscardCurrentProject(next)));
                 return;
             }
             if (project?.IsDirty == true)
                 view.ConfirmUnsaved(
-                    () =>
-                        RunOperation(() =>
-                        {
-                            SaveCurrentProject();
-                            next();
-                        }),
-                    () =>
-                        RunOperation(() =>
-                        {
-                            DiscardCurrentProject();
-                            next();
-                        })
+                    () => RunOperation(() => SaveCurrentProject(next)),
+                    () => RunOperation(() => DiscardCurrentProject(next))
                 );
             else
                 next();
@@ -2791,14 +3084,37 @@ public sealed class ContentPackEditorController : MonoBehaviour
     }
 
     /// <summary>
-    /// Restores saved files before allowing a discard transition to release their undo revisions.
+    /// Restores saved edits or preserves the disk files when the user confirms a conflict.
     /// </summary>
-    private void DiscardCurrentProject()
+    /// <param name="next">The transition to run after discarding editor changes.</param>
+    /// <param name="keepArtworkOnDisk">Whether the user has approved keeping the disk files.</param>
+    private void DiscardCurrentProject(Action next, bool keepArtworkOnDisk = false)
     {
-        if (project == null)
-            return;
-        workspace.DiscardChanges();
-        OpenProject(project);
+        if (project != null)
+        {
+            try
+            {
+                workspace.DiscardChanges(keepArtworkOnDisk);
+            }
+            catch (IOException exception)
+                when (ContentPackEditorFileConflict.FromException(exception) is { } conflict)
+            {
+                ContentPackEditorProject source = project;
+                view.ConfirmFileConflict(
+                    conflict.FilePath,
+                    () =>
+                        RunOperation(() =>
+                        {
+                            if (project == source)
+                                DiscardCurrentProject(next, keepArtworkOnDisk: true);
+                        }),
+                    discarding: true
+                );
+                return;
+            }
+            OpenProject(project);
+        }
+        next();
     }
 
     /// <summary>
@@ -2837,35 +3153,25 @@ public sealed class ContentPackEditorController : MonoBehaviour
             return false;
         if (!view.CommitFields())
         {
-            view.ConfirmDiscard(() =>
-                RunOperation(() =>
-                {
-                    DiscardCurrentProject();
-                    quitApproved = true;
-                    Application.Quit();
-                })
-            );
+            view.ConfirmDiscard(() => RunOperation(() => DiscardCurrentProject(ApproveQuit)));
             return false;
         }
         if (project?.IsDirty != true)
             return true;
         view.ConfirmUnsaved(
-            () =>
-                RunOperation(() =>
-                {
-                    SaveCurrentProject();
-                    quitApproved = true;
-                    Application.Quit();
-                }),
-            () =>
-                RunOperation(() =>
-                {
-                    DiscardCurrentProject();
-                    quitApproved = true;
-                    Application.Quit();
-                })
+            () => RunOperation(() => SaveCurrentProject(ApproveQuit)),
+            () => RunOperation(() => DiscardCurrentProject(ApproveQuit))
         );
         return false;
+    }
+
+    /// <summary>
+    /// Quits after the requested project changes have been resolved.
+    /// </summary>
+    private void ApproveQuit()
+    {
+        quitApproved = true;
+        Application.Quit();
     }
 
     /// <summary>
@@ -2934,23 +3240,32 @@ public sealed class ContentPackEditorController : MonoBehaviour
     /// <param name="message">An optional user-facing explanation of the failure.</param>
     private void ReportError(Exception exception, string message = null)
     {
-        ContentPackEditorField field = ContentEditorPackValidator.GetValidationField(exception);
-        if (field == null && exception.InnerException != null)
+        if (
+            ContentPackEditorFileConflict.FromException(exception)
+                is { Document: not null } conflict
+            && project?.AllDocuments.Contains(conflict.Document) == true
+        )
+        {
+            ResolveSaveConflict(conflict, null, null);
+            return;
+        }
+        ContentEditorValidationIssue issue = ContentEditorValidationIssue.FromException(exception);
+        if (issue?.Field == null && exception.InnerException != null)
             GameLogger.Warning(exception.ToString());
         if (
-            field == null
+            issue?.Field == null
             && exception is not ArgumentException
             && exception is not IOException
             && exception is not XmlException
             && exception is not UnauthorizedAccessException
         )
             GameLogger.LogException(exception);
-        if (message == null && field != null)
-            view.RenderFieldError(
-                exception.Message,
-                field,
-                (exception.InnerException?.Message ?? exception.Message).Split('\n')[0]
-            );
+        if (message == null && issue != null)
+        {
+            if (view.Publishing.IsOpen)
+                ClosePublishing();
+            view.RenderValidationIssue(issue);
+        }
         else
             view.RenderStatus(message ?? exception.Message, true);
     }

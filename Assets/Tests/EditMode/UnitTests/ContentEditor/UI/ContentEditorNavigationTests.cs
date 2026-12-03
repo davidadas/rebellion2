@@ -92,12 +92,12 @@ namespace Rebellion.Tests.ContentEditor.UI
                 new[]
                 {
                     "Units",
+                    "Capital ships",
                     "Officers",
                     "SideA",
                     "Named officer",
                     "+ Add officer",
                     "+ Add officer",
-                    "Capital ships",
                 },
                 visible.Select(node => node.Caption)
             );
@@ -157,12 +157,239 @@ namespace Rebellion.Tests.ContentEditor.UI
             CollectionAssert.AreEqual(
                 new[]
                 {
-                    "Main Menu",
-                    "Planet Sector Window",
-                    "Planet Window Header",
-                    "Confirmation Window",
+                    "Confirmation window",
+                    "Main menu",
+                    "Planet sector window",
+                    "Planet window header",
                 },
-                navigation.Find("interfaces").Children.Select(node => node.Caption)
+                navigation
+                    .Find("interfaces")
+                    .Children.Where(node =>
+                        node.InterfaceCategory == null
+                        || node.Key == ContentEditorContentSections.PlanetSectorWindowPageKey
+                    )
+                    .Select(node => node.Caption)
+            );
+        }
+
+        [Test]
+        public void Render_InterfaceSurface_ContainsOnlyFieldsForThatWindow()
+        {
+            ContentPackEditorProject project = ContentEditorTestData.CreateProject(directory);
+            ContentPackEditorRecord theme = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.Kind == nameof(FactionTheme));
+            XDocument document = XDocument.Parse(theme.Catalog.Document.Text);
+            document
+                .Descendants(nameof(FactionTheme))
+                .First()
+                .Add(
+                    new XElement(
+                        "StrategyWindows",
+                        new XElement(
+                            "Defense",
+                            new XElement(
+                                "PersonnelTab",
+                                new XElement("ActiveImagePath", "Pack/Shared/personnel")
+                            )
+                        )
+                    )
+                );
+            project.SetDocumentText(theme.Catalog.Document, document.ToString());
+            string before = theme.Catalog.Document.Text;
+            ContentEditorNavigation navigation = new();
+
+            navigation.Render(project.GetCatalogs());
+
+            ContentEditorTreeNode page = navigation.Find(
+                ContentEditorContentSections.GetInterfacePageKey("Defense window")
+            );
+            Assert.That(page, Is.Not.Null);
+            Assert.That(page.Fields, Is.Not.Empty);
+            Assert.That(
+                page.Fields.All(field =>
+                    ContentEditorContentSections.FactionArtworkCategory(field) == "Defense window"
+                ),
+                Is.True
+            );
+            Assert.That(
+                page.RelatedRecords.All(record => record.Kind == nameof(FactionTheme)),
+                Is.True
+            );
+            Assert.That(theme.Catalog.Document.Text, Is.EqualTo(before));
+        }
+
+        [Test]
+        public void Render_MissionArtwork_KeepsDefaultAndFactionFieldsWithTheirMission()
+        {
+            ContentPackEditorProject project = ContentEditorTestData.CreateProject(directory);
+            ContentPackEditorRecord[] themes = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .Where(record => record.Kind == nameof(FactionTheme))
+                .ToArray();
+            ContentPackEditorRecord defaults = ContentEditorPresentation.GetNeutralThemeRecord(
+                project.GetCatalogs()
+            );
+            defaults.Element.SetElementValue("MissionIcons", null);
+            defaults.Element.Add(
+                XElement.Parse(
+                    "<MissionIcons><Icons><MissionIconTheme><Key>ResearchFacilityDesign</Key>"
+                        + "<LargeImagePath>Pack/default-research</LargeImagePath>"
+                        + "</MissionIconTheme></Icons></MissionIcons>"
+                )
+            );
+            string before = defaults.Element.ToString();
+            ContentEditorNavigation navigation = new();
+
+            navigation.Render(project.GetCatalogs());
+
+            ContentEditorTreeNode research = navigation.Find("missions/ResearchFacilityDesign");
+            Assert.That(research, Is.Not.Null);
+            Assert.That(
+                research.Fields.Any(field => field.Value == "Pack/default-research"),
+                Is.True
+            );
+            ContentEditorTreeNode diplomacy = navigation.Find("missions/Diplomacy");
+            ContentPackEditorField[] artwork = diplomacy
+                .Fields.Where(ContentEditorContentSections.IsFactionMissionIcon)
+                .ToArray();
+            Assert.That(
+                artwork.Select(field => field.Record).Distinct().Count(),
+                Is.EqualTo(themes.Count(theme => theme != defaults))
+            );
+            Assert.That(
+                artwork.Count(field => field.MemberName == nameof(MissionIconTheme.SmallImagePath)),
+                Is.EqualTo(themes.Count(theme => theme != defaults))
+            );
+            Assert.That(
+                navigation
+                    .Find("interfaces")
+                    .Children.SelectMany(page =>
+                        page.Fields ?? Array.Empty<ContentPackEditorField>()
+                    )
+                    .Any(ContentEditorContentSections.IsFactionMissionIcon),
+                Is.False
+            );
+            Assert.That(
+                navigation.FindFieldPage(
+                    research.Fields.Single(field => field.Value == "Pack/default-research")
+                ),
+                Is.SameAs(research)
+            );
+            Assert.That(defaults.Element.ToString(), Is.EqualTo(before));
+        }
+
+        [Test]
+        public void Render_MapMarkersAndSaveAnimation_PlacesArtworkWithItsOwner()
+        {
+            ContentPackEditorProject project = ContentEditorTestData.CreateProject(directory);
+            ContentPackEditorRecord defaults = ContentEditorPresentation.GetNeutralThemeRecord(
+                project.GetCatalogs()
+            );
+            defaults.Element.SetElementValue("GalaxyBackground", null);
+            defaults.Element.Add(
+                XElement.Parse(
+                    "<GalaxyBackground><PlanetIcons><Small>Pack/neutral-marker</Small>"
+                        + "</PlanetIcons></GalaxyBackground>"
+                )
+            );
+            ContentPackEditorRecord faction = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.Kind == nameof(FactionTheme) && record != defaults);
+            faction.Element.SetElementValue("GalaxyBackground", null);
+            faction.Element.Add(
+                XElement.Parse(
+                    "<GalaxyBackground><PlanetIcons><Small>Pack/faction-marker</Small></PlanetIcons>"
+                        + "<UnexploredPlanetIconPath>Pack/unexplored</UnexploredPlanetIconPath></GalaxyBackground>"
+                )
+            );
+            faction.Element.SetElementValue(nameof(FactionTheme.PlanetOverlayTheme), null);
+            faction.Element.Add(
+                XElement.Parse(
+                    "<PlanetOverlayTheme><GalaxyHeadquartersImagePath>Pack/galaxy-hq</GalaxyHeadquartersImagePath>"
+                        + "<PlanetSectorHeadquartersImagePath>Pack/sector-hq</PlanetSectorHeadquartersImagePath></PlanetOverlayTheme>"
+                )
+            );
+            faction.Element.SetElementValue("SaveIndicatorAnimation", null);
+            faction.Element.Add(
+                XElement.Parse(
+                    "<SaveIndicatorAnimation><ImagePath>Pack/saving</ImagePath></SaveIndicatorAnimation>"
+                )
+            );
+            ContentEditorNavigation navigation = new();
+
+            navigation.Render(project.GetCatalogs());
+
+            ContentEditorTreeNode markers = navigation.Find(
+                ContentEditorContentSections.MapMarkersPageKey
+            );
+            Assert.That(navigation.Find("galaxy").Children, Does.Contain(markers));
+            ContentPackEditorField[] configured = markers
+                .Fields.Where(field => !string.IsNullOrEmpty(field.Value))
+                .ToArray();
+            CollectionAssert.IsSubsetOf(
+                new[]
+                {
+                    "Pack/neutral-marker",
+                    "Pack/faction-marker",
+                    "Pack/unexplored",
+                    "Pack/galaxy-hq",
+                },
+                configured.Select(field => field.Value)
+            );
+            Assert.That(
+                configured.All(field => navigation.FindFieldPage(field) == markers),
+                Is.True
+            );
+            ContentEditorTreeNode strategy = navigation.Find(
+                ContentEditorContentSections.GetInterfacePageKey("Strategy view")
+            );
+            Assert.That(strategy.Fields.Any(field => field.Value == "Pack/saving"), Is.True);
+            Assert.That(strategy.Fields.Any(ContentPackEditorFieldMetadata.IsMapMarker), Is.False);
+            ContentPackEditorField sectorBadge = faction
+                .GetFields()
+                .Single(field =>
+                    field.MemberName == nameof(PlanetOverlayTheme.PlanetSectorHeadquartersImagePath)
+                );
+            Assert.That(
+                ContentEditorContentSections.FactionArtworkCategory(sectorBadge),
+                Is.EqualTo(ContentEditorContentSections.PlanetSectorCategory)
+            );
+            Assert.That(
+                configured.Select(field => field.Value),
+                Has.None.EqualTo("Pack/sector-hq")
+            );
+            Assert.That(
+                navigation.Find("interfaces").Children.Select(page => page.Caption),
+                Has.None.EqualTo("Other artwork")
+            );
+            Assert.That(
+                navigation.Find("interfaces").Children.Select(page => page.Caption),
+                Has.None.EqualTo("Galaxy map icons")
+            );
+        }
+
+        [Test]
+        public void Render_AuthoredGalaxy_SortsSectorsAndPlanetsByName()
+        {
+            ContentPackEditorProject project = ContentEditorTestData.CreateProject(directory);
+            ContentEditorNavigation navigation = new();
+
+            navigation.Render(project.GetCatalogs());
+
+            ContentEditorTreeNode galaxy = navigation.Find("galaxy");
+            CollectionAssert.AreEqual(
+                new[] { "Map markers", "Corellian", "Sesswenna", "+ Add sector" },
+                galaxy.Children.Select(node => node.Caption)
+            );
+            CollectionAssert.AreEqual(
+                new[] { "Drall", "Talus", "Xyquine", "+ Add planet" },
+                galaxy
+                    .Children.Single(node => node.Caption == "Corellian")
+                    .Children.Select(node => node.Caption)
             );
         }
 
@@ -234,8 +461,8 @@ namespace Rebellion.Tests.ContentEditor.UI
             {
                 "Pack settings",
                 "Galaxy map",
-                "Officers",
                 "Capital ships",
+                "Officers",
                 "Officer traits",
                 "Buildings",
                 "Game events",

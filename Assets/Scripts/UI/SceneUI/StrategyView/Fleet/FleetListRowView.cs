@@ -1,4 +1,5 @@
 using System;
+using Rebellion.SceneGraph;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -71,6 +72,26 @@ public sealed class FleetListRowView : MonoBehaviour, IStrategyStatusDoubleClick
     internal TextMeshProUGUI NameTextField => nameTextField;
 
     /// <summary>
+    /// Fits the row's label and pointer area to its configured list viewport.
+    /// </summary>
+    /// <param name="width">The available source width.</param>
+    internal void SetAvailableWidth(float width)
+    {
+        RectTransform root = (RectTransform)transform;
+        RectInt label = UILayout.GetSourceRect(nameTextField.rectTransform);
+        float inset = root.rect.width - label.xMax;
+        root.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, Mathf.Max(1, width));
+        nameTextField.rectTransform.SetSizeWithCurrentAnchors(
+            RectTransform.Axis.Horizontal,
+            Mathf.Max(1, width - label.x - inset)
+        );
+        hitAreaImage.rectTransform.SetSizeWithCurrentAnchors(
+            RectTransform.Axis.Horizontal,
+            Mathf.Max(1, width)
+        );
+    }
+
+    /// <summary>
     /// Verifies the complete authored row hierarchy.
     /// </summary>
     private void Awake()
@@ -117,13 +138,32 @@ public sealed class FleetListRowView : MonoBehaviour, IStrategyStatusDoubleClick
         );
         UILayout.SetImageTexture(selectionImage, data.SelectionTexture);
         UILayout.SetImageTexture(iconImage, data.IconTexture);
-        UILayout.SetImageTexture(enrouteOverlayImage, data.EnrouteOverlayTexture);
-        UILayout.SetImageTexture(damagedOverlayImage, data.DamagedOverlayTexture);
+        RectInt iconRect = UILayout.GetSourceRect(iconImage.rectTransform);
+        RenderStatusImage(enrouteOverlayImage, data.EnrouteOverlayTexture, iconRect);
+        RenderStatusImage(damagedOverlayImage, data.DamagedOverlayTexture, iconRect);
+        GameplayArtworkLayout.Apply(
+            GameplayArtworkOrder.Resolve(data.ArtworkLayerOrder, GameplayArtworkOrder.ShipDefault),
+            iconImage.transform,
+            enrouteOverlayImage.transform,
+            damagedOverlayImage.transform
+        );
         UILayout.SetImageTexture(starfighterBadgeImage, data.StarfighterBadgeTexture);
         UILayout.SetImageTexture(troopBadgeImage, data.TroopBadgeTexture);
         UILayout.SetImageTexture(personnelBadgeImage, data.PersonnelBadgeTexture);
         UILayout.SetTextContent(nameTextField, data.Name);
         gameObject.SetActive(true);
+    }
+
+    /// <summary>
+    /// Draws a status image from the icon's origin at its authored size within the icon frame.
+    /// </summary>
+    /// <param name="image">The status image to update.</param>
+    /// <param name="texture">The visible status texture, or null.</param>
+    /// <param name="iconRect">The fleet icon's authored frame.</param>
+    private static void RenderStatusImage(RawImage image, Texture texture, RectInt iconRect)
+    {
+        Vector2Int size = UILayout.GetFittedImageSize(texture, iconRect);
+        UILayout.SetImage(image, texture, iconRect.x, iconRect.y, size.x, size.y);
     }
 
     /// <summary>

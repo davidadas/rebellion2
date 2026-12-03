@@ -30,16 +30,23 @@ public static class ContentPackEditorPreview
             .OrderBy(path => path, StringComparer.Ordinal)
             .First(path => File.Exists(Path.Combine(path, "pack.xml")));
         string sourceID = XDocument.Load(Path.Combine(folder, "pack.xml")).Root.Element("ID").Value;
-        string workingFolder = Path.Combine(
-            Path.GetTempPath(),
-            "editor-preview-" + Guid.NewGuid().ToString("N")
-        );
+        string[] arguments = Environment.GetCommandLineArgs();
+        int projectPathIndex = Array.IndexOf(arguments, "-previewProjectPath");
+        if (projectPathIndex == arguments.Length - 1)
+            throw new ArgumentException("A working folder must follow -previewProjectPath.");
+        string workingFolder =
+            projectPathIndex >= 0
+                ? arguments[projectPathIndex + 1]
+                : Path.Combine(
+                    Path.GetTempPath(),
+                    "editor-preview-" + Guid.NewGuid().ToString("N")
+                );
         using ContentPackEditorProject project = ContentPackEditorStorage.CreateInFolder(
             contentRoot,
             sourceID,
             workingFolder,
             "editor-preview-" + Guid.NewGuid().ToString("N"),
-            "Preview pack",
+            arguments.Contains("-previewInterfaces") ? "Interface review" : "Preview pack",
             "1.0.0"
         );
         using ContentAssets assets = ContentPackEditorStorage.CreateAssets(project);
@@ -56,7 +63,7 @@ public static class ContentPackEditorPreview
             camera.backgroundColor = ContentEditorControlBuilder.Background;
             camera.transform.position = new Vector3(800, -450, -1000);
             camera.transform.rotation = Quaternion.identity;
-            HdrpRenderTargetBuilder.ConfigureCamera(camera);
+            UrpRenderTargetBuilder.ConfigureCamera(camera);
             GameObject root = Object.Instantiate(prefab.transform.Find("Canvas").gameObject);
             preview.AddSingleGO(root);
             Canvas canvas = root.GetComponent<Canvas>();
@@ -72,6 +79,16 @@ public static class ContentPackEditorPreview
                 new ContentPackEditorWorkspaceController(view);
             view.Initialize(new[] { project.Definition }, contentRoot);
             workspace.RenderProject(project, assets);
+            if (arguments.Contains("-previewInterfaces"))
+            {
+                ExportInterfaceWorkspace(preview, root, view);
+                return;
+            }
+            if (Environment.GetCommandLineArgs().Contains("-previewMessages"))
+            {
+                ExportFactionMessages(preview, root, view, project);
+                return;
+            }
             ContentPackEditorRecord officer = project
                 .GetCatalogs()
                 .SelectMany(catalog => catalog.Records)
@@ -91,8 +108,216 @@ public static class ContentPackEditorPreview
         finally
         {
             preview.Cleanup();
-            if (Directory.Exists(workingFolder))
+            if (projectPathIndex < 0 && Directory.Exists(workingFolder))
                 Directory.Delete(workingFolder, true);
+        }
+    }
+
+    /// <summary>
+    /// Captures the interface workspace and its explicit faction-editing scopes.
+    /// </summary>
+    /// <param name="preview">The active preview renderer.</param>
+    /// <param name="root">The live workspace canvas.</param>
+    /// <param name="view">The functional editor workspace.</param>
+    private static void ExportInterfaceWorkspace(
+        PreviewRenderUtility preview,
+        GameObject root,
+        ContentPackEditorView view
+    )
+    {
+        view.SetColorMode(ContentEditorColorMode.Dark);
+        view.GetComponentsInChildren<Button>()
+            .Single(button => button.name == "CollapseAll")
+            .onClick.Invoke();
+        TMP_InputField search = view.GetComponentsInChildren<TMP_InputField>(true)
+            .Single(input => input.name == "Search");
+        SelectPage(view, search, "Map markers", ContentEditorContentSections.MapMarkersPageKey);
+        SelectDropdownOption(view, "InterfaceScope", "Alliance");
+        search.text = string.Empty;
+        search.onValueChanged.Invoke(string.Empty);
+        SavePreview(preview, root, "_screenshots/ContentEditor/Map-markers.png");
+        foreach (
+            string category in new[]
+            {
+                "Defense window",
+                "Encyclopedia",
+                "Facilities and construction",
+                "Common controls",
+                "Planet sector",
+                "Status window",
+                "Missions",
+                ContentEditorContentSections.MissionCreateCategory,
+                "Messages",
+                "Advisor",
+                "Fleet window",
+                "Combat",
+                "Strategy view",
+            }
+        )
+        {
+            SelectPage(
+                view,
+                search,
+                ContentEditorContentSections.InterfaceName(category),
+                ContentEditorContentSections.GetInterfacePageKey(category)
+            );
+            if (category == ContentEditorContentSections.PlanetSectorCategory)
+                view.GetComponentsInChildren<Button>()
+                    .Single(button =>
+                        button.GetComponentInChildren<TMP_Text>()?.text == "Faction artwork"
+                    )
+                    .onClick.Invoke();
+            TMP_Dropdown scope = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceScope");
+            scope.value = scope.options.FindIndex(option => option.text == "Empire");
+            search.text = string.Empty;
+            search.onValueChanged.Invoke(string.Empty);
+            string region = category switch
+            {
+                "Status window" => "Text area",
+                "Missions" => "Mission list area",
+                "Messages" => "Text area",
+                "Advisor" => "Report area",
+                "Fleet window" => "Fleet list area",
+                "Combat" => "Header area",
+                "Encyclopedia" => "Search area",
+                "Facilities and construction" => "Shipyard tab area",
+                "Strategy view" => "Galaxy background",
+                _ => null,
+            };
+            if (region != null)
+            {
+                TMP_Dropdown regions = view.GetComponentsInChildren<TMP_Dropdown>()
+                    .Single(control => control.name == "InterfaceElement");
+                int index = regions.options.FindIndex(option => option.text == region);
+                if (index < 0)
+                    throw new InvalidOperationException("Missing interface region: " + region);
+                regions.value = index;
+            }
+            SavePreview(
+                preview,
+                root,
+                "_screenshots/ContentEditor/Interfaces-" + category.Replace(' ', '-') + ".png"
+            );
+            string extra = category switch
+            {
+                "Status window" => "Name area",
+                "Messages" => "Next button area",
+                "Fleet window" => "Capital ships",
+                _ => null,
+            };
+            if (extra != null)
+            {
+                TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                    .Single(control => control.name == "InterfaceElement");
+                int index = elements.options.FindIndex(option => option.text == extra);
+                if (index < 0)
+                    throw new InvalidOperationException("Missing interface control: " + extra);
+                elements.value = index;
+                SavePreview(
+                    preview,
+                    root,
+                    "_screenshots/ContentEditor/Interfaces-"
+                        + category.Replace(' ', '-')
+                        + "-control.png"
+                );
+            }
+            if (category == "Encyclopedia")
+            {
+                TMP_Dropdown panels = view.GetComponentsInChildren<TMP_Dropdown>()
+                    .Single(control => control.name == "InterfacePanel");
+                panels.value = panels.options.FindIndex(option => option.text == "Article");
+                SavePreview(
+                    preview,
+                    root,
+                    "_screenshots/ContentEditor/Interfaces-Encyclopedia-article.png"
+                );
+                TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                    .Single(control => control.name == "InterfaceElement");
+                elements.value = elements.options.FindIndex(option =>
+                    option.text == "Next button (shared)"
+                );
+                SavePreview(
+                    preview,
+                    root,
+                    "_screenshots/ContentEditor/Interfaces-Shared-navigation.png"
+                );
+            }
+            if (category == "Facilities and construction")
+            {
+                TMP_Dropdown panels = view.GetComponentsInChildren<TMP_Dropdown>()
+                    .Single(control => control.name == "InterfacePanel");
+                panels.value = panels.options.FindIndex(option => option.text == "Construction");
+                TMP_Dropdown regions = view.GetComponentsInChildren<TMP_Dropdown>()
+                    .Single(control => control.name == "InterfaceElement");
+                regions.value = regions.options.FindIndex(option =>
+                    option.text == "Count input area"
+                );
+                SavePreview(
+                    preview,
+                    root,
+                    "_screenshots/ContentEditor/Interfaces-Construction.png"
+                );
+            }
+        }
+    }
+
+    /// <summary>
+    /// Captures both factions' starting-message workflows at normal and enlarged zoom.
+    /// </summary>
+    /// <param name="preview">The active preview renderer.</param>
+    /// <param name="root">The live workspace canvas.</param>
+    /// <param name="view">The workspace presentation.</param>
+    /// <param name="project">The temporary derived project.</param>
+    private static void ExportFactionMessages(
+        PreviewRenderUtility preview,
+        GameObject root,
+        ContentPackEditorView view,
+        ContentPackEditorProject project
+    )
+    {
+        view.SetColorMode(ContentEditorColorMode.Dark);
+        foreach (
+            ContentPackEditorRecord faction in project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .Where(record =>
+                    record.Kind == "Faction" && record.Element.Element("FactionDataPath") != null
+                )
+        )
+        {
+            TMP_InputField search = view.GetComponentsInChildren<TMP_InputField>(true)
+                .Single(input => input.name == "Search");
+            search.text = faction.Name;
+            search.onValueChanged.Invoke(faction.Name);
+            view.GetComponentsInChildren<ContentEditorRecordRowView>()
+                .Single(row => row.Node?.Key == "factions/" + faction.Catalog.Faction)
+                .OnPointerDown(
+                    new PointerEventData(EventSystem.current)
+                    {
+                        button = PointerEventData.InputButton.Left,
+                    }
+                );
+            SelectSection(view, "Messages");
+            SavePreview(
+                preview,
+                root,
+                "_screenshots/ContentEditor/Faction-messages-" + faction.Name + ".png"
+            );
+            view.ApplySettings(
+                new ContentEditorSettings { ColorMode = ContentEditorColorMode.Dark, Zoom = 1.5f }
+            );
+            Canvas.ForceUpdateCanvases();
+            search.onValueChanged.Invoke(search.text);
+            SelectSection(view, "Messages");
+            SavePreview(
+                preview,
+                root,
+                "_screenshots/ContentEditor/Faction-messages-" + faction.Name + "-zoom.png"
+            );
+            view.ApplySettings(
+                new ContentEditorSettings { ColorMode = ContentEditorColorMode.Dark, Zoom = 1 }
+            );
         }
     }
 
@@ -472,6 +697,32 @@ public static class ContentPackEditorPreview
         dropdown.SetValueWithoutNotify(index);
         dropdown.onValueChanged.Invoke(index);
         Canvas.ForceUpdateCanvases();
+    }
+
+    /// <summary>
+    /// Opens one page through its visible navigation row.
+    /// </summary>
+    /// <param name="view">The workspace presentation.</param>
+    /// <param name="search">The navigation search input.</param>
+    /// <param name="caption">The page caption used to reveal the row.</param>
+    /// <param name="key">The stable page identifier.</param>
+    private static void SelectPage(
+        ContentPackEditorView view,
+        TMP_InputField search,
+        string caption,
+        string key
+    )
+    {
+        search.text = caption;
+        search.onValueChanged.Invoke(caption);
+        view.GetComponentsInChildren<ContentEditorRecordRowView>()
+            .Single(row => row.Node?.Key == key)
+            .OnPointerDown(
+                new PointerEventData(EventSystem.current)
+                {
+                    button = PointerEventData.InputButton.Left,
+                }
+            );
     }
 
     /// <summary>

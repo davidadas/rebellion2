@@ -15,6 +15,42 @@ namespace Rebellion.Tests.ContentEditor
     public sealed class ContentPackEditorExporterTests : ContentPackEditorTestBase
     {
         [Test]
+        public async Task ConvertToModAsync_DerivedPack_CopiesAssetsAndCampaignEditsAsync()
+        {
+            using ContentPackEditorProject source = CreateLoadableProject();
+            string originalPath = Path.Combine(source.ProjectRootPath, "pack.xml");
+            string originalManifest = File.ReadAllText(originalPath);
+            string assets = Path.Combine(source.ProjectRootPath, "Assets");
+            Directory.CreateDirectory(assets);
+            File.Copy(
+                Path.Combine(contentRoot, "Application", "Audio", "tone.wav"),
+                Path.Combine(assets, "tone.wav")
+            );
+            ContentPackEditorDocument document = source.Documents.Single(item =>
+                item.Address == "Pack/pack.xml"
+            );
+            XElement draft = XElement.Parse(document.Text);
+            draft.SetElementValue("MainMenuMusicPath", "Pack/Assets/tone");
+            source.SetDocumentText(document, draft.ToString());
+            string destination = Path.Combine(contentRoot, "converted");
+
+            await ContentPackEditorExporter.ConvertToModAsync(source, destination);
+
+            using ContentPackEditorProject mod = ContentPackEditorStorage.OpenFolder(
+                contentRoot,
+                destination
+            );
+            Assert.That(mod.Mod.BasePackID, Is.EqualTo("base-pack"));
+            Assert.That(mod.Mod.BasePackVersion, Is.EqualTo("1.0.0"));
+            Assert.That(mod.Definition.MainMenuMusicPath, Is.EqualTo("Pack/Assets/tone"));
+            Assert.That(
+                File.Exists(Path.Combine(destination, "Content", "Pack", "Assets", "tone.wav")),
+                Is.True
+            );
+            Assert.That(File.ReadAllText(originalPath), Is.EqualTo(originalManifest));
+        }
+
+        [Test]
         public async Task WriteArchiveAsync_InvalidRawCost_DoesNotReplaceAnExistingArchiveAsync()
         {
             ContentPackEditorProject project = CreateLoadableProject();
@@ -57,6 +93,67 @@ namespace Rebellion.Tests.ContentEditor
                 warnings,
                 Has.Some.Contains("Building 'BDFA01' has a zero production rate")
             );
+        }
+
+        [Test]
+        public async Task ValidateWorkingCopyAsync_UnsavedEdit_ValidatesItWithoutSavingAsync()
+        {
+            using ContentPackEditorProject project = CreateLoadableProject();
+            ContentPackEditorRecord building = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.ID == "BDFA01");
+            ContentPackEditorField rate = building.GetField("ProcessRate");
+            string path = rate.Document.TargetPath;
+            string saved = File.Exists(path) ? File.ReadAllText(path) : null;
+            project.SetField(rate, "0");
+
+            IReadOnlyList<string> warnings =
+                await ContentPackEditorExporter.ValidateWorkingCopyAsync(
+                    project,
+                    null,
+                    CancellationToken.None
+                );
+
+            Assert.That(
+                warnings,
+                Has.Some.Contains("Building 'BDFA01' has a zero production rate")
+            );
+            Assert.AreEqual(saved, File.Exists(path) ? File.ReadAllText(path) : null);
+            Assert.IsTrue(project.IsDirty);
+            Assert.IsTrue(project.CanUndo);
+        }
+
+        [Test]
+        public async Task ValidateWorkingCopyAsync_LocalMedia_ReadsReferencedMediaFromTheProjectAsync()
+        {
+            using ContentPackEditorProject project = CreateLoadableProject();
+            string assets = Path.Combine(project.PackRootPath, "Assets");
+            Directory.CreateDirectory(assets);
+            File.Copy(
+                Path.Combine(contentRoot, "Application", "Audio", "tone.wav"),
+                Path.Combine(assets, "tone.wav")
+            );
+            ContentPackEditorRecord manifest = project
+                .GetCatalogs()
+                .Single(catalog => catalog.Document.Address == "Pack/pack.xml")
+                .DocumentRecord;
+            project.SetField(manifest.GetField("MainMenuMusicPath"), "Pack/Assets/tone");
+            using FileStream unused = File.Open(
+                Path.Combine(assets, "unused.mp4"),
+                FileMode.CreateNew,
+                FileAccess.Write,
+                FileShare.None
+            );
+            List<string> progress = new();
+
+            await ContentPackEditorExporter.ValidateWorkingCopyAsync(
+                project,
+                progress.Add,
+                CancellationToken.None
+            );
+
+            Assert.That(progress, Does.Contain("Checking media: Pack/Assets/tone"));
         }
 
         [Test]

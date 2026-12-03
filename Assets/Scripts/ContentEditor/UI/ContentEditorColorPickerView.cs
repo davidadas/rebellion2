@@ -18,9 +18,6 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
     private RawImage sample;
 
     [SerializeField]
-    private Image swatch;
-
-    [SerializeField]
     private TMP_InputField hexInput;
 
     [SerializeField]
@@ -28,12 +25,6 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
 
     [SerializeField]
     private Slider brightnessSlider;
-
-    [SerializeField]
-    private TextMeshProUGUI hueValue;
-
-    [SerializeField]
-    private TextMeshProUGUI saturationValue;
 
     [SerializeField]
     private TextMeshProUGUI brightnessValue;
@@ -48,7 +39,11 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
     private Action<ContentPackEditorField, string> submitted;
     private Action changed;
     private Action<string> validationFailed;
-    private Color fallbackColor;
+    private Texture2D artwork;
+    private Texture2D tintMask;
+    private Color? fallbackColor;
+    private Color? previewColor;
+    private string acceptedHex;
     private Color primaryColor;
     private bool linked;
     private bool bound;
@@ -69,26 +64,35 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
     /// Displays one color and its representative tinted interface mask.
     /// </summary>
     /// <param name="value">The color field.</param>
-    /// <param name="sampleTexture">The interface mask used to preview the selected color.</param>
-    /// <param name="defaultColor">The color shown when the field has no valid authored value.</param>
+    /// <param name="sampleTextures">The source artwork and its alpha mask for tint previews.</param>
+    /// <param name="defaultColor">The effective fallback tint, or null to use the artwork colors.</param>
     /// <param name="link">The optional link field and its effective state and color.</param>
     /// <param name="onSubmitted">The validated color submission.</param>
     /// <param name="onChanged">The notification after a successful change.</param>
     /// <param name="onValidationFailed">The validation failure notification.</param>
     public void Render(
         ContentPackEditorField value,
-        Texture2D sampleTexture,
-        Color defaultColor,
+        (Texture2D Artwork, Texture2D Mask) sampleTextures,
+        Color? defaultColor,
         (ContentPackEditorField Field, bool Linked, Color Primary) link,
         Action<ContentPackEditorField, string> onSubmitted,
         Action onChanged,
         Action<string> onValidationFailed
     )
     {
+        string draft =
+            field != null
+            && field.Record == value?.Record
+            && field.MemberName == value.MemberName
+            && hexInput.text != acceptedHex
+                ? hexInput.text
+                : null;
+        string draftError = draft == null ? null : error.text;
         field = value ?? throw new ArgumentNullException(nameof(value));
         submitted = onSubmitted ?? throw new ArgumentNullException(nameof(onSubmitted));
         changed = onChanged;
         validationFailed = onValidationFailed;
+        (artwork, tintMask) = sampleTextures;
         fallbackColor = defaultColor;
         LinkField = link.Field;
         primaryColor = link.Primary;
@@ -96,42 +100,105 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
         BindControls();
         title.text = field.Caption;
         description.text = field.HelpText;
-        sample.texture = sampleTexture ?? Texture2D.whiteTexture;
-        AspectRatioFitter fitter = sample.GetComponent<AspectRatioFitter>();
-        if (fitter != null)
-        {
-            fitter.aspectRatio =
-                sample.texture.height <= 0
-                    ? 1f
-                    : (float)sample.texture.width / sample.texture.height;
-        }
         RenderLink();
         RenderAcceptedValue();
+        if (draft != null && !linked)
+        {
+            hexInput.SetTextWithoutNotify(draft);
+            PreviewHexColor(draft);
+            error.text = draftError;
+        }
         gameObject.SetActive(true);
     }
 
     /// <summary>
-    /// Places the color card and reserves room beside its title for the primary-color link.
+    /// Places the preview and controls together, stacking fields in a narrow card.
     /// </summary>
-    /// <param name="bounds">The card bounds in form coordinates.</param>
-    public void SetLayout(Rect bounds)
+    /// <param name="x">The card's left edge in form coordinates.</param>
+    /// <param name="y">The card's top edge in form coordinates.</param>
+    /// <param name="width">The available card width.</param>
+    /// <returns>The height occupied by the card.</returns>
+    public int SetLayout(float x, float y, float width)
     {
+        const int inset = 16;
+        const int gap = 16;
+        const int linkWidth = 180;
+        int cardWidth = Mathf.RoundToInt(width);
+        int innerWidth = Mathf.Max(1, cardWidth - 2 * inset);
+        bool linkBesideTitle = LinkField != null && innerWidth >= 400;
+        int titleWidth = linkBesideTitle ? innerWidth - linkWidth - gap : innerWidth;
+        int titleHeight = Mathf.Max(
+            26,
+            Mathf.CeilToInt(title.GetPreferredValues(titleWidth, float.PositiveInfinity).y)
+        );
+        int top = 10;
+        UILayout.SetSourceRect(title.rectTransform, inset, top, titleWidth, titleHeight);
+        if (LinkField != null)
+            UILayout.SetSourceRect(
+                (RectTransform)primaryColorLink.transform,
+                linkBesideTitle ? cardWidth - inset - linkWidth : inset,
+                linkBesideTitle ? top : top + titleHeight + 4,
+                Mathf.Min(linkWidth, innerWidth),
+                26
+            );
+        top += titleHeight + 6;
+        if (LinkField != null && !linkBesideTitle)
+            top += 30;
+
+        description.gameObject.SetActive(!string.IsNullOrWhiteSpace(description.text));
+        if (description.gameObject.activeSelf)
+        {
+            int height = Mathf.Max(
+                26,
+                Mathf.CeilToInt(
+                    description.GetPreferredValues(innerWidth, float.PositiveInfinity).y
+                ) + 2
+            );
+            UILayout.SetSourceRect(description.rectTransform, inset, top, innerWidth, height);
+            top += height;
+        }
+        top += 6;
+
+        int tile = Mathf.Clamp((innerWidth - gap) / 2, 1, 112);
+        int fieldsLeft = inset + 2 * tile + 2 * gap;
+        bool fieldsBesideWheel = cardWidth - inset - fieldsLeft >= 184;
+        int fieldsTop = fieldsBesideWheel ? top : top + tile + gap;
+        if (!fieldsBesideWheel)
+            fieldsLeft = inset;
+        int fieldsWidth = Mathf.Max(1, cardWidth - inset - fieldsLeft);
+        int tilesLeft = fieldsBesideWheel ? inset : (cardWidth - 2 * tile - gap) / 2;
+        UILayout.SetSourceRect((RectTransform)sample.transform.parent, tilesLeft, top, tile, tile);
+        UILayout.SetSourceRect(
+            (RectTransform)colorWheel.transform,
+            tilesLeft + tile + gap,
+            top,
+            tile,
+            tile
+        );
+        UILayout.SetSourceRect(
+            (RectTransform)hexInput.transform,
+            fieldsLeft,
+            fieldsTop,
+            fieldsWidth,
+            34
+        );
+        UILayout.SetSourceRect(
+            (RectTransform)brightnessSlider.transform,
+            fieldsLeft,
+            fieldsTop + 42,
+            fieldsWidth,
+            28
+        );
+        UILayout.SetSourceRect(error.rectTransform, fieldsLeft, fieldsTop + 74, fieldsWidth, 36);
+        int cardHeight = Mathf.Max(top + tile, fieldsTop + 110) + inset;
         UILayout.SetSourceRect(
             (RectTransform)transform,
-            Mathf.RoundToInt(bounds.x),
-            Mathf.RoundToInt(bounds.y),
-            Mathf.RoundToInt(bounds.width),
-            Mathf.RoundToInt(bounds.height)
+            Mathf.RoundToInt(x),
+            Mathf.RoundToInt(y),
+            cardWidth,
+            cardHeight
         );
-
-        const int inset = 16;
-        const int headerGap = 12;
-        RectTransform titleRect = title.rectTransform;
-        RectTransform linkRect = (RectTransform)primaryColorLink.transform;
-        linkRect.anchorMin = linkRect.anchorMax = linkRect.pivot = Vector2.one;
-        linkRect.anchoredPosition = new Vector2(-inset, titleRect.offsetMax.y);
-        float rightInset = LinkField == null ? inset : inset + linkRect.sizeDelta.x + headerGap;
-        titleRect.offsetMax = new Vector2(-rightInset, titleRect.offsetMax.y);
+        return cardHeight;
     }
 
     /// <summary>
@@ -144,6 +211,9 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
         submitted = null;
         changed = null;
         validationFailed = null;
+        artwork = null;
+        tintMask = null;
+        sample.texture = null;
         gameObject.SetActive(false);
     }
 
@@ -158,12 +228,9 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
             title == null
             || description == null
             || sample == null
-            || swatch == null
             || hexInput == null
             || colorWheel == null
             || brightnessSlider == null
-            || hueValue == null
-            || saturationValue == null
             || brightnessValue == null
             || error == null
             || primaryColorLink == null
@@ -191,16 +258,31 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
         rendering = true;
         try
         {
-            Color color =
+            string authored = field.Value?.Trim() ?? string.Empty;
+            bool parsed = TryParseColor(authored, out Color configured);
+            bool invalid = !linked && authored.Length > 0 && !parsed;
+            Color? color =
                 linked ? primaryColor
-                : TryParseColor(field?.Value, out Color accepted) ? accepted
+                : parsed ? configured
                 : fallbackColor;
-            Color.RGBToHSV(color, out float hue, out float saturation, out float brightness);
-            colorWheel.SetValueWithoutNotify(hue, saturation);
+            Color.RGBToHSV(
+                color ?? Color.white,
+                out float hue,
+                out float saturation,
+                out float brightness
+            );
+            colorWheel.SetValueWithoutNotify(hue, saturation, color.HasValue);
             brightnessSlider.SetValueWithoutNotify(brightness);
-            hexInput.SetTextWithoutNotify(ColorUtility.ToHtmlStringRGB(color));
-            error.text = string.Empty;
+            acceptedHex =
+                invalid ? authored
+                : color.HasValue ? FormatColor(color.Value)
+                : string.Empty;
+            hexInput.SetTextWithoutNotify(acceptedHex);
+            if (hexInput.placeholder is TMP_Text placeholder)
+                placeholder.text = color.HasValue ? "Hex color" : "Artwork colors";
             ApplyPreview(color);
+            if (invalid)
+                error.text = "Invalid hex color.";
         }
         finally
         {
@@ -216,6 +298,7 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
         primaryColorLink.gameObject.SetActive(LinkField != null);
         primaryColorLink.SetIsCheckedWithoutNotify(linked);
         colorWheel.enabled = !linked;
+        colorWheel.GetComponent<RawImage>().color = linked ? new Color(1, 1, 1, 0.4f) : Color.white;
         brightnessSlider.interactable = !linked;
         hexInput.interactable = !linked;
     }
@@ -278,7 +361,8 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
         rendering = true;
         try
         {
-            hexInput.SetTextWithoutNotify(ColorUtility.ToHtmlStringRGB(color));
+            color.a = previewColor?.a ?? 1f;
+            hexInput.SetTextWithoutNotify(FormatColor(color));
             ApplyPreview(color);
         }
         finally
@@ -299,7 +383,9 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
         rendering = true;
         try
         {
-            hexInput.SetTextWithoutNotify(ColorUtility.ToHtmlStringRGB(color));
+            color.a = previewColor?.a ?? 1f;
+            colorWheel.SetValueWithoutNotify(colorWheel.Hue, colorWheel.Saturation);
+            hexInput.SetTextWithoutNotify(FormatColor(color));
             ApplyPreview(color);
         }
         finally
@@ -320,24 +406,37 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
     private void CommitHexColor(string value) => CommitColor(value);
 
     /// <summary>
-    /// Validates and submits a normalized six-digit RGB value.
+    /// Commits any draft still in the picker when the editor leaves or saves the form.
+    /// </summary>
+    /// <returns>Whether the color is valid and accepted.</returns>
+    internal bool Commit() => CommitColor(hexInput.text);
+
+    /// <summary>
+    /// Submits a valid tint or clears the authored color when the draft is blank.
     /// </summary>
     /// <param name="value">The proposed color.</param>
-    private void CommitColor(string value)
+    /// <returns>Whether the color is valid and accepted.</returns>
+    private bool CommitColor(string value)
     {
         if (field == null || rendering || linked)
-            return;
-        if (!TryParseColor(value, out Color color))
+            return true;
+
+        string normalized;
+        if (string.IsNullOrWhiteSpace(value))
+            normalized = string.Empty;
+        else if (TryParseColor(value, out Color color))
+            normalized = FormatColor(color);
+        else
         {
             ShowError("Enter a hexadecimal color such as FF0000.");
-            return;
+            return false;
         }
 
-        string normalized = ColorUtility.ToHtmlStringRGB(color);
-        if (string.Equals(normalized, field.Value, StringComparison.OrdinalIgnoreCase))
+        string currentValue = normalized.Length == 0 ? field.Value : acceptedHex;
+        if (string.Equals(normalized, currentValue, StringComparison.OrdinalIgnoreCase))
         {
             RenderAcceptedValue();
-            return;
+            return true;
         }
 
         try
@@ -345,51 +444,72 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
             submitted?.Invoke(field, normalized);
             RenderAcceptedValue();
             changed?.Invoke();
+            return true;
         }
         catch (ArgumentException exception)
         {
             ShowError(exception.Message);
+            return false;
         }
     }
 
     /// <summary>
-    /// Updates the swatch, representative mask, and numeric slider labels.
+    /// Shows the source artwork or applies the tint to its alpha mask.
     /// </summary>
     /// <param name="color">The color currently being previewed.</param>
-    private void ApplyPreview(Color color)
+    private void ApplyPreview(Color? color)
     {
-        swatch.color = color;
-        sample.color = color;
-        hueValue.text = Mathf.RoundToInt(colorWheel.Hue * 360f) + "\u00B0";
-        saturationValue.text = Mathf.RoundToInt(colorWheel.Saturation * 100f) + "%";
-        brightnessValue.text = Mathf.RoundToInt(brightnessSlider.value * 100f) + "%";
+        previewColor = color;
+        Texture2D texture =
+            (color.HasValue ? tintMask ?? artwork : artwork) ?? Texture2D.whiteTexture;
+        if (sample.texture != texture)
+        {
+            sample.texture = texture;
+            sample.GetComponent<AspectRatioFitter>().aspectRatio =
+                (float)texture.width / texture.height;
+        }
+        sample.enabled = artwork != null || color.HasValue;
+        Color tint = color ?? Color.white;
+        if (!field.IsFactionColor)
+            tint.a = fallbackColor?.a ?? 1f;
+        sample.color = tint;
+        brightnessValue.text = color.HasValue
+            ? Mathf.RoundToInt(brightnessSlider.value * 100f) + "%"
+            : string.Empty;
         error.text = string.Empty;
     }
 
     /// <summary>
-    /// Displays a local validation message and restores the accepted color.
+    /// Shows a validation error while leaving the draft available for correction.
     /// </summary>
     /// <param name="message">The validation failure.</param>
     private void ShowError(string message)
     {
         error.text = message;
         validationFailed?.Invoke(message);
-        RenderAcceptedValue();
-        error.text = message;
     }
 
     /// <summary>
-    /// Parses RGB hexadecimal text with or without a leading hash character.
+    /// Parses serialized hexadecimal colors with the same rules as the theme.
     /// </summary>
     /// <param name="value">The authored color text.</param>
     /// <param name="color">The parsed color.</param>
-    /// <returns>True when the value is a supported RGB color.</returns>
+    /// <returns>True when the value is a supported color.</returns>
     private static bool TryParseColor(string value, out Color color)
     {
-        color = default;
         string normalized = value?.Trim() ?? string.Empty;
         if (!normalized.StartsWith("#", StringComparison.Ordinal))
             normalized = "#" + normalized;
-        return normalized.Length == 7 && ColorUtility.TryParseHtmlString(normalized, out color);
+        return ColorUtility.TryParseHtmlString(normalized, out color);
     }
+
+    /// <summary>
+    /// Retains opacity for faction colors, and displays sector colors as RGB.
+    /// </summary>
+    /// <param name="color">The color being displayed or saved.</param>
+    /// <returns>The hexadecimal value.</returns>
+    private string FormatColor(Color color) =>
+        field.IsFactionColor && ((Color32)color).a < byte.MaxValue
+            ? ColorUtility.ToHtmlStringRGBA(color)
+            : ColorUtility.ToHtmlStringRGB(color);
 }

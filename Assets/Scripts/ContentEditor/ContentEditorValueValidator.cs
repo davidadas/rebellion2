@@ -15,16 +15,18 @@ internal static class ContentEditorValueValidator
     /// <param name="value">The proposed serialized value.</param>
     internal static void Validate(ContentPackEditorField field, string value)
     {
-        Type owner = ContentPackEditorFieldSchema.GetValueType(
-            field.Record.Element,
-            field.Container ?? field.Record.Element
-        );
+        Type owner = field.ContainerType;
         if (
             !int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int number)
         )
             return;
 
         string member = field.MemberName;
+        if (
+            owner == typeof(SourceRectLayout)
+            && member is nameof(SourceRectLayout.Width) or nameof(SourceRectLayout.Height)
+        )
+            RequireRange(field, number, 1, int.MaxValue);
         if (
             field.Container?.Name.LocalName == nameof(ContentPackDefinition.ConfirmationMessageArea)
             && member is nameof(SourceRectLayout.Width) or nameof(SourceRectLayout.Height)

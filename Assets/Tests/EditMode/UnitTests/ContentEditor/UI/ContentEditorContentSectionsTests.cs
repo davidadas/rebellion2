@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Xml.Linq;
 using NUnit.Framework;
 
 namespace Rebellion.Tests.ContentEditor.UI
@@ -30,6 +31,51 @@ namespace Rebellion.Tests.ContentEditor.UI
         public void TearDown()
         {
             Directory.Delete(folder, true);
+        }
+
+        [TestCase(
+            nameof(PlanetIcons.XL),
+            nameof(FactionTheme.GalaxyBackground),
+            nameof(GalaxyBackground.PlanetIcons)
+        )]
+        [TestCase(
+            nameof(GalaxyBackground.UnexploredPlanetIconPath),
+            nameof(FactionTheme.GalaxyBackground),
+            null
+        )]
+        [TestCase(
+            nameof(PlanetOverlayTheme.GalaxyHeadquartersImagePath),
+            nameof(FactionTheme.PlanetOverlayTheme),
+            null
+        )]
+        public void MapMarkerFields_MissingArtwork_AttachesOnlyTheEditedImage(
+            string member,
+            string group,
+            string nestedGroup
+        )
+        {
+            ContentPackEditorRecord theme = Catalog(
+                "theme",
+                "<FactionThemes><FactionTheme><FactionInstanceID>FNEMP1</FactionInstanceID></FactionTheme></FactionThemes>"
+            )
+                .Records.Single();
+            ContentPackEditorField[] fields = ContentEditorContentSections
+                .MapMarkerFields(theme)
+                .ToArray();
+            Assert.That(
+                fields.Select(field => field.MediaType),
+                Is.All.EqualTo(ContentPackEditorMediaType.Image)
+            );
+            Assert.IsFalse(theme.Catalog.Document.IsDirty);
+
+            fields.Single(field => field.MemberName == member).SetValue("Pack/test-marker");
+
+            XElement owner = theme.Element.Element(group);
+            if (nestedGroup != null)
+                owner = owner.Element(nestedGroup);
+            XElement marker = owner.Elements().Single();
+            Assert.That(marker.Name.LocalName, Is.EqualTo(member));
+            Assert.That(marker.Value, Is.EqualTo("Pack/test-marker"));
         }
 
         [Test]
@@ -72,6 +118,90 @@ namespace Rebellion.Tests.ContentEditor.UI
                 "New officer article",
                 units.Records[0].GetField("EncyclopediaDescription").Value
             );
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void EncyclopediaArticleFields_ReorderedXml_PlacesImageBeforeStatsAndDescription(
+            bool standalone
+        )
+        {
+            string prefix = standalone ? string.Empty : "Encyclopedia";
+            string image = standalone ? "ImagePath" : "EncyclopediaImagePath";
+            string kind = standalone ? "EncyclopediaEntry" : "Officer";
+            string root = standalone ? "EncyclopediaEntries" : "Officers";
+            ContentPackEditorCatalog catalog = Catalog(
+                "article-order",
+                $"<{root}><{kind}><TypeID>TEST</TypeID>"
+                    + $"<{prefix}Description>Article</{prefix}Description>"
+                    + $"<{prefix}Stats><EncyclopediaEntryStat><Label>Speed</Label><Value>4</Value>"
+                    + $"</EncyclopediaEntryStat></{prefix}Stats>"
+                    + $"<{image}>Pack/Art/test</{image}></{kind}></{root}>"
+            );
+            string before = catalog.Document.Text;
+
+            var fields = ContentEditorContentSections.EncyclopediaArticleFields(catalog.Records[0]);
+
+            CollectionAssert.AreEqual(
+                standalone
+                    ? new[] { image, "TypeID", prefix + "Stats", prefix + "Description" }
+                    : new[] { image, prefix + "Stats", prefix + "Description" },
+                fields.Select(field => field.Group).Distinct().ToArray()
+            );
+            CollectionAssert.AreEqual(
+                new[] { "Label", "Value" },
+                fields
+                    .Where(field => field.Group == prefix + "Stats")
+                    .Select(field => field.MemberName)
+            );
+            Assert.AreEqual(before, catalog.Document.Text);
+            Assert.IsFalse(catalog.Document.IsDirty);
+        }
+
+        [Test]
+        public void EncyclopediaFields_FallbackWithoutImage_OffersAnImageOnTheOwningArticle()
+        {
+            ContentPackEditorCatalog units = Catalog(
+                "officers",
+                "<Officers><Officer><TypeID>OFF1</TypeID></Officer></Officers>"
+            );
+            ContentPackEditorCatalog articles = Catalog(
+                "articles",
+                "<EncyclopediaEntries><EncyclopediaEntry><TypeID>OFF1</TypeID>"
+                    + "<Description>Existing article</Description></EncyclopediaEntry></EncyclopediaEntries>"
+            );
+
+            ContentPackEditorField image = ContentEditorContentSections
+                .EncyclopediaFields(units.Records[0], new[] { units, articles })
+                .First();
+
+            Assert.AreEqual("ImagePath", image.MemberName);
+            Assert.AreEqual(ContentPackEditorMediaType.Image, image.MediaType);
+            Assert.IsFalse(articles.Document.IsDirty);
+            Assert.IsNull(articles.Records[0].Element.Element("ImagePath"));
+            image.SetValue("Pack/Art/new-image");
+            Assert.AreEqual("Pack/Art/new-image", articles.Records[0].GetField("ImagePath").Value);
+            Assert.IsNull(units.Records[0].Element.Element("EncyclopediaImagePath"));
+            Assert.IsFalse(units.Document.IsDirty);
+        }
+
+        [Test]
+        public void EncyclopediaArticleFields_EmptyStandaloneArticle_OffersControlsWithoutWritingValues()
+        {
+            ContentPackEditorCatalog catalog = Catalog(
+                "empty-article",
+                "<EncyclopediaEntries><EncyclopediaEntry><TypeID>EMPTY</TypeID></EncyclopediaEntry></EncyclopediaEntries>"
+            );
+            string before = catalog.Document.Text;
+
+            var fields = ContentEditorContentSections.EncyclopediaArticleFields(catalog.Records[0]);
+
+            CollectionAssert.AreEqual(
+                new[] { "ImagePath", "TypeID", "Description" },
+                fields.Select(field => field.MemberName)
+            );
+            Assert.AreEqual(before, catalog.Document.Text);
+            Assert.IsFalse(catalog.Document.IsDirty);
         }
 
         [TestCase("<EncyclopediaDescription>Embedded article</EncyclopediaDescription>")]
@@ -170,7 +300,7 @@ namespace Rebellion.Tests.ContentEditor.UI
 
         [TestCase("facility-research", true)]
         [TestCase("diplomacy", false)]
-        public void IsFactionInterfaceField_NeutralMissionArtwork_FollowsTheSharedKeys(
+        public void IsFactionInterfaceField_NeutralMissionArtwork_LeavesIconsWithMissions(
             string asset,
             bool shared
         )
@@ -191,8 +321,12 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .Single(item => item.Value == "Pack/Shared/" + asset);
 
             Assert.AreEqual(
-                shared,
+                false,
                 ContentEditorContentSections.IsFactionInterfaceField(field, neutral: true)
+            );
+            Assert.AreEqual(
+                shared,
+                ContentEditorContentSections.IsFactionArtworkField(field, neutral: true)
             );
         }
 
@@ -287,7 +421,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 field.Value == "Pack/Factions/Alliance/mission-primary"
             );
             Assert.AreEqual(
-                "Strategy view",
+                "Galaxy map icons",
                 ContentEditorContentSections.FactionArtworkCategory(
                     fields.Single(field => field.Value == "Pack/Factions/Alliance/galaxy-hq")
                 )
@@ -308,13 +442,16 @@ namespace Rebellion.Tests.ContentEditor.UI
                 fields.Any(field => field.Value == "Pack/Factions/Alliance/asteroid-marker"),
                 "The removed mixed marker should not remain as an orphaned interface option."
             );
-            Assert.IsFalse(
-                ContentEditorContentSections.IsFactionInterfaceField(
-                    fields.Single(field =>
-                        field.Value == "Pack/Shared/Strategy/UI/Windows/PlanetSector/star-unknown"
-                    )
-                ),
-                "Shared artwork must not be presented as though changing one faction owns it."
+            ContentPackEditorField unexplored = fields.Single(field =>
+                field.Value == "Pack/Shared/Strategy/UI/Windows/PlanetSector/star-unknown"
+            );
+            Assert.IsFalse(ContentEditorContentSections.IsFactionInterfaceField(unexplored));
+            Assert.That(
+                ContentEditorContentSections
+                    .MapMarkerFields(unexplored.Record)
+                    .Single(field => field.MemberName == unexplored.MemberName)
+                    .Value,
+                Is.EqualTo(unexplored.Value)
             );
             Assert.AreEqual(
                 "Planet sector",
@@ -331,7 +468,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 )
             );
             Assert.AreEqual(
-                "Shell artwork",
+                "Common controls",
                 ContentEditorContentSections.FactionArtworkCategory(
                     fields.Single(field => field.Value == "Pack/Factions/Alliance/save-icon")
                 )

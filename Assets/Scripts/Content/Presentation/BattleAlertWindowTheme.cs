@@ -6,6 +6,8 @@ using Rebellion.Util.Serialization;
 [PersistableObject]
 public class BattleAlertWindowTheme
 {
+    public BattleAlertWindowLayout Layout { get; set; }
+
     public string FrameImagePath { get; set; }
 
     public string ResultFrameImagePath { get; set; }

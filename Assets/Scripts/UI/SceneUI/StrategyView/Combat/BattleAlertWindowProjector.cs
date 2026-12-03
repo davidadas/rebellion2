@@ -874,7 +874,11 @@ internal sealed class BattleAlertWindowProjector
             uiContext,
             result?.AttackerOwnerInstanceID,
             result?.DefenderOwnerInstanceID,
-            GetPlanetName(result?.Planet)
+            GetPlanetName(result?.Planet),
+            result?.AttackerShipDamage?.Select(damage =>
+                (damage?.Ship?.GetDisplayName(), damage?.HullBefore ?? 0, damage?.HullAfter ?? 0)
+            ),
+            result?.DefenseFireAbsorbedByShields ?? 0
         );
     }
 
@@ -885,21 +889,88 @@ internal sealed class BattleAlertWindowProjector
     /// <param name="attackerOwnerInstanceId">The attacking faction identifier.</param>
     /// <param name="defenderOwnerInstanceId">The defending faction identifier.</param>
     /// <param name="planetName">The target planet name.</param>
+    /// <param name="shipDamage">The capital-ship hull changes caused by planetary defenses.</param>
+    /// <param name="defenseFireAbsorbedByShields">The defensive fire absorbed by ship shields.</param>
+    /// <param name="baseSummary">The configured summary text, or null to build the default text.</param>
     /// <returns>The displayed bombardment summary.</returns>
     internal static string GetBombardmentSummary(
         UIContext uiContext,
         string attackerOwnerInstanceId,
         string defenderOwnerInstanceId,
-        string planetName
+        string planetName,
+        IEnumerable<(string UnitName, int HullBefore, int HullAfter)> shipDamage = null,
+        int defenseFireAbsorbedByShields = 0,
+        string baseSummary = null
     )
     {
-        string attacker = GetOwnerLabel(uiContext, attackerOwnerInstanceId, "Attacking");
-        string planet = string.IsNullOrEmpty(planetName) ? "the target planet" : planetName;
-        if (string.IsNullOrEmpty(defenderOwnerInstanceId))
-            return $"{attacker} ships have conducted an orbital strike on the non-aligned system {planet}.";
+        string summary = baseSummary;
+        if (string.IsNullOrEmpty(summary))
+        {
+            string attacker = GetOwnerLabel(uiContext, attackerOwnerInstanceId, "Attacking");
+            string planet = string.IsNullOrEmpty(planetName) ? "the target planet" : planetName;
+            summary = string.IsNullOrEmpty(defenderOwnerInstanceId)
+                ? $"{attacker} ships have conducted an orbital strike on the non-aligned system {planet}."
+                : $"{attacker} ships have conducted an orbital strike on the {GetOwnerLabel(uiContext, defenderOwnerInstanceId, "defending")} system of {planet}.";
+        }
 
-        string defender = GetOwnerLabel(uiContext, defenderOwnerInstanceId, "defending");
-        return $"{attacker} ships have conducted an orbital strike on the {defender} system of {planet}.";
+        return AppendBombardmentDefenseSummary(summary, shipDamage, defenseFireAbsorbedByShields);
+    }
+
+    /// <summary>
+    /// Appends the observable effect of planetary defense fire to a bombardment summary.
+    /// </summary>
+    /// <param name="summary">The base bombardment summary.</param>
+    /// <param name="shipDamage">The capital-ship hull changes caused by planetary defenses.</param>
+    /// <param name="defenseFireAbsorbedByShields">The defensive fire absorbed by ship shields.</param>
+    /// <returns>The summary with defense-fire details when any effect was recorded.</returns>
+    private static string AppendBombardmentDefenseSummary(
+        string summary,
+        IEnumerable<(string UnitName, int HullBefore, int HullAfter)> shipDamage,
+        int defenseFireAbsorbedByShields
+    )
+    {
+        List<(string UnitName, int HullBefore, int HullAfter)> damage = (
+            shipDamage ?? Enumerable.Empty<(string UnitName, int HullBefore, int HullAfter)>()
+        )
+            .Where(entry => entry.HullAfter < entry.HullBefore)
+            .ToList();
+        if (damage.Count == 0)
+        {
+            return defenseFireAbsorbedByShields > 0
+                ? $"{summary}\n\nPlanetary defense fire was absorbed by ship shields."
+                : summary;
+        }
+
+        List<string> details = new List<string>();
+        List<string> destroyed = damage
+            .Where(entry => entry.HullAfter <= 0)
+            .Select(entry => GetBombardmentShipName(entry.UnitName))
+            .ToList();
+        if (destroyed.Count > 0)
+            details.Add($"Destroyed: {string.Join(", ", destroyed)}.");
+
+        List<string> damaged = damage
+            .Where(entry => entry.HullAfter > 0)
+            .Select(entry =>
+                $"{GetBombardmentShipName(entry.UnitName)} ({entry.HullBefore} → {entry.HullAfter} hull)"
+            )
+            .ToList();
+        if (damaged.Count > 0)
+            details.Add($"Damaged: {string.Join(", ", damaged)}.");
+        if (defenseFireAbsorbedByShields > 0)
+            details.Add("Ship shields absorbed part of the defensive fire.");
+
+        return $"{summary}\n\nPlanetary defenses:\n{string.Join("\n", details)}";
+    }
+
+    /// <summary>
+    /// Returns a display-safe capital-ship name for a bombardment outcome.
+    /// </summary>
+    /// <param name="unitName">The captured ship name.</param>
+    /// <returns>The captured name, or a generic capital-ship label.</returns>
+    private static string GetBombardmentShipName(string unitName)
+    {
+        return string.IsNullOrWhiteSpace(unitName) ? "Capital ship" : unitName;
     }
 
     /// <summary>
@@ -994,7 +1065,7 @@ internal sealed class BattleAlertWindowProjector
         BombardmentResult result
     )
     {
-        if (HasBombardmentAttackerLosses(result))
+        if (HasBombardmentAttackerDestruction(result))
             return theme?.BombardmentAttackerLossesImagePath;
         if (HasBombardmentTargetLosses(result))
             return theme?.BombardmentTargetLossesImagePath;
@@ -1002,14 +1073,13 @@ internal sealed class BattleAlertWindowProjector
     }
 
     /// <summary>
-    /// Returns whether the attacking fleet sustained bombardment-defense losses.
+    /// Returns whether planetary defenses destroyed an attacking capital ship.
     /// </summary>
     /// <param name="result">The completed bombardment result.</param>
-    /// <returns>True when an attacking capital ship was damaged or destroyed.</returns>
-    private static bool HasBombardmentAttackerLosses(BombardmentResult result)
+    /// <returns>True when an attacking capital ship was destroyed.</returns>
+    private static bool HasBombardmentAttackerDestruction(BombardmentResult result)
     {
-        return result?.AttackingUnits?.Any(unit => unit?.Damaged == true || unit?.Destroyed == true)
-            == true;
+        return result?.AttackingUnits?.Any(unit => unit?.Destroyed == true) == true;
     }
 
     /// <summary>
@@ -1024,7 +1094,7 @@ internal sealed class BattleAlertWindowProjector
                 result.PlanetDestroyed
                 || result.HeadquartersDestroyed
                 || result.EnergyCapacityDamage > 0
-                || result.AllocatedEnergyDamage > 0
+                || result.RawResourceDamage > 0
                 || result.DefendingUnits?.Any(unit => unit?.Destroyed == true) == true
             );
     }

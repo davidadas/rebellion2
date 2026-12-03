@@ -178,6 +178,36 @@ public sealed class BattleAlertWindowView : MonoBehaviour
     private UnityAction resultCloseButtonListener;
     private bool resetRowsScroll = true;
 
+    private readonly Dictionary<RectTransform, RectInt> layoutDefaults = new();
+    private readonly Dictionary<
+        TMP_Text,
+        (TextOverflowModes Overflow, TextWrappingModes Wrapping)
+    > textDefaults = new();
+
+    /// <summary>
+    /// Gets the effective bounds of the window's editable controls.
+    /// </summary>
+    public IReadOnlyDictionary<string, RectInt> LayoutRegions =>
+        new Dictionary<string, RectInt>
+        {
+            [nameof(BattleAlertWindowLayout.TitleArea)] = UILayout.GetSourceRect(
+                titleTextField.rectTransform,
+                transform
+            ),
+            [nameof(BattleAlertWindowLayout.HeaderArea)] = UILayout.GetSourceRect(
+                headerTextField.rectTransform,
+                transform
+            ),
+            [nameof(BattleAlertWindowLayout.SummaryArea)] = UILayout.GetSourceRect(
+                summaryTextField.rectTransform,
+                transform
+            ),
+            [nameof(BattleAlertWindowLayout.ForcesArea)] = UILayout.GetSourceRect(
+                (RectTransform)rowsScrollArea.transform,
+                transform
+            ),
+        };
+
     /// <summary>
     /// Occurs when a choice request is raised.
     /// </summary>
@@ -217,6 +247,51 @@ public sealed class BattleAlertWindowView : MonoBehaviour
     /// Occurs when a result category request is raised.
     /// </summary>
     internal event Action<BattleAlertWindowView, BattleResultCategory> ResultCategoryRequested;
+
+    /// <summary>
+    /// Reports whether the current combat panel displays a content region.
+    /// </summary>
+    /// <param name="member">The layout member being inspected.</param>
+    /// <returns>Whether the corresponding controls are visible.</returns>
+    public bool IsRegionVisible(string member) =>
+        member switch
+        {
+            nameof(BattleAlertWindowLayout.TitleArea) => titleTextField.gameObject.activeSelf,
+            nameof(BattleAlertWindowLayout.HeaderArea) => headerTextField.gameObject.activeSelf,
+            nameof(BattleAlertWindowLayout.SummaryArea) => summaryTextField.gameObject.activeSelf,
+            nameof(BattleAlertWindowLayout.ForcesArea) => rowsScrollArea.gameObject.activeSelf,
+            _ => true,
+        };
+
+    /// <summary>
+    /// Applies optional content bounds and restores authored defaults for unset controls.
+    /// </summary>
+    /// <param name="layout">The owning theme's optional window layout.</param>
+    public void ApplyLayout(BattleAlertWindowLayout layout)
+    {
+        UILayout.ApplyTextLayout(
+            titleTextField,
+            layout?.TitleArea,
+            layoutDefaults,
+            textDefaults,
+            transform
+        );
+        UILayout.ApplyTextLayout(
+            headerTextField,
+            layout?.HeaderArea,
+            layoutDefaults,
+            textDefaults,
+            transform
+        );
+        UILayout.ApplyTextLayout(
+            summaryTextField,
+            layout?.SummaryArea,
+            layoutDefaults,
+            textDefaults,
+            transform
+        );
+        rowsScrollArea.ApplySourceLayout(layout?.ForcesArea);
+    }
 
     /// <summary>
     /// Verifies authored references and binds each authored control once.
@@ -633,8 +708,16 @@ public sealed class BattleAlertWindowView : MonoBehaviour
         int rowHeight = rowTemplate.Height;
         rowsScrollArea.SetContentHeight(rows.Count * rowHeight, rowHeight, resetRowsScroll);
 
+        float viewportWidth = rowsScrollArea.ViewportWidth;
         for (int i = 0; i < rows.Count; i++)
-            GetRowView(i).Render(rows[i]);
+        {
+            BattleAlertRowView row = GetRowView(i);
+            ((RectTransform)row.transform).SetSizeWithCurrentAnchors(
+                RectTransform.Axis.Horizontal,
+                viewportWidth
+            );
+            row.Render(rows[i]);
+        }
 
         for (int i = rows.Count; i < rowViews.Count; i++)
             rowViews[i].gameObject.SetActive(false);

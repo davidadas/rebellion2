@@ -131,6 +131,56 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
         }
 
         [Test]
+        public void GetSummary_SavedBombardmentDefenseOutcome_DescribesRecordedDamage()
+        {
+            CombatReport report = new CombatReport
+            {
+                CombatType = CombatReportType.Bombardment,
+                Body = "Bombardment complete.",
+                DefenseFireAbsorbedByShields = 25,
+                ShipDamage =
+                {
+                    new CombatReportShipDamage
+                    {
+                        UnitName = "Assault Frigate",
+                        HullBefore = 100,
+                        HullAfter = 80,
+                    },
+                },
+            };
+
+            string summary = BattleResultPresentation.Create(report).GetSummary(null, _attackerId);
+
+            StringAssert.StartsWith("Bombardment complete.", summary);
+            StringAssert.Contains("Damaged: Assault Frigate (100 → 80 hull).", summary);
+            StringAssert.Contains("Ship shields absorbed part", summary);
+        }
+
+        [Test]
+        public void GetSummaryImagePath_SavedBombardmentDamage_SelectsDestructionArtworkOnly()
+        {
+            BattleAlertWindowTheme theme = new BattleAlertWindowTheme
+            {
+                BombardmentAttackerLossesImagePath = "attacker-loss",
+                BombardmentNoLossesImagePath = "no-loss",
+            };
+            CombatReportUnit attacker = new CombatReportUnit { Damaged = true };
+            CombatReport report = new CombatReport
+            {
+                CombatType = CombatReportType.Bombardment,
+                AttackingUnits = { attacker },
+            };
+            BattleResultPresentation presentation = BattleResultPresentation.Create(report);
+
+            string damagedPath = presentation.GetSummaryImagePath(null, theme);
+            attacker.Destroyed = true;
+            string destroyedPath = presentation.GetSummaryImagePath(null, theme);
+
+            Assert.AreEqual("no-loss", damagedPath);
+            Assert.AreEqual("attacker-loss", destroyedPath);
+        }
+
+        [Test]
         public void GetSummaryImagePath_DestroyedDefender_ReturnsAttackerVictoryArtwork()
         {
             BattleAlertWindowTheme theme = CreateTheme();

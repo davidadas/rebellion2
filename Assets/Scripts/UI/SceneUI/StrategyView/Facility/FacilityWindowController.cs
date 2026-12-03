@@ -320,6 +320,11 @@ public sealed class FacilityWindowController
 
         FacilityWindowSession session = GetSession(view);
 
+        view.ApplyLayout(
+            getUIContext()
+                ?.GetTheme(session.Planet?.OwnerFactionId)
+                ?.StrategyWindows?.Facility?.Layout
+        );
         view.Render(
             projector.CreateRenderData(window, session, GetManufacturingDestinationNames(session))
         );

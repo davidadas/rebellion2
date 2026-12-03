@@ -19,7 +19,6 @@ public sealed class MainMenuView : MonoBehaviour
         "Application/MainMenu/UI/ui_mainmenu_hqonly_icon";
     private const string _standardVictorySpriteAddress =
         "Application/MainMenu/UI/ui_mainmenu_hq_icon";
-    private const string _exitAnimationRoot = "Application/MainMenu/UI/ui_mainmenu_exit_";
     private const string _loadAnimationRoot = "Application/MainMenu/UI/ui_mainmenu_load_";
     private const string _creditsPressedSpriteAddress =
         "Application/MainMenu/UI/ui_mainmenu_credits_icon_pressed";
@@ -29,7 +28,6 @@ public sealed class MainMenuView : MonoBehaviour
         "Application/MainMenu/UI/ui_mainmenu_multiplayer_";
     private const float _multiplayerAnimationFrameIntervalSeconds = 0.066f;
     private const int _commandAnimationFrameCount = 30;
-    private const float _exitAnimationFrameIntervalSeconds = 1f / 60f;
     private const float _loadAnimationFrameIntervalSeconds = 1.7666667f / 30f;
 
     /// <summary>
@@ -222,11 +220,8 @@ public sealed class MainMenuView : MonoBehaviour
     private UIWindowManager optionsWindowManager;
 
     private readonly List<Action> removeControlListeners = new List<Action>();
-    private Sprite[] exitAnimationFrames = Array.Empty<Sprite>();
     private Sprite[] loadAnimationFrames = Array.Empty<Sprite>();
-    private int exitAnimationFrameIndex;
     private int loadAnimationFrameIndex;
-    private float exitAnimationElapsedSeconds;
     private float loadAnimationElapsedSeconds;
     private bool controlsBound;
 
@@ -309,14 +304,6 @@ public sealed class MainMenuView : MonoBehaviour
                 Time.unscaledDeltaTime
             );
 
-        AdvanceAnimation(
-            exitButton?.targetGraphic as Image,
-            exitAnimationFrames,
-            _exitAnimationFrameIntervalSeconds,
-            ref exitAnimationFrameIndex,
-            ref exitAnimationElapsedSeconds,
-            Time.unscaledDeltaTime
-        );
         AdvanceAnimation(
             loadGameButton?.targetGraphic as Image,
             loadAnimationFrames,
@@ -414,12 +401,12 @@ public sealed class MainMenuView : MonoBehaviour
         multiplayerSpriteState.disabledSprite = null;
         multiplayerButton.spriteState = multiplayerSpriteState;
         exitConfirmationDialog.InitializeContent(contentAssets);
-        exitAnimationFrames = LoadAnimationFrames(
+        MainMenuExitPresentation.Configure(
+            exitButton.targetGraphic as Image,
             contentAssets,
-            _exitAnimationRoot,
-            exitButton,
-            layout
+            layout?.FindControl(exitButton.name)
         );
+        exitPressedImage.SetActive(false);
         loadAnimationFrames = LoadAnimationFrames(
             contentAssets,
             _loadAnimationRoot,
@@ -437,7 +424,6 @@ public sealed class MainMenuView : MonoBehaviour
         ContentBindings
             .RequireSprite(contentAssets, _loadAnimationRoot + "pressed")
             .texture.filterMode = FilterMode.Bilinear;
-        ResetAnimation(exitButton?.targetGraphic as Image, exitAnimationFrames);
         ResetAnimation(loadGameButton?.targetGraphic as Image, loadAnimationFrames);
         ResetAnimation(multiplayerButton?.targetGraphic as Image, multiplayerAnimationFrames);
     }
@@ -742,35 +728,9 @@ public sealed class MainMenuView : MonoBehaviour
         }
 
         BindAudioCues();
-        BindExitPresentation();
         exitConfirmationDialog.Confirmed += ConfirmExit;
-        exitConfirmationDialog.Canceled += CancelExit;
         removeControlListeners.Add(() => exitConfirmationDialog.Confirmed -= ConfirmExit);
-        removeControlListeners.Add(() => exitConfirmationDialog.Canceled -= CancelExit);
         controlsBound = true;
-    }
-
-    /// <summary>
-    /// Binds the exit lever's pressed-state presentation.
-    /// </summary>
-    private void BindExitPresentation()
-    {
-        EventTrigger trigger = exitButton.GetComponent<EventTrigger>();
-        BindTrigger(trigger, EventTriggerType.PointerDown, _ => SetExitPressed(true));
-        BindTrigger(trigger, EventTriggerType.PointerUp, _ => SetExitPressed(false));
-        BindTrigger(trigger, EventTriggerType.PointerExit, _ => SetExitPressed(false));
-    }
-
-    /// <summary>
-    /// Switches the exit lever between its default and pressed visuals.
-    /// </summary>
-    /// <param name="pressed">Whether the lever is currently pressed.</param>
-    private void SetExitPressed(bool pressed)
-    {
-        Image defaultImage = exitButton.targetGraphic as Image;
-        if (defaultImage != null)
-            defaultImage.enabled = !pressed;
-        exitPressedImage.SetActive(pressed);
     }
 
     /// <summary>
@@ -778,7 +738,6 @@ public sealed class MainMenuView : MonoBehaviour
     /// </summary>
     private void ShowExitConfirmation()
     {
-        SetExitPressed(false);
         exitConfirmationDialog.Show("Are you sure you want to quit?");
     }
 
@@ -788,14 +747,6 @@ public sealed class MainMenuView : MonoBehaviour
     private void ConfirmExit()
     {
         ExitRequested?.Invoke();
-    }
-
-    /// <summary>
-    /// Restores the exit lever after cancellation.
-    /// </summary>
-    private void CancelExit()
-    {
-        SetExitPressed(false);
     }
 
     /// <summary>

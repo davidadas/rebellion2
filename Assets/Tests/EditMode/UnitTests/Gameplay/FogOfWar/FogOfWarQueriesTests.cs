@@ -362,7 +362,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void BuildFactionView_OwnedPlanetWithHiddenInboundBuilding_PreservesEnergyAboveCapacity()
+        public void BuildFactionView_OwnedPlanetWithInboundEnemyBuilding_ShowsReservedFacility()
         {
             _hoth.EnergyCapacity = 1;
             Building stationedBuilding = CreateBuilding("STATIONED", _alliance);
@@ -382,9 +382,15 @@ namespace Rebellion.Tests.Gameplay
                 .GetChildren<Planet>()
                 .Single(planet => planet.InstanceID == _hoth.InstanceID);
 
-            CollectionAssert.AreEqual(
-                new[] { stationedBuilding.InstanceID },
+            CollectionAssert.AreEquivalent(
+                new[] { stationedBuilding.InstanceID, inboundBuilding.InstanceID },
                 viewHoth.GetChildren<Building>().Select(building => building.InstanceID)
+            );
+            Assert.AreNotSame(
+                inboundBuilding,
+                viewHoth
+                    .GetChildren<Building>()
+                    .Single(building => building.InstanceID == inboundBuilding.InstanceID)
             );
             Assert.AreEqual(2, viewHoth.AllocatedEnergy);
         }
@@ -688,7 +694,7 @@ namespace Rebellion.Tests.Gameplay
         {
             // Fleet A is snapshotted at coruscant, then moves away.
             // Fleet B (a different friendly fleet) arrives and makes the planet live.
-            // The view must show only Fleet B — the stale snapshot entry for Fleet A must not appear.
+            // The view must show only Fleet B; the stale snapshot entry for Fleet A must not appear.
             Fleet fleetA = CreateFleet("FLEET_A", _alliance);
             _game.AttachNode(fleetA, _coruscant);
             _game.AttachNode(
@@ -1328,7 +1334,7 @@ namespace Rebellion.Tests.Gameplay
         public void BuildFactionView_FleetAtEnemyPlanet_EnemyOfficerVisible()
         {
             // Alliance fleet orbits coruscant (empire's planet) -> live view for _alliance.
-            // Empire officer is stationed there (valid — same owner as planet).
+            // Empire officer is stationed there (valid because the owner matches the planet).
             // Alliance live view should include the enemy officer.
             Fleet allianceFleet = CreateFleet("FLEET1", _alliance);
             _game.AttachNode(allianceFleet, _coruscant);
@@ -1464,7 +1470,7 @@ namespace Rebellion.Tests.Gameplay
         public void BuildFactionView_LivePlanet_StaleOwnSnapshotUnits_NotVisible()
         {
             // Snapshot hoth while alliance has a fleet there.
-            // Fleet moves away — now stale in the snapshot.
+            // Fleet moves away; now stale in the snapshot.
             // Live view should show only what is actually on hoth, not the stale snapshot fleet.
             Fleet staleFleet = CreateFleet("FLEET_STALE", _alliance);
             _game.AttachNode(staleFleet, _hoth);
@@ -1573,7 +1579,7 @@ namespace Rebellion.Tests.Gameplay
         [Test]
         public void BuildFactionView_PlanetCapturedFromEnemy_UsesOnlyLiveUnits()
         {
-            // Coruscant was empire's. Alliance took a snapshot when empire owned it —
+            // Coruscant was empire's. Alliance took a snapshot when empire owned it;
             // capturing an empire fleet. Alliance then takes ownership.
             Fleet empireFleet = CreateFleet("EMPIRE_FLEET", _empire);
             CapitalShip destroyer = new CapitalShip
@@ -1589,7 +1595,7 @@ namespace Rebellion.Tests.Gameplay
 
             new FogOfWarRecorder().RecordPlanetSnapshot(_alliance, _coruscant, _coreSector, 10);
 
-            // Alliance takes ownership — empire units depart.
+            // Alliance takes ownership; empire units depart.
             _coruscant.OwnerInstanceID = _alliance.InstanceID;
             _game.MoveNode(empireFleet, _hoth);
             _game.DetachNode(empireMission);
@@ -1923,7 +1929,7 @@ namespace Rebellion.Tests.Gameplay
         public void BuildFactionView_LivePlanet_OrbingEnemyFleet_NotDuplicatedFromSnapshot()
         {
             // Empire fleet orbits Hoth (alliance-owned). Alliance takes a snapshot capturing it.
-            // Fleet remains orbiting — still present live.
+            // Fleet remains orbiting; still present live.
             // The fleet should appear exactly once in the faction view, not twice.
             Fleet empireFleet = CreateFleet("EMPIRE_FLEET", _empire);
             _game.AttachNode(empireFleet, _hoth);

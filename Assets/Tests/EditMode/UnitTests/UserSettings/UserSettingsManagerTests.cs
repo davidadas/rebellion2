@@ -15,6 +15,18 @@ namespace Rebellion.Tests.Managers
     [TestFixture]
     public sealed class UserSettingsManagerTests
     {
+        [Test]
+        public void Load_ChatSoundPreferenceAbsent_EnablesChatSounds()
+        {
+            WithSettingsFile(path =>
+            {
+                File.WriteAllText(path, "{\"Audio\":{\"SfxVolume\":0.5}}");
+                var manager = new UserSettingsManager(null, CreateDisplayManager(), null, path);
+
+                Assert.IsTrue(manager.Load().Audio.ChatSoundsEnabled);
+            });
+        }
+
         [TestCase("{broken")]
         [TestCase("")]
         public void Save_InvalidSettings_BacksUpOriginalAndWritesCurrentValues(string invalid)

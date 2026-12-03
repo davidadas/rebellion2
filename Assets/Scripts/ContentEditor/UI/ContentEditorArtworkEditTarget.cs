@@ -23,6 +23,7 @@ public sealed class ContentEditorArtworkEditTarget
         IDeselectHandler,
         ICanvasRaycastFilter
 {
+    private const int _outlineSortingOrder = 29998;
     private static readonly Color _accentColor = new(1f, 0.72f, 0.15f, 1f);
     private static Component previewDragOwner;
 
@@ -49,6 +50,9 @@ public sealed class ContentEditorArtworkEditTarget
     private bool hovered;
     private bool requiresPress;
     private bool selectionOnly;
+    private bool editorSelected;
+    private bool guidesVisible = true;
+
     private bool moving;
     private Vector2 movementOrigin;
     private Vector2 sizeOrigin;
@@ -79,12 +83,40 @@ public sealed class ContentEditorArtworkEditTarget
     /// </summary>
     internal bool CanMove => placements.Count > 0;
 
+    internal bool IsEditorSelected => editorSelected;
+
+    internal bool IsContentRegion { get; set; }
+
+    internal IReadOnlyList<ContentEditorArtworkPlacement> Placements => placements;
+
     private bool IsSelected => EventSystem.current?.currentSelectedGameObject == gameObject;
     private bool UsesAuthoredHitArea => placementText != null || interactionArea != null;
 
     internal bool IsGalaxyBackdrop =>
         releasedField?.MemberName == nameof(GalaxyBackground.ImagePath)
         && releasedField.Group == nameof(FactionTheme.GalaxyBackground);
+
+    /// <summary>
+    /// Keeps the edited control outlined while focus is in its property panel.
+    /// </summary>
+    /// <param name="selected">Whether the inspector is editing this control.</param>
+    internal void SetEditorSelection(bool selected)
+    {
+        editorSelected = selected;
+        SetHovered(hovered);
+    }
+
+    /// <summary>
+    /// Shows or hides the placement frame and its resize grip.
+    /// </summary>
+    /// <param name="visible">Whether to draw the target's guides.</param>
+    internal void SetGuidesVisible(bool visible)
+    {
+        if (guidesVisible == visible)
+            return;
+        guidesVisible = visible;
+        SetHovered(hovered);
+    }
 
     /// <summary>
     /// Suppresses hover effects across previews for the duration of a pointer drag.
@@ -257,13 +289,26 @@ public sealed class ContentEditorArtworkEditTarget
     /// <param name="position">The fields storing the rectangle's source position.</param>
     /// <param name="size">The fields storing its width and height.</param>
     /// <param name="bounds">The editable bounds in the same source coordinates.</param>
+    /// <param name="selectionField">The region field used to select its inspector.</param>
+    /// <param name="onOpened">Opens the region's property inspector.</param>
     internal void BindResizableArea(
         ContentEditorArtworkPlacement position,
         ContentEditorArtworkPlacement size,
-        RectInt bounds
+        RectInt? bounds,
+        ContentPackEditorField selectionField = null,
+        Action<ContentPackEditorField> onOpened = null
     )
     {
-        Bind(null, null, null, default, default, null, new[] { position }, bounds: bounds);
+        Bind(
+            selectionField,
+            selectionField,
+            onOpened,
+            default,
+            default,
+            null,
+            new[] { position },
+            bounds: bounds
+        );
         dimensions = size;
         if (resizeHandle == null)
         {
@@ -374,8 +419,13 @@ public sealed class ContentEditorArtworkEditTarget
     /// <returns>The drag that the editable rectangle can apply.</returns>
     private Vector2Int ConstrainAreaDrag(Vector2Int delta)
     {
-        if (movementBounds is not RectInt bounds || delta == Vector2Int.zero)
+        if (delta == Vector2Int.zero)
             return delta;
+        if (movementBounds is not RectInt bounds)
+            return dragPlacements[0] == dimensions
+                ? Vector2Int.Max(Vector2Int.one, Vector2Int.RoundToInt(sizeOrigin) + delta)
+                    - Vector2Int.RoundToInt(sizeOrigin)
+                : delta;
 
         Vector2Int origin = Vector2Int.RoundToInt(new Vector2(movementOrigin.x, -movementOrigin.y));
         Vector2Int size = Vector2Int.RoundToInt(sizeOrigin);
@@ -455,8 +505,33 @@ public sealed class ContentEditorArtworkEditTarget
     /// <param name="eventData">The completed pointer gesture.</param>
     public void OnPointerClick(PointerEventData eventData)
     {
+        if (
+            eventData.button == PointerEventData.InputButton.Left
+            && eventData.clickCount == 1
+            && GetComponentInParent<ContentEditorSectorPreview>()
+                is { SelectOnSingleClick: true } sector
+            && sector.TrySelectArtwork(Field)
+        )
+        {
+            eventData.Use();
+            return;
+        }
         if (IsPreviewDragging)
             return;
+        if (
+            eventData?.button == PointerEventData.InputButton.Left
+            && GetComponentInParent<ContentEditorArtworkWindowPreview>()
+                is { SelectOnSingleClick: true } editor
+            && !UsesAuthoredHitArea
+        )
+        {
+            Select(this);
+            if (editor.TrySelectArtwork(Field))
+            {
+                eventData.Use();
+                return;
+            }
+        }
         if (
             UsesAuthoredHitArea
             && GetComponentInParent<ContentEditorArtworkWindowPreview>() is { } preview
@@ -480,12 +555,12 @@ public sealed class ContentEditorArtworkEditTarget
     internal static void Select(ContentEditorArtworkEditTarget target)
     {
         EventSystem events = EventSystem.current;
+        GameObject focused = events?.currentSelectedGameObject;
         if (
             events != null
             && (
                 target != null
-                || events.currentSelectedGameObject?.GetComponent<ContentEditorArtworkEditTarget>()
-                    != null
+                || focused && focused.TryGetComponent<ContentEditorArtworkEditTarget>(out _)
             )
         )
             events.SetSelectedGameObject(target == null ? null : target.gameObject);
@@ -547,7 +622,9 @@ public sealed class ContentEditorArtworkEditTarget
         if (hoverTexture != null && GetComponent<Graphic>() is RawImage image)
             image.texture = hovered ? hoverTexture : releasedTexture;
         bool showFrame =
-            (hovered || (selected ?? IsSelected)) && (placementText == null || hasTextInk);
+            guidesVisible
+            && (hovered || editorSelected || (selected ?? IsSelected))
+            && (placementText == null || hasTextInk);
         if (showFrame)
         {
             if (hoverClip == null)
@@ -682,6 +759,8 @@ public sealed class ContentEditorArtworkEditTarget
         interactionArea = null;
         hovered = false;
         selectionOnly = false;
+        editorSelected = false;
+        IsContentRegion = false;
         opened = null;
         placements = Array.Empty<ContentEditorArtworkPlacement>();
         dimensions = null;
@@ -737,7 +816,8 @@ public sealed class ContentEditorArtworkEditTarget
         if (hoverFrame?.gameObject.activeSelf != true)
             return;
         ClipHoverFrame();
-        float alpha = IsSelected ? 1f : 0.88f + Mathf.Sin(Time.unscaledTime * 5f) * 0.1f;
+        float alpha =
+            IsSelected || editorSelected ? 1f : 0.88f + Mathf.Sin(Time.unscaledTime * 5f) * 0.1f;
         foreach (Image border in hoverFrame.GetComponentsInChildren<Image>())
             border.color = new Color(_accentColor.r, _accentColor.g, _accentColor.b, alpha);
     }
@@ -780,7 +860,7 @@ public sealed class ContentEditorArtworkEditTarget
         rect.pivot = new Vector2(0.5f, 0.5f);
         Canvas canvas = root.GetComponent<Canvas>();
         canvas.overrideSorting = true;
-        canvas.sortingOrder = 30000;
+        canvas.sortingOrder = _outlineSortingOrder;
         CreateBorder("Top", rect);
         CreateBorder("Right", rect);
         CreateBorder("Bottom", rect);

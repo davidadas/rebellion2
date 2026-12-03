@@ -7,6 +7,15 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
     [TestFixture]
     public class MessagesTabCatalogTests
     {
+        [TestCase("Chat")]
+        [TestCase("Story")]
+        public void GetMessageType_CompatibleStoryTabNames_ReturnsStoryCategory(string name)
+        {
+            MessagesTab tab = (MessagesTab)Enum.Parse(typeof(MessagesTab), name);
+
+            Assert.AreEqual(MessageType.Story, MessagesTabCatalog.GetMessageType(tab));
+        }
+
         [TestCase(MessagesTab.Support, MessageType.PopularSupport)]
         [TestCase(MessagesTab.Fleet, MessageType.Fleet)]
         [TestCase(MessagesTab.Mission, MessageType.Mission)]
@@ -14,7 +23,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
         [TestCase(MessagesTab.Manufacturing, MessageType.Manufacturing)]
         [TestCase(MessagesTab.Defense, MessageType.Defense)]
         [TestCase(MessagesTab.Conflict, MessageType.Conflict)]
-        [TestCase(MessagesTab.Chat, MessageType.Chat)]
+        [TestCase(MessagesTab.Story, MessageType.Story)]
         [TestCase(MessagesTab.Advice, MessageType.Advice)]
         public void GetMessageType_CategoryTab_ReturnsMessageType(
             MessagesTab tab,
@@ -52,7 +61,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
                     MessagesTab.Manufacturing,
                     MessagesTab.Defense,
                     MessagesTab.Conflict,
-                    MessagesTab.Chat,
+                    MessagesTab.Story,
                     MessagesTab.Advice,
                 },
                 MessagesTabCatalog.OrderedTabs
@@ -80,7 +89,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
         [TestCase(5, MessagesTab.Manufacturing)]
         [TestCase(6, MessagesTab.Defense)]
         [TestCase(7, MessagesTab.Conflict)]
-        [TestCase(8, MessagesTab.Chat)]
+        [TestCase(8, MessagesTab.Story)]
         [TestCase(9, MessagesTab.Advice)]
         public void GetAt_AuthoredIndex_ReturnsSemanticTab(int index, MessagesTab expected)
         {
@@ -104,7 +113,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
         [TestCase(MessagesTab.Manufacturing, "Manufacturing Messages")]
         [TestCase(MessagesTab.Defense, "Defense Messages")]
         [TestCase(MessagesTab.Conflict, "Conflict Messages")]
-        [TestCase(MessagesTab.Chat, "Chat Messages")]
+        [TestCase(MessagesTab.Story, "Story messages")]
         [TestCase(MessagesTab.Advice, "Advice Messages")]
         public void GetTitle_SemanticTab_ReturnsDisplayedTitle(MessagesTab tab, string expected)
         {

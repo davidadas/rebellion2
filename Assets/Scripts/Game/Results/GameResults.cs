@@ -339,7 +339,7 @@ namespace Rebellion.Game.Results
     #region Officer
 
     /// <summary>
-    /// A Force discovery state changed — either an officer began scanning for Force users,
+    /// A Force discovery state changed: either an officer began scanning for Force users,
     /// or a hidden Force user was discovered by a scanner.
     /// </summary>
     public class ForceDiscoveryResult : GameResult
@@ -913,10 +913,11 @@ namespace Rebellion.Game.Results
         public int StrikeAttempts { get; set; }
         public int SuccessfulStrikes { get; set; }
         public int EnergyCapacityDamage { get; set; }
-        public int AllocatedEnergyDamage { get; set; }
+        public int RawResourceDamage { get; set; }
         public bool HeadquartersDestroyed { get; set; }
         public bool PlanetDestroyed { get; set; }
         public string PlanetDestroyerTypeID { get; set; }
+        public int DefenseFireAbsorbedByShields { get; set; }
         public List<Regiment> DestroyedRegiments { get; set; } = new List<Regiment>();
         public List<Building> DestroyedBuildings { get; set; } = new List<Building>();
         public List<CapitalShip> DestroyedCapitalShips { get; set; } = new List<CapitalShip>();

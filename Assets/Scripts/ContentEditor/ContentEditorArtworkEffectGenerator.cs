@@ -575,7 +575,6 @@ internal static class ContentEditorArtworkEffectGenerator
                 background == null ? null : CreateTexture(target, background),
                 hasSubject && !facility ? CreateTexture(target, subject) : null,
                 pieces,
-                imported ?? registeredCard,
                 variant,
                 legacyStreaks,
                 clearance,
@@ -597,7 +596,6 @@ internal static class ContentEditorArtworkEffectGenerator
         private readonly ContentEditorArtworkEffectStyle style;
         private readonly Color[] subject;
         private readonly Color[] exportBackground;
-        private readonly Color[] imported;
         private readonly int variant;
         private readonly bool legacyStreaks;
         private readonly bool useSubjectMask;
@@ -631,7 +629,6 @@ internal static class ContentEditorArtworkEffectGenerator
         /// <param name="backgroundLayer">The runtime-supplied background shown in the stack.</param>
         /// <param name="subjectLayer">The runtime-supplied unit artwork shown in the stack.</param>
         /// <param name="pieces">The independently editable effects.</param>
-        /// <param name="imported">The starting artwork, when editing an existing reference.</param>
         /// <param name="variant">The selected motion composition.</param>
         /// <param name="legacyStreaks">Whether to re-create the geometry of an earlier draft.</param>
         /// <param name="facilityClearance">The facility silhouette margin in source pixels.</param>
@@ -646,7 +643,6 @@ internal static class ContentEditorArtworkEffectGenerator
             Texture2D backgroundLayer,
             Texture2D subjectLayer,
             IReadOnlyList<Color[]> pieces,
-            Color[] imported,
             int variant,
             bool legacyStreaks,
             int facilityClearance,
@@ -658,7 +654,6 @@ internal static class ContentEditorArtworkEffectGenerator
             this.style = style;
             this.subject = subject;
             this.exportBackground = exportBackground;
-            this.imported = imported;
             this.variant = variant;
             this.legacyStreaks = legacyStreaks;
             this.useSubjectMask = useSubjectMask;
@@ -732,6 +727,51 @@ internal static class ContentEditorArtworkEffectGenerator
         }
 
         /// <summary>
+        /// Captures an effect's unmasked pixels at their original canvas position for reuse.
+        /// </summary>
+        /// <param name="layer">The effect layer before its authored transform.</param>
+        /// <param name="outputSize">The card dimensions receiving the same normalized layer placement.</param>
+        /// <returns>The full-canvas PNG, or null for an empty layer.</returns>
+        internal byte[] CaptureLayerSource(ContentEditorArtworkLayer layer, Vector2Int outputSize)
+        {
+            if (layer.Role != ContentEditorArtworkLayerRole.Effect)
+                throw new ArgumentException("Choose an effect layer.", nameof(layer));
+            var piece = GetLayer(layer);
+            if (piece.Texture == null)
+                return null;
+            Texture2D canvas = CreateTexture(Size, new Color[Size.x * Size.y]);
+            try
+            {
+                canvas.SetPixels(
+                    piece.Bounds.x,
+                    piece.Bounds.y,
+                    piece.Bounds.width,
+                    piece.Bounds.height,
+                    piece.Texture.GetPixels()
+                );
+                canvas.Apply();
+                if (outputSize == Size)
+                    return ImageConversion.EncodeToPNG(canvas);
+                Texture2D output = CreateTexture(
+                    outputSize,
+                    FitToCanvas(canvas, outputSize, stretchSource: true, filterAlpha: true)
+                );
+                try
+                {
+                    return ImageConversion.EncodeToPNG(output);
+                }
+                finally
+                {
+                    Release(output);
+                }
+            }
+            finally
+            {
+                Release(canvas);
+            }
+        }
+
+        /// <summary>
         /// Creates the initial stack in the same order used by the current runtime presentation.
         /// </summary>
         /// <returns>The background, generated effects, and unit artwork in back-to-front order.</returns>
@@ -745,28 +785,12 @@ internal static class ContentEditorArtworkEffectGenerator
                         Role = ContentEditorArtworkLayerRole.Background,
                     }
                 );
-            if (
-                SubjectLayer != null
-                && style
-                    is ContentEditorArtworkEffectStyle.ShipTravel
-                        or ContentEditorArtworkEffectStyle.Damage
-            )
-                layers.Add(
-                    new ContentEditorArtworkLayer { Role = ContentEditorArtworkLayerRole.Subject }
-                );
             layers.AddRange(
                 Enumerable
                     .Range(0, defaults.Count)
                     .Select(index => new ContentEditorArtworkLayer { Source = index })
             );
-            if (
-                SubjectLayer != null
-                && style
-                    is not (
-                        ContentEditorArtworkEffectStyle.ShipTravel
-                        or ContentEditorArtworkEffectStyle.Damage
-                    )
-            )
+            if (SubjectLayer != null)
                 layers.Add(
                     new ContentEditorArtworkLayer { Role = ContentEditorArtworkLayerRole.Subject }
                 );
@@ -819,12 +843,7 @@ internal static class ContentEditorArtworkEffectGenerator
         {
             bool[] blocked = new bool[subject.Length];
             for (int i = 0; i < blocked.Length; i++)
-                blocked[i] =
-                    (useSubjectMask && subject[i].a > 0.1f)
-                    || (
-                        style == ContentEditorArtworkEffectStyle.PersonnelTravel
-                        && imported?[i].a < 0.9f
-                    );
+                blocked[i] = useSubjectMask && subject[i].a > 0.1f;
 
             foreach (var piece in defaults)
             {
@@ -921,7 +940,6 @@ internal static class ContentEditorArtworkEffectGenerator
             }
             if (
                 !hasSubjectLayer
-                && imported == null
                 && useSubjectMask
                 && style
                     is (
@@ -1166,10 +1184,10 @@ internal static class ContentEditorArtworkEffectGenerator
     /// Separates an authored transit card into its backing, streak bands, and foreground.
     /// </summary>
     /// <param name="source">The existing gameplay card.</param>
-    /// <param name="subject">The registered normal unit silhouette.</param>
+    /// <param name="subject">The current normal unit artwork.</param>
     /// <param name="size">The frame dimensions.</param>
     /// <param name="facility">Whether the runtime consumes a complete facility composite.</param>
-    /// <param name="background">The backing field retained beneath editable features.</param>
+    /// <param name="background">The plain personnel backing or authored facility matte.</param>
     /// <param name="layers">Receives the layers in draw order.</param>
     /// <param name="bandCount">The number of editable fields to create.</param>
     private static void SplitTransitCard(
@@ -1188,7 +1206,7 @@ internal static class ContentEditorArtworkEffectGenerator
         for (int index = 0; index < source.Length; index++)
         {
             Color pixel = source[index];
-            background[index] = pixel.a >= 1f ? Color.black : Color.clear;
+            background[index] = !facility || pixel.a >= 1f ? Color.black : Color.clear;
             if (pixel.a == 0f)
                 continue;
             bool inFacility = facility && subject[index].a >= 0.5f;

@@ -29,6 +29,7 @@ public abstract class SelectableListRowView
     public event Action<SelectableListRowView, PointerEventData> ContextRequested;
 
     private Func<bool> canNavigate = () => true;
+    private Func<int, SelectableListRowView> navigationTarget;
 
     public int Index { get; private set; }
 
@@ -40,6 +41,13 @@ public abstract class SelectableListRowView
     {
         this.canNavigate = canNavigate ?? (() => true);
     }
+
+    /// <summary>
+    /// Supplies index-based navigation for a list that renders only part of its data.
+    /// </summary>
+    /// <param name="findRow">Reveals the requested row, or null to use sibling navigation.</param>
+    internal void SetNavigationTarget(Func<int, SelectableListRowView> findRow) =>
+        navigationTarget = findRow;
 
     /// <summary>
     /// Configures this reusable row's source index and authored pointer hit area.
@@ -96,7 +104,10 @@ public abstract class SelectableListRowView
         if (direction == 0)
             return;
 
-        SelectableListRowView target = GetNavigatedRow(direction);
+        SelectableListRowView target =
+            navigationTarget == null
+                ? GetNavigatedRow(direction)
+                : navigationTarget(Index + direction);
         if (target == null || target == this)
             return;
 

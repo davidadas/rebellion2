@@ -72,6 +72,8 @@ public class FinderWindowTheme
 [PersistableObject]
 public class EncyclopediaWindowTheme
 {
+    public EncyclopediaContentLayout Layout { get; set; }
+
     public WindowButtonImageTheme AllDatabasesButton { get; set; }
 
     public WindowButtonImageTheme SystemsButton { get; set; }
@@ -95,4 +97,18 @@ public class EncyclopediaWindowTheme
     public string OverlayFrameImagePath { get; set; }
 
     public string ButtonStripImagePath { get; set; }
+}
+
+/// <summary>
+/// Defines editable index and article regions of the Encyclopedia window.
+/// </summary>
+[PersistableObject]
+public class EncyclopediaContentLayout
+{
+    public SourceRectLayout SearchArea { get; set; }
+    public SourceRectLayout IndexTitleArea { get; set; }
+    public SourceRectLayout IndexListArea { get; set; }
+    public SourceRectLayout ArticleTitleArea { get; set; }
+    public SourceRectLayout ArticleTextArea { get; set; }
+    public SourceRectLayout ArticleImageArea { get; set; }
 }

@@ -159,6 +159,7 @@ public sealed class AdvisorReportWindowController
             theme,
             mode
         );
+        view.ApplyLayout(theme?.Layout);
         view.Render(
             new AdvisorReportWindowRenderData(
                 window.X,
