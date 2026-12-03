@@ -46,7 +46,8 @@ namespace Rebellion.Analyzers
             context.RegisterSyntaxNodeAction(AnalyzeIdentifier, SyntaxKind.IdentifierName);
             context.RegisterSyntaxNodeAction(
                 AnalyzeMemberAccess,
-                SyntaxKind.SimpleMemberAccessExpression
+                SyntaxKind.SimpleMemberAccessExpression,
+                SyntaxKind.MemberBindingExpression
             );
         }
 
@@ -79,14 +80,15 @@ namespace Rebellion.Analyzers
             if (!IsPresentationFile(context.Node.SyntaxTree.FilePath))
                 return;
 
-            var access = (MemberAccessExpressionSyntax)context.Node;
             ISymbol symbol = context
-                .SemanticModel.GetSymbolInfo(access, context.CancellationToken)
+                .SemanticModel.GetSymbolInfo(context.Node, context.CancellationToken)
                 .Symbol;
             if (!IsAuthoritativeMember(symbol))
                 return;
 
-            context.ReportDiagnostic(Diagnostic.Create(_rule, access.GetLocation(), symbol.Name));
+            context.ReportDiagnostic(
+                Diagnostic.Create(_rule, context.Node.GetLocation(), symbol.Name)
+            );
         }
 
         /// <summary>

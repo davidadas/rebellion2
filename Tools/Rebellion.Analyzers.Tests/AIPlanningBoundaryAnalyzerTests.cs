@@ -21,6 +21,7 @@ namespace Rebellion.Analyzers.Tests
                     public System.Collections.Generic.Dictionary<string, object> NodesByInstanceID = new();
                     public T GetSceneNodeByInstanceID<T>(string id) where T : class => null;
                     public System.Collections.Generic.List<T> GetSceneNodesByType<T>() where T : class => new();
+                    public System.Collections.Generic.List<T> GetRegisteredSceneNodesByType<T>() where T : class => new();
                 }
             }
 
@@ -71,10 +72,32 @@ namespace Rebellion.Analyzers.Tests
         }
 
         [Test]
+        public async Task RegisteredSceneEnumeration_InPlanner_ReportsDiagnosticAsync()
+        {
+            ImmutableArray<Diagnostic> diagnostics = await AnalyzeAsync(
+                "class Subject { object Read(Rebellion.Game.GameRoot game) => game.GetRegisteredSceneNodesByType<object>(); }",
+                "Assets/Scripts/AI/Strategic/Planners/Planner.cs"
+            );
+
+            Assert.AreEqual(AIPlanningBoundaryAnalyzer.DiagnosticId, diagnostics.Single().Id);
+        }
+
+        [Test]
         public async Task AuthoritativeNodeIndex_InPlanner_ReportsDiagnosticAsync()
         {
             ImmutableArray<Diagnostic> diagnostics = await AnalyzeAsync(
                 "class Subject { object Read(Rebellion.Game.GameRoot game) => game.NodesByInstanceID[\"id\"]; }",
+                "Assets/Scripts/AI/Strategic/Planners/Planner.cs"
+            );
+
+            Assert.AreEqual(AIPlanningBoundaryAnalyzer.DiagnosticId, diagnostics.Single().Id);
+        }
+
+        [Test]
+        public async Task AuthoritativeNodeIndex_WithNullConditional_ReportsDiagnosticAsync()
+        {
+            ImmutableArray<Diagnostic> diagnostics = await AnalyzeAsync(
+                "class Subject { object Read(Rebellion.Game.GameRoot game) => game?.NodesByInstanceID; }",
                 "Assets/Scripts/AI/Strategic/Planners/Planner.cs"
             );
 

@@ -2404,6 +2404,42 @@ namespace Rebellion.Tests.AI.Planners
         }
 
         [Test]
+        public void Plan_WithObservedCapturedOfficerAboardCarrierAfterTransitElapsed_AddsRescueProposal()
+        {
+            GameRoot game = AITestSceneBuilder.CreateGame(out Faction empire, out Faction rebels);
+            PlanetSector system = AITestSceneBuilder.AddSector(game, "sys1");
+            Planet origin = AITestSceneBuilder.AddPlanet(game, system, "origin", empire.InstanceID);
+            Planet prison = AITestSceneBuilder.AddPlanet(game, system, "prison", rebels.InstanceID);
+            Fleet fleet = EntityFactory.CreateFleet("fleet", rebels.InstanceID);
+            CapitalShip ship = AITestSceneBuilder.CreateCapitalShip("ship", rebels.InstanceID);
+            Officer prisoner = EntityFactory.CreateOfficer("prisoner", empire.InstanceID);
+            prisoner.IsCaptured = true;
+            prisoner.CaptorInstanceID = rebels.InstanceID;
+            fleet.Movement = TestMovement.Create(transitTicks: 10);
+            game.AttachNode(fleet, prison);
+            game.AttachNode(ship, fleet);
+            game.AttachNode(prisoner, ship);
+            AITestSceneBuilder.RevealPlanet(game, empire, prison);
+            game.CurrentTick = 10;
+            SpecialForces participant = CreateSpecialForces(
+                "rescuer",
+                empire.InstanceID,
+                RescueMission.MissionTypeID
+            );
+            game.AttachNode(participant, origin);
+            AITurnContext context = AITestSceneBuilder.CreateContext(game, empire);
+
+            AIMissionProposal proposal = new AIMissionPlanner()
+                .Plan(context)
+                .OfType<AIMissionProposal>()
+                .Single(candidate => candidate.MissionTypeID == RescueMission.MissionTypeID);
+
+            Assert.AreEqual(prison.InstanceID, proposal.TargetPlanet.InstanceID);
+            Assert.AreEqual(prisoner.InstanceID, proposal.TargetOfficer.InstanceID);
+            Assert.IsTrue(proposal.CanExecute(context));
+        }
+
+        [Test]
         public void Plan_WithAvailableResearch_AddsMatchingDisciplineProposal()
         {
             GameRoot game = AITestSceneBuilder.CreateGame(out Faction empire, out Faction _);

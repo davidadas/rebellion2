@@ -913,7 +913,7 @@ namespace Rebellion.AI.Planners
             Officer officer
         )
         {
-            MovementState movement = officer?.Movement;
+            MovementState movement = ((IMovable)officer)?.GetTransitMovement();
             if (movement == null)
                 return officer;
             if (!movement.IsObservation || !movement.ObservedAtTick.HasValue)

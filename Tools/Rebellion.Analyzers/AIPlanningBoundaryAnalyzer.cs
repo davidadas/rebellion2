@@ -45,7 +45,8 @@ namespace Rebellion.Analyzers
             context.RegisterSyntaxNodeAction(AnalyzeInvocation, SyntaxKind.InvocationExpression);
             context.RegisterSyntaxNodeAction(
                 AnalyzeMemberAccess,
-                SyntaxKind.SimpleMemberAccessExpression
+                SyntaxKind.SimpleMemberAccessExpression,
+                SyntaxKind.MemberBindingExpression
             );
         }
 
@@ -80,9 +81,8 @@ namespace Rebellion.Analyzers
             if (!IsPlanningFile(context.Node.SyntaxTree.FilePath))
                 return;
 
-            var access = (MemberAccessExpressionSyntax)context.Node;
             ISymbol symbol = context
-                .SemanticModel.GetSymbolInfo(access, context.CancellationToken)
+                .SemanticModel.GetSymbolInfo(context.Node, context.CancellationToken)
                 .Symbol;
             if (
                 symbol?.Name != "NodesByInstanceID"
@@ -90,7 +90,9 @@ namespace Rebellion.Analyzers
             )
                 return;
 
-            context.ReportDiagnostic(Diagnostic.Create(_rule, access.GetLocation(), symbol.Name));
+            context.ReportDiagnostic(
+                Diagnostic.Create(_rule, context.Node.GetLocation(), symbol.Name)
+            );
         }
 
         /// <summary>
@@ -126,7 +128,10 @@ namespace Rebellion.Analyzers
             string containingType = method.ContainingType?.ToDisplayString();
             return (
                     containingType == "Rebellion.Game.GameRoot"
-                    && method.Name.StartsWith("GetSceneNode", StringComparison.Ordinal)
+                    && (
+                        method.Name.StartsWith("GetSceneNode", StringComparison.Ordinal)
+                        || method.Name == "GetRegisteredSceneNodesByType"
+                    )
                 )
                 || (
                     containingType == "Rebellion.Game.Factions.Faction"

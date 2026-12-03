@@ -68,6 +68,17 @@ namespace Rebellion.Analyzers.Tests
         }
 
         [Test]
+        public async Task UIContextGame_WithNullConditional_ReportsDiagnosticAsync()
+        {
+            ImmutableArray<Diagnostic> diagnostics = await AnalyzeAsync(
+                "class Subject { object Read(UIContext context) => context?.Game; }",
+                "Assets/Scripts/UI/Feature/SubjectProjector.cs"
+            );
+
+            Assert.AreEqual(UIPresentationBoundaryAnalyzer.DiagnosticId, diagnostics.Single().Id);
+        }
+
+        [Test]
         public async Task OwnershipQuery_InRowBuilder_ReportsDiagnosticAsync()
         {
             ImmutableArray<Diagnostic> diagnostics = await AnalyzeAsync(
