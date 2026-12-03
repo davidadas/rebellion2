@@ -118,7 +118,7 @@ public sealed class ContentEditorRecordRowView : SelectableListRowView
             );
         ConfigureSelectableRow(index, hitArea);
         gameObject.SetActive(true);
-        string address = node.Record?.ImageAddress;
+        string address = node.ImageAddress;
         if (thumbnailAssets == assets && thumbnailAddress == address)
         {
             ApplyThumbnail(thumbnail.texture);

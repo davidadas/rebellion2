@@ -77,10 +77,16 @@ internal static class ContentEditorInspectorLayout
             && !fields.Any(field => field.MemberName == nameof(CapitalShip.HyperdriveCount))
         )
             fields.Add(record.GetField(nameof(CapitalShip.HyperdriveCount)));
-        if (record.Kind == "Faction" && record.Element.Element("FactionDataPath") == null)
-            foreach (string member in new[] { "HQInstanceID", "DisallowedMissionTypeIDs" })
+        if (record.Kind == "Faction")
+        {
+            string[] members =
+                record.Element.Element(nameof(ContentFactionDefinition.FactionDataPath)) == null
+                    ? new[] { "HQInstanceID", "DisallowedMissionTypeIDs" }
+                    : new[] { nameof(ContentFactionDefinition.EditorIconImagePath) };
+            foreach (string member in members)
                 if (!fields.Any(field => field.MemberName == member))
                     fields.Add(record.GetField(member));
+        }
         if (record.Kind == "Starfighter")
         {
             fields.RemoveAll(field => field.MemberName == "Roles");
@@ -165,6 +171,7 @@ internal static class ContentEditorInspectorLayout
         {
             "DisplayName" => 0,
             "TypeID" or "InstanceID" => 1,
+            nameof(ContentFactionDefinition.EditorIconImagePath) => 2,
             "LaserCannon" => 2,
             "LaserRange" => 3,
             "IonCannon" => 4,

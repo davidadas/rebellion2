@@ -316,6 +316,9 @@ it fullscreen at a supported resolution. Click during playback to return to the 
 
 ### Faction and neutral themes
 
+Set **Faction icon** in the faction's **Identity** section to use the same image in the editor,
+save lists, and custom game presets.
+
 In the Content Pack Editor, open a faction's **Colors** tab to set its primary
 color, selected menu text color, and individual interface tints. **Reset colors**
 restores the inherited or default colors for that theme.

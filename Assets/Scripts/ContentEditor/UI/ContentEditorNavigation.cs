@@ -1284,6 +1284,27 @@ public sealed class ContentEditorTreeNode
     public ContentPackEditorCatalog Catalog { get; }
     public IReadOnlyList<ContentPackEditorField> Fields { get; }
     public IReadOnlyList<ContentPackEditorRecord> RelatedRecords { get; }
+    internal string ImageAddress
+    {
+        get
+        {
+            if (Record?.Kind != "Faction")
+                return Record?.ImageAddress;
+
+            string icon = Fields
+                ?.FirstOrDefault(field =>
+                    field.MemberName == nameof(ContentFactionDefinition.EditorIconImagePath)
+                )
+                ?.Value;
+            return string.IsNullOrWhiteSpace(icon)
+                ? RelatedRecords
+                    .FirstOrDefault(record => record.Kind == nameof(FactionTheme))
+                    ?.Element.Element(nameof(FactionTheme.SavedGameSlotIconImagePath))
+                    ?.Value
+                    ?? Record.ImageAddress
+                : icon;
+        }
+    }
     public ContentPackEditorCatalog CreationCatalog { get; }
     public ContentPackEditorRecord CreationParent { get; }
     public string CreationFactionInstanceID { get; }

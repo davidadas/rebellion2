@@ -129,7 +129,9 @@ internal static class ContentEditorContentSections
                 : "Advanced"
         : IsFactionArtworkField(field) ? "Interfaces"
         : field.IsMediaDirectory ? "Advanced"
-        : field.Record.Element.Element("FactionDataPath") != null ? "Advanced"
+        : field.Record.Element.Element(nameof(ContentFactionDefinition.FactionDataPath)) != null
+            ? field.MemberName == nameof(ContentFactionDefinition.EditorIconImagePath) ? "General"
+                : "Advanced"
         : field.Group switch
         {
             "ShipNamePools" => "Ship names",
