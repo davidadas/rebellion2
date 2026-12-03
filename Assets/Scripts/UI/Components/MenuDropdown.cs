@@ -1,5 +1,7 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -18,13 +20,17 @@ public sealed class MenuDropdown : TMP_Dropdown
     private TextWrappingModes textItemWrapping;
     private TextOverflowModes textItemOverflow;
     private bool capturedTextLayout;
+    private Func<int, Task<Sprite>> loadOptionImage;
+    private int nextOptionIndex;
 
     /// <summary>
     /// Presents native text and optional image choices using the same selector and popup.
     /// </summary>
     /// <param name="choices">The choices and any thumbnails supplied by the owning view.</param>
-    public void SetOptions(List<OptionData> choices)
+    /// <param name="loadImage">Optionally resolves an unloaded thumbnail when its row opens.</param>
+    public void SetOptions(List<OptionData> choices, Func<int, Task<Sprite>> loadImage = null)
     {
+        loadOptionImage = loadImage;
         if (!capturedTextLayout)
         {
             textItemHeight = ((RectTransform)itemText.transform.parent).rect.height;
@@ -38,7 +44,7 @@ public sealed class MenuDropdown : TMP_Dropdown
             textItemOverflow = itemText.overflowMode;
             capturedTextLayout = true;
         }
-        bool hasImages = choices.Any(choice => choice.image != null);
+        bool hasImages = loadOptionImage != null || choices.Any(choice => choice.image != null);
         RectTransform item = (RectTransform)itemText.transform.parent;
         item.SetSizeWithCurrentAnchors(
             RectTransform.Axis.Vertical,
@@ -89,6 +95,7 @@ public sealed class MenuDropdown : TMP_Dropdown
     /// <returns>The native interactive dropdown list.</returns>
     protected override GameObject CreateDropdownList(GameObject templateObject)
     {
+        nextOptionIndex = MultiSelect ? -2 : 0;
         RectTransform popup = (RectTransform)templateObject.transform;
         RectTransform item = (RectTransform)itemText.transform.parent;
         float itemHeight = item.rect.height;
@@ -109,5 +116,52 @@ public sealed class MenuDropdown : TMP_Dropdown
         viewport.offsetMin = new Vector2(2f, 2f);
         viewport.offsetMax = new Vector2(requiresScrollbar ? -16f : -2f, -2f);
         return base.CreateDropdownList(templateObject);
+    }
+
+    /// <summary>
+    /// Binds a deferred thumbnail to its native dropdown row.
+    /// </summary>
+    /// <param name="itemTemplate">The shared row template.</param>
+    /// <returns>The interactive row for the option.</returns>
+    protected override DropdownItem CreateItem(DropdownItem itemTemplate)
+    {
+        DropdownItem item = base.CreateItem(itemTemplate);
+        int index = nextOptionIndex++;
+        if (index >= 0 && loadOptionImage != null && options[index].image == null)
+            ApplyOptionImage(index, options[index], item, loadOptionImage(index));
+        return item;
+    }
+
+    /// <summary>
+    /// Displays loaded artwork only while the dropdown still represents the same option.
+    /// </summary>
+    /// <param name="index">The option's source index.</param>
+    /// <param name="option">The option represented by the original row.</param>
+    /// <param name="item">The open popup's row, which may close during loading.</param>
+    /// <param name="loading">The optional thumbnail request.</param>
+    private async void ApplyOptionImage(
+        int index,
+        OptionData option,
+        DropdownItem item,
+        Task<Sprite> loading
+    )
+    {
+        Sprite sprite = await loading;
+        if (
+            this == null
+            || sprite == null
+            || !ReferenceEquals(options.ElementAtOrDefault(index), option)
+        )
+            return;
+
+        option.image = sprite;
+        Image thumbnail = item?.image;
+        if (thumbnail != null)
+        {
+            thumbnail.sprite = sprite;
+            thumbnail.enabled = option.color.a > 0;
+        }
+        if (MultiSelect || index == value)
+            RefreshShownValue();
     }
 }

@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Xml.Linq;
 using TMPro;
 using UnityEngine;
@@ -42,7 +44,7 @@ public sealed partial class ContentEditorFormView
     private TMP_Dropdown interfaceStateSelector;
 
     [SerializeField]
-    private TMP_Dropdown interfaceElementSelector;
+    private MenuDropdown interfaceElementSelector;
 
     [SerializeField]
     private TMP_Text interfaceHint;
@@ -85,9 +87,13 @@ public sealed partial class ContentEditorFormView
     /// </summary>
     private void HideInterfaceWorkspace()
     {
-        if (interfaceWorkspace.gameObject.activeSelf && !interfaceGuides.isOn)
-            SetInterfaceGuidesVisible(true);
-        interfaceWorkspace.gameObject.SetActive(false);
+        if (interfaceWorkspace.gameObject.activeSelf)
+        {
+            if (!interfaceGuides.isOn)
+                SetInterfaceGuidesVisible(true);
+            interfaceWorkspace.gameObject.SetActive(false);
+            interfaceElementSelector.SetOptions(new List<TMP_Dropdown.OptionData>());
+        }
         artworkWindowPreview.AllowZoom = false;
         artworkWindowPreview.SelectOnSingleClick = false;
         if (artworkWindowPreview.transform.parent == interfaceCanvas)
@@ -374,9 +380,18 @@ public sealed partial class ContentEditorFormView
             inspectorWidth - 8,
             36
         );
-        interfaceElementSelector.ClearOptions();
-        interfaceElementSelector.AddOptions(
-            interfaceElements.Select(GetInterfaceElementName).ToList()
+        string[] thumbnailAddresses = interfaceElements
+            .Select(GetInterfaceElementThumbnailAddress)
+            .ToArray();
+        ContentAssets thumbnailAssets = assets;
+        interfaceElementSelector.SetOptions(
+            interfaceElements
+                .Select(fields => new TMP_Dropdown.OptionData(GetInterfaceElementName(fields)))
+                .ToList(),
+            thumbnailAddresses.Any(address => address != null)
+                ? index =>
+                    LoadInterfaceElementThumbnailAsync(thumbnailAssets, thumbnailAddresses[index])
+                : null
         );
         interfaceElementSelector.SetValueWithoutNotify(interfaceElementIndex);
         interfaceElementSelector.RefreshShownValue();
@@ -496,6 +511,58 @@ public sealed partial class ContentEditorFormView
             : ContentPackEditorField.FormatName(
                 element?.Name.LocalName.Replace("Theme", string.Empty) ?? "Artwork"
             );
+    }
+
+    /// <summary>
+    /// Finds one authored image for an element, preferring the control's resting artwork.
+    /// </summary>
+    /// <param name="fields">The element's artwork states and layout settings.</param>
+    /// <returns>The resolved content address, or null for elements without artwork.</returns>
+    private static string GetInterfaceElementThumbnailAddress(ContentPackEditorField[] fields)
+    {
+        ContentPackEditorField[] images = fields
+            .Where(field =>
+                field.MediaType == ContentPackEditorMediaType.Image
+                && !field.IsMediaDirectory
+                && !string.IsNullOrWhiteSpace(field.Value)
+            )
+            .ToArray();
+        ContentPackEditorField thumbnail =
+            images.FirstOrDefault(field =>
+                field.MemberName is "UpImagePath" or "NormalImagePath" or "InactiveImagePath"
+            ) ?? images.FirstOrDefault();
+        return thumbnail?.GetMediaAddress(thumbnail.Value);
+    }
+
+    /// <summary>
+    /// Loads an element's thumbnail through the editor asset cache.
+    /// </summary>
+    /// <param name="assets">The content store that owns the option's artwork.</param>
+    /// <param name="address">The optional image address for the element.</param>
+    /// <returns>The shared sprite, or null if the artwork is unavailable.</returns>
+    private static async Task<Sprite> LoadInterfaceElementThumbnailAsync(
+        ContentAssets assets,
+        string address
+    )
+    {
+        if (address == null)
+            return null;
+        try
+        {
+            if (Application.isPlaying && await assets.LoadTextureAsync(address) == null)
+                return null;
+            return assets.GetSprite(address);
+        }
+        catch (Exception exception)
+            when (exception
+                    is ArgumentException
+                        or IOException
+                        or InvalidDataException
+                        or ObjectDisposedException
+            )
+        {
+            return null;
+        }
     }
 
     /// <summary>
