@@ -43,7 +43,7 @@ env:
   LOG_LEVEL: None
   UNITY_VERSION: 6000.4.12f1
   UNITY_IMAGE_VERSION: 3
-  GAME_CI_CLI_VERSION: v0.1.76
+  UNITY_TEST_CLI_VERSION: v0.1.76
 
 jobs:
   test:
@@ -279,7 +279,7 @@ jobs:
           customParameters: ${{ inputs.media_sha != '' && '-force-vulkan -debugCodeOptimization -executeMethod UIBuilderMenu.BuildAll' || '-force-vulkan -debugCodeOptimization -testCategory !^RequiresMedia$' }}
           coverageOptions: "assemblyFilters:+GameAssembly,+Rebellion.*,-Rebellion.InputActions,-Rebellion.Build.Editor"
           checkName: ${{ inputs.media_sha != '' && 'Test results' || 'Core Unity test results' }}
-          cliVersion: ${{ env.GAME_CI_CLI_VERSION }}
+          cliVersion: ${{ env.UNITY_TEST_CLI_VERSION }}
 
       - name: Verify test results
         run: |
@@ -400,7 +400,7 @@ jobs:
         run: |
           set -euo pipefail
           coverage_cli_dir="$(mktemp -d "$RUNNER_TEMP/game-ci-coverage.XXXXXX")"
-          gh release download "$GAME_CI_CLI_VERSION" \
+          gh release download "$UNITY_TEST_CLI_VERSION" \
             --repo game-ci/cli \
             --pattern game-ci-linux-x64.tar.gz \
             --dir "$coverage_cli_dir"
