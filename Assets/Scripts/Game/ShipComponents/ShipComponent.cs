@@ -12,13 +12,25 @@ namespace Rebellion.Game.ShipComponents
     [PersistableObject]
     public abstract class ShipComponent : BaseGameEntity
     {
-        public int Health { get; set; }
+        public double Health { get; set; }
+
+        /// <summary>
+        /// Persisted health when the component differs from its authored full health.
+        /// </summary>
+        public double? CurrentHealth { get; set; }
+
         public bool Targetable { get; set; }
 
         /// <summary>
         /// The optional model node to which the component is attached. An omitted path uses the hull.
         /// </summary>
         public string ModelNodePath { get; set; }
+
+        public string ModelPath { get; set; }
+        public string DestroyedModelNodePath { get; set; }
+        public string DestructionEffect { get; set; }
+        public string ExplosionOriginNodePath { get; set; }
+        public ComponentBounds Bounds { get; set; }
 
         /// <summary>
         /// The optional unscaled position, with positive X to starboard and positive Z forward.
@@ -32,8 +44,14 @@ namespace Rebellion.Game.ShipComponents
         protected void CopyComponentStateTo(ShipComponent copy)
         {
             copy.Health = Health;
+            copy.CurrentHealth = CurrentHealth;
             copy.Targetable = Targetable;
             copy.ModelNodePath = ModelNodePath;
+            copy.ModelPath = ModelPath;
+            copy.DestroyedModelNodePath = DestroyedModelNodePath;
+            copy.DestructionEffect = DestructionEffect;
+            copy.ExplosionOriginNodePath = ExplosionOriginNodePath;
+            copy.Bounds = Bounds?.CreateCopy();
             copy.Position = Position;
             CopyStateTo(copy);
         }
@@ -43,6 +61,18 @@ namespace Rebellion.Game.ShipComponents
         /// </summary>
         /// <returns>The copied component.</returns>
         public abstract ShipComponent CreateCopy();
+    }
+
+    /// <summary>
+    /// Authored bounds in the component's local coordinates.
+    /// </summary>
+    [PersistableObject]
+    public sealed class ComponentBounds
+    {
+        public Vector3 Center { get; set; }
+        public Vector3 Size { get; set; }
+
+        internal ComponentBounds CreateCopy() => (ComponentBounds)MemberwiseClone();
     }
 
     /// <summary>
@@ -145,6 +175,15 @@ namespace Rebellion.Game.ShipComponents
     public sealed class StarfighterBay : ShipComponent
     {
         public int Capacity { get; set; }
+        public double? LaunchDelaySeconds { get; set; }
+
+        [PersistableCollectionItem(Name = "LaunchPath")]
+        public List<FlightPathReference> LaunchPaths { get; set; }
+
+        [PersistableCollectionItem(Name = "RecoveryPath")]
+        public List<FlightPathReference> RecoveryPaths { get; set; }
+
+        public List<DockingPort> DockingPorts { get; set; }
 
         /// <summary>
         /// Creates an independent copy of this starfighter bay.
@@ -152,7 +191,14 @@ namespace Rebellion.Game.ShipComponents
         /// <returns>The copied starfighter bay.</returns>
         public override ShipComponent CreateCopy()
         {
-            StarfighterBay copy = new StarfighterBay { Capacity = Capacity };
+            StarfighterBay copy = new StarfighterBay
+            {
+                Capacity = Capacity,
+                LaunchDelaySeconds = LaunchDelaySeconds,
+                LaunchPaths = LaunchPaths?.ConvertAll(path => path.CreateCopy()),
+                RecoveryPaths = RecoveryPaths?.ConvertAll(path => path.CreateCopy()),
+                DockingPorts = DockingPorts?.ConvertAll(port => (DockingPort)port.CreateCopy()),
+            };
             CopyComponentStateTo(copy);
             return copy;
         }

@@ -785,7 +785,8 @@ namespace Rebellion.Tests.Game.Units
                     + "<Hardpoint><Position X=\"-1\" Y=\"0.5\" Z=\"0\"/><FacingDegrees>270</FacingDegrees>"
                     + "<FiringArcs><Arc><StartDegrees>310</StartDegrees><SweepDegrees>100</SweepDegrees></Arc></FiringArcs>"
                     + "<Weapon><WeaponType>Turbolaser</WeaponType><Projectile><Damage>30</Damage></Projectile>"
-                    + "<Range>16777217</Range></Weapon></Hardpoint>"
+                    + "<Range>16777217</Range><MinCooldownSeconds>6.4</MinCooldownSeconds>"
+                    + "<MaxCooldownSeconds>9.6</MaxCooldownSeconds></Weapon></Hardpoint>"
                     + "</Hardpoints></CapitalShip>"
             );
 
@@ -803,6 +804,186 @@ namespace Rebellion.Tests.Game.Units
             StringAssert.Contains("<FiringArcs>", saved);
             StringAssert.Contains("<Arc>", saved);
             Assert.AreEqual(100, ship.GetHardpoints()[0].FiringArcs[0].SweepDegrees);
+            XElement savedMount = XElement
+                .Parse(saved)
+                .Element("Components")
+                .Element("Hardpoints")
+                .Element("Hardpoint");
+            Assert.That(savedMount.Element("Weapon"), Is.Null);
+            XElement savedBank = savedMount.Element("Banks").Element("Bank");
+            Assert.That((double)savedBank.Element("Range"), Is.EqualTo(16777217));
+            XElement cooldown = savedBank.Element("RandomCooldownSeconds");
+            Assert.That((double)cooldown.Attribute("Min"), Is.EqualTo(6.4));
+            Assert.That((double)cooldown.Attribute("Max"), Is.EqualTo(9.6));
+            Assert.That(savedBank.Element("MinCooldownSeconds"), Is.Null);
+            Assert.That(savedBank.Element("MaxCooldownSeconds"), Is.Null);
+        }
+
+        [Test]
+        public void SerializeAndCopy_AuthoredShipEquipment_PreservesGroupsBanksAndRoutes()
+        {
+            const string xml =
+                @"
+<CapitalShip>
+  <Flight>
+    <MaximumVelocity X=""0"" Y=""5"" Z=""100"" />
+    <TurnTimeSeconds Pitch=""163"" Yaw=""188"" Roll=""139"" />
+    <ForwardAccelerationTimeSeconds>20</ForwardAccelerationTimeSeconds>
+    <RotationDampingSeconds>1</RotationDampingSeconds>
+  </Flight>
+  <Components>
+    <Hardpoints>
+      <HardpointGroup>
+        <Hardpoint>
+          <Health>580.92</Health>
+          <CurrentHealth>0</CurrentHealth>
+          <ModelNodePath>detail0/TurretIon001</ModelNodePath>
+          <DestroyedModelNodePath>detail0/TurretIon001-destroyed</DestroyedModelNodePath>
+          <Bounds><Size X=""1"" Y=""2"" Z=""3"" /></Bounds>
+          <Targeting BaseFovDegrees=""90"" BarrelFovDegrees=""180"" IdleResetDelaySeconds=""5"" />
+          <Muzzles><Muzzle>Barrel/Muzzle01</Muzzle><Muzzle>Barrel/Muzzle02</Muzzle></Muzzles>
+          <Banks>
+            <Bank>
+              <WeaponType>IonCannon</WeaponType><Range>6500</Range>
+              <RandomCooldownSeconds Min=""6.4"" Max=""9.6"" />
+              <Projectile>
+                <Damage>900</Damage><Speed>8500</Speed><LifetimeSeconds>0.8</LifetimeSeconds>
+                <DamageType>Ion_Impact_Damage</DamageType>
+                <ShieldImpactEffect>IonShieldHit</ShieldImpactEffect>
+                <DamageFactors Hull=""0"" Shield=""1"" Subsystem=""1"" />
+                <Shockwave InnerRadius=""12"" OuterRadius=""60"" Speed=""250"" />
+              </Projectile>
+            </Bank>
+            <Bank>
+              <WeaponType>IonCannon</WeaponType><Range>5000</Range>
+              <RandomCooldownSeconds Min=""3.2"" Max=""4.8"" />
+            </Bank>
+          </Banks>
+        </Hardpoint>
+        <Hardpoint><ModelNodePath>detail0/TurretIon002</ModelNodePath></Hardpoint>
+      </HardpointGroup>
+      <Hardpoint><ModelNodePath>detail0/TurretAA001</ModelNodePath></Hardpoint>
+    </Hardpoints>
+    <StarfighterBay>
+      <LaunchDelaySeconds>9</LaunchDelaySeconds>
+      <LaunchPaths><LaunchPath PathName=""Bay01"" Reverse=""true"" /></LaunchPaths>
+      <RecoveryPaths><RecoveryPath PathName=""Bay01"" /></RecoveryPaths>
+      <DockingPorts>
+        <DockingPort Name=""Main Hangar Dock 1"">
+          <Slots><Slot ModelNodePath=""MainHangarDock01/Slot01"" /></Slots>
+          <ApproachPaths><ApproachPath PathName=""Bay01"" /></ApproachPaths>
+        </DockingPort>
+      </DockingPorts>
+    </StarfighterBay>
+    <DockingPort Name=""Hull Dock"">
+      <Slots><Slot ModelNodePath=""HullDock/Slot01"" /></Slots>
+      <ApproachPaths><ApproachPath PathName=""Bay01"" /></ApproachPaths>
+    </DockingPort>
+  </Components>
+  <FlightPaths>
+    <Path Name=""Bay01""><Waypoint X=""-150"" Y=""-200"" Z=""1400"" Radius=""50"" /></Path>
+  </FlightPaths>
+</CapitalShip>";
+            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(xml);
+            var copy = (CapitalShip)ship.CreateCopy();
+            Hardpoint turret = copy.GetHardpoints()[0];
+            Assert.That(
+                copy.GetHardpoints().Select(mount => mount.GroupIndex),
+                Is.EqualTo(new int?[] { 0, 0, null })
+            );
+            Assert.That(
+                turret.Banks.Select(bank => bank.Range),
+                Is.EqualTo(new double[] { 6500, 5000 })
+            );
+            Assert.That(turret.Health, Is.EqualTo(580.92));
+            Assert.That(turret.CurrentHealth, Is.EqualTo(0));
+
+            Assert.That(turret.Banks[0].MinCooldownSeconds, Is.EqualTo(6.4));
+            Assert.That(turret.Banks[1].MaxCooldownSeconds, Is.EqualTo(4.8));
+            turret.Banks[0].RandomCooldownSeconds.Min = 7;
+            Assert.That(
+                ship.GetHardpoints()[0].Banks[0].RandomCooldownSeconds.Min,
+                Is.EqualTo(6.4)
+            );
+            Assert.That(copy.StarfighterBay.LaunchDelaySeconds, Is.EqualTo(9));
+            copy.StarfighterBay.LaunchDelaySeconds = 9.25;
+            Assert.That(ship.StarfighterBay.LaunchDelaySeconds, Is.EqualTo(9));
+
+            turret.Banks[0].Projectile.Shockwave.OuterRadius = 75;
+            copy.FlightPaths[0].Waypoints[0].Radius = 40;
+            copy.StarfighterBay.DockingPorts[0].ApproachPaths[0].Reverse = true;
+            Assert.That(
+                ship.GetHardpoints()[0].Banks[0].Projectile.Shockwave.OuterRadius,
+                Is.EqualTo(60)
+            );
+            Assert.That(ship.FlightPaths[0].Waypoints[0].Radius, Is.EqualTo(50));
+            Assert.That(ship.StarfighterBay.DockingPorts[0].ApproachPaths[0].Reverse, Is.Null);
+
+            string saved = SerializationHelper.Serialize(copy);
+            XElement equipment = XElement.Parse(saved).Element("Components");
+            XElement group = equipment.Element("Hardpoints").Element("HardpointGroup");
+            Assert.That(group.Elements("Hardpoint").Count(), Is.EqualTo(2));
+            Assert.That(group.Descendants("Bank").Count(), Is.EqualTo(2));
+            Assert.That(group.Descendants("Weapon"), Is.Empty);
+            Assert.That(
+                (string)equipment.Descendants("LaunchPath").Single().Attribute("PathName"),
+                Is.EqualTo("Bay01")
+            );
+
+            CapitalShip restored = SerializationHelper.Deserialize<CapitalShip>(saved);
+            Assert.That(restored.Flight.TurnTimeSeconds.Yaw, Is.EqualTo(188));
+            Assert.That(
+                restored.GetHardpoints()[0].Banks[0].RandomCooldownSeconds.Min,
+                Is.EqualTo(7)
+            );
+            Assert.That(restored.StarfighterBay.LaunchDelaySeconds, Is.EqualTo(9.25));
+            Assert.That(
+                restored.GetHardpoints()[0].Banks[0].Projectile.Shockwave.OuterRadius,
+                Is.EqualTo(75)
+            );
+            Assert.That(restored.FlightPaths[0].Waypoints[0].Radius, Is.EqualTo(40));
+            Assert.That(restored.StarfighterBay.DockingPorts[0].ApproachPaths[0].Reverse, Is.True);
+            Assert.That(
+                restored.GetComponents().OfType<DockingPort>().Single().Name,
+                Is.EqualTo("Hull Dock")
+            );
+        }
+
+        [Test]
+        public void SerializeAndCopy_TurretPivots_PreservesAuthoredTravel()
+        {
+            const string mount = "<ModelNodePath>detail0/TurretIon001</ModelNodePath>";
+            const string yaw =
+                "<YawPivot><ModelNodePath>detail0/TurretIon001</ModelNodePath>"
+                + "<SpeedDegreesPerSecond>40</SpeedDegreesPerSecond></YawPivot>";
+            const string pitch =
+                "<PitchPivot><ModelNodePath>detail0/TurretIon001/TurretIon001-arm</ModelNodePath>"
+                + "<MinDegrees>-10</MinDegrees><MaxDegrees>80</MaxDegrees>"
+                + "<SpeedDegreesPerSecond>30</SpeedDegreesPerSecond></PitchPivot>";
+            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(
+                $"<CapitalShip><Hardpoints><Hardpoint>{mount}{yaw}{pitch}</Hardpoint></Hardpoints></CapitalShip>"
+            );
+            var copy = (CapitalShip)ship.CreateCopy();
+
+            Hardpoint original = ship.GetHardpoints().Single();
+            Hardpoint copied = copy.GetHardpoints().Single();
+            Assert.AreNotSame(original.YawPivot, copied.YawPivot);
+            Assert.AreNotSame(original.PitchPivot, copied.PitchPivot);
+
+            XElement saved = XElement
+                .Parse(SerializationHelper.Serialize(copy))
+                .Descendants("Hardpoint")
+                .Single();
+            Assert.That(XNode.DeepEquals(XElement.Parse(yaw), saved.Element("YawPivot")));
+            Assert.That(XNode.DeepEquals(XElement.Parse(pitch), saved.Element("PitchPivot")));
+            TestContext.WriteLine(
+                new XElement(
+                    "Hardpoint",
+                    saved.Element("ModelNodePath"),
+                    saved.Element("YawPivot"),
+                    saved.Element("PitchPivot")
+                )
+            );
         }
 
         [Test]
