@@ -102,6 +102,24 @@ namespace Rebellion.Tactical
             && GetGroup(unit) is { ActiveOrder: not TacticalCombatOrder.HoldFire };
 
         /// <summary>
+        /// Reads the real firing target. A turret can track an eligible target as it comes into range.
+        /// </summary>
+        internal CombatUnit GetTurretTarget(CombatUnit source, Hardpoint mount)
+        {
+            if (
+                mount.Weapon == null
+                || !source.IsTargetable
+                || source.Status == CombatUnitStatus.PreparingHyperspace
+                || source.GetDamage(TacticalShipSystem.Weapons) >= 4
+                || GetGroup(source) is not { ActiveOrder: not TacticalCombatOrder.HoldFire } group
+            )
+                return null;
+
+            return SelectWeaponTarget(source, group, mount)
+                ?? SelectWeaponTarget(source, group, mount, requireRange: false);
+        }
+
+        /// <summary>
         /// Chooses the designated target or the first candidate the mount can reach.
         /// </summary>
         /// <param name="source">Firing unit.</param>
@@ -111,13 +129,14 @@ namespace Rebellion.Tactical
         private static CombatUnit SelectWeaponTarget(
             CombatUnit source,
             TacticalCombatGroup group,
-            Hardpoint mount
+            Hardpoint mount,
+            bool requireRange = true
         )
         {
-            if (CanAimAt(source, group.PrimaryTarget, mount))
+            if (CanAimAt(source, group.PrimaryTarget, mount, requireRange))
                 return group.PrimaryTarget;
             foreach (CombatUnit candidate in group.ComputedTargets)
-                if (CanAimAt(source, candidate, mount))
+                if (CanAimAt(source, candidate, mount, requireRange))
                     return candidate;
             return null;
         }
@@ -129,12 +148,20 @@ namespace Rebellion.Tactical
         /// <param name="target">Proposed target.</param>
         /// <param name="mount">Mount whose aim is being checked.</param>
         /// <returns>Whether the mount can fire at the target.</returns>
-        private static bool CanAimAt(CombatUnit source, CombatUnit target, Hardpoint mount)
+        private static bool CanAimAt(
+            CombatUnit source,
+            CombatUnit target,
+            Hardpoint mount,
+            bool requireRange = true
+        )
         {
             if (target?.IsTargetable != true || target.Side == source.Side)
                 return false;
             Vector3 delta = target.Position - source.Position;
-            if (!(TacticalCombatGeometry.MeasureTargetDistance(delta) <= mount.Weapon.Range))
+            if (
+                requireRange
+                && !(TacticalCombatGeometry.MeasureTargetDistance(delta) <= mount.Weapon.Range)
+            )
                 return false;
 
             TacticalWeaponArc standardArc = source.IsFighter

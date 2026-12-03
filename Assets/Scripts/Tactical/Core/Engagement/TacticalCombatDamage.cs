@@ -8,6 +8,10 @@ namespace Rebellion.Tactical
 {
     internal sealed class TacticalCombatDamage
     {
+        // A positive delay stops movement until the next systems update. A nanosecond
+        // preserves this pause when several hits arrive together, using a normal float.
+        private const float _ionMovementPauseSeconds = 1e-9f;
+
         internal event Action<CombatUnit, TacticalSystemEvent> SystemChangeRequested;
         internal event Action<CombatUnit, string> LethalHit;
         internal event Action<
@@ -312,7 +316,7 @@ namespace Rebellion.Tactical
         }
 
         /// <summary>
-        /// Requests accumulated attack and movement delays and the selected batteries after ion damage.
+        /// Requests the battery disruptions applied by the original ion event reader.
         /// </summary>
         /// <param name="unit">The affected battle unit.</param>
         /// <param name="excessDamage">The ion strength past the shields.</param>
@@ -323,23 +327,21 @@ namespace Rebellion.Tactical
             IRandomNumberProvider random
         )
         {
-            float attackDelay = 0;
-            float movementDelay = 0;
             int arcs = 0;
             while (excessDamage > 0)
             {
                 int component = random.NextInt(1, 11);
-                if (component == 1)
-                    attackDelay = (float)((double)random.NextInt(30, 51) + attackDelay);
-                else if (component == 2)
-                    movementDelay = (float)((double)random.NextInt(30, 51) + movementDelay);
-                else
-                    arcs |= 1 << ((component - 3) >> 1);
+                // The original event reader starts two words early. It misses the generated
+                // timers and reads the first two battery flags as aft and port.
+                if (component <= 2)
+                    random.NextInt(30, 51);
+                else if (component <= 6)
+                    arcs |= 1 << ((int)TacticalWeaponArc.Aft + ((component - 3) >> 1));
                 excessDamage = (float)((double)excessDamage - 1);
             }
             SystemChangeRequested?.Invoke(
                 unit,
-                new TacticalSystemEvent(attackDelay, movementDelay, arcs)
+                new TacticalSystemEvent(0, _ionMovementPauseSeconds, arcs)
             );
         }
 

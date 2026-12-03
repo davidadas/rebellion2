@@ -4420,7 +4420,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void BeginTacticalCombat_SixteenMatchingFighters_SplitsLeadingHalvesInBucketOrder()
+        public void BeginTacticalCombat_SixteenMatchingFighters_PreservesLeadersWhenSplittingBuckets()
         {
             (GameRoot game, SpaceCombatCommands commands, CapitalShip attacker) =
                 CreateTacticalEncounter();
@@ -4453,31 +4453,31 @@ namespace Rebellion.Tests.Gameplay
             {
                 new[]
                 {
-                    "split-fighter-13",
+                    "split-fighter-1",
                     "split-fighter-14",
                     "split-fighter-15",
                     "split-fighter-16",
                 },
                 new[]
                 {
-                    "split-fighter-5",
-                    "split-fighter-6",
+                    "split-fighter-2",
                     "split-fighter-7",
                     "split-fighter-8",
+                    "split-fighter-9",
                 },
                 new[]
                 {
-                    "split-fighter-9",
                     "split-fighter-10",
                     "split-fighter-11",
                     "split-fighter-12",
+                    "split-fighter-13",
                 },
                 new[]
                 {
-                    "split-fighter-1",
-                    "split-fighter-2",
                     "split-fighter-3",
                     "split-fighter-4",
+                    "split-fighter-5",
+                    "split-fighter-6",
                 },
             };
             Assert.AreEqual(expected.Length, groups.Length);
@@ -4525,7 +4525,7 @@ namespace Rebellion.Tests.Gameplay
                     .Select(group => group.ID)
             );
             CollectionAssert.AreEqual(
-                new[] { "first-5", "first-6", "first-7", "first-8" },
+                new[] { "first-1", "first-6", "first-7", "first-8" },
                 groups[0].Members.Select(unit => unit.InstanceID)
             );
             CollectionAssert.AreEqual(
@@ -4533,10 +4533,10 @@ namespace Rebellion.Tests.Gameplay
                 groups[1].Members.Select(unit => unit.InstanceID)
             );
             CollectionAssert.AreEqual(
-                new[] { "first-1", "first-2", "first-3", "first-4" },
+                new[] { "first-2", "first-3", "first-4", "first-5" },
                 groups[2].Members.Select(unit => unit.InstanceID)
             );
-            Assert.AreEqual("first-5", groups[0].PrimaryMember.InstanceID);
+            Assert.AreEqual("first-1", groups[0].PrimaryMember.InstanceID);
             Assert.AreEqual(0, groups[0].Formation.Position.X);
         }
 
@@ -6395,6 +6395,7 @@ namespace Rebellion.Tests.Gameplay
         [TestCase("withdrawal", 253)]
         [TestCase("station", 409)]
         [TestCase("repair", 863)]
+        [TestCase("installed-weapons", 84)]
         public void CompleteTacticalCombat_Reloaded_MatchesUninterruptedBattle(
             string scenario,
             int reloadFrame
@@ -6442,6 +6443,51 @@ namespace Rebellion.Tests.Gameplay
             {
                 CreatePlanet(game, "withdrawal-home", "FNEMP1");
                 attacker.ClearPrimaryWeaponDamage();
+            }
+
+            if (scenario == "installed-weapons")
+            {
+                attacker.GetHardpoints().Clear();
+                attacker
+                    .GetHardpoints()
+                    .Add(
+                        SerializationHelper.Deserialize<Hardpoint>(
+                            @"<Hardpoint>
+                            <Position X=""0"" Y=""1"" Z=""2"" />
+                            <FacingDegrees>0</FacingDegrees>
+                            <Weapon>
+                              <WeaponType>MissileLauncher</WeaponType>
+                              <Range>300</Range>
+                              <ShotsPerVolley>3</ShotsPerVolley>
+                              <FireIntervalSeconds>0.125</FireIntervalSeconds>
+                              <MinCooldownSeconds>1.0345</MinCooldownSeconds>
+                              <MaxCooldownSeconds>1.4</MaxCooldownSeconds>
+                              <Accuracy>0.9</Accuracy>
+                              <AccuracyByTarget>
+                                <Entry><Key>CapitalShip</Key><Value>1</Value></Entry>
+                              </AccuracyByTarget>
+                              <Projectile>
+                                <Damage>5</Damage>
+                                <Speed>40</Speed>
+                                <DamageMultiplierByTarget>
+                                  <Entry><Key>CapitalShip</Key><Value>2</Value></Entry>
+                                </DamageMultiplierByTarget>
+                              </Projectile>
+                            </Weapon>
+                          </Hardpoint>"
+                        )
+                    );
+                CapitalShip defender = planet
+                    .GetChildren<CapitalShip>(recursive: true)
+                    .Single(ship => ship != attacker);
+                defender.ShieldGenerator = SerializationHelper.Deserialize<ShieldGenerator>(
+                    @"<ShieldGenerator>
+                        <Arcs>
+                          <ShieldArc><Arc>Forward</Arc><Capacity>50</Capacity><RechargeRate>2</RechargeRate></ShieldArc>
+                          <ShieldArc><Arc>Aft</Arc><Capacity>25</Capacity><RechargeRate>1</RechargeRate></ShieldArc>
+                        </Arcs>
+                      </ShieldGenerator>"
+                );
             }
 
             const string stationID = "battle-station";
@@ -6537,7 +6583,7 @@ namespace Rebellion.Tests.Gameplay
                         );
                 }
                 AttachTrace();
-                if (scenario is "gunnery" or "carrier" or "recovery")
+                if (scenario is "gunnery" or "carrier" or "recovery" or "installed-weapons")
                     battle.SetTarget(
                         battle.GetGroup(battle.GetUnit(attacker.InstanceID)),
                         battle.Units.Single(unit => unit.Side != battle.PlayerSide)
@@ -6588,6 +6634,25 @@ namespace Rebellion.Tests.Gameplay
                                     carrier.Recoveries.Any(recovery => recovery.HoldsReservation)
                                 )
                             );
+                        if (scenario == "installed-weapons")
+                        {
+                            Assert.IsTrue(
+                                game.ActiveBattle.Resume.Commands.Any(command =>
+                                    command.Kind == ActiveBattle.CommandKind.FireWeapon
+                                    && command.HardpointIndex == 0
+                                    && command.DueMilliseconds.HasValue
+                                ),
+                                "The checkpoint must include an in-progress burst."
+                            );
+                            Assert.IsTrue(
+                                game.ActiveBattle.Resume.Commands.Any(command =>
+                                    command.Kind == ActiveBattle.CommandKind.Hit
+                                    && command.Weapon == HardpointWeaponType.MissileLauncher
+                                    && command.DueMilliseconds.HasValue
+                                ),
+                                "The checkpoint must include a missile still in flight."
+                            );
+                        }
                         string xml = SerializationHelper.Serialize(game.ActiveBattle);
                         game.ActiveBattle = SerializationHelper.Deserialize<ActiveBattle>(xml);
                         commands = CreateTacticalCommands(game);
@@ -6602,7 +6667,12 @@ namespace Rebellion.Tests.Gameplay
                     }
                     if (
                         frame == 1800
-                        && scenario is "carrier" or "gunnery" or "recovery" or "repair"
+                        && scenario
+                            is "carrier"
+                                or "gunnery"
+                                or "recovery"
+                                or "repair"
+                                or "installed-weapons"
                     )
                         battle.RequestImmediateResult();
                     battle.Advance(50);

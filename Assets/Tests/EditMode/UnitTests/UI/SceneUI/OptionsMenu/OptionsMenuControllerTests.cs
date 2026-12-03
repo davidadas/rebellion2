@@ -49,7 +49,11 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         [SetUp]
         public void SetUp()
         {
+            _dirtyCount = 0;
             _failNextDirty = false;
+            _loadResult = false;
+            _menuOpenWhenLoadCalled = false;
+            _loadedFileName = null;
             _saveCompletion = null;
             _loadCompletion = null;
             _saveRequests = 0;
@@ -125,7 +129,8 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             badge.onClick.Invoke();
             _controller.RenderWindows();
             Assert.IsTrue(
-                view.GetComponentsInChildren<TextMeshProUGUI>(true).Any(text => text.text == "...")
+                view.GetComponentsInChildren<TextMeshProUGUI>(true)
+                    .Any(text => text.text == "Press key")
             );
             Assert.IsTrue(_controller.TryCancel());
             Assert.IsTrue(_controller.IsOpen);
@@ -144,7 +149,7 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
                     .GetInputManager()
                     .Asset.FindAction("Strategy/ShowTroopers", true);
                 oldAction.ApplyBindingOverride(0, "<Keyboard>/t");
-                OptionsMenuView view = OpenAndRender(OptionsMenuTab.Controls);
+                OptionsMenuView view = OpenStrategyControls();
                 TextMeshProUGUI label = view.GetComponentsInChildren<TextMeshProUGUI>(true)
                     .Single(text => text.text == "Increase Game Speed");
                 string row = label.name.Substring("BindingAction".Length);
@@ -180,7 +185,7 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
                 badge.onClick.Invoke();
                 _controller.RenderWindows();
                 Assert.AreEqual(
-                    "...",
+                    "Press key",
                     view.GetComponentsInChildren<TextMeshProUGUI>(true)
                         .Single(text => text.name == "BindingPrimaryKey" + row)
                         .text
@@ -208,6 +213,61 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             Assert.AreEqual(1, _windowManager.Windows.Count);
             Assert.IsTrue(view.gameObject.activeSelf);
             Assert.GreaterOrEqual(_dirtyCount, 1);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void Open_SavedGamePermission_ControlsLoadingFromTheWindow(bool allowSaveLoad)
+        {
+            _saveGameManager.SaveGameData(CreateGame(), "existing_save", "Existing Save");
+            _controller.Dispose();
+            _controller = CreateController(GetPrefab(), allowSaveLoad: allowSaveLoad);
+            OptionsMenuView view = OpenAndRender(OptionsMenuTab.SaveLoad);
+            view.GetComponentsInChildren<Button>(true)
+                .Single(button => button.name == "SlotRow0")
+                .onClick.Invoke();
+            _controller.RenderWindows();
+
+            view.GetComponentsInChildren<Button>(true)
+                .Single(button => button.name == "LoadIcon")
+                .onClick.Invoke();
+
+            Assert.AreEqual(allowSaveLoad ? "existing_save" : null, _loadedFileName);
+        }
+
+        [Test]
+        public void Open_SaveLoadUnavailable_PreventsSavedGameMutations()
+        {
+            _saveGameManager.SaveGameData(CreateGame(), "existing_save", "Existing Save");
+            _bootstrap.GetGameSessionManager().StartGame(CreateGame());
+            _controller.Dispose();
+            _controller = CreateController(GetPrefab(), allowSaveLoad: false);
+            OptionsMenuView view = OpenAndRender(OptionsMenuTab.SaveLoad);
+            Button load = view.GetComponentsInChildren<Button>(true)
+                .Single(button => button.name == "LoadIcon");
+            Button save = view.GetComponentsInChildren<Button>(true)
+                .Single(button => button.name == "SaveIcon");
+            Button row = view.GetComponentsInChildren<Button>(true)
+                .Single(button => button.name == "SlotRow0");
+            Button delete = view.GetComponentsInChildren<Button>(true)
+                .Single(button => button.name == "SlotDelete0");
+            TMP_InputField rename = view.GetComponentsInChildren<TMP_InputField>(true)
+                .Single(field => field.name == "SlotRenameField");
+
+            row.onClick.Invoke();
+            delete.onClick.Invoke();
+            rename.onEndEdit.Invoke("Changed Save");
+            load.onClick.Invoke();
+            save.onClick.Invoke();
+
+            Assert.IsFalse(load.interactable);
+            Assert.IsFalse(save.interactable);
+            Assert.IsFalse(delete.interactable);
+            Assert.IsNull(_loadedFileName);
+            Assert.AreEqual(
+                "Existing Save",
+                _saveGameManager.GetSavedGames().Single().Metadata.SaveDisplayName
+            );
         }
 
         [Test]
@@ -310,7 +370,7 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
 
             tabs[(int)OptionsMenuTab.Controls].onClick.Invoke();
             _controller.RenderWindows();
-            Assert.IsTrue(GetField<GameObject>(view, "_controlsPage").activeSelf);
+            Assert.IsTrue(view.Controls.gameObject.activeSelf);
 
             tabs[(int)OptionsMenuTab.Mods].onClick.Invoke();
             _controller.RenderWindows();
@@ -635,27 +695,22 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             Assert.IsEmpty(GetField<HashSet<string>>(_controller, "_selectedDisabledModIDs"));
         }
 
-        [Test]
-        public void HandleGameplayToggle_SavedAutomaticPausingState_TogglesOption()
+        [TestCase(UserGameplayOption.PauseAfterEnemyBombardment)]
+        [TestCase(UserGameplayOption.EnableTacticalCombat)]
+        public void HandleGameplayToggle_OptionClicked_TogglesOption(UserGameplayOption option)
         {
             OptionsMenuView view = OpenAndRender();
-            bool initiallyPaused = _bootstrap
-                .GetUserSettingsManager()
-                .Settings.Gameplay.PauseAfterEnemyBombardment;
+            UserGameplaySettings gameplay = _bootstrap.GetUserSettingsManager().Settings.Gameplay;
+            bool wasEnabled = gameplay.IsEnabled(option);
             OptionsToggleRowView gameplayRow = GetField<OptionsToggleRowView[]>(
                     view,
                     "_gameplayRows"
                 )
-                .Single(row =>
-                    row.OptionIndex == (int)UserGameplayOption.PauseAfterEnemyBombardment
-                );
+                .Single(row => row.OptionIndex == (int)option);
 
             GetField<Button>(gameplayRow, "_button").onClick.Invoke();
 
-            Assert.AreEqual(
-                !initiallyPaused,
-                _bootstrap.GetUserSettingsManager().Settings.Gameplay.PauseAfterEnemyBombardment
-            );
+            Assert.AreEqual(!wasEnabled, gameplay.IsEnabled(option));
         }
 
         [Test]
@@ -1625,11 +1680,13 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         /// </summary>
         /// <param name="prefab">The Options prefab.</param>
         /// <param name="showModsTab">Whether the controller exposes content management.</param>
+        /// <param name="allowSaveLoad">Whether the owning interaction permits saved-game operations.</param>
         /// <param name="getSavedGames">The injected save visibility query.</param>
         /// <returns>The created controller.</returns>
         private OptionsMenuController CreateController(
             OptionsMenuView prefab,
             bool showModsTab = true,
+            bool allowSaveLoad = true,
             Func<IReadOnlyList<SaveGameEntry>> getSavedGames = null
         )
         {
@@ -1669,7 +1726,8 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
                 },
                 _saveGameManager,
                 showModsTab,
-                getSavedGames
+                getSavedGames,
+                allowSaveLoad
             );
         }
 
@@ -1779,12 +1837,25 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         /// <returns>The settings view after recovery has rendered.</returns>
         private OptionsMenuView CreateFailedRebindView()
         {
-            OptionsMenuView view = OpenAndRender(OptionsMenuTab.Controls);
+            OptionsMenuView view = OpenStrategyControls();
             _failNextDirty = true;
             LogAssert.Expect(LogType.Error, new Regex("Shortcut rebinding failed:"));
             GetRebindBadge(view, "Increase Game Speed").onClick.Invoke();
             InputSystem.Update();
             _controller.RenderWindows();
+            return view;
+        }
+
+        /// <summary>
+        /// Opens strategy bindings through the Controls scope button.
+        /// </summary>
+        /// <returns>The active Options view.</returns>
+        private OptionsMenuView OpenStrategyControls()
+        {
+            OptionsMenuView view = OpenAndRender(OptionsMenuTab.Controls);
+            view.GetComponentsInChildren<Button>(true)
+                .Single(button => button.name == "StrategyControlsTab")
+                .onClick.Invoke();
             return view;
         }
 

@@ -13,6 +13,7 @@ namespace Rebellion.Tests.UserSettings
             settings.Gameplay.PauseAfterEnemyBombardment = true;
             settings.Gameplay.DisableBriefings = true;
             settings.Gameplay.PauseWhenSpaceBattleBegins = true;
+            settings.Gameplay.EnableTacticalCombat = true;
             settings.UserInterface.ShowIdleBar = true;
             settings.UserInterface.KeepIdleBarOpen = true;
             settings.UserInterface.ShowUnitCardStats = true;
@@ -29,6 +30,7 @@ namespace Rebellion.Tests.UserSettings
             Assert.IsTrue(restored.Gameplay.PauseAfterEnemyBombardment);
             Assert.IsTrue(restored.Gameplay.DisableBriefings);
             Assert.IsTrue(restored.Gameplay.PauseWhenSpaceBattleBegins);
+            Assert.IsTrue(restored.Gameplay.EnableTacticalCombat);
             Assert.IsTrue(restored.UserInterface.ShowIdleBar);
             Assert.IsTrue(restored.UserInterface.KeepIdleBarOpen);
             Assert.IsTrue(restored.UserInterface.ShowUnitCardStats);
@@ -75,11 +77,12 @@ namespace Rebellion.Tests.UserSettings
         }
 
         [Test]
-        public void JsonUtility_OmittedMissionOddsPreference_DefaultsEnabled()
+        public void JsonUtility_OmittedGameplayPreferences_UseDefaults()
         {
             UserGameplaySettings settings = JsonUtility.FromJson<UserGameplaySettings>("{}");
 
             Assert.IsTrue(settings.ShowMissionOdds);
+            Assert.IsFalse(settings.IsEnabled(UserGameplayOption.EnableTacticalCombat));
         }
 
         [Test]

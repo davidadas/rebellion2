@@ -61,6 +61,7 @@ namespace Rebellion.Tactical
                 is not (
                     TacticalCombatSelectionKind.SingleObject
                     or TacticalCombatSelectionKind.MultipleObjects
+                    or TacticalCombatSelectionKind.CapitalShips
                     or TacticalCombatSelectionKind.ObjectGroup
                     or TacticalCombatSelectionKind.FighterGroup
                     or TacticalCombatSelectionKind.StationTarget
@@ -138,6 +139,31 @@ namespace Rebellion.Tactical
             _inspected = unit;
             if (Kind == TacticalCombatSelectionKind.SingleObject)
                 _members.Add(unit);
+        }
+
+        /// <summary>
+        /// Replaces the current selection with the surviving eligible capital ships.
+        /// </summary>
+        /// <param name="ships">Requested capital ships.</param>
+        private void SelectCapitalShips(CombatUnit[] ships)
+        {
+            if (!_session.IsSideDirectControlEnabled(_side))
+                return;
+            CombatUnit[] members = ships
+                .Where(CanSelectCapitalShip)
+                .OrderBy(unit => (uint)unit.Index)
+                .ToArray();
+            if (members.Length == 0)
+                Clear();
+            else if (members.Length == 1)
+                Inspect(members[0]);
+            else
+            {
+                Replace(TacticalCombatSelectionKind.CapitalShips);
+                _members.AddRange(members);
+                _primary = members[0];
+                _inspected = _primary;
+            }
         }
 
         /// <summary>
@@ -233,9 +259,13 @@ namespace Rebellion.Tactical
                     _groups.Add(group);
                 }
             }
-            else if (Kind == TacticalCombatSelectionKind.MultipleObjects)
+            else if (IsMultiSelection)
             {
-                _members.RemoveAll(unit => !IsDisplayObject(unit));
+                bool capitalShips = Kind == TacticalCombatSelectionKind.CapitalShips;
+                if (capitalShips)
+                    _members.RemoveAll(unit => !CanSelectCapitalShip(unit));
+                else
+                    _members.RemoveAll(unit => !IsDisplayObject(unit));
                 if (_members.Count < 2)
                 {
                     CombatUnit unit = _members.FirstOrDefault();
@@ -247,6 +277,18 @@ namespace Rebellion.Tactical
                     return;
                 }
                 _primary = _members[0];
+                if (!_members.Contains(_inspected))
+                    _inspected = _primary;
+                foreach (CombatUnit unit in _members)
+                {
+                    TacticalCombatGroup group = _session.GetRequestedGroup(unit);
+                    if (
+                        group != null
+                        && (capitalShips || group.RequestedMembers.Count == 1)
+                        && !_groups.Contains(group)
+                    )
+                        _groups.Add(group);
+                }
             }
             else if (
                 Kind == TacticalCombatSelectionKind.EnemyInspection
@@ -286,6 +328,11 @@ namespace Rebellion.Tactical
         private void RefreshNotification()
         {
             if (
+                _session.IsSynchronized
+                && (!_session.IsRefreshingSynchronizedPresentation || _side != _session.PlayerSide)
+            )
+                return;
+            if (
                 _notification != 0
                 && (!_session.Audio.Notifications.IsActive(_notification) || _session.IsPaused)
             )
@@ -300,6 +347,7 @@ namespace Rebellion.Tactical
                 : Kind
                     is TacticalCombatSelectionKind.ObjectGroup
                         or TacticalCombatSelectionKind.MultipleObjects
+                        or TacticalCombatSelectionKind.CapitalShips
                     ? _inspected
                 : Kind == TacticalCombatSelectionKind.FighterGroup ? Group.Members.FirstOrDefault()
                 : null;
@@ -315,6 +363,11 @@ namespace Rebellion.Tactical
         /// <returns>The scheduler-owned loop handle, or zero when the selected bank is silent.</returns>
         private uint EnqueueSelectedNotification(CombatUnit unit)
         {
+            if (
+                _session.IsSynchronized
+                && (!_session.IsRefreshingSynchronizedPresentation || _side != _session.PlayerSide)
+            )
+                return 0;
             int message =
                 unit.IsFighter ? (_session.GetSide(unit.Side).FactionIndex == 0 ? 22 : 21)
                 : !(unit.MaximumHull >= 1100) ? 25

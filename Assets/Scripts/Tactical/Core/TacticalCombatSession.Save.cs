@@ -12,6 +12,7 @@ namespace Rebellion.Tactical
         internal bool CanCaptureForSave =>
             _battle != null
             && _random is LinearCongruentialRandomProvider
+            && !IsSynchronized
             && !IsArriving
             && !IsComplete
             && PendingAttackRunMovie == null;
@@ -213,6 +214,19 @@ namespace Rebellion.Tactical
             _pendingAttackOrders.UnionWith(
                 state.PendingAttackGroupIDs.Select(id => _groupsByID[id])
             );
+            // Older saves omitted attack orders that had already assigned their first target.
+            foreach (TacticalCombatGroup group in _groupsByID.Values)
+                if (
+                    HasCategoryAttackOrder(group)
+                    && !_pendingAttackOrders.Contains(group)
+                    && !state.Commands.Exists(command =>
+                        command.Kind == CommandKind.Target
+                        && !command.Append
+                        && command.GroupID == group.ID
+                    )
+                )
+                    _pendingAttackOrders.Add(group);
+
             foreach (ActiveBattle.CarrierState carrier in state.Carriers)
                 _carriers[carrier.UnitID].RestoreState(carrier, GetUnit, _recoveries);
             foreach (CombatUnit unit in _units)
@@ -291,7 +305,7 @@ namespace Rebellion.Tactical
             else
                 QueueCommandAt(state.Iteration, command);
             if (kind is CommandKind.TractorLock or CommandKind.TractorUnlock)
-                _tractorCommandsPending.Add(source);
+                source.TractorCommandPending = true;
         }
     }
 }

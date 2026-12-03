@@ -189,6 +189,7 @@ do_lint() {
             Rebellion.Content
             Rebellion.Generation
             Rebellion.Analytics
+            Rebellion.Tactical.Core
             Rebellion.Gameplay
             Rebellion.AI
             Rebellion.Sessions
@@ -210,6 +211,15 @@ do_lint() {
                 "${extra_args[@]}"
         done
         echo ""
+        if [ -f ContentPackEditorAssembly.csproj ]; then
+            echo "=== ContentPackEditorAssembly ==="
+            dotnet build ContentPackEditorAssembly.csproj \
+                --no-dependencies \
+                -maxcpucount:1 \
+                -verbosity:normal \
+                "${extra_args[@]}"
+            echo ""
+        fi
         for test_project in UnitTests.csproj PlayModeTests.csproj NativeAudit.csproj; do
             if [ ! -f "$test_project" ]; then
                 continue

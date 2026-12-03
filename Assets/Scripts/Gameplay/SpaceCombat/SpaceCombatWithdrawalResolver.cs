@@ -149,33 +149,6 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Places surviving fighters aboard reserved carriers after releasing reassigned bays.
-        /// </summary>
-        /// <param name="assignments">The reserved fighter-to-carrier assignments.</param>
-        internal void ApplyFighterRecovery(
-            IReadOnlyDictionary<Starfighter, CapitalShip> assignments
-        )
-        {
-            if (assignments == null)
-                return;
-
-            List<KeyValuePair<Starfighter, CapitalShip>> transfers = assignments
-                .Where(assignment =>
-                    !ReferenceEquals(
-                        assignment.Key.GetParentOfType<CapitalShip>(),
-                        assignment.Value
-                    )
-                )
-                .ToList();
-            foreach (KeyValuePair<Starfighter, CapitalShip> assignment in transfers)
-                _game.DetachNode(assignment.Key);
-            foreach (KeyValuePair<Starfighter, CapitalShip> assignment in transfers)
-            {
-                _game.AttachNode(assignment.Key, assignment.Value);
-            }
-        }
-
-        /// <summary>
         /// Reconciles tactical withdrawal candidates with reserved strategic movement.
         /// </summary>
         /// <param name="result">The combat result receiving reconciled outcomes.</param>

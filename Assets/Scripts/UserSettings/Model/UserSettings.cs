@@ -34,6 +34,7 @@ public sealed class UserSettings
         UserInterface.Normalize();
         Audio.Normalize();
         Video.Normalize();
+        Input.Normalize();
         Content.Normalize();
         Analytics.Normalize();
     }

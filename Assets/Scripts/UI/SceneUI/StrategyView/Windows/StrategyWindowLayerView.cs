@@ -105,6 +105,8 @@ public sealed class StrategyWindowLayerView : MonoBehaviour
 
     internal OptionsMenuView OptionsMenuWindowPrefab => _optionsMenuWindowPrefab;
 
+    internal Color ModalBackgroundDimColor => modalBackgroundDimImage.color;
+
     internal Vector2Int ConstructionWindowOffset => constructionWindowOffset;
 
     internal int ItemDragStartDistance => itemDragStartDistance;

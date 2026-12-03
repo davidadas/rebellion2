@@ -6,6 +6,7 @@ using Rebellion.Content;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Results;
 using Rebellion.Game.ShipComponents;
+using Rebellion.Tactical.Synchronization;
 using Rebellion.Util.Random;
 using CommandKind = Rebellion.Game.Combat.ActiveBattle.CommandKind;
 
@@ -34,7 +35,6 @@ namespace Rebellion.Tactical
 
         // Index the carriers' recovery assignments by fighter for queued commands and movement.
         private readonly Dictionary<CombatUnit, TacticalCombatCarrier.Recovery> _recoveries = new();
-        private readonly HashSet<CombatUnit> _tractorCommandsPending = new();
         private readonly Dictionary<
             CombatUnit,
             SortedDictionary<uint, CombatUnit>
@@ -48,7 +48,6 @@ namespace Rebellion.Tactical
         private readonly Vector3[] _centers = new Vector3[2];
         private readonly HashSet<TacticalCombatGroup> _pendingManeuvers = new();
         private readonly HashSet<TacticalCombatGroup> _pendingAttackOrders = new();
-        private readonly List<TacticalCombatGroup> _completedAttackOrders = new();
         private readonly TacticalCombatMotion _motion = new();
         private readonly TacticalCombatSide[] _sides;
         private readonly TacticalCombatTargeting _targeting;
@@ -83,7 +82,10 @@ namespace Rebellion.Tactical
         public TacticalCombatAudio Audio { get; }
         public TacticalCombatSelection Selection { get; }
         internal TacticalCombatTargeting Targeting => _targeting;
-        public int SystemTime => unchecked((int)_clockState.SystemTime);
+        public int SystemTime =>
+            _synchronizationReplica
+                ? _synchronizedSystemTime
+                : unchecked((int)_clockState.SystemTime);
         public bool IsComplete { get; private set; }
         public bool IsArriving => _arrival?.IsComplete == false;
         public bool WasRestored { get; }
@@ -94,12 +96,19 @@ namespace Rebellion.Tactical
             get => _userPaused || _moviePauses > 0;
             set
             {
-                if (!value && _resumePaused)
+                if (
+                    !RequestSynchronizedCommand(
+                        new() { Kind = TacticalCombatCommandKind.Pause, Paused = value }
+                    )
+                )
                 {
-                    _resumePaused = false;
-                    _scheduler?.RebaseClock();
+                    if (!value && _resumePaused)
+                    {
+                        _resumePaused = false;
+                        _scheduler?.RebaseClock();
+                    }
+                    _userPaused = value;
                 }
-                _userPaused = value;
             }
         }
         public TacticalCombatMovieRequest PendingAttackRunMovie { get; private set; }
@@ -138,7 +147,8 @@ namespace Rebellion.Tactical
         /// Gets whether the player can hand the surviving encounter to automatic resolution.
         /// </summary>
         public bool CanRequestImmediateResult =>
-            !IsComplete
+            !IsSynchronized
+            && !IsComplete
             && !IsArriving
             && !_completionStarted
             && PendingAttackRunMovie == null
@@ -473,7 +483,7 @@ namespace Rebellion.Tactical
             /// <param name="run">The optional fighter attack sequence.</param>
             /// <param name="runState">The requested fighter attack phase.</param>
             /// <param name="value">The requested group behavior.</param>
-            /// <param name="position">The requested navigation point.</param>
+            /// <param name="position">The navigation point or firing position relative to the target.</param>
             public Command(
                 CommandKind kind,
                 CombatUnit source,

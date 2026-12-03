@@ -99,7 +99,11 @@ namespace Rebellion.Tests.Game.Combat
                 }
             );
 
-            battle.Resume = new ActiveBattle.ResumeState { WeaponTimeMilliseconds = 12.5 };
+            CombatUnit combatant = battle.GetCombatant("ship");
+            combatant.TractorCommandPending = true;
+            combatant.MovementDelay = 1e-9f;
+            battle.Resume = new ActiveBattle.ResumeState();
+            battle.Resume.Groups.Add(new ActiveBattle.GroupState { PrimaryTargetLost = true });
             battle.Resume.Commands.Add(
                 new ActiveBattle.CommandState
                 {
@@ -119,7 +123,9 @@ namespace Rebellion.Tests.Game.Combat
             Assert.IsNotNull(restoredCombatant);
             Assert.AreEqual("planet", restored.PlanetInstanceID);
             Assert.AreEqual(75, ((CapitalShip)restoredCombatant.Unit).CurrentHullStrength);
-            Assert.AreEqual(12.5, restored.Resume.WeaponTimeMilliseconds);
+            Assert.IsTrue(restoredCombatant.TractorCommandPending);
+            Assert.AreEqual(combatant.MovementDelay, restoredCombatant.MovementDelay);
+            Assert.IsTrue(restored.Resume.Groups[0].PrimaryTargetLost);
             CollectionAssert.AreEqual(
                 new[] { 1, 4 },
                 restored.Resume.Commands[0].BatteryMountIndices

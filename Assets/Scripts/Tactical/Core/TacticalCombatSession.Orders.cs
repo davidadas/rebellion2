@@ -1,13 +1,138 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Results;
+using Rebellion.Tactical.Synchronization;
 using CommandKind = Rebellion.Game.Combat.ActiveBattle.CommandKind;
 
 namespace Rebellion.Tactical
 {
     public sealed partial class TacticalCombatSession
     {
+        /// <summary>
+        /// Gives selected formations a shared target and separate firing positions.
+        /// </summary>
+        /// <param name="groups">Selected formations receiving the shared attack order.</param>
+        /// <param name="target">Hostile capital ship being targeted.</param>
+        internal void SetCoordinatedTarget(
+            IReadOnlyList<TacticalCombatGroup> groups,
+            CombatUnit target
+        )
+        {
+            TacticalCombatEngagement engagement = new();
+            List<(TacticalCombatGroup Group, float Range)> formations = new();
+            foreach (TacticalCombatGroup group in groups)
+            {
+                SetOrder(group, TacticalCombatOrder.None);
+                if (group.CloseAttack)
+                    continue;
+                engagement.Update(group.RequestedMembers, target, false);
+                if (engagement.FiringPositionRange > 0)
+                    formations.Add((group, engagement.FiringPositionRange));
+            }
+            Dictionary<TacticalCombatGroup, Vector3> positions = GetFiringPositions(
+                formations,
+                target.Position
+            );
+            foreach (TacticalCombatGroup group in groups)
+                SetTarget(group, target, false, positions.GetValueOrDefault(group));
+        }
+
+        /// <summary>
+        /// Spreads formations with a shared target across the approach space.
+        /// </summary>
+        /// <param name="formations">Eligible formations and their firing distances.</param>
+        /// <param name="target">World position of the shared target.</param>
+        /// <returns>Target-relative positions for formations that can share an approach.</returns>
+        private static Dictionary<TacticalCombatGroup, Vector3> GetFiringPositions(
+            List<(TacticalCombatGroup Group, float Range)> formations,
+            Vector3 target
+        )
+        {
+            Dictionary<TacticalCombatGroup, Vector3> positions = new();
+            if (formations.Count < 2)
+                return positions;
+
+            Vector3 center = Vector3.Zero;
+            foreach (var entry in formations)
+                center += entry.Group.Formation.Position;
+            center /= formations.Count;
+            Vector3 bearing = center - target;
+            bearing.Y = 0;
+            if (bearing == Vector3.Zero)
+                return positions;
+            bearing = Vector3.Normalize(bearing);
+            if (
+                formations.Any(entry =>
+                    Vector3.Dot(entry.Group.Formation.Position - target, bearing) < 0
+                )
+            )
+                return positions;
+
+            Vector3 across = Vector3.Cross(Vector3.UnitY, bearing);
+            float horizontalSpread = formations.Max(entry =>
+                Math.Abs(Vector3.Dot(entry.Group.Formation.Position - center, across))
+            );
+            float verticalSpread = formations.Max(entry =>
+                Math.Abs(entry.Group.Formation.Position.Y - center.Y)
+            );
+            bool vertical = verticalSpread > horizontalSpread;
+            Vector3 axis = vertical ? Vector3.UnitY : across;
+            var ordered = formations
+                .Select(entry =>
+                    (
+                        entry.Group,
+                        entry.Range,
+                        Preferred: Vector3.Dot(entry.Group.Formation.Position - center, axis)
+                    )
+                )
+                .OrderBy(entry => entry.Preferred)
+                .ThenBy(entry => entry.Group.ID)
+                .ToArray();
+
+            float[] offsets = new float[ordered.Length];
+            float lastEdge = float.NegativeInfinity;
+            double totalShift = 0;
+            for (int index = 0; index < ordered.Length; index++)
+            {
+                var entry = ordered[index];
+                float halfSpan = entry.Group.Formation.GetHalfSpan(vertical) + 0.75f;
+                float offset = Math.Max(entry.Preferred, lastEdge + halfSpan);
+                offsets[index] = offset;
+                lastEdge = offset + halfSpan;
+                totalShift += offset - entry.Preferred;
+            }
+
+            float centerShift = (float)(totalShift / ordered.Length);
+            float scale = 1;
+            bool duplicatePosition = false;
+            HashSet<(float Range, float Offset)> occupied = new();
+            for (int index = 0; index < ordered.Length; index++)
+            {
+                float offset = offsets[index] - centerShift;
+                float distance = Math.Abs(offset);
+                float limit = 0.75f * ordered[index].Range;
+                if (distance > limit)
+                    scale = Math.Min(scale, limit / distance);
+                if (!occupied.Add((ordered[index].Range, Math.Clamp(offset, -limit, limit))))
+                    duplicatePosition = true;
+            }
+
+            // Compress the spread together if the firing radius would put two groups in one spot.
+            for (int index = 0; index < ordered.Length; index++)
+            {
+                var entry = ordered[index];
+                float offset = offsets[index] - centerShift;
+                float limit = 0.75f * entry.Range;
+                offset = duplicatePosition ? offset * scale : Math.Clamp(offset, -limit, limit);
+                float depth = MathF.Sqrt(entry.Range * entry.Range - offset * offset);
+                positions.Add(entry.Group, bearing * depth + axis * offset);
+            }
+            return positions;
+        }
+
         /// <summary>
         /// Checks withdrawal eligibility against the live battle's gravity wells and movement systems.
         /// </summary>
@@ -177,6 +302,7 @@ namespace Rebellion.Tactical
         /// <returns>Whether the target resolves within this encounter.</returns>
         public bool FireSuperlaser(CombatUnit target)
         {
+            RequireSimulationAuthority();
             if (
                 BattleStation == null
                 || target == null
@@ -198,22 +324,12 @@ namespace Rebellion.Tactical
         /// <returns>Whether withdrawal was started.</returns>
         public bool BeginWithdrawal(CombatSide side)
         {
+            RequireSimulationAuthority();
             if (!CanWithdraw(side))
                 return false;
             ApplyWithdrawal(side);
             return true;
         }
-
-        /// <summary>
-        /// Checks whether a side currently has direct command authority.
-        /// </summary>
-        /// <param name="side">The faction being inspected.</param>
-        /// <returns>Whether the side can issue direct battle orders.</returns>
-        public bool IsSideDirectControlEnabled(CombatSide side) =>
-            side is CombatSide.Attacker or CombatSide.Defender
-            && !_directCommandsSuspended
-            && !IsArriving
-            && !GetSide(side).IsAutomated;
 
         /// <summary>
         /// Suspends direct player orders while preserving camera and inspection ownership.
@@ -228,7 +344,7 @@ namespace Rebellion.Tactical
         {
             TacticalCombatSide state = GetSide(side);
             state.BeginWithdrawal();
-            if (side == PlayerSide)
+            if (side == PlayerSide || _synchronizationAuthority)
                 EnqueueFactionNotification(side, state.FactionIndex == 0 ? 143 : 269);
             PrepareWithdrawalGroups(side);
             state.SelectWithdrawalDelay(BattleStation?.IsOperational == true);
@@ -252,7 +368,7 @@ namespace Rebellion.Tactical
                     SetOrder(group, TacticalCombatOrder.Withdraw);
                     continue;
                 }
-                if (side == PlayerSide)
+                if (side == PlayerSide || _synchronizationAuthority)
                     ClearGroupCategories(group);
                 if (group.Members.Count == 0)
                     continue;
@@ -275,7 +391,10 @@ namespace Rebellion.Tactical
                 TacticalCombatGroup applied = GetGroup(unit);
                 if (applied != null)
                 {
-                    if (applied.Side == PlayerSide && !HasUntrackedRequestedOwner(unit))
+                    if (
+                        (applied.Side == PlayerSide || _synchronizationAuthority)
+                        && !HasUntrackedRequestedOwner(unit)
+                    )
                         ClearGroupCategories(applied);
                     RemoveGroupMember(applied, unit);
                 }
@@ -295,7 +414,15 @@ namespace Rebellion.Tactical
             if (requested == null)
                 return false;
             for (int category = 0; category < 8; category++)
-                if (ReferenceEquals(_objectGroups[(int)PlayerSide, category], requested))
+                if (
+                    ReferenceEquals(
+                        _objectGroups[
+                            (int)(_synchronizationAuthority ? unit.Side : PlayerSide),
+                            category
+                        ],
+                        requested
+                    )
+                )
                     return false;
             return true;
         }
@@ -318,6 +445,7 @@ namespace Rebellion.Tactical
         /// <param name="order">The requested behavior.</param>
         public void SetOrder(TacticalCombatGroup group, TacticalCombatOrder order)
         {
+            RequireSimulationAuthority();
             if (
                 !_groupsByID.TryGetValue(group.ID, out TacticalCombatGroup existing)
                 || !ReferenceEquals(existing, group)
@@ -348,6 +476,16 @@ namespace Rebellion.Tactical
         }
 
         /// <summary>
+        /// Checks for a command category that should acknowledge its attack order.
+        /// </summary>
+        /// <param name="group">Group receiving a target order.</param>
+        /// <returns>Whether the group belongs to such a category.</returns>
+        private static bool HasCategoryAttackOrder(TacticalCombatGroup group) =>
+            group.ActiveOrder
+                is TacticalCombatOrder.AttackFighters
+                    or TacticalCombatOrder.AttackCapitalShips;
+
+        /// <summary>
         /// Applies a delayed group behavior and its recovery or attack-run lifecycle changes.
         /// </summary>
         /// <param name="group">The registered group.</param>
@@ -370,11 +508,7 @@ namespace Rebellion.Tactical
                 ClearGroupCategories(group);
             _pendingManeuvers.Remove(group);
             _pendingAttackOrders.Remove(group);
-            if (
-                order
-                is TacticalCombatOrder.AttackFighters
-                    or TacticalCombatOrder.AttackCapitalShips
-            )
+            if (HasCategoryAttackOrder(group))
                 _pendingAttackOrders.Add(group);
             if (
                 order
@@ -412,6 +546,8 @@ namespace Rebellion.Tactical
             run.UnitDestroyed += Destroy;
             run.UnitParticipationChanged += _spatial.Update;
             run.NotificationRequested += RequestAttackRunNotification;
+            if (_synchronizationAuthority)
+                run.ConfigureSynchronizedNotifications(RouteSynchronizedAttackNotification);
             group.AttackRun = run;
             return run;
         }
@@ -448,6 +584,7 @@ namespace Rebellion.Tactical
             run.UnitDestroyed -= Destroy;
             run.UnitParticipationChanged -= _spatial.Update;
             run.NotificationRequested -= RequestAttackRunNotification;
+            run.ConfigureSynchronizedNotifications(null);
         }
 
         /// <summary>
@@ -461,6 +598,13 @@ namespace Rebellion.Tactical
             _moviePauses++;
             TacticalCombatMovieRequest request = new(run, CompleteAttackRunMovie);
             PendingAttackRunMovie = request;
+            if (_synchronizationAuthority)
+            {
+                _synchronizedMovieID++;
+                RecordSynchronizedEvent(
+                    new() { Kind = TacticalCombatEventKind.Movie, MovieID = _synchronizedMovieID }
+                );
+            }
             bool notificationsEnabled = Audio.Notifications.Enabled;
             Audio.Notifications.Enabled = false;
             try

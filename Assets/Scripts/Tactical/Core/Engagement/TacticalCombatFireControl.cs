@@ -1050,18 +1050,13 @@ namespace Rebellion.Tactical
         }
 
         /// <summary>
-        /// Gets the rounded per-mount scalar used before recharge and mount count are applied.
+        /// Gets the per-mount stand-off score multiplier, including ion batteries against fighters.
         /// </summary>
         /// <param name="weapon">The battery weapon.</param>
         /// <param name="targetIsFighter">Whether the designated target is a fighter squadron.</param>
         /// <returns>The single-precision lane scalar.</returns>
-        internal static float GetRangeScalar(HardpointWeaponType weapon, bool targetIsFighter)
-        {
-            if (weapon == HardpointWeaponType.IonCannon && targetIsFighter)
-                return 0;
-            float targetScale = GetTargetScale(weapon, targetIsFighter);
-            return (float)((double)_shotScale * targetScale);
-        }
+        internal static float GetRangeScalar(HardpointWeaponType weapon, bool targetIsFighter) =>
+            (float)((double)_shotScale * GetTargetScale(weapon, targetIsFighter));
 
         /// <summary>
         /// Selects the configured lane multiplier for the target category.
