@@ -5,6 +5,8 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Xml.Linq;
+using Rebellion.Game;
 using Rebellion.Game.Messages;
 using UnityEngine;
 
@@ -274,16 +276,11 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
             view.ShowValidationDocument(catalog, issue.Section);
             return;
         }
-        ContentPackEditorField field = catalog
+        ContentPackEditorRecord record = catalog
             ?.Records.SelectMany(record => new[] { record }.Concat(record.Planets))
-            .Where(record => record.Key == source.Record.Key)
-            .SelectMany(record => record.GetFields())
-            .FirstOrDefault(candidate =>
-                candidate.Name == source.Name
-                && candidate.MemberName == source.MemberName
-                && candidate.XmlAttributeName == source.XmlAttributeName
-                && candidate.SectionPath.SequenceEqual(source.SectionPath)
-            );
+            .FirstOrDefault(record => record.Key == source.Record.Key);
+        ContentPackEditorField field =
+            record == null ? null : ResolveValidationField(record, source);
         if (field == null)
         {
             view.RenderStatus(
@@ -293,6 +290,49 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
             return;
         }
         view.ShowField(field, issue.FieldError);
+    }
+
+    /// <summary>
+    /// Resolves a validation field from the live project or the unchanged XML of a snapshot.
+    /// </summary>
+    /// <param name="record">The current record that owns the setting.</param>
+    /// <param name="source">The field reported by validation.</param>
+    /// <returns>The current editable field if its location can be resolved.</returns>
+    private static ContentPackEditorField ResolveValidationField(
+        ContentPackEditorRecord record,
+        ContentPackEditorField source
+    )
+    {
+        if (record.Element == source.Record.Element)
+            return source;
+
+        if (record.Kind == nameof(GameGenerationConfig))
+        {
+            if (
+                source.Container == null
+                || !XNode.DeepEquals(record.Element, source.Record.Element)
+            )
+                return null;
+            XElement owner = ContentEditorXmlScope.FindInCopy(
+                source.Container,
+                record.Element.Document
+            );
+            return record
+                .GetFields(owner)
+                .FirstOrDefault(candidate =>
+                    candidate.Container == owner
+                    && candidate.MemberName == source.MemberName
+                    && candidate.XmlAttributeName == source.XmlAttributeName
+                );
+        }
+        return record
+            .GetFields()
+            .FirstOrDefault(candidate =>
+                candidate.Name == source.Name
+                && candidate.MemberName == source.MemberName
+                && candidate.XmlAttributeName == source.XmlAttributeName
+                && candidate.SectionPath.SequenceEqual(source.SectionPath)
+            );
     }
 
     /// <summary>

@@ -1156,7 +1156,12 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     internal void RenderValidationIssue(ContentEditorValidationIssue issue)
     {
         RenderStatus(issue.Message, true);
-        if (packDialog.IsOpen || publishing.IsOpen || connection.IsOpen)
+        if (
+            issue.DocumentAddress == null
+            || packDialog.IsOpen
+            || publishing.IsOpen
+            || connection.IsOpen
+        )
             return;
         noticeIssue = issue;
         noticeLinkButton
@@ -1379,6 +1384,21 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     }
 
     /// <summary>
+    /// Offers to save applied project changes when validation found errors or input was rejected.
+    /// </summary>
+    /// <param name="hasUnappliedInput">Whether a draft will remain open after saving.</param>
+    /// <param name="save">The approved save operation.</param>
+    internal void ConfirmSaveWithErrors(bool hasUnappliedInput, Action save) =>
+        confirmation.Show(
+            hasUnappliedInput
+                ? "Save the applied changes? The highlighted input will stay open."
+                : "Save changes with validation errors?",
+            "Save anyway",
+            save,
+            focusCancel: true
+        );
+
+    /// <summary>
     /// Allows a rejected draft to be discarded without requiring it to become valid first.
     /// </summary>
     /// <param name="discard">The operation that explicitly discards pending edits.</param>
@@ -1394,11 +1414,13 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <param name="reload">The action that accepts the version on disk.</param>
     /// <param name="overwrite">The action that writes the editor version, if allowed.</param>
     /// <param name="discarding">Whether the user has already chosen to discard editor edits.</param>
+    /// <param name="hasUnappliedInput">Whether loading disk would discard a pending editor input.</param>
     internal void ConfirmFileConflict(
         string file,
         Action reload,
         Action overwrite = null,
-        bool discarding = false
+        bool discarding = false,
+        bool hasUnappliedInput = false
     )
     {
         string message = $"The editor and disk have different versions of this file.\n\n{file}";
@@ -1411,6 +1433,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             overwrite == null ? null : "Overwrite with edits",
             overwrite,
             title: "File changed on disk",
+            noteText: hasUnappliedInput
+                ? "Loading the disk version discards the highlighted input."
+                : null,
             focusCancel: true
         );
     }
@@ -1965,14 +1990,18 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     }
 
     /// <summary>
-    /// Displays every rejected authored field from one completed structural validation pass.
+    /// Displays the validation issues and how to reach each affected setting.
     /// </summary>
     /// <param name="issues">The rejected fields and their contextual messages.</param>
-    internal void RenderValidationErrors(IReadOnlyList<ContentEditorValidationIssue> issues)
+    /// <param name="projectSaved">Whether the project was saved with these errors.</param>
+    internal void RenderValidationErrors(
+        IReadOnlyList<ContentEditorValidationIssue> issues,
+        bool projectSaved = false
+    )
     {
         string count =
             issues.Count == 1 ? "1 validation error." : $"{issues.Count} validation errors.";
-        RenderStatus(count, true);
+        RenderStatus(projectSaved ? "Project saved with " + count : count, true);
         validationList.Show(issues, issue => ValidationIssueRequested?.Invoke(issue));
         validationToggleButton.gameObject.SetActive(true);
         SetValidationIssuesExpanded(true);

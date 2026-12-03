@@ -219,11 +219,13 @@ internal static class ContentPackEditorExporter
     /// <param name="project">The working project, including unsaved edits.</param>
     /// <param name="progress">The validation progress callback.</param>
     /// <param name="cancellationToken">The requested cancellation.</param>
+    /// <param name="checkStartupAndMedia">Whether to exercise campaign startup and decode media.</param>
     /// <returns>The non-blocking authoring warnings.</returns>
     internal static async Task<IReadOnlyList<string>> ValidateWorkingCopyAsync(
         ContentPackEditorProject project,
         Action<string> progress,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        bool checkStartupAndMedia = true
     )
     {
         string staging = CreateStagingDirectory(Path.GetTempPath());
@@ -253,7 +255,8 @@ internal static class ContentPackEditorExporter
                 snapshot,
                 progress,
                 cancellationToken,
-                mediaResolver
+                mediaResolver,
+                checkStartupAndMedia
             );
         }
         finally

@@ -1425,9 +1425,13 @@ public static class ContentPackEditorStorage
     /// </summary>
     /// <param name="project">The working documents to persist.</param>
     /// <param name="overwrites">The specific local file revisions approved for replacement.</param>
+    /// <param name="allowContentErrors">Whether to save the author's draft without artwork or theme upgrades.</param>
+    /// <param name="allowBaseChange">Whether saving can replace the open document set.</param>
     internal static void Save(
         ContentPackEditorProject project,
-        IReadOnlyDictionary<ContentPackEditorDocument, ContentPackEditorFileConflict> overwrites
+        IReadOnlyDictionary<ContentPackEditorDocument, ContentPackEditorFileConflict> overwrites,
+        bool allowContentErrors = false,
+        bool allowBaseChange = true
     )
     {
         ContentEditorPaths.VerifyWritableLocation(project.ContentRootPath, project.PackRootPath);
@@ -1438,7 +1442,9 @@ public static class ContentPackEditorStorage
             document.Validate();
             document.VerifyUnchangedSources(overwrites?.GetValueOrDefault(document));
         }
-        project.ArtworkConversionReport = ContentEditorArtworkConversion.Convert(project);
+        project.ArtworkConversionReport = allowContentErrors
+            ? null
+            : ContentEditorArtworkConversion.Convert(project);
         ContentPackEditorDocument manifest = project.AllDocuments.Single(document =>
             document.Address == _packDefinitionAddress
         );
@@ -1451,13 +1457,18 @@ public static class ContentPackEditorStorage
             nextDefinition.BasePackID,
             StringComparison.Ordinal
         );
-        nextDefinition = NormalizeThemePaths(
-            project,
-            manifest,
-            nextDefinition,
-            nextResolver,
-            baseChanged
-        );
+        if (baseChanged && !allowBaseChange)
+            throw new InvalidOperationException(
+                "Apply or revert the highlighted input before saving a base pack change."
+            );
+        if (!allowContentErrors)
+            nextDefinition = NormalizeThemePaths(
+                project,
+                manifest,
+                nextDefinition,
+                nextResolver,
+                baseChanged
+            );
         if (project.Mod != null && manifest.IsDirty)
         {
             if (!project.Mod.ExtendsPack)
