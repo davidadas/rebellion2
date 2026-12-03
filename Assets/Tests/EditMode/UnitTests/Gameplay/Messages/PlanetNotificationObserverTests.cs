@@ -7,6 +7,7 @@ using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Results;
 using Rebellion.Game.Scripting;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.Gameplay.Scripting;
@@ -123,7 +124,7 @@ namespace Rebellion.Tests.Gameplay
                 InstanceID = "ship",
                 OwnerInstanceID = "owner",
                 ManufacturingStatus = ManufacturingStatus.Complete,
-                Hyperdrive = 50,
+                Hyperdrives = new[] { new Hyperdrive { Rating = 50 } },
             };
             _game.AttachNode(ship, fleet);
             Connect();
@@ -269,7 +270,7 @@ namespace Rebellion.Tests.Gameplay
                     OwnerInstanceID = "owner",
                     ManufacturingStatus = ManufacturingStatus.Complete,
                     SectorSuppression = 2,
-                    Hyperdrive = 50,
+                    Hyperdrives = new[] { new Hyperdrive { Rating = 50 } },
                 },
                 fleet
             );

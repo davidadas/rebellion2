@@ -97,14 +97,8 @@ namespace Rebellion.Tests.Game.Units
         [Test]
         public void GetOperationalHyperdrive_DamagedPrimary_UsesInstalledBackup()
         {
-            CapitalShip ship = new()
-            {
-                Hyperdrives = new[]
-                {
-                    new Hyperdrive { Rating = 1 },
-                    new Hyperdrive { Rating = 2 },
-                },
-            };
+            UnitFactory factory = TacticalTestData.CreateUnitFactory(TestConfig.Create());
+            CapitalShip ship = factory.Create<CapitalShip>("ALCS008", "owner");
             ship.SystemDamage.SetHyperdriveDamage(0, 1);
             Assert.AreEqual(2, ship.GetOperationalHyperdrive());
         }
