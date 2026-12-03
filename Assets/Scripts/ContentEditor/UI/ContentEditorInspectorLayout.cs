@@ -11,15 +11,24 @@ internal static class ContentEditorInspectorLayout
     private static readonly string[] _groups =
     {
         "Identity",
+        "Headquarters",
+        "Garrison, support and loyalty",
+        "Economy",
+        "Victory conditions",
+        "Mission availability",
+        "Rules",
         "Skills",
         "Command and missions",
+        "Roster",
         "Loyalty",
         "Force",
-        "Production",
-        "Movement",
-        "Durability",
+        "Combat",
         "Weapons",
+        "Durability",
+        "Movement",
         "Capacity",
+        "Fleet assignment",
+        "Production",
         "Coordinates",
         "Description",
         "Artwork",
@@ -68,10 +77,16 @@ internal static class ContentEditorInspectorLayout
             && !fields.Any(field => field.MemberName == nameof(CapitalShip.HyperdriveCount))
         )
             fields.Add(record.GetField(nameof(CapitalShip.HyperdriveCount)));
-        if (record.Kind == "Faction" && record.Element.Element("FactionDataPath") == null)
-            foreach (string member in new[] { "HQInstanceID", "DisallowedMissionTypeIDs" })
+        if (record.Kind == "Faction")
+        {
+            string[] members =
+                record.Element.Element(nameof(ContentFactionDefinition.FactionDataPath)) == null
+                    ? new[] { "HQInstanceID", "DisallowedMissionTypeIDs" }
+                    : new[] { nameof(ContentFactionDefinition.EditorIconImagePath) };
+            foreach (string member in members)
                 if (!fields.Any(field => field.MemberName == member))
                     fields.Add(record.GetField(member));
+        }
         if (record.Kind == "Starfighter")
         {
             fields.RemoveAll(field => field.MemberName == "Roles");
@@ -138,6 +153,37 @@ internal static class ContentEditorInspectorLayout
     /// <returns>The section order.</returns>
     internal static int GetOrder(ContentPackEditorField field)
     {
-        return Array.IndexOf(_groups, ContentPackEditorFieldMetadata.GetInspectorGroup(field));
+        string group = ContentPackEditorFieldMetadata.GetInspectorGroup(field);
+        if (group == "Identity")
+            return 0;
+        if (field.Record.Kind == "Building" && group == "Production")
+            return 1;
+        return Array.IndexOf(_groups, group) + 2;
     }
+
+    /// <summary>
+    /// Keeps related controls together within each inspector section.
+    /// </summary>
+    /// <param name="field">The field within a section.</param>
+    /// <returns>The field's position relative to fields in the same section.</returns>
+    internal static int GetFieldOrder(ContentPackEditorField field) =>
+        field.MemberName switch
+        {
+            "DisplayName" => 0,
+            "TypeID" or "InstanceID" => 1,
+            nameof(ContentFactionDefinition.EditorIconImagePath) => 2,
+            "LaserCannon" => 2,
+            "LaserRange" => 3,
+            "IonCannon" => 4,
+            "IonRange" => 5,
+            "Torpedoes" => 6,
+            "TorpedoRange" => 7,
+            "GarrisonTroopTypeID" => 0,
+            "UprisingResistance" => 1,
+            "CivilianBombardmentCoreSupportPenalty" => 2,
+            "CivilianBombardmentOuterRimSupportPenalty" => 3,
+            "SupportResistance" => 4,
+            "BattleLossLoyaltyDivisor" => 5,
+            _ => 8,
+        };
 }

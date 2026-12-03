@@ -23,6 +23,8 @@ public sealed class ContentAssets : IContentAssetSource, IDisposable
     private readonly Dictionary<string, Texture2D> textures = new Dictionary<string, Texture2D>(
         StringComparer.Ordinal
     );
+    private readonly Dictionary<string, Task<Texture2D>> textureLoads = new(StringComparer.Ordinal);
+    private readonly SemaphoreSlim textureLoadSlots = new(4);
     private readonly Dictionary<string, Texture2D> readableTextures = new Dictionary<
         string,
         Texture2D
@@ -164,6 +166,92 @@ public sealed class ContentAssets : IContentAssetSource, IDisposable
     public Texture2D GetTexture(string path)
     {
         return GetTexture(path, textures, true);
+    }
+
+    /// <summary>
+    /// Resolves an addressed texture without decoding it during a UI update.
+    /// </summary>
+    /// <param name="path">The relative content address.</param>
+    /// <returns>The cached texture, or null when the file is unavailable.</returns>
+    public Task<Texture2D> LoadTextureAsync(string path)
+    {
+        ThrowIfDisposed();
+        string address = NormalizeAddress(path);
+        if (string.IsNullOrEmpty(address))
+            return Task.FromResult<Texture2D>(null);
+        if (textures.TryGetValue(address, out Texture2D cached) && cached != null)
+            return Task.FromResult(cached);
+        if (unavailableTextures.Contains(address))
+            return Task.FromResult<Texture2D>(null);
+        if (!textureLoads.TryGetValue(address, out Task<Texture2D> load))
+        {
+            load = LoadAndCacheTextureAsync(address);
+            textureLoads.Add(address, load);
+        }
+        return load;
+    }
+
+    /// <summary>
+    /// Shares one bounded background decode per address with the normal texture cache.
+    /// </summary>
+    /// <param name="address">The normalized content address.</param>
+    /// <returns>The cache-owned texture, or null when the file is unavailable.</returns>
+    private async Task<Texture2D> LoadAndCacheTextureAsync(string address)
+    {
+        await Task.Yield();
+        await textureLoadSlots.WaitAsync();
+        try
+        {
+            if (disposed)
+                return null;
+            if (textures.TryGetValue(address, out Texture2D cached) && cached != null)
+                return cached;
+            if (unavailableTextures.Contains(address))
+                return null;
+            string path = ResolveOptionalAssetFile(address, _textureExtensions);
+            if (path == null)
+            {
+                unavailableTextures.Add(address);
+                return null;
+            }
+
+            DownloadedTextureParams parameters = DownloadedTextureParams.Default;
+            parameters.readable = false;
+            parameters.mipmapChain = false;
+            using UnityWebRequest request = UnityWebRequestTexture.GetTexture(
+                new Uri(path),
+                parameters
+            );
+            await request.SendWebRequest();
+            Texture2D texture =
+                request.result == UnityWebRequest.Result.Success
+                    ? DownloadHandlerTexture.GetContent(request)
+                    : null;
+            if (disposed || textures.TryGetValue(address, out cached) && cached != null)
+            {
+                DestroyAsset(texture);
+                return disposed ? null : cached;
+            }
+            if (texture == null)
+            {
+                unavailableTextures.Add(address);
+                return null;
+            }
+
+            texture.name = Path.GetFileNameWithoutExtension(path);
+            texture.filterMode = FilterMode.Point;
+            texture.wrapMode = TextureWrapMode.Clamp;
+            textures[address] = texture;
+            textureAddresses[texture] = address;
+            return texture;
+        }
+        finally
+        {
+            textureLoads.Remove(address);
+            textureLoadSlots.Release();
+            if (disposed && textureLoads.Count == 0)
+                textureLoadSlots.Dispose();
+        }
     }
 
     /// <summary>
@@ -627,6 +715,8 @@ public sealed class ContentAssets : IContentAssetSource, IDisposable
         sprites.Clear();
         unavailableTextures.Clear();
         disposed = true;
+        if (textureLoads.Count == 0)
+            textureLoadSlots.Dispose();
     }
 
     /// <summary>

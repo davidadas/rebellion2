@@ -11,6 +11,9 @@ using UnityEngine;
 /// </summary>
 internal static class ContentPackEditorFieldMetadata
 {
+    private const string _legacyFactionSettingHelp =
+        "Gameplay ignores this setting. It is kept for save compatibility.";
+
     private static readonly IReadOnlyDictionary<
         (Type Owner, string Member),
         string
@@ -179,21 +182,31 @@ internal static class ContentPackEditorFieldMetadata
         ["InstanceID"] =
             "Identifies this specific character, planet, or faction. Use a unique ID within the pack.",
         ["HQInstanceID"] = "The planet instance ID identifying this faction's headquarters.",
+        [nameof(ContentFactionDefinition.EditorIconImagePath)] =
+            "Faction logo shown in the editor, saved-game lists, and custom game presets.",
+        [nameof(FactionTheme.SavedGameSlotIconImagePath)] =
+            "Badge shown in saved-game lists when the faction has no icon in its manifest.",
         ["DisallowedMissionTypeIDs"] = "Checked missions cannot be started by this faction.",
         ["AllowedMissionTypeIDs"] =
             "Checked missions can be performed by this special forces unit.",
-        ["GarrisonTroopTypeID"] =
-            "The regiment type used when this faction creates automatic garrisons.",
+        ["GarrisonTroopTypeID"] = "Regiment placed on low-support planets at game start.",
         ["RefinementMultiplier"] =
             "Multiplies the raw and refined material supply available to this faction. A value of 1 leaves supply unchanged.",
         ["ResourceProcessingPointsPerFacility"] =
             "Base maintenance capacity from each operating mine and refinery pair. Difficulty can adjust the final capacity.",
-        ["GarrisonEfficiency"] =
-            "Retained for saved settings. Sector garrison reduction is controlled by each ship's sector suppression settings.",
-        ["TroopEffectiveness"] =
-            "Multiplies the weight of hostile troops when this faction evaluates popular support.",
+        ["GarrisonEfficiency"] = _legacyFactionSettingHelp,
+        ["TroopEffectiveness"] = _legacyFactionSettingHelp,
+        ["InvertSupportShift"] = _legacyFactionSettingHelp,
         ["UprisingResistance"] =
-            "Multiplies garrison strength during an uprising in sectors with an operational suppression ship.",
+            "Makes each garrison regiment count for more against uprisings when a suppression ship covers the sector.",
+        ["CivilianBombardmentCoreSupportPenalty"] =
+            "Sector-wide change to this faction's support when its bombardment hits civilians in a core sector.",
+        ["CivilianBombardmentOuterRimSupportPenalty"] =
+            "Sector-wide change to this faction's support when its bombardment hits civilians in the Outer Rim.",
+        ["SupportResistance"] =
+            "Chooses whether sector suppression reduces this faction's support gains or losses.",
+        ["BattleLossLoyaltyDivisor"] =
+            "Higher values reduce the effect of battle losses on officer loyalty.",
         ["RecruitingFactionInstanceIDs"] = "Factions allowed to recruit this officer.",
         ["ManufacturingFactionInstanceIDs"] = "Factions allowed to build this unit or facility.",
         ["AllowedRanks"] = "Command assignments this officer is eligible to hold.",
@@ -223,16 +236,16 @@ internal static class ContentPackEditorFieldMetadata
         ["StarfighterBackgroundImagePath"] =
             "Optional theme background retained for starfighter artwork workflows.",
         ["PrimaryColorHex"] =
-            "Faction identity color used for planet names, support, and strategy counters.",
-        ["HighlightTextColorHex"] = "Text color used for selected and highlighted menu entries.",
-        ["SelectionColorHex"] = "Color applied to shared selection frames across faction windows.",
-        ["ActiveWindowTitleColorHex"] =
-            "Color applied to the shared title mask while a window has focus.",
-        ["InactiveWindowTitleColorHex"] =
-            "Color applied to the shared title mask while a window does not have focus.",
-        ["ActiveBuildingPaneColorHex"] = "Color applied to the active manufacturing-lane mask.",
-        ["InactiveBuildingPaneColorHex"] = "Color applied to inactive manufacturing-lane masks.",
-        ["PlanetMarkerColorHex"] = "Color applied to the faction's shared galaxy-map star masks.",
+            "Faction color for planet names, support bars, and strategy counters.",
+        ["HighlightTextColorHex"] = "Text color for selected menu items.",
+        ["SelectionColorHex"] = "Outline color for selected items in faction windows.",
+        ["ActiveWindowTitleColorHex"] = "Title bar color for the focused window.",
+        ["InactiveWindowTitleColorHex"] = "Title bar color for windows in the background.",
+        ["ActiveBuildingPaneColorHex"] =
+            "Color of selected production cards in the facility window.",
+        ["InactiveBuildingPaneColorHex"] =
+            "Color of unselected production cards in the facility window.",
+        ["PlanetMarkerColorHex"] = "Color of this faction's planet markers on the galaxy map.",
         ["FleetListIconImagePath"] =
             "The compact fleet image used in fleet lists and the idle bar.",
         ["FleetTileImagePath"] = "The larger fleet tile image.",
@@ -415,6 +428,10 @@ internal static class ContentPackEditorFieldMetadata
             "RecruitingFactionInstanceIDs" => "Recruitable by",
             "ManufacturingFactionInstanceIDs" => "Buildable by",
             "GarrisonTroopTypeID" => "Garrison troop",
+            "GarrisonEfficiency" or "TroopEffectiveness" or "InvertSupportShift" => fallback
+                + " (legacy)",
+            "CivilianBombardmentCoreSupportPenalty" => "Civilian penalty (core)",
+            "CivilianBombardmentOuterRimSupportPenalty" => "Civilian penalty (Outer Rim)",
             "ResourceProcessingPointsPerFacility" => "Maintenance per resource pair",
             "UnattributedSubject" => "Subject without a reporter",
             "UnattributedBody" => "Body without a reporter",
@@ -424,6 +441,7 @@ internal static class ContentPackEditorFieldMetadata
             "DetailListItemTemplate" => "Additional system entry",
             "OfficerInstanceID" => "Officer",
             "PlanetTypeID" => "Planet",
+            "HQInstanceID" => "Headquarters planet",
             "DestinationTypeID" => "Destination",
             "FactionID" or "FactionInstanceID" => "Faction",
             "OwnerInstanceID" => "Owner",
@@ -435,12 +453,15 @@ internal static class ContentPackEditorFieldMetadata
             "IsJediTrainer" => "Can train Force users",
             "SharesPersonnelTravelTimeModifier" => "Share travel modifier with companions",
             "Bombardment" when field.Record.Kind == "Building" => "Bombardment resistance",
+            "TractorBeamnRange" => "Tractor beam range",
             "LeadershipBonusPercent" => "Leadership bonus (%)",
             "PersonnelTravelTimePercent" => "Personnel travel time (%)",
             "NamePoolID" => "Pool ID",
             "FallbackNamePoolID" => "Fallback pool",
             "Names" when field.XmlElement.Parent?.Name.LocalName == "NamePool" => "Ship names",
             "BackgroundImagePath" => "Background override",
+            nameof(ContentFactionDefinition.EditorIconImagePath) => "Faction icon",
+            nameof(FactionTheme.SavedGameSlotIconImagePath) => "Save badge fallback",
             nameof(FactionTheme.MainMenuMedallionModelPath) => "Main menu medallion",
             nameof(FactionTheme.IntroCutscenePath) => "Campaign intro",
             nameof(FactionTheme.VictoryCutscenePath) => "Victory",
@@ -588,22 +609,33 @@ internal static class ContentPackEditorFieldMetadata
     }
 
     /// <summary>
+    /// Identifies artwork displayed as a marker on the galaxy map.
+    /// </summary>
+    /// <param name="field">The authored or optional member.</param>
+    /// <returns>Whether the field supplies a galaxy marker image.</returns>
+    internal static bool IsMapMarker(ContentPackEditorField field) =>
+        field.Record.Kind == nameof(FactionTheme)
+        && (
+            field.ContainerType == typeof(PlanetIcons)
+                && field.MemberName
+                    is nameof(PlanetIcons.Small)
+                        or nameof(PlanetIcons.Medium)
+                        or nameof(PlanetIcons.Large)
+                        or nameof(PlanetIcons.XL)
+            || field.ContainerType == typeof(GalaxyBackground)
+                && field.MemberName == nameof(GalaxyBackground.UnexploredPlanetIconPath)
+            || field.ContainerType == typeof(PlanetOverlayTheme)
+                && field.MemberName == nameof(PlanetOverlayTheme.GalaxyHeadquartersImagePath)
+        );
+
+    /// <summary>
     /// Classifies a serialized asset field for file selection, previews, and validation.
     /// </summary>
     /// <param name="field">The authored member.</param>
     /// <returns>The supported media category.</returns>
     internal static ContentPackEditorMediaType GetMediaType(ContentPackEditorField field)
     {
-        if (
-            field.XmlElement.Parent?.Name.LocalName == nameof(GalaxyBackground.PlanetIcons)
-            && field.XmlElement.Parent.Parent?.Name.LocalName
-                == nameof(FactionTheme.GalaxyBackground)
-            && field.MemberName
-                is nameof(PlanetIcons.Small)
-                    or nameof(PlanetIcons.Medium)
-                    or nameof(PlanetIcons.Large)
-                    or nameof(PlanetIcons.XL)
-        )
+        if (IsMapMarker(field))
             return ContentPackEditorMediaType.Image;
 
         string ancestry = string.Join(
@@ -679,11 +711,64 @@ internal static class ContentPackEditorFieldMetadata
     /// <returns>The group heading.</returns>
     internal static string GetInspectorGroup(ContentPackEditorField field)
     {
+        if (field.MemberName == nameof(ContentFactionDefinition.EditorIconImagePath))
+            return "Identity";
         if (field.MediaType == ContentPackEditorMediaType.Audio)
             return "Audio";
         if (field.IsMedia)
             return "Artwork";
         string member = field.Group;
+        if (field.Record.Kind == "Faction")
+        {
+            if (field.Container?.Name.LocalName == "Headquarters")
+                return "Headquarters";
+            return field.MemberName switch
+            {
+                "HQInstanceID" => "Headquarters",
+                "RefinementMultiplier" or "ResourceProcessingPointsPerFacility" => "Economy",
+                "GarrisonTroopTypeID"
+                or "GarrisonEfficiency"
+                or "TroopEffectiveness"
+                or "UprisingResistance"
+                or "InvertSupportShift"
+                or "CivilianBombardmentCoreSupportPenalty"
+                or "CivilianBombardmentOuterRimSupportPenalty"
+                or "BattleLossLoyaltyDivisor"
+                or "SupportResistance" => "Garrison, support and loyalty",
+                "ConquestOfficerInstanceIDs" => "Victory conditions",
+                "DisallowedMissionTypeIDs" => "Mission availability",
+                _ => member == "Settings" ? "Rules" : "Identity",
+            };
+        }
+        if (
+            field.Record.Kind == "Officer"
+            && member
+                is "IsMain"
+                    or "RosterOrder"
+                    or "IsRecruitable"
+                    or "RecruitingFactionInstanceIDs"
+        )
+            return "Roster";
+        if (member is "CurrentRank" or "Traits")
+            return "Command and missions";
+        if (field.Record.Kind == "CapitalShip" && member is "Roles" or "ShipNamePoolID")
+            return "Fleet assignment";
+        if (field.Record.Kind == "Starfighter" && member is "Role" or "FormationPriority")
+            return "Fleet assignment";
+        if (field.Record.Kind == "Building" && member == "Upgrades")
+            return "Production";
+        if (
+            field.Record.Kind == "Regiment"
+            && member
+                is "AttackRating"
+                    or "DefenseRating"
+                    or "BombardmentDefense"
+                    or "UprisingDefense"
+                    or "DetectionRating"
+        )
+            return "Combat";
+        if (field.Record.Kind == "Building" && member == "Bombardment" || member == "DamageControl")
+            return "Durability";
         if (member.Contains("Description", StringComparison.Ordinal))
             return "Description";
         if (member is "PositionX" or "PositionY")
@@ -722,7 +807,7 @@ internal static class ContentPackEditorFieldMetadata
                 && member != "RequiredSpecialForces"
         )
             return "Force";
-        if (member is "Traits" or "Role" or "Roles")
+        if (member is "Role" or "Roles")
             return "Identity";
         if (member.StartsWith("Allowed", StringComparison.Ordinal))
             return "Command and missions";
@@ -747,7 +832,6 @@ internal static class ContentPackEditorFieldMetadata
             || member.Contains("Bombard", StringComparison.Ordinal)
             || member
                 is "LaserCannon"
-                    or "FormationPriority"
                     or "IonCannon"
                     or "Torpedoes"
                     or "LaserRange"

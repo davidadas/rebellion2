@@ -92,12 +92,12 @@ namespace Rebellion.Tests.ContentEditor.UI
                 new[]
                 {
                     "Units",
+                    "Capital ships",
                     "Officers",
                     "SideA",
                     "Named officer",
                     "+ Add officer",
                     "+ Add officer",
-                    "Capital ships",
                 },
                 visible.Select(node => node.Caption)
             );
@@ -157,10 +157,10 @@ namespace Rebellion.Tests.ContentEditor.UI
             CollectionAssert.AreEqual(
                 new[]
                 {
+                    "Confirmation window",
                     "Main menu",
                     "Planet sector window",
                     "Planet window header",
-                    "Confirmation window",
                 },
                 navigation
                     .Find("interfaces")
@@ -299,6 +299,20 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .GetCatalogs()
                 .SelectMany(catalog => catalog.Records)
                 .First(record => record.Kind == nameof(FactionTheme) && record != defaults);
+            faction.Element.SetElementValue("GalaxyBackground", null);
+            faction.Element.Add(
+                XElement.Parse(
+                    "<GalaxyBackground><PlanetIcons><Small>Pack/faction-marker</Small></PlanetIcons>"
+                        + "<UnexploredPlanetIconPath>Pack/unexplored</UnexploredPlanetIconPath></GalaxyBackground>"
+                )
+            );
+            faction.Element.SetElementValue(nameof(FactionTheme.PlanetOverlayTheme), null);
+            faction.Element.Add(
+                XElement.Parse(
+                    "<PlanetOverlayTheme><GalaxyHeadquartersImagePath>Pack/galaxy-hq</GalaxyHeadquartersImagePath>"
+                        + "<PlanetSectorHeadquartersImagePath>Pack/sector-hq</PlanetSectorHeadquartersImagePath></PlanetOverlayTheme>"
+                )
+            );
             faction.Element.SetElementValue("SaveIndicatorAnimation", null);
             faction.Element.Add(
                 XElement.Parse(
@@ -309,16 +323,44 @@ namespace Rebellion.Tests.ContentEditor.UI
 
             navigation.Render(project.GetCatalogs());
 
-            ContentEditorTreeNode markers = navigation.Find("galaxy/map-icons");
+            ContentEditorTreeNode markers = navigation.Find(
+                ContentEditorContentSections.MapMarkersPageKey
+            );
             Assert.That(navigation.Find("galaxy").Children, Does.Contain(markers));
-            Assert.That(markers.Fields.Single().Value, Is.EqualTo("Pack/neutral-marker"));
-            Assert.That(markers.InterfaceCategory, Is.Null);
-            Assert.That(navigation.FindFieldPage(markers.Fields.Single()), Is.SameAs(markers));
+            ContentPackEditorField[] configured = markers
+                .Fields.Where(field => !string.IsNullOrEmpty(field.Value))
+                .ToArray();
+            CollectionAssert.IsSubsetOf(
+                new[]
+                {
+                    "Pack/neutral-marker",
+                    "Pack/faction-marker",
+                    "Pack/unexplored",
+                    "Pack/galaxy-hq",
+                },
+                configured.Select(field => field.Value)
+            );
             Assert.That(
-                navigation
-                    .Find(ContentEditorContentSections.GetInterfacePageKey("Strategy view"))
-                    .Fields.Any(field => field.Value == "Pack/saving"),
+                configured.All(field => navigation.FindFieldPage(field) == markers),
                 Is.True
+            );
+            ContentEditorTreeNode strategy = navigation.Find(
+                ContentEditorContentSections.GetInterfacePageKey("Strategy view")
+            );
+            Assert.That(strategy.Fields.Any(field => field.Value == "Pack/saving"), Is.True);
+            Assert.That(strategy.Fields.Any(ContentPackEditorFieldMetadata.IsMapMarker), Is.False);
+            ContentPackEditorField sectorBadge = faction
+                .GetFields()
+                .Single(field =>
+                    field.MemberName == nameof(PlanetOverlayTheme.PlanetSectorHeadquartersImagePath)
+                );
+            Assert.That(
+                ContentEditorContentSections.FactionArtworkCategory(sectorBadge),
+                Is.EqualTo(ContentEditorContentSections.PlanetSectorCategory)
+            );
+            Assert.That(
+                configured.Select(field => field.Value),
+                Has.None.EqualTo("Pack/sector-hq")
             );
             Assert.That(
                 navigation.Find("interfaces").Children.Select(page => page.Caption),
@@ -327,6 +369,27 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(
                 navigation.Find("interfaces").Children.Select(page => page.Caption),
                 Has.None.EqualTo("Galaxy map icons")
+            );
+        }
+
+        [Test]
+        public void Render_AuthoredGalaxy_SortsSectorsAndPlanetsByName()
+        {
+            ContentPackEditorProject project = ContentEditorTestData.CreateProject(directory);
+            ContentEditorNavigation navigation = new();
+
+            navigation.Render(project.GetCatalogs());
+
+            ContentEditorTreeNode galaxy = navigation.Find("galaxy");
+            CollectionAssert.AreEqual(
+                new[] { "Map markers", "Corellian", "Sesswenna", "+ Add sector" },
+                galaxy.Children.Select(node => node.Caption)
+            );
+            CollectionAssert.AreEqual(
+                new[] { "Drall", "Talus", "Xyquine", "+ Add planet" },
+                galaxy
+                    .Children.Single(node => node.Caption == "Corellian")
+                    .Children.Select(node => node.Caption)
             );
         }
 
@@ -398,8 +461,8 @@ namespace Rebellion.Tests.ContentEditor.UI
             {
                 "Pack settings",
                 "Galaxy map",
-                "Officers",
                 "Capital ships",
+                "Officers",
                 "Officer traits",
                 "Buildings",
                 "Game events",

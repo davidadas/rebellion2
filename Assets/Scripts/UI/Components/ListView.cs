@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.EventSystems;
 
 /// <summary>
 /// Reuses row instances and scroll geometry independently of row-specific interaction.
@@ -16,6 +17,7 @@ public sealed class ListView<TRowView>
     private readonly string namePrefix;
     private readonly Action<TRowView, int> created;
     private readonly Action<TRowView> removed;
+    private int nextRowNumber;
 
     public IReadOnlyList<TRowView> Rows => rows;
 
@@ -63,54 +65,158 @@ public sealed class ListView<TRowView>
     )
     {
         items ??= Array.Empty<T>();
+        SetContentLayout(contentHeight, scrollStep, resetScroll);
+        RenderRows(items, 0, items.Count, rowPitch, render);
+    }
+
+    /// <summary>
+    /// Sizes the full scroll extent independently of the instantiated rows.
+    /// </summary>
+    /// <param name="contentHeight">The scrollable content height.</param>
+    /// <param name="scrollStep">The wheel-scroll distance.</param>
+    /// <param name="resetScroll">Whether to return to the top.</param>
+    /// <param name="preserveScrollOffset">Whether to retain the top-relative scroll offset.</param>
+    internal void SetContentLayout(
+        int contentHeight,
+        int scrollStep,
+        bool resetScroll,
+        bool preserveScrollOffset = false
+    )
+    {
+        float offset = preserveScrollOffset ? scroll.ContentRoot.anchoredPosition.y : 0f;
         scroll.gameObject.SetActive(true);
         if (layout)
             layout.SetContentHeight(contentHeight, resetScroll);
         scroll.SetContentHeight(contentHeight, scrollStep, resetScroll);
-        for (int index = 0; index < items.Count; index++)
+        if (preserveScrollOffset && !resetScroll)
+            scroll.RevealContentRect(offset, scroll.ViewportHeight);
+    }
+
+    /// <summary>
+    /// Binds one range of the data to pooled rows at their full scroll positions.
+    /// </summary>
+    /// <typeparam name="T">The projected row data.</typeparam>
+    /// <param name="items">The complete data set.</param>
+    /// <param name="firstIndex">The first source index to render.</param>
+    /// <param name="count">The number of rows to render.</param>
+    /// <param name="rowPitch">The distance between row origins.</param>
+    /// <param name="render">Applies row-specific content and layout.</param>
+    /// <param name="focusedRow">The row whose controls retain input focus, if any.</param>
+    /// <param name="focusedIndex">The source index for the focused row.</param>
+    internal void RenderRows<T>(
+        IReadOnlyList<T> items,
+        int firstIndex,
+        int count,
+        int rowPitch,
+        Action<TRowView, T, int> render,
+        TRowView focusedRow = null,
+        int focusedIndex = -1
+    )
+    {
+        int focusedSlot = focusedRow == null ? -1 : focusedIndex - firstIndex;
+        if (focusedRow != null && (focusedSlot < 0 || focusedSlot >= count))
+            focusedSlot = count++;
+        while (rows.Count < count)
         {
-            if (index == rows.Count)
-            {
-                TRowView row = UnityEngine.Object.Instantiate(template, scroll.ContentRoot);
-                row.name = namePrefix + index;
-                rows.Add(row);
-                created?.Invoke(row, index);
-            }
-            TRowView current = rows[index];
+            TRowView row = UnityEngine.Object.Instantiate(template, scroll.ContentRoot);
+            row.name = namePrefix + nextRowNumber++;
+            rows.Add(row);
+            created?.Invoke(row, rows.Count - 1);
+        }
+        if (focusedSlot >= 0)
+        {
+            int previousSlot = rows.IndexOf(focusedRow);
+            (rows[previousSlot], rows[focusedSlot]) = (rows[focusedSlot], rows[previousSlot]);
+        }
+
+        int width = Mathf.RoundToInt(scroll.ViewportWidth);
+        for (int slot = 0; slot < count; slot++)
+        {
+            int index = slot == focusedSlot ? focusedIndex : firstIndex + slot;
+            TRowView current = rows[slot];
             current.gameObject.SetActive(true);
             UILayout.SetSourceRect(
                 (RectTransform)current.transform,
                 0,
                 index * rowPitch,
-                Mathf.RoundToInt(scroll.ViewportWidth),
+                width,
                 rowPitch
             );
             render(current, items[index], index);
         }
-        HideFrom(items.Count);
+        HideFrom(count);
     }
 
     /// <summary>
     /// Hides all pooled rows.
     /// </summary>
-    public void Hide() => HideFrom(0);
+    public void Hide()
+    {
+        ClearFocus();
+        HideFrom(0);
+    }
 
     /// <summary>
     /// Releases subscriptions and destroys owned rows.
     /// </summary>
     public void Clear()
     {
+        ClearFocus();
         foreach (TRowView row in rows)
-        {
-            if (row == null)
-                continue;
-            removed?.Invoke(row);
-            if (Application.isPlaying)
-                UnityEngine.Object.Destroy(row.gameObject);
-            else
-                UnityEngine.Object.DestroyImmediate(row.gameObject);
-        }
+            ReleaseRow(row);
         rows.Clear();
+        nextRowNumber = 0;
+    }
+
+    /// <summary>
+    /// Finds the owned row containing the focused control.
+    /// </summary>
+    /// <returns>The focused row, or null when focus is outside this list.</returns>
+    internal TRowView GetFocusedRow()
+    {
+        GameObject focused = EventSystem.current?.currentSelectedGameObject;
+        if (focused == null)
+            return null;
+        TRowView row = focused.GetComponentInParent<TRowView>(true);
+        return row != null && rows.Contains(row) ? row : null;
+    }
+
+    /// <summary>
+    /// Retires a focused row whose item is no longer present.
+    /// </summary>
+    /// <param name="row">The row still associated with the removed item.</param>
+    internal void RemoveFocusedRow(TRowView row)
+    {
+        EventSystem.current?.SetSelectedGameObject(null);
+        rows.Remove(row);
+        ReleaseRow(row);
+    }
+
+    /// <summary>
+    /// Clears focus owned by a list that is being hidden or cleared.
+    /// </summary>
+    private void ClearFocus()
+    {
+        if (GetFocusedRow() != null)
+            EventSystem.current.SetSelectedGameObject(null);
+    }
+
+    /// <summary>
+    /// Releases one row and its input handlers before destroying it.
+    /// </summary>
+    /// <param name="row">The owned row to release.</param>
+    private void ReleaseRow(TRowView row)
+    {
+        if (row == null)
+            return;
+        removed?.Invoke(row);
+        if (Application.isPlaying)
+        {
+            row.gameObject.SetActive(false);
+            UnityEngine.Object.Destroy(row.gameObject);
+        }
+        else
+            UnityEngine.Object.DestroyImmediate(row.gameObject);
     }
 
     /// <summary>

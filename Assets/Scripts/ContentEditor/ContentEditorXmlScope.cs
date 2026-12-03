@@ -12,6 +12,7 @@ public sealed class ContentEditorXmlScope
     public string Text => Element.ToString();
     internal ContentPackEditorRecord Record { get; }
     internal XElement Element { get; }
+    internal bool IsAuthoredDocument { get; }
 
     /// <summary>
     /// Binds a displayed block to its owning record without copying unrelated document contents.
@@ -19,11 +20,18 @@ public sealed class ContentEditorXmlScope
     /// <param name="record">The owning definition.</param>
     /// <param name="element">The editable block.</param>
     /// <param name="caption">The block selector label.</param>
-    internal ContentEditorXmlScope(ContentPackEditorRecord record, XElement element, string caption)
+    /// <param name="isAuthoredDocument">Whether the block edits the source file before inheritance.</param>
+    internal ContentEditorXmlScope(
+        ContentPackEditorRecord record,
+        XElement element,
+        string caption,
+        bool isAuthoredDocument = false
+    )
     {
         Record = record;
         Element = element;
         Caption = caption;
+        IsAuthoredDocument = isAuthoredDocument;
     }
 
     /// <summary>

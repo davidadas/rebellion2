@@ -68,6 +68,22 @@ namespace Rebellion.Tests.Content
         }
 
         [Test]
+        public async Task LoadTextureAsync_SameAddress_SharesTheCachedDecodeAsync()
+        {
+            using ContentAssets assets = CreateAssets();
+            Task<Texture2D> first = assets.LoadTextureAsync(_textureAddress);
+            Task<Texture2D> second = assets.LoadTextureAsync(_textureAddress);
+
+            Texture2D texture = await first;
+
+            Assert.IsNotNull(texture);
+            Assert.AreSame(first, second);
+            Assert.AreSame(texture, assets.GetTexture(_textureAddress));
+            Assert.AreEqual(FilterMode.Point, texture.filterMode);
+            Assert.IsFalse(texture.isReadable);
+        }
+
+        [Test]
         public void GetSmoothTexture_ExistingAddress_LoadsDistinctMipmappedTexture()
         {
             const string address = "Application/Textures/smooth";

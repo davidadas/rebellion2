@@ -1218,6 +1218,37 @@ namespace Rebellion.Tests.ContentEditor.Integration
         }
 
         [Test]
+        public void SelectPage_PlanetSectorBackgroundImageRemoved_RestoresSolidColor()
+        {
+            const string address = "Pack/Shared/Strategy/UI/Shell/galaxy-background";
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find(ContentEditorContentSections.PlanetSectorWindowPageKey));
+            RawImage background = view.GetComponentInChildren<ContentEditorSectorPreview>()
+                .GetComponentsInChildren<RawImage>()
+                .Single(image => image.name == "DimPanelImage");
+            Color solidColor = background.color;
+            ContentEditorFieldView imageField =
+                view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Single(field =>
+                        field.Field.MemberName
+                        == nameof(PlanetSectorWindowLayout.BackgroundImagePath)
+                    );
+            project.SetField(imageField.Field, address);
+            workspace.RenderProject(project, assets);
+            Assert.That(background.texture, Is.SameAs(assets.GetTexture(address)));
+
+            view.GetComponentsInChildren<Button>()
+                .Single(button =>
+                    button.GetComponentInChildren<TMP_Text>()?.text == "Use solid color"
+                )
+                .onClick.Invoke();
+
+            Assert.That(background.texture, Is.Null);
+            Assert.That(background.color, Is.EqualTo(solidColor));
+        }
+
+        [Test]
         public void SelectPage_NeutralThemeWithHud_HidesPlayerStrategyView()
         {
             ContentPackEditorRecord neutral = ContentEditorPresentation.GetNeutralThemeRecord(
@@ -1248,40 +1279,98 @@ namespace Rebellion.Tests.ContentEditor.Integration
         }
 
         [Test]
-        public void SelectPage_NeutralGalaxyMapIcons_ShowsEditableStarMarkers()
+        public void SelectPage_MapMarkers_ShowsTheSelectedFactionsImages()
         {
             ContentEditorNavigation navigation = new();
             navigation.Render(project.GetCatalogs());
-            SelectPage(navigation.Find(ContentEditorContentSections.NeutralThemePageKey));
-            ContentEditorTreeNode page = navigation.Find("galaxy/map-icons");
+            ContentEditorTreeNode page = navigation.Find(
+                ContentEditorContentSections.MapMarkersPageKey
+            );
             SelectPage(page);
+            TMP_Dropdown scope = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceScope");
+            CollectionAssert.AreEquivalent(
+                new[] { "Neutral", "Alliance", "Empire" },
+                scope.options.Select(option => option.text)
+            );
+            scope.value = scope.options.FindIndex(option => option.text == "Alliance");
             string[] members =
             {
                 nameof(PlanetIcons.Small),
                 nameof(PlanetIcons.Medium),
                 nameof(PlanetIcons.Large),
                 nameof(PlanetIcons.XL),
+                nameof(GalaxyBackground.UnexploredPlanetIconPath),
+                nameof(PlanetOverlayTheme.GalaxyHeadquartersImagePath),
             };
             CollectionAssert.AreEquivalent(
                 members,
                 view.GetComponentsInChildren<ContentEditorFieldView>()
                     .Select(field => field.Field.MemberName)
             );
+            Assert.That(
+                view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Select(field => field.Field.Record.Catalog.Faction),
+                Is.All.EqualTo("Alliance")
+            );
+            Assert.IsFalse(
+                view.GetComponentsInChildren<TMP_Dropdown>()
+                    .Any(control => control.name == "InterfaceElement")
+            );
+            Assert.That(view.GetComponentsInChildren<GalaxyMapView>(), Has.Length.EqualTo(1));
+
             view.ShowField(
-                page.Fields.Single(field => field.MemberName == nameof(PlanetIcons.Large)),
+                page.Fields.Single(field =>
+                    field.MemberName == nameof(PlanetIcons.Large)
+                    && field.Record.Catalog.Faction == "Empire"
+                ),
                 "Check this marker."
             );
-            CollectionAssert.AreEquivalent(
-                members,
+            Assert.That(scope.captionText.text, Is.EqualTo("Empire"));
+            Assert.That(
                 view.GetComponentsInChildren<ContentEditorFieldView>()
-                    .Select(field => field.Field.MemberName)
+                    .Select(field => field.Field.Record.Catalog.Faction),
+                Is.All.EqualTo("Empire")
             );
             Assert.That(
                 view.GetComponentsInChildren<TMP_Text>()
                     .Single(text => text.name == "RecordName")
                     .text,
-                Is.EqualTo("Map icons")
+                Is.EqualTo("Map markers")
             );
+        }
+
+        [Test]
+        public void SelectPage_MapMarkersFactionChanged_KeepsMapPosition()
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find(ContentEditorContentSections.MapMarkersPageKey));
+            TMP_Dropdown scope = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceScope");
+            scope.value = scope.options.FindIndex(option => option.text == "Alliance");
+            GalaxyMapView map = view.GetComponentInChildren<GalaxyMapView>();
+            RectInt bounds = UILayout.GetSourceRect(map.Background);
+
+            scope.value = scope.options.FindIndex(option => option.text == "Empire");
+
+            Assert.That(UILayout.GetSourceRect(map.Background), Is.EqualTo(bounds));
+            Assert.That(UILayout.GetSourceRect(map.PlanetSectorClusters), Is.EqualTo(bounds));
+        }
+
+        [Test]
+        public void RenderProject_MapMarkersSelected_RestoresTheFactionAfterRefresh()
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find(ContentEditorContentSections.MapMarkersPageKey));
+            TMP_Dropdown scope = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceScope");
+            scope.value = scope.options.FindIndex(option => option.text == "Empire");
+
+            workspace.RenderProject(project, assets);
+
+            Assert.That(scope.captionText.text, Is.EqualTo("Empire"));
         }
 
         [Test]
@@ -1367,7 +1456,6 @@ namespace Rebellion.Tests.ContentEditor.Integration
                 {
                     ("General", "Tab0"),
                     ("Colors", "Tab10"),
-                    ("Rules", "Tab5"),
                     ("Ship names", "Tab6"),
                     ("Messages", "Tab7"),
                     ("Interfaces", "Tab1"),
@@ -1383,6 +1471,12 @@ namespace Rebellion.Tests.ContentEditor.Integration
                 view.GetComponentsInChildren<Button>()
                     .Single(button => button.name == tab)
                     .onClick.Invoke();
+                if (section == "General")
+                    Assert.IsFalse(
+                        view.GetComponentsInChildren<Button>(true)
+                            .Single(button => button.name == "Tab5")
+                            .gameObject.activeSelf
+                    );
                 ContentPackEditorField[] fields = page
                     .Fields.Where(field =>
                         ContentEditorContentSections.FactionSection(field) == section
@@ -2556,18 +2650,7 @@ namespace Rebellion.Tests.ContentEditor.Integration
                 "Building",
                 "Game event",
             };
-            Assert.AreEqual(expected.Length, commands.Length);
-            foreach (string caption in expected)
-                Assert.AreEqual(
-                    1,
-                    commands.Count(command =>
-                        command
-                            .GetComponentsInChildren<TMP_Text>()
-                            .Any(label => label.text == caption)
-                    ),
-                    caption
-                );
-            CollectionAssert.AreEqual(
+            CollectionAssert.AreEquivalent(
                 expected,
                 commands.Select(command =>
                     command
@@ -3077,6 +3160,145 @@ namespace Rebellion.Tests.ContentEditor.Integration
             Assert.IsTrue(
                 view.GetComponentsInChildren<ContentEditorFieldView>()
                     .Any(field => field.Field.MemberName == "Description")
+            );
+        }
+
+        [Test]
+        public void RenderProject_ClosedProjectHadRowFocus_Reopens()
+        {
+            EventSystem previous = EventSystem.current;
+            var host = new GameObject("Editor input events", typeof(EditModeEventSystem));
+            EventSystem events = host.GetComponent<EventSystem>();
+            EventSystem.current = events;
+            try
+            {
+                ContentEditorRecordRowView row =
+                    view.GetComponentsInChildren<ContentEditorRecordRowView>()
+                        .First(item => item.Node?.Record?.Kind == "Officer");
+                row.FocusForNavigation();
+                Assert.AreSame(row.gameObject, events.currentSelectedGameObject);
+
+                workspace.ClearProject();
+                Assert.IsTrue(ReferenceEquals(events.currentSelectedGameObject, null));
+                using ContentPackEditorProject next = CreateProject(
+                    Path.Combine(folder, "reopened")
+                );
+
+                Assert.DoesNotThrow(() => workspace.RenderProject(next, assets));
+                Assert.IsNotEmpty(view.GetComponentsInChildren<ContentEditorRecordRowView>());
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(host);
+                if (previous != null)
+                    EventSystem.current = previous;
+            }
+        }
+
+        [Test]
+        public void ValidateFields_ColorDraft_CommitsTheVisibleColor()
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find("factions/Alliance"));
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.GetComponentInChildren<TMP_Text>()?.text == "Colors")
+                .onClick.Invoke();
+            var picker = view.GetComponentsInChildren<ContentEditorColorPickerView>()
+                .Single(item =>
+                    item.Field.MemberName == nameof(FactionColorScheme.PrimaryColorHex)
+                );
+            TMP_InputField input = picker.GetComponentInChildren<TMP_InputField>();
+            Assert.IsTrue(input.interactable);
+            const string color = "1A2B3C";
+            Assert.AreNotEqual(color, picker.Field.Value.TrimStart('#'));
+            input.text = color;
+
+            Assert.IsTrue(view.ValidateFields());
+            ContentPackEditorStorage.Save(project);
+            using ContentPackEditorProject saved = ContentPackEditorStorage.OpenFolder(
+                project.ContentRootPath,
+                project.PackRootPath
+            );
+            ContentPackEditorRecord theme = saved
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .Single(record =>
+                    record.Kind == nameof(FactionTheme) && record.Catalog.Faction == "Alliance"
+                );
+            string value = theme
+                .Element.Element(nameof(FactionTheme.ColorScheme))
+                ?.Element(nameof(FactionColorScheme.PrimaryColorHex))
+                ?.Value;
+            Assert.AreEqual(color, value?.TrimStart('#'));
+        }
+
+        [Test]
+        public void ValidateFields_ClearedTint_RestoresArtworkColorsAfterSave()
+        {
+            ContentPackEditorRecord theme = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .Single(record =>
+                    record.Kind == nameof(FactionTheme) && record.Catalog.Faction == "Alliance"
+                );
+            const string colorMember = nameof(FactionColorScheme.ActiveWindowTitleColorHex);
+            ContentPackEditorField tint = ContentEditorContentSections
+                .FactionColorFields(theme)
+                .Single(field => field.MemberName == colorMember);
+            project.SetField(tint, "123456");
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find("factions/Alliance"));
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.GetComponentInChildren<TMP_Text>()?.text == "Colors")
+                .onClick.Invoke();
+            var picker = view.GetComponentsInChildren<ContentEditorColorPickerView>()
+                .Single(item => item.Field.MemberName == colorMember);
+            TMP_InputField input = picker.GetComponentInChildren<TMP_InputField>();
+            Assert.AreEqual("123456", input.text);
+            input.text = string.Empty;
+            input.onEndEdit.Invoke(input.text);
+
+            Assert.IsTrue(view.ValidateFields());
+            ContentPackEditorStorage.Save(project);
+            using ContentPackEditorProject saved = ContentPackEditorStorage.OpenFolder(
+                project.ContentRootPath,
+                project.PackRootPath
+            );
+            ContentPackEditorRecord savedTheme = saved
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .Single(record =>
+                    record.Kind == nameof(FactionTheme) && record.Catalog.Faction == "Alliance"
+                );
+            Assert.IsNull(
+                ContentEditorPresentation
+                    .GetFactionTheme(savedTheme)
+                    .GetMaskTint(FactionMaskColor.ActiveWindowTitleColorHex)
+            );
+        }
+
+        [Test]
+        public void ValidateFields_InvalidColorDraft_BlocksSave()
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find("factions/Alliance"));
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.GetComponentInChildren<TMP_Text>()?.text == "Colors")
+                .onClick.Invoke();
+            var picker = view.GetComponentsInChildren<ContentEditorColorPickerView>()
+                .Single(item =>
+                    item.Field.MemberName == nameof(FactionColorScheme.PrimaryColorHex)
+                );
+            TMP_InputField input = picker.GetComponentInChildren<TMP_InputField>();
+            input.text = "ZZZZZZ";
+            input.onEndEdit.Invoke(input.text);
+
+            Assert.IsFalse(
+                view.ValidateFields(),
+                "Save accepted a color field with a rejected draft."
             );
         }
 

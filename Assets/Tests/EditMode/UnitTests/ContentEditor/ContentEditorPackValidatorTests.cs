@@ -68,9 +68,9 @@ namespace Rebellion.Tests.ContentEditor
             );
             ContentPackEditorRecord record = Records(project).Single(item => item.ID == "one");
             ContentPackEditorField field = record.GetField("RecruitingFactionInstanceIDs");
-            ContentPackEditorField errorField = ContentEditorPackValidator.GetValidationField(
-                error
-            );
+            ContentPackEditorField errorField = ContentEditorValidationIssue
+                .FromException(error)
+                .Field;
             Assert.AreEqual(field.Record.Key, errorField.Record.Key);
             Assert.AreEqual(field.Name, errorField.Name);
             StringAssert.Contains(record.Catalog.Document.Address, error.Message);
@@ -159,6 +159,43 @@ namespace Rebellion.Tests.ContentEditor
                     .EnumerateFiles(project.PackRootPath, "*", SearchOption.AllDirectories)
                     .Count()
             );
+        }
+
+        [Test]
+        public async Task ValidateAsync_NewFactionWithoutSetup_NamesTheFactionAsync()
+        {
+            using ContentPackEditorProject project = CreateLoadableProject();
+            ContentPackEditorRecord faction = project.AddFaction();
+            ContentPackEditorStorage.Save(project);
+
+            Exception error = await GetValidationErrorAsync(project);
+
+            StringAssert.Contains(
+                $"Missing starting setup for faction '{faction.ID}'",
+                error.Message
+            );
+        }
+
+        [Test]
+        public async Task ValidateAsync_UnreadableImage_LinksToTheReferencingFieldAsync()
+        {
+            using ContentPackEditorProject project = CreateLoadableProject();
+            ContentPackEditorRecord officer = Records(project)
+                .First(item => item.Kind == "Officer");
+            File.WriteAllText(
+                Path.Combine(project.PackRootPath, "broken.png"),
+                "Invalid image data"
+            );
+            RewriteField(project, officer, "DisplayImagePath", "Pack/broken.png");
+            ContentPackEditorStorage.Save(project);
+
+            ContentEditorValidationIssue issue = ContentEditorValidationIssue.FromException(
+                await GetValidationErrorAsync(project)
+            );
+
+            StringAssert.Contains("Media could not be loaded: Pack/broken.png", issue.Message);
+            Assert.AreEqual(officer.Key, issue.Field.Record.Key);
+            Assert.AreEqual("DisplayImagePath", issue.Field.MemberName);
         }
 
         [Test]

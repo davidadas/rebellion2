@@ -131,6 +131,11 @@ public static class ContentPackEditorPreview
             .onClick.Invoke();
         TMP_InputField search = view.GetComponentsInChildren<TMP_InputField>(true)
             .Single(input => input.name == "Search");
+        SelectPage(view, search, "Map markers", ContentEditorContentSections.MapMarkersPageKey);
+        SelectDropdownOption(view, "InterfaceScope", "Alliance");
+        search.text = string.Empty;
+        search.onValueChanged.Invoke(string.Empty);
+        SavePreview(preview, root, "_screenshots/ContentEditor/Map-markers.png");
         foreach (
             string category in new[]
             {
@@ -141,6 +146,7 @@ public static class ContentPackEditorPreview
                 "Planet sector",
                 "Status window",
                 "Missions",
+                ContentEditorContentSections.MissionCreateCategory,
                 "Messages",
                 "Advisor",
                 "Fleet window",
@@ -149,19 +155,12 @@ public static class ContentPackEditorPreview
             }
         )
         {
-            string query = ContentEditorContentSections.InterfaceName(category);
-            search.text = query;
-            search.onValueChanged.Invoke(query);
-            view.GetComponentsInChildren<ContentEditorRecordRowView>()
-                .Single(row =>
-                    row.Node?.Key == ContentEditorContentSections.GetInterfacePageKey(category)
-                )
-                .OnPointerDown(
-                    new PointerEventData(EventSystem.current)
-                    {
-                        button = PointerEventData.InputButton.Left,
-                    }
-                );
+            SelectPage(
+                view,
+                search,
+                ContentEditorContentSections.InterfaceName(category),
+                ContentEditorContentSections.GetInterfacePageKey(category)
+            );
             if (category == ContentEditorContentSections.PlanetSectorCategory)
                 view.GetComponentsInChildren<Button>()
                     .Single(button =>
@@ -698,6 +697,32 @@ public static class ContentPackEditorPreview
         dropdown.SetValueWithoutNotify(index);
         dropdown.onValueChanged.Invoke(index);
         Canvas.ForceUpdateCanvases();
+    }
+
+    /// <summary>
+    /// Opens one page through its visible navigation row.
+    /// </summary>
+    /// <param name="view">The workspace presentation.</param>
+    /// <param name="search">The navigation search input.</param>
+    /// <param name="caption">The page caption used to reveal the row.</param>
+    /// <param name="key">The stable page identifier.</param>
+    private static void SelectPage(
+        ContentPackEditorView view,
+        TMP_InputField search,
+        string caption,
+        string key
+    )
+    {
+        search.text = caption;
+        search.onValueChanged.Invoke(caption);
+        view.GetComponentsInChildren<ContentEditorRecordRowView>()
+            .Single(row => row.Node?.Key == key)
+            .OnPointerDown(
+                new PointerEventData(EventSystem.current)
+                {
+                    button = PointerEventData.InputButton.Left,
+                }
+            );
     }
 
     /// <summary>

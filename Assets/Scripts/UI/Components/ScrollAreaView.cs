@@ -66,6 +66,11 @@ public sealed class ScrollAreaView : MonoBehaviour
     /// </summary>
     public event Action<PointerEventData> Dropped;
 
+    /// <summary>
+    /// Occurs when the visible content range can change.
+    /// </summary>
+    internal event Action ViewportChanged;
+
     public RectTransform ContentRoot
     {
         get
@@ -331,6 +336,7 @@ public sealed class ScrollAreaView : MonoBehaviour
             SetScrollbarValue(1f);
             SynchronizeScrollTarget();
         }
+        ViewportChanged?.Invoke();
     }
 
     /// <summary>
@@ -589,6 +595,7 @@ public sealed class ScrollAreaView : MonoBehaviour
     private void ApplyNormalizedScrollPosition(float value)
     {
         scrollRect.verticalNormalizedPosition = Mathf.Clamp01(value);
+        ViewportChanged?.Invoke();
     }
 
     /// <summary>

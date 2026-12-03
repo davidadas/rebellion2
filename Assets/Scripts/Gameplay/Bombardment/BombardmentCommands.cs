@@ -274,6 +274,8 @@ namespace Rebellion.Gameplay
                 int damage = facility.WeaponPower * multiplier;
                 int absorbed = Math.Min(remainingShields[target], damage);
                 remainingShields[target] -= absorbed;
+                result.DefenseFireAbsorbedByShields = (int)
+                    Math.Min(int.MaxValue, (long)result.DefenseFireAbsorbedByShields + absorbed);
 
                 if (facility.DefenseWeaponEffect == DefenseWeaponEffect.HullDamage)
                     hullDamage[target] += damage - absorbed;

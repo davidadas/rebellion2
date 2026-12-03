@@ -148,27 +148,16 @@ internal sealed class ContentEditorShipArtworkVariants
             await Task.Yield();
         }
         cancellationToken.ThrowIfCancellationRequested();
-        using (project.BeginEdit("Apply effects to all cards"))
-        {
-            foreach (
-                var image in templates
-                    .SelectMany(template => template.sources)
-                    .GroupBy(pair => pair.Key)
-                    .Select(group => group.First())
-            )
-                ContentPackEditorStorage.StoreArtworkLayerSource(project, image.Key, image.Value);
-            foreach (var image in images)
-            {
-                string address = ContentPackEditorStorage.WriteGeneratedPng(
-                    project,
-                    image.Field,
-                    image.Png,
-                    preservePrevious: true,
-                    layerRecipe: image.Recipe
-                );
-                project.SetField(image.Field, address);
-            }
-        }
+        var layerSources = templates
+            .SelectMany(template => template.sources)
+            .GroupBy(pair => pair.Key)
+            .Select(group => group.First());
+        ContentPackEditorStorage.ApplyGeneratedArtwork(
+            project,
+            "Apply effects to all cards",
+            images,
+            layerSources
+        );
         return images.Count;
     }
 }

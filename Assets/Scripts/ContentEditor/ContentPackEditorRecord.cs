@@ -15,6 +15,8 @@ public sealed class ContentPackEditorRecord
         string,
         ContentPackEditorField
     >(StringComparer.Ordinal);
+    private IReadOnlyList<ContentPackEditorField> fields;
+    private int fieldRevision;
     internal XElement Element { get; }
     public ContentPackEditorCatalog Catalog { get; }
     public string Name =>
@@ -69,7 +71,16 @@ public sealed class ContentPackEditorRecord
     /// <returns>The editable field collection.</returns>
     public IReadOnlyList<ContentPackEditorField> GetFields()
     {
-        return Element
+        int revision = Catalog?.Revision ?? 0;
+        if (
+            fields != null
+            && Catalog != null
+            && fieldRevision == revision
+            && Element.Document != null
+        )
+            return fields;
+
+        fields = Element
             .Attributes()
             .Select(attribute => new ContentPackEditorField(
                 this,
@@ -86,6 +97,8 @@ public sealed class ContentPackEditorRecord
                     )
             )
             .ToArray();
+        fieldRevision = revision;
+        return fields;
     }
 
     /// <summary>

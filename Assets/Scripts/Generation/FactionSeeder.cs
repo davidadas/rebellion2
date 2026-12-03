@@ -62,12 +62,22 @@ namespace Rebellion.Generation
         /// <param name="setups">The faction-specific generation settings.</param>
         private void SetStartingResearch(Faction[] factions, IReadOnlyList<FactionSetup> setups)
         {
+            ILookup<string, FactionSetup> byFaction = setups.ToLookup(
+                setup => setup.FactionID,
+                StringComparer.Ordinal
+            );
             foreach (Faction faction in factions)
             {
-                FactionSetup setup = setups.Single(candidate =>
-                    string.Equals(candidate.FactionID, faction.InstanceID, StringComparison.Ordinal)
-                );
-                int startingOrder = setup.StartingResearchLevel;
+                FactionSetup[] matches = byFaction[faction.InstanceID].Take(2).ToArray();
+                if (matches.Length == 0)
+                    throw new InvalidOperationException(
+                        $"Missing starting setup for faction '{faction.InstanceID}' ({faction.GetDisplayName()})."
+                    );
+                if (matches.Length > 1)
+                    throw new InvalidOperationException(
+                        $"Duplicate starting setup for faction '{faction.InstanceID}' ({faction.GetDisplayName()})."
+                    );
+                int startingOrder = matches[0].StartingResearchLevel;
                 faction.SetHighestUnlockedOrder(ResearchDiscipline.FacilityDesign, startingOrder);
                 faction.SetHighestUnlockedOrder(ResearchDiscipline.ShipDesign, startingOrder);
                 faction.SetHighestUnlockedOrder(ResearchDiscipline.TroopTraining, startingOrder);
