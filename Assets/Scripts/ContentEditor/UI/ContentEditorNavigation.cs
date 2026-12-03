@@ -294,8 +294,10 @@ public sealed class ContentEditorNavigation
                     continue;
                 }
                 bool planetSector = category == ContentEditorContentSections.PlanetSectorCategory;
-                bool encyclopedia = category == "Encyclopedia" && interfaceThemes.Length > 0;
-                if (categoryFields.Length == 0 && !planetSector && !encyclopedia)
+                bool construction = category == ContentEditorContentSections.ConstructionCategory;
+                bool hasDefaultLayout =
+                    interfaceThemes.Length > 0 && (construction || category == "Encyclopedia");
+                if (categoryFields.Length == 0 && !planetSector && !hasDefaultLayout)
                     continue;
                 interfaces.Children.Add(
                     new ContentEditorTreeNode(
@@ -306,8 +308,11 @@ public sealed class ContentEditorNavigation
                         pack,
                         categoryFields,
                         interfaceThemes,
-                        interfaceCategory: categoryFields.Length > 0 || encyclopedia
+                        interfaceCategory: categoryFields.Length > 0 || hasDefaultLayout
                             ? category
+                            : null,
+                        interfacePanel: construction
+                            ? ContentEditorArtworkWindowPreview.ConstructionWindowName
                             : null
                     )
                 );

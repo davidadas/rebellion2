@@ -2512,11 +2512,11 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [TestCase("Defense window", "Defense", "UnitListArea")]
-        [TestCase("Facilities and construction", "Facility", "CountInputArea")]
+        [TestCase(ContentEditorContentSections.ConstructionCategory, "Facility", "CountInputArea")]
         [TestCase("Encyclopedia", "Encyclopedia", "ArticleTextArea")]
         [TestCase("Advisor", "AdvisorReport", "ReportArea")]
         [TestCase("Fleet window", "Fleet", "FleetListArea")]
-        [TestCase("Facilities and construction", "Facility", "InventoryArea")]
+        [TestCase(ContentEditorContentSections.FacilitiesCategory, "Facility", "InventoryArea")]
         [TestCase("Combat", "BattleAlert", "HeaderArea")]
         [TestCase("Encyclopedia", "Encyclopedia", "SearchArea")]
         [TestCase(ContentEditorContentSections.FinderCategory, "Finder", "SearchArea")]
@@ -3045,7 +3045,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         {
             SelectPage(
                 ConfigureInterfaceWindow(
-                    "Facilities and construction",
+                    ContentEditorContentSections.FacilitiesCategory,
                     new XElement(
                         "Facility",
                         new XElement(
@@ -3081,7 +3081,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [TestCase("Fleet window", "Fleet")]
-        [TestCase("Facilities and construction", "Facility")]
+        [TestCase(ContentEditorContentSections.FacilitiesCategory, "Facility")]
         public void Render_WindowTitle_MovesTheSharedHeaderWithoutChangingTheFactionTheme(
             string category,
             string window
@@ -3427,32 +3427,32 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void Render_InterfacePanel_ConstructionDisplaysItsActualWindow()
+        public void Render_ConstructionPageWithoutAuthoredLayout_OpensTheBuildDialogDirectly()
         {
-            SelectPage(
-                ConfigureInterfaceWindow(
-                    "Facilities and construction",
+            ContentEditorTreeNode page = ConfigureInterfaceWindow(
+                ContentEditorContentSections.ConstructionCategory,
+                new XElement(
+                    "Facility",
                     new XElement(
-                        "Facility",
+                        "ControlTab",
                         new XElement(
-                            "ControlTab",
-                            new XElement(
-                                "ActiveImagePath",
-                                "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
-                            )
+                            "ActiveImagePath",
+                            "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
                         )
                     )
                 )
             );
-            TMP_Dropdown panels = view.GetComponentsInChildren<TMP_Dropdown>()
-                .Single(control => control.name == "InterfacePanel");
-            int index = panels.options.FindIndex(option => option.text == "Construction");
-            Assert.That(index, Is.GreaterThanOrEqualTo(0));
+            Assert.That(page.Caption, Is.EqualTo("Construction window"));
 
-            panels.value = index;
+            SelectPage(page);
 
             Assert.That(view.GetComponentInChildren<ConstructionWindowView>(), Is.Not.Null);
             Assert.That(view.GetComponentInChildren<FacilityWindowView>(), Is.Null);
+            Assert.That(
+                view.GetComponentsInChildren<TMP_Dropdown>()
+                    .Any(control => control.name == "InterfacePanel"),
+                Is.False
+            );
         }
 
         [Test]
@@ -3519,7 +3519,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         {
             SelectPage(
                 ConfigureInterfaceWindow(
-                    "Facilities and construction",
+                    ContentEditorContentSections.FacilitiesCategory,
                     new XElement(
                         "Facility",
                         new XElement(
@@ -3566,7 +3566,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         {
             SelectPage(
                 ConfigureInterfaceWindow(
-                    "Facilities and construction",
+                    ContentEditorContentSections.ConstructionCategory,
                     new XElement(
                         "Facility",
                         new XElement(
@@ -7152,14 +7152,20 @@ namespace Rebellion.Tests.ContentEditor.UI
                 {
                     "Combat",
                     "Defense window",
-                    "Facilities and construction",
+                    ContentEditorContentSections.FacilitiesCategory,
                     "Messages",
                     "Missions",
                 },
                 configuredCategories
             );
             CollectionAssert.AreEquivalent(
-                new[] { "Combat", "Defense window", "Facilities and construction", "Messages" },
+                new[]
+                {
+                    "Combat",
+                    "Defense window",
+                    ContentEditorContentSections.FacilitiesCategory,
+                    "Messages",
+                },
                 visibleDisabledCategories
             );
         }
@@ -7634,7 +7640,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                     "Strategy view",
                     "Defense window",
                     "Fleet window",
-                    "Facilities and construction",
+                    ContentEditorContentSections.FacilitiesCategory,
                 },
                 view.ArtworkViewOptions.ToArray()
             );
@@ -8123,12 +8129,10 @@ namespace Rebellion.Tests.ContentEditor.UI
                     )
             );
 
-            SelectArtworkSurface("Facilities and construction");
+            SelectArtworkSurface(ContentEditorContentSections.FacilitiesCategory);
             FacilityWindowView facilityWindow = view.GetComponentInChildren<FacilityWindowView>();
-            ConstructionWindowView constructionWindow =
-                view.GetComponentInChildren<ConstructionWindowView>();
             Assert.IsNotNull(facilityWindow);
-            Assert.IsNotNull(constructionWindow);
+            Assert.IsNull(view.GetComponentInChildren<ConstructionWindowView>());
             Assert.Greater(facilityWindow.transform.localScale.x, 1f);
 
             SelectArtworkSurface("Strategy view");

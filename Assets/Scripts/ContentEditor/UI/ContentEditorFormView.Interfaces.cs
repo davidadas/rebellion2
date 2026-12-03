@@ -428,7 +428,7 @@ public sealed partial class ContentEditorFormView
             category
                 is "Defense window"
                     or "Fleet window"
-                    or "Facilities and construction"
+                    or ContentEditorContentSections.FacilitiesCategory
                     or "Missions"
         );
         List<(RectTransform Rect, float Width)> toolbar = new() { (interfaceScopeGroup, 244) };
@@ -1286,7 +1286,7 @@ public sealed partial class ContentEditorFormView
                 is not (
                     "Fleet window"
                     or "Defense window"
-                    or "Facilities and construction"
+                    or ContentEditorContentSections.FacilitiesCategory
                     or "Missions"
                 )
             )
@@ -1452,10 +1452,21 @@ public sealed partial class ContentEditorFormView
                 (ContentEditorArtworkWindowPreview.FinderWindowName, "Finder", "Layout"),
             },
             "Defense window" => new[] { ("DefenseWindow", "Defense", "Layout") },
-            "Facilities and construction" => new[]
+            ContentEditorContentSections.FacilitiesCategory => new[]
             {
-                ("FacilityWindow", "Facility", "Layout"),
-                ("ConstructionWindow", "Facility", "ConstructionLayout"),
+                (
+                    "FacilityWindow",
+                    nameof(StrategyWindowsTheme.Facility),
+                    nameof(FacilityWindowTheme.Layout)
+                ),
+            },
+            ContentEditorContentSections.ConstructionCategory => new[]
+            {
+                (
+                    ContentEditorArtworkWindowPreview.ConstructionWindowName,
+                    nameof(StrategyWindowsTheme.Facility),
+                    nameof(FacilityWindowTheme.ConstructionLayout)
+                ),
             },
             "Advisor" => new[] { ("AdvisorReportWindow", "AdvisorReport", "Layout") },
             "Combat" => new[] { ("BattleAlertWindow", "BattleAlert", "Layout") },

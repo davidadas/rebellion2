@@ -45,6 +45,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 pages.Select(page => page.Caption),
                 Does.Contain("Finder window (encyclopedia)")
                     .And.Contain("Galactic information display")
+                    .And.Contain("Construction window")
             );
             foreach (ContentEditorTreeNode page in pages)
             {

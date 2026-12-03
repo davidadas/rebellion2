@@ -38,6 +38,7 @@ public sealed class ContentEditorArtworkWindowPreview
     internal const string PlanetHeaderCategory = "Planet Window Header";
     internal const string GalaxyMapCategory = "Galaxy map";
     internal const string GalaxyMapWindowName = "GalaxyMap";
+    internal const string ConstructionWindowName = "ConstructionWindow";
     internal const string FinderWindowName = "FinderWindow";
     internal const string MessagesWindowName = "MessagesWindow";
     internal const string MissionResponsePanelName = "Mission response";
@@ -67,7 +68,8 @@ public sealed class ContentEditorArtworkWindowPreview
         ["Fleet window"] = new[] { "FleetWindow" },
         ["Missions"] = new[] { "MissionsWindow" },
         [ContentEditorContentSections.MissionCreateCategory] = new[] { "MissionCreateWindow" },
-        ["Facilities and construction"] = new[] { "FacilityWindow", "ConstructionWindow" },
+        [ContentEditorContentSections.FacilitiesCategory] = new[] { "FacilityWindow" },
+        [ContentEditorContentSections.ConstructionCategory] = new[] { ConstructionWindowName },
         ["Status window"] = new[] { "StatusWindow" },
         ["Messages"] = new[] { MessagesWindowName },
         ["Combat"] = new[] { "BattleAlertWindow" },
