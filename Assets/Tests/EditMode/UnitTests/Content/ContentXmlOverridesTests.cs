@@ -728,10 +728,10 @@ namespace Rebellion.Tests.Content
         public void CanResetSetting_CompositeKeyMember_DisallowsPartialSelectorReset()
         {
             XElement xml = XElement.Parse(
-                "<Entries><Entry><Key><PrimaryWeaponType>Turbolaser</PrimaryWeaponType></Key><Value>40</Value></Entry></Entries>"
+                "<Entries><Entry><Key><HardpointWeaponType>Turbolaser</HardpointWeaponType></Key><Value>40</Value></Entry></Entries>"
             );
             Assert.IsFalse(
-                ContentXmlOverrides.CanResetSetting(xml.Descendants("PrimaryWeaponType").Single())
+                ContentXmlOverrides.CanResetSetting(xml.Descendants("HardpointWeaponType").Single())
             );
         }
 

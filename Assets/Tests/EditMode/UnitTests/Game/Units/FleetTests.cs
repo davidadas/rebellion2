@@ -5,6 +5,7 @@ using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Missions;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.SceneGraph;
@@ -545,7 +546,7 @@ namespace Rebellion.Tests.Game.Units
                 OwnerInstanceID = "empire",
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
-            ship.PrimaryWeapons[PrimaryWeaponType.Turbolaser] = new[] { 100 };
+            ship.SetPrimaryWeapon(HardpointWeaponType.Turbolaser, new[] { 100 });
             fleet.AddChild(ship);
 
             Officer general = new Officer
@@ -571,7 +572,7 @@ namespace Rebellion.Tests.Game.Units
                 OwnerInstanceID = "empire",
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
-            ship.PrimaryWeapons[PrimaryWeaponType.Turbolaser] = new[] { 100 };
+            ship.SetPrimaryWeapon(HardpointWeaponType.Turbolaser, new[] { 100 });
             fleet.AddChild(ship);
 
             Officer admiral = new Officer
@@ -598,7 +599,7 @@ namespace Rebellion.Tests.Game.Units
                 OwnerInstanceID = "empire",
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
-            ship.PrimaryWeapons[PrimaryWeaponType.Turbolaser] = new[] { 100 };
+            ship.SetPrimaryWeapon(HardpointWeaponType.Turbolaser, new[] { 100 });
             fleet.AddChild(ship);
 
             // (0 / 10 + 1) * 100 = 100

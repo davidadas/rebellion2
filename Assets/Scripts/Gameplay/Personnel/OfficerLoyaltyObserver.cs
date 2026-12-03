@@ -164,8 +164,8 @@ namespace Rebellion.Gameplay
             if (result == null)
                 return false;
 
-            bool attackerActive = result.AttackerOutcome == SpaceCombatSideOutcome.Active;
-            bool defenderActive = result.DefenderOutcome == SpaceCombatSideOutcome.Active;
+            bool attackerActive = result.AttackerOutcome == SpaceCombatResult.SideOutcome.Active;
+            bool defenderActive = result.DefenderOutcome == SpaceCombatResult.SideOutcome.Active;
             if (attackerActive == defenderActive)
                 return false;
 

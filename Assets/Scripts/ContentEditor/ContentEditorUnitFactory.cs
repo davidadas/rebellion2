@@ -134,7 +134,7 @@ internal static class ContentEditorUnitFactory
                     new XElement("CanDestroyPlanets", false),
                     new XElement("Roles"),
                     new XElement("ShipNamePoolID"),
-                    Serialize("PrimaryWeapons", new CapitalShip().PrimaryWeapons)
+                    new XElement("Hardpoints")
                 );
                 break;
             case "Regiment":

@@ -4,6 +4,7 @@ using Rebellion.AI;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Tests.AI.Helpers;
 
@@ -271,7 +272,11 @@ namespace Rebellion.Tests.AI
         {
             AITurnContext context = CreateDefender(out Fleet fleet, out CapitalShip spare);
             CapitalShip anchor = fleet.GetChildren<CapitalShip>()[0];
-            anchor.PrimaryWeapons[PrimaryWeaponType.Turbolaser][0] = remainingStrength;
+            anchor.SetPrimaryWeaponStrength(
+                HardpointWeaponType.Turbolaser,
+                TacticalWeaponArc.Forward,
+                remainingStrength
+            );
 
             Assert.AreEqual(expected, context.StrategicPlan.CanReleaseCapitalShip(fleet, spare));
         }
@@ -327,7 +332,11 @@ namespace Rebellion.Tests.AI
             if (!defending)
                 fleet.Order = null;
             CapitalShip anchor = fleet.GetChildren<CapitalShip>()[0];
-            anchor.PrimaryWeapons[PrimaryWeaponType.Turbolaser][0] = 0;
+            anchor.SetPrimaryWeaponStrength(
+                HardpointWeaponType.Turbolaser,
+                TacticalWeaponArc.Forward,
+                0
+            );
             context.Game.AttachNode(
                 AITestSceneBuilder.CreateStarfighter(
                     "defense-fighters",
@@ -362,8 +371,13 @@ namespace Rebellion.Tests.AI
         public void CanReleaseCapitalShip_OtherLocalDonorAlreadyCommitted_PreservesLocalDefense()
         {
             AITurnContext context = CreateDefender(out Fleet first, out CapitalShip firstSpare);
-            first.GetChildren<CapitalShip>()[0].PrimaryWeapons[PrimaryWeaponType.Turbolaser][0] =
-                600;
+            first
+                .GetChildren<CapitalShip>()[0]
+                .SetPrimaryWeaponStrength(
+                    HardpointWeaponType.Turbolaser,
+                    TacticalWeaponArc.Forward,
+                    600
+                );
             Fleet second = EntityFactory.CreateFleet("second", context.Faction.InstanceID);
             second.RoleType = FleetRoleType.Battle;
             context.Game.AttachNode(second, first.GetParent());
@@ -406,8 +420,13 @@ namespace Rebellion.Tests.AI
         {
             AITurnContext context = CreateDefender(out Fleet donor, out CapitalShip spare);
             donor.Order = null;
-            donor.GetChildren<CapitalShip>()[0].PrimaryWeapons[PrimaryWeaponType.Turbolaser][0] =
-                600;
+            donor
+                .GetChildren<CapitalShip>()[0]
+                .SetPrimaryWeaponStrength(
+                    HardpointWeaponType.Turbolaser,
+                    TacticalWeaponArc.Forward,
+                    600
+                );
             Fleet cover = EntityFactory.CreateFleet("cover", context.Faction.InstanceID);
             cover.RoleType = FleetRoleType.Battle;
             if (orderType.HasValue)

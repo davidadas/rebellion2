@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using Rebellion.Game;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 
 namespace Rebellion.Gameplay
@@ -14,6 +15,13 @@ namespace Rebellion.Gameplay
         private const int _laserCapitalFirepowerDivisor = 6;
         private const int _fighterTargetWeaponScale = 10;
         private const int _fighterSpeedDivisor = 8;
+
+        private static readonly HardpointWeaponType[] _capitalWeaponTypes =
+        {
+            HardpointWeaponType.Turbolaser,
+            HardpointWeaponType.IonCannon,
+            HardpointWeaponType.LaserCannon,
+        };
 
         /// <summary>
         /// Returns the ready strength of a fleet against capital ships.
@@ -214,17 +222,17 @@ namespace Rebellion.Gameplay
         /// </param>
         /// <returns>The target-specific damage multiplier.</returns>
         internal static double GetPrimaryWeaponTargetMultiplier(
-            PrimaryWeaponType weaponType,
+            HardpointWeaponType weaponType,
             bool targetsFighters,
             double laserCannonCapitalDamageMultiplier,
             double turbolaserFighterDamageMultiplier
         )
         {
-            if (weaponType == PrimaryWeaponType.IonCannon && targetsFighters)
+            if (weaponType == HardpointWeaponType.IonCannon && targetsFighters)
                 return 0;
-            if (weaponType == PrimaryWeaponType.Turbolaser && targetsFighters)
+            if (weaponType == HardpointWeaponType.Turbolaser && targetsFighters)
                 return Math.Max(0, turbolaserFighterDamageMultiplier);
-            if (weaponType == PrimaryWeaponType.LaserCannon && !targetsFighters)
+            if (weaponType == HardpointWeaponType.LaserCannon && !targetsFighters)
                 return Math.Max(0, laserCannonCapitalDamageMultiplier);
             return 1;
         }
@@ -244,10 +252,10 @@ namespace Rebellion.Gameplay
             SpaceCombatCommandModifiers command
         )
         {
-            double attackStrength = ship.PrimaryWeapons.Sum(weaponEntry =>
-                GetPrimaryWeaponStrength(weaponEntry.Value)
+            double attackStrength = _capitalWeaponTypes.Sum(weapon =>
+                ship.GetWeaponStrength(weapon)
                 * GetPrimaryWeaponTargetMultiplier(
-                    weaponEntry.Key,
+                    weapon,
                     targetsFighters: false,
                     config.LaserCannonCapitalDamageMultiplier,
                     config.TurbolaserFighterDamageMultiplier
@@ -265,27 +273,6 @@ namespace Rebellion.Gameplay
 
             double combatValue = Math.Sqrt(attackStrength * durability);
             return combatValue >= int.MaxValue ? int.MaxValue : (int)combatValue;
-        }
-
-        /// <summary>
-        /// Returns primary weapon strength without including the range value.
-        /// </summary>
-        /// <param name="weaponValues">The weapon arc and range values.</param>
-        /// <returns>The summed weapon strength.</returns>
-        private static int GetPrimaryWeaponStrength(int[] weaponValues)
-        {
-            if (weaponValues == null)
-                return 0;
-
-            int strength = 0;
-            foreach (PrimaryWeaponArc weaponArc in CapitalShip.PrimaryWeaponArcs)
-            {
-                int weaponArcIndex = (int)weaponArc;
-                if (weaponArcIndex < weaponValues.Length)
-                    strength += weaponValues[weaponArcIndex];
-            }
-
-            return strength;
         }
 
         /// <summary>
@@ -444,12 +431,11 @@ namespace Rebellion.Gameplay
 
             double strongestWeighted = 0;
             int strongestWeaponCount = 0;
-            foreach (PrimaryWeaponArc arc in CapitalShip.PrimaryWeaponArcs)
+            foreach (TacticalWeaponArc arc in CapitalShip.WeaponArcs)
             {
-                int arcIndex = (int)arc;
-                int turbolasers = GetWeaponArcValue(ship, PrimaryWeaponType.Turbolaser, arcIndex);
-                int ionCannons = GetWeaponArcValue(ship, PrimaryWeaponType.IonCannon, arcIndex);
-                int laserCannons = GetWeaponArcValue(ship, PrimaryWeaponType.LaserCannon, arcIndex);
+                int turbolasers = GetWeaponArcValue(ship, HardpointWeaponType.Turbolaser, arc);
+                int ionCannons = GetWeaponArcValue(ship, HardpointWeaponType.IonCannon, arc);
+                int laserCannons = GetWeaponArcValue(ship, HardpointWeaponType.LaserCannon, arc);
                 double weighted =
                     turbolasers * turbolaserWeight
                     + ionCannons * ionCannonWeight
@@ -481,22 +467,13 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="ship">The capital ship to inspect.</param>
         /// <param name="weaponType">The weapon type.</param>
-        /// <param name="arcIndex">The firing-arc index.</param>
+        /// <param name="arc">The firing direction.</param>
         /// <returns>The weapon count in the requested arc.</returns>
         private static int GetWeaponArcValue(
             CapitalShip ship,
-            PrimaryWeaponType weaponType,
-            int arcIndex
-        )
-        {
-            return
-                ship.PrimaryWeapons.TryGetValue(weaponType, out int[] values)
-                && values != null
-                && arcIndex >= 0
-                && arcIndex < values.Length
-                ? Math.Max(0, values[arcIndex])
-                : 0;
-        }
+            HardpointWeaponType weaponType,
+            TacticalWeaponArc arc
+        ) => Math.Max(0, ship.GetWeaponStrength(weaponType, arc));
 
         /// <summary>
         /// Returns the ready strength of a carried fighter squadron.

@@ -473,28 +473,6 @@ public sealed class ContentPackEditorRecord
                         key,
                         sectionPath: childrenSections
                     );
-                else if (declaredType == typeof(Dictionary<PrimaryWeaponType, int[]>))
-                {
-                    string[] arcs = CapitalShip
-                        .PrimaryWeaponArcs.Select(arc => arc.ToString())
-                        .Append("Range")
-                        .ToArray();
-                    int arcIndex = 0;
-                    foreach (XElement number in value.Descendants("int"))
-                    {
-                        string arc =
-                            arcIndex < arcs.Length
-                                ? arcs[arcIndex++]
-                                : (++arcIndex).ToString(CultureInfo.InvariantCulture);
-                        yield return new ContentPackEditorField(
-                            this,
-                            number,
-                            key + " / " + arc,
-                            caption: arc,
-                            sectionPath: childrenSections.Append(key).ToArray()
-                        );
-                    }
-                }
                 else
                     foreach (
                         ContentPackEditorField field in CreateFields(
