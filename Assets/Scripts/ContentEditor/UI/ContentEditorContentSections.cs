@@ -66,8 +66,9 @@ internal static class ContentEditorContentSections
         "Defense window",
         "Encyclopedia",
         "Facilities and construction",
+        FinderCategory,
         "Fleet window",
-        "Galactic information",
+        GalacticInformationDisplayCategory,
         "Messages",
         "Missions",
         "Planet sector",
@@ -77,6 +78,8 @@ internal static class ContentEditorContentSections
 
     internal const string NeutralThemePageKey = "factions/neutral-theme";
     internal const string MapMarkersPageKey = "galaxy/map-icons";
+    internal const string FinderCategory = "Finder";
+    internal const string GalacticInformationDisplayCategory = "Galactic information display";
     internal const string MissionCreateCategory = "Create mission";
     internal const string PlanetSectorCategory = "Planet sector";
     internal const string PlanetSectorWindowPageKey = "interfaces/window-controls";
@@ -289,7 +292,6 @@ internal static class ContentEditorContentSections
             "Combat" => "Combat preview",
             "Encyclopedia" => "Finder window (encyclopedia)",
             "Facilities and construction" => "Facilities and construction windows",
-            "Galactic information" => "Galactic information window",
             "Messages" => "Messages window",
             "Missions" => "Missions window",
             "Planet sector" => "Planet sector window",
@@ -670,7 +672,7 @@ internal static class ContentEditorContentSections
         if (root == nameof(FactionTheme.SaveIndicatorAnimation))
             return "Strategy view";
         if (root == nameof(FactionTheme.GalacticInformationDisplay))
-            return "Galactic information";
+            return GalacticInformationDisplayCategory;
         if (root is nameof(FactionTheme.StrategyAdvisor) or nameof(FactionTheme.StrategyBriefing))
             return "Advisor";
         if (root == nameof(FactionTheme.TacticalHUDLayout))
@@ -689,7 +691,7 @@ internal static class ContentEditorContentSections
                 "Messages" => "Messages",
                 "BattleAlert" => "Combat",
                 "Encyclopedia" => "Encyclopedia",
-                "Finder" => "Galactic information",
+                nameof(StrategyWindowsTheme.Finder) => FinderCategory,
                 "AdvisorReport" => "Advisor",
                 _ => null,
             };
@@ -919,8 +921,10 @@ internal static class ContentEditorContentSections
             "Combat" =>
                 "Battle alerts, combatant states, result controls, and victory or defeat presentation.",
             "Encyclopedia" => "Encyclopedia navigation, controls, frames, and category artwork.",
-            "Galactic information" =>
+            FinderCategory =>
                 "Finder layouts and artwork for systems, fleets, ships, troops, officers, and special forces.",
+            GalacticInformationDisplayCategory =>
+                "Artwork for galaxy map filters and their legends.",
             "Advisor" => "Advisor animations, reports, objectives, and briefing artwork.",
             "Common controls" =>
                 "Window title bars, checkboxes, and saved-game slot icons, shown with their current artwork.",

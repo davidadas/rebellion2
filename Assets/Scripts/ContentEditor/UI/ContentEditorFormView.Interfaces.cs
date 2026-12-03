@@ -236,6 +236,30 @@ public sealed partial class ContentEditorFormView
                 workingProject.Definition.MainMenuLayout
             );
 
+        if (
+            page.InterfaceCategory
+            == ContentEditorContentSections.GalacticInformationDisplayCategory
+        )
+        {
+            ContentPackEditorField legend = page.Fields.FirstOrDefault(field =>
+                field.MemberName == nameof(GalacticInformationFilterTheme.LegendImagePath)
+                && !string.IsNullOrWhiteSpace(field.Value)
+            );
+            string address =
+                legend?.GetMediaAddress(legend.Value)
+                ?? GetInterfaceElementThumbnailAddress(page.Fields.ToArray());
+            Texture2D texture = address == null ? null : media.GetTexture(address);
+            if (texture == null)
+                return null;
+
+            GameObject sample = new("Galactic information artwork", typeof(RawImage));
+            RawImage image = sample.GetComponent<RawImage>();
+            image.texture = texture;
+            image.rectTransform.SetParent(parent, false);
+            image.rectTransform.sizeDelta = new Vector2(texture.width, texture.height);
+            return image.rectTransform;
+        }
+
         ContentPackEditorRecord themeRecord =
             page.RelatedRecords.FirstOrDefault(record =>
                 !FactionThemes.IsNeutral(
@@ -571,6 +595,20 @@ public sealed partial class ContentEditorFormView
     private static string GetInterfaceElementName(ContentPackEditorField[] fields)
     {
         XElement element = fields[0].XmlElement.Parent;
+        if (
+            fields[0].Group == nameof(FactionTheme.GalacticInformationDisplay)
+            && fields[0].MemberName
+                is nameof(GalacticInformationFilterTheme.IconImagePath)
+                    or nameof(GalacticInformationFilterTheme.LegendImagePath)
+            && element?.Element(nameof(GalacticInformationFilterTheme.Label))?.Value is string label
+            && !string.IsNullOrWhiteSpace(label)
+        )
+            return ContentPackEditorField.FormatName(label)
+                + (
+                    fields[0].MemberName == nameof(GalacticInformationFilterTheme.LegendImagePath)
+                        ? " legend"
+                        : " icon"
+                );
         if (
             fields[0].Group == nameof(FactionTheme.GalaxyBackground)
             && fields[0].MemberName == nameof(GalaxyBackground.ImagePath)
@@ -1416,7 +1454,7 @@ public sealed partial class ContentEditorFormView
                 (ContentEditorArtworkWindowPreview.MessagesWindowName, "Messages", "Layout"),
             },
             "Fleet window" => new[] { ("FleetWindow", "Fleet", "Layout") },
-            "Galactic information" => new[]
+            ContentEditorContentSections.FinderCategory => new[]
             {
                 (ContentEditorArtworkWindowPreview.FinderWindowName, "Finder", "Layout"),
             },

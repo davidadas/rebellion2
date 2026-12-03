@@ -1,5 +1,7 @@
 using System.Collections;
+using System.IO;
 using System.Linq;
+using System.Xml.Linq;
 using NUnit.Framework;
 using TMPro;
 using UnityEngine;
@@ -19,6 +21,21 @@ namespace Rebellion.Tests.ContentEditor.UI
             if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
                 Assert.Ignore("Sidebar thumbnail capture requires a graphics device.");
 
+            const string themePath = "Shared/Strategy/UI/Neutral/theme.xml";
+            ContentPackEditorDocument neutral = project.Documents.Single(document =>
+                document.Address == "Pack/" + themePath
+            );
+            XElement mapFilters = XDocument
+                .Load(Path.Combine(TestContent.Pack.PackRootPath, themePath))
+                .Descendants(nameof(FactionTheme.GalacticInformationDisplay))
+                .Single();
+            XDocument document = XDocument.Parse(neutral.Text);
+            XElement theme = document.Descendants(nameof(FactionTheme)).Single();
+            theme.Element(mapFilters.Name)?.Remove();
+            theme.Add(mapFilters);
+            project.SetDocumentText(neutral, document.ToString());
+            workspace.RenderProject(project, assets);
+
             TMP_InputField search = view.GetComponentsInChildren<TMP_InputField>(true)
                 .Single(input => input.name == "Search");
             ContentEditorNavigation navigation = new();
@@ -27,6 +44,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(
                 pages.Select(page => page.Caption),
                 Does.Contain("Finder window (encyclopedia)")
+                    .And.Contain("Galactic information display")
             );
             foreach (ContentEditorTreeNode page in pages)
             {

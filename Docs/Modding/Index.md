@@ -298,6 +298,7 @@ The **Advanced** tab lets you edit the layout XML. Zero offsets restore the gene
 
 Open the matching **Finder window** entry directly under **Interfaces**. Search and results
 placement apply to all six Finder modes for the selected faction.
+Edit map-filter icons and legends in **Galactic information display**.
 In **Messages window**, choose **Mission response** to place the Continue and Abort buttons.
 
 In **Interfaces > Planet sector window**, use **Shared layout** to place the Swap and Close

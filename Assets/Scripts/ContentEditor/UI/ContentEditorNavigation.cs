@@ -265,7 +265,10 @@ public sealed class ContentEditorNavigation
             foreach (string category in ContentEditorContentSections.FactionArtworkCategories)
             {
                 ContentPackEditorField[] categoryFields = interfaceFields[category].ToArray();
-                if (category == "Galactic information" && interfaceThemes.Length > 0)
+                if (
+                    category == ContentEditorContentSections.FinderCategory
+                    && interfaceThemes.Length > 0
+                )
                 {
                     string pageKey = ContentEditorContentSections.GetInterfacePageKey(category);
                     foreach (var panel in ContentEditorArtworkWindowPreview.FinderPanels)

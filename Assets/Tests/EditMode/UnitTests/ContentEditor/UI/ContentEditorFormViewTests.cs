@@ -2495,8 +2495,8 @@ namespace Rebellion.Tests.ContentEditor.UI
         [TestCase("Facilities and construction", "Facility", "InventoryArea")]
         [TestCase("Combat", "BattleAlert", "HeaderArea")]
         [TestCase("Encyclopedia", "Encyclopedia", "SearchArea")]
-        [TestCase("Galactic information", "Finder", "SearchArea")]
-        [TestCase("Galactic information", "Finder", "ResultsArea")]
+        [TestCase(ContentEditorContentSections.FinderCategory, "Finder", "SearchArea")]
+        [TestCase(ContentEditorContentSections.FinderCategory, "Finder", "ResultsArea")]
         [TestCase("Status window", "Status", "TextArea")]
         [TestCase("Missions", "Missions", "MissionListArea")]
         [TestCase("Messages", "Messages", "TextArea")]
@@ -3574,7 +3574,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         public void Render_FinderPage_OpensTheGameplayModeDirectly(string subject, string title)
         {
             ConfigureInterfaceWindow(
-                "Galactic information",
+                ContentEditorContentSections.FinderCategory,
                 new XElement(
                     "Finder",
                     new XElement(
@@ -3602,6 +3602,64 @@ namespace Rebellion.Tests.ContentEditor.UI
                 finder.GetComponentsInChildren<TMP_Text>().Any(label => label.text == title),
                 Is.True
             );
+        }
+
+        [Test]
+        public void Render_FinderPageWithGalaxyMapFilters_ListsOnlyFinderArtwork()
+        {
+            ConfigureGalacticInformationLegend();
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(
+                navigation.Find(
+                    ContentEditorContentSections.GetInterfacePageKey(
+                        ContentEditorContentSections.FinderCategory
+                    )
+                )
+            );
+
+            TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+
+            Assert.That(
+                elements.options.Select(option => option.text),
+                Does.Contain("Overlay frame image")
+            );
+            Assert.That(
+                elements.options.Any(option =>
+                    option.text.Contains("legend", StringComparison.OrdinalIgnoreCase)
+                ),
+                Is.False
+            );
+        }
+
+        [Test]
+        public void Render_GalacticInformationDisplayLegendSelected_ShowsTheLegendArtwork()
+        {
+            string address = ConfigureGalacticInformationLegend();
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(
+                navigation.Find(
+                    ContentEditorContentSections.GetInterfacePageKey(
+                        ContentEditorContentSections.GalacticInformationDisplayCategory
+                    )
+                )
+            );
+            TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            int index = elements.options.FindIndex(option =>
+                option.text == "Popular support legend"
+            );
+            Assert.That(index, Is.GreaterThanOrEqualTo(0));
+
+            elements.value = index;
+
+            RawImage artwork = view
+                .transform.Find("InterfaceWorkspace/Canvas/ArtworkSlot/Artwork")
+                .GetComponent<RawImage>();
+            Assert.That(artwork.isActiveAndEnabled, Is.True);
+            Assert.That(artwork.texture, Is.SameAs(assets.GetTexture(address)));
         }
 
         [Test]
@@ -8762,6 +8820,46 @@ namespace Rebellion.Tests.ContentEditor.UI
             navigation.Render(project.GetCatalogs());
             view.SetInterfaceScope(theme.Key);
             return navigation.Find(ContentEditorContentSections.GetInterfacePageKey(category));
+        }
+
+        /// <summary>
+        /// Adds a Finder frame and a map-filter legend to the same faction theme.
+        /// </summary>
+        /// <returns>The authored legend image address.</returns>
+        private string ConfigureGalacticInformationLegend()
+        {
+            const string address =
+                "Pack/Factions/Alliance/Strategy/UI/GalacticInformation/gid-legend-popular-support";
+            ContentEditorTreeNode finder = ConfigureInterfaceWindow(
+                ContentEditorContentSections.FinderCategory,
+                new XElement(
+                    nameof(StrategyWindowsTheme.Finder),
+                    new XElement(
+                        nameof(FinderWindowTheme.OverlayFrameImagePath),
+                        "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
+                    )
+                )
+            );
+            ContentPackEditorRecord theme = finder.RelatedRecords.Single(record =>
+                record.Catalog.Faction == "Alliance"
+            );
+            XDocument document = XDocument.Parse(theme.Catalog.Document.Text);
+            XElement root = document.Descendants(nameof(FactionTheme)).Single();
+            root.Element(nameof(FactionTheme.GalacticInformationDisplay))?.Remove();
+            root.Add(
+                XElement.Parse(
+                    "<GalacticInformationDisplay><Categories><GalacticInformationCategoryTheme>"
+                        + "<Label>Loyalty</Label><Filters><GalacticInformationFilterTheme>"
+                        + "<Mode>PopularSupport</Mode><Label>Popular Support</Label>"
+                        + "<IconImagePath>Pack/Factions/Alliance/Strategy/UI/GalacticInformation/gid-loyalty</IconImagePath>"
+                        + $"<LegendImagePath>{address}</LegendImagePath>"
+                        + "</GalacticInformationFilterTheme></Filters></GalacticInformationCategoryTheme>"
+                        + "</Categories></GalacticInformationDisplay>"
+                )
+            );
+            project.SetDocumentText(theme.Catalog.Document, document.ToString());
+            view.SetInterfaceScope(theme.Key);
+            return address;
         }
 
         /// <summary>

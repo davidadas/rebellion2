@@ -76,7 +76,7 @@ public sealed class ContentEditorArtworkWindowPreview
         [PlanetHeaderCategory] = new[] { PlanetHeaderWindowName },
         [GalaxyMapCategory] = new[] { GalaxyMapWindowName },
         ["Encyclopedia"] = new[] { "EncyclopediaWindow", EncyclopediaDetailWindowName },
-        ["Galactic information"] = new[] { FinderWindowName },
+        [ContentEditorContentSections.FinderCategory] = new[] { FinderWindowName },
         ["Advisor"] = new[] { "AdvisorReportWindow" },
         ["Strategy view"] = new[] { "StrategyView" },
     };
