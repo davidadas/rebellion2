@@ -77,6 +77,7 @@ namespace Rebellion.AI
         private readonly Dictionary<string, double> _planetEconomicOutputs = new(
             StringComparer.Ordinal
         );
+        private readonly Dictionary<string, Planet> _ownedPlanetsById = new(StringComparer.Ordinal);
         private double? _highestDiplomacyEconomicOutput;
         private readonly Dictionary<string, double> _farthestEnemyPlanetDistances = new Dictionary<
             string,
@@ -310,6 +311,8 @@ namespace Rebellion.AI
         public IReadOnlyList<Planet> UnexploredPlanets { get; }
 
         public IReadOnlyList<Planet> OwnedPlanets { get; }
+
+        internal IReadOnlyList<IManufacturable> OwnedManufacturables { get; }
 
         public Planet FactionHeadquarters { get; }
 
@@ -939,6 +942,10 @@ namespace Rebellion.AI
             BuildMissionDetectorIndex();
             BuildMissionDefenseBaselines();
             OwnedPlanets = BuildOwnedPlanets();
+            foreach (Planet planet in OwnedPlanets)
+                _ownedPlanetsById[planet.InstanceID] = planet;
+            OwnedManufacturables =
+                _faction?.GetOwnedUnitsByType<IManufacturable>() ?? new List<IManufacturable>();
             FactionHeadquarters = OwnedPlanets.FirstOrDefault(IsFactionHeadquarters);
             OwnedSpecialForces = BuildOwnedSpecialForces();
             UnfinishedPlanetStarfighterCount = OwnedPlanets
@@ -3189,6 +3196,20 @@ namespace Rebellion.AI
         public IEnumerable<Officer> GetKnownOfficers(Planet planet)
         {
             return planet?.GetChildren<Officer>(recursive: true) ?? Enumerable.Empty<Officer>();
+        }
+
+        /// <summary>
+        /// Returns an owned planet from the turn-scoped ownership index.
+        /// </summary>
+        /// <param name="instanceId">The planet instance identifier.</param>
+        /// <returns>The owned planet, or null when the identifier is not owned.</returns>
+        internal Planet GetOwnedPlanet(string instanceId)
+        {
+            return
+                !string.IsNullOrEmpty(instanceId)
+                && _ownedPlanetsById.TryGetValue(instanceId, out Planet planet)
+                ? planet
+                : null;
         }
 
         /// <summary>
