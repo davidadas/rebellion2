@@ -55,6 +55,9 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
     public ContentPackEditorField Field => this.field;
     internal ContentPackEditorField LinkField { get; private set; }
 
+    private bool RetainsOpacity =>
+        field.IsFactionColor || field.Container?.Name == nameof(GalacticInformationDisplayTheme);
+
     /// <summary>
     /// Connects the authored controls before the first render.
     /// </summary>
@@ -470,7 +473,7 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
         }
         sample.enabled = artwork != null || color.HasValue;
         Color tint = color ?? Color.white;
-        if (!field.IsFactionColor)
+        if (!RetainsOpacity)
             tint.a = fallbackColor?.a ?? 1f;
         sample.color = tint;
         brightnessValue.text = color.HasValue
@@ -504,12 +507,12 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
     }
 
     /// <summary>
-    /// Retains opacity for faction colors, and displays sector colors as RGB.
+    /// Formats the selected color using its stored channels.
     /// </summary>
     /// <param name="color">The color being displayed or saved.</param>
     /// <returns>The hexadecimal value.</returns>
     private string FormatColor(Color color) =>
-        field.IsFactionColor && ((Color32)color).a < byte.MaxValue
+        RetainsOpacity && ((Color32)color).a < byte.MaxValue
             ? ColorUtility.ToHtmlStringRGBA(color)
             : ColorUtility.ToHtmlStringRGB(color);
 }

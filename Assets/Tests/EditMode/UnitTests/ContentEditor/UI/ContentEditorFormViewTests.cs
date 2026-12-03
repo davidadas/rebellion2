@@ -3652,7 +3652,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void Render_GalacticInformationDisplayFilterSelected_ShowsTheFilterArtwork()
+        public void Render_GalacticInformationDisplayFilterSelected_OpensItsSubmenu()
         {
             string address = ConfigureGalacticInformationDisplay();
             ContentEditorNavigation navigation = new();
@@ -3671,11 +3671,49 @@ namespace Rebellion.Tests.ContentEditor.UI
 
             elements.value = index;
 
-            RawImage artwork = view
-                .transform.Find("InterfaceWorkspace/Canvas/ArtworkSlot/Artwork")
-                .GetComponent<RawImage>();
-            Assert.That(artwork.isActiveAndEnabled, Is.True);
-            Assert.That(artwork.texture, Is.SameAs(assets.GetTexture(address)));
+            GalacticInformationDisplayView display =
+                view.GetComponentInChildren<GalacticInformationDisplayView>();
+            GalacticInformationSubmenuView submenu =
+                display.GetComponentInChildren<GalacticInformationSubmenuView>();
+            Assert.That(
+                submenu.GetComponentsInChildren<TMP_Text>().Select(label => label.text),
+                Does.Contain("Popular Support")
+            );
+            RawImage icon = submenu
+                .GetComponentsInChildren<RawImage>()
+                .Single(image => image.name == "PopularSupportFilterIconImage");
+            Assert.That(icon.texture, Is.SameAs(assets.GetTexture(address)));
+        }
+
+        [Test]
+        public void Render_ConstructionBackgroundChanged_UsesThePackArtwork()
+        {
+            const string address = "Pack/Factions/Alliance/Strategy/Messages/Images/advice";
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(
+                navigation.Find(
+                    ContentEditorContentSections.GetInterfacePageKey(
+                        ContentEditorContentSections.ConstructionCategory
+                    )
+                )
+            );
+            ContentEditorFieldView background =
+                view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Single(field => field.Field?.Caption == "Background");
+            background.GetComponentInChildren<TMP_InputField>(true).onEndEdit.Invoke(address);
+
+            ContentTextureBinding binding = view.GetComponentInChildren<ConstructionWindowView>()
+                .GetComponentsInChildren<ContentTextureBinding>()
+                .Single(item => item.WindowBackgroundID == "Construction");
+            Assert.That(
+                binding.GetComponent<RawImage>().texture,
+                Is.SameAs(assets.GetTexture(address))
+            );
+            Assert.That(
+                project.Definition.WindowBackgrounds.Single().ImagePath,
+                Is.EqualTo(address)
+            );
         }
 
         [Test]
@@ -8866,15 +8904,15 @@ namespace Rebellion.Tests.ContentEditor.UI
             XDocument document = XDocument.Parse(theme.Catalog.Document.Text);
             XElement root = document.Descendants(nameof(FactionTheme)).Single();
             root.Element(nameof(FactionTheme.GalacticInformationDisplay))?.Remove();
+            string path = Path.Combine(
+                TestContent.Pack.FileResolver.PackRootPath,
+                "Factions/Alliance/Strategy/UI/theme.xml"
+            );
             root.Add(
-                XElement.Parse(
-                    "<GalacticInformationDisplay><Categories><GalacticInformationCategoryTheme>"
-                        + "<Label>Loyalty</Label><Filters><GalacticInformationFilterTheme>"
-                        + "<Mode>PopularSupport</Mode><Label>Popular Support</Label>"
-                        + $"<IconImagePath>{address}</IconImagePath>"
-                        + "</GalacticInformationFilterTheme></Filters></GalacticInformationCategoryTheme>"
-                        + "</Categories></GalacticInformationDisplay>"
-                )
+                XDocument
+                    .Load(path)
+                    .Descendants(nameof(FactionTheme.GalacticInformationDisplay))
+                    .Single()
             );
             project.SetDocumentText(theme.Catalog.Document, document.ToString());
             view.SetInterfaceScope(theme.Key);

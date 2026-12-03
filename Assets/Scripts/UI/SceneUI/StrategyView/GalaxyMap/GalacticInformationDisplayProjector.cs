@@ -26,6 +26,26 @@ public sealed class GalacticInformationDisplayProjector
     public GalacticInformationDisplayRenderData Project(GalacticInformationDisplayState state)
     {
         if (!state.Visible)
+            return Project(null, null, state);
+
+        UIContext context = GetRequiredContext();
+        return Project(GetRequiredPlayerTheme(context), context.GetTexture, state);
+    }
+
+    /// <summary>
+    /// Projects a selector from a faction theme and its resolved textures.
+    /// </summary>
+    /// <param name="playerTheme">The faction theme for the selector.</param>
+    /// <param name="getTexture">Resolves textures in the faction's content pack.</param>
+    /// <param name="state">The selector interaction state.</param>
+    /// <returns>The complete selector presentation.</returns>
+    public static GalacticInformationDisplayRenderData Project(
+        FactionTheme playerTheme,
+        Func<string, Texture2D> getTexture,
+        GalacticInformationDisplayState state
+    )
+    {
+        if (!state.Visible)
         {
             return new GalacticInformationDisplayRenderData(
                 false,
@@ -37,12 +57,10 @@ public sealed class GalacticInformationDisplayProjector
             );
         }
 
-        UIContext context = GetRequiredContext();
-        FactionTheme playerTheme = GetRequiredPlayerTheme(context);
         GalacticInformationDisplayTheme theme = GetRequiredDisplayTheme(playerTheme);
         SourceRectLayout selector = GetRequiredSelectorLayout(theme);
         Color highlightColor = playerTheme.GetHighlightTextColor();
-        Texture2D checkMarkTexture = context.GetTexture(
+        Texture2D checkMarkTexture = getTexture(
             playerTheme.StrategyContextMenuTheme?.CheckMarkImagePath
         );
         List<GalacticInformationCategoryRenderData> categories = ProjectCategories(
@@ -50,16 +68,17 @@ public sealed class GalacticInformationDisplayProjector
             state,
             highlightColor,
             checkMarkTexture,
-            context
+            getTexture
         );
         RectInt selectorBounds = ToRect(selector);
         return new GalacticInformationDisplayRenderData(
             true,
             selectorBounds,
             theme.GetBackgroundColor(),
-            ProjectFrame(theme.Frame, selector.Width, selector.Height, context),
+            ProjectFrame(theme.Frame, selector.Width, selector.Height, getTexture),
             categories,
-            ProjectDisplayOffRow(theme, state.DisplayOffHovered, highlightColor)
+            ProjectDisplayOffRow(theme, state.DisplayOffHovered, highlightColor),
+            getTexture(theme.BackgroundImagePath)
         );
     }
 
@@ -70,14 +89,14 @@ public sealed class GalacticInformationDisplayProjector
     /// <param name="state">The current interaction state.</param>
     /// <param name="highlightColor">The active faction highlight color.</param>
     /// <param name="checkMarkTexture">The shared selected-state check-mark texture.</param>
-    /// <param name="context">The current strategy UI context.</param>
+    /// <param name="getTexture">Resolves textures in the faction's content pack.</param>
     /// <returns>The projected category presentations.</returns>
     private static List<GalacticInformationCategoryRenderData> ProjectCategories(
         GalacticInformationDisplayTheme theme,
         GalacticInformationDisplayState state,
         Color highlightColor,
         Texture2D checkMarkTexture,
-        UIContext context
+        Func<string, Texture2D> getTexture
     )
     {
         List<GalacticInformationCategoryRenderData> categories =
@@ -92,7 +111,7 @@ public sealed class GalacticInformationDisplayProjector
                     state,
                     highlightColor,
                     checkMarkTexture,
-                    context
+                    getTexture
                 )
             );
         }
@@ -109,7 +128,7 @@ public sealed class GalacticInformationDisplayProjector
     /// <param name="state">The current interaction state.</param>
     /// <param name="highlightColor">The active faction highlight color.</param>
     /// <param name="checkMarkTexture">The shared selected-state check-mark texture.</param>
-    /// <param name="context">The current strategy UI context.</param>
+    /// <param name="getTexture">Resolves textures in the faction's content pack.</param>
     /// <returns>The immutable category presentation.</returns>
     private static GalacticInformationCategoryRenderData ProjectCategory(
         GalacticInformationDisplayTheme theme,
@@ -118,7 +137,7 @@ public sealed class GalacticInformationDisplayProjector
         GalacticInformationDisplayState state,
         Color highlightColor,
         Texture2D checkMarkTexture,
-        UIContext context
+        Func<string, Texture2D> getTexture
     )
     {
         SourceRectLayout row = category?.RowSourceLayout;
@@ -139,11 +158,11 @@ public sealed class GalacticInformationDisplayProjector
 
         bool active = categoryIndex == state.ActiveCategoryIndex;
         GalacticInformationImageRenderData iconData = new GalacticInformationImageRenderData(
-            context.GetTexture(category.IconImagePath),
+            getTexture(category.IconImagePath),
             new RectInt(row.X + icon.X, row.Y + icon.Y, icon.Width, icon.Height)
         );
         GalacticInformationImageRenderData arrowData = new GalacticInformationImageRenderData(
-            context.GetTexture(
+            getTexture(
                 active ? theme.SubmenuArrowActiveImagePath : theme.SubmenuArrowInactiveImagePath
             ),
             new RectInt(arrow.X, row.Y + arrow.Y, arrow.Width, arrow.Height)
@@ -167,7 +186,7 @@ public sealed class GalacticInformationDisplayProjector
                 state.SelectedFilterMode,
                 highlightColor,
                 checkMarkTexture,
-                context
+                getTexture
             )
         );
     }
@@ -182,7 +201,7 @@ public sealed class GalacticInformationDisplayProjector
     /// <param name="selectedFilterMode">The filter currently applied to the map.</param>
     /// <param name="highlightColor">The active faction highlight color.</param>
     /// <param name="checkMarkTexture">The shared selected-state check-mark texture.</param>
-    /// <param name="context">The current strategy UI context.</param>
+    /// <param name="getTexture">Resolves textures in the faction's content pack.</param>
     /// <returns>The immutable submenu presentation, or null when no layout is configured.</returns>
     private static GalacticInformationSubmenuRenderData ProjectSubmenu(
         GalacticInformationDisplayTheme theme,
@@ -192,7 +211,7 @@ public sealed class GalacticInformationDisplayProjector
         GalacticInformationFilterMode selectedFilterMode,
         Color highlightColor,
         Texture2D checkMarkTexture,
-        UIContext context
+        Func<string, Texture2D> getTexture
     )
     {
         SourceRectLayout panel = category?.SubmenuSourceLayout;
@@ -211,7 +230,7 @@ public sealed class GalacticInformationDisplayProjector
                     category.Filters[i]?.Mode == selectedFilterMode,
                     highlightColor,
                     checkMarkTexture,
-                    context
+                    getTexture
                 )
             );
         }
@@ -220,8 +239,9 @@ public sealed class GalacticInformationDisplayProjector
             visible,
             ToRect(panel),
             theme.GetBackgroundColor(),
-            ProjectFrame(theme.Frame, panel.Width, panel.Height, context),
-            filters
+            ProjectFrame(theme.Frame, panel.Width, panel.Height, getTexture),
+            filters,
+            getTexture(theme.BackgroundImagePath)
         );
     }
 
@@ -234,7 +254,7 @@ public sealed class GalacticInformationDisplayProjector
     /// <param name="selected">Whether the filter is currently applied to the map.</param>
     /// <param name="highlightColor">The active faction highlight color.</param>
     /// <param name="checkMarkTexture">The shared selected-state check-mark texture.</param>
-    /// <param name="context">The current strategy UI context.</param>
+    /// <param name="getTexture">Resolves textures in the faction's content pack.</param>
     /// <returns>The immutable filter-row presentation.</returns>
     private static GalacticInformationFilterRenderData ProjectFilter(
         GalacticInformationDisplayTheme theme,
@@ -243,7 +263,7 @@ public sealed class GalacticInformationDisplayProjector
         bool selected,
         Color highlightColor,
         Texture2D checkMarkTexture,
-        UIContext context
+        Func<string, Texture2D> getTexture
     )
     {
         SourceRectLayout row = filter?.RowSourceLayout;
@@ -270,7 +290,7 @@ public sealed class GalacticInformationDisplayProjector
                 new RectInt(row.X + icon.X - icon.Width, row.Y + icon.Y, icon.Width, icon.Height)
             ),
             new GalacticInformationImageRenderData(
-                context.GetTexture(filter.IconImagePath),
+                getTexture(filter.IconImagePath),
                 new RectInt(row.X + icon.X, row.Y + icon.Y, icon.Width, icon.Height)
             ),
             new GalacticInformationTextRenderData(
@@ -325,18 +345,18 @@ public sealed class GalacticInformationDisplayProjector
     /// <param name="theme">The configured frame theme.</param>
     /// <param name="width">The source-space frame width.</param>
     /// <param name="height">The source-space frame height.</param>
-    /// <param name="context">The current strategy UI context.</param>
+    /// <param name="getTexture">Resolves textures in the faction's content pack.</param>
     /// <returns>The immutable frame presentation.</returns>
     private static GalacticInformationFrameRenderData ProjectFrame(
         GalacticInformationFrameTheme theme,
         int width,
         int height,
-        UIContext context
+        Func<string, Texture2D> getTexture
     )
     {
         Texture2D[] textures = new Texture2D[8];
         for (int i = 0; i < textures.Length; i++)
-            textures[i] = context.GetTexture(theme?.GetImagePath(i));
+            textures[i] = getTexture(theme?.GetImagePath(i));
 
         return new GalacticInformationFrameRenderData(width, height, textures);
     }

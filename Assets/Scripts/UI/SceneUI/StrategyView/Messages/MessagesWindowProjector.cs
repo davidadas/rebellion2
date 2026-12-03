@@ -6,7 +6,7 @@ using UnityEngine;
 /// <summary>
 /// Projects messages domain state and faction theme resources into immutable view snapshots.
 /// </summary>
-internal static class MessagesWindowProjector
+public static class MessagesWindowProjector
 {
     private const string _missionContinuationPrompt = "Do you wish the mission to continue?";
 
@@ -204,7 +204,7 @@ internal static class MessagesWindowProjector
         return new MessagesIndexPanelRenderData(
             activeTab,
             MessagesTabCatalog.GetTitle(activeTab),
-            CreateTabRenderData(uiContext, theme, activeTab),
+            CreateTabRenderData(path => uiContext?.GetTexture(path), theme, activeTab),
             rows
         );
     }
@@ -298,12 +298,12 @@ internal static class MessagesWindowProjector
     /// <summary>
     /// Resolves all tab textures in authored slot order.
     /// </summary>
-    /// <param name="uiContext">The current texture context.</param>
+    /// <param name="getTexture">Resolves textures from the selected content pack.</param>
     /// <param name="theme">The current messages theme.</param>
     /// <param name="activeTab">The active semantic Messages tab.</param>
     /// <returns>The immutable tab presentations.</returns>
-    private static IReadOnlyList<MessagesTabRenderData> CreateTabRenderData(
-        UIContext uiContext,
+    public static IReadOnlyList<MessagesTabRenderData> CreateTabRenderData(
+        Func<string, Texture2D> getTexture,
         MessagesWindowTheme theme,
         MessagesTab activeTab
     )
@@ -313,11 +313,11 @@ internal static class MessagesWindowProjector
         );
         foreach (MessagesTab tab in MessagesTabCatalog.OrderedTabs)
         {
-            Texture pressedTexture = GetTabTexture(uiContext, theme, tab, true);
+            Texture pressedTexture = GetTabTexture(getTexture, theme, tab, true);
             tabs.Add(
                 new MessagesTabRenderData(
                     tab,
-                    GetTabTexture(uiContext, theme, tab, tab == activeTab),
+                    GetTabTexture(getTexture, theme, tab, tab == activeTab),
                     pressedTexture
                 )
             );
@@ -329,13 +329,13 @@ internal static class MessagesWindowProjector
     /// <summary>
     /// Resolves one tab texture from static or faction-themed configuration.
     /// </summary>
-    /// <param name="uiContext">The current texture context.</param>
+    /// <param name="getTexture">Resolves textures from the selected content pack.</param>
     /// <param name="theme">The current messages theme.</param>
     /// <param name="tab">The semantic Messages tab.</param>
     /// <param name="active">Whether the active-state texture is requested.</param>
     /// <returns>The resolved tab texture.</returns>
     private static Texture GetTabTexture(
-        UIContext uiContext,
+        Func<string, Texture2D> getTexture,
         MessagesWindowTheme theme,
         MessagesTab tab,
         bool active
@@ -355,7 +355,7 @@ internal static class MessagesWindowProjector
             MessagesTab.Advice => theme?.AdviceButton?.GetImagePath(active),
             _ => null,
         };
-        return GetTexture(uiContext, path);
+        return string.IsNullOrWhiteSpace(path) ? null : getTexture(path);
     }
 
     /// <summary>

@@ -41,6 +41,7 @@ public sealed class ContentEditorArtworkWindowPreview
     internal const string ConstructionWindowName = "ConstructionWindow";
     internal const string FinderWindowName = "FinderWindow";
     internal const string MessagesWindowName = "MessagesWindow";
+    public const string MessagesIndexPanelName = "MessagesIndexPanel";
     internal const string MissionResponsePanelName = "Mission response";
     public const string PlanetHeaderWindowName = "PlanetWindowShell";
 
@@ -64,6 +65,10 @@ public sealed class ContentEditorArtworkWindowPreview
         string[]
     >(StringComparer.Ordinal)
     {
+        [ContentEditorContentSections.GalacticInformationDisplayCategory] = new[]
+        {
+            "GalacticInformationDisplay",
+        },
         ["Defense window"] = new[] { "DefenseWindow" },
         ["Fleet window"] = new[] { "FleetWindow" },
         ["Missions"] = new[] { "MissionsWindow" },
@@ -162,7 +167,7 @@ public sealed class ContentEditorArtworkWindowPreview
     /// <param name="panel">The selected preview panel.</param>
     /// <returns>The prefab name that owns the panel's controls.</returns>
     internal static string GetPreviewWindowName(string panel) =>
-        panel == MissionResponsePanelName ? MessagesWindowName
+        panel is MissionResponsePanelName or MessagesIndexPanelName ? MessagesWindowName
         : FinderPanels.Any(entry => entry.Name == panel) ? FinderWindowName
         : panel;
 
@@ -452,7 +457,16 @@ public sealed class ContentEditorArtworkWindowPreview
                 )
             )
                 target.Clear();
-            RenderWindow(window, content, theme, assets, headerLayout, windowName, selectedField);
+            RenderWindow(
+                window,
+                content,
+                theme,
+                assets,
+                project.Definition,
+                headerLayout,
+                windowName,
+                selectedField
+            );
             AttachEditCommands(window, themeFields, surfaceFields, assets, state);
             if (category == "Strategy view")
                 AttachHudCounterPlacement(window, themeRecord);
@@ -557,6 +571,7 @@ public sealed class ContentEditorArtworkWindowPreview
                 new ContentEditorArtworkPreviewContent(project, theme, assets),
                 theme,
                 assets,
+                project.Definition,
                 project.Definition.PlanetWindowHeaderLayout,
                 panel,
                 null
@@ -572,6 +587,7 @@ public sealed class ContentEditorArtworkWindowPreview
     /// <param name="content">The sample content for the working pack.</param>
     /// <param name="theme">The selected faction appearance.</param>
     /// <param name="assets">The current asset store.</param>
+    /// <param name="pack">The working pack definition.</param>
     /// <param name="headerLayout">The pack's shared header settings.</param>
     /// <param name="panel">The optional gameplay mode of this preview.</param>
     /// <param name="selectedField">The control that determines which content is visible.</param>
@@ -580,6 +596,7 @@ public sealed class ContentEditorArtworkWindowPreview
         ContentEditorArtworkPreviewContent content,
         FactionTheme theme,
         ContentAssets assets,
+        ContentPackDefinition pack,
         PlanetWindowHeaderLayout headerLayout,
         string panel,
         ContentPackEditorField selectedField
@@ -589,6 +606,11 @@ public sealed class ContentEditorArtworkWindowPreview
             var binding in window.GetComponentsInChildren<ContentEditorThemeTextureBinding>(true)
         )
             binding.Apply(theme, assets);
+        foreach (var binding in window.GetComponentsInChildren<ContentTextureBinding>(true))
+        {
+            if (!string.IsNullOrEmpty(binding.WindowBackgroundID))
+                binding.Bind(assets, pack);
+        }
         ContentEditorArtworkWindowPreviewRenderer.Render(
             window,
             content,
@@ -859,9 +881,32 @@ public sealed class ContentEditorArtworkWindowPreview
         Dictionary<string, ContentPackEditorField> fieldsByAddress = new(StringComparer.Ordinal);
         foreach (ContentPackEditorField field in surfaceFields)
             RegisterFieldAddress(field, assets, fieldsByAddress);
+        bool filterSelector = window.TryGetComponent<GalacticInformationDisplayView>(out _);
         foreach (RawImage image in window.GetComponentsInChildren<RawImage>(true))
         {
-            if (!image.gameObject.activeInHierarchy || !image.enabled || image.texture == null)
+            if (!image.gameObject.activeInHierarchy || !image.enabled)
+                continue;
+            ContentPackEditorField background =
+                image.TryGetComponent(out ContentTextureBinding binding)
+                && !string.IsNullOrEmpty(binding.WindowBackgroundID)
+                    ? surfaceFields.FirstOrDefault(field =>
+                        field.Container?.Element(nameof(WindowBackgroundArtwork.ID))?.Value
+                            == binding.WindowBackgroundID
+                        && field.Container.Name == nameof(WindowBackgroundArtwork)
+                    )
+                : filterSelector && image.name == "BackgroundImage"
+                    ? surfaceFields.FirstOrDefault(field =>
+                        field.MemberName
+                        == nameof(GalacticInformationDisplayTheme.BackgroundImagePath)
+                    )
+                : null;
+            if (background != null)
+            {
+                if (!renderedFields.Contains(background))
+                    renderedFields.Add(background);
+                continue;
+            }
+            if (image.texture == null)
                 continue;
             ContentPackEditorField colorField = ResolveTintColorField(
                 image.texture,

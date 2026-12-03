@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Xml.Linq;
 using Rebellion.Game.Messages;
 using UnityEngine;
 using UnityEngine.UI;
@@ -30,6 +31,12 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
         if (window.TryGetComponent(out GalaxyMapView map))
         {
             RenderGalaxyMap(map, content, theme, content.GetNeutralGalaxyBackground(), assets);
+            return;
+        }
+
+        if (window.TryGetComponent(out GalacticInformationDisplayView display))
+        {
+            RenderGalacticInformationDisplay(display, theme, assets, selectedField);
             return;
         }
 
@@ -458,7 +465,9 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
         {
             MissionCreateWindowTheme windowTheme = theme.StrategyWindows?.MissionCreate;
             MissionCreateWindowTab activeTab =
-                selectedField?.MemberName
+                selectedField?.Container?.Element(nameof(WindowBackgroundArtwork.ID))?.Value
+                    == MissionCreateWindowView.PersonnelBackgroundID
+                || selectedField?.MemberName
                     is nameof(MissionCreateWindowTheme.AgentsHeaderImagePath)
                         or nameof(MissionCreateWindowTheme.DecoysHeaderImagePath)
                 || selectedField?.XmlElement.Parent?.Name.LocalName
@@ -585,9 +594,18 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                 "CapitalShip",
                 3
             );
+            bool summary =
+                selectedField?.MemberName
+                    == nameof(BattleAlertWindowTheme.SummaryBackgroundImagePath)
+                || selectedField?.Container?.Name.LocalName == "SummaryArea";
             battleAlert.RenderPending(
                 Vector2Int.zero,
-                GetTexture(assets, windowTheme?.ListBackgroundImagePath),
+                GetTexture(
+                    assets,
+                    summary
+                        ? windowTheme?.SummaryBackgroundImagePath
+                        : windowTheme?.ListBackgroundImagePath
+                ),
                 GetTexture(assets, windowTheme?.FrameImagePath),
                 theme.GetPrimaryColor(),
                 new[]
@@ -598,9 +616,7 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                     CreateBattleButton(windowTheme?.SystemAssetsButton, assets),
                 },
                 new BattleAlertPendingRenderData(
-                    selectedField?.XmlElement.Parent?.Name.LocalName == "SummaryArea"
-                        ? BattleAlertPanel.Summary
-                        : BattleAlertPanel.FirstForces,
+                    summary ? BattleAlertPanel.Summary : BattleAlertPanel.FirstForces,
                     "Battle at Preview system",
                     "Friendly forces",
                     "Choose how these forces should respond.",
@@ -633,9 +649,11 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                 windowTheme?.CloseButton,
                 assets
             );
+            bool showList =
+                previewPanel == ContentEditorArtworkWindowPreview.MessagesIndexPanelName;
             messages.Render(
                 new MessagesWindowRenderData(
-                    true,
+                    !showList,
                     Vector2Int.zero,
                     GetTexture(assets, windowTheme?.OverlayFrameImagePath),
                     new MessagesCommandBarRenderData(
@@ -646,25 +664,48 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                         CreateMessageButton(windowTheme?.SignalButton, assets),
                         CreateMessageButton(windowTheme?.SignalTargetButton, assets)
                     ),
-                    null,
-                    new MessagesDetailPanelRenderData(
-                        "preview-message-1",
-                        officer.Name,
-                        "Representative authored message artwork from the selected faction.",
-                        messageImage,
-                        null,
-                        GetTexture(
-                            assets,
-                            windowTheme?.GetNormalIconImagePath(MessageType.Mission)
-                        ),
-                        true,
-                        true,
-                        previewPanel == ContentEditorArtworkWindowPreview.MissionResponsePanelName
-                            || selectedField?.XmlElement.Parent?.Name.LocalName
-                                is nameof(MessagesWindowLayout.MissionChoiceTextArea)
-                                    or nameof(MessagesWindowLayout.ContinueButtonArea)
-                                    or nameof(MessagesWindowLayout.AbortButtonArea)
-                    )
+                    showList
+                        ? new MessagesIndexPanelRenderData(
+                            MessagesTab.All,
+                            "All messages",
+                            MessagesWindowProjector.CreateTabRenderData(
+                                assets.GetTexture,
+                                windowTheme,
+                                MessagesTab.All
+                            ),
+                            new[]
+                            {
+                                new MessageWindowRowRenderData(
+                                    "preview-message-1",
+                                    officer.Name,
+                                    MessageType.Mission,
+                                    false,
+                                    true
+                                ),
+                            }
+                        )
+                        : null,
+                    showList
+                        ? null
+                        : new MessagesDetailPanelRenderData(
+                            "preview-message-1",
+                            officer.Name,
+                            "A mission team has returned.",
+                            messageImage,
+                            null,
+                            GetTexture(
+                                assets,
+                                windowTheme?.GetNormalIconImagePath(MessageType.Mission)
+                            ),
+                            true,
+                            true,
+                            previewPanel
+                                == ContentEditorArtworkWindowPreview.MissionResponsePanelName
+                                || selectedField?.XmlElement.Parent?.Name.LocalName
+                                    is nameof(MessagesWindowLayout.MissionChoiceTextArea)
+                                        or nameof(MessagesWindowLayout.ContinueButtonArea)
+                                        or nameof(MessagesWindowLayout.AbortButtonArea)
+                        )
                 )
             );
             return;
@@ -803,6 +844,63 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
             );
             return;
         }
+    }
+
+    /// <summary>
+    /// Renders the filter selector and opens the category that owns the selected artwork.
+    /// </summary>
+    /// <param name="view">The selector prefab used for the preview.</param>
+    /// <param name="theme">The selected faction theme.</param>
+    /// <param name="assets">The pack's resolved artwork.</param>
+    /// <param name="selectedField">The artwork being inspected.</param>
+    private static void RenderGalacticInformationDisplay(
+        GalacticInformationDisplayView view,
+        FactionTheme theme,
+        ContentAssets assets,
+        ContentPackEditorField selectedField
+    )
+    {
+        GalacticInformationDisplayTheme display = theme.GalacticInformationDisplay;
+        if (display?.SelectorSourceLayout == null)
+            return;
+
+        XElement category = selectedField
+            ?.XmlElement.Ancestors(nameof(GalacticInformationCategoryTheme))
+            .FirstOrDefault();
+        int activeCategory =
+            category == null
+                ? display.Categories.FindIndex(item => item.SubmenuSourceLayout != null)
+                : category.ElementsBeforeSelf(category.Name).Count();
+        GalacticInformationCategoryTheme active = display.Categories.ElementAtOrDefault(
+            activeCategory
+        );
+        XElement filter = selectedField
+            ?.XmlElement.Ancestors(nameof(GalacticInformationFilterTheme))
+            .FirstOrDefault();
+        int activeFilter = filter?.ElementsBeforeSelf(filter.Name).Count() ?? 0;
+        GalacticInformationFilterMode mode =
+            active?.Filters.ElementAtOrDefault(activeFilter)?.Mode
+            ?? GalacticInformationFilterMode.DisplayOff;
+        var state = new GalacticInformationDisplayState(true, activeCategory, -1, false, mode);
+        GalacticInformationDisplayRenderData data = GalacticInformationDisplayProjector.Project(
+            theme,
+            assets.GetTexture,
+            state
+        );
+
+        RectInt selector = data.SelectorBounds;
+        Vector2Int min = selector.min;
+        Vector2Int max = selector.max;
+        foreach (GalacticInformationCategoryRenderData item in data.Categories)
+        {
+            if (item.Submenu == null)
+                continue;
+            min = Vector2Int.Min(min, selector.position + item.Submenu.Bounds.min);
+            max = Vector2Int.Max(max, selector.position + item.Submenu.Bounds.max);
+        }
+        Vector2Int size = max - min;
+        UILayout.SetSourceRect((RectTransform)view.transform, 0, 0, size.x, size.y);
+        view.Render(data, -min);
     }
 
     /// <summary>

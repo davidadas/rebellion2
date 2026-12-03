@@ -316,6 +316,8 @@ public sealed class ContentPackEditorProject : IDisposable
             else
                 field.SetValue(value);
             LinkRulesOverride(field.Document);
+            if (field.Container?.Name == nameof(WindowBackgroundArtwork))
+                RefreshDefinition();
         }
     }
 

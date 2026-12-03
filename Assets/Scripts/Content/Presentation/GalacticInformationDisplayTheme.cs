@@ -93,6 +93,8 @@ public class GalacticInformationDisplayTheme
 {
     public string BackgroundColorHex { get; set; }
 
+    public string BackgroundImagePath { get; set; }
+
     public string ActiveFilterLabelColorHex { get; set; }
 
     public SourceRectLayout ActiveFilterLabelSourceLayout { get; set; }

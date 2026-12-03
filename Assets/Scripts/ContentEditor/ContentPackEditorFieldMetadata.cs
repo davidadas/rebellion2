@@ -320,6 +320,11 @@ internal static class ContentPackEditorFieldMetadata
     /// <returns>The help text, or an empty string for undocumented extensions.</returns>
     internal static string GetDescription(ContentPackEditorField field)
     {
+        if (
+            field.Container?.Name == nameof(GalacticInformationDisplayTheme)
+            && field.MemberName == nameof(GalacticInformationDisplayTheme.BackgroundImagePath)
+        )
+            return "Leave empty to use the background color.";
         if (IsAIDecisionInterval(field))
             return "Ticks between new AI assignments. Higher values slow decisions. Existing fleet orders continue every tick. Minimum: 1.";
 
