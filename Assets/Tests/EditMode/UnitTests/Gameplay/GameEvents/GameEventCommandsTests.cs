@@ -443,10 +443,30 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             );
         }
 
-        [Test]
-        public void ProcessScheduledEvents_OffMapPrisonerTransferSavedInTransit_ResumesWithNewCaptor()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ProcessScheduledEvents_OffMapPrisonerTransferSavedInTransit_ResumesWithNewCaptor(
+            bool toShipOverEnemyPlanet
+        )
         {
             GameRoot game = BuildGame(out Planet empire, out Planet rebels);
+            ContainerNode destination = empire;
+            if (toShipOverEnemyPlanet)
+            {
+                Fleet fleet = EntityFactory.CreateFleet(
+                    "receiving-fleet",
+                    empire.GetOwnerInstanceID()
+                );
+                CapitalShip ship = new()
+                {
+                    InstanceID = "receiving-ship",
+                    OwnerInstanceID = empire.GetOwnerInstanceID(),
+                    ManufacturingStatus = ManufacturingStatus.Complete,
+                };
+                game.AttachNode(fleet, rebels);
+                game.AttachNode(ship, fleet);
+                destination = ship;
+            }
             Officer escort = EntityFactory.CreateOfficer("escort", empire.GetOwnerInstanceID());
             Officer captive = EntityFactory.CreateOfficer("captive", rebels.GetOwnerInstanceID());
             game.CreateOffMapLocation("prison", "Prison");
@@ -471,7 +491,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 new EscortCaptivesAction
                 {
                     UnitInstanceID = escort.InstanceID,
-                    DestinationInstanceID = empire.InstanceID,
+                    DestinationInstanceID = destination.InstanceID,
                     Release = false,
                 }
             );
@@ -492,13 +512,19 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             restored.SetConfig(TestConfig.Create());
             restored.RebuildSceneState();
             restored.CurrentTick++;
-            new MovementTickProcessor(CreateMovementCommands(restored)).ProcessTick(restored);
+            IReadOnlyList<GameResult> results = new MovementTickProcessor(
+                CreateMovementCommands(restored)
+            ).ProcessTick(restored);
 
             Officer passenger = restored.GetSceneNodeByInstanceID<Officer>(captive.InstanceID);
             Assert.That(passenger.Movement, Is.Null);
-            Assert.That(passenger.GetParent().InstanceID, Is.EqualTo(empire.InstanceID));
+            Assert.That(passenger.GetParent().InstanceID, Is.EqualTo(destination.InstanceID));
             Assert.That(passenger.IsCaptured, Is.True);
             Assert.That(passenger.CaptorInstanceID, Is.EqualTo(empire.GetOwnerInstanceID()));
+            Assert.That(
+                results.OfType<UnitArrivedResult>().Select(result => result.Unit.InstanceID),
+                Is.EquivalentTo(new[] { escort.InstanceID, captive.InstanceID })
+            );
         }
 
         [Test]

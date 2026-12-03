@@ -1090,7 +1090,7 @@ namespace Rebellion.Gameplay
             if (movable is Fleet)
                 return true;
 
-            string movableOwner = movable.GetOwnerInstanceID();
+            string movableOwner = GetMovementControlOwner(movable);
             if (string.IsNullOrEmpty(movableOwner))
                 return false;
 
