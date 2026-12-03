@@ -36,6 +36,8 @@ public sealed class ContentEditorArtworkWindowPreview
     private const float _zoomStep = 0.05f;
     internal const string ConfirmationCategory = "Confirmation Window";
     internal const string PlanetHeaderCategory = "Planet Window Header";
+    internal const string GalaxyMapCategory = "Galaxy map";
+    internal const string GalaxyMapWindowName = "GalaxyMap";
     public const string PlanetHeaderWindowName = "PlanetWindowShell";
 
     private static readonly IReadOnlyDictionary<string, string[]> _windowNames = new Dictionary<
@@ -45,7 +47,8 @@ public sealed class ContentEditorArtworkWindowPreview
     {
         ["Defense window"] = new[] { "DefenseWindow" },
         ["Fleet window"] = new[] { "FleetWindow" },
-        ["Missions"] = new[] { "MissionsWindow", "MissionCreateWindow" },
+        ["Missions"] = new[] { "MissionsWindow" },
+        [ContentEditorContentSections.MissionCreateCategory] = new[] { "MissionCreateWindow" },
         ["Facilities and construction"] = new[] { "FacilityWindow", "ConstructionWindow" },
         ["Status window"] = new[] { "StatusWindow" },
         ["Messages"] = new[] { "MessagesWindow" },
@@ -53,6 +56,7 @@ public sealed class ContentEditorArtworkWindowPreview
         ["Common controls"] = new[] { "CommonControlsPreview" },
         [ConfirmationCategory] = new[] { "ConfirmationDialog" },
         [PlanetHeaderCategory] = new[] { PlanetHeaderWindowName },
+        [GalaxyMapCategory] = new[] { GalaxyMapWindowName },
         ["Encyclopedia"] = new[] { "EncyclopediaWindow", EncyclopediaDetailWindowName },
         ["Galactic information"] = new[] { "FinderWindow" },
         ["Advisor"] = new[] { "AdvisorReportWindow" },

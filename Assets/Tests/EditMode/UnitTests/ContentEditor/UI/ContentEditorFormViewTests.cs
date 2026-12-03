@@ -1686,7 +1686,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             navigation.Render(project.GetCatalogs());
             ContentEditorTreeNode page = navigation.Find("factions/Alliance");
             SelectPage(page);
-            RenderSection("Rules");
+            RenderSection("General");
             ContentEditorFieldView control = view.GetComponentsInChildren<ContentEditorFieldView>()
                 .Single(field =>
                     field
@@ -1717,7 +1717,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             ContentEditorNavigation navigation = new();
             navigation.Render(project.GetCatalogs());
             SelectPage(navigation.Find("factions/Alliance"));
-            RenderSection("Rules");
+            RenderSection("General");
             Canvas.ForceUpdateCanvases();
 
             ContentEditorFieldView field = view.GetComponentsInChildren<ContentEditorFieldView>()
@@ -2619,6 +2619,7 @@ namespace Rebellion.Tests.ContentEditor.UI
 
         [TestCase("Status window", "Status", true)]
         [TestCase("Missions", "Missions", false)]
+        [TestCase(ContentEditorContentSections.MissionCreateCategory, "MissionCreate", false)]
         [TestCase("Messages", "Messages", false)]
         public void Render_InterfaceScope_OffersNeutralOnlyWhereTheWindowUsesIt(
             string category,
@@ -2632,7 +2633,12 @@ namespace Rebellion.Tests.ContentEditor.UI
                     new XElement(
                         windowName,
                         new XElement(
-                            windowName == "Status" ? "BackgroundImagePath" : "SelectionImagePath",
+                            windowName switch
+                            {
+                                "Status" => "BackgroundImagePath",
+                                "MissionCreate" => "TitleImagePath",
+                                _ => "SelectionImagePath",
+                            },
                             "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
                         )
                     )
@@ -2684,9 +2690,60 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
         }
 
+        [Test]
+        public void Render_CreateMissionInterface_ShowsTheMissionCreationWindow()
+        {
+            SelectPage(
+                ConfigureInterfaceWindow(
+                    ContentEditorContentSections.MissionCreateCategory,
+                    new XElement(
+                        "MissionCreate",
+                        new XElement(
+                            "TitleImagePath",
+                            "Pack/Factions/Alliance/Strategy/UI/Windows/Missions/missioncreate-title"
+                        )
+                    )
+                )
+            );
+
+            Assert.That(view.GetComponentInChildren<MissionCreateWindowView>(), Is.Not.Null);
+            Assert.That(view.GetComponentInChildren<MissionsWindowView>(), Is.Null);
+        }
+
+        [Test]
+        public void Render_MissionCreatePersonnelArtwork_ShowsThePersonnelHeader()
+        {
+            const string artwork = "Pack/Factions/Alliance/Strategy/UI/Windows/Missions/";
+            const string header = artwork + "missioncreate-agents-header";
+            ((RectTransform)view.transform).sizeDelta = new Vector2(1200, 900);
+            SelectPage(
+                ConfigureInterfaceWindow(
+                    ContentEditorContentSections.MissionCreateCategory,
+                    new XElement(
+                        "MissionCreate",
+                        new XElement("TitleImagePath", artwork + "missioncreate-title"),
+                        new XElement("AgentsHeaderImagePath", header)
+                    )
+                )
+            );
+            TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            int agentsHeader = elements.options.FindIndex(option =>
+                option.text == "Agents header image"
+            );
+            Assert.That(agentsHeader, Is.GreaterThanOrEqualTo(0));
+
+            elements.value = agentsHeader;
+
+            RawImage image = view.GetComponentInChildren<MissionCreateWindowView>()
+                .GetComponentsInChildren<RawImage>()
+                .Single(control => control.name == "AgentsHeaderImage");
+            Assert.That(image.texture, Is.SameAs(assets.GetTexture(header)));
+        }
+
         [TestCase("missions/Diplomacy", "Mission setup icon")]
         [TestCase("missions/ResearchFacilityDesign", "Default artwork")]
-        [TestCase("galaxy/map-icons", "Map icons")]
+        [TestCase(ContentEditorContentSections.MapMarkersPageKey, "Small")]
         public void Render_ArtworkNavigation_ShowsEditableFieldsInGeneral(string key, string label)
         {
             ContentPackEditorRecord neutral = ContentEditorPresentation.GetNeutralThemeRecord(
@@ -2809,6 +2866,53 @@ namespace Rebellion.Tests.ContentEditor.UI
                     .Any(child => child.name == "ResizeHandle" && child.gameObject.activeSelf),
                 Is.False
             );
+        }
+
+        [Test]
+        public void Render_CoordinateEditWithGuidesHidden_MovesTargetWithOutlineHidden()
+        {
+            SelectPage(
+                ConfigureInterfaceWindow(
+                    "Status window",
+                    new XElement(
+                        "Status",
+                        new XElement(
+                            "BackgroundImagePath",
+                            "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
+                        )
+                    )
+                )
+            );
+            TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            elements.value = elements.options.FindIndex(option =>
+                option.text == "Close button area"
+            );
+            ContentEditorArtworkEditTarget target =
+                view.GetComponentsInChildren<ContentEditorArtworkEditTarget>()
+                    .Single(control => control.name == "InterfaceRegion-CloseButtonArea");
+            Transform frame = target.transform.Find("ContentEditorArtworkHoverFrame");
+            Toggle guides = view.GetComponentsInChildren<Toggle>()
+                .Single(control => control.name == "ShowGuides");
+            Assert.That(frame.gameObject.activeSelf, Is.True);
+            guides.isOn = false;
+            Assert.That(frame.gameObject.activeSelf, Is.False);
+
+            RectInt expected = UILayout.GetSourceRect((RectTransform)target.transform);
+            expected.x -= 5;
+            TMP_InputField x = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Single(control => control.Field.MemberName == "X")
+                .GetComponentInChildren<TMP_InputField>();
+            x.text = expected.x.ToString(CultureInfo.InvariantCulture);
+            x.onEndEdit.Invoke(x.text);
+
+            Assert.That(
+                UILayout.GetSourceRect((RectTransform)target.transform),
+                Is.EqualTo(expected)
+            );
+            Assert.That(frame.gameObject.activeSelf, Is.False);
+            guides.isOn = true;
+            Assert.That(frame.gameObject.activeSelf, Is.True);
         }
 
         [Test]
@@ -3861,13 +3965,15 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void Render_BooleanAndTextControls_AlignToTheSameRowCenter()
+        public void Render_BooleanField_AlignsCheckboxWithCaption()
         {
             SelectRecord(
                 project.GetCatalogs().First(catalog => catalog.Name == "Officers").Records.First()
             );
             ContentEditorFieldView boolean = view.GetComponentsInChildren<ContentEditorFieldView>()
-                .First(field => field.GetComponentInChildren<UICheckboxView>() != null);
+                .First(field =>
+                    field.Field.IsBoolean && field.GetComponentInChildren<UICheckboxView>() != null
+                );
             RectTransform label = boolean
                 .GetComponentsInChildren<TMP_Text>()
                 .Single(item => item.name == "Label")
@@ -4084,6 +4190,40 @@ namespace Rebellion.Tests.ContentEditor.UI
             row.ValidateCurrent();
             Assert.IsTrue(row.HasError);
             Assert.AreEqual("InvalidKind", building.GetField("BuildingType").Value);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Render_WideMainPage_FillsTheInspectorViewport(bool faction)
+        {
+            ((RectTransform)view.transform).sizeDelta = new Vector2(1400, 900);
+            Canvas.ForceUpdateCanvases();
+            if (faction)
+            {
+                ContentEditorNavigation navigation = new();
+                navigation.Render(project.GetCatalogs());
+                SelectPage(navigation.Find("factions/Alliance"));
+            }
+            else
+                SelectRecord(
+                    project
+                        .GetCatalogs()
+                        .SelectMany(catalog => catalog.Records)
+                        .First(record => record.Kind == "CapitalShip")
+                );
+
+            ScrollAreaView scroll = view.GetComponent<ScrollAreaLayout>().ScrollArea;
+            RectInt[] panels = scroll
+                .ContentRoot.GetComponentsInChildren<RawImage>()
+                .Where(image => image.name.StartsWith("TableRow", StringComparison.Ordinal))
+                .Select(image => UILayout.GetSourceRect(image.rectTransform))
+                .ToArray();
+            Assert.That(panels, Is.Not.Empty);
+            Assert.That(panels.All(panel => panel.xMin == 0), Is.True);
+            Assert.That(
+                panels.All(panel => panel.xMax == Mathf.FloorToInt(scroll.ViewportWidth)),
+                Is.True
+            );
         }
 
         [TestCase(420)]
@@ -6956,9 +7096,81 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
         }
 
-        [Test]
-        public void Render_FactionColors_ProvidesColorWheelAndBrightnessCommitRelay()
+        [TestCase(null, false, "")]
+        [TestCase("FFFFFF", false, "FFFFFF")]
+        [TestCase("#2974CF9F", false, "2974CF9F")]
+        [TestCase("00FF00", true, "8A3180")]
+        public void Render_FactionWindowTitleColor_ShowsTheEffectiveTint(
+            string color,
+            bool linked,
+            string expectedHex
+        )
         {
+            const string address =
+                "Pack/Factions/Alliance/Strategy/UI/Windows/Fleet/fleet-detail-background";
+            ContentPackEditorRecord theme = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .Single(record =>
+                    record.Kind == "FactionTheme" && record.Catalog.Faction == "Alliance"
+                );
+            theme.Element.Element(nameof(FactionTheme.ColorScheme))?.Remove();
+            theme.Element.Element(nameof(FactionTheme.WindowTitleTheme))?.Remove();
+            theme.Element.Add(
+                new XElement(
+                    nameof(FactionTheme.WindowTitleTheme),
+                    new XElement(nameof(WindowTitleTheme.ActiveImagePath), address)
+                )
+            );
+            XElement scheme = new(
+                nameof(FactionTheme.ColorScheme),
+                new XElement(nameof(FactionColorScheme.PrimaryColorHex), "8A3180"),
+                new XElement(nameof(FactionColorScheme.ActiveWindowTitleFollowsPrimary), linked)
+            );
+            if (color != null)
+                scheme.Add(
+                    new XElement(nameof(FactionColorScheme.ActiveWindowTitleColorHex), color)
+                );
+            theme.Element.Add(scheme);
+
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find("factions/Alliance"));
+            RenderSection("Colors");
+
+            ContentEditorColorPickerView picker =
+                view.GetComponentsInChildren<ContentEditorColorPickerView>()
+                    .Single(candidate =>
+                        candidate.Field.MemberName
+                        == nameof(FactionColorScheme.ActiveWindowTitleColorHex)
+                    );
+            TMP_InputField input = picker.GetComponentInChildren<TMP_InputField>();
+            RawImage sample = picker
+                .GetComponentsInChildren<RawImage>()
+                .Single(image => image.name == "Sample");
+            Assert.IsNotNull(assets.GetTexture(address));
+            Assert.AreEqual(expectedHex, input.text);
+            if (expectedHex.Length == 0)
+            {
+                Assert.AreEqual("Artwork colors", ((TMP_Text)input.placeholder).text);
+                Assert.AreSame(assets.GetTexture(address), sample.texture);
+                input.onEndEdit.Invoke(input.text);
+                Assert.IsEmpty(picker.Field.Value);
+            }
+            else
+            {
+                Assert.IsTrue(ColorUtility.TryParseHtmlString("#" + expectedHex, out Color tint));
+                Assert.AreEqual((Color32)tint, (Color32)sample.color);
+                Assert.AreSame(assets.GetAlphaTintedTexture(address, Color.white), sample.texture);
+            }
+        }
+
+        [TestCase(420)]
+        [TestCase(1120)]
+        public void Render_FactionColors_FitsEditableControlsWithinEachCard(int width)
+        {
+            ((RectTransform)view.transform).sizeDelta = new Vector2(width, 900);
+            Canvas.ForceUpdateCanvases();
             ContentPackEditorRecord theme = project
                 .GetCatalogs()
                 .SelectMany(catalog => catalog.Records)
@@ -7002,6 +7214,20 @@ namespace Rebellion.Tests.ContentEditor.UI
                     sliders[0].GetComponent<ContentEditorSliderCommit>(),
                     picker.Field.MemberName
                 );
+                foreach (
+                    RectTransform control in new[]
+                    {
+                        (RectTransform)wheel.transform,
+                        (RectTransform)sliders[0].transform,
+                        (RectTransform)picker.GetComponentInChildren<TMP_InputField>().transform,
+                    }
+                )
+                {
+                    RectInt bounds = UILayout.GetSourceRect(control);
+                    Rect card = ((RectTransform)picker.transform).rect;
+                    Assert.That(bounds.xMax, Is.LessThanOrEqualTo(card.width));
+                    Assert.That(bounds.yMax, Is.LessThanOrEqualTo(card.height));
+                }
             }
         }
 

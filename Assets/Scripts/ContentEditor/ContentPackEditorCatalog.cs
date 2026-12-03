@@ -43,6 +43,7 @@ public sealed class ContentPackEditorCatalog
         && Records.Any(record => GetIdentityValues(record.Element).Any());
     public IReadOnlyList<ContentPackEditorRecord> Records { get; private set; }
     public ContentPackEditorRecord DocumentRecord => new ContentPackEditorRecord(this, xml.Root);
+    internal int Revision { get; private set; }
 
     /// <summary>
     /// Opens a document as an editable catalog of named records.
@@ -52,6 +53,7 @@ public sealed class ContentPackEditorCatalog
     {
         Document = document ?? throw new ArgumentNullException(nameof(document));
         xml = XDocument.Parse(document.LastValidText);
+        xml.Changed += (_, _) => Revision++;
         recordName = GetRecordName(xml.Root.Name.LocalName);
         Name = GetName(xml.Root.Name.LocalName);
         string[] parts = document.Address.Split('/');
@@ -75,9 +77,12 @@ public sealed class ContentPackEditorCatalog
             if (identifier == null || typeID != null && identifier != typeID)
                 continue;
             if (!identifiers.Add(identifier))
-                throw new InvalidDataException(
-                    $"Duplicate TypeID '{identifier}' in {Document.Address}. Combine the records into one entry."
-                );
+                throw new ContentEditorValidationIssue(
+                    new InvalidDataException(
+                        $"Duplicate TypeID '{identifier}' in {Document.Address}. Combine the records into one entry."
+                    ),
+                    Document.Address
+                ).AttachToException();
         }
     }
 

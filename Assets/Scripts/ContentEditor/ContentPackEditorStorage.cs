@@ -1040,6 +1040,42 @@ public static class ContentPackEditorStorage
     }
 
     /// <summary>
+    /// Updates generated images, layer sources, and their references in one reversible edit.
+    /// </summary>
+    /// <param name="project">The project receiving the artwork.</param>
+    /// <param name="description">The operation shown in the edit menu.</param>
+    /// <param name="images">The generated images and their destination fields.</param>
+    /// <param name="layerSources">New source images to keep with the same edit.</param>
+    internal static void ApplyGeneratedArtwork(
+        ContentPackEditorProject project,
+        string description,
+        IReadOnlyList<(ContentPackEditorField Field, byte[] Png, string Layers)> images,
+        IEnumerable<KeyValuePair<string, byte[]>> layerSources
+    )
+    {
+        project.ApplyEdit(
+            description,
+            () =>
+            {
+                if (layerSources != null)
+                    foreach (var source in layerSources)
+                        StoreArtworkLayerSource(project, source.Key, source.Value);
+                foreach (var image in images)
+                {
+                    string address = WriteGeneratedPng(
+                        project,
+                        image.Field,
+                        image.Png,
+                        preservePrevious: true,
+                        layerRecipe: image.Layers
+                    );
+                    project.SetField(image.Field, address);
+                }
+            }
+        );
+    }
+
+    /// <summary>
     /// Publishes one unit image and its editable layers as one reversible file operation.
     /// </summary>
     /// <param name="project">The pack receiving the artwork.</param>

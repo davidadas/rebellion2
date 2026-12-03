@@ -248,6 +248,50 @@ internal sealed class ContentPackEditorHistory : IDisposable
     }
 
     /// <summary>
+    /// Applies a complete edit or restores its prior file and document revisions.
+    /// </summary>
+    /// <param name="name">The user-facing edit description.</param>
+    /// <param name="apply">The changes to apply together.</param>
+    /// <param name="documentsRestored">Rebinds catalog records when document revisions were restored.</param>
+    internal void ApplyEdit(string name, Action apply, Action documentsRestored)
+    {
+        if (depth != 0)
+            throw new InvalidOperationException(
+                "Finish the current edit before replacing artwork."
+            );
+        using (BeginEdit(name))
+        {
+            try
+            {
+                apply();
+            }
+            catch (Exception failure)
+            {
+                Edit edit = CapturePendingEdit();
+                try
+                {
+                    RestoreEdit(edit, false);
+                }
+                catch (Exception restoreFailure)
+                {
+                    throw new IOException(
+                        failure.Message
+                            + " The partial edit could not be restored. "
+                            + restoreFailure.Message,
+                        new AggregateException(failure, restoreFailure)
+                    );
+                }
+
+                pending.Clear();
+                pendingFiles.Clear();
+                if (edit.Changes.Count > 0)
+                    documentsRestored();
+                throw;
+            }
+        }
+    }
+
+    /// <summary>
     /// Restores the preceding document states without recording a new edit.
     /// </summary>
     /// <returns>True when a completed edit was undone.</returns>
@@ -356,19 +400,25 @@ internal sealed class ContentPackEditorHistory : IDisposable
             return;
         if (--depth != 0)
             return;
-        Change[] changes = pending
-            .Values.Where(change => !change.Before.Matches(change.After))
-            .ToArray();
+        Edit edit = CapturePendingEdit();
         pending.Clear();
-        ContentEditorAssetChange[] files = pendingFiles
-            .Values.Where(change => change.HasChanges)
-            .ToArray();
         pendingFiles.Clear();
-        if (changes.Length == 0 && files.Length == 0)
+        if (edit.Changes.Count == 0 && edit.Files.Count == 0)
             return;
-        undo.Push(new Edit(description, changes, files));
+        undo.Push(edit);
         redo.Clear();
     }
+
+    /// <summary>
+    /// Captures the effective changes pending in the current edit.
+    /// </summary>
+    /// <returns>The document and file revisions changed by the edit.</returns>
+    private Edit CapturePendingEdit() =>
+        new(
+            description,
+            pending.Values.Where(change => !change.Before.Matches(change.After)).ToArray(),
+            pendingFiles.Values.Where(change => change.HasChanges).ToArray()
+        );
 
     /// <summary>
     /// Moves one complete edit between the history stacks and restores its document text.
@@ -387,6 +437,19 @@ internal sealed class ContentPackEditorHistory : IDisposable
         if (source.Count == 0)
             return false;
         Edit edit = source.Peek();
+        RestoreEdit(edit, forward);
+        source.Pop();
+        destination.Push(edit);
+        return true;
+    }
+
+    /// <summary>
+    /// Restores a complete edit without moving the history stacks.
+    /// </summary>
+    /// <param name="edit">The affected file and document revisions.</param>
+    /// <param name="forward">Whether to restore the resulting state.</param>
+    private void RestoreEdit(Edit edit, bool forward)
+    {
         foreach (ContentEditorAssetChange file in edit.Files)
             file.Verify(forward);
         restoring = true;
@@ -420,9 +483,6 @@ internal sealed class ContentPackEditorHistory : IDisposable
         {
             restoring = false;
         }
-        source.Pop();
-        destination.Push(edit);
-        return true;
     }
 
     /// <summary>

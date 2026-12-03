@@ -18,6 +18,13 @@ public sealed class SelectableListView<TRowView, TRowData>
     private readonly Action<TRowView, PointerEventData> rowContextRequested;
     private readonly Func<bool> canNavigate;
     private readonly Transform navigationScope;
+    private readonly bool viewportOnly;
+    private IReadOnlyList<TRowData> viewportRows;
+    private Action<TRowView, TRowData, int> viewportRenderRow;
+    private int viewportRowPitch;
+    private int firstRowIndex;
+    private int renderedRowCount;
+    private int renderedWidth;
 
     /// <summary>
     /// Gets the pooled row views for artwork updates and feature-specific row sizing.
@@ -35,6 +42,7 @@ public sealed class SelectableListView<TRowView, TRowData>
     /// <param name="rowContextRequested">Handles row context requests.</param>
     /// <param name="canNavigate">Determines whether keyboard navigation is currently allowed.</param>
     /// <param name="navigationScope">The selection scope used when restoring keyboard focus.</param>
+    /// <param name="viewportOnly">Whether to instantiate only rows near the viewport.</param>
     public SelectableListView(
         ScrollAreaView scrollArea,
         TRowView rowTemplate,
@@ -43,7 +51,8 @@ public sealed class SelectableListView<TRowView, TRowData>
         Action<TRowView, PointerEventData> rowActivated,
         Action<TRowView, PointerEventData> rowContextRequested = null,
         Func<bool> canNavigate = null,
-        Transform navigationScope = null
+        Transform navigationScope = null,
+        bool viewportOnly = false
     )
     {
         this.scrollArea = scrollArea ?? throw new ArgumentNullException(nameof(scrollArea));
@@ -52,6 +61,7 @@ public sealed class SelectableListView<TRowView, TRowData>
         this.rowContextRequested = rowContextRequested;
         this.canNavigate = canNavigate;
         this.navigationScope = navigationScope;
+        this.viewportOnly = viewportOnly;
         list = new ListView<TRowView>(scrollArea, rowTemplate, rowNamePrefix, BindRow, UnbindRow);
     }
 
@@ -76,19 +86,121 @@ public sealed class SelectableListView<TRowView, TRowData>
     )
     {
         IReadOnlyList<TRowData> safeRows = rows ?? Array.Empty<TRowData>();
+        if (viewportOnly)
+        {
+            TRowView focused = list.GetFocusedRow();
+            int focusedIndex = focused == null ? -1 : FindRetainedIndex(safeRows, focused.Index);
+            if (focused != null && focusedIndex < 0)
+            {
+                list.RemoveFocusedRow(focused);
+                focused = null;
+            }
+            StopRenderingViewport();
+            list.SetContentLayout(
+                contentHeight,
+                scrollStep,
+                resetScroll,
+                preserveScrollOffset: isSelected == null
+            );
+            int selectedIndex = FindSelectedIndex(safeRows, isSelected);
+            if (selectedIndex >= 0)
+                scrollArea.RevealContentRect(selectedIndex * rowPitch, rowPitch);
+            viewportRows = safeRows;
+            viewportRenderRow = renderRow;
+            viewportRowPitch = rowPitch;
+            firstRowIndex = -1;
+            scrollArea.ViewportChanged += RefreshViewport;
+            RefreshViewport(focused, focusedIndex);
+            FocusRow(selectedIndex);
+            return;
+        }
         list.Render(safeRows, contentHeight, scrollStep, resetScroll, rowPitch, renderRow);
-        RevealAndFocusSelectedRow(safeRows, rowPitch, isSelected);
+        int index = FindSelectedIndex(safeRows, isSelected);
+        if (index >= 0 && Rows[index].gameObject.activeInHierarchy)
+        {
+            scrollArea.RevealContentRect(index * rowPitch, rowPitch);
+            FocusRow(index);
+        }
     }
 
     /// <summary>
     /// Hides all instantiated rows without releasing them.
     /// </summary>
-    public void Hide() => list.Hide();
+    public void Hide()
+    {
+        StopRenderingViewport();
+        list.Hide();
+    }
 
     /// <summary>
     /// Releases the list's rows and selection handlers.
     /// </summary>
-    public void Clear() => list.Clear();
+    public void Clear()
+    {
+        StopRenderingViewport();
+        list.Clear();
+    }
+
+    /// <summary>
+    /// Releases the data and scroll listener when the list is hidden or cleared.
+    /// </summary>
+    private void StopRenderingViewport()
+    {
+        if (viewportRows == null)
+            return;
+        scrollArea.ViewportChanged -= RefreshViewport;
+        viewportRows = null;
+        viewportRenderRow = null;
+    }
+
+    /// <summary>
+    /// Rebinds the rows that intersect the viewport, with one neighboring row for keyboard movement.
+    /// </summary>
+    private void RefreshViewport()
+    {
+        TRowView focused = list.GetFocusedRow();
+        RefreshViewport(focused, focused == null ? -1 : focused.Index);
+    }
+
+    /// <summary>
+    /// Binds the current viewport while preserving the logical item under focus.
+    /// </summary>
+    /// <param name="focused">The row with focus, including focus on a child control.</param>
+    /// <param name="focusedIndex">The source index to keep bound to that row.</param>
+    private void RefreshViewport(TRowView focused, int focusedIndex)
+    {
+        if (viewportRows == null)
+            return;
+
+        float offset = scrollArea.ContentRoot.anchoredPosition.y;
+        int first = Mathf.Clamp(
+            Mathf.FloorToInt(offset / viewportRowPitch) - 1,
+            0,
+            viewportRows.Count
+        );
+        int end = Mathf.Clamp(
+            Mathf.CeilToInt((offset + scrollArea.ViewportHeight) / viewportRowPitch) + 1,
+            first,
+            viewportRows.Count
+        );
+        int count = end - first;
+        int width = Mathf.RoundToInt(scrollArea.ViewportWidth);
+        if (first == firstRowIndex && count == renderedRowCount && width == renderedWidth)
+            return;
+
+        firstRowIndex = first;
+        renderedRowCount = count;
+        renderedWidth = width;
+        list.RenderRows(
+            viewportRows,
+            first,
+            count,
+            viewportRowPitch,
+            viewportRenderRow,
+            focused,
+            focusedIndex
+        );
+    }
 
     /// <summary>
     /// Binds selection behavior to a newly allocated row.
@@ -101,6 +213,8 @@ public sealed class SelectableListView<TRowView, TRowData>
         row.Activated += HandleRowActivated;
         row.ContextRequested += HandleRowContextRequested;
         row.SetNavigationGate(CanNavigate);
+        if (viewportOnly)
+            row.SetNavigationTarget(NavigateViewport);
     }
 
     /// <summary>
@@ -112,6 +226,7 @@ public sealed class SelectableListView<TRowView, TRowData>
         row.Selected -= HandleRowSelected;
         row.Activated -= HandleRowActivated;
         row.ContextRequested -= HandleRowContextRequested;
+        row.SetNavigationTarget(null);
     }
 
     /// <summary>
@@ -148,37 +263,70 @@ public sealed class SelectableListView<TRowView, TRowData>
     }
 
     /// <summary>
-    /// Reveals the selected row and restores keyboard focus within the configured scope.
+    /// Finds the selected data index when the list can restore keyboard focus.
     /// </summary>
     /// <param name="rows">The projected rows.</param>
-    /// <param name="rowPitch">The vertical distance between row origins.</param>
     /// <param name="isSelected">Determines whether a projected row is selected.</param>
-    private void RevealAndFocusSelectedRow(
+    /// <returns>The selected source index, or negative one if none should be revealed.</returns>
+    private int FindSelectedIndex(
         IReadOnlyList<TRowData> rows,
-        int rowPitch,
         Func<TRowData, int, bool> isSelected
     )
     {
-        if (isSelected == null)
-            return;
+        if (isSelected == null || !CanNavigate() || !scrollArea.gameObject.activeInHierarchy)
+            return -1;
+        for (int i = 0; i < rows.Count; i++)
+            if (isSelected(rows[i], i))
+                return i;
+        return -1;
+    }
 
-        if (!CanNavigate())
-            return;
+    /// <summary>
+    /// Restores navigation focus to a revealed source row.
+    /// </summary>
+    /// <param name="index">The source index to focus.</param>
+    private void FocusRow(int index)
+    {
+        int slot = viewportOnly ? index - firstRowIndex : index;
+        int count = viewportOnly ? renderedRowCount : Rows.Count;
+        if (slot >= 0 && slot < count && Rows[slot].gameObject.activeInHierarchy)
+            SelectableListRowView.FocusRowForNavigation(navigationScope, true, Rows[slot]);
+    }
 
-        int count = Math.Min(rows.Count, Rows.Count);
-        for (int i = 0; i < count; i++)
-        {
-            if (!isSelected(rows[i], i))
-                continue;
+    /// <summary>
+    /// Finds the focused item in a replacement data set.
+    /// </summary>
+    /// <param name="rows">The replacement rows.</param>
+    /// <param name="previousIndex">The focused index before replacement.</param>
+    /// <returns>The new index, or negative one when the item was removed.</returns>
+    private int FindRetainedIndex(IReadOnlyList<TRowData> rows, int previousIndex)
+    {
+        if (viewportRows == null || previousIndex < 0 || previousIndex >= viewportRows.Count)
+            return -1;
+        if (ReferenceEquals(rows, viewportRows))
+            return previousIndex;
+        TRowData item = viewportRows[previousIndex];
+        var comparer = EqualityComparer<TRowData>.Default;
+        if (previousIndex < rows.Count && comparer.Equals(item, rows[previousIndex]))
+            return previousIndex;
+        for (int index = 0; index < rows.Count; index++)
+            if (comparer.Equals(item, rows[index]))
+                return index;
+        return -1;
+    }
 
-            TRowView row = Rows[i];
-            if (row.gameObject.activeInHierarchy)
-            {
-                scrollArea.RevealContentRect(i * rowPitch, rowPitch);
-                SelectableListRowView.FocusRowForNavigation(navigationScope, true, row);
-            }
-            return;
-        }
+    /// <summary>
+    /// Reveals the next logical row even when the focused row is outside the viewport.
+    /// </summary>
+    /// <param name="index">The requested source index.</param>
+    /// <returns>The row that now represents that index, or null at the end of the list.</returns>
+    private SelectableListRowView NavigateViewport(int index)
+    {
+        if (viewportRows == null || index < 0 || index >= viewportRows.Count)
+            return null;
+        scrollArea.RevealContentRect(index * viewportRowPitch, viewportRowPitch);
+        int slot = index - firstRowIndex;
+        return slot >= 0 && slot < renderedRowCount ? Rows[slot] : null;
     }
 
     /// <summary>
