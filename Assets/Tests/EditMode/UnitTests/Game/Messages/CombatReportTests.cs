@@ -15,6 +15,7 @@ namespace Rebellion.Tests.Game.Messages
             CombatReport source = new CombatReport
             {
                 Title = "Encounter",
+                DefenseFireAbsorbedByShields = 75,
                 AttackingUnits =
                 {
                     new CombatReportUnit { InstanceID = "attacker", Destroyed = false },
@@ -34,6 +35,8 @@ namespace Rebellion.Tests.Game.Messages
             };
             string before = SerializationHelper.Serialize(source);
             CombatReport copy = (CombatReport)source.CreateCopy();
+
+            Assert.AreEqual(75, copy.DefenseFireAbsorbedByShields);
 
             copy.Read = true;
             copy.AttackingUnits[0].Destroyed = true;
@@ -105,6 +108,16 @@ namespace Rebellion.Tests.Game.Messages
         }
 
         [Test]
+        public void CaptureBombardment_ShieldAbsorption_PreservesDefenseOutcome()
+        {
+            BombardmentResult result = new BombardmentResult { DefenseFireAbsorbedByShields = 75 };
+
+            CombatReport report = CombatReport.Capture(result, "FNALL1", "Title", "Body");
+
+            Assert.AreEqual(75, report.DefenseFireAbsorbedByShields);
+        }
+
+        [Test]
         public void CaptureVisible_HiddenOpposingUnit_ExcludesUnitFromReport()
         {
             CapitalShip attackingShip = new CapitalShip
@@ -169,6 +182,7 @@ namespace Rebellion.Tests.Game.Messages
                 PlanetInstanceID = "PLANET1",
                 PlanetName = "Test System",
                 RawResourceDamage = 2,
+                DefenseFireAbsorbedByShields = 75,
                 Winner = CombatSide.Attacker,
                 AttackerOutcome = SpaceCombatSideOutcome.Active,
                 DefenderOutcome = SpaceCombatSideOutcome.Destroyed,
@@ -216,6 +230,10 @@ namespace Rebellion.Tests.Game.Messages
             Assert.AreEqual(report.CombatType, deserializedReport.CombatType);
             Assert.AreEqual(report.PlanetName, deserializedReport.PlanetName);
             Assert.AreEqual(report.RawResourceDamage, deserializedReport.RawResourceDamage);
+            Assert.AreEqual(
+                report.DefenseFireAbsorbedByShields,
+                deserializedReport.DefenseFireAbsorbedByShields
+            );
             Assert.AreEqual(report.DefenderOutcome, deserializedReport.DefenderOutcome);
             Assert.AreEqual(
                 report.AttackingUnits[0].DisplayName,
