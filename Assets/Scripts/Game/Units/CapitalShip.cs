@@ -166,19 +166,34 @@ namespace Rebellion.Game.Units
 
         public CapitalShipSystemDamage SystemDamage { get; set; } = new CapitalShipSystemDamage();
         public CapitalShipGeometry PhysicalGeometry { get; set; }
+        public ShipFlight Flight { get; set; }
 
         [PersistableMember(Name = "Components")]
         [SuppressMessage("Roslynator", "RCS1213", Justification = "Used by the game serializer.")]
-        private List<ShipComponent> SavedComponents
+        private ShipEquipment SavedComponents
         {
-            get => _components;
+            get =>
+                new()
+                {
+                    Items = _components,
+                    Hardpoints =
+                        _hardpoints.Count == 0 ? null : HardpointLayout.FromMounts(_hardpoints),
+                };
             set
             {
-                _components = value ?? new List<ShipComponent>();
+                _components = value?.Items ?? new List<ShipComponent>();
+                if (value?.Hardpoints is { } hardpoints)
+                {
+                    _hardpoints = hardpoints.ToMounts();
+                    _hasNestedHardpoints = true;
+                }
                 _hasAuthoredComponents = true;
                 _hasAuthoredHyperdrives = true;
             }
         }
+
+        [PersistableCollectionItem(Name = "Path")]
+        public List<FlightPath> FlightPaths { get; set; }
 
         [PersistableMember(Name = nameof(Hyperdrives))]
         [PersistableIgnore]
@@ -342,8 +357,25 @@ namespace Rebellion.Game.Units
                 SetFirstComponent(component);
         }
 
-        [PersistableMember(Name = "Hardpoints")]
+        private bool _hasNestedHardpoints;
         private List<Hardpoint> _hardpoints = new();
+
+        [PersistableMember(Name = "Hardpoints")]
+        [PersistableIgnore]
+        [SuppressMessage(
+            "Roslynator",
+            "RCS1213",
+            Justification = "Reads older ship content and saves."
+        )]
+        private List<Hardpoint> LegacyHardpoints
+        {
+            get => null;
+            set
+            {
+                if (!_hasNestedHardpoints)
+                    _hardpoints = value ?? new List<Hardpoint>();
+            }
+        }
 
         private int _sublightSpeed;
 
@@ -900,6 +932,8 @@ namespace Rebellion.Game.Units
             copy.ShieldRechargeRate = ShieldRechargeRate;
             copy._hyperdriveCount = _hyperdriveCount;
             copy.PhysicalGeometry = PhysicalGeometry?.CreateCopy();
+            copy.Flight = Flight?.CreateCopy();
+            copy.FlightPaths = FlightPaths?.ConvertAll(path => path.CreateCopy());
             copy.SystemDamage = SystemDamage?.CreateCopy() ?? new CapitalShipSystemDamage();
             copy.SublightSpeed = SublightSpeed;
             copy.Maneuverability = Maneuverability;

@@ -25,7 +25,21 @@ namespace Rebellion.Game.Results
             public string UnitID { get; set; }
             public int Hull { get; set; }
             public CapitalShipSystemDamage SystemDamage { get; set; }
+
+            [PersistableCollectionItem(Name = "Component")]
+            public ComponentDamage[] ComponentDamage { get; set; }
+
             public bool Withdrawn { get; set; }
+        }
+
+        /// <summary>
+        /// Final health of an installed component, keyed by its existing instance identity.
+        /// </summary>
+        [PersistableObject(Name = "TacticalCombatComponentDamage")]
+        public sealed class ComponentDamage
+        {
+            public string ComponentInstanceID { get; set; }
+            public double CurrentHealth { get; set; }
         }
 
         /// <summary>

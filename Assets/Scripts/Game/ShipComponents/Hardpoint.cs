@@ -8,7 +8,7 @@ namespace Rebellion.Game.ShipComponents
     /// Represents a weapon mount installed on a ship.
     /// </summary>
     [PersistableObject]
-    public sealed class Hardpoint : ShipComponent
+    public sealed class Hardpoint : ShipComponent, IHardpointEntry
     {
         private float _facingDegrees;
 
@@ -39,7 +39,50 @@ namespace Rebellion.Game.ShipComponents
         [PersistableCollectionItem(Name = "Arc")]
         public List<FiringArcSector> FiringArcs { get; set; }
 
-        public WeaponData Weapon { get; set; }
+        /// <summary>
+        /// The optional base pivot that turns the turret around its local up axis.
+        /// </summary>
+        public TurretPivot YawPivot { get; set; }
+
+        /// <summary>
+        /// The optional barrel pivot. Positive angles elevate the barrels.
+        /// </summary>
+        public TurretPivot PitchPivot { get; set; }
+
+        public TurretTargeting Targeting { get; set; }
+
+        /// <summary>
+        /// Ordered muzzle node paths relative to the mounted model.
+        /// </summary>
+        [PersistableCollectionItem(Name = "Muzzle")]
+        public List<string> Muzzles { get; set; }
+
+        [PersistableCollectionItem(Name = "Bank")]
+        public List<WeaponData> Banks { get; set; }
+
+        /// <summary>
+        /// The first bank used by existing combat callers and by the legacy Weapon element.
+        /// </summary>
+        [PersistableIgnore]
+        public WeaponData Weapon
+        {
+            get => Banks is { Count: > 0 } ? Banks[0] : null;
+            set
+            {
+                if (Banks is not { Count: > 0 })
+                    Banks = value == null ? null : new List<WeaponData> { value };
+                else if (value == null)
+                    Banks.RemoveAt(0);
+                else
+                    Banks[0] = value;
+            }
+        }
+
+        /// <summary>
+        /// The group assigned by the ship's authored hardpoint layout. Null denotes a standalone mount.
+        /// </summary>
+        [PersistableIgnore]
+        public int? GroupIndex { get; set; }
 
         /// <summary>
         /// The ship-relative battery selected by the mount's facing.
@@ -111,7 +154,12 @@ namespace Rebellion.Game.ShipComponents
                 FacingDegrees = FacingDegrees,
                 FiringArcDegrees = FiringArcDegrees,
                 FiringArcs = FiringArcs?.ConvertAll(sector => sector.CreateCopy()),
-                Weapon = Weapon?.CreateCopy(),
+                YawPivot = YawPivot?.CreateCopy(),
+                PitchPivot = PitchPivot?.CreateCopy(),
+                Targeting = Targeting?.CreateCopy(),
+                Muzzles = Muzzles == null ? null : new List<string>(Muzzles),
+                Banks = Banks?.ConvertAll(bank => bank.CreateCopy()),
+                GroupIndex = GroupIndex,
             };
             CopyComponentStateTo(copy);
             return copy;
@@ -148,6 +196,46 @@ namespace Rebellion.Game.ShipComponents
     }
 
     /// <summary>
+    /// The authored travel and speed of one turret pivot. Angles are relative to its rest pose.
+    /// Each travel limit is optional.
+    /// </summary>
+    [PersistableObject]
+    public sealed class TurretPivot
+    {
+        /// <summary>
+        /// The path to the pivot node from the root of the model that contains the turret.
+        /// </summary>
+        public string ModelNodePath { get; set; }
+
+        public float? MinDegrees { get; set; }
+        public float? MaxDegrees { get; set; }
+        public float SpeedDegreesPerSecond { get; set; }
+
+        internal TurretPivot CreateCopy() => (TurretPivot)MemberwiseClone();
+    }
+
+    /// <summary>
+    /// Per-turret target coverage and idle timing.
+    /// </summary>
+    [PersistableObject]
+    public sealed class TurretTargeting
+    {
+        [PersistableAttribute]
+        public float? BaseFovDegrees { get; set; }
+
+        [PersistableAttribute]
+        public float? BarrelFovDegrees { get; set; }
+
+        [PersistableAttribute]
+        public float? MaximumBarrelElevationDegrees { get; set; }
+
+        [PersistableAttribute]
+        public float? IdleResetDelaySeconds { get; set; }
+
+        internal TurretTargeting CreateCopy() => (TurretTargeting)MemberwiseClone();
+    }
+
+    /// <summary>
     /// Identifies the gameplay function of a hardpoint weapon.
     /// </summary>
     public enum HardpointWeaponType
@@ -168,19 +256,61 @@ namespace Rebellion.Game.ShipComponents
     }
 
     /// <summary>
-    /// Defines the authored combat characteristics of a weapon.
+    /// Defines the firing profile of one bank on a hardpoint.
     /// </summary>
     [PersistableObject]
     public sealed class WeaponData
     {
         public HardpointWeaponType WeaponType { get; set; }
+
+        /// <summary>
+        /// The bank's engagement limit in combat distance units.
+        /// </summary>
         public double Range { get; set; }
         public string FiringSound { get; set; }
         public float FireIntervalSeconds { get; set; }
         public int ShotsPerVolley { get; set; } = 1;
+
+        /// <summary>
+        /// Firing mode carried by legacy weapon data.
+        /// </summary>
         public bool? FireIndependently { get; set; }
-        public double? MinCooldownSeconds { get; set; }
-        public double? MaxCooldownSeconds { get; set; }
+        public CooldownRange RandomCooldownSeconds { get; set; }
+
+        /// <summary>
+        /// The lower bound used by existing combat callers and older XML.
+        /// </summary>
+        [PersistableIgnore]
+        public double? MinCooldownSeconds
+        {
+            get => RandomCooldownSeconds?.Min;
+            set
+            {
+                if (value == null && RandomCooldownSeconds == null)
+                    return;
+
+                RandomCooldownSeconds ??= new CooldownRange();
+                RandomCooldownSeconds.Min = value;
+            }
+        }
+
+        /// <summary>
+        /// The upper bound used by existing combat callers and older XML.
+        /// </summary>
+        [PersistableIgnore]
+        public double? MaxCooldownSeconds
+        {
+            get => RandomCooldownSeconds?.Max;
+            set
+            {
+                if (value == null && RandomCooldownSeconds == null)
+                    return;
+
+                RandomCooldownSeconds ??= new CooldownRange();
+                RandomCooldownSeconds.Max = value;
+            }
+        }
+
         public double? Accuracy { get; set; }
         public Dictionary<WeaponTargetClass, double> AccuracyByTarget { get; set; }
         public ProjectileData Projectile { get; set; } = new();
@@ -215,13 +345,27 @@ namespace Rebellion.Game.ShipComponents
                 FireIntervalSeconds = FireIntervalSeconds,
                 ShotsPerVolley = ShotsPerVolley,
                 FireIndependently = FireIndependently,
-                MinCooldownSeconds = MinCooldownSeconds,
-                MaxCooldownSeconds = MaxCooldownSeconds,
+                RandomCooldownSeconds = RandomCooldownSeconds?.CreateCopy(),
                 Accuracy = Accuracy,
                 AccuracyByTarget = AccuracyByTarget == null ? null : new(AccuracyByTarget),
                 Projectile = Projectile?.CreateCopy(),
             };
         }
+    }
+
+    /// <summary>
+    /// The authored bounds for a randomly selected recharge wait, in seconds.
+    /// </summary>
+    [PersistableObject]
+    public sealed class CooldownRange
+    {
+        [PersistableAttribute]
+        public double? Min { get; set; }
+
+        [PersistableAttribute]
+        public double? Max { get; set; }
+
+        internal CooldownRange CreateCopy() => (CooldownRange)MemberwiseClone();
     }
 
     /// <summary>
@@ -241,13 +385,19 @@ namespace Rebellion.Game.ShipComponents
     {
         public WeaponDeliveryMode? DeliveryMode { get; set; }
         public double Damage { get; set; }
+        public string DamageType { get; set; }
+        public ProjectileDamageFactors DamageFactors { get; set; }
         public Dictionary<WeaponTargetClass, double> DamageMultiplierByTarget { get; set; }
         public float Speed { get; set; }
+        public float? LifetimeSeconds { get; set; }
         public float Length { get; set; }
         public float Width { get; set; }
         public float EffectDurationSeconds { get; set; }
         public string ColorHex { get; set; }
         public string ImpactSound { get; set; }
+        public string ShieldImpactEffect { get; set; }
+        public string HullImpactEffect { get; set; }
+        public ProjectileShockwave Shockwave { get; set; }
 
         /// <summary>
         /// Copies the settings with the weapon that fires this projectile.
@@ -258,8 +408,49 @@ namespace Rebellion.Game.ShipComponents
             ProjectileData copy = (ProjectileData)MemberwiseClone();
             copy.DamageMultiplierByTarget =
                 DamageMultiplierByTarget == null ? null : new(DamageMultiplierByTarget);
+            copy.DamageFactors = DamageFactors?.CreateCopy();
+            copy.Shockwave = Shockwave?.CreateCopy();
             return copy;
         }
+    }
+
+    /// <summary>
+    /// Projectile damage multipliers for each part of the target.
+    /// </summary>
+    [PersistableObject]
+    public sealed class ProjectileDamageFactors
+    {
+        [PersistableAttribute]
+        public double Hull { get; set; } = 1;
+
+        [PersistableAttribute]
+        public double Shield { get; set; } = 1;
+
+        [PersistableAttribute]
+        public double Subsystem { get; set; } = 1;
+
+        internal ProjectileDamageFactors CreateCopy() => (ProjectileDamageFactors)MemberwiseClone();
+    }
+
+    /// <summary>
+    /// The expanding damage area created by a projectile impact.
+    /// </summary>
+    [PersistableObject]
+    public sealed class ProjectileShockwave
+    {
+        [PersistableAttribute]
+        public float InnerRadius { get; set; }
+
+        [PersistableAttribute]
+        public float OuterRadius { get; set; }
+
+        [PersistableAttribute]
+        public float Speed { get; set; }
+
+        [PersistableAttribute]
+        public string DamageType { get; set; }
+
+        internal ProjectileShockwave CreateCopy() => (ProjectileShockwave)MemberwiseClone();
     }
 
     /// <summary>
