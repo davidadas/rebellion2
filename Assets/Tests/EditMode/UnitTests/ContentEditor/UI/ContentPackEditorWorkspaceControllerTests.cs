@@ -157,8 +157,8 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .Single(item => item.Field?.MemberName == "PlanetTypeID");
 
             view.RenderValidationErrors(new[] { issue });
-            view.GetComponentInChildren<ContentEditorValidationIssueView>()
-                .GetComponentInChildren<Button>()
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "OpenInvalidField")
                 .onClick.Invoke();
 
             ContentEditorFieldView planet = view.GetComponentsInChildren<ContentEditorFieldView>()

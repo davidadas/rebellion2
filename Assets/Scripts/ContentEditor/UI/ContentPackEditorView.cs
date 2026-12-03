@@ -282,7 +282,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     private bool mapDragging;
     private Button menuAnchor;
     private TextInputHistory textRedoTarget;
-    private ContentEditorValidationIssue noticeIssue;
+    private Action noticeLinkAction;
     private bool navigatingValidationIssue;
     private GameSize previewSize = GameSize.Large;
     private GameDifficulty previewDifficulty = GameDifficulty.Medium;
@@ -1088,9 +1088,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             publishing.ShowStatus(message, isError);
             return;
         }
-        noticeIssue = null;
         HideValidationIssues();
-        noticeLinkButton.gameObject.SetActive(false);
         if (isError && packDialog.IsOpen)
         {
             packDialog.ShowError(message);
@@ -1100,9 +1098,11 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         float height = noticeText
             .GetPreferredValues(message, noticeText.rectTransform.rect.width, 0)
             .y;
+        float textHeight = Mathf.Max(30, height);
+        noticeText.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, textHeight);
         ((RectTransform)notice.transform).SetSizeWithCurrentAnchors(
             RectTransform.Axis.Vertical,
-            Mathf.Max(80, height + 24)
+            textHeight + 20
         );
         noticeText
             .GetComponent<ContentEditorColorBinding>()
@@ -1153,9 +1153,15 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// Presents a pack-wide validation failure with a link to its authoring location.
     /// </summary>
     /// <param name="issue">The failure and its correction link.</param>
-    internal void RenderValidationIssue(ContentEditorValidationIssue issue)
+    /// <param name="projectSaved">Whether the project was saved with this error.</param>
+    /// <param name="keepOpen">Whether to keep the notice visible during navigation.</param>
+    internal void RenderValidationIssue(
+        ContentEditorValidationIssue issue,
+        bool projectSaved = false,
+        bool keepOpen = false
+    )
     {
-        RenderStatus(issue.Message, true);
+        RenderStatus(projectSaved ? $"Project saved.\n{issue.Message}" : issue.Message, true);
         if (
             issue.DocumentAddress == null
             || packDialog.IsOpen
@@ -1163,7 +1169,12 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             || connection.IsOpen
         )
             return;
-        noticeIssue = issue;
+        noticeLinkAction = () =>
+        {
+            if (!keepOpen)
+                HideNotice();
+            ValidationIssueRequested?.Invoke(issue);
+        };
         noticeLinkButton
             .GetComponent<HelpTooltipView>()
             ?.Configure(
@@ -1177,22 +1188,13 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <summary>
     /// Forwards the issue currently attached to the validation link.
     /// </summary>
-    private void RequestValidationIssue()
-    {
-        ContentEditorValidationIssue issue = noticeIssue;
-        if (issue == null)
-            return;
-        HideNotice();
-        ValidationIssueRequested?.Invoke(issue);
-    }
+    private void RequestValidationIssue() => noticeLinkAction?.Invoke();
 
     /// <summary>
     /// Dismisses the operation notice and any validation rows it currently owns.
     /// </summary>
     private void HideNotice()
     {
-        noticeIssue = null;
-        noticeLinkButton.gameObject.SetActive(false);
         HideValidationIssues();
         notice.SetActive(false);
     }
@@ -1202,6 +1204,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// </summary>
     private void HideValidationIssues()
     {
+        noticeLinkAction = null;
+        noticeLinkButton.gameObject.SetActive(false);
         validationList.Hide();
         validationToggleButton.gameObject.SetActive(false);
     }
@@ -1999,8 +2003,12 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         bool projectSaved = false
     )
     {
-        string count =
-            issues.Count == 1 ? "1 validation error." : $"{issues.Count} validation errors.";
+        if (issues.Count == 1)
+        {
+            RenderValidationIssue(issues[0], projectSaved, keepOpen: true);
+            return;
+        }
+        string count = $"{issues.Count} validation errors.";
         RenderStatus(projectSaved ? "Project saved with " + count : count, true);
         validationList.Show(issues, issue => ValidationIssueRequested?.Invoke(issue));
         validationToggleButton.gameObject.SetActive(true);
