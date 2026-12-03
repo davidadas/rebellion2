@@ -992,7 +992,7 @@ namespace Rebellion.AI.Selectors
                         : 0
                 );
             int actualAvailable =
-                destination.GetAvailableEnergy() + proposal.ReleasedDestinationSpace - reserved;
+                destination.GetAvailableEnergy(proposal.ReleasedDestinationSpace) - reserved;
             int plannedAvailable = context.StrategicPlan.GetAvailableConstructionSpace(
                 destination,
                 building.BuildingType,

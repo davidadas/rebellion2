@@ -1445,6 +1445,37 @@ namespace Rebellion.Tests.Game
         }
 
         [Test]
+        public void RebuildSceneState_SavedOffMapLocation_RestoresOccupantAndPreviousLocation()
+        {
+            _game.AttachNode(_planetSector, _game.Galaxy);
+            _game.AttachNode(_planet, _planetSector);
+            Officer officer = EntityFactory.CreateOfficer("officer", _faction1.InstanceID);
+            _game.AttachNode(officer, _planet);
+            _game.CreateOffMapLocation("SAFEHOUSE", "Safehouse");
+            OffMapLocation location = _game.GetSceneNodeByInstanceID<OffMapLocation>("SAFEHOUSE");
+            _game.MoveNode(officer, location);
+
+            GameRoot restored = SerializationHelper.Deserialize<GameRoot>(
+                SerializationHelper.Serialize(_game)
+            );
+            restored.RebuildSceneState();
+
+            OffMapLocation restoredLocation = restored.GetSceneNodeByInstanceID<OffMapLocation>(
+                "SAFEHOUSE"
+            );
+            Officer restoredOfficer = restoredLocation.GetChildren<Officer>().Single();
+            Assert.That(restoredOfficer.GetParent(), Is.SameAs(restoredLocation));
+            Assert.That(
+                restoredOfficer.GetLastParent(),
+                Is.SameAs(restored.GetSceneNodeByInstanceID<Planet>(_planet.InstanceID))
+            );
+            Assert.That(
+                restored.GetSceneNodeByInstanceID<Officer>(officer.InstanceID),
+                Is.SameAs(restoredOfficer)
+            );
+        }
+
+        [Test]
         public void RebuildSceneState_SerializedDestroyedPlanet_ClearsControlAndPreservesOrbitingFleet()
         {
             _game.AttachNode(_planetSector, _game.Galaxy);

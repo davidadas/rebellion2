@@ -1027,10 +1027,19 @@ namespace Rebellion.AI
         public bool CanAssignOfficerToPlanet(Officer officer, Planet planet) =>
             officer != null
             && planet != null
+            && !IsOfficerReserved(officer)
             && (
                 !IsOfficerHoldingPosition(officer)
                 || officer.GetParentOfType<Planet>()?.InstanceID == planet.InstanceID
             );
+
+        /// <summary>
+        /// Returns whether an event currently holds an officer out of new AI assignments.
+        /// </summary>
+        /// <param name="officer">The officer being considered.</param>
+        /// <returns>True when the officer has an active event reservation.</returns>
+        internal bool IsOfficerReserved(Officer officer) =>
+            officer != null && _game?.EventRuntime.IsOfficerReserved(officer.InstanceID) == true;
 
         /// <summary>
         /// Evaluates the active catalog's hold-position conditions once for this faction turn.
@@ -4543,7 +4552,12 @@ namespace Rebellion.AI
             if (_faction == null)
                 return new List<IMissionParticipant>();
 
-            return _faction.GetAvailableMissionParticipants().ToList();
+            List<IMissionParticipant> participants = _faction.GetAvailableMissionParticipants();
+            if (_game?.EventRuntime.HasOfficerReservations == true)
+                participants.RemoveAll(participant =>
+                    participant is Officer officer && IsOfficerReserved(officer)
+                );
+            return participants;
         }
 
         /// <summary>

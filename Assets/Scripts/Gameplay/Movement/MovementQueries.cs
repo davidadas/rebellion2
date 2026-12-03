@@ -1522,6 +1522,23 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Resolves one friendly container that can receive an entire returning officer group.
+        /// </summary>
+        /// <param name="units">The officers returning together.</param>
+        /// <param name="destination">The requested receiving container.</param>
+        /// <returns>The accepted container, or null when any officer cannot enter it.</returns>
+        internal ContainerNode ResolvePersonnelGroupDestination(
+            IReadOnlyList<IMovable> units,
+            ContainerNode destination
+        )
+        {
+            ContainerNode resolved = ResolveMoveDestination(units[0], destination, null);
+            return resolved != null && units.All(unit => CanReceiveRelocatedUnit(unit, resolved))
+                ? resolved
+                : null;
+        }
+
+        /// <summary>
         /// Returns a blockade result, optionally reusing the result within one synchronous query.
         /// </summary>
         /// <param name="planet">The destination planet.</param>

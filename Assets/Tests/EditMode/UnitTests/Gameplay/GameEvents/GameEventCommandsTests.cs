@@ -18,6 +18,7 @@ using Rebellion.Gameplay.GameEvents;
 using Rebellion.Gameplay.Scripting;
 using Rebellion.SceneGraph;
 using Rebellion.Util.Random;
+using Rebellion.Util.Serialization;
 using UnityEngine;
 using UnityEngine.TestTools;
 
@@ -42,6 +43,41 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 eventRandom,
                 new GameActionCommands(_game, eventRandom)
             );
+        }
+
+        [Test]
+        public void ProcessScheduledEvents_ReserveOfficers_ReleasesWhenConditionMatches()
+        {
+            GameEvent gameEvent = SerializationHelper.Deserialize<GameEvent>(
+                @"
+                <GameEvent MaximumActivations=""1"">
+                  <InstanceID>escort</InstanceID>
+                  <Schedule><Every Ticks=""1""/></Schedule>
+                  <Actions>
+                    <ReserveOfficers>
+                      <Officers><SelectOfficers InstanceID=""escort-officer""/></Officers>
+                      <Until><HasEventActivated EventInstanceID=""arrived""/></Until>
+                    </ReserveOfficers>
+                  </Actions>
+                </GameEvent>
+                "
+            );
+            _game.GetFactions().Add(new Faction { InstanceID = "FNEMP1" });
+            _game.CurrentTick = 1;
+            PlanetSector sector = new() { InstanceID = "sector" };
+            Planet planet = new() { InstanceID = "planet", OwnerInstanceID = "FNEMP1" };
+            _game.AttachNode(sector, _game.Galaxy);
+            _game.AttachNode(planet, sector);
+            _game.AttachNode(EntityFactory.CreateOfficer("escort-officer", "FNEMP1"), planet);
+            _game.GetEventPool().Add(gameEvent);
+
+            _system.ProcessScheduledEvents(_game.GetEventPool());
+            _system.ReleaseOfficerReservations();
+            Assert.IsTrue(_game.EventRuntime.IsOfficerReserved("escort-officer"));
+
+            _game.EventRuntime.GetState("arrived").ActivationCount = 1;
+            _system.ReleaseOfficerReservations();
+            Assert.IsFalse(_game.EventRuntime.IsOfficerReserved("escort-officer"));
         }
 
         [Test]
@@ -168,12 +204,15 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                     )
                 );
             FixedRandomProvider random = new FixedRandomProvider(new[] { 0.5 });
+            MovementCommands movement = CreateMovementCommands(_game);
+            MovementTickProcessor movementTick = new(movement);
             _system = new GameEventCommands(
                 _game,
                 random,
                 new GameActionCommands(
                     _game,
                     random,
+                    movementCommands: movement,
                     messageCommands: new MessageCommands(_game, new MessageFactory(null))
                 )
             );
@@ -183,21 +222,284 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             for (int tick = 1; tick <= 1200; tick++)
             {
                 _game.CurrentTick = tick;
+                movementTick.ProcessTick(_game);
                 _system.ProcessScheduledEvents(_game.GetEventPool());
+                if (tick == 351)
+                    Assert.That(luke.GetParent(), Is.TypeOf<OffMapLocation>());
             }
 
             Assert.AreEqual(expectedForce, luke.ForceValue);
             Assert.IsTrue(luke.IsActive());
+            Assert.That(luke.GetParent(), Is.SameAs(planet));
             Assert.AreEqual(1, _game.EventRuntime.GetState("LUKE_VISITS_YODA").ActivationCount);
             Assert.AreEqual(1, _game.EventRuntime.GetState("LUKE_LEAVES_DAGOBAH").ActivationCount);
         }
 
-        [TestCase(99, false)]
-        [TestCase(100, true)]
+        [Test]
         [Category("RequiresMedia")]
-        public void ProcessScheduledEvents_FinalBattle_DisablesEscapeForDefeatedOfficers(
+        public void ProcessScheduledEvents_PalaceCaptureAndRescue_UsesPalaceCustodyAndReturnTravel()
+        {
+            Dictionary<string, Officer> officers = CreatePalaceScenario();
+            Officer han = officers["HAN_SOLO"];
+            Officer luke = officers["LUKE_SKYWALKER"];
+            Planet home = han.GetParentOfType<Planet>();
+            officers["LEIA_ORGANA"].IsEnabled = false;
+            officers["CHEWBACCA"].IsEnabled = false;
+            GameEvent bountyHunters = TestContent.Data.GameEvents.Single(gameEvent =>
+                gameEvent.InstanceID == "HAN_BOUNTY_HUNTERS"
+            );
+            _game.GetEventPool().Insert(0, bountyHunters);
+            MovementTickProcessor movementTick = new(CreateMovementCommands(_game));
+
+            bool sawPalaceCaptivity = false;
+            bool sawReturnTravel = false;
+            for (int tick = 1; tick <= 240; tick++)
+            {
+                _game.CurrentTick = tick;
+                _system.ProcessTriggeredEvents(movementTick.ProcessTick(_game));
+                _system.ProcessScheduledEvents(_game.GetEventPool());
+                if (han.IsCaptured)
+                {
+                    Assert.That(han.GetParent().InstanceID, Is.EqualTo("JABBAS_PALACE"));
+                    Assert.That(han.CaptorInstanceID, Is.Null);
+                    sawPalaceCaptivity = true;
+                }
+                if (han.GetParent() == home && han.Movement != null)
+                {
+                    Assert.That(han.Movement.TransitTicks, Is.EqualTo(1));
+                    Assert.That(
+                        luke.Movement?.MovementGroupID,
+                        Is.EqualTo(han.Movement.MovementGroupID)
+                    );
+                    sawReturnTravel = true;
+                }
+            }
+
+            Assert.That(sawPalaceCaptivity, Is.True);
+            Assert.That(sawReturnTravel, Is.True);
+            Assert.That(han.GetParent(), Is.SameAs(home));
+            Assert.That(han.IsCaptured, Is.False);
+        }
+
+        [Test]
+        public void ProcessScheduledEvents_OffMapEscortWithIneligibleDestination_PreservesCustody()
+        {
+            GameRoot game = BuildGame(out Planet empire, out Planet rebels);
+            Officer rescuer = EntityFactory.CreateOfficer("rescuer", rebels.GetOwnerInstanceID());
+            Officer captive = EntityFactory.CreateOfficer("captive", rebels.GetOwnerInstanceID());
+            game.CreateOffMapLocation("prison", "Prison");
+            OffMapLocation prison = game.GetSceneNodeByInstanceID<OffMapLocation>("prison");
+            game.AttachNode(rescuer, prison);
+            game.AttachNode(captive, prison);
+            new SetCaptureStatusAction
+            {
+                OfficerInstanceID = captive.InstanceID,
+                IsCaptured = true,
+                CaptorLocationInstanceID = prison.InstanceID,
+                CanEscape = false,
+            }.Execute(game);
+            GameActionCommands actions = new(
+                game,
+                game.Random,
+                movementCommands: CreateMovementCommands(game)
+            );
+
+            GameEvent rescue = CreateTickEvent("rescue", 0, repeatable: false);
+            rescue.Actions.Insert(
+                0,
+                new EscortCaptivesAction
+                {
+                    UnitInstanceID = rescuer.InstanceID,
+                    DestinationInstanceID = empire.InstanceID,
+                    Release = true,
+                }
+            );
+            game.GetEventPool().Add(rescue);
+            game.CurrentTick = 1;
+
+            new GameEventCommands(game, game.Random, actions).ProcessScheduledEvents(
+                game.GetEventPool()
+            );
+
+            Assert.That(captive.IsCaptured, Is.True);
+            Assert.That(captive.GetParent(), Is.SameAs(prison));
+            Assert.That(rescuer.Movement, Is.Null);
+            Assert.That(game.EventRuntime.GetState(rescue.InstanceID).ActivationCount, Is.Zero);
+        }
+
+        [Test]
+        public void ProcessScheduledEvents_OffMapPrisonerTransferSavedInTransit_ResumesWithNewCaptor()
+        {
+            GameRoot game = BuildGame(out Planet empire, out Planet rebels);
+            Officer escort = EntityFactory.CreateOfficer("escort", empire.GetOwnerInstanceID());
+            Officer captive = EntityFactory.CreateOfficer("captive", rebels.GetOwnerInstanceID());
+            game.CreateOffMapLocation("prison", "Prison");
+            OffMapLocation prison = game.GetSceneNodeByInstanceID<OffMapLocation>("prison");
+            game.AttachNode(escort, prison);
+            game.AttachNode(captive, prison);
+            new SetCaptureStatusAction
+            {
+                OfficerInstanceID = captive.InstanceID,
+                IsCaptured = true,
+                CaptorLocationInstanceID = prison.InstanceID,
+                CanEscape = false,
+            }.Execute(game);
+            GameActionCommands actions = new(
+                game,
+                game.Random,
+                movementCommands: CreateMovementCommands(game)
+            );
+            GameEvent transfer = CreateTickEvent("transfer", 0, repeatable: false);
+            transfer.Actions.Insert(
+                0,
+                new EscortCaptivesAction
+                {
+                    UnitInstanceID = escort.InstanceID,
+                    DestinationInstanceID = empire.InstanceID,
+                    Release = false,
+                }
+            );
+            game.GetEventPool().Add(transfer);
+            game.CurrentTick = 1;
+            new GameEventCommands(game, game.Random, actions).ProcessScheduledEvents(
+                game.GetEventPool()
+            );
+            Assert.That(captive.Movement?.MovementGroupID, Is.Not.Null);
+            Assert.That(
+                captive.Movement.MovementGroupID,
+                Is.EqualTo(escort.Movement.MovementGroupID)
+            );
+
+            GameRoot restored = SerializationHelper.Deserialize<GameRoot>(
+                SerializationHelper.Serialize(game)
+            );
+            restored.SetConfig(TestConfig.Create());
+            restored.RebuildSceneState();
+            restored.CurrentTick++;
+            new MovementTickProcessor(CreateMovementCommands(restored)).ProcessTick(restored);
+
+            Officer passenger = restored.GetSceneNodeByInstanceID<Officer>(captive.InstanceID);
+            Assert.That(passenger.Movement, Is.Null);
+            Assert.That(passenger.GetParent().InstanceID, Is.EqualTo(empire.InstanceID));
+            Assert.That(passenger.IsCaptured, Is.True);
+            Assert.That(passenger.CaptorInstanceID, Is.EqualTo(empire.GetOwnerInstanceID()));
+        }
+
+        [Test]
+        [Category("RequiresMedia")]
+        public void ProcessScheduledEvents_LukeHeldOnMovingShip_EscortsHimToPalpatinesLocation()
+        {
+            _game.GetFactions().Add(new Faction { InstanceID = "FNALL1" });
+            _game.GetFactions().Add(new Faction { InstanceID = "FNEMP1" });
+            PlanetSector sector = new() { InstanceID = "escort-sector" };
+            Planet planet = new()
+            {
+                InstanceID = "escort-planet",
+                OwnerInstanceID = "FNEMP1",
+                IsColonized = true,
+            };
+            Planet emperorPlanet = new()
+            {
+                InstanceID = "emperor-seat",
+                OwnerInstanceID = "FNEMP1",
+                IsColonized = true,
+                PositionX = 50,
+            };
+            planet.PopularSupport["FNEMP1"] = 100;
+            emperorPlanet.PopularSupport["FNEMP1"] = 100;
+            _game.AttachNode(sector, _game.Galaxy);
+            _game.AttachNode(planet, sector);
+            _game.AttachNode(emperorPlanet, sector);
+            Planet allianceBase = new()
+            {
+                InstanceID = "escort-alliance-base",
+                OwnerInstanceID = "FNALL1",
+                IsColonized = true,
+                PositionX = 100,
+            };
+            allianceBase.PopularSupport["FNALL1"] = 100;
+            _game.AttachNode(allianceBase, sector);
+            Fleet fleet = EntityFactory.CreateFleet("holding-fleet", "FNEMP1");
+            CapitalShip ship = new()
+            {
+                InstanceID = "holding-ship",
+                OwnerInstanceID = "FNEMP1",
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                MaxHullStrength = 100,
+                CurrentHullStrength = 100,
+                Hyperdrive = 10,
+            };
+            _game.AttachNode(fleet, planet);
+            _game.AttachNode(ship, fleet);
+            fleet.Movement = new MovementState(
+                new MovementLeg(5, new System.Drawing.Point(5, 5), planet.InstanceID),
+                null,
+                "holding-fleet-travel"
+            );
+
+            Officer luke = EntityFactory.CreateOfficer("LUKE_SKYWALKER", "FNALL1");
+            luke.ForceValue = 100;
+            luke.TryCapture(
+                "FNEMP1",
+                _game.Config.Captive.EscapeAttemptInterval,
+                _game.CurrentTick,
+                _game.Random,
+                canEscape: false
+            );
+            Officer vader = EntityFactory.CreateOfficer("DARTH_VADER", "FNEMP1");
+            Officer emperor = EntityFactory.CreateOfficer("EMPEROR_PALPATINE", "FNEMP1");
+            _game.AttachNode(luke, ship);
+            _game.AttachNode(vader, planet);
+            _game.AttachNode(emperor, emperorPlanet);
+            _game.EventRuntime.GetState("LUKE_ENCOUNTERS_VADER").ActivationCount = 1;
+            _game
+                .GetEventPool()
+                .AddRange(
+                    TestContent.Data.GameEvents.Where(item =>
+                        item.InstanceID is "VADER_TAKES_LUKE_TO_EMPEROR" or "VADER_REACHES_LUKE"
+                    )
+                );
+            using GameSession session = TestContent.CreateGameSession(_game);
+
+            List<GameResult> results = session
+                .GetService<GameEventCommands>()
+                .ProcessScheduledEvents(_game.GetEventPool());
+
+            Assert.AreSame(ship, vader.GetParent());
+            Assert.IsNotNull(vader.Movement);
+            Assert.GreaterOrEqual(vader.Movement.TicksRemaining(), fleet.Movement.TicksRemaining());
+            Assert.IsEmpty(results.OfType<UnitArrivedResult>());
+
+            List<UnitArrivedResult> arrivals = new();
+            session.Pipeline.ResultsResolved += batch =>
+                arrivals.AddRange(batch.OfType<UnitArrivedResult>());
+            for (int tick = 0; tick < 100 && !arrivals.Any(result => result.Unit == luke); tick++)
+                session.Tick.ProcessTick();
+
+            Assert.IsTrue(
+                arrivals.Any(result => result.Unit == vader && result.Destination == planet)
+            );
+            Assert.IsTrue(
+                arrivals.Any(result => result.Unit == vader && result.Destination == emperorPlanet)
+            );
+            Assert.IsTrue(
+                arrivals.Any(result => result.Unit == luke && result.Destination == emperorPlanet)
+            );
+            Assert.AreSame(emperor.GetParent(), luke.GetParent());
+            Assert.IsTrue(luke.IsCaptured);
+        }
+
+        [TestCase(99, false, true, true)]
+        [TestCase(100, true, true, true)]
+        [TestCase(100, true, false, true)]
+        [TestCase(100, true, true, false)]
+        [TestCase(59, false, true, true)]
+        [Category("RequiresMedia")]
+        public void ProcessScheduledEvents_FinalBattleWithAllOfficersPresent_ResolvesWhenEligible(
             int forceRank,
-            bool lukeWins
+            bool lukeWins,
+            bool hasReturnDestination,
+            bool knowsHeritage
         )
         {
             _game = TestGame.Create(TestContent.Data.GameConfig);
@@ -212,8 +514,18 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             };
             _game.AttachNode(sector, _game.Galaxy);
             _game.AttachNode(planet, sector);
+            Planet allianceBase = new()
+            {
+                InstanceID = "alliance-base",
+                OwnerInstanceID = "FNALL1",
+                IsColonized = true,
+                PositionX = 100,
+            };
+            if (hasReturnDestination)
+                _game.AttachNode(allianceBase, sector);
             Officer luke = EntityFactory.CreateOfficer("LUKE_SKYWALKER", "FNALL1");
             luke.ForceValue = forceRank;
+            luke.IsMain = true;
             luke.TryCapture(
                 "FNEMP1",
                 _game.Config?.Captive?.EscapeAttemptInterval,
@@ -222,25 +534,41 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             );
             Officer vader = EntityFactory.CreateOfficer("DARTH_VADER", "FNEMP1");
             Officer emperor = EntityFactory.CreateOfficer("EMPEROR_PALPATINE", "FNEMP1");
+            vader.IsMain = true;
+            emperor.IsMain = true;
             _game.AttachNode(luke, planet);
             _game.AttachNode(vader, planet);
             _game.AttachNode(emperor, planet);
             string eventID = lukeWins ? "LUKE_WINS_FINAL_BATTLE" : "LUKE_LOSES_FINAL_BATTLE";
             _game
                 .GetEventPool()
-                .Add(TestContent.Data.GameEvents.Single(item => item.InstanceID == eventID));
-            _game.EventRuntime.GetState("VADER_REACHES_LUKE").ActivationCount = 1;
-            GameEventCommands commands = new(
-                _game,
-                _game.Random,
-                new GameActionCommands(
-                    _game,
-                    _game.Random,
-                    messageCommands: new MessageCommands(_game, new MessageFactory(null))
-                )
-            );
+                .AddRange(
+                    TestContent.Data.GameEvents.Where(item =>
+                        item.InstanceID
+                            is "VADER_TAKES_LUKE_TO_EMPEROR"
+                                or "VADER_REACHES_LUKE"
+                                or "LUKE_WINS_FINAL_BATTLE"
+                                or "LUKE_LOSES_FINAL_BATTLE"
+                    )
+                );
+            if (knowsHeritage)
+                _game.EventRuntime.GetState("LUKE_ENCOUNTERS_VADER").ActivationCount = 1;
+            using GameSession session = TestContent.CreateGameSession(_game);
+            GameEventCommands commands = session.GetService<GameEventCommands>();
 
-            commands.ProcessScheduledEvents(_game.GetEventPool());
+            List<GameResult> results = commands.ProcessScheduledEvents(_game.GetEventPool());
+            session.Pipeline.ProcessResults(results);
+            Assert.AreEqual(0, _game.EventRuntime.GetState("VADER_REACHES_LUKE").ActivationCount);
+            if (!knowsHeritage || forceRank < 60)
+            {
+                Assert.AreEqual(0, _game.EventRuntime.GetState(eventID).ActivationCount);
+                Assert.IsTrue(luke.IsCaptured);
+                Assert.IsFalse(vader.IsCaptured);
+                Assert.IsFalse(emperor.IsCaptured);
+                Assert.IsEmpty(results.OfType<OfficerCaptureStateResult>());
+
+                return;
+            }
 
             Assert.AreEqual(1, _game.EventRuntime.GetState(eventID).ActivationCount);
             Officer[] defeated = lukeWins ? new[] { vader, emperor } : new[] { luke };
@@ -251,6 +579,27 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 Assert.AreEqual(0, officer.NextEscapeAttemptTick, officer.InstanceID);
             }
             Assert.AreEqual(!lukeWins, luke.IsCaptured);
+            if (lukeWins)
+            {
+                foreach (Officer officer in new[] { luke, vader, emperor })
+                {
+                    Assert.AreSame(
+                        hasReturnDestination ? allianceBase : planet,
+                        officer.GetParent()
+                    );
+                    Assert.AreEqual(
+                        luke.Movement?.MovementGroupID,
+                        officer.Movement?.MovementGroupID
+                    );
+                }
+                Assert.AreEqual(hasReturnDestination, luke.Movement != null);
+                foreach (
+                    OfficerCaptureStateResult capture in results
+                        .OfType<OfficerCaptureStateResult>()
+                        .Where(result => result.IsCaptured)
+                )
+                    Assert.AreSame(luke, capture.CapturingUnit);
+            }
         }
 
         [TestCase(false, false, true)]

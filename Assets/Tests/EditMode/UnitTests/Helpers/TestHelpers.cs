@@ -686,6 +686,37 @@ public static class TestSystems
     > _personnelCommands = new ConditionalWeakTable<MissionCommands, PersonnelCommands>();
 
     /// <summary>
+    /// Creates an uprising resolver with the same movement service used by its captive commands.
+    /// </summary>
+    /// <param name="game">The game state shared by the services.</param>
+    /// <param name="provider">The test random number provider.</param>
+    /// <param name="control">The planetary control commands.</param>
+    /// <param name="movement">The existing movement service, when the test uses one.</param>
+    /// <returns>The connected uprising resolver.</returns>
+    public static UprisingResolver CreateUprisingResolver(
+        GameRoot game,
+        IRandomNumberProvider provider,
+        PlanetaryControlCommands control,
+        MovementCommands movement = null
+    )
+    {
+        movement ??= new MovementCommands(
+            game,
+            new FogOfWarCommands(game),
+            new FleetCommands(game),
+            new FogOfWarQueries(game),
+            new MovementQueries(game)
+        );
+        return new UprisingResolver(
+            game,
+            provider,
+            control,
+            new JediCommands(game, provider),
+            new CaptiveCommands(game, provider, movement)
+        );
+    }
+
+    /// <summary>
     /// Creates a mission system with the uprising resolution path available.
     /// </summary>
     /// <param name="game">The game state used by every system in the graph.</param>
@@ -705,12 +736,7 @@ public static class TestSystems
             new PlanetaryControlQueries(game),
             new FogOfWarQueries(game)
         );
-        UprisingResolver uprising = new UprisingResolver(
-            game,
-            provider,
-            control,
-            new JediCommands(game, provider)
-        );
+        UprisingResolver uprising = CreateUprisingResolver(game, provider, control, movement);
         return CreateMissionCommands(game, provider, movement, uprising, data);
     }
 

@@ -894,15 +894,14 @@ namespace Rebellion.Tests.Game.Missions
         /// <returns>The uprising resolver.</returns>
         private static UprisingResolver CreateCompletionResolver(GameRoot game, QueueRNG rng)
         {
-            return new UprisingResolver(
+            return TestSystems.CreateUprisingResolver(
                 game,
                 rng,
                 new PlanetaryControlCommands(
                     game,
                     new PlanetaryControlQueries(game),
                     new FogOfWarQueries(game)
-                ),
-                new JediCommands(game, rng)
+                )
             );
         }
     }

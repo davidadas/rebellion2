@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Rebellion.Game;
+using Rebellion.Game.GameEvents;
 using Rebellion.Game.Results;
 using Rebellion.Util.Random;
 
@@ -15,6 +16,8 @@ namespace Rebellion.Gameplay.Scripting
         public GameRoot Game { get; }
         public IRandomNumberProvider Random { get; }
         public GameEvaluationContext Evaluation { get; }
+        internal bool RetryRequested { get; set; }
+        internal EventOfficerReservation OfficerReservation { get; set; }
         internal List<(
             string Name,
             string SourceEventInstanceID,

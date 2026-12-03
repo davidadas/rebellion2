@@ -61,6 +61,8 @@ namespace Rebellion.Gameplay.Scripting
         {
             foreach (GameAction action in actions ?? Enumerable.Empty<GameAction>())
             {
+                if (context.RetryRequested)
+                    break;
                 try
                 {
                     ExecuteAction(action, context, executor);

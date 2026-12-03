@@ -69,8 +69,11 @@ namespace Rebellion.Tests.Gameplay
                 new PlanetaryControlQueries(game),
                 new FogOfWarQueries(game)
             );
-            using JediCommands jediCommands = new(game, new ThrowingRNG());
-            UprisingResolver restored = new(game, new ThrowingRNG(), control, jediCommands);
+            UprisingResolver restored = TestSystems.CreateUprisingResolver(
+                game,
+                new ThrowingRNG(),
+                control
+            );
             List<GameResult> results = new();
 
             restored.RecordGarrisonWarning(planet, results);
@@ -440,8 +443,13 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsEmpty(results.OfType<OfficerKilledResult>());
         }
 
-        [Test]
-        public void ProcessTick_ActiveUprising_CapturedOfficerFreed()
+        [TestCase(true, true)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        public void ProcessTick_PrisonerReleaseIncident_RequiresActiveCaptiveAndFriendlyRoute(
+            bool hasFriendlyPlanet,
+            bool isActive
+        )
         {
             (GameRoot game, Planet planet, UprisingResolver system) = BuildScene(
                 ownerSupport: 10,
@@ -460,20 +468,23 @@ namespace Rebellion.Tests.Gameplay
                 NextEscapeAttemptTick = 10,
             };
             game.AttachNode(captive, planet);
+            Planet destination = hasFriendlyPlanet ? AttachFriendlyPlanet(game, planet) : null;
+            game.SetNodeEnabled(captive, isActive);
 
             IReadOnlyList<GameResult> results = new UprisingTickProcessor(system).ProcessTick(game);
 
-            Assert.IsFalse(
-                captive.IsCaptured,
-                "Captured officer should be freed by uprising case 4"
+            bool released = hasFriendlyPlanet && isActive;
+            Assert.That(captive.IsCaptured, Is.EqualTo(!released));
+            Assert.That(captive.GetParent(), Is.SameAs(released ? destination : planet));
+            Assert.That(captive.CaptorInstanceID, Is.EqualTo(released ? null : "empire"));
+            Assert.That(captive.CanEscape, Is.EqualTo(!released));
+            Assert.That(captive.NextEscapeAttemptTick, Is.EqualTo(released ? 0 : 10));
+            Assert.That(
+                results.OfType<OfficerCaptureStateResult>().Count(result => !result.IsCaptured),
+                Is.EqualTo(released ? 1 : 0)
             );
-            Assert.IsNull(captive.CaptorInstanceID);
-            Assert.IsFalse(captive.CanEscape);
-            Assert.Zero(captive.NextEscapeAttemptTick);
-            Assert.IsTrue(
-                results.OfType<OfficerCaptureStateResult>().Any(r => !r.IsCaptured),
-                "Should emit OfficerCaptureStateResult with IsCaptured=false"
-            );
+            if (released)
+                Assert.That(captive.Movement?.TransitTicks, Is.GreaterThan(0));
         }
 
         [TestCase(4, 1)]
@@ -484,6 +495,7 @@ namespace Rebellion.Tests.Gameplay
         )
         {
             var (game, planet, resolver) = BuildScene(ownerSupport: 10, troopCount: 1);
+            AttachFriendlyPlanet(game, planet);
             game.Config.Uprising.PrimaryConsequenceTable = new Dictionary<int, int> { { 0, 0 } };
             game.Config.Uprising.SecondaryConsequenceTable = new Dictionary<int, int>
             {
@@ -945,11 +957,11 @@ namespace Rebellion.Tests.Gameplay
                 new PlanetaryControlQueries(game),
                 new FogOfWarQueries(game)
             );
-            UprisingResolver uprisingSystem = new UprisingResolver(
+            UprisingResolver uprisingSystem = TestSystems.CreateUprisingResolver(
                 game,
                 new StubRNG(),
                 planetaryControl,
-                new JediCommands(game, new StubRNG())
+                movementSystem
             );
             new UprisingTickProcessor(uprisingSystem).ProcessTick(game);
 
@@ -1024,11 +1036,11 @@ namespace Rebellion.Tests.Gameplay
                 new PlanetaryControlQueries(game),
                 new FogOfWarQueries(game)
             );
-            UprisingResolver uprisingSystem = new UprisingResolver(
+            UprisingResolver uprisingSystem = TestSystems.CreateUprisingResolver(
                 game,
                 new StubRNG(),
                 planetaryControl,
-                new JediCommands(game, new StubRNG())
+                movementSystem
             );
             new UprisingTickProcessor(uprisingSystem).ProcessTick(game);
 
@@ -1082,11 +1094,11 @@ namespace Rebellion.Tests.Gameplay
                 new PlanetaryControlQueries(game),
                 new FogOfWarQueries(game)
             );
-            UprisingResolver uprisingSystem = new UprisingResolver(
+            UprisingResolver uprisingSystem = TestSystems.CreateUprisingResolver(
                 game,
                 new StubRNG(),
                 planetaryControl,
-                new JediCommands(game, new StubRNG())
+                movementSystem
             );
             new UprisingTickProcessor(uprisingSystem).ProcessTick(game);
 
@@ -1342,11 +1354,11 @@ namespace Rebellion.Tests.Gameplay
                 new PlanetaryControlQueries(game),
                 new FogOfWarQueries(game)
             );
-            UprisingResolver uprisingSystem = new UprisingResolver(
+            UprisingResolver uprisingSystem = TestSystems.CreateUprisingResolver(
                 game,
                 rng ?? new StubRNG(),
                 planetaryControl,
-                new JediCommands(game, rng ?? new StubRNG())
+                movementSystem
             );
             return (game, planet, uprisingSystem);
         }
@@ -1364,6 +1376,25 @@ namespace Rebellion.Tests.Gameplay
             planet.NextUprisingIncidentTick = tick;
             planet.UprisingIncidentTimerOrder = 2;
             planet.NextUprisingTimerOrder = 2;
+        }
+
+        /// <summary>
+        /// Adds a colonized destination for Alliance captives in the source planet's sector.
+        /// </summary>
+        /// <param name="game">The game that owns the sector.</param>
+        /// <param name="source">The planet where the officers are held.</param>
+        /// <returns>The planet that can receive the freed officers.</returns>
+        private static Planet AttachFriendlyPlanet(GameRoot game, Planet source)
+        {
+            Planet destination = new()
+            {
+                InstanceID = "rebel-planet",
+                OwnerInstanceID = "rebels",
+                IsColonized = true,
+                PositionX = 200,
+            };
+            game.AttachNode(destination, source.GetParentOfType<PlanetSector>());
+            return destination;
         }
 
         /// <summary>

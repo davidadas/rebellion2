@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Rebellion.Game;
+using Rebellion.Game.GameEvents;
 using Rebellion.Game.Results;
 using Rebellion.Game.Scripting;
 using Rebellion.Game.Units;
@@ -141,6 +142,13 @@ namespace Rebellion.Gameplay.Scripting
         /// <returns>Direct results followed by the completed command consequences.</returns>
         internal List<GameResult> Complete(GameActionContext context)
         {
+            if (context.RetryRequested)
+                return new List<GameResult>();
+            if (context.OfficerReservation is EventOfficerReservation reservation)
+                _game.EventRuntime.ReserveOfficers(
+                    context.Evaluation.SourceEventInstanceID,
+                    reservation
+                );
             List<GameResult> results = new List<GameResult>(context.Results);
             if (context.DeferredOperations.Count > 0)
             {

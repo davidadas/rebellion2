@@ -189,6 +189,41 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(scene.origin.InstanceID, arrival.Destination.InstanceID);
         }
 
+        [Test]
+        public void ProcessTick_CompletedOfficerLegWithCarrierStillMoving_WaitsForCarrierArrival()
+        {
+            var scene = BuildScene();
+            Fleet fleet = EntityFactory.CreateFleet("receiving-fleet", "empire");
+            CapitalShip carrier = CreateMovableCapitalShip("receiving-carrier");
+            scene.game.AttachNode(fleet, scene.destination);
+            scene.game.AttachNode(carrier, fleet);
+            scene.game.MoveNode(scene.officer, carrier);
+            fleet.Movement = new MovementState(
+                new MovementLeg(2, scene.origin.GetPosition(), scene.destination.InstanceID),
+                scene.origin.InstanceID,
+                "fleet-travel"
+            );
+            scene.officer.Movement = new MovementState(
+                new MovementLeg(1, scene.origin.GetPosition(), scene.destination.InstanceID),
+                scene.origin.InstanceID,
+                "personnel-travel",
+                resolveEncounterOnArrival: true
+            );
+            MovementTickProcessor processor = new(scene.movement);
+
+            IReadOnlyList<GameResult> first = processor.ProcessTick(scene.game);
+            Assert.IsFalse(
+                first.OfType<UnitArrivedResult>().Any(result => result.Unit == scene.officer)
+            );
+            Assert.IsNotNull(scene.officer.Movement);
+
+            IReadOnlyList<GameResult> second = processor.ProcessTick(scene.game);
+            Assert.IsTrue(
+                second.OfType<UnitArrivedResult>().Any(result => result.Unit == scene.officer)
+            );
+            Assert.IsNull(((IMovable)scene.officer).GetTransitMovement());
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void ProcessTick_FastOfficerPartyFollowingSlowerCarrier_ReportsArrivalAfterCarrier(
