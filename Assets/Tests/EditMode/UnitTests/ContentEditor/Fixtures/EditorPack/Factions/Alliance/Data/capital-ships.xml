@@ -87,7 +87,9 @@
         <Weapon>
           <WeaponType>Turbolaser</WeaponType>
           <Range>60</Range>
-          <Projectile><Damage>40</Damage></Projectile>
+          <Projectile>
+            <Damage>40</Damage>
+          </Projectile>
         </Weapon>
       </Hardpoint>
       <Hardpoint>
@@ -95,7 +97,9 @@
         <Weapon>
           <WeaponType>IonCannon</WeaponType>
           <Range>0</Range>
-          <Projectile><Damage>0</Damage></Projectile>
+          <Projectile>
+            <Damage>0</Damage>
+          </Projectile>
         </Weapon>
       </Hardpoint>
       <Hardpoint>
@@ -103,7 +107,9 @@
         <Weapon>
           <WeaponType>LaserCannon</WeaponType>
           <Range>0</Range>
-          <Projectile><Damage>0</Damage></Projectile>
+          <Projectile>
+            <Damage>0</Damage>
+          </Projectile>
         </Weapon>
       </Hardpoint>
       <Hardpoint>
@@ -111,7 +117,9 @@
         <Weapon>
           <WeaponType>Turbolaser</WeaponType>
           <Range>60</Range>
-          <Projectile><Damage>20</Damage></Projectile>
+          <Projectile>
+            <Damage>20</Damage>
+          </Projectile>
         </Weapon>
       </Hardpoint>
       <Hardpoint>
@@ -119,7 +127,9 @@
         <Weapon>
           <WeaponType>IonCannon</WeaponType>
           <Range>0</Range>
-          <Projectile><Damage>0</Damage></Projectile>
+          <Projectile>
+            <Damage>0</Damage>
+          </Projectile>
         </Weapon>
       </Hardpoint>
       <Hardpoint>
@@ -127,7 +137,9 @@
         <Weapon>
           <WeaponType>LaserCannon</WeaponType>
           <Range>0</Range>
-          <Projectile><Damage>0</Damage></Projectile>
+          <Projectile>
+            <Damage>0</Damage>
+          </Projectile>
         </Weapon>
       </Hardpoint>
       <Hardpoint>
@@ -135,7 +147,9 @@
         <Weapon>
           <WeaponType>Turbolaser</WeaponType>
           <Range>60</Range>
-          <Projectile><Damage>70</Damage></Projectile>
+          <Projectile>
+            <Damage>70</Damage>
+          </Projectile>
         </Weapon>
       </Hardpoint>
       <Hardpoint>
@@ -143,7 +157,9 @@
         <Weapon>
           <WeaponType>IonCannon</WeaponType>
           <Range>0</Range>
-          <Projectile><Damage>0</Damage></Projectile>
+          <Projectile>
+            <Damage>0</Damage>
+          </Projectile>
         </Weapon>
       </Hardpoint>
       <Hardpoint>
@@ -151,7 +167,9 @@
         <Weapon>
           <WeaponType>LaserCannon</WeaponType>
           <Range>0</Range>
-          <Projectile><Damage>0</Damage></Projectile>
+          <Projectile>
+            <Damage>0</Damage>
+          </Projectile>
         </Weapon>
       </Hardpoint>
       <Hardpoint>
@@ -159,7 +177,9 @@
         <Weapon>
           <WeaponType>Turbolaser</WeaponType>
           <Range>60</Range>
-          <Projectile><Damage>70</Damage></Projectile>
+          <Projectile>
+            <Damage>70</Damage>
+          </Projectile>
         </Weapon>
       </Hardpoint>
       <Hardpoint>
@@ -167,7 +187,9 @@
         <Weapon>
           <WeaponType>IonCannon</WeaponType>
           <Range>0</Range>
-          <Projectile><Damage>0</Damage></Projectile>
+          <Projectile>
+            <Damage>0</Damage>
+          </Projectile>
         </Weapon>
       </Hardpoint>
       <Hardpoint>
@@ -175,7 +197,9 @@
         <Weapon>
           <WeaponType>LaserCannon</WeaponType>
           <Range>0</Range>
-          <Projectile><Damage>0</Damage></Projectile>
+          <Projectile>
+            <Damage>0</Damage>
+          </Projectile>
         </Weapon>
       </Hardpoint>
     </Hardpoints>
@@ -273,7 +297,9 @@
         <Weapon>
           <WeaponType>Turbolaser</WeaponType>
           <Range>35</Range>
-          <Projectile><Damage>15</Damage></Projectile>
+          <Projectile>
+            <Damage>15</Damage>
+          </Projectile>
         </Weapon>
       </Hardpoint>
       <Hardpoint>
@@ -281,7 +307,9 @@
         <Weapon>
           <WeaponType>IonCannon</WeaponType>
           <Range>0</Range>
-          <Projectile><Damage>0</Damage></Projectile>
+          <Projectile>
+            <Damage>0</Damage>
+          </Projectile>
         </Weapon>
       </Hardpoint>
       <Hardpoint>
@@ -289,7 +317,9 @@
         <Weapon>
           <WeaponType>LaserCannon</WeaponType>
           <Range>0</Range>
-          <Projectile><Damage>0</Damage></Projectile>
+          <Projectile>
+            <Damage>0</Damage>
+          </Projectile>
         </Weapon>
       </Hardpoint>
       <Hardpoint>
@@ -297,7 +327,9 @@
         <Weapon>
           <WeaponType>Turbolaser</WeaponType>
           <Range>35</Range>
-          <Projectile><Damage>0</Damage></Projectile>
+          <Projectile>
+            <Damage>0</Damage>
+          </Projectile>
         </Weapon>
       </Hardpoint>
       <Hardpoint>
@@ -305,7 +337,9 @@
         <Weapon>
           <WeaponType>IonCannon</WeaponType>
           <Range>0</Range>
-          <Projectile><Damage>0</Damage></Projectile>
+          <Projectile>
+            <Damage>0</Damage>
+          </Projectile>
         </Weapon>
       </Hardpoint>
       <Hardpoint>
@@ -313,7 +347,9 @@
         <Weapon>
           <WeaponType>LaserCannon</WeaponType>
           <Range>0</Range>
-          <Projectile><Damage>0</Damage></Projectile>
+          <Projectile>
+            <Damage>0</Damage>
+          </Projectile>
         </Weapon>
       </Hardpoint>
       <Hardpoint>
@@ -321,7 +357,9 @@
         <Weapon>
           <WeaponType>Turbolaser</WeaponType>
           <Range>35</Range>
-          <Projectile><Damage>30</Damage></Projectile>
+          <Projectile>
+            <Damage>30</Damage>
+          </Projectile>
         </Weapon>
       </Hardpoint>
       <Hardpoint>
@@ -329,7 +367,9 @@
         <Weapon>
           <WeaponType>IonCannon</WeaponType>
           <Range>0</Range>
-          <Projectile><Damage>0</Damage></Projectile>
+          <Projectile>
+            <Damage>0</Damage>
+          </Projectile>
         </Weapon>
       </Hardpoint>
       <Hardpoint>
@@ -337,7 +377,9 @@
         <Weapon>
           <WeaponType>LaserCannon</WeaponType>
           <Range>0</Range>
-          <Projectile><Damage>0</Damage></Projectile>
+          <Projectile>
+            <Damage>0</Damage>
+          </Projectile>
         </Weapon>
       </Hardpoint>
       <Hardpoint>
@@ -345,7 +387,9 @@
         <Weapon>
           <WeaponType>Turbolaser</WeaponType>
           <Range>35</Range>
-          <Projectile><Damage>30</Damage></Projectile>
+          <Projectile>
+            <Damage>30</Damage>
+          </Projectile>
         </Weapon>
       </Hardpoint>
       <Hardpoint>
@@ -353,7 +397,9 @@
         <Weapon>
           <WeaponType>IonCannon</WeaponType>
           <Range>0</Range>
-          <Projectile><Damage>0</Damage></Projectile>
+          <Projectile>
+            <Damage>0</Damage>
+          </Projectile>
         </Weapon>
       </Hardpoint>
       <Hardpoint>
@@ -361,7 +407,9 @@
         <Weapon>
           <WeaponType>LaserCannon</WeaponType>
           <Range>0</Range>
-          <Projectile><Damage>0</Damage></Projectile>
+          <Projectile>
+            <Damage>0</Damage>
+          </Projectile>
         </Weapon>
       </Hardpoint>
     </Hardpoints>
