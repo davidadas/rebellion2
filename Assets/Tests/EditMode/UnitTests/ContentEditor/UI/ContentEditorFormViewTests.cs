@@ -3631,7 +3631,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         [Test]
         public void Render_FinderPageWithGalaxyMapFilters_ListsOnlyFinderArtwork()
         {
-            ConfigureGalacticInformationLegend();
+            ConfigureGalacticInformationDisplay();
             ContentEditorNavigation navigation = new();
             navigation.Render(project.GetCatalogs());
             SelectPage(
@@ -3647,20 +3647,14 @@ namespace Rebellion.Tests.ContentEditor.UI
 
             Assert.That(
                 elements.options.Select(option => option.text),
-                Does.Contain("Overlay frame image")
-            );
-            Assert.That(
-                elements.options.Any(option =>
-                    option.text.Contains("legend", StringComparison.OrdinalIgnoreCase)
-                ),
-                Is.False
+                Does.Contain("Overlay frame image").And.Not.Contain("Popular support icon")
             );
         }
 
         [Test]
-        public void Render_GalacticInformationDisplayLegendSelected_ShowsTheLegendArtwork()
+        public void Render_GalacticInformationDisplayFilterSelected_ShowsTheFilterArtwork()
         {
-            string address = ConfigureGalacticInformationLegend();
+            string address = ConfigureGalacticInformationDisplay();
             ContentEditorNavigation navigation = new();
             navigation.Render(project.GetCatalogs());
             SelectPage(
@@ -3672,9 +3666,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
             TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
                 .Single(control => control.name == "InterfaceElement");
-            int index = elements.options.FindIndex(option =>
-                option.text == "Popular support legend"
-            );
+            int index = elements.options.FindIndex(option => option.text == "Popular support icon");
             Assert.That(index, Is.GreaterThanOrEqualTo(0));
 
             elements.value = index;
@@ -8847,13 +8839,13 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         /// <summary>
-        /// Adds a Finder frame and a map-filter legend to the same faction theme.
+        /// Adds a Finder frame and a map-filter icon to the same faction theme.
         /// </summary>
-        /// <returns>The authored legend image address.</returns>
-        private string ConfigureGalacticInformationLegend()
+        /// <returns>The authored filter icon address.</returns>
+        private string ConfigureGalacticInformationDisplay()
         {
             const string address =
-                "Pack/Factions/Alliance/Strategy/UI/GalacticInformation/gid-legend-popular-support";
+                "Pack/Factions/Alliance/Strategy/UI/GalacticInformation/gid-loyalty";
             ContentEditorTreeNode finder = ConfigureInterfaceWindow(
                 ContentEditorContentSections.FinderCategory,
                 new XElement(
@@ -8875,8 +8867,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                     "<GalacticInformationDisplay><Categories><GalacticInformationCategoryTheme>"
                         + "<Label>Loyalty</Label><Filters><GalacticInformationFilterTheme>"
                         + "<Mode>PopularSupport</Mode><Label>Popular Support</Label>"
-                        + "<IconImagePath>Pack/Factions/Alliance/Strategy/UI/GalacticInformation/gid-loyalty</IconImagePath>"
-                        + $"<LegendImagePath>{address}</LegendImagePath>"
+                        + $"<IconImagePath>{address}</IconImagePath>"
                         + "</GalacticInformationFilterTheme></Filters></GalacticInformationCategoryTheme>"
                         + "</Categories></GalacticInformationDisplay>"
                 )

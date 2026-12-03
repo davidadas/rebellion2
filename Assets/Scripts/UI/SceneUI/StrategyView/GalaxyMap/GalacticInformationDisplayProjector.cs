@@ -64,46 +64,6 @@ public sealed class GalacticInformationDisplayProjector
     }
 
     /// <summary>
-    /// Projects one configured legend at its requested source-space position.
-    /// </summary>
-    /// <param name="filterMode">The filter whose legend artwork is requested.</param>
-    /// <param name="sourcePosition">The requested source-space legend position.</param>
-    /// <returns>The immutable legend presentation, or null when required art is unavailable.</returns>
-    public GalacticInformationLegendRenderData ProjectLegend(
-        GalacticInformationFilterMode filterMode,
-        Vector2Int sourcePosition
-    )
-    {
-        UIContext context = GetRequiredContext();
-        GalacticInformationDisplayTheme theme = context
-            .GetPlayerFactionTheme()
-            ?.GalacticInformationDisplay;
-        GalacticInformationFilterTheme filter = theme?.GetFilter(filterMode);
-        Texture2D legendTexture = context.GetTexture(filter?.LegendImagePath);
-        Texture2D closeTexture = context.GetTexture(theme?.CloseUpImagePath);
-        SourcePointLayout closeInset = theme?.CloseSourceInset;
-        if (legendTexture == null || closeTexture == null || closeInset == null)
-            return null;
-
-        Vector2Int legendSize = UILayout.GetTextureSourceSize(legendTexture);
-        Vector2Int closeSize = UILayout.GetTextureSourceSize(closeTexture);
-        RectInt closeBounds = new RectInt(
-            legendSize.x - closeSize.x - closeInset.X,
-            closeInset.Y,
-            closeSize.x,
-            closeSize.y
-        );
-        return new GalacticInformationLegendRenderData(
-            new RectInt(sourcePosition.x, sourcePosition.y, legendSize.x, legendSize.y),
-            legendTexture,
-            ProjectFrame(theme.Frame, legendSize.x, legendSize.y, context),
-            closeBounds,
-            closeTexture,
-            context.GetTexture(theme.ClosePressedImagePath)
-        );
-    }
-
-    /// <summary>
     /// Projects configured categories and their nested filter submenus.
     /// </summary>
     /// <param name="theme">The active galactic-information theme.</param>

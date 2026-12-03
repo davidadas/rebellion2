@@ -1001,8 +1001,6 @@ public static class StrategyViewPrefabBuilder
         modalBackgroundDim.raycastTarget = false;
         modalBackgroundDim.gameObject.SetActive(false);
         StrategyOverlayView overlayView = CreateStrategyOverlayView(root.transform);
-        GalacticInformationLegendView galacticInformationLegend =
-            CreateGalacticInformationLegendView(root.transform);
         StrategyContextMenuPresenter contextMenu = CreateContextMenu(root.transform);
         ConfirmationDialogView briefingSkipConfirmation =
             CommonUIPrefabBuilder.InstantiateConfirmationDialog(root.transform);
@@ -1026,7 +1024,6 @@ public static class StrategyViewPrefabBuilder
             "galacticInformationDisplayPrefab",
             galacticInformationDisplayPrefab
         );
-        AssignReference(controller, "galacticInformationLegend", galacticInformationLegend);
         AssignReference(windowsView, "modelessWindowLayer", modelessWindowLayer);
         AssignReference(windowsView, "idleBarLayer", idleBar.transform as RectTransform);
         AssignReference(windowsView, "modalWindowLayer", modalWindowLayer);
@@ -7425,50 +7422,6 @@ public static class StrategyViewPrefabBuilder
         AssignReferenceArray(view, "iconImages", icons);
         AssignReferenceArray(view, "textFields", labels);
         AssignReferenceArray(view, "hitAreas", hitAreas);
-        root.SetActive(false);
-        return view;
-    }
-
-    /// <summary>
-    /// Authors the galactic-information display legend.
-    /// </summary>
-    /// <param name="parent">The display host transform.</param>
-    /// <returns>The configured legend view.</returns>
-    private static GalacticInformationLegendView CreateGalacticInformationLegendView(
-        Transform parent
-    )
-    {
-        GalacticInformationDisplayTheme theme = PreviewTheme?.GalacticInformationDisplay;
-        if (theme?.LegendSourcePosition == null || theme.CloseSourceInset == null)
-            throw new MissingReferenceException(
-                "Preview GalacticInformationDisplay legend layout is missing."
-            );
-
-        GameObject root = CreateLayer("GalacticInformationLegend", parent);
-        root.SetActive(false);
-        GalacticInformationLegendView view = EnableRuntimeComponent(
-            root.AddComponent<GalacticInformationLegendView>()
-        );
-        SetSourceRect(
-            root.GetComponent<RectTransform>(),
-            theme.LegendSourcePosition.X,
-            theme.LegendSourcePosition.Y,
-            0,
-            0
-        );
-        RawImage legend = CreateRawImage("LegendImage", root.transform, null, 0, 0, 0, 0);
-        GalacticInformationFrameView frame = CreateGalacticInformationFrameView(root.transform);
-        RawImage close = CreateRawImage("CloseImage", root.transform, null, 0, 0, 0, 0);
-        UIRaycastArea closeHitArea = CreateHudButtonView(
-            "CloseHitArea",
-            root.transform,
-            new SourceRectLayout()
-        );
-
-        AssignReference(view, "legendImage", legend);
-        AssignReference(view, "frameView", frame);
-        AssignReference(view, "closeImage", close);
-        AssignReference(view, "closeHitArea", closeHitArea);
         root.SetActive(false);
         return view;
     }

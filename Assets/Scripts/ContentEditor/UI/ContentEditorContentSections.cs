@@ -925,8 +925,7 @@ internal static class ContentEditorContentSections
             "Encyclopedia" => "Encyclopedia navigation, controls, frames, and category artwork.",
             FinderCategory =>
                 "Finder layouts and artwork for systems, fleets, ships, troops, officers, and special forces.",
-            GalacticInformationDisplayCategory =>
-                "Artwork for galaxy map filters and their legends.",
+            GalacticInformationDisplayCategory => "Artwork for galaxy map filters.",
             "Advisor" => "Advisor animations, reports, objectives, and briefing artwork.",
             "Common controls" =>
                 "Window title bars, checkboxes, and saved-game slot icons, shown with their current artwork.",

@@ -241,12 +241,12 @@ public sealed partial class ContentEditorFormView
             == ContentEditorContentSections.GalacticInformationDisplayCategory
         )
         {
-            ContentPackEditorField legend = page.Fields.FirstOrDefault(field =>
-                field.MemberName == nameof(GalacticInformationFilterTheme.LegendImagePath)
+            ContentPackEditorField icon = page.Fields.FirstOrDefault(field =>
+                field.MemberName == nameof(GalacticInformationFilterTheme.IconImagePath)
                 && !string.IsNullOrWhiteSpace(field.Value)
             );
             string address =
-                legend?.GetMediaAddress(legend.Value)
+                icon?.GetMediaAddress(icon.Value)
                 ?? GetInterfaceElementThumbnailAddress(page.Fields.ToArray());
             Texture2D texture = address == null ? null : media.GetTexture(address);
             if (texture == null)
@@ -597,18 +597,11 @@ public sealed partial class ContentEditorFormView
         XElement element = fields[0].XmlElement.Parent;
         if (
             fields[0].Group == nameof(FactionTheme.GalacticInformationDisplay)
-            && fields[0].MemberName
-                is nameof(GalacticInformationFilterTheme.IconImagePath)
-                    or nameof(GalacticInformationFilterTheme.LegendImagePath)
+            && fields[0].MemberName == nameof(GalacticInformationFilterTheme.IconImagePath)
             && element?.Element(nameof(GalacticInformationFilterTheme.Label))?.Value is string label
             && !string.IsNullOrWhiteSpace(label)
         )
-            return ContentPackEditorField.FormatName(label)
-                + (
-                    fields[0].MemberName == nameof(GalacticInformationFilterTheme.LegendImagePath)
-                        ? " legend"
-                        : " icon"
-                );
+            return ContentPackEditorField.FormatName(label) + " icon";
         if (
             fields[0].Group == nameof(FactionTheme.GalaxyBackground)
             && fields[0].MemberName == nameof(GalaxyBackground.ImagePath)
