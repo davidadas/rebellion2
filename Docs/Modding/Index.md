@@ -332,7 +332,7 @@ through the ownership-verifying installer.
 ## Guides
 
 - [Creating game events](Scripting/Events/Index.md)
-- [Unit reference](Units/)
+- [Editing units](Units/Index.md)
 
 ## Compatibility
 
