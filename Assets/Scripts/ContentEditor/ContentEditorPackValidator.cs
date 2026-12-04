@@ -99,7 +99,8 @@ internal static class ContentEditorPackValidator
                 yield return prefix
                     + $"Building '{building.TypeID}' has a zero production rate and cannot produce units.";
         IEnumerable<IManufacturable> products = data
-            .Buildings.Cast<IManufacturable>()
+            .Buildings.Where(building => building.BuildingType != BuildingType.Headquarters)
+            .Cast<IManufacturable>()
             .Concat(data.CapitalShips)
             .Concat(data.Starfighters)
             .Concat(data.Regiments)

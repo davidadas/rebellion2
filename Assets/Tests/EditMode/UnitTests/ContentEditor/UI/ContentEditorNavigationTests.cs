@@ -471,21 +471,29 @@ namespace Rebellion.Tests.ContentEditor.UI
                     "Galaxy",
                     "Units",
                     "Officer traits",
-                    "Buildings",
                     "Game events",
                     "Interfaces",
                     "Pack settings",
                 },
                 navigation.GetRows(string.Empty).Select(node => node.Caption)
             );
+            Assert.That(
+                navigation.GetRows(string.Empty, advanced: false).Select(node => node.Caption),
+                Is.EqualTo(new[] { "Factions", "Galaxy", "Units" })
+            );
+            Assert.That(
+                navigation.Find("units").Children.Select(node => node.Caption),
+                Does.Contain("Buildings")
+            );
+            Assert.IsEmpty(navigation.GetRows("Game events", advanced: false));
             string[] expected =
             {
                 "Pack settings",
                 "Galaxy map",
+                "Buildings",
                 "Capital ships",
                 "Officers",
                 "Officer traits",
-                "Buildings",
                 "Game events",
             };
             CollectionAssert.AreEqual(

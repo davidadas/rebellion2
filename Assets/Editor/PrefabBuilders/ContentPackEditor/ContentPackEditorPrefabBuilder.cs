@@ -207,20 +207,45 @@ public static class ContentPackEditorPrefabBuilder
         Stretch(explorer, 20, 54, 0, 60);
         explorer.anchorMax = Vector2.up;
         explorer.offsetMax = new Vector2(316, -54);
-        TextMeshProUGUI heading = Label("ContentHeading", explorer, "Content", 18);
-        Rect(heading.rectTransform, 0, 0, 140, 30);
-        const float explorerRightInset = 18;
+        const int explorerRightInset = 18;
+        TMP_Dropdown editingMode = Dropdown("EditingMode", explorer);
+        RectTransform modeRect = (RectTransform)editingMode.transform;
+        modeRect.anchorMin = Vector2.up;
+        modeRect.anchorMax = Vector2.one;
+        modeRect.offsetMin = new Vector2(0, -32);
+        modeRect.offsetMax = new Vector2(-explorerRightInset, 0);
+        editingMode.ClearOptions();
+        editingMode.AddOptions(new List<string> { "Simplified mode", "Full mode" });
+        editingMode
+            .gameObject.AddComponent<HelpTooltipView>()
+            .Configure(
+                "Simplified mode shows the core editing tools. Full mode shows every category and tab."
+            );
+        editingMode.gameObject.SetActive(false);
+        Assign(view, "editingMode", editingMode);
+
+        const int searchTop = 42;
+        const int searchHeight = 34;
+        const int addWidth = 64;
+        const int searchActionGap = 8;
         Button addUnit = Button("AddUnit", explorer, "Add...");
-        RectTransform addRect = (RectTransform)addUnit.transform;
-        Rect(addRect, 0, 0, 132, 32);
-        addRect.anchorMin = addRect.anchorMax = addRect.pivot = Vector2.one;
-        addRect.anchoredPosition = new Vector2(-explorerRightInset, 0);
+        UILayout.SetTopRightRect(
+            (RectTransform)addUnit.transform,
+            explorerRightInset,
+            searchTop,
+            addWidth,
+            searchHeight
+        );
         Assign(view, "addUnitButton", addUnit);
         TMP_InputField search = Input("Search", explorer, "Search content...");
-        Rect((RectTransform)search.transform, 0, 42, 278, 34);
-        ((RectTransform)search.transform).anchorMax = Vector2.one;
-        ((RectTransform)search.transform).offsetMax = new Vector2(-explorerRightInset, -42);
-        ((RectTransform)search.transform).offsetMin = new Vector2(0, -76);
+        RectTransform searchRect = (RectTransform)search.transform;
+        searchRect.anchorMin = Vector2.up;
+        searchRect.anchorMax = Vector2.one;
+        searchRect.offsetMin = new Vector2(0, -searchTop - searchHeight);
+        searchRect.offsetMax = new Vector2(
+            -explorerRightInset - addWidth - searchActionGap,
+            -searchTop
+        );
         ScrollAreaLayout list = Scroll("ContentTree", explorer);
         Stretch((RectTransform)list.transform, 0, 96, 0, 0);
         ContentEditorRecordRowView row = BuildRecordRow(list.ScrollArea.ContentRoot);

@@ -84,6 +84,31 @@ namespace Rebellion.Tests.Content
         }
 
         [Test]
+        public async Task LoadSmoothTextureAsync_SameAddressAsPoint_UsesItsOwnMipmappedCacheAsync()
+        {
+            Texture2D source = new Texture2D(6, 6, TextureFormat.RGBA32, false);
+            source.SetPixels(Enumerable.Repeat(Color.white, 36).ToArray());
+            source.Apply();
+            File.WriteAllBytes(
+                Path.Combine(_contentRoot, _textureAddress + ".png"),
+                source.EncodeToPNG()
+            );
+            UnityEngine.Object.DestroyImmediate(source);
+            using ContentAssets assets = CreateAssets();
+            Task<Texture2D> pointLoad = assets.LoadTextureAsync(_textureAddress);
+            Task<Texture2D> smoothLoad = assets.LoadSmoothTextureAsync(_textureAddress);
+
+            Texture2D point = await pointLoad;
+            Texture2D smooth = await smoothLoad;
+
+            Assert.AreNotSame(point, smooth);
+            Assert.AreSame(smooth, assets.GetSmoothTexture(_textureAddress));
+            Assert.AreEqual(FilterMode.Point, point.filterMode);
+            Assert.AreEqual(FilterMode.Trilinear, smooth.filterMode);
+            Assert.Greater(smooth.mipmapCount, 1);
+        }
+
+        [Test]
         public void GetSmoothTexture_ExistingAddress_LoadsDistinctMipmappedTexture()
         {
             const string address = "Application/Textures/smooth";
