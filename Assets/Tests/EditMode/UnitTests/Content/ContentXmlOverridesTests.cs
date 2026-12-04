@@ -4,6 +4,7 @@ using System.Linq;
 using System.Xml.Linq;
 using NUnit.Framework;
 using Rebellion.Content;
+using Rebellion.Game.Units;
 
 namespace Rebellion.Tests.Content
 {
@@ -11,6 +12,77 @@ namespace Rebellion.Tests.Content
     public sealed class ContentXmlOverridesTests
     {
         private string folder;
+
+        [Test]
+        public void Merge_LegacyFighterOverrides_ChangesInstalledEquipmentAcrossLayers()
+        {
+            const string baseline =
+                "<Starfighter><Components>"
+                + "<SublightEngine ComponentID=\"engine\"><SublightSpeed>8</SublightSpeed>"
+                + "<Maneuverability>5</Maneuverability></SublightEngine>"
+                + "<ShieldGenerator ComponentID=\"shield\"><Capacity>4</Capacity></ShieldGenerator>"
+                + "<Hyperdrive ComponentID=\"drive\"><Rating>60</Rating></Hyperdrive>"
+                + "<Hardpoints><Hardpoint ComponentID=\"laser\" /></Hardpoints>"
+                + "</Components></Starfighter>";
+            const string legacy =
+                "<Starfighter Inherit=\"true\"><SublightSpeed>10</SublightSpeed>"
+                + "<ShieldStrength>6</ShieldStrength><Hyperdrive>70</Hyperdrive>"
+                + "<BackupHyperdrive>140</BackupHyperdrive></Starfighter>";
+            const string later =
+                "<Starfighter Inherit=\"true\"><Components><SublightEngine ComponentID=\"engine\">"
+                + "<Maneuverability>7</Maneuverability></SublightEngine></Components></Starfighter>";
+
+            string merged = ContentXmlOverrides.Merge(
+                ContentXmlOverrides.Merge(baseline, legacy),
+                later
+            );
+            Starfighter fighter = SerializationHelper.Deserialize<Starfighter>(merged);
+            Assert.AreEqual(10, fighter.SublightSpeed);
+            Assert.AreEqual(7, fighter.Agility);
+            Assert.AreEqual(6, fighter.ShieldStrength);
+            Assert.AreEqual(70, fighter.Hyperdrive);
+            Assert.AreEqual(140, fighter.BackupHyperdrive);
+            Assert.AreEqual("laser", fighter.GetHardpoints().Single().ComponentID);
+        }
+
+        [Test]
+        public void Merge_LegacyCollisionOverride_KeepsTheInheritedCylinderHeight()
+        {
+            const string baseline =
+                "<CapitalShip><MovementCollision><Cylinder><Diameter>8</Diameter>"
+                + "<Height>3</Height></Cylinder></MovementCollision></CapitalShip>";
+            const string overlay =
+                "<CapitalShip Inherit=\"true\"><Collision><Radius>7</Radius></Collision></CapitalShip>";
+
+            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(
+                ContentXmlOverrides.Merge(baseline, overlay)
+            );
+            Assert.AreEqual(14, ship.MovementCollision.Cylinder.Diameter);
+            Assert.AreEqual(3, ship.MovementCollision.Cylinder.Height);
+        }
+
+        [Test]
+        public void Merge_ExplicitBox_ReplacesTheInheritedCollisionShape()
+        {
+            const string baseline =
+                "<CapitalShip><MovementCollision><Diameter>16</Diameter>"
+                + "<Height>2</Height></MovementCollision></CapitalShip>";
+            const string overlay =
+                "<CapitalShip Inherit=\"true\"><MovementCollision><Box>"
+                + "<Center X=\"1\" Y=\"0\" Z=\"-2\" /><Size X=\"6\" Y=\"2\" Z=\"14\" />"
+                + "</Box></MovementCollision></CapitalShip>";
+
+            string merged = ContentXmlOverrides.Merge(baseline, overlay);
+            XElement shape = XElement
+                .Parse(merged)
+                .Element("MovementCollision")
+                .Elements()
+                .Single();
+            Assert.AreEqual("Box", shape.Name.LocalName);
+            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(merged);
+            Assert.IsNull(ship.MovementCollision.Cylinder);
+            Assert.AreEqual(14, ship.MovementCollision.Box.Size.Z);
+        }
 
         [Test]
         public void Merge_NamedCombatEffects_UpdatesOneEffectAndReadsLegacyEntries()

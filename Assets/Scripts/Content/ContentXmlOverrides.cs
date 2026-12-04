@@ -6,6 +6,8 @@ using System.Xml;
 using System.Xml.Linq;
 using Rebellion.Game;
 using Rebellion.Game.Messages;
+using Rebellion.Game.ShipComponents;
+using Rebellion.Game.Units;
 using Rebellion.Util.Serialization;
 
 /// <summary>
@@ -295,6 +297,11 @@ public static class ContentXmlOverrides
     private static void MergeElement(XElement target, XElement source)
     {
         Type type = ElementType(target);
+        if (type == typeof(Starfighter) && target.Element("Components") is { } equipment)
+            MergeLegacyFighterSettings(equipment, source);
+        else if (type == typeof(MovementCollision))
+            MergeMovementCollisionShapes(target, source);
+
         foreach (XName name in RemovedAttributes(source))
             target.Attribute(name)?.Remove();
         foreach (XAttribute attribute in source.Attributes().Where(IsValueAttribute))
@@ -382,6 +389,115 @@ public static class ContentXmlOverrides
             else
                 MergeElement(existing, child);
         }
+    }
+
+    private static void MergeLegacyFighterSettings(XElement equipment, XElement source)
+    {
+        XElement engine = equipment.Element(nameof(SublightEngine)) ?? equipment.Element("Engine");
+        XElement shield = equipment.Element(nameof(ShieldGenerator));
+        XElement mainDrive = equipment.Element(nameof(Hyperdrive));
+        XElement backupDrive = equipment.Elements(nameof(Hyperdrive)).ElementAtOrDefault(1);
+        if (
+            mainDrive != null
+            && backupDrive == null
+            && source.Element(nameof(Starfighter.BackupHyperdrive)) is { } backup
+            && (bool?)backup.Attribute(_remove) != true
+        )
+        {
+            backupDrive = new XElement(nameof(Hyperdrive));
+            equipment.Add(backupDrive);
+        }
+
+        MergeLegacyFighterField(
+            source,
+            engine,
+            nameof(Starfighter.SublightSpeed),
+            nameof(SublightEngine.SublightSpeed)
+        );
+        MergeLegacyFighterField(
+            source,
+            engine,
+            nameof(Starfighter.Agility),
+            nameof(SublightEngine.Maneuverability)
+        );
+        MergeLegacyFighterField(
+            source,
+            shield,
+            nameof(Starfighter.ShieldStrength),
+            nameof(ShieldGenerator.Capacity)
+        );
+        MergeLegacyFighterField(
+            source,
+            mainDrive,
+            nameof(Starfighter.Hyperdrive),
+            nameof(Hyperdrive.Rating)
+        );
+        MergeLegacyFighterField(
+            source,
+            backupDrive,
+            nameof(Starfighter.BackupHyperdrive),
+            nameof(Hyperdrive.Rating)
+        );
+    }
+
+    private static void MergeLegacyFighterField(
+        XElement source,
+        XElement component,
+        string legacyName,
+        string fieldName
+    )
+    {
+        if (component == null || source.Element(legacyName) is not { } field)
+            return;
+
+        field.Remove();
+        field.Name = fieldName;
+        MergeElement(component, new XElement(component.Name, field));
+    }
+
+    private static void MergeMovementCollisionShapes(XElement target, XElement source)
+    {
+        NestLegacyCylinder(target);
+        NestLegacyCylinder(source);
+        XElement cylinder = source.Element(nameof(MovementCollision.Cylinder));
+        XElement box = source.Element(nameof(MovementCollision.Box));
+        bool selectsCylinder = cylinder != null && (bool?)cylinder.Attribute(_remove) != true;
+        bool selectsBox = box != null && (bool?)box.Attribute(_remove) != true;
+        if (selectsCylinder && !selectsBox)
+            target.Element(nameof(MovementCollision.Box))?.Remove();
+        if (selectsBox && !selectsCylinder)
+            target.Element(nameof(MovementCollision.Cylinder))?.Remove();
+    }
+
+    private static void NestLegacyCylinder(XElement collision)
+    {
+        if (
+            collision.Element(nameof(MovementCollision.Cylinder)) != null
+            || collision.Element(nameof(MovementCollision.Box)) != null
+        )
+            return;
+
+        XElement cylinder = new(nameof(MovementCollision.Cylinder));
+        foreach (XElement field in collision.Elements().ToArray())
+        {
+            string member = field.Name.LocalName switch
+            {
+                "Diameter" or "Radius" => nameof(MovementCollisionCylinder.Diameter),
+                "Height" or "HalfHeight" => nameof(MovementCollisionCylinder.Height),
+                _ => null,
+            };
+            if (member == null)
+                continue;
+
+            field.Remove();
+            if (field.Name.LocalName != member && (bool?)field.Attribute(_remove) != true)
+                field.Value = XmlConvert.ToString(XmlConvert.ToSingle(field.Value) * 2);
+            field.Name = member;
+            cylinder.Element(member)?.Remove();
+            cylinder.Add(field);
+        }
+        if (cylinder.HasElements)
+            collision.Add(cylinder);
     }
 
     /// <summary>
@@ -758,6 +874,8 @@ public static class ContentXmlOverrides
         if (children.Length > 0 && children.All(child => Identity(child) != null))
             return false;
         Type type = ElementType(element);
+        if (type == typeof(ShipEquipment))
+            return false;
         Type itemType = SerializationMetadata.GetCollectionItemType(type);
         if (itemType == typeof(MessageDefinition) && children.Length > 0)
             return true;
