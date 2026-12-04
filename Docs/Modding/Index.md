@@ -14,7 +14,8 @@ activate it.
 Use **Export** to share a ZIP. Mods can add units, factions, or scenarios.
 **Open project** supports both mods and game packs.
 
-Choose **Advanced mode** above the sidebar search to edit interfaces, game rules, and starting setup.
+The editor starts in **Full mode**, showing every category and tab. Choose **Simplified mode**
+above the sidebar search for the core faction, galaxy, and unit tools. Your choice is remembered.
 
 ### 1. Find the Mods directory
 

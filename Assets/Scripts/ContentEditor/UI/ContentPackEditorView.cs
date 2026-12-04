@@ -2796,7 +2796,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// Checks whether an inspector tab is part of ordinary record editing.
     /// </summary>
     /// <param name="name">The requested inspector section, or null for the default.</param>
-    /// <returns>Whether the section is available in Normal mode.</returns>
+    /// <returns>Whether the section is available in Simplified mode.</returns>
     private static bool IsNormalSection(string name) =>
         name
             is null

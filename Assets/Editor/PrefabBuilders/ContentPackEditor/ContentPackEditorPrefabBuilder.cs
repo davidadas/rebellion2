@@ -215,10 +215,12 @@ public static class ContentPackEditorPrefabBuilder
         modeRect.offsetMin = new Vector2(0, -32);
         modeRect.offsetMax = new Vector2(-explorerRightInset, 0);
         editingMode.ClearOptions();
-        editingMode.AddOptions(new List<string> { "Normal mode", "Advanced mode" });
+        editingMode.AddOptions(new List<string> { "Simplified mode", "Full mode" });
         editingMode
             .gameObject.AddComponent<HelpTooltipView>()
-            .Configure("Choose which editing tools to show.");
+            .Configure(
+                "Simplified mode shows the core editing tools. Full mode shows every category and tab."
+            );
         editingMode.gameObject.SetActive(false);
         Assign(view, "editingMode", editingMode);
 

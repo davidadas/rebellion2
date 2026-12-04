@@ -140,7 +140,7 @@ public sealed class ContentEditorSettingsManager
 public sealed class ContentEditorSettings
 {
     public ContentEditorColorMode ColorMode = ContentEditorColorMode.Dark;
-    public bool AdvancedEditing;
+    public bool AdvancedEditing = true;
     public float Zoom = 1;
     public float Split = 0.205f;
     public bool AlphaNoticeAcknowledged;

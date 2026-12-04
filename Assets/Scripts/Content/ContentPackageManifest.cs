@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Xml;
 using System.Xml.Linq;
 
@@ -23,6 +24,26 @@ public static class ContentPackageManifest
     internal const string LegacyPackRoot = "ContentPack";
     private const string _legacyModFileName = "mod.xml";
     private const string _typeAttribute = "Type";
+
+    /// <summary>
+    /// Checks a native package identifier without changing its authored spelling or case.
+    /// </summary>
+    /// <param name="id">The identifier used by the package and its dependants.</param>
+    public static void ValidateID(string id)
+    {
+        if (string.IsNullOrWhiteSpace(id))
+            throw new ArgumentException("A package ID is required.", nameof(id));
+        if (
+            id.Any(character => !(char.IsLetterOrDigit(character) || character is '_' or '-'))
+            || id[0] == '-'
+            || id[^1] == '-'
+            || id.Contains("--", StringComparison.Ordinal)
+        )
+            throw new ArgumentException(
+                "Package IDs must use letters, digits, or underscores separated by single hyphens.",
+                nameof(id)
+            );
+    }
 
     /// <summary>
     /// Checks whether a folder contains a package manifest candidate.

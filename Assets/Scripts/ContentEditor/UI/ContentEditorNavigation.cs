@@ -830,7 +830,7 @@ public sealed class ContentEditorNavigation
     /// </summary>
     /// <param name="record">The definition being selected.</param>
     /// <param name="page">The optional combined page for that definition.</param>
-    /// <returns>Whether the selection can be presented in Normal mode.</returns>
+    /// <returns>Whether the selection can be presented in Simplified mode.</returns>
     internal static bool IsNormalSelection(
         ContentPackEditorRecord record,
         ContentEditorTreeNode page
@@ -845,14 +845,14 @@ public sealed class ContentEditorNavigation
     }
 
     /// <summary>
-    /// Finds an editable destination when the previous page is hidden in Normal mode.
+    /// Finds an editable destination when the previous page is hidden in Simplified mode.
     /// </summary>
     /// <returns>The first available page, or null for a pack without basic records.</returns>
     internal ContentEditorTreeNode FirstNormalPage() =>
         GetRowsForAll(advanced: false).FirstOrDefault(node => node.Record != null);
 
     /// <summary>
-    /// Checks the shared navigation visibility for Normal mode.
+    /// Checks the shared navigation visibility for Simplified mode.
     /// </summary>
     /// <param name="node">The navigation entry.</param>
     /// <returns>Whether the entry can appear under Factions, Galaxy, or Units.</returns>

@@ -41,7 +41,7 @@ namespace Rebellion.Tests.ContentEditor
             ContentEditorSettings settings = new ContentEditorSettingsManager(path).Load();
             Assert.AreEqual(1, settings.Zoom);
             Assert.AreEqual(ContentEditorColorMode.Dark, settings.ColorMode);
-            Assert.IsFalse(settings.AdvancedEditing);
+            Assert.IsTrue(settings.AdvancedEditing);
             Assert.IsFalse(Directory.Exists(folder));
         }
 
@@ -67,15 +67,28 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
-        public void SaveEditingMode_AfterApplicationRestart_RestoresTheChosenMode()
+        public void Load_OlderSettingsWithoutEditingMode_DefaultsToFullMode()
         {
-            ContentEditorSettingsManager manager = new(path);
-            manager.SaveColorMode(ContentEditorColorMode.Light);
-            manager.SaveEditingMode(true);
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(path, "{\"Zoom\":0.8}");
 
             ContentEditorSettings settings = new ContentEditorSettingsManager(path).Load();
 
             Assert.IsTrue(settings.AdvancedEditing);
+            Assert.AreEqual(0.8f, settings.Zoom);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void SaveEditingMode_AfterApplicationRestart_RestoresTheChosenMode(bool advanced)
+        {
+            ContentEditorSettingsManager manager = new(path);
+            manager.SaveColorMode(ContentEditorColorMode.Light);
+            manager.SaveEditingMode(advanced);
+
+            ContentEditorSettings settings = new ContentEditorSettingsManager(path).Load();
+
+            Assert.AreEqual(advanced, settings.AdvancedEditing);
             Assert.AreEqual(ContentEditorColorMode.Light, settings.ColorMode);
         }
 

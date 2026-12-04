@@ -14,14 +14,14 @@ namespace Rebellion.Tests.ContentEditor.UI
     public sealed class ContentPackEditorViewTests : ContentEditorViewTestBase
     {
         [Test]
-        public void RequestEditingMode_NormalMode_HidesAdvancedTools()
+        public void RequestEditingMode_SimplifiedMode_HidesAdvancedTools()
         {
             TMP_Dropdown mode = view.GetComponentsInChildren<TMP_Dropdown>()
                 .Single(control => control.name == "EditingMode");
 
             Assert.That(
                 mode.options.Select(option => option.text),
-                Is.EqualTo(new[] { "Normal mode", "Advanced mode" })
+                Is.EqualTo(new[] { "Simplified mode", "Full mode" })
             );
             mode.value = 0;
             view.GetComponentsInChildren<Button>()
