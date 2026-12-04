@@ -317,6 +317,33 @@ namespace Rebellion.Gameplay.GameEvents
         }
 
         /// <summary>
+        /// Releases event-owned AI assignments after the event phase has settled.
+        /// </summary>
+        internal void ReleaseOfficerReservations()
+        {
+            GameEventRuntimeState runtime = _game.EventRuntime;
+            if (!runtime.HasOfficerReservations)
+                return;
+
+            GameConditionContext context = new GameConditionContext(_game);
+            List<string> completed = null;
+            foreach (var entry in runtime.OfficerReservations)
+            {
+                if (
+                    entry.Value.Until.All(condition =>
+                        GameConditionEvaluator.IsMet(condition, context)
+                    )
+                )
+                    (completed ??= new List<string>()).Add(entry.Key);
+            }
+            if (completed == null)
+                return;
+
+            foreach (string eventID in completed)
+                runtime.ReleaseOfficerReservation(eventID);
+        }
+
+        /// <summary>
         /// Applies a scheduled event independently to every currently selected scope target.
         /// </summary>
         /// <param name="gameEvent">The scoped event definition.</param>
@@ -681,6 +708,11 @@ namespace Rebellion.Gameplay.GameEvents
             }
 
             GameActionContext execution = _actions.Prepare(gameEvent.Actions, context);
+            if (execution.RetryRequested)
+            {
+                results = new List<GameResult>();
+                return false;
+            }
 
             state.ActivationCount++;
             state.LastActivationTick = _game.CurrentTick;

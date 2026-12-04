@@ -34,6 +34,13 @@ namespace Rebellion.Game
     {
         // Scene graph.
         private GalaxyMap _galaxy;
+        private List<OffMapLocation> _offMapLocations = new();
+
+        /// <summary>
+        /// Gets the off-map roots whose traveling occupants must advance with the campaign.
+        /// </summary>
+        [PersistableIgnore]
+        internal IReadOnlyList<OffMapLocation> OffMapLocations => _offMapLocations;
 
         // Game details.
         [PersistableMember(Name = nameof(Summary))]
@@ -198,7 +205,9 @@ namespace Rebellion.Game
         [PersistableMember(Name = "UnrecruitedOfficers")]
         private List<Officer> _unrecruitedOfficers = new List<Officer>();
 
-        // Root scene node.
+        /// <summary>
+        /// Gets or restores the campaign map and refreshes its scene registration.
+        /// </summary>
         [PersistableMember(Name = nameof(Galaxy))]
         private GalaxyMap PersistedGalaxy
         {
@@ -207,9 +216,23 @@ namespace Rebellion.Game
             {
                 if (value != null)
                 {
-                    // Register the galaxy and its children, then set the parents.
-                    _galaxy = InitializeGalaxy(value);
+                    _galaxy = value;
+                    RebuildSceneState();
                 }
+            }
+        }
+
+        /// <summary>
+        /// Gets or restores off-map scene roots and their occupants.
+        /// </summary>
+        [PersistableMember(Name = "OffMapLocations")]
+        private List<OffMapLocation> PersistedOffMapLocations
+        {
+            get => _offMapLocations.Count == 0 ? null : _offMapLocations;
+            set
+            {
+                _offMapLocations = value ?? new();
+                RebuildSceneState();
             }
         }
 
@@ -517,12 +540,53 @@ namespace Rebellion.Game
         }
 
         /// <summary>
-        /// Returns the galaxy map, the root node of the game.
+        /// Returns the root of the campaign map.
         /// </summary>
         /// <returns>The galaxy map.</returns>
         public GalaxyMap GetGalaxyMap()
         {
             return Galaxy;
+        }
+
+        /// <summary>
+        /// Registers a new location outside the campaign map under an authored identifier.
+        /// </summary>
+        /// <param name="instanceID">The unique scene-node identifier.</param>
+        /// <param name="displayName">The name shown for the location.</param>
+        /// <returns>The newly registered location, or null if it already exists.</returns>
+        internal OffMapLocation CreateOffMapLocation(string instanceID, string displayName)
+        {
+            if (string.IsNullOrWhiteSpace(instanceID) || string.IsNullOrWhiteSpace(displayName))
+                throw new InvalidOperationException(
+                    "CreateOffMapLocation requires an InstanceID and a DisplayName."
+                );
+            if (
+                GetSceneNodeByInstanceID<OffMapLocation>(instanceID, includeDisabled: true)
+                    is { } existing
+                && existing.DisplayName == displayName
+            )
+                return null;
+
+            OffMapLocation location = new OffMapLocation
+            {
+                InstanceID = instanceID,
+                DisplayName = displayName,
+            };
+            AddSceneNodeByInstanceID(location);
+            _offMapLocations.Add(location);
+            return location;
+        }
+
+        /// <summary>
+        /// Deregisters an empty off-map location created while preparing an event.
+        /// </summary>
+        /// <param name="location">The location to remove.</param>
+        internal void RemoveEmptyOffMapLocation(OffMapLocation location)
+        {
+            if (location.GetChildren(includeDisabled: true).Count != 0)
+                throw new InvalidOperationException("Cannot remove an occupied off-map location.");
+            if (_offMapLocations.Remove(location))
+                RemoveSceneNodeByInstanceID(location);
         }
 
         /// <summary>
@@ -926,18 +990,16 @@ namespace Rebellion.Game
         {
             ClearSceneRegistration();
             InitializeSceneRoot(Galaxy);
-        }
+            foreach (
+                OffMapLocation location in PersistedOffMapLocations
+                    ?? Enumerable.Empty<OffMapLocation>()
+            )
+                InitializeSceneRoot(location);
 
-        /// <summary>
-        /// Initializes and returns the supplied galaxy scene root.
-        /// </summary>
-        /// <param name="galaxy">The galaxy.</param>
-        /// <returns>The result of initialize galaxy.</returns>
-        private GalaxyMap InitializeGalaxy(GalaxyMap galaxy)
-        {
-            ClearSceneRegistration();
-            InitializeSceneRoot(galaxy);
-            return galaxy;
+            foreach (ISceneNode node in NodesByInstanceID.Values)
+                node.LastParentNode = string.IsNullOrEmpty(node.LastParentInstanceID)
+                    ? null
+                    : GetSceneNodeByInstanceID<ISceneNode>(node.LastParentInstanceID, true);
         }
 
         /// <summary>
@@ -976,10 +1038,6 @@ namespace Rebellion.Game
                 if (node.OwnerInstanceID != null)
                     RegisterOwnedUnit(node);
             }
-            foreach (ISceneNode node in NodesByInstanceID.Values)
-                node.LastParentNode = string.IsNullOrEmpty(node.LastParentInstanceID)
-                    ? null
-                    : GetSceneNodeByInstanceID<ISceneNode>(node.LastParentInstanceID, true);
         }
     }
 }

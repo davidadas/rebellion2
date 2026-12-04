@@ -7,6 +7,7 @@ using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Results;
 using Rebellion.Game.Units;
+using Rebellion.Util.Logging;
 
 namespace Rebellion.Gameplay
 {
@@ -674,7 +675,10 @@ namespace Rebellion.Gameplay
                         results,
                         force: !isStationedFighter,
                         opposingBlockadeAtDeparture: opposingBlockadeAtDeparture,
-                        preferFriendlyPlanets: isStationedFighter
+                        preferFriendlyPlanets: isStationedFighter,
+                        noDestinationLogLevel: isStationedFighter
+                            ? GameLogger.LogLevel.Debug
+                            : GameLogger.LogLevel.Warning
                     )
                 )
                     continue;
