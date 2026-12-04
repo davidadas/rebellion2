@@ -43,4 +43,4 @@ cargo. A carried regiment consumes one point of `RegimentCapacity`.
 
 ---
 
-<p align="center"><a href="Starfighters.md">← Starfighters</a> · <a href="Index.md">Unit guide</a> · <a href="SpecialForces.md">Special forces →</a></p>
+<p align="center"><a href="Starfighters.md">← Starfighters</a> · <a href="../Index.md#guides">Modding guide</a> · <a href="SpecialForces.md">Special forces →</a></p>

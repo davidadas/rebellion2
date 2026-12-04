@@ -120,4 +120,4 @@ ship's authored capacities.
 
 ---
 
-<p align="center"><a href="Facilities.md">← Facilities</a> · <a href="Index.md">Unit guide</a> · <a href="Starfighters.md">Starfighters →</a></p>
+<p align="center"><a href="Facilities.md">← Facilities</a> · <a href="../Index.md#guides">Modding guide</a> · <a href="Starfighters.md">Starfighters →</a></p>

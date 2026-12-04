@@ -58,4 +58,4 @@ Defining a facility in `buildings.xml` alone does not place it on a planet.
 
 ---
 
-<p align="center"><a href="Officers.md">← Officers</a> · <a href="Index.md">Unit guide</a> · <a href="CapitalShips.md">Capital ships →</a></p>
+<p align="center"><a href="Officers.md">← Officers</a> · <a href="../Index.md#guides">Modding guide</a> · <a href="CapitalShips.md">Capital ships →</a></p>

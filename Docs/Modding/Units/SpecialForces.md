@@ -50,4 +50,4 @@ special-forces capacity, but ordinary ownership and movement validation still ap
 
 ---
 
-<p align="center"><a href="Regiments.md">← Regiments</a> · <a href="Index.md">Unit guide</a></p>
+<p align="center"><a href="Regiments.md">← Regiments</a> · <a href="../Index.md#guides">Modding guide</a></p>

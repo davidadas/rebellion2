@@ -62,12 +62,11 @@ precedence over the list. New saves write the single `Role`; changing it in the 
 replaces the older list. Existing explicit formation priorities are preserved.
 
 Battle reports may use `BattleResultImagePath`, `BattleResultInTransitImagePath`, and
-`BattleResultDamagedImagePath`. Strategy views use the common normal, in-transit, and damaged image
-paths described by the [unit guide](Index.md#common-fields).
+`BattleResultDamagedImagePath`. Strategy views use the normal, in-transit, and damaged image slots.
 
 Starfighters use shipyards and the `Ship` research sequence. Starting squadrons are created through
 fixed-fleet cargo or scenario unit-deployment budgets.
 
 ---
 
-<p align="center"><a href="CapitalShips.md">← Capital ships</a> · <a href="Index.md">Unit guide</a> · <a href="Regiments.md">Regiments →</a></p>
+<p align="center"><a href="CapitalShips.md">← Capital ships</a> · <a href="../Index.md#guides">Modding guide</a> · <a href="Regiments.md">Regiments →</a></p>

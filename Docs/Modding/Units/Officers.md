@@ -195,4 +195,4 @@ a generated planet type; `DestinationInstanceID` targets one stable planet insta
 
 ---
 
-<p align="center"><a href="Index.md">← Unit guide</a> · <a href="Facilities.md">Facilities →</a></p>
+<p align="center"><a href="../Index.md#guides">← Modding guide</a> · <a href="Facilities.md">Facilities →</a></p>
