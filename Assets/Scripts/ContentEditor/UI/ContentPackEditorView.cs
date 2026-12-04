@@ -269,6 +269,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
 
     private readonly ContentEditorNavigation navigation = new ContentEditorNavigation();
     private readonly ContentEditorInterfaceThumbnails interfaceThumbnails = new();
+    private int interfaceThumbnailRevision;
     private bool interfaceThumbnailsPending;
     private SelectableListView<ContentEditorRecordRowView, ContentEditorTreeNode> recordList;
     private IReadOnlyList<ContentPackEditorCatalog> catalogs =
@@ -933,6 +934,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         selectedPage = null;
         textRedoTarget = null;
         project = value;
+        interfaceThumbnailRevision = value.EditRevision;
         assets = contentAssets;
         ContentBindings.Apply(gameObject, contentAssets);
         catalogs = value.GetCatalogs();
@@ -1746,11 +1748,25 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     }
 
     /// <summary>
-    /// Captures at most one thumbnail for the currently pooled sidebar rows each frame.
+    /// Refreshes thumbnails after project edits and captures at most one visible row each frame.
     /// </summary>
     private void RenderNextInterfaceThumbnail()
     {
-        if (!interfaceThumbnailsPending || !projectWorkspace.activeInHierarchy)
+        if (project == null || !projectWorkspace.activeInHierarchy)
+            return;
+
+        int revision = project.EditRevision;
+        if (interfaceThumbnailRevision != revision)
+        {
+            interfaceThumbnailRevision = revision;
+            interfaceThumbnails.Clear();
+            interfaceThumbnailsPending = ContentEditorInterfaceThumbnails.CanCapture;
+            foreach (ContentEditorRecordRowView row in recordList.Rows)
+                if (row.isActiveAndEnabled && ContentEditorInterfaceThumbnails.Supports(row.Node))
+                    row.SetInterfaceThumbnail(null);
+        }
+
+        if (!interfaceThumbnailsPending)
             return;
 
         foreach (ContentEditorRecordRowView row in recordList.Rows)
@@ -2799,7 +2815,6 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// </summary>
     private void HandleFieldChanged()
     {
-        interfaceThumbnails.Invalidate(selectedPage);
         RefreshProjectState();
         bool selectionWasVisible = navigation.GetRows(searchInput.text).Any(IsSelected);
         navigation.Render(catalogs);
@@ -4015,10 +4030,6 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     {
         form.Refresh();
         RefreshProjectState();
-        interfaceThumbnails.Invalidate(selectedPage);
-        interfaceThumbnailsPending |=
-            ContentEditorInterfaceThumbnails.Supports(selectedPage)
-            && ContentEditorInterfaceThumbnails.CanCapture;
     }
 
     /// <summary>
