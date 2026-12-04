@@ -2677,7 +2677,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 .Single(renderer => renderer.name == "Lock");
             Assert.IsTrue(loop.enabled);
             TacticalCombatEffectDefinition definition = _presentation.Effects.Single(effect =>
-                effect.Kind == TacticalCombatEffectKind.TractorRestraint
+                effect.EffectID == nameof(TacticalCombatEffectKind.TractorRestraint)
             );
             Assert.AreSame(
                 assets.GetTexture(definition.FramePaths[0]),
@@ -2715,7 +2715,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 .ToArray();
             Assert.IsNotEmpty(loops);
             TacticalCombatEffectDefinition definition = _presentation.Effects.Single(effect =>
-                effect.Kind == TacticalCombatEffectKind.GravityLock
+                effect.EffectID == nameof(TacticalCombatEffectKind.GravityLock)
             );
             Assert.IsTrue(
                 loops.All(renderer =>

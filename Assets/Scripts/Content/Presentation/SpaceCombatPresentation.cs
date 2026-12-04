@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using Rebellion.Util.Serialization;
 
 namespace Rebellion.Content
@@ -32,10 +33,26 @@ namespace Rebellion.Content
     /// <summary>
     /// Provides animation frames, drawing size, and the image's normalized anchor.
     /// </summary>
-    [PersistableObject]
+    [PersistableObject(Name = "Effect")]
+    [PersistableReadAlias("TacticalCombatEffectDefinition")]
     public sealed class TacticalCombatEffectDefinition
     {
-        public TacticalCombatEffectKind Kind { get; set; }
+        [PersistableAttribute]
+        public string EffectID { get; set; }
+
+        [PersistableMember(Name = "Kind")]
+        [PersistableIgnore]
+        [SuppressMessage(
+            "Roslynator",
+            "RCS1213",
+            Justification = "Reads older effect definitions."
+        )]
+        private string LegacyKind
+        {
+            get => EffectID;
+            set => EffectID ??= value;
+        }
+
         public List<string> FramePaths { get; set; } = new();
         public float Size { get; set; }
         public float OriginX { get; set; }

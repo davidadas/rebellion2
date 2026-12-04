@@ -90,15 +90,24 @@ internal static class ContentEditorUnitFactory
                     new XElement(nameof(Starfighter.BackgroundImagePath)),
                     new XElement("MaxSquadronSize", 1),
                     new XElement("CurrentSquadronSize", 1),
-                    new XElement("Components", new XElement("Hardpoints")),
+                    new XElement(
+                        "Components",
+                        CreateSublightEngine(),
+                        new XElement(
+                            nameof(ShieldGenerator),
+                            new XAttribute(nameof(ShipComponent.ComponentID), "shield-generator-1"),
+                            Zeroes(nameof(ShieldGenerator.Capacity))
+                        ),
+                        new XElement(
+                            nameof(Hyperdrive),
+                            new XAttribute(nameof(ShipComponent.ComponentID), "hyperdrive-1"),
+                            Zeroes(nameof(Hyperdrive.Rating))
+                        ),
+                        new XElement("Hardpoints")
+                    ),
                     Zeroes(
                         nameof(Starfighter.DetectionRating),
                         nameof(Starfighter.Bombardment),
-                        nameof(Starfighter.ShieldStrength),
-                        nameof(Starfighter.Hyperdrive),
-                        nameof(Starfighter.HyperdriveCount),
-                        nameof(Starfighter.SublightSpeed),
-                        nameof(Starfighter.Agility),
                         nameof(Starfighter.UprisingDefense)
                     )
                 );
@@ -123,18 +132,7 @@ internal static class ContentEditorUnitFactory
                     new XElement("CanDestroyPlanets", false),
                     new XElement("Roles"),
                     new XElement("ShipNamePoolID"),
-                    new XElement(
-                        "Components",
-                        new XElement(
-                            nameof(SublightEngine),
-                            new XAttribute(nameof(ShipComponent.ComponentID), "sublight-engine-1"),
-                            Zeroes(
-                                nameof(SublightEngine.SublightSpeed),
-                                nameof(SublightEngine.Maneuverability)
-                            )
-                        ),
-                        new XElement("Hardpoints")
-                    )
+                    new XElement("Components", CreateSublightEngine(), new XElement("Hardpoints"))
                 );
                 break;
             case "Regiment":
@@ -180,6 +178,13 @@ internal static class ContentEditorUnitFactory
             );
         return unit;
     }
+
+    private static XElement CreateSublightEngine() =>
+        new(
+            nameof(SublightEngine),
+            new XAttribute(nameof(ShipComponent.ComponentID), "sublight-engine-1"),
+            Zeroes(nameof(SublightEngine.SublightSpeed), nameof(SublightEngine.Maneuverability))
+        );
 
     /// <summary>
     /// Creates editable zero-valued scalar members.

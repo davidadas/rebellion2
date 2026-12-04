@@ -194,8 +194,11 @@ namespace Rebellion.Game.Units
                 };
                 MovementCollision ??= new MovementCollision
                 {
-                    Diameter = value.CollisionRadius * 2,
-                    Height = value.HalfHeight * 2,
+                    Cylinder = new()
+                    {
+                        Diameter = value.CollisionRadius * 2,
+                        Height = value.HalfHeight * 2,
+                    },
                 };
                 ApplyLegacyTurnRate(value.MaximumTurnRate);
             }

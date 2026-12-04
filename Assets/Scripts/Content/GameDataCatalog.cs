@@ -123,6 +123,12 @@ public sealed class GameDataCatalog
         FactionThemes = factionThemes ?? throw new ArgumentNullException(nameof(factionThemes));
         SpaceCombatAudio = spaceCombatAudio ?? new SpaceCombatAudio();
         SpaceCombatPresentation = spaceCombatPresentation ?? new SpaceCombatPresentation();
+        HashSet<string> effectIDs = new(StringComparer.Ordinal);
+        foreach (TacticalCombatEffectDefinition effect in SpaceCombatPresentation.Effects)
+            if (string.IsNullOrWhiteSpace(effect.EffectID) || !effectIDs.Add(effect.EffectID))
+                throw new InvalidDataException(
+                    $"Space combat effect ID '{effect.EffectID}' is empty or repeated."
+                );
     }
 
     /// <summary>

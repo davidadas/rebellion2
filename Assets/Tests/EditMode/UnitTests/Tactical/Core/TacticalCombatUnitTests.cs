@@ -91,7 +91,7 @@ namespace Rebellion.Tests.Tactical
             ship.Model = new() { PresentationIndex = presentationIndex };
             ship.Bounds = new() { Size = new Vector3(40, 50, 60) };
             if (diameter.HasValue)
-                ship.MovementCollision = new() { Diameter = diameter.Value };
+                ship.MovementCollision = new() { Cylinder = new() { Diameter = diameter.Value } };
 
             CombatUnit unit = TacticalCombatDeployment.CreateUnit(ship, CombatSide.Attacker, 1);
 

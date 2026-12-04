@@ -315,7 +315,10 @@ namespace Rebellion.Tests.Content
             Starfighter template = SerializationHelper.Deserialize<Starfighter>(
                 "<Starfighter><TypeID>fighter</TypeID><TacticalFormationSlot>2</TacticalFormationSlot>"
                     + "<BackupHyperdrive>3</BackupHyperdrive>"
-                    + "<Model><Paths><String>Pack/Models/fighter</String></Paths></Model>"
+                    + "<Model><Paths><String>Pack/Models/fighter</String></Paths>"
+                    + "<BurningEffect>FighterFire</BurningEffect>"
+                    + "<BreakupModelPath>Pack/Models/fighter-breakup</BreakupModelPath>"
+                    + "<DestructionEffect>FighterExplosion</DestructionEffect></Model>"
                     + "<Sprites><NearImages><String>Pack/Sprites/near</String></NearImages></Sprites>"
                     + "</Starfighter>"
             );
@@ -327,6 +330,9 @@ namespace Rebellion.Tests.Content
             Assert.AreEqual(2, loaded.TacticalFormationSlot);
             Assert.AreEqual(3, loaded.BackupHyperdrive);
             CollectionAssert.AreEqual(template.Model.Paths, loaded.Model.Paths);
+            Assert.AreEqual("FighterFire", loaded.Model.BurningEffect);
+            Assert.AreEqual("Pack/Models/fighter-breakup", loaded.Model.BreakupModelPath);
+            Assert.AreEqual("FighterExplosion", loaded.Model.DestructionEffect);
             CollectionAssert.AreEqual(template.Sprites.NearImages, loaded.Sprites.NearImages);
             Assert.AreNotSame(template.Model, loaded.Model);
             Assert.AreNotSame(template.Sprites, loaded.Sprites);

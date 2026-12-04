@@ -73,7 +73,7 @@ internal static class ContentEditorInspectorLayout
             if (!fields.Any(field => field.MemberName == member))
                 fields.Add(record.GetField(member));
         if (
-            record.Kind is "CapitalShip" or "Starfighter"
+            record.Kind == "CapitalShip"
             && !fields.Any(field => field.MemberName == nameof(CapitalShip.HyperdriveCount))
         )
             fields.Add(record.GetField(nameof(CapitalShip.HyperdriveCount)));

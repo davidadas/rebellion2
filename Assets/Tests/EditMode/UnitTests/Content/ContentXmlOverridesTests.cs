@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Xml.Linq;
 using NUnit.Framework;
+using Rebellion.Content;
 
 namespace Rebellion.Tests.Content
 {
@@ -10,6 +11,43 @@ namespace Rebellion.Tests.Content
     public sealed class ContentXmlOverridesTests
     {
         private string folder;
+
+        [Test]
+        public void Merge_NamedCombatEffects_UpdatesOneEffectAndReadsLegacyEntries()
+        {
+            const string baseline =
+                "<SpaceCombatPresentation><Effects>"
+                + "<TacticalCombatEffectDefinition><Kind>ShieldHit</Kind><Size>2</Size>"
+                + "</TacticalCombatEffectDefinition>"
+                + "<Effect EffectID=\"BlueExhaust\"><Size>1</Size></Effect>"
+                + "</Effects></SpaceCombatPresentation>";
+            const string overlay =
+                "<SpaceCombatPresentation Inherit=\"true\"><Effects>"
+                + "<Effect EffectID=\"ShieldHit\"><Size>3</Size></Effect>"
+                + "</Effects></SpaceCombatPresentation>";
+
+            SpaceCombatPresentation presentation =
+                SerializationHelper.Deserialize<SpaceCombatPresentation>(
+                    ContentXmlOverrides.Merge(baseline, overlay)
+                );
+            Assert.AreEqual(2, presentation.Effects.Count);
+            Assert.AreEqual(
+                3,
+                presentation.Effects.Single(effect => effect.EffectID == "ShieldHit").Size
+            );
+            Assert.AreEqual(
+                1,
+                presentation.Effects.Single(effect => effect.EffectID == "BlueExhaust").Size
+            );
+            XElement canonical = XElement.Parse(SerializationHelper.Serialize(presentation));
+            CollectionAssert.AreEqual(
+                new[] { "ShieldHit", "BlueExhaust" },
+                canonical
+                    .Element("Effects")
+                    .Elements("Effect")
+                    .Select(effect => (string)effect.Attribute("EffectID"))
+            );
+        }
 
         /// <summary>
         /// Creates an isolated content root for layer-resolution checks.

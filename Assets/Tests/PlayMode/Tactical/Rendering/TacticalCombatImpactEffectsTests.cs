@@ -51,7 +51,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 {
                     TacticalCombatEffectDefinition effect = new()
                     {
-                        Kind = kind,
+                        EffectID = kind.ToString(),
                         Size = 1,
                         OriginX = 0.5f,
                         OriginY = 0.5f,
@@ -163,7 +163,7 @@ namespace Rebellion.Tests.Tactical.Rendering
             TacticalCombatShot shot = CreateShot(weapon);
             _effects.ShowImpact(shot.Target, shot.Weapon, impact);
             TacticalCombatEffectDefinition definition = _definition.Effects.Single(item =>
-                item.Kind == expected
+                item.EffectID == expected.ToString()
             );
             Assert.AreSame(
                 _assets.GetTexture(definition.FramePaths[0]),
@@ -204,7 +204,7 @@ namespace Rebellion.Tests.Tactical.Rendering
             TacticalCombatShot shot = CreateShot(HardpointWeaponType.LaserCannon);
             _effects.ShowImpact(shot.Target, shot.Weapon, TacticalCombatImpactKind.Shield);
             int count = _definition
-                .Effects.Single(item => item.Kind == TacticalCombatEffectKind.ShieldHit)
+                .Effects.Single(item => item.EffectID == nameof(TacticalCombatEffectKind.ShieldHit))
                 .FramePaths.Count;
             for (int frame = 0; frame <= count; frame++)
                 _effects.Advance(1f / 60);
@@ -493,7 +493,9 @@ namespace Rebellion.Tests.Tactical.Rendering
         /// <returns>The cached frame texture.</returns>
         private Texture2D GetLockFrame(TacticalCombatEffectKind kind, int frame) =>
             _assets.GetTexture(
-                _definition.Effects.Single(definition => definition.Kind == kind).FramePaths[frame]
+                _definition
+                    .Effects.Single(definition => definition.EffectID == kind.ToString())
+                    .FramePaths[frame]
             );
 
         /// <summary>

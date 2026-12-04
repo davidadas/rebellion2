@@ -266,6 +266,99 @@ namespace Rebellion.Tests.Game.Units
         }
 
         [Test]
+        public void SerializeAndCopy_MovementBoxAndExhaustNozzles_PreservesTheirPlacement()
+        {
+            const string xml =
+                @"<CapitalShip>
+  <MovementCollision>
+    <Diameter>16</Diameter>
+    <Height>2</Height>
+    <Box>
+      <Center X=""1"" Y=""0.5"" Z=""-2"" />
+      <Size X=""6"" Y=""2"" Z=""14"" />
+    </Box>
+  </MovementCollision>
+  <Components>
+    <SublightEngine ComponentID=""main-engine"">
+      <ExhaustNozzles>
+        <Nozzle ModelNodePath=""Engines/Port"" Diameter=""0.75"" Effect=""BlueExhaust"" />
+        <Nozzle ModelNodePath=""Engines/Starboard"" Diameter=""1.25"" />
+      </ExhaustNozzles>
+    </SublightEngine>
+  </Components>
+</CapitalShip>";
+            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(xml);
+            CapitalShip copy = (CapitalShip)ship.CreateCopy();
+
+            Assert.AreNotSame(ship.MovementCollision.Box, copy.MovementCollision.Box);
+            Assert.AreNotSame(
+                ship.SublightEngine.ExhaustNozzles,
+                copy.SublightEngine.ExhaustNozzles
+            );
+            Assert.AreNotSame(
+                ship.SublightEngine.ExhaustNozzles[0],
+                copy.SublightEngine.ExhaustNozzles[0]
+            );
+
+            string saved = SerializationHelper.Serialize(copy);
+            XElement collision = XElement.Parse(saved).Element("MovementCollision");
+            CollectionAssert.AreEqual(
+                new[] { "Box" },
+                collision.Elements().Select(element => element.Name.LocalName)
+            );
+            CapitalShip restored = SerializationHelper.Deserialize<CapitalShip>(saved);
+            Assert.AreEqual(
+                new System.Numerics.Vector3(1, 0.5f, -2),
+                restored.MovementCollision.Box.Center
+            );
+            Assert.AreEqual(
+                new System.Numerics.Vector3(6, 2, 14),
+                restored.MovementCollision.Box.Size
+            );
+            List<ExhaustNozzle> nozzles = restored.SublightEngine.ExhaustNozzles;
+            CollectionAssert.AreEqual(
+                new[] { "Engines/Port", "Engines/Starboard" },
+                nozzles.Select(nozzle => nozzle.ModelNodePath)
+            );
+            CollectionAssert.AreEqual(
+                new[] { 0.75f, 1.25f },
+                nozzles.Select(nozzle => nozzle.Diameter)
+            );
+            Assert.AreEqual("BlueExhaust", nozzles[0].Effect);
+        }
+
+        [TestCase("<Cylinder><Diameter>16</Diameter><Height>2</Height></Cylinder>")]
+        [TestCase("<Diameter>16</Diameter><Height>2</Height>")]
+        [TestCase("<Radius>8</Radius><HalfHeight>1</HalfHeight>")]
+        public void Serialize_MovementCylinder_WritesOnlyTheCanonicalShape(string shape)
+        {
+            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(
+                $"<CapitalShip><MovementCollision>{shape}</MovementCollision></CapitalShip>"
+            );
+            string saved = SerializationHelper.Serialize((CapitalShip)ship.CreateCopy());
+            XElement collision = XElement.Parse(saved).Element("MovementCollision");
+            XElement cylinder = collision.Elements().Single();
+
+            Assert.AreEqual("Cylinder", cylinder.Name.LocalName);
+            Assert.AreEqual(16, (float)cylinder.Element("Diameter"));
+            Assert.AreEqual(2, (float)cylinder.Element("Height"));
+        }
+
+        [TestCase("<Cylinder /><Box />")]
+        [TestCase("<Box /><Cylinder />")]
+        public void Deserialize_TwoExplicitMovementShapes_RejectsTheAmbiguousDefinition(
+            string shapes
+        )
+        {
+            Exception error = Assert.Catch<Exception>(() =>
+                SerializationHelper.Deserialize<CapitalShip>(
+                    $"<CapitalShip><MovementCollision>{shapes}</MovementCollision></CapitalShip>"
+                )
+            );
+            Assert.That(error.GetBaseException(), Is.TypeOf<System.IO.InvalidDataException>());
+        }
+
+        [Test]
         public void Deserialize_ComponentID_PreservesTheAuthoredKeyThroughCopyAndSave()
         {
             CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(
@@ -866,6 +959,8 @@ namespace Rebellion.Tests.Game.Units
               <Projectile>
                 <Damage>900</Damage><Speed>8500</Speed><LifetimeSeconds>0.8</LifetimeSeconds>
                 <DamageType>Ion_Impact_Damage</DamageType>
+                <ModelPath>Pack/Models/ion-bolt</ModelPath>
+                <TrailEffect>IonTrail</TrailEffect>
                 <ShieldImpactEffect>IonShieldHit</ShieldImpactEffect>
                 <DamageFactors Hull=""0"" Shield=""1"" Subsystem=""1"" />
                 <Shockwave InnerRadius=""12"" OuterRadius=""60"" Speed=""250"" />
@@ -954,10 +1049,10 @@ namespace Rebellion.Tests.Game.Units
                 Is.EqualTo(7)
             );
             Assert.That(restored.StarfighterBay.LaunchDelaySeconds, Is.EqualTo(9.25));
-            Assert.That(
-                restored.GetHardpoints()[0].Banks[0].Projectile.Shockwave.OuterRadius,
-                Is.EqualTo(75)
-            );
+            ProjectileData projectile = restored.GetHardpoints()[0].Banks[0].Projectile;
+            Assert.That(projectile.Shockwave.OuterRadius, Is.EqualTo(75));
+            Assert.That(projectile.ModelPath, Is.EqualTo("Pack/Models/ion-bolt"));
+            Assert.That(projectile.TrailEffect, Is.EqualTo("IonTrail"));
             Assert.That(restored.FlightPaths[0].Waypoints[0].Radius, Is.EqualTo(40));
             Assert.That(restored.StarfighterBay.DockingPorts[0].ApproachPaths[0].Reverse, Is.True);
             Assert.That(

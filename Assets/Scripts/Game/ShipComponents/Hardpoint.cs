@@ -394,6 +394,8 @@ namespace Rebellion.Game.ShipComponents
         public float Width { get; set; }
         public float EffectDurationSeconds { get; set; }
         public string ColorHex { get; set; }
+        public string ModelPath { get; set; }
+        public string TrailEffect { get; set; }
         public string ImpactSound { get; set; }
         public string ShieldImpactEffect { get; set; }
         public string HullImpactEffect { get; set; }

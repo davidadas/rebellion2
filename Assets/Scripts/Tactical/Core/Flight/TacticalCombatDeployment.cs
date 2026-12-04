@@ -149,14 +149,14 @@ namespace Rebellion.Tactical
                     + unit.GetDamage(TacticalShipSystem.TractorBeam);
             }
             TacticalCombatFireControl.InitializeBatteries(unit);
-            MovementCollision collision = ship?.MovementCollision;
+            MovementCollisionCylinder cylinder = ship?.MovementCollision?.Cylinder;
             unit.MaximumTurnRate = ship?.SublightEngine?.MaximumTurnRate ?? 0;
             unit.HalfHeight = isFighter
                 ? 0.3f
-                : (collision?.Height ?? MovementCollision.DefaultHeight) / 2;
+                : (cylinder?.Height ?? MovementCollisionCylinder.DefaultHeight) / 2;
             unit.CollisionRadius = isFighter
                 ? 1.2f
-                : (collision?.Diameter ?? MovementCollision.DefaultDiameter) / 2;
+                : (cylinder?.Diameter ?? MovementCollisionCylinder.DefaultDiameter) / 2;
             unit.Heading = Vector3.UnitZ;
             unit.CommandBudget = 1;
             if (ship?.Bounds?.Size is { X: > 0, Z: > 0 } size)

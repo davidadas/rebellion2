@@ -73,9 +73,6 @@ namespace Rebellion.Game.Units
         [PersistableMember(Name = nameof(Bombardment))]
         private int _bombardment;
 
-        [PersistableMember(Name = nameof(ShieldStrength))]
-        private int _shieldStrength;
-
         private StarfighterRole? _role;
         private bool _hasRole;
         private List<string> _legacyRoles = new List<string>();
@@ -130,23 +127,11 @@ namespace Rebellion.Game.Units
             set => _formationPriority = value;
         }
 
-        // Maneuverability Info.
-        [PersistableMember(Name = nameof(Hyperdrive))]
-        private int _hyperdrive;
-
         [PersistableMember(Name = nameof(HyperdriveCount))]
         private int? _hyperdriveCount;
 
-        [PersistableMember(Name = nameof(BackupHyperdrive))]
-        private int? _backupHyperdrive;
-
-        [PersistableMember(Name = nameof(SublightSpeed))]
-        private int _sublightSpeed;
-
-        [PersistableMember(Name = nameof(Agility))]
-        private int _agility;
-
-        private List<ShipComponent> _components;
+        private List<ShipComponent> _components = new();
+        private HashSet<Type> _authoredComponentTypes;
         private List<Hardpoint> _hardpoints;
         private int _laserCannon;
         private int _ionCannon;
@@ -164,18 +149,112 @@ namespace Rebellion.Game.Units
         private ShipEquipment SavedComponents
         {
             get =>
-                _hardpoints == null && _components == null
+                _hardpoints == null && _components.Count == 0
                     ? null
                     : new ShipEquipment
                     {
-                        Items = _components ?? new(),
+                        Items = _components,
                         Hardpoints =
                             _hardpoints == null ? null : HardpointLayout.FromMounts(_hardpoints),
                     };
             set
             {
-                _components = value?.Items;
+                List<ShipComponent> authored = value?.Items ?? new();
+                _authoredComponentTypes = new();
+                foreach (ShipComponent component in authored)
+                    _authoredComponentTypes.Add(component.GetType());
+
+                // Legacy flat values can appear before or after the equipment block.
+                foreach (ShipComponent component in _components)
+                    if (!_authoredComponentTypes.Contains(component.GetType()))
+                        authored.Add(component);
+                _components = authored;
                 _hardpoints = value?.Hardpoints?.ToMounts();
+            }
+        }
+
+        [PersistableMember(Name = nameof(ShieldStrength))]
+        [PersistableIgnore]
+        [SuppressMessage(
+            "Roslynator",
+            "RCS1213",
+            Justification = "Reads legacy fighter equipment."
+        )]
+        private int LegacyShieldStrength
+        {
+            get => ShieldStrength;
+            set
+            {
+                if (!HasAuthoredComponent<ShieldGenerator>())
+                    ShieldStrength = value;
+            }
+        }
+
+        [PersistableMember(Name = nameof(Hyperdrive))]
+        [PersistableIgnore]
+        [SuppressMessage(
+            "Roslynator",
+            "RCS1213",
+            Justification = "Reads legacy fighter equipment."
+        )]
+        private int LegacyHyperdrive
+        {
+            get => Hyperdrive;
+            set
+            {
+                if (!HasAuthoredComponent<Hyperdrive>())
+                    Hyperdrive = value;
+            }
+        }
+
+        [PersistableMember(Name = nameof(BackupHyperdrive))]
+        [PersistableIgnore]
+        [SuppressMessage(
+            "Roslynator",
+            "RCS1213",
+            Justification = "Reads legacy fighter equipment."
+        )]
+        private int LegacyBackupHyperdrive
+        {
+            get => BackupHyperdrive;
+            set
+            {
+                if (!HasAuthoredComponent<Hyperdrive>())
+                    BackupHyperdrive = value;
+            }
+        }
+
+        [PersistableMember(Name = nameof(SublightSpeed))]
+        [PersistableIgnore]
+        [SuppressMessage(
+            "Roslynator",
+            "RCS1213",
+            Justification = "Reads legacy fighter equipment."
+        )]
+        private int LegacySublightSpeed
+        {
+            get => SublightSpeed;
+            set
+            {
+                if (!HasAuthoredComponent<SublightEngine>())
+                    SublightSpeed = value;
+            }
+        }
+
+        [PersistableMember(Name = nameof(Agility))]
+        [PersistableIgnore]
+        [SuppressMessage(
+            "Roslynator",
+            "RCS1213",
+            Justification = "Reads legacy fighter equipment."
+        )]
+        private int LegacyAgility
+        {
+            get => Agility;
+            set
+            {
+                if (!HasAuthoredComponent<SublightEngine>())
+                    Agility = value;
             }
         }
 
@@ -224,22 +303,22 @@ namespace Rebellion.Game.Units
         [PersistableIgnore]
         public int ShieldStrength
         {
-            get => _shieldStrength;
-            set => _shieldStrength = value;
+            get => GetComponent<ShieldGenerator>()?.TotalCapacity ?? 0;
+            set => GetOrAddComponent<ShieldGenerator>().Capacity = value;
         }
 
         [PersistableIgnore]
         public int Hyperdrive
         {
-            get => _hyperdrive;
-            set => _hyperdrive = value;
+            get => GetHyperdrive(0)?.Rating ?? 0;
+            set => SetHyperdriveRating(0, value);
         }
 
         [PersistableIgnore]
         public int BackupHyperdrive
         {
-            get => _backupHyperdrive ?? 0;
-            set => _backupHyperdrive = value;
+            get => GetHyperdrive(1)?.Rating ?? 0;
+            set => SetHyperdriveRating(1, value);
         }
 
         /// <summary>
@@ -256,15 +335,15 @@ namespace Rebellion.Game.Units
         [PersistableIgnore]
         public int SublightSpeed
         {
-            get => _sublightSpeed;
-            set => _sublightSpeed = value;
+            get => GetComponent<SublightEngine>()?.SublightSpeed ?? 0;
+            set => GetOrAddComponent<SublightEngine>().SublightSpeed = value;
         }
 
         [PersistableIgnore]
         public int Agility
         {
-            get => _agility;
-            set => _agility = value;
+            get => GetComponent<SublightEngine>()?.Maneuverability ?? 0;
+            set => GetOrAddComponent<SublightEngine>().Maneuverability = value;
         }
 
         [PersistableIgnore]
@@ -382,7 +461,11 @@ namespace Rebellion.Game.Units
         /// Supplies a fighter's backup travel rating when an older record omitted it.
         /// </summary>
         /// <param name="rating">The fallback rating from the unit template.</param>
-        internal void MigrateBackupHyperdrive(int rating) => _backupHyperdrive ??= rating;
+        internal void MigrateBackupHyperdrive(int rating)
+        {
+            if (rating != 0 && !HasAuthoredComponent<Hyperdrive>() && GetHyperdrive(1) == null)
+                BackupHyperdrive = rating;
+        }
 
         /// <summary>
         /// Returns the authored weapon mounts for one craft of the squadron.
@@ -393,8 +476,50 @@ namespace Rebellion.Game.Units
         /// <summary>
         /// Returns the authored non-weapon equipment for one craft of the squadron.
         /// </summary>
-        /// <returns>The installed components, when supplied by the content pack.</returns>
+        /// <returns>The installed components in their authored order.</returns>
         internal IReadOnlyList<ShipComponent> GetComponents() => _components;
+
+        private bool HasAuthoredComponent<T>() =>
+            _authoredComponentTypes?.Contains(typeof(T)) == true;
+
+        private T GetComponent<T>()
+            where T : ShipComponent => (T)_components.Find(component => component is T);
+
+        private T GetOrAddComponent<T>()
+            where T : ShipComponent, new()
+        {
+            T component = GetComponent<T>();
+            if (component == null)
+            {
+                component = new T();
+                _components.Add(component);
+            }
+            return component;
+        }
+
+        private Hyperdrive GetHyperdrive(int slot)
+        {
+            foreach (ShipComponent component in _components)
+                if (component is Hyperdrive drive && slot-- == 0)
+                    return drive;
+            return null;
+        }
+
+        private void SetHyperdriveRating(int slot, int rating)
+        {
+            foreach (ShipComponent component in _components)
+            {
+                if (component is Hyperdrive drive && slot-- == 0)
+                {
+                    drive.Rating = rating;
+                    return;
+                }
+            }
+
+            while (slot-- > 0)
+                _components.Add(new Hyperdrive());
+            _components.Add(new Hyperdrive { Rating = rating });
+        }
 
         /// <summary>
         /// Sums installed weapons of one type into the classic per-craft attack rating.
@@ -469,14 +594,11 @@ namespace Rebellion.Game.Units
             copy.ReplacementIntervalTicks = ReplacementIntervalTicks;
             copy.DetectionRating = DetectionRating;
             copy.Bombardment = Bombardment;
-            copy.ShieldStrength = ShieldStrength;
-            copy.Hyperdrive = Hyperdrive;
             copy._hyperdriveCount = _hyperdriveCount;
-            copy._backupHyperdrive = _backupHyperdrive;
-            copy.SublightSpeed = SublightSpeed;
-            copy.Agility = Agility;
             copy._hardpoints = _hardpoints?.ConvertAll(mount => (Hardpoint)mount.CreateCopy());
-            copy._components = _components?.ConvertAll(component => component.CreateCopy());
+            copy._components = _components.ConvertAll(component => component.CreateCopy());
+            copy._authoredComponentTypes =
+                _authoredComponentTypes == null ? null : new(_authoredComponentTypes);
             copy._laserCannon = _laserCannon;
             copy._ionCannon = _ionCannon;
             copy._torpedoes = _torpedoes;

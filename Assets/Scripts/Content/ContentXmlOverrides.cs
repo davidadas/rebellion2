@@ -507,10 +507,16 @@ public static class ContentXmlOverrides
         string key = Identity(source);
         Type type = ElementType(parent);
         string member = SerializationMetadata.GetMemberIdentity(type, source.Name.LocalName);
+        bool isEffect =
+            parent.Name == "Effects"
+            && parent.Parent?.Name == "SpaceCombatPresentation"
+            && (source.Name.LocalName is "Effect" or "TacticalCombatEffectDefinition");
         IEnumerable<XElement> candidates = parent
             .Elements()
             .Where(child =>
                 child.Name == source.Name
+                || isEffect
+                    && (child.Name.LocalName is "Effect" or "TacticalCombatEffectDefinition")
                 || member != null
                     && SerializationMetadata.GetMemberIdentity(type, child.Name.LocalName) == member
             );
@@ -569,10 +575,13 @@ public static class ContentXmlOverrides
     /// <returns>The identity member name, or null for an ordered item.</returns>
     private static XName IdentityName(XElement element)
     {
-        string name =
-            element.Name == "Preload" && element.Parent?.Parent?.Name == "ContentPack"
-                ? "ID"
-                : IdentityMemberName(element.Name.LocalName);
+        string name = element.Name.LocalName switch
+        {
+            "Preload" when element.Parent?.Parent?.Name == "ContentPack" => "ID",
+            "TacticalCombatEffectDefinition" when element.Attribute("EffectID") != null =>
+                "EffectID",
+            _ => IdentityMemberName(element.Name.LocalName),
+        };
         return name != null && (element.Element(name) != null || element.Attribute(name) != null)
             ? name
             : null;
@@ -597,6 +606,8 @@ public static class ContentXmlOverrides
             "Planet" or "GameEvent" or "Faction" or "MessageDefinition" => "InstanceID",
             "FactionTheme" => "FactionInstanceID",
             "Trait" => "ID",
+            "Effect" => "EffectID",
+            "TacticalCombatEffectDefinition" => "Kind",
             "Hardpoint"
             or "SublightEngine"
             or "Engine"

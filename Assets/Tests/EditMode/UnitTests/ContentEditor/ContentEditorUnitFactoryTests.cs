@@ -56,8 +56,12 @@ namespace Rebellion.Tests.ContentEditor
             Assert.AreEqual(0, unit.Torpedoes);
             Assert.Greater(unit.MaxSquadronSize, 0);
             Assert.AreEqual(unit.MaxSquadronSize, unit.CurrentSquadronSize);
-            Assert.IsNotNull(definition.Element(nameof(Starfighter.Hyperdrive)));
-            Assert.IsNotNull(definition.Element(nameof(Starfighter.HyperdriveCount)));
+            XElement components = definition.Element("Components");
+            Assert.IsNotNull(components?.Element(nameof(SublightEngine)));
+            Assert.IsNotNull(components?.Element(nameof(ShieldGenerator)));
+            Assert.IsNotNull(components?.Element(nameof(Hyperdrive)));
+            Assert.IsNull(definition.Element(nameof(Starfighter.Hyperdrive)));
+            Assert.IsNull(definition.Element(nameof(Starfighter.HyperdriveCount)));
             Assert.AreEqual(0, unit.HyperdriveCount);
             Assert.IsNotNull(definition.Element(nameof(Starfighter.ConstructionCost)));
             Assert.IsNull(definition.Element("Roles"));

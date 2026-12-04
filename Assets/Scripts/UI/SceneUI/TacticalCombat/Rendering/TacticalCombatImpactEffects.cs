@@ -49,12 +49,17 @@ namespace Rebellion.Tactical.Rendering
             {
                 foreach (TacticalCombatEffectDefinition definition in definitions)
                 {
-                    if (_animations.ContainsKey(definition.Kind))
+                    if (
+                        !Enum.TryParse(definition.EffectID, out TacticalCombatEffectKind kind)
+                        || kind.ToString() != definition.EffectID
+                    )
+                        continue;
+                    if (_animations.ContainsKey(kind))
                         throw new ArgumentException(
                             "Tactical effect categories must be unique.",
                             nameof(definitions)
                         );
-                    _animations.Add(definition.Kind, new Animation(definition, shader, assets));
+                    _animations.Add(kind, new Animation(definition, shader, assets));
                 }
             }
             catch

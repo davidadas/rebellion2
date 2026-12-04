@@ -267,6 +267,66 @@ namespace Rebellion.Tests.Game.Units
             Assert.AreEqual(ManufacturingType.Ship, type, "Starfighter should be of type Ship");
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void Deserialize_FighterComponents_OwnTheirStatsInEitherOrder(bool legacyFirst)
+        {
+            const string legacy =
+                "<SublightSpeed>9</SublightSpeed><Agility>1</Agility>"
+                + "<ShieldStrength>2</ShieldStrength><Hyperdrive>80</Hyperdrive>"
+                + "<BackupHyperdrive>130</BackupHyperdrive>";
+            const string components =
+                "<Components>"
+                + "<SublightEngine ComponentID=\"sublight-engine-1\"><SublightSpeed>8</SublightSpeed>"
+                + "<Maneuverability>5</Maneuverability></SublightEngine>"
+                + "<ShieldGenerator ComponentID=\"shield-generator-1\"><Capacity>20</Capacity>"
+                + "</ShieldGenerator>"
+                + "<Hyperdrive ComponentID=\"hyperdrive-1\"><Rating>60</Rating></Hyperdrive>"
+                + "</Components>";
+            string body = legacyFirst ? legacy + components : components + legacy;
+            Starfighter fighter = SerializationHelper.Deserialize<Starfighter>(
+                $"<Starfighter>{body}</Starfighter>"
+            );
+            Starfighter copy = (Starfighter)fighter.CreateCopy();
+            copy.SublightSpeed = 11;
+            Assert.AreEqual(8, fighter.SublightSpeed);
+
+            string saved = SerializationHelper.Serialize(copy);
+            XElement record = XElement.Parse(saved);
+            Assert.IsNull(record.Element(nameof(Starfighter.SublightSpeed)));
+            Assert.IsNull(record.Element(nameof(Starfighter.Agility)));
+            Assert.IsNull(record.Element(nameof(Starfighter.ShieldStrength)));
+            Assert.IsNull(record.Element(nameof(Starfighter.Hyperdrive)));
+            Assert.IsNull(record.Element(nameof(Starfighter.BackupHyperdrive)));
+            Starfighter restored = SerializationHelper.Deserialize<Starfighter>(saved);
+            Assert.AreEqual(11, restored.SublightSpeed);
+            Assert.AreEqual(5, restored.Agility);
+            Assert.AreEqual(20, restored.ShieldStrength);
+            Assert.AreEqual(60, restored.Hyperdrive);
+            Assert.AreEqual(0, restored.BackupHyperdrive);
+        }
+
+        [Test]
+        public void Serialize_LegacyFighterRatings_MigratesThemIntoComponents()
+        {
+            Starfighter fighter = SerializationHelper.Deserialize<Starfighter>(
+                "<Starfighter><Components><Hardpoints /></Components>"
+                    + "<SublightSpeed>8</SublightSpeed><Agility>5</Agility>"
+                    + "<ShieldStrength>20</ShieldStrength><Hyperdrive>60</Hyperdrive>"
+                    + "<BackupHyperdrive>130</BackupHyperdrive></Starfighter>"
+            );
+            string saved = SerializationHelper.Serialize(fighter);
+            XElement record = XElement.Parse(saved);
+            XElement equipment = record.Element("Components");
+            Assert.AreEqual(8, (int)equipment.Element("SublightEngine").Element("SublightSpeed"));
+            Assert.AreEqual(20, (int)equipment.Element("ShieldGenerator").Element("Capacity"));
+            Assert.IsNull(record.Element(nameof(Starfighter.BackupHyperdrive)));
+            Starfighter restored = SerializationHelper.Deserialize<Starfighter>(saved);
+            Assert.AreEqual(60, restored.Hyperdrive);
+            Assert.AreEqual(130, restored.BackupHyperdrive);
+            Assert.AreEqual(5, restored.Agility);
+        }
+
         [TestCase(0, 0)]
         [TestCase(-1, 0)]
         [TestCase(60, 1)]

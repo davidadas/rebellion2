@@ -90,6 +90,9 @@ namespace Rebellion.Game.ShipComponents
         public int Maneuverability { get; set; }
         public float? MaximumTurnRate { get; set; }
 
+        [PersistableCollectionItem(Name = "Nozzle")]
+        public List<ExhaustNozzle> ExhaustNozzles { get; set; }
+
         /// <summary>
         /// Creates an independent copy of this engine.
         /// </summary>
@@ -101,10 +104,36 @@ namespace Rebellion.Game.ShipComponents
                 SublightSpeed = SublightSpeed,
                 Maneuverability = Maneuverability,
                 MaximumTurnRate = MaximumTurnRate,
+                ExhaustNozzles = ExhaustNozzles?.ConvertAll(nozzle => nozzle.CreateCopy()),
             };
             CopyComponentStateTo(copy);
             return copy;
         }
+    }
+
+    /// <summary>
+    /// A visual exhaust outlet on a sublight engine.
+    /// </summary>
+    [PersistableObject]
+    public sealed class ExhaustNozzle
+    {
+        /// <summary>
+        /// Path from the engine model root, or the ship model root for an integrated engine.
+        /// The node's local positive Z axis points along the exhaust.
+        /// </summary>
+        [PersistableAttribute]
+        public string ModelNodePath { get; set; }
+
+        /// <summary>
+        /// Width of the outlet in model units.
+        /// </summary>
+        [PersistableAttribute]
+        public float Diameter { get; set; }
+
+        [PersistableAttribute]
+        public string Effect { get; set; }
+
+        internal ExhaustNozzle CreateCopy() => (ExhaustNozzle)MemberwiseClone();
     }
 
     /// <summary>

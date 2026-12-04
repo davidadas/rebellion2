@@ -4831,7 +4831,10 @@ namespace Rebellion.Tests.Gameplay
             (GameRoot game, SpaceCombatCommands commands, CapitalShip attacker) =
                 CreateTacticalEncounter();
             attacker.TypeID = "custom-ship";
-            attacker.MovementCollision = new MovementCollision { Diameter = 14 };
+            attacker.MovementCollision = new MovementCollision
+            {
+                Cylinder = new() { Diameter = 14 },
+            };
 
             Assert.IsTrue(commands.CanTakeCommand);
             TacticalCombatSession session = commands.BeginTacticalCombat();

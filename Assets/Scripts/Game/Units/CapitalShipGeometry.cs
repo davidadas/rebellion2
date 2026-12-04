@@ -1,4 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
+using System.IO;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Util.Serialization;
 
 namespace Rebellion.Game.Units
@@ -22,16 +24,67 @@ namespace Rebellion.Game.Units
     }
 
     /// <summary>
-    /// Describes the cylinder used for capital ship movement collisions.
+    /// Stores one ship-local shape for capital ship movement.
     /// </summary>
     [PersistableObject]
     public sealed class MovementCollision
     {
-        internal const float DefaultDiameter = 7.20000028f;
-        internal const float DefaultHeight = 6f;
+        private MovementCollisionCylinder _cylinder;
+        private ComponentBounds _box;
+        private MovementCollisionCylinder _legacyCylinder;
 
-        public float Diameter { get; set; } = DefaultDiameter;
-        public float Height { get; set; } = DefaultHeight;
+        public MovementCollisionCylinder Cylinder
+        {
+            get => _box == null ? _cylinder ?? LegacyCylinder : null;
+            set
+            {
+                if (value != null && _box != null)
+                    throw new InvalidDataException("Choose one movement collision shape.");
+                _cylinder = value;
+            }
+        }
+
+        /// <summary>
+        /// An optional hull box in ship-local coordinates, with its center relative to the ship origin.
+        /// </summary>
+        public ComponentBounds Box
+        {
+            get => _box;
+            set
+            {
+                if (value != null && _cylinder != null)
+                    throw new InvalidDataException("Choose one movement collision shape.");
+                _box = value;
+            }
+        }
+
+        private MovementCollisionCylinder LegacyCylinder => _legacyCylinder ??= new();
+
+        [PersistableMember(Name = "Diameter")]
+        [PersistableIgnore]
+        [SuppressMessage(
+            "Roslynator",
+            "RCS1213",
+            Justification = "Reads saved movement cylinders."
+        )]
+        private float LegacyDiameter
+        {
+            get => LegacyCylinder.Diameter;
+            set => LegacyCylinder.Diameter = value;
+        }
+
+        [PersistableMember(Name = "Height")]
+        [PersistableIgnore]
+        [SuppressMessage(
+            "Roslynator",
+            "RCS1213",
+            Justification = "Reads saved movement cylinders."
+        )]
+        private float LegacyHeight
+        {
+            get => LegacyCylinder.Height;
+            set => LegacyCylinder.Height = value;
+        }
 
         [PersistableMember(Name = "Radius")]
         [PersistableIgnore]
@@ -42,8 +95,8 @@ namespace Rebellion.Game.Units
         )]
         private float LegacyRadius
         {
-            get => Diameter / 2;
-            set => Diameter = value * 2;
+            get => LegacyCylinder.Diameter / 2;
+            set => LegacyCylinder.Diameter = value * 2;
         }
 
         [PersistableMember(Name = "HalfHeight")]
@@ -55,14 +108,31 @@ namespace Rebellion.Game.Units
         )]
         private float LegacyHalfHeight
         {
-            get => Height / 2;
-            set => Height = value * 2;
+            get => LegacyCylinder.Height / 2;
+            set => LegacyCylinder.Height = value * 2;
         }
 
         /// <summary>
-        /// Copies the movement cylinder with the ship.
+        /// Copies the movement volume with the ship.
         /// </summary>
         /// <returns>The ship's independent collision dimensions.</returns>
-        internal MovementCollision CreateCopy() => (MovementCollision)MemberwiseClone();
+        internal MovementCollision CreateCopy() =>
+            new() { Cylinder = Cylinder?.CreateCopy(), Box = Box?.CreateCopy() };
+    }
+
+    /// <summary>
+    /// The upright collision cylinder centered on the ship origin.
+    /// </summary>
+    [PersistableObject]
+    public sealed class MovementCollisionCylinder
+    {
+        internal const float DefaultDiameter = 7.20000028f;
+        internal const float DefaultHeight = 6f;
+
+        public float Diameter { get; set; } = DefaultDiameter;
+        public float Height { get; set; } = DefaultHeight;
+
+        internal MovementCollisionCylinder CreateCopy() =>
+            (MovementCollisionCylinder)MemberwiseClone();
     }
 }
