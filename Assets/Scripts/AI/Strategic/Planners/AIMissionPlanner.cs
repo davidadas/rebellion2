@@ -886,13 +886,10 @@ namespace Rebellion.AI.Planners
                 )
                 .Select(officer =>
                 {
-                    Planet planet = officer.GetParentOfType<Planet>();
-                    return (
-                        Planet: planet,
-                        TargetOfficer: ResolveKnownRescueTarget(context, planet, officer)
-                    );
+                    Officer target = ResolveKnownRescueTarget(context, officer);
+                    return (Planet: target?.GetParentOfType<Planet>(), TargetOfficer: target);
                 })
-                .Where(candidate => candidate.Planet != null && candidate.TargetOfficer != null)
+                .Where(candidate => candidate.Planet != null)
                 .OrderByDescending(candidate => candidate.TargetOfficer.IsMain)
                 .ThenBy(candidate => candidate.Planet.InstanceID)
                 .ThenBy(candidate => candidate.TargetOfficer.InstanceID)
@@ -904,14 +901,9 @@ namespace Rebellion.AI.Planners
         /// its projected planet.
         /// </summary>
         /// <param name="context">The current AI turn context.</param>
-        /// <param name="planet">The projected planet containing the officer.</param>
         /// <param name="officer">The observed officer to inspect.</param>
         /// <returns>The usable observation, an arrived projection, or null while still moving.</returns>
-        private static Officer ResolveKnownRescueTarget(
-            AITurnContext context,
-            Planet planet,
-            Officer officer
-        )
+        private static Officer ResolveKnownRescueTarget(AITurnContext context, Officer officer)
         {
             MovementState movement = ((IMovable)officer)?.GetTransitMovement();
             if (movement == null)
@@ -929,8 +921,14 @@ namespace Rebellion.AI.Planners
             Officer arrived = officer.CreateCopy() as Officer;
             if (arrived == null)
                 return null;
+            string destinationId = movement.NextLeg is MovementLeg continuation
+                ? continuation.DestinationPlanetInstanceID
+                : movement.DestinationPlanetInstanceID;
             arrived.Movement = null;
-            arrived.SetParent(planet);
+            arrived.SetParent(
+                context.Assessment.GetKnownPlanet(destinationId)
+                    ?? officer.GetParentOfType<Planet>()
+            );
             return arrived;
         }
 
