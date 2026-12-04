@@ -2292,27 +2292,80 @@ public sealed class ContentPackEditorController : MonoBehaviour
     }
 
     /// <summary>
-    /// Commits form edits and saves all changed documents.
+    /// Checks the working project before saving all changed documents.
     /// </summary>
-    private void SavePack()
-    {
-        RunOperation(() => SaveCurrentProject());
-    }
+    private async void SavePack() => await SaveCurrentProjectAsync();
 
     /// <summary>
-    /// Checks the visible fields before saving or completing a project transition.
+    /// Checks the working definitions and lets the author save with validation errors.
     /// </summary>
-    /// <param name="saved">The action to run once the save succeeds.</param>
-    private void SaveCurrentProject(Action saved = null)
+    /// <param name="saved">The action to run once all pending edits have been saved.</param>
+    /// <returns>The completion of the check and immediate save or confirmation.</returns>
+    private async Task SaveCurrentProjectAsync(Action saved = null)
     {
-        if (project == null)
+        ContentPackEditorProject source = project;
+        bool hasUnappliedInput = false;
+        IReadOnlyList<ContentEditorValidationIssue> errors = null;
+        await RunOperationAsync(async cancellationToken =>
         {
-            saved?.Invoke();
+            if (source == null)
+                return;
+            hasUnappliedInput = !view.CommitFields();
+            try
+            {
+                IReadOnlyList<ContentEditorValidationIssue> issues =
+                    ContentEditorPackValidator.GetFieldErrors(source);
+                if (issues.Count == 0 && !hasUnappliedInput)
+                {
+                    view.RenderStatus("Checking project...", false);
+                    await ContentPackEditorExporter.ValidateWorkingCopyAsync(
+                        source,
+                        ReportValidationProgress,
+                        cancellationToken,
+                        checkStartupAndMedia: false
+                    );
+                }
+                errors = issues;
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                errors = new[]
+                {
+                    ContentEditorValidationIssue.FromException(exception)
+                        ?? new ContentEditorValidationIssue(exception),
+                };
+            }
+            if (cancellationToken.IsCancellationRequested)
+                errors = null;
+            cancellationToken.ThrowIfCancellationRequested();
+        });
+
+        if (this == null || project != source || errors == null)
             return;
-        }
-        if (!view.ValidateFields())
-            throw new ArgumentException("Fix the highlighted fields before saving.");
-        PersistCurrentProject(saved);
+        RunOperation(() =>
+        {
+            if (!hasUnappliedInput && errors.Count == 0)
+            {
+                PersistCurrentProject(saved);
+                return;
+            }
+
+            if (errors.Count > 0 && !hasUnappliedInput)
+                view.RenderValidationErrors(errors);
+            view.ConfirmSaveWithErrors(
+                hasUnappliedInput,
+                () =>
+                    RunOperation(() =>
+                    {
+                        if (project == source)
+                            PersistCurrentProject(
+                                hasUnappliedInput ? null : saved,
+                                errors: errors,
+                                keepUnappliedInput: hasUnappliedInput
+                            );
+                    })
+            );
+        });
     }
 
     /// <summary>
@@ -2320,22 +2373,31 @@ public sealed class ContentPackEditorController : MonoBehaviour
     /// </summary>
     /// <param name="saved">The action to run once the save succeeds.</param>
     /// <param name="overwrites">Approved replacements for this save attempt.</param>
+    /// <param name="errors">The content errors accepted for this save.</param>
+    /// <param name="keepUnappliedInput">Whether input must remain open for correction.</param>
     private void PersistCurrentProject(
         Action saved = null,
-        Dictionary<ContentPackEditorDocument, ContentPackEditorFileConflict> overwrites = null
+        Dictionary<ContentPackEditorDocument, ContentPackEditorFileConflict> overwrites = null,
+        IReadOnlyList<ContentEditorValidationIssue> errors = null,
+        bool keepUnappliedInput = false
     )
     {
         string previousBase = project.Definition.BasePackID;
         try
         {
-            ContentPackEditorStorage.Save(project, overwrites);
+            ContentPackEditorStorage.Save(
+                project,
+                overwrites,
+                allowContentErrors: keepUnappliedInput || errors is { Count: > 0 },
+                allowBaseChange: !keepUnappliedInput
+            );
         }
         catch (IOException exception)
             when (ContentPackEditorFileConflict.FromException(exception)
                     is { Document: not null } conflict
             )
         {
-            ResolveSaveConflict(conflict, saved, overwrites);
+            ResolveSaveConflict(conflict, saved, overwrites, errors, keepUnappliedInput);
             return;
         }
         if (
@@ -2345,7 +2407,12 @@ public sealed class ContentPackEditorController : MonoBehaviour
             OpenProject(project);
         else
             view.RefreshProjectState();
-        view.RenderStatus("Project saved. " + project.ArtworkConversionReport, false);
+        if (keepUnappliedInput)
+            view.RenderStatus("Project saved. The highlighted input is still open.", false);
+        else if (errors is { Count: > 0 })
+            view.RenderValidationErrors(errors, projectSaved: true);
+        else
+            view.RenderStatus("Project saved. " + project.ArtworkConversionReport, false);
         saved?.Invoke();
     }
 
@@ -2355,10 +2422,14 @@ public sealed class ContentPackEditorController : MonoBehaviour
     /// <param name="conflict">The changed file and its observed disk revision.</param>
     /// <param name="saved">The continuation after the requested save.</param>
     /// <param name="overwrites">The earlier approvals for this save.</param>
+    /// <param name="errors">The accepted validation errors for the save.</param>
+    /// <param name="keepUnappliedInput">Whether input must remain open for correction.</param>
     private void ResolveSaveConflict(
         ContentPackEditorFileConflict conflict,
         Action saved,
-        Dictionary<ContentPackEditorDocument, ContentPackEditorFileConflict> overwrites
+        Dictionary<ContentPackEditorDocument, ContentPackEditorFileConflict> overwrites,
+        IReadOnlyList<ContentEditorValidationIssue> errors = null,
+        bool keepUnappliedInput = false
     )
     {
         ContentPackEditorProject source = project;
@@ -2388,9 +2459,10 @@ public sealed class ContentPackEditorController : MonoBehaviour
                             return;
                         overwrites ??= new();
                         overwrites[conflict.Document] = conflict;
-                        PersistCurrentProject(saved, overwrites);
+                        PersistCurrentProject(saved, overwrites, errors, keepUnappliedInput);
                     })
-                : null
+                : null,
+            hasUnappliedInput: keepUnappliedInput
         );
     }
 
@@ -3068,14 +3140,14 @@ public sealed class ContentPackEditorController : MonoBehaviour
     {
         RunOperation(() =>
         {
-            if (!view.CommitFields())
+            if (!view.CommitFields() && project?.IsDirty != true)
             {
                 view.ConfirmDiscard(() => RunOperation(() => DiscardCurrentProject(next)));
                 return;
             }
             if (project?.IsDirty == true)
                 view.ConfirmUnsaved(
-                    () => RunOperation(() => SaveCurrentProject(next)),
+                    async () => await SaveCurrentProjectAsync(next),
                     () => RunOperation(() => DiscardCurrentProject(next))
                 );
             else
@@ -3151,7 +3223,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
         }
         if (view.ConfirmPendingArtwork(RequestQuit))
             return false;
-        if (!view.CommitFields())
+        if (!view.CommitFields() && project?.IsDirty != true)
         {
             view.ConfirmDiscard(() => RunOperation(() => DiscardCurrentProject(ApproveQuit)));
             return false;
@@ -3159,7 +3231,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
         if (project?.IsDirty != true)
             return true;
         view.ConfirmUnsaved(
-            () => RunOperation(() => SaveCurrentProject(ApproveQuit)),
+            async () => await SaveCurrentProjectAsync(ApproveQuit),
             () => RunOperation(() => DiscardCurrentProject(ApproveQuit))
         );
         return false;

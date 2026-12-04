@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Xml.Linq;
 using Rebellion.Game;
 using Rebellion.Game.Units;
 
@@ -22,27 +23,42 @@ internal static class ContentEditorPackValidator
     /// <param name="progress">Optional status reporting for the current validation check.</param>
     /// <param name="cancellationToken">The requested cancellation.</param>
     /// <param name="mediaResolver">The working media layer for a document-only snapshot.</param>
-    /// <returns>Non-blocking authoring warnings after all validation checks succeed.</returns>
+    /// <param name="checkStartupAndMedia">Whether to exercise campaign startup and decode media.</param>
+    /// <returns>Non-blocking authoring warnings after all requested checks succeed.</returns>
     public static async Task<IReadOnlyList<string>> ValidateAsync(
         ContentPackEditorProject project,
         Action<string> progress = null,
         CancellationToken cancellationToken = default,
-        ContentFileResolver mediaResolver = null
+        ContentFileResolver mediaResolver = null,
+        bool checkStartupAndMedia = true
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
         await Task.Yield();
         List<string> warnings = new List<string>();
-        foreach (var check in GetStartupChecks(project, warnings, mediaResolver))
+        ValidateFields(project, mediaResolver);
+        foreach (ContentPack pack in LoadScenarios(project))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            progress?.Invoke(
-                $"Checking scenario: {check.Pack.Scenario.ID} ({check.Summary.PlayerFactionID}, {check.Summary.GalaxySize}, {check.Summary.Difficulty}, {check.Summary.ResourceAvailability})"
-            );
-            ValidateStartup(check.Pack, check.Summary);
-            await Task.Yield();
+            CampaignContentValidator.ValidateDefinitions(pack);
+            if (!checkStartupAndMedia)
+            {
+                await Task.Yield();
+                continue;
+            }
+            warnings.AddRange(GetWarnings(pack));
+            foreach (GameSummary summary in CampaignContentValidator.GetStartupConfigurations(pack))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                progress?.Invoke(
+                    $"Checking scenario: {pack.Scenario.ID} ({summary.PlayerFactionID}, {summary.GalaxySize}, {summary.Difficulty}, {summary.ResourceAvailability})"
+                );
+                ValidateStartup(pack, summary);
+                await Task.Yield();
+            }
         }
-        await ValidateMediaAsync(project, progress, cancellationToken, mediaResolver);
+        if (checkStartupAndMedia)
+            await ValidateMediaAsync(project, progress, cancellationToken, mediaResolver);
         cancellationToken.ThrowIfCancellationRequested();
         return warnings.Distinct(StringComparer.Ordinal).ToArray();
     }
@@ -188,19 +204,12 @@ internal static class ContentEditorPackValidator
     }
 
     /// <summary>
-    /// Validates authored fields and loads the scenarios needed by the startup checks.
+    /// Loads each scenario declared by the working project.
     /// </summary>
     /// <param name="project">The working content to check.</param>
-    /// <param name="warnings">Receives scenario-level warnings once per loaded scenario.</param>
-    /// <param name="mediaResolver">The working media layer for a document-only snapshot.</param>
-    /// <returns>The loaded catalog and launch configuration for each startup check.</returns>
-    private static IEnumerable<(ContentPack Pack, GameSummary Summary)> GetStartupChecks(
-        ContentPackEditorProject project,
-        ICollection<string> warnings,
-        ContentFileResolver mediaResolver
-    )
+    /// <returns>The loaded catalogs in scenario order.</returns>
+    private static IEnumerable<ContentPack> LoadScenarios(ContentPackEditorProject project)
     {
-        ValidateFields(project, mediaResolver);
         ContentFileResolver resolver = project.CreateResolver();
         string[] scenarios = project
             .Definition.ScenarioPaths.Select(path =>
@@ -214,18 +223,11 @@ internal static class ContentEditorPackValidator
             .Distinct(StringComparer.Ordinal)
             .ToArray();
         foreach (string scenario in scenarios)
-        {
-            ContentPack pack = ContentPackLoader.OpenFolder(
+            yield return ContentPackLoader.OpenFolder(
                 project.ContentRootPath,
                 project.ProjectRootPath,
                 scenario
             );
-            CampaignContentValidator.ValidateDefinitions(pack);
-            foreach (string warning in GetWarnings(pack))
-                warnings.Add(warning);
-            foreach (GameSummary summary in CampaignContentValidator.GetStartupConfigurations(pack))
-                yield return (pack, summary);
-        }
     }
 
     /// <summary>
@@ -287,6 +289,68 @@ internal static class ContentEditorPackValidator
                 issues.Add(new ContentEditorValidationIssue(contextual, field, detail));
             }
         }
+        issues.AddRange(GetStartingPlanetErrors(catalogs, factions));
         return issues;
+    }
+
+    /// <summary>
+    /// Checks fixed starting planets against the effective galaxy, including absent selections.
+    /// </summary>
+    /// <param name="catalogs">The authored galaxy and starting setups.</param>
+    /// <param name="factions">The display names of the configured factions.</param>
+    /// <returns>Issues targeting the affected starting-planet fields.</returns>
+    private static IEnumerable<ContentEditorValidationIssue> GetStartingPlanetErrors(
+        IReadOnlyList<ContentPackEditorCatalog> catalogs,
+        IReadOnlyDictionary<string, string> factions
+    )
+    {
+        HashSet<string> planetIDs = catalogs
+            .Where(catalog => catalog.IsMap)
+            .SelectMany(catalog => catalog.Records)
+            .SelectMany(sector => sector.Planets)
+            .Select(planet =>
+                (string)planet.Element.Element("TypeID")
+                ?? (string)planet.Element.Attribute("TypeID")
+            )
+            .ToHashSet(StringComparer.Ordinal);
+        foreach (
+            ContentPackEditorRecord setup in catalogs
+                .SelectMany(catalog => catalog.Records)
+                .Where(record => record.Kind == nameof(GameGenerationConfig))
+        )
+        foreach (XElement planet in setup.Element.Descendants(nameof(StartingPlanet)))
+        {
+            if (
+                bool.TryParse(
+                    planet.Element(nameof(StartingPlanet.PickFromRim))?.Value,
+                    out bool fromRim
+                ) && fromRim
+            )
+                continue;
+
+            string value = planet.Element(nameof(StartingPlanet.PlanetTypeID))?.Value;
+            if (!string.IsNullOrWhiteSpace(value) && planetIDs.Contains(value))
+                continue;
+
+            ContentPackEditorField field = setup
+                .GetFields(planet)
+                .Single(item => item.MemberName == nameof(StartingPlanet.PlanetTypeID));
+            string factionID = planet
+                .Parent?.Parent?.Element(nameof(FactionSetup.FactionID))
+                ?.Value;
+            string faction =
+                factionID == null
+                    ? "Faction setup"
+                    : factions.GetValueOrDefault(factionID, factionID);
+            int entry = planet.ElementsBeforeSelf(planet.Name).Count() + 1;
+            string detail = string.IsNullOrWhiteSpace(value)
+                ? "Choose a starting planet."
+                : $"Planet '{value}' is missing from the galaxy. Choose a starting planet.";
+            yield return new ContentEditorValidationIssue(
+                new InvalidDataException($"{faction}, starting planet {entry}. {detail}"),
+                field,
+                detail
+            );
+        }
     }
 }
