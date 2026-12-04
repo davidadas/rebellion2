@@ -10,6 +10,7 @@ public sealed class ContentEditorNavigation
 {
     private static readonly string[] _unitCategories =
     {
+        "Buildings",
         "Officers",
         "Special forces",
         "Troops",
@@ -722,6 +723,18 @@ public sealed class ContentEditorNavigation
     }
 
     /// <summary>
+    /// Finds the document's own page when multiple views use its settings.
+    /// </summary>
+    /// <param name="record">The document record to open.</param>
+    /// <returns>The document's top-level page, if available.</returns>
+    internal ContentEditorTreeNode FindDocumentPage(ContentPackEditorRecord record) =>
+        record == null
+            ? null
+            : roots.FirstOrDefault(node =>
+                node.Fields == null && node.Record?.Element == record.Element
+            );
+
+    /// <summary>
     /// Finds a logical page that explicitly presents the requested field.
     /// </summary>
     /// <param name="field">The field to reveal.</param>
@@ -749,12 +762,13 @@ public sealed class ContentEditorNavigation
     /// <summary>
     /// Gets each creatable catalog once in the same order as its sidebar actions.
     /// </summary>
+    /// <param name="advanced">Whether to include advanced creation actions.</param>
     /// <returns>The ordered creation destinations, independent of expanded branches.</returns>
-    public IReadOnlyList<ContentPackEditorCatalog> GetCreationCatalogs()
+    public IReadOnlyList<ContentPackEditorCatalog> GetCreationCatalogs(bool advanced = true)
     {
         HashSet<string> categories = new(StringComparer.Ordinal);
         List<ContentPackEditorCatalog> result = new();
-        foreach (ContentEditorTreeNode node in GetRowsForAll())
+        foreach (ContentEditorTreeNode node in GetRowsForAll(advanced))
             if (
                 node.CreationCatalog != null
                 && node.CreationParent == null
@@ -768,8 +782,9 @@ public sealed class ContentEditorNavigation
     /// <summary>
     /// Enumerates all pages independently of expansion and search state.
     /// </summary>
+    /// <param name="advanced">Whether to include advanced branches.</param>
     /// <returns>All navigation nodes.</returns>
-    private IEnumerable<ContentEditorTreeNode> GetRowsForAll()
+    private IEnumerable<ContentEditorTreeNode> GetRowsForAll(bool advanced = true)
     {
         Stack<ContentEditorTreeNode> pending = new Stack<ContentEditorTreeNode>(
             roots.AsEnumerable().Reverse()
@@ -777,6 +792,8 @@ public sealed class ContentEditorNavigation
         while (pending.Count > 0)
         {
             ContentEditorTreeNode node = pending.Pop();
+            if (!advanced && !IsNormalNode(node))
+                continue;
             yield return node;
             foreach (
                 ContentEditorTreeNode child in node.Children.Concat(node.MissionPages).Reverse()
@@ -789,23 +806,66 @@ public sealed class ContentEditorNavigation
     /// Gets visible rows, revealing matching descendants automatically during a search.
     /// </summary>
     /// <param name="filter">The case-insensitive record name or identifier filter.</param>
+    /// <param name="advanced">Whether to show advanced branches and search matches.</param>
     /// <returns>The visible hierarchy rows.</returns>
-    public IReadOnlyList<ContentEditorTreeNode> GetRows(string filter)
+    public IReadOnlyList<ContentEditorTreeNode> GetRows(string filter, bool advanced = true)
     {
         List<ContentEditorTreeNode> rows = new List<ContentEditorTreeNode>();
         string text = filter?.Trim() ?? string.Empty;
         if (text.Length == 0)
         {
             foreach (ContentEditorTreeNode root in roots)
-                AddExpandedRows(root, rows);
+                AddExpandedRows(root, advanced, rows);
         }
         else
         {
             foreach (ContentEditorTreeNode root in roots)
-                AddSearchRows(root, text, false, rows);
+                AddSearchRows(root, text, false, advanced, rows);
         }
         return rows;
     }
+
+    /// <summary>
+    /// Checks whether a record or logical page belongs to the ordinary authoring views.
+    /// </summary>
+    /// <param name="record">The definition being selected.</param>
+    /// <param name="page">The optional combined page for that definition.</param>
+    /// <returns>Whether the selection can be presented in Simplified mode.</returns>
+    internal static bool IsNormalSelection(
+        ContentPackEditorRecord record,
+        ContentEditorTreeNode page
+    )
+    {
+        if (page != null && !IsNormalNode(page))
+            return false;
+        return record == null
+            || page?.Key.StartsWith("factions/", StringComparison.Ordinal) == true
+            || record.Catalog.Name is "Factions" or "Galaxy map"
+            || _unitCategories.Contains(record.Catalog.Name);
+    }
+
+    /// <summary>
+    /// Finds an editable destination when the previous page is hidden in Simplified mode.
+    /// </summary>
+    /// <returns>The first available page, or null for a pack without basic records.</returns>
+    internal ContentEditorTreeNode FirstNormalPage() =>
+        GetRowsForAll(advanced: false).FirstOrDefault(node => node.Record != null);
+
+    /// <summary>
+    /// Checks the shared navigation visibility for Simplified mode.
+    /// </summary>
+    /// <param name="node">The navigation entry.</param>
+    /// <returns>Whether the entry can appear under Factions, Galaxy, or Units.</returns>
+    private static bool IsNormalNode(ContentEditorTreeNode node) =>
+        node.Depth == 0
+            ? node.Key is "factions" or "galaxy" or "units"
+            : node.Key
+                is not (
+                    ContentEditorContentSections.NeutralThemePageKey
+                    or ContentEditorContentSections.MapMarkersPageKey
+                )
+                && !node.IsMissionPresentation
+                && node.MissionID == null;
 
     /// <summary>
     /// Toggles one branch without changing its selected record.
@@ -1139,7 +1199,6 @@ public sealed class ContentEditorNavigation
             "Galaxy" => 1,
             "Units" => 2,
             "Officer traits" => 3,
-            "Buildings" => 4,
             "Missions" => 5,
             "Game events" => 6,
             "Game rules" => 7,
@@ -1154,13 +1213,20 @@ public sealed class ContentEditorNavigation
     /// Appends the branches visible under the author's disclosure state.
     /// </summary>
     /// <param name="node">The current branch.</param>
+    /// <param name="advanced">Whether to include advanced branches.</param>
     /// <param name="rows">The accumulated rows.</param>
-    private void AddExpandedRows(ContentEditorTreeNode node, List<ContentEditorTreeNode> rows)
+    private void AddExpandedRows(
+        ContentEditorTreeNode node,
+        bool advanced,
+        List<ContentEditorTreeNode> rows
+    )
     {
+        if (!advanced && !IsNormalNode(node))
+            return;
         rows.Add(node);
         if (expanded.Contains(node.Key))
             foreach (ContentEditorTreeNode child in node.Children)
-                AddExpandedRows(child, rows);
+                AddExpandedRows(child, advanced, rows);
     }
 
     /// <summary>
@@ -1173,19 +1239,23 @@ public sealed class ContentEditorNavigation
     /// <param name="node">The current branch.</param>
     /// <param name="filter">The active search.</param>
     /// <param name="ancestorMatches">Whether a matching ancestor exposes this whole branch.</param>
+    /// <param name="advanced">Whether to include advanced branches.</param>
     /// <param name="rows">The accumulated rows.</param>
     private static void AddSearchRows(
         ContentEditorTreeNode node,
         string filter,
         bool ancestorMatches,
+        bool advanced,
         List<ContentEditorTreeNode> rows
     )
     {
+        if (!advanced && !IsNormalNode(node))
+            return;
         bool matches = ancestorMatches || Matches(node, filter);
         int index = rows.Count;
         rows.Add(node);
         foreach (ContentEditorTreeNode child in node.Children)
-            AddSearchRows(child, filter, matches, rows);
+            AddSearchRows(child, filter, matches, advanced, rows);
         if (!matches && rows.Count == index + 1)
             rows.RemoveAt(index);
     }

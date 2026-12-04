@@ -4,6 +4,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Xml.Linq;
 using NUnit.Framework;
 using UnityEngine;
 
@@ -54,6 +55,34 @@ namespace Rebellion.Tests.ContentEditor.Publishing
             CollectionAssert.AreEqual(new[] { dependency }, manifest.dependencies);
             using var readme = new StreamReader(archive.GetEntry("README.md").Open());
             Assert.That(readme.ReadToEnd(), Is.EqualTo(settings.Readme));
+        }
+
+        [TestCase("CountBuggula_Mod", "ExistingMod")]
+        [TestCase("Mixed-Pack_Name", "EXISTING_MOD")]
+        public async Task WriteArchiveAsync_MixedCaseIdentity_PreservesPackAndListingNamesAsync(
+            string packID,
+            string listingName
+        )
+        {
+            using ContentPackEditorProject project = CreateLoadableProject();
+            ContentPackEditorDocument definition = project.Documents.Single(document =>
+                document.Address == "Pack/pack.xml"
+            );
+            XDocument xml = XDocument.Parse(definition.Text);
+            xml.Root.Element("ID").Value = packID;
+            project.SetDocumentText(definition, xml.ToString());
+            ContentPackEditorStorage.Save(project);
+            ContentEditorPublishingSettings settings = CreateSettings(project);
+            settings.PackageName = listingName;
+            string destination = Path.Combine(contentRoot, "release.zip");
+
+            await ThunderstorePackageExporter.WriteArchiveAsync(project, settings, destination);
+
+            using ZipArchive archive = ZipFile.OpenRead(destination);
+            using Stream pack = archive.GetEntry("Mods/" + packID + "/pack.xml").Open();
+            Assert.AreEqual(packID, XDocument.Load(pack).Root.Element("ID")?.Value);
+            using StreamReader manifest = new(archive.GetEntry("manifest.json").Open());
+            Assert.AreEqual(listingName, JsonUtility.FromJson<Manifest>(manifest.ReadToEnd()).name);
         }
 
         [TestCase("team-name-pack-name-1.2.3-beta")]

@@ -1710,6 +1710,31 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.IsFalse(project.IsDirty);
         }
 
+        [TestCase("Alliance")]
+        [TestCase("Empire")]
+        public void Render_FactionIdentity_DisplaysTheConfiguredIcon(string faction)
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            ContentEditorTreeNode page = navigation.Find("factions/" + faction);
+            ContentPackEditorField icon = page.Fields.Single(field =>
+                field.MemberName == nameof(ContentFactionDefinition.EditorIconImagePath)
+            );
+
+            string address = $"Pack/Factions/{faction}/faction-icon";
+            project.SetField(icon, address);
+            navigation.Render(project.GetCatalogs());
+
+            SelectPage(navigation.Find(page.Key));
+
+            Texture2D expected = assets.GetSmoothTexture(address);
+            Assert.That(expected, Is.Not.Null);
+            Assert.That(
+                view.GetComponentsInChildren<RawImage>().Any(image => image.texture == expected),
+                Is.True
+            );
+        }
+
         [Test]
         public void Render_FactionIcon_PlacesPickerWithIdentityFields()
         {

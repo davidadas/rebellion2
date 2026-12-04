@@ -77,6 +77,7 @@ public static class ContentPackEditorPreview
             ContentPackEditorView view = root.GetComponent<ContentPackEditorView>();
             using ContentPackEditorWorkspaceController workspace =
                 new ContentPackEditorWorkspaceController(view);
+            view.ApplySettings(new ContentEditorSettings { AdvancedEditing = true });
             view.Initialize(new[] { project.Definition }, contentRoot);
             workspace.RenderProject(project, assets);
             if (arguments.Contains("-previewInterfaces"))
@@ -305,7 +306,12 @@ public static class ContentPackEditorPreview
                 "_screenshots/ContentEditor/Faction-messages-" + faction.Name + ".png"
             );
             view.ApplySettings(
-                new ContentEditorSettings { ColorMode = ContentEditorColorMode.Dark, Zoom = 1.5f }
+                new ContentEditorSettings
+                {
+                    AdvancedEditing = true,
+                    ColorMode = ContentEditorColorMode.Dark,
+                    Zoom = 1.5f,
+                }
             );
             Canvas.ForceUpdateCanvases();
             search.onValueChanged.Invoke(search.text);
@@ -316,7 +322,12 @@ public static class ContentPackEditorPreview
                 "_screenshots/ContentEditor/Faction-messages-" + faction.Name + "-zoom.png"
             );
             view.ApplySettings(
-                new ContentEditorSettings { ColorMode = ContentEditorColorMode.Dark, Zoom = 1 }
+                new ContentEditorSettings
+                {
+                    AdvancedEditing = true,
+                    ColorMode = ContentEditorColorMode.Dark,
+                    Zoom = 1,
+                }
             );
         }
     }

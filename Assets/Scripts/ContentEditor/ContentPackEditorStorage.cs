@@ -744,24 +744,11 @@ public static class ContentPackEditorStorage
     /// <param name="version">The proposed version.</param>
     private static void ValidateIdentity(string packID, string displayName, string version)
     {
-        if (string.IsNullOrWhiteSpace(packID))
-            throw new ArgumentException("A content-pack ID is required.", nameof(packID));
+        ContentPackageManifest.ValidateID(packID);
         if (string.IsNullOrWhiteSpace(displayName))
             throw new ArgumentException("A display name is required.", nameof(displayName));
         if (string.IsNullOrWhiteSpace(version))
             throw new ArgumentException("A version is required.", nameof(version));
-        if (
-            packID.Any(character =>
-                !(char.IsLower(character) || char.IsDigit(character) || character == '-')
-            )
-            || packID[0] == '-'
-            || packID[^1] == '-'
-            || packID.Contains("--", StringComparison.Ordinal)
-        )
-            throw new ArgumentException(
-                "Content-pack IDs must use lowercase letters or digits separated by single hyphens.",
-                nameof(packID)
-            );
     }
 
     /// <summary>

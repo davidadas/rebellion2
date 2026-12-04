@@ -496,13 +496,17 @@ namespace Rebellion.Tests.ContentEditor
             );
         }
 
-        [Test]
-        public async Task ValidateAsync_EmptyManufacturingFactions_ReturnsAWarningAsync()
+        [TestCase("BDFA01", true)]
+        [TestCase("BDHQ01", false)]
+        public async Task ValidateAsync_EmptyManufacturingFactions_WarnsForOrdinaryBuildingsOnlyAsync(
+            string typeID,
+            bool warns
+        )
         {
             ContentPackEditorProject project = CreateLoadableProject();
             project.SetFieldValues(
                 Records(project)
-                    .First(item => item.ID == "BDFA01")
+                    .First(item => item.ID == typeID)
                     .GetField("ManufacturingFactionInstanceIDs"),
                 Array.Empty<string>()
             );
@@ -513,8 +517,10 @@ namespace Rebellion.Tests.ContentEditor
             );
 
             Assert.That(
-                warnings,
-                Has.Some.Contains("Product 'BDFA01' has no allowed manufacturing factions")
+                warnings.Any(warning =>
+                    warning.Contains($"Product '{typeID}' has no allowed manufacturing factions")
+                ),
+                Is.EqualTo(warns)
             );
         }
 

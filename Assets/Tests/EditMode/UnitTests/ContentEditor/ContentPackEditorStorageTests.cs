@@ -1029,6 +1029,27 @@ namespace Rebellion.Tests.ContentEditor
             Assert.IsFalse(File.Exists(units.TargetPath));
         }
 
+        [TestCase("CountBuggula_Mod")]
+        [TestCase("Old-Pack_Name")]
+        public void Create_MixedCaseIdentifier_PreservesItsSpelling(string packID)
+        {
+            using ContentPackEditorProject project = ContentPackEditorStorage.Create(
+                contentRoot,
+                "base-pack",
+                packID,
+                "Existing project",
+                "1.0.0"
+            );
+
+            ContentPackEditorStorage.Save(project);
+            using ContentPackEditorProject reopened = ContentPackEditorStorage.OpenFolder(
+                contentRoot,
+                project.ProjectRootPath
+            );
+
+            Assert.AreEqual(packID, reopened.ID);
+        }
+
         [Test]
         public void Create_InvalidIdentifier_DoesNotCreatePackDirectory()
         {
@@ -1052,6 +1073,10 @@ namespace Rebellion.Tests.ContentEditor
         [TestCase("starts-")]
         [TestCase("-ends")]
         [TestCase("two--hyphens")]
+        [TestCase("../outside")]
+        [TestCase("nested/pack")]
+        [TestCase("nested\\pack")]
+        [TestCase("bad.name")]
         public void Create_StructurallyInvalidIdentifier_DoesNotCreatePackDirectory(string packID)
         {
             Assert.Throws<ArgumentException>(() =>

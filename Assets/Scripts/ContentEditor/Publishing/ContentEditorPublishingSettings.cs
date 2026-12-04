@@ -70,10 +70,7 @@ internal sealed class ContentEditorPublishingSettings
             throw new ArgumentException(
                 "Set the project version to three numbers, such as 1.2.0, before exporting."
             );
-        if (string.IsNullOrWhiteSpace(id) || !Regex.IsMatch(id, "^[A-Za-z0-9_-]+$"))
-            throw new ArgumentException(
-                "The project ID must contain only letters, numbers, underscores, or hyphens."
-            );
+        ContentPackageManifest.ValidateID(id);
         if (
             GetDependencies()
                 .Any(dependency =>
