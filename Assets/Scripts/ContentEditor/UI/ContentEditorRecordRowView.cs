@@ -111,6 +111,7 @@ public sealed class ContentEditorRecordRowView : SelectableListRowView
         ((RectTransform)disclosureButton.transform).anchoredPosition = new Vector2(indent, -3);
         disclosure.rectTransform.localRotation = Quaternion.Euler(0, 0, expanded ? -90 : 0);
         thumbnailSlot.anchoredPosition = new Vector2(indent + 22, -6);
+        thumbnailSlot.sizeDelta = new Vector2(32, 24);
         hitArea
             .GetComponent<ContentEditorColorBinding>()
             .SetRole(
@@ -131,6 +132,19 @@ public sealed class ContentEditorRecordRowView : SelectableListRowView
         ApplyThumbnail(null);
         if (assets != null && !string.IsNullOrEmpty(address))
             LoadThumbnail(assets, address, smooth);
+    }
+
+    /// <summary>
+    /// Displays a rendered interface in the same image slot used for record artwork.
+    /// </summary>
+    /// <param name="image">The optional captured window.</param>
+    internal void SetInterfaceThumbnail(Texture image)
+    {
+        thumbnailAssets = null;
+        thumbnailAddress = null;
+        thumbnailSlot.anchoredPosition = new Vector2(indent + 22, -4);
+        thumbnailSlot.sizeDelta = new Vector2(44, 28);
+        ApplyThumbnail(image);
     }
 
     /// <summary>
@@ -177,6 +191,7 @@ public sealed class ContentEditorRecordRowView : SelectableListRowView
         if (texture != null)
             thumbnail.GetComponent<AspectRatioFitter>().aspectRatio =
                 (float)texture.width / texture.height;
-        caption.rectTransform.offsetMin = new Vector2(indent + (thumbnail.enabled ? 62 : 24), 0);
+        float start = thumbnail.enabled ? thumbnailSlot.sizeDelta.x + 30 : 24;
+        caption.rectTransform.offsetMin = new Vector2(indent + start, 0);
     }
 }

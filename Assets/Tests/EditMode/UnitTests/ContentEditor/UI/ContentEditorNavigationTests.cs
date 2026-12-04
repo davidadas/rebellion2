@@ -165,10 +165,31 @@ namespace Rebellion.Tests.ContentEditor.UI
                 navigation
                     .Find("interfaces")
                     .Children.Where(node =>
-                        node.InterfaceCategory == null
-                        || node.Key == ContentEditorContentSections.PlanetSectorWindowPageKey
+                        node.Record != null
+                        && (
+                            node.InterfaceCategory == null
+                            || node.Key == ContentEditorContentSections.PlanetSectorWindowPageKey
+                        )
                     )
                     .Select(node => node.Caption)
+            );
+        }
+
+        [Test]
+        public void Render_MissionScreenWithoutFactionArtwork_IncludesItsBackgroundEditor()
+        {
+            using ContentPackEditorProject project = ContentEditorTestData.CreateProject(directory);
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+
+            ContentEditorTreeNode page = navigation.Find(
+                ContentEditorContentSections.GetInterfacePageKey(
+                    ContentEditorContentSections.MissionCreateCategory
+                )
+            );
+            Assert.That(
+                page?.InterfaceCategory,
+                Is.EqualTo(ContentEditorContentSections.MissionCreateCategory)
             );
         }
 

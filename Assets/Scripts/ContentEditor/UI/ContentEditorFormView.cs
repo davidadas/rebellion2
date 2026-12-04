@@ -571,7 +571,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         interfaceThemeKey = null;
         interfaceElements = Array.Empty<ContentPackEditorField[]>();
         interfaceSharedControls = Array.Empty<(Graphic, ContentEditorArtworkPlacement)>();
-        interfaceRegions = Array.Empty<(string, string, RectInt, ContentPackEditorField[])>();
+        interfaceRegions = Array.Empty<(string, string, Graphic, ContentPackEditorField[])>();
         foreach (ContentEditorArtworkEditTarget target in interfaceRegionTargets)
         {
             target.Clear();
@@ -4404,7 +4404,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         bool showWindowControls = false
     )
     {
-        ContentPackEditorRecord sector = GetInterfacePreviewSector();
+        ContentPackEditorRecord sector = GetInterfacePreviewSector(catalogs);
         ContentPackEditorRecord theme = GetInterfaceTheme();
         if (sector == null || theme == null && !showWindowControls)
         {
@@ -5076,8 +5076,19 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// Forwards one composed-preview placement gesture to the project-owning workspace.
     /// </summary>
     /// <param name="changes">The authored source coordinates produced by the drag.</param>
-    private void MoveWindowArtwork(IReadOnlyList<ContentEditorArtworkPlacementChange> changes) =>
+    private void MoveWindowArtwork(IReadOnlyList<ContentEditorArtworkPlacementChange> changes)
+    {
+        if (selectedPage?.InterfaceCategory != null)
+        {
+            int index = Array.FindIndex(
+                interfaceElements,
+                fields => changes.Any(change => fields.Any(field => SameField(field, change.Field)))
+            );
+            if (index >= 0)
+                interfaceElementIndex = index;
+        }
         ArtworkPlacementSubmitted?.Invoke(changes);
+    }
 
     /// <summary>
     /// Displays the full default-scenario main menu and presents the editable settings for its slots.

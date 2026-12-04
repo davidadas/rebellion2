@@ -2537,13 +2537,15 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [TestCase("Defense window", "Defense", "UnitListArea")]
-        [TestCase("Facilities and construction", "Facility", "CountInputArea")]
+        [TestCase(ContentEditorContentSections.ConstructionCategory, "Facility", "CountInputArea")]
         [TestCase("Encyclopedia", "Encyclopedia", "ArticleTextArea")]
         [TestCase("Advisor", "AdvisorReport", "ReportArea")]
         [TestCase("Fleet window", "Fleet", "FleetListArea")]
-        [TestCase("Facilities and construction", "Facility", "InventoryArea")]
+        [TestCase(ContentEditorContentSections.FacilitiesCategory, "Facility", "InventoryArea")]
         [TestCase("Combat", "BattleAlert", "HeaderArea")]
         [TestCase("Encyclopedia", "Encyclopedia", "SearchArea")]
+        [TestCase(ContentEditorContentSections.FinderCategory, "Finder", "SearchArea")]
+        [TestCase(ContentEditorContentSections.FinderCategory, "Finder", "ResultsArea")]
         [TestCase("Status window", "Status", "TextArea")]
         [TestCase("Missions", "Missions", "MissionListArea")]
         [TestCase("Messages", "Messages", "TextArea")]
@@ -3058,7 +3060,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .GetComponentsInChildren<TMP_Text>()
                 .Single(text => text.name == "LabelTextField0");
             Assert.That(
-                status.LayoutRegions[nameof(StatusWindowLayout.NameArea)],
+                status.LayoutRegions[nameof(StatusWindowLayout.NameArea)].Bounds,
                 Is.EqualTo(UILayout.GetSourceRect(name.rectTransform, status.transform))
             );
         }
@@ -3068,7 +3070,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         {
             SelectPage(
                 ConfigureInterfaceWindow(
-                    "Facilities and construction",
+                    ContentEditorContentSections.FacilitiesCategory,
                     new XElement(
                         "Facility",
                         new XElement(
@@ -3104,7 +3106,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [TestCase("Fleet window", "Fleet")]
-        [TestCase("Facilities and construction", "Facility")]
+        [TestCase(ContentEditorContentSections.FacilitiesCategory, "Facility")]
         public void Render_WindowTitle_MovesTheSharedHeaderWithoutChangingTheFactionTheme(
             string category,
             string window
@@ -3450,32 +3452,32 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void Render_InterfacePanel_ConstructionDisplaysItsActualWindow()
+        public void Render_ConstructionPageWithoutAuthoredLayout_OpensTheBuildDialogDirectly()
         {
-            SelectPage(
-                ConfigureInterfaceWindow(
-                    "Facilities and construction",
+            ContentEditorTreeNode page = ConfigureInterfaceWindow(
+                ContentEditorContentSections.ConstructionCategory,
+                new XElement(
+                    "Facility",
                     new XElement(
-                        "Facility",
+                        "ControlTab",
                         new XElement(
-                            "ControlTab",
-                            new XElement(
-                                "ActiveImagePath",
-                                "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
-                            )
+                            "ActiveImagePath",
+                            "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
                         )
                     )
                 )
             );
-            TMP_Dropdown panels = view.GetComponentsInChildren<TMP_Dropdown>()
-                .Single(control => control.name == "InterfacePanel");
-            int index = panels.options.FindIndex(option => option.text == "Construction");
-            Assert.That(index, Is.GreaterThanOrEqualTo(0));
+            Assert.That(page.Caption, Is.EqualTo("Construction window"));
 
-            panels.value = index;
+            SelectPage(page);
 
             Assert.That(view.GetComponentInChildren<ConstructionWindowView>(), Is.Not.Null);
             Assert.That(view.GetComponentInChildren<FacilityWindowView>(), Is.Null);
+            Assert.That(
+                view.GetComponentsInChildren<TMP_Dropdown>()
+                    .Any(control => control.name == "InterfacePanel"),
+                Is.False
+            );
         }
 
         [Test]
@@ -3507,11 +3509,17 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .GetComponent<ContentEditorArtworkEditTarget>();
             Assert.That(target, Is.Not.Null);
 
+            RectTransform rect = (RectTransform)target.transform;
+            Vector2 point = RectTransformUtility.WorldToScreenPoint(
+                null,
+                rect.TransformPoint(rect.rect.center)
+            );
             target.OnPointerClick(
                 new PointerEventData(null)
                 {
                     button = PointerEventData.InputButton.Left,
                     clickCount = 1,
+                    position = point,
                 }
             );
 
@@ -3529,6 +3537,402 @@ namespace Rebellion.Tests.ContentEditor.UI
                     .gameObject.activeSelf,
                 Is.True
             );
+        }
+
+        [Test]
+        public void Render_FacilityTrainingCard_StaysSelectedAfterThePointerLeaves()
+        {
+            SelectPage(
+                ConfigureInterfaceWindow(
+                    ContentEditorContentSections.FacilitiesCategory,
+                    new XElement(
+                        "Facility",
+                        new XElement(
+                            "SelectionImagePath",
+                            "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
+                        )
+                    )
+                )
+            );
+            Canvas.ForceUpdateCanvases();
+            ContentEditorArtworkWindowPreview preview =
+                view.GetComponentInChildren<ContentEditorArtworkWindowPreview>();
+            const string targetName = "InterfaceRegion-TrainingLaneArea";
+            var target = preview
+                .GetComponentsInChildren<ContentEditorArtworkEditTarget>()
+                .Single(control => control.name == targetName);
+            RectTransform rect = (RectTransform)target.transform;
+            Vector2 point = RectTransformUtility.WorldToScreenPoint(
+                null,
+                rect.TransformPoint(rect.rect.center)
+            );
+            PointerEventData pointer = new(null)
+            {
+                button = PointerEventData.InputButton.Left,
+                clickCount = 1,
+                position = point,
+            };
+
+            preview.OnPointerClick(pointer);
+            preview.OnPointerExit(pointer);
+
+            var selected = preview
+                .GetComponentsInChildren<ContentEditorArtworkEditTarget>()
+                .Single(control => control.name == targetName);
+            Assert.That(selected.IsEditorSelected, Is.True);
+        }
+
+        [TestCase("Increment button area", "ui_strategyview_construction_increment_button")]
+        [TestCase("Ok button area", "ui_strategyview_construction_ok_button")]
+        public void Render_ConstructionButtonSelected_ShowsItsBuiltInArtwork(
+            string caption,
+            string imageName
+        )
+        {
+            SelectPage(
+                ConfigureInterfaceWindow(
+                    ContentEditorContentSections.ConstructionCategory,
+                    new XElement(
+                        "Facility",
+                        new XElement(
+                            "SelectionImagePath",
+                            "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
+                        )
+                    )
+                )
+            );
+            MenuDropdown elements = view.GetComponentsInChildren<MenuDropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            int index = elements.options.FindIndex(option => option.text == caption);
+            Assert.That(index, Is.GreaterThanOrEqualTo(0));
+
+            elements.value = index;
+
+            Assert.That(
+                elements.captionImage.sprite?.texture,
+                Is.SameAs(assets.GetTexture("Application/Strategy/UI/Windows/" + imageName))
+            );
+        }
+
+        [TestCase("systems", "Planetary System Finder")]
+        [TestCase("fleets", "Fleet Finder")]
+        [TestCase("ships", "Ship Finder")]
+        [TestCase("troops", "Troop Finder")]
+        [TestCase("officers", "Personnel Finder")]
+        [TestCase("special forces", "Special Forces Finder")]
+        public void Render_FinderPage_OpensTheGameplayModeDirectly(string subject, string title)
+        {
+            ConfigureInterfaceWindow(
+                ContentEditorContentSections.FinderCategory,
+                new XElement(
+                    "Finder",
+                    new XElement(
+                        "OverlayFrameImagePath",
+                        "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
+                    )
+                )
+            );
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+
+            SelectPage(
+                navigation
+                    .Find("interfaces")
+                    .Children.Single(node => node.Caption == $"Finder window ({subject})")
+            );
+
+            Assert.That(
+                view.GetComponentsInChildren<TMP_Dropdown>()
+                    .Any(control => control.name == "InterfacePanel"),
+                Is.False
+            );
+            FinderWindowView finder = view.GetComponentInChildren<FinderWindowView>();
+            Assert.That(
+                finder.GetComponentsInChildren<TMP_Text>().Any(label => label.text == title),
+                Is.True
+            );
+        }
+
+        [TestCase("systems", false, 5, 1)]
+        [TestCase("fleets", false, 3, 1)]
+        [TestCase("ships", false, 3, 1)]
+        [TestCase("troops", false, 2, 0)]
+        [TestCase("officers", false, 2, 0)]
+        [TestCase("special forces", false, 2, 0)]
+        [TestCase("fleets", true, 4, 1)]
+        [TestCase("officers", true, 3, 0)]
+        public void Render_FinderFactions_ShowsOrderedFactionTabs(
+            string subject,
+            bool addFaction,
+            int expectedTabs,
+            int firstFactionTab
+        )
+        {
+            ConfigureInterfaceWindow(
+                ContentEditorContentSections.FinderCategory,
+                new XElement("Finder")
+            );
+            string additionalFaction = null;
+            if (addFaction)
+            {
+                additionalFaction = project.AddFaction().ID;
+                ContentPackEditorDocument manifest = project.Documents.Single(document =>
+                    document.Address == "Pack/pack.xml"
+                );
+                XDocument definition = XDocument.Parse(manifest.Text);
+                XElement declarations = definition.Root.Element("FactionPaths");
+                declarations.ReplaceNodes(
+                    declarations
+                        .Elements()
+                        .Reverse()
+                        .Select(element => new XElement(element))
+                        .ToArray()
+                );
+                project.SetDocumentText(manifest, definition.ToString());
+            }
+            string[] artwork =
+            {
+                "Pack/Factions/Alliance/Strategy/Messages/Images/advice",
+                "Pack/Factions/Empire/Strategy/Messages/Images/advice",
+                "Application/Strategy/UI/Windows/ui_strategyview_open_location_button",
+            };
+            var paths = project
+                .GetFactionOptions()
+                .Keys.Select((id, index) => (id, path: artwork[index]))
+                .ToDictionary(item => item.id, item => item.path);
+            foreach (string id in paths.Keys)
+            {
+                ContentPackEditorRecord theme = project
+                    .GetCatalogs()
+                    .SelectMany(catalog => catalog.Records)
+                    .Single(record =>
+                        record.Kind == nameof(FactionTheme)
+                        && record.Element.Element("FactionInstanceID")?.Value == id
+                    );
+                XDocument xml = XDocument.Parse(theme.Catalog.Document.Text);
+                XElement definition = xml.Descendants(nameof(FactionTheme)).Single();
+                XElement strategy = definition.Element("StrategyWindows");
+                if (strategy == null)
+                {
+                    strategy = new XElement("StrategyWindows");
+                    definition.Add(strategy);
+                }
+                strategy.Element("Finder")?.Remove();
+                strategy.Add(
+                    new XElement(
+                        "Finder",
+                        new XElement(
+                            "SystemsButton",
+                            new XElement("UpImagePath", paths[id]),
+                            new XElement("DownImagePath", paths[id])
+                        )
+                    )
+                );
+                project.SetDocumentText(theme.Catalog.Document, xml.ToString());
+            }
+            ContentPackEditorRecord selectedTheme = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .Single(record =>
+                    record.Kind == nameof(FactionTheme)
+                    && record.Element.Element("FactionInstanceID")?.Value == "FNEMP1"
+                );
+            view.SetInterfaceScope(selectedTheme.Key);
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+
+            SelectPage(
+                navigation
+                    .Find("interfaces")
+                    .Children.Single(node => node.Caption == $"Finder window ({subject})")
+            );
+
+            RawImage[] tabs = view.GetComponentInChildren<FinderWindowView>()
+                .GetComponentsInChildren<RawImage>()
+                .Where(image =>
+                    image.name.StartsWith("TabSlot", StringComparison.Ordinal)
+                    && image.name.EndsWith("ButtonImage", StringComparison.Ordinal)
+                )
+                .OrderBy(image => image.name, StringComparer.Ordinal)
+                .ToArray();
+            Assert.That(tabs, Has.Length.EqualTo(expectedTabs));
+            string[] factionOrder = addFaction
+                ? new[] { "FNEMP1", additionalFaction, "FNALL1" }
+                : new[] { "FNEMP1", "FNALL1" };
+            for (int index = 0; index < factionOrder.Length; index++)
+                Assert.That(
+                    tabs[firstFactionTab + index].texture,
+                    Is.SameAs(assets.GetTexture(paths[factionOrder[index]]))
+                );
+        }
+
+        [Test]
+        public void Render_FinderPageWithGalaxyMapFilters_ListsOnlyFinderArtwork()
+        {
+            ConfigureGalacticInformationDisplay();
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(
+                navigation.Find(
+                    ContentEditorContentSections.GetInterfacePageKey(
+                        ContentEditorContentSections.FinderCategory
+                    )
+                )
+            );
+
+            TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+
+            Assert.That(
+                elements.options.Select(option => option.text),
+                Does.Contain("Overlay frame image").And.Not.Contain("Popular support icon")
+            );
+        }
+
+        [Test]
+        public void Render_GalacticInformationDisplayFilterSelected_OpensItsSubmenu()
+        {
+            string address = ConfigureGalacticInformationDisplay();
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(
+                navigation.Find(
+                    ContentEditorContentSections.GetInterfacePageKey(
+                        ContentEditorContentSections.GalacticInformationDisplayCategory
+                    )
+                )
+            );
+            TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            int index = elements.options.FindIndex(option => option.text == "Popular support icon");
+            Assert.That(index, Is.GreaterThanOrEqualTo(0));
+
+            elements.value = index;
+
+            GalacticInformationDisplayView display =
+                view.GetComponentInChildren<GalacticInformationDisplayView>();
+            GalacticInformationSubmenuView submenu =
+                display.GetComponentInChildren<GalacticInformationSubmenuView>();
+            Assert.That(
+                submenu.GetComponentsInChildren<TMP_Text>().Select(label => label.text),
+                Does.Contain("Popular Support")
+            );
+            RawImage icon = submenu
+                .GetComponentsInChildren<RawImage>()
+                .Single(image => image.name == "PopularSupportFilterIconImage");
+            Assert.That(icon.texture, Is.SameAs(assets.GetTexture(address)));
+        }
+
+        [Test]
+        public void Render_GalacticInformationBackgroundColor_PreservesAuthoredOpacity()
+        {
+            ConfigureGalacticInformationDisplay();
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(
+                navigation.Find(
+                    ContentEditorContentSections.GetInterfacePageKey(
+                        ContentEditorContentSections.GalacticInformationDisplayCategory
+                    )
+                )
+            );
+            TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            elements.value = elements.options.FindIndex(option => option.text == "Background");
+            ContentEditorColorPickerView picker =
+                view.GetComponentInChildren<ContentEditorColorPickerView>();
+            TMP_InputField hex = picker.GetComponentInChildren<TMP_InputField>();
+
+            hex.text = "11223380";
+            hex.onEndEdit.Invoke(hex.text);
+
+            Assert.That(picker.Field.Value, Is.EqualTo("11223380"));
+        }
+
+        [Test]
+        public void Render_ConstructionBackgroundChanged_UsesThePackArtwork()
+        {
+            const string address = "Pack/Factions/Alliance/Strategy/Messages/Images/advice";
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(
+                navigation.Find(
+                    ContentEditorContentSections.GetInterfacePageKey(
+                        ContentEditorContentSections.ConstructionCategory
+                    )
+                )
+            );
+            ContentEditorFieldView background =
+                view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Single(field => field.Field?.Caption == "Background");
+            background.GetComponentInChildren<TMP_InputField>(true).onEndEdit.Invoke(address);
+
+            ContentTextureBinding binding = view.GetComponentInChildren<ConstructionWindowView>()
+                .GetComponentsInChildren<ContentTextureBinding>()
+                .Single(item => item.WindowBackgroundID == "Construction");
+            Assert.That(
+                binding.GetComponent<RawImage>().texture,
+                Is.SameAs(assets.GetTexture(address))
+            );
+            Assert.That(
+                project.Definition.WindowBackgrounds.Single().ImagePath,
+                Is.EqualTo(address)
+            );
+        }
+
+        [TestCase("Header area", nameof(MessagesWindowLayout.HeaderArea))]
+        [TestCase("Next button area", nameof(MessagesWindowLayout.NextButtonArea))]
+        public void Render_DetailRegionSelectedFromMessageList_ShowsTheRegion(
+            string caption,
+            string member
+        )
+        {
+            ConfigureMessageTheme("Alliance");
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(
+                navigation.Find(ContentEditorContentSections.GetInterfacePageKey("Messages"))
+            );
+            TMP_Dropdown panels = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfacePanel");
+            panels.value = panels.options.FindIndex(option => option.text == "Message list");
+            MessagesWindowView messages = view.GetComponentInChildren<MessagesWindowView>();
+            Assert.That(messages.IsRegionVisible(member), Is.False);
+            TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+
+            elements.value = elements.options.FindIndex(option => option.text == caption);
+
+            Assert.That(messages.IsRegionVisible(member), Is.True);
+        }
+
+        [Test]
+        public void Render_MissionResponsePanel_ShowsBothMissionResponseIcons()
+        {
+            ConfigureMessageTheme("Alliance");
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(
+                navigation.Find(ContentEditorContentSections.GetInterfacePageKey("Messages"))
+            );
+
+            TMP_Dropdown panels = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfacePanel");
+            int missionResponse = panels.options.FindIndex(option =>
+                option.text == "Mission response"
+            );
+            Assert.That(missionResponse, Is.GreaterThanOrEqualTo(0));
+
+            panels.value = missionResponse;
+
+            RawImage[] response = view.GetComponentInChildren<MessagesWindowView>()
+                .GetComponentsInChildren<RawImage>()
+                .Where(image =>
+                    image.name is "MissionContinueButton" or "MissionAbortButton"
+                    && image.texture != null
+                )
+                .ToArray();
+            Assert.That(response, Has.Length.EqualTo(2));
         }
 
         [Test]
@@ -6976,14 +7380,20 @@ namespace Rebellion.Tests.ContentEditor.UI
                 {
                     "Combat",
                     "Defense window",
-                    "Facilities and construction",
+                    ContentEditorContentSections.FacilitiesCategory,
                     "Messages",
                     "Missions",
                 },
                 configuredCategories
             );
             CollectionAssert.AreEquivalent(
-                new[] { "Combat", "Defense window", "Facilities and construction", "Messages" },
+                new[]
+                {
+                    "Combat",
+                    "Defense window",
+                    ContentEditorContentSections.FacilitiesCategory,
+                    "Messages",
+                },
                 visibleDisabledCategories
             );
         }
@@ -7458,7 +7868,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                     "Strategy view",
                     "Defense window",
                     "Fleet window",
-                    "Facilities and construction",
+                    ContentEditorContentSections.FacilitiesCategory,
                 },
                 view.ArtworkViewOptions.ToArray()
             );
@@ -7947,12 +8357,10 @@ namespace Rebellion.Tests.ContentEditor.UI
                     )
             );
 
-            SelectArtworkSurface("Facilities and construction");
+            SelectArtworkSurface(ContentEditorContentSections.FacilitiesCategory);
             FacilityWindowView facilityWindow = view.GetComponentInChildren<FacilityWindowView>();
-            ConstructionWindowView constructionWindow =
-                view.GetComponentInChildren<ConstructionWindowView>();
             Assert.IsNotNull(facilityWindow);
-            Assert.IsNotNull(constructionWindow);
+            Assert.IsNull(view.GetComponentInChildren<ConstructionWindowView>());
             Assert.Greater(facilityWindow.transform.localScale.x, 1f);
 
             SelectArtworkSurface("Strategy view");
@@ -8660,6 +9068,45 @@ namespace Rebellion.Tests.ContentEditor.UI
             navigation.Render(project.GetCatalogs());
             view.SetInterfaceScope(theme.Key);
             return navigation.Find(ContentEditorContentSections.GetInterfacePageKey(category));
+        }
+
+        /// <summary>
+        /// Adds a Finder frame and a map-filter icon to the same faction theme.
+        /// </summary>
+        /// <returns>The authored filter icon address.</returns>
+        private string ConfigureGalacticInformationDisplay()
+        {
+            const string address =
+                "Pack/Factions/Alliance/Strategy/UI/GalacticInformation/gid-loyalty";
+            ContentEditorTreeNode finder = ConfigureInterfaceWindow(
+                ContentEditorContentSections.FinderCategory,
+                new XElement(
+                    nameof(StrategyWindowsTheme.Finder),
+                    new XElement(
+                        nameof(FinderWindowTheme.OverlayFrameImagePath),
+                        "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
+                    )
+                )
+            );
+            ContentPackEditorRecord theme = finder.RelatedRecords.Single(record =>
+                record.Catalog.Faction == "Alliance"
+            );
+            XDocument document = XDocument.Parse(theme.Catalog.Document.Text);
+            XElement root = document.Descendants(nameof(FactionTheme)).Single();
+            root.Element(nameof(FactionTheme.GalacticInformationDisplay))?.Remove();
+            string path = Path.Combine(
+                TestContent.Pack.FileResolver.PackRootPath,
+                "Factions/Alliance/Strategy/UI/theme.xml"
+            );
+            root.Add(
+                XDocument
+                    .Load(path)
+                    .Descendants(nameof(FactionTheme.GalacticInformationDisplay))
+                    .Single()
+            );
+            project.SetDocumentText(theme.Catalog.Document, document.ToString());
+            view.SetInterfaceScope(theme.Key);
+            return address;
         }
 
         /// <summary>

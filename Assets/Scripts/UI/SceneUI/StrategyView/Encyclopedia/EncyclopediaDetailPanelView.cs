@@ -78,18 +78,18 @@ public sealed class EncyclopediaDetailPanelView : MonoBehaviour, IContentInitial
     /// <summary>
     /// Gets the editable content regions in window source coordinates.
     /// </summary>
-    public IReadOnlyDictionary<string, RectInt> LayoutRegions =>
-        new Dictionary<string, RectInt>
+    public IReadOnlyDictionary<string, WindowLayoutRegion> LayoutRegions =>
+        new Dictionary<string, WindowLayoutRegion>
         {
-            [nameof(EncyclopediaContentLayout.ArticleTitleArea)] = UILayout.GetSourceRect(
+            [nameof(EncyclopediaContentLayout.ArticleTitleArea)] = UILayout.GetLayoutRegion(
                 titleTextField.rectTransform,
                 transform.parent
             ),
-            [nameof(EncyclopediaContentLayout.ArticleTextArea)] = UILayout.GetSourceRect(
+            [nameof(EncyclopediaContentLayout.ArticleTextArea)] = UILayout.GetLayoutRegion(
                 (RectTransform)linesScrollArea.transform,
                 transform.parent
             ),
-            [nameof(EncyclopediaContentLayout.ArticleImageArea)] = UILayout.GetSourceRect(
+            [nameof(EncyclopediaContentLayout.ArticleImageArea)] = UILayout.GetLayoutRegion(
                 cardImage.rectTransform,
                 transform.parent
             ),

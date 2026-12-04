@@ -112,46 +112,46 @@ public sealed class FleetWindowView : MonoBehaviour, IPointerClickHandler, IDrop
     /// <summary>
     /// Gets the effective bounds of the window's editable controls.
     /// </summary>
-    public IReadOnlyDictionary<string, RectInt> LayoutRegions =>
-        new Dictionary<string, RectInt>
+    public IReadOnlyDictionary<string, WindowLayoutRegion> LayoutRegions =>
+        new Dictionary<string, WindowLayoutRegion>
         {
-            [nameof(FleetWindowLayout.FleetListArea)] = UILayout.GetSourceRect(
+            [nameof(FleetWindowLayout.FleetListArea)] = UILayout.GetLayoutRegion(
                 (RectTransform)fleetListScrollArea.transform,
                 transform
             ),
-            [nameof(FleetWindowLayout.UnitListArea)] = UILayout.GetSourceRect(
+            [nameof(FleetWindowLayout.UnitListArea)] = UILayout.GetLayoutRegion(
                 (RectTransform)detailItemsScrollArea.transform,
                 transform
             ),
-            [nameof(FleetWindowLayout.NameArea)] = UILayout.GetSourceRect(
+            [nameof(FleetWindowLayout.NameArea)] = UILayout.GetLayoutRegion(
                 fleetNameTextField.rectTransform,
                 transform
             ),
-            [nameof(FleetWindowLayout.CapacityLeftArea)] = UILayout.GetSourceRect(
+            [nameof(FleetWindowLayout.CapacityLeftArea)] = UILayout.GetLayoutRegion(
                 capacityLeftTextField.rectTransform,
                 transform
             ),
-            [nameof(FleetWindowLayout.CapacityRightArea)] = UILayout.GetSourceRect(
+            [nameof(FleetWindowLayout.CapacityRightArea)] = UILayout.GetLayoutRegion(
                 capacityRightTextField.rectTransform,
                 transform
             ),
-            [nameof(FleetWindowLayout.BannerArea)] = UILayout.GetSourceRect(
+            [nameof(FleetWindowLayout.BannerArea)] = UILayout.GetLayoutRegion(
                 bannerImage.rectTransform,
                 transform
             ),
-            [nameof(FleetWindowLayout.CapitalShipsTabArea)] = UILayout.GetSourceRect(
+            [nameof(FleetWindowLayout.CapitalShipsTabArea)] = UILayout.GetLayoutRegion(
                 tabImages[0].rectTransform,
                 transform
             ),
-            [nameof(FleetWindowLayout.StarfightersTabArea)] = UILayout.GetSourceRect(
+            [nameof(FleetWindowLayout.StarfightersTabArea)] = UILayout.GetLayoutRegion(
                 tabImages[1].rectTransform,
                 transform
             ),
-            [nameof(FleetWindowLayout.RegimentsTabArea)] = UILayout.GetSourceRect(
+            [nameof(FleetWindowLayout.RegimentsTabArea)] = UILayout.GetLayoutRegion(
                 tabImages[2].rectTransform,
                 transform
             ),
-            [nameof(FleetWindowLayout.PersonnelTabArea)] = UILayout.GetSourceRect(
+            [nameof(FleetWindowLayout.PersonnelTabArea)] = UILayout.GetLayoutRegion(
                 tabImages[3].rectTransform,
                 transform
             ),

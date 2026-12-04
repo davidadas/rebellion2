@@ -83,31 +83,31 @@ public sealed class MissionsWindowView : MonoBehaviour, IPointerClickHandler
     /// <summary>
     /// Gets the named source rectangles that define the window's editable regions.
     /// </summary>
-    public IReadOnlyDictionary<string, RectInt> LayoutRegions =>
-        new Dictionary<string, RectInt>
+    public IReadOnlyDictionary<string, WindowLayoutRegion> LayoutRegions =>
+        new Dictionary<string, WindowLayoutRegion>
         {
-            [nameof(MissionsWindowLayout.MissionListArea)] = UILayout.GetSourceRect(
+            [nameof(MissionsWindowLayout.MissionListArea)] = UILayout.GetLayoutRegion(
                 (RectTransform)missionListScrollArea.transform,
                 transform
             ),
-            [nameof(MissionsWindowLayout.ParticipantListArea)] = UILayout.GetSourceRect(
+            [nameof(MissionsWindowLayout.ParticipantListArea)] = UILayout.GetLayoutRegion(
                 (RectTransform)participantsScrollArea.transform,
                 transform
             ),
-            [nameof(MissionsWindowLayout.TargetImageArea)] = targetImageSlotRect,
-            [nameof(MissionsWindowLayout.TargetNameArea)] = UILayout.GetSourceRect(
+            [nameof(MissionsWindowLayout.TargetImageArea)] = new(targetImageSlotRect, targetImage),
+            [nameof(MissionsWindowLayout.TargetNameArea)] = UILayout.GetLayoutRegion(
                 targetNameTextField.rectTransform,
                 transform
             ),
-            [nameof(MissionsWindowLayout.TargetTitleArea)] = UILayout.GetSourceRect(
+            [nameof(MissionsWindowLayout.TargetTitleArea)] = UILayout.GetLayoutRegion(
                 targetTitleTextField.rectTransform,
                 transform
             ),
-            [nameof(MissionsWindowLayout.AgentsTabArea)] = UILayout.GetSourceRect(
+            [nameof(MissionsWindowLayout.AgentsTabArea)] = UILayout.GetLayoutRegion(
                 tabImages[0].rectTransform,
                 transform
             ),
-            [nameof(MissionsWindowLayout.DecoysTabArea)] = UILayout.GetSourceRect(
+            [nameof(MissionsWindowLayout.DecoysTabArea)] = UILayout.GetLayoutRegion(
                 tabImages[1].rectTransform,
                 transform
             ),

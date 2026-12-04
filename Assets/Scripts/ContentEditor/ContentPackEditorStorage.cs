@@ -716,6 +716,7 @@ public static class ContentPackEditorStorage
             PlanetSectorWindowLayout = source.PlanetSectorWindowLayout,
             PlanetWindowHeaderLayout = source.PlanetWindowHeaderLayout,
             EncyclopediaWindowLayout = source.EncyclopediaWindowLayout,
+            WindowBackgrounds = source.WindowBackgrounds,
             ConfirmationMessageArea = source.ConfirmationMessageArea,
             ConfirmationWindowArtwork = source.ConfirmationWindowArtwork,
             GameConfigPath = source.GameConfigPath,
@@ -1585,6 +1586,6 @@ public static class ContentPackEditorStorage
     /// <returns>The owned asset store.</returns>
     public static ContentAssets CreateAssets(ContentPackEditorProject project)
     {
-        return new ContentAssets(project.CreateResolver());
+        return new ContentAssets(project.CreateResolver(), project.Definition);
     }
 }

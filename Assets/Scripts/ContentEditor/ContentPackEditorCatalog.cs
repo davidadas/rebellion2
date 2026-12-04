@@ -53,6 +53,8 @@ public sealed class ContentPackEditorCatalog
     {
         Document = document ?? throw new ArgumentNullException(nameof(document));
         xml = XDocument.Parse(document.LastValidText);
+        if (xml.Root.Name == nameof(FactionThemes))
+            FactionThemes.RemoveRetiredSettings(xml.Root);
         xml.Changed += (_, _) => Revision++;
         recordName = GetRecordName(xml.Root.Name.LocalName);
         Name = GetName(xml.Root.Name.LocalName);

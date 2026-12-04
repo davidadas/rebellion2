@@ -1001,8 +1001,6 @@ public static class StrategyViewPrefabBuilder
         modalBackgroundDim.raycastTarget = false;
         modalBackgroundDim.gameObject.SetActive(false);
         StrategyOverlayView overlayView = CreateStrategyOverlayView(root.transform);
-        GalacticInformationLegendView galacticInformationLegend =
-            CreateGalacticInformationLegendView(root.transform);
         StrategyContextMenuPresenter contextMenu = CreateContextMenu(root.transform);
         ConfirmationDialogView briefingSkipConfirmation =
             CommonUIPrefabBuilder.InstantiateConfirmationDialog(root.transform);
@@ -1026,7 +1024,6 @@ public static class StrategyViewPrefabBuilder
             "galacticInformationDisplayPrefab",
             galacticInformationDisplayPrefab
         );
-        AssignReference(controller, "galacticInformationLegend", galacticInformationLegend);
         AssignReference(windowsView, "modelessWindowLayer", modelessWindowLayer);
         AssignReference(windowsView, "idleBarLayer", idleBar.transform as RectTransform);
         AssignReference(windowsView, "modalWindowLayer", modalWindowLayer);
@@ -1573,6 +1570,7 @@ public static class StrategyViewPrefabBuilder
             windowWidth,
             windowHeight
         );
+        background.GetComponent<ContentTextureBinding>().SetWindowBackground("Facilities");
         background.rectTransform.SetSizeWithCurrentAnchors(
             RectTransform.Axis.Horizontal,
             windowHeight * background.texture.width / (float)background.texture.height
@@ -1791,6 +1789,7 @@ public static class StrategyViewPrefabBuilder
             windowWidth,
             windowHeight
         );
+        background.GetComponent<ContentTextureBinding>().SetWindowBackground("Construction");
         background.raycastTarget = true;
 
         RawImage title = CreateWindowTitleImage(window.GetComponent<UIWindow>(), windowWidth);
@@ -2224,6 +2223,7 @@ public static class StrategyViewPrefabBuilder
             windowWidth,
             windowHeight
         );
+        background.GetComponent<ContentTextureBinding>().SetWindowBackground("Defense");
         background.rectTransform.SetSizeWithCurrentAnchors(
             RectTransform.Axis.Horizontal,
             windowHeight * background.texture.width / (float)background.texture.height
@@ -2458,6 +2458,7 @@ public static class StrategyViewPrefabBuilder
             windowWidth,
             windowHeight
         );
+        background.GetComponent<ContentTextureBinding>().SetWindowBackground("Fleet");
         background.raycastTarget = true;
 
         (RawImage title, TextMeshProUGUI caption) = CreatePlanetWindowHeader(
@@ -2915,6 +2916,7 @@ public static class StrategyViewPrefabBuilder
             windowWidth,
             windowHeight
         );
+        background.GetComponent<ContentTextureBinding>().SetWindowBackground("Missions");
         background.raycastTarget = true;
 
         (RawImage title, TextMeshProUGUI caption) = CreatePlanetWindowHeader(
@@ -3069,6 +3071,21 @@ public static class StrategyViewPrefabBuilder
             windowWidth,
             windowHeight
         );
+        background.GetComponent<ContentTextureBinding>().SetWindowBackground("CreateMission");
+        RawImage personnelBackground = CreateRawImage(
+            "PersonnelBackgroundImage",
+            window.transform,
+            _missionCreatePersonnelBackgroundPreviewPath,
+            0,
+            0,
+            windowWidth,
+            windowHeight
+        );
+        personnelBackground
+            .GetComponent<ContentTextureBinding>()
+            .SetWindowBackground(MissionCreateWindowView.PersonnelBackgroundID);
+        personnelBackground.raycastTarget = true;
+        personnelBackground.gameObject.SetActive(false);
         const int titleWidth = 240;
         const int titleHeight = 17;
         background.raycastTarget = true;
@@ -3470,6 +3487,7 @@ public static class StrategyViewPrefabBuilder
             window.AddComponent<MissionCreateWindowView>()
         );
         AssignReference(view, "backgroundImage", background);
+        AssignReference(view, "personnelBackgroundImage", personnelBackground);
         AssignReference(view, "titleTextField", title);
         AssignReferenceArray(view, "titleImages", titleImages);
         AssignReferenceArray(view, "tabImages", tabImages);
@@ -3502,16 +3520,6 @@ public static class StrategyViewPrefabBuilder
         AssignReference(view, "agentRowTemplate", agentTemplate);
         AssignReference(view, "decoysScrollArea", decoysScrollArea);
         AssignReference(view, "decoyRowTemplate", decoyTemplate);
-        AssignReference(
-            view,
-            "missionBackgroundTexture",
-            LoadTexture(_missionCreateMissionBackgroundPreviewPath)
-        );
-        AssignReference(
-            view,
-            "personnelBackgroundTexture",
-            LoadTexture(_missionCreatePersonnelBackgroundPreviewPath)
-        );
         AssignReference(
             view,
             "dropdownButtonUpTexture",
@@ -4938,8 +4946,11 @@ public static class StrategyViewPrefabBuilder
         RawImage background = CreateRawButton(
             "BackgroundImage",
             indexPanelTransform,
-            "Application/Strategy/UI/Windows/ui_strategyview_encyclopedia_window_background"
+            "Application/Strategy/UI/Windows/ui_strategyview_messages_window_background"
         );
+        background
+            .GetComponent<ContentTextureBinding>()
+            .SetWindowBackground(ContentEditorArtworkWindowPreview.MessagesIndexPanelName);
         SetSourceRect(background.rectTransform, 12, 13, 400, 306);
         background.raycastTarget = true;
 
@@ -5349,11 +5360,6 @@ public static class StrategyViewPrefabBuilder
         AssignVector2Int(rowTemplate, "normalIconOffset", new Vector2Int(-1, -1));
         AssignReference(
             indexPanel,
-            "backgroundTexture",
-            LoadStrategyViewTexture("ui_strategyview_messages_window_background")
-        );
-        AssignReference(
-            indexPanel,
             "selectAllButtonUpTexture",
             LoadStrategyViewTexture("ui_strategyview_messages_window_select_all_button_up")
         );
@@ -5468,6 +5474,7 @@ public static class StrategyViewPrefabBuilder
             window.transform,
             "Application/Strategy/UI/Windows/ui_strategyview_encyclopedia_window_background"
         );
+        background.GetComponent<ContentTextureBinding>().SetWindowBackground("EncyclopediaWindow");
         SetSourceRect(background.rectTransform, 12, 13, 400, 306);
         background.raycastTarget = true;
 
@@ -5651,6 +5658,9 @@ public static class StrategyViewPrefabBuilder
             detailPanelRoot,
             "Application/Strategy/UI/Windows/ui_strategyview_encyclopedia_window_topic_background"
         );
+        detailBackground
+            .GetComponent<ContentTextureBinding>()
+            .SetWindowBackground(ContentEditorArtworkWindowPreview.EncyclopediaDetailWindowName);
         SetSourceRect(detailBackground.rectTransform, 12, 13, 400, 306);
         RawImage detailCardBackground = CreateRawButton(
             "DetailCardBackgroundImage",
@@ -7252,7 +7262,7 @@ public static class StrategyViewPrefabBuilder
             theme.SelectorSourceLayout.Width,
             theme.SelectorSourceLayout.Height
         );
-        Image background = CreateImage("BackgroundImage", selector.transform);
+        RawImage background = CreateRawButton("BackgroundImage", selector.transform);
         background.color = theme.GetBackgroundColor();
         FillParent(background.rectTransform);
         GalacticInformationFrameView frame = CreateGalacticInformationFrameView(selector.transform);
@@ -7380,7 +7390,7 @@ public static class StrategyViewPrefabBuilder
             layout.Width,
             layout.Height
         );
-        Image background = CreateImage("BackgroundImage", root.transform);
+        RawImage background = CreateRawButton("BackgroundImage", root.transform);
         background.color = theme.GetBackgroundColor();
         FillParent(background.rectTransform);
         GalacticInformationFrameView frame = CreateGalacticInformationFrameView(root.transform);
@@ -7425,50 +7435,6 @@ public static class StrategyViewPrefabBuilder
         AssignReferenceArray(view, "iconImages", icons);
         AssignReferenceArray(view, "textFields", labels);
         AssignReferenceArray(view, "hitAreas", hitAreas);
-        root.SetActive(false);
-        return view;
-    }
-
-    /// <summary>
-    /// Authors the galactic-information display legend.
-    /// </summary>
-    /// <param name="parent">The display host transform.</param>
-    /// <returns>The configured legend view.</returns>
-    private static GalacticInformationLegendView CreateGalacticInformationLegendView(
-        Transform parent
-    )
-    {
-        GalacticInformationDisplayTheme theme = PreviewTheme?.GalacticInformationDisplay;
-        if (theme?.LegendSourcePosition == null || theme.CloseSourceInset == null)
-            throw new MissingReferenceException(
-                "Preview GalacticInformationDisplay legend layout is missing."
-            );
-
-        GameObject root = CreateLayer("GalacticInformationLegend", parent);
-        root.SetActive(false);
-        GalacticInformationLegendView view = EnableRuntimeComponent(
-            root.AddComponent<GalacticInformationLegendView>()
-        );
-        SetSourceRect(
-            root.GetComponent<RectTransform>(),
-            theme.LegendSourcePosition.X,
-            theme.LegendSourcePosition.Y,
-            0,
-            0
-        );
-        RawImage legend = CreateRawImage("LegendImage", root.transform, null, 0, 0, 0, 0);
-        GalacticInformationFrameView frame = CreateGalacticInformationFrameView(root.transform);
-        RawImage close = CreateRawImage("CloseImage", root.transform, null, 0, 0, 0, 0);
-        UIRaycastArea closeHitArea = CreateHudButtonView(
-            "CloseHitArea",
-            root.transform,
-            new SourceRectLayout()
-        );
-
-        AssignReference(view, "legendImage", legend);
-        AssignReference(view, "frameView", frame);
-        AssignReference(view, "closeImage", close);
-        AssignReference(view, "closeHitArea", closeHitArea);
         root.SetActive(false);
         return view;
     }
@@ -8026,6 +7992,7 @@ public static class StrategyViewPrefabBuilder
             "StrategyWindows.Facility"
         );
         CreateArtworkWindowPreview(_constructionWindowPrefabPath, parent, null, null);
+        CreateArtworkWindowPreview(_galacticInformationDisplayPrefabPath, parent, null, null);
         CreateArtworkWindowPreview(
             _statusWindowPrefabPath,
             parent,

@@ -172,11 +172,13 @@ public sealed class FinderWindowController
         UIContext uiContext = GetRequiredUIContext();
         FinderWindowSession session = GetSession(view);
 
+        FactionTheme theme = uiContext.GetPlayerFactionTheme();
+        view.ApplyLayout(theme?.StrategyWindows?.Finder?.Layout);
         view.Render(
             FinderWindowProjector.CreateRenderData(
                 uiContext,
                 window,
-                uiContext.GetPlayerFactionTheme()?.UseUpperButtonLayout == true,
+                theme?.UseUpperButtonLayout == true,
                 session,
                 session.ProjectedTabs
             )

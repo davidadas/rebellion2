@@ -17,7 +17,7 @@ public sealed class GalacticInformationDisplayView : MonoBehaviour
     private RectTransform selectorPanel;
 
     [SerializeField]
-    private Image backgroundImage;
+    private RawImage backgroundImage;
 
     [SerializeField]
     private GalacticInformationFrameView frameView;
@@ -126,7 +126,8 @@ public sealed class GalacticInformationDisplayView : MonoBehaviour
     /// Applies a complete immutable selector presentation snapshot.
     /// </summary>
     /// <param name="data">The selector presentation snapshot.</param>
-    public void Render(GalacticInformationDisplayRenderData data)
+    /// <param name="offset">The offset of the selector within the surface.</param>
+    public void Render(GalacticInformationDisplayRenderData data, Vector2Int offset = default)
     {
         if (data == null)
             throw new ArgumentNullException(nameof(data));
@@ -142,8 +143,8 @@ public sealed class GalacticInformationDisplayView : MonoBehaviour
         gameObject.SetActive(true);
         UILayout.SetSourceRect(
             selectorPanel,
-            data.SelectorBounds.x,
-            data.SelectorBounds.y,
+            data.SelectorBounds.x + offset.x,
+            data.SelectorBounds.y + offset.y,
             data.SelectorBounds.width,
             data.SelectorBounds.height
         );
@@ -154,7 +155,8 @@ public sealed class GalacticInformationDisplayView : MonoBehaviour
             data.SelectorBounds.width,
             data.SelectorBounds.height
         );
-        backgroundImage.color = data.BackgroundColor;
+        backgroundImage.texture = data.BackgroundTexture;
+        backgroundImage.color = data.BackgroundTexture == null ? data.BackgroundColor : Color.white;
         backgroundImage.raycastTarget = true;
         frameView.Render(data.Frame);
         RenderCategories(data.Categories);

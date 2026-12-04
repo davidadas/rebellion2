@@ -266,8 +266,50 @@ public sealed class ContentEditorNavigation
             foreach (string category in ContentEditorContentSections.FactionArtworkCategories)
             {
                 ContentPackEditorField[] categoryFields = interfaceFields[category].ToArray();
+                if (
+                    category == ContentEditorContentSections.FinderCategory
+                    && interfaceThemes.Length > 0
+                )
+                {
+                    string pageKey = ContentEditorContentSections.GetInterfacePageKey(category);
+                    foreach (var panel in ContentEditorArtworkWindowPreview.FinderPanels)
+                    {
+                        string key =
+                            panel.Mode == FinderMode.Systems
+                                ? pageKey
+                                : pageKey + "/" + panel.Name.ToLowerInvariant().Replace(' ', '-');
+                        interfaces.Children.Add(
+                            new ContentEditorTreeNode(
+                                key,
+                                $"Finder window ({panel.Subject})",
+                                1,
+                                pack.DocumentRecord,
+                                pack,
+                                categoryFields,
+                                interfaceThemes,
+                                interfaceCategory: category,
+                                interfacePanel: panel.Name
+                            )
+                        );
+                    }
+                    continue;
+                }
                 bool planetSector = category == ContentEditorContentSections.PlanetSectorCategory;
-                if (categoryFields.Length == 0 && !planetSector)
+                bool construction = category == ContentEditorContentSections.ConstructionCategory;
+                bool hasSharedBackground =
+                    interfaceThemes.Length > 0
+                    && category
+                        is (
+                            ContentEditorContentSections.ConstructionCategory
+                            or ContentEditorContentSections.FacilitiesCategory
+                            or ContentEditorContentSections.MissionCreateCategory
+                            or "Defense window"
+                            or "Encyclopedia"
+                            or "Fleet window"
+                            or "Messages"
+                            or "Missions"
+                        );
+                if (categoryFields.Length == 0 && !planetSector && !hasSharedBackground)
                     continue;
                 interfaces.Children.Add(
                     new ContentEditorTreeNode(
@@ -278,7 +320,12 @@ public sealed class ContentEditorNavigation
                         pack,
                         categoryFields,
                         interfaceThemes,
-                        interfaceCategory: categoryFields.Length == 0 ? null : category
+                        interfaceCategory: categoryFields.Length > 0 || hasSharedBackground
+                            ? category
+                            : null,
+                        interfacePanel: construction
+                            ? ContentEditorArtworkWindowPreview.ConstructionWindowName
+                            : null
                     )
                 );
             }
@@ -1349,6 +1396,7 @@ public sealed class ContentEditorTreeNode
     public string CreationFactionInstanceID { get; }
     public string MissionID { get; }
     internal string InterfaceCategory { get; }
+    internal string InterfacePanel { get; }
     internal ContentPackEditorCatalog MissionArticleCatalog { get; }
     internal IReadOnlyList<ContentEditorTreeNode> MissionPages { get; set; } =
         Array.Empty<ContentEditorTreeNode>();
@@ -1378,6 +1426,7 @@ public sealed class ContentEditorTreeNode
     /// <param name="creationFactionInstanceID">The optional faction selected by a unit creation action.</param>
     /// <param name="missionArticleCatalog">The destination for an absent faction mission article.</param>
     /// <param name="interfaceCategory">The interface surface edited across faction themes.</param>
+    /// <param name="interfacePanel">The optional gameplay mode represented by this page.</param>
     public ContentEditorTreeNode(
         string key,
         string caption,
@@ -1391,7 +1440,8 @@ public sealed class ContentEditorTreeNode
         ContentPackEditorRecord creationParent = null,
         string creationFactionInstanceID = null,
         ContentPackEditorCatalog missionArticleCatalog = null,
-        string interfaceCategory = null
+        string interfaceCategory = null,
+        string interfacePanel = null
     )
     {
         Key = key;
@@ -1403,6 +1453,7 @@ public sealed class ContentEditorTreeNode
         RelatedRecords = relatedRecords ?? Array.Empty<ContentPackEditorRecord>();
         MissionID = missionID;
         InterfaceCategory = interfaceCategory;
+        InterfacePanel = interfacePanel;
         MissionArticleCatalog = missionArticleCatalog;
         CreationCatalog = creationCatalog;
         CreationParent = creationParent;
