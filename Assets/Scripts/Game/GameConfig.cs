@@ -2191,11 +2191,18 @@ namespace Rebellion.Game
         }
 
         /// <summary>
-        /// Automatic space-combat resolution parameters.
+        /// Space-combat deployment, withdrawal, and automatic resolution rules.
         /// </summary>
         [PersistableObject]
         public class SpaceCombatConfig
         {
+            public List<string> ClassicFactionIDs { get; set; } = new();
+
+            public int WithdrawalDistancePercent { get; set; }
+
+            public Dictionary<string, float> DefendedPlanetRetreatRatios { get; set; } =
+                new(StringComparer.Ordinal);
+
             /// <summary>
             /// Accepts obsolete unit hardware metadata without applying or writing it.
             /// </summary>
@@ -2321,6 +2328,12 @@ namespace Rebellion.Game
             public SpaceCombatConfig CreateCopy() =>
                 new SpaceCombatConfig
                 {
+                    ClassicFactionIDs = new(ClassicFactionIDs),
+                    WithdrawalDistancePercent = WithdrawalDistancePercent,
+                    DefendedPlanetRetreatRatios = new(
+                        DefendedPlanetRetreatRatios,
+                        StringComparer.Ordinal
+                    ),
                     AdmiralLeadershipDivisor = AdmiralLeadershipDivisor,
                     CommanderCombatDivisor = CommanderCombatDivisor,
                     LaserCannonCapitalDamageMultiplier = LaserCannonCapitalDamageMultiplier,

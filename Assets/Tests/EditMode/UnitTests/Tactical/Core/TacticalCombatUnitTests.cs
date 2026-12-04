@@ -1,6 +1,5 @@
 using System.Numerics;
 using NUnit.Framework;
-using Rebellion.Content;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Results;
 using Rebellion.Game.ShipComponents;
@@ -76,40 +75,38 @@ namespace Rebellion.Tests.Tactical
             Assert.AreEqual(expected, unit.HasHyperdrive);
         }
 
-        [TestCase("custom-ship", 0, 3.60000014f)]
-        [TestCase("custom-ship", 21, 3.60000014f)]
-        [TestCase("CSEM014", 21, 19f)]
-        [TestCase("CSEM014", 37, 19f)]
-        public void InitializeUnit_LegacyCapitalType_SelectsFixedCollisionBounds(
+        [TestCase("custom-ship", 0, null, 3.60000014f)]
+        [TestCase("custom-ship", 21, null, 3.60000014f)]
+        [TestCase("CSEM014", 21, 38f, 19f)]
+        [TestCase("CSEM014", 37, 38f, 19f)]
+        public void InitializeUnit_ShipMovementCollision_UsesAuthoredOrDefaultCylinder(
             string typeID,
             int presentationIndex,
+            float? diameter,
             float expectedRadius
         )
         {
-            TacticalCombatUnitDefinition definition = new()
-            {
-                PresentationIndex = presentationIndex,
-                HullWidth = 40,
-                HullHeight = 50,
-                HullDepth = 60,
-            };
+            CapitalShip ship = CreateShip();
+            ship.TypeID = typeID;
+            ship.Model = new() { PresentationIndex = presentationIndex };
+            ship.Bounds = new() { Size = new Vector3(40, 50, 60) };
+            if (diameter.HasValue)
+                ship.MovementCollision = new() { Diameter = diameter.Value };
 
-            CombatUnit unit = CreateWithLegacyGeometry(definition, typeID);
+            CombatUnit unit = TacticalCombatDeployment.CreateUnit(ship, CombatSide.Attacker, 1);
 
             Assert.AreEqual(3, unit.HalfHeight);
             Assert.AreEqual(expectedRadius, unit.CollisionRadius);
-            Assert.AreEqual(new Vector3(40, 50, 60), unit.HullDimensions);
+            Assert.AreEqual(new Vector3(40, 50, 60), ((CapitalShip)unit.Unit).Bounds.Size);
         }
 
         [Test]
-        public void InitializeUnit_OrdinaryCapitalWithAuthoredTurnCap_UsesUncappedManeuverRate()
+        public void InitializeUnit_OrdinaryCapitalWithoutTurnCap_UsesUncappedManeuverRate()
         {
-            CombatUnit unit = CreateWithLegacyGeometry(
-                new TacticalCombatUnitDefinition
-                {
-                    PresentationIndex = 20,
-                    MaximumTurnRate = 0.001f,
-                }
+            CombatUnit unit = TacticalCombatDeployment.CreateUnit(
+                CreateShip(),
+                CombatSide.Attacker,
+                1
             );
 
             Assert.That(unit.TurnRate, Is.GreaterThan(0.001f));
@@ -117,33 +114,15 @@ namespace Rebellion.Tests.Tactical
         }
 
         [Test]
-        public void InitializeUnit_LargeCapitalWithoutAuthoredTurnCap_UsesFixedTurnCap()
+        public void InitializeUnit_LargeCapitalWithAuthoredTurnCap_UsesShipTurnCap()
         {
-            CombatUnit unit = CreateWithLegacyGeometry(
-                new TacticalCombatUnitDefinition { PresentationIndex = 21 },
-                "CSEM014"
-            );
+            CapitalShip ship = CreateShip();
+            ship.TypeID = "CSEM014";
+            ship.ApplyLegacyTurnRate(0.0523598827f);
+            CombatUnit unit = TacticalCombatDeployment.CreateUnit(ship, CombatSide.Attacker, 1);
 
             Assert.AreEqual(0.0523598827f, unit.MaximumTurnRate);
             Assert.AreEqual(0.0523598827f, unit.TurnRate);
-        }
-
-        /// <summary>
-        /// Initializes a ship from an older tactical geometry definition.
-        /// </summary>
-        /// <param name="definition">The old tactical definition supplying physical defaults.</param>
-        /// <param name="typeID">The campaign ship's stable content identity.</param>
-        /// <returns>The combatant with migrated ship dimensions.</returns>
-        private static CombatUnit CreateWithLegacyGeometry(
-            TacticalCombatUnitDefinition definition,
-            string typeID = "custom-ship"
-        )
-        {
-            CapitalShip ship = CreateShip();
-            ship.TypeID = typeID;
-            CombatUnit unit = CombatUnit.Create(ship);
-            TacticalCombatDeployment.InitializeUnit(unit, definition, CombatSide.Attacker, 1);
-            return unit;
         }
 
         [Test]

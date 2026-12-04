@@ -212,7 +212,7 @@ namespace Rebellion.Tests.Game.Combat
                 TacticalWeaponArc.Forward,
                 999
             );
-            TacticalCombatDeployment.InitializeUnit(combatant, null, CombatSide.Attacker, 1);
+            TacticalCombatDeployment.InitializeUnit(combatant, CombatSide.Attacker, 1);
             CombatUnit unit = combatant;
 
             Assert.AreEqual("Entry name", unit.DisplayName);
@@ -248,7 +248,7 @@ namespace Rebellion.Tests.Game.Combat
             fighter.CurrentSquadronSize = 0;
             fighter.LaserCannon = 0;
             fighter.ShieldStrength = 0;
-            TacticalCombatDeployment.InitializeUnit(combatant, null, CombatSide.Attacker, 1);
+            TacticalCombatDeployment.InitializeUnit(combatant, CombatSide.Attacker, 1);
             CombatUnit unit = combatant;
 
             Assert.IsTrue(unit.IsFighter);

@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using Rebellion.Game.Combat;
+using Rebellion.Game.Units;
 using Rebellion.UI;
+using Rebellion.UI.SceneUI.TacticalCombat;
 using UnityEngine;
 using Vector3N = System.Numerics.Vector3;
 
@@ -226,7 +228,7 @@ namespace Rebellion.Tactical.Rendering
             {
                 TacticalCombatDeparturePose departure = TacticalCombatDeparturePose.Evaluate(
                     visual.Unit.Index,
-                    GetUnitDefinition(visual.Unit)?.PresentationIndex ?? 0,
+                    TacticalCombatInspection.GetPresentationIndex(visual.Unit),
                     position,
                     _session.GetSide(visual.Unit.Side).Forward,
                     hyperspaceMilliseconds
@@ -273,7 +275,7 @@ namespace Rebellion.Tactical.Rendering
             if (shot.Mount?.Position is not { } muzzle || muzzle == default)
                 return origin;
             Transform root = visual.Root.transform;
-            float scale = GetUnitDefinition(shot.Source)?.ModelScale ?? 1;
+            float scale = (shot.Source.Unit as CapitalShip)?.Model?.Scale ?? 1;
             // The rendered ship faces negative Z, while the mount uses positive Z for forward.
             Vector3 localOffset = new(-muzzle.X, muzzle.Y, -muzzle.Z);
             return origin + root.localRotation * (scale * localOffset);

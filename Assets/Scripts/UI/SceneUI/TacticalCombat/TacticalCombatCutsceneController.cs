@@ -11,6 +11,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
     public sealed class TacticalCombatCutsceneController : IDisposable
     {
         private readonly TacticalCombatSession session;
+        private readonly FactionTheme _theme;
         private readonly Func<string, Action, IDisposable> play;
         private readonly Action<bool> setPresentationActive;
         private readonly Action<Exception> reportPlaybackError;
@@ -25,6 +26,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         /// Binds required movie addresses and the playback ownership supplied by the active scene.
         /// </summary>
         /// <param name="session">The battle whose movie pauses are acknowledged.</param>
+        /// <param name="theme">The attack-run faction theme supplying the movie paths.</param>
         /// <param name="play">Begins scoped playback and invokes its completion callback afterward.</param>
         /// <param name="setPresentationActive">Hides or restores the battle while video owns focus.</param>
         /// <param name="reportPlaybackError">Reports a playback failure before its deferred acknowledgement.</param>
@@ -32,6 +34,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         /// <param name="completeMovie">Acknowledges shared playback, or null to release a local movie directly.</param>
         public TacticalCombatCutsceneController(
             TacticalCombatSession session,
+            FactionTheme theme,
             Func<string, Action, IDisposable> play,
             Action<bool> setPresentationActive,
             Action<Exception> reportPlaybackError,
@@ -40,6 +43,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         )
         {
             this.session = session ?? throw new ArgumentNullException(nameof(session));
+            _theme = theme ?? throw new ArgumentNullException(nameof(theme));
             this.play = play ?? throw new ArgumentNullException(nameof(play));
             this.setPresentationActive =
                 setPresentationActive
@@ -52,8 +56,8 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             if (
                 session.BattleStation != null
                 && (
-                    string.IsNullOrWhiteSpace(session.Definition?.AttackRunSuccessMoviePath)
-                    || string.IsNullOrWhiteSpace(session.Definition?.AttackRunFailureMoviePath)
+                    string.IsNullOrWhiteSpace(theme.AttackRunSuccessMoviePath)
+                    || string.IsNullOrWhiteSpace(theme.AttackRunFailureMoviePath)
                 )
             )
                 throw new InvalidDataException(
@@ -89,8 +93,8 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             {
                 string path =
                     request.AttackRun.State == TacticalCombatAttackRunState.Succeeded
-                        ? session.Definition.AttackRunSuccessMoviePath
-                        : session.Definition.AttackRunFailureMoviePath;
+                        ? _theme.AttackRunSuccessMoviePath
+                        : _theme.AttackRunFailureMoviePath;
                 IDisposable playback = play(path, () => FinishMovie(request));
                 if (ReferenceEquals(activeRequest, request))
                     activePlayback = playback;

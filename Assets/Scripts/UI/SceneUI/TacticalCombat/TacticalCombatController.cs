@@ -1,10 +1,10 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Rebellion.Content;
+using Rebellion.Game.Results;
 using Rebellion.Tactical;
 using Rebellion.Tactical.Rendering;
 using UnityEngine;
@@ -116,29 +116,38 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         /// </summary>
         /// <param name="models">The application's shared model cache.</param>
         /// <param name="assets">The selected pack's media source.</param>
+        /// <param name="getTheme">Resolves Neutral and faction themes by campaign identity.</param>
+        /// <param name="presentation">The shared space combat scenery and effect artwork.</param>
+        /// <param name="planetIconPath">The system's artwork key for selecting scenery.</param>
         /// <returns>The asynchronous preparation operation.</returns>
-        public async Task PrepareAsync(ContentModelCache models, ContentAssets assets)
+        public async Task PrepareAsync(
+            ContentModelCache models,
+            ContentAssets assets,
+            Func<string, FactionTheme> getTheme,
+            SpaceCombatPresentation presentation,
+            string planetIconPath
+        )
         {
+            _lifetime.ThrowIfCancellationRequested();
             _assets = assets;
             if (_session.BattleStation != null)
             {
-                if (
-                    string.IsNullOrWhiteSpace(_session.Definition?.AttackRunSuccessMoviePath)
-                    || string.IsNullOrWhiteSpace(_session.Definition?.AttackRunFailureMoviePath)
-                )
-                    throw new InvalidDataException(
-                        "Tactical combat requires success and failure movie addresses for battle-station attacks."
-                    );
-                _ = assets.GetVideoUrl(_session.Definition.AttackRunSuccessMoviePath);
-                _ = assets.GetVideoUrl(_session.Definition.AttackRunFailureMoviePath);
+                CombatSide attackRunSide =
+                    _session.GetSide(CombatSide.Attacker).FactionIndex == 0
+                        ? CombatSide.Attacker
+                        : CombatSide.Defender;
+                FactionTheme attackRunTheme = getTheme(_session.GetFactionID(attackRunSide));
                 _cutscenes = new TacticalCombatCutsceneController(
                     _session,
+                    attackRunTheme,
                     PlayAttackRunMovie,
                     SetMoviePresentation,
                     ReportMovieError,
                     PostMovieCompletion,
                     _driver == null ? null : _driver.AcknowledgeMovie
                 );
+                _ = assets.GetVideoUrl(attackRunTheme.AttackRunSuccessMoviePath);
+                _ = assets.GetVideoUrl(attackRunTheme.AttackRunFailureMoviePath);
             }
             await Task.WhenAll(
                 _session
@@ -148,30 +157,27 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                     .Select(assets.LoadAudioAsync)
             );
             _lifetime.ThrowIfCancellationRequested();
-            TacticalCombatFactionDefinition faction =
-                _session.Definition.Factions.Find(value =>
-                    value.FactionIndex == _session.GetSide(_session.PlayerSide).FactionIndex
-                )
-                ?? throw new InvalidDataException(
-                    "Tactical combat HUD requires a definition for the player's faction."
-                );
-            _view.PrepareArtwork(_session.Definition, faction, assets);
+            _view.PrepareArtwork(
+                getTheme(null),
+                getTheme(_session.GetFactionID(_session.PlayerSide)),
+                assets
+            );
             await _view.Renderer.PrepareAsync(
                 _session,
                 models,
                 assets,
                 _lifetime,
                 _videoSettings,
-                _driver?.ReplicaPlayback
+                _driver?.ReplicaPlayback,
+                presentation,
+                planetIconPath
             );
             _lifetime.ThrowIfCancellationRequested();
             if (
                 _videoSettings.ShowStarfield
-                && !string.IsNullOrWhiteSpace(_session.Definition?.BackgroundImagePath)
+                && !string.IsNullOrWhiteSpace(presentation?.BackgroundImagePath)
             )
-                _view.SetBackgroundTexture(
-                    assets.GetTexture(_session.Definition.BackgroundImagePath)
-                );
+                _view.SetBackgroundTexture(assets.GetTexture(presentation.BackgroundImagePath));
             TacticalCombatArrival arrival = _session.WasRestored
                 ? null
                 : TacticalCombatArrival.CreateFor(_session, _view.Renderer);

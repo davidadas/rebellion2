@@ -52,7 +52,7 @@ namespace Rebellion.Tests.Tactical
         [Test]
         public void ApplyCapturedProjection_FiringSound_PlaysTheHardpointSoundForTheOtherPlayer()
         {
-            TacticalCombatDefinition definition = new();
+            SpaceCombatAudio definition = new();
             definition.Sounds.Add(
                 new TacticalCombatSoundDefinition
                 {

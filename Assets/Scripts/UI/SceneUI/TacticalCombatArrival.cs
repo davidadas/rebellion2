@@ -4,6 +4,7 @@ using System.Numerics;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Results;
 using Rebellion.Tactical;
+using Rebellion.UI.SceneUI.TacticalCombat;
 
 namespace Rebellion.UI
 {
@@ -130,7 +131,7 @@ namespace Rebellion.UI
                     members.Add(
                         new TacticalCombatArrivalMember(
                             unit.Index,
-                            session.Definition?.FindUnit(unit.TypeID)?.PresentationIndex ?? 0,
+                            TacticalCombatInspection.GetPresentationIndex(unit),
                             unit.Side,
                             unit.IsFighter,
                             unit.Status == CombatUnitStatus.Docked,

@@ -12,6 +12,9 @@ namespace Rebellion.Game.ShipComponents
     [PersistableObject]
     public abstract class ShipComponent : BaseGameEntity
     {
+        [PersistableAttribute]
+        public string ComponentID { get; set; }
+
         public double Health { get; set; }
 
         /// <summary>
@@ -43,6 +46,7 @@ namespace Rebellion.Game.ShipComponents
         /// <param name="copy">The destination component.</param>
         protected void CopyComponentStateTo(ShipComponent copy)
         {
+            copy.ComponentID = ComponentID;
             copy.Health = Health;
             copy.CurrentHealth = CurrentHealth;
             copy.Targetable = Targetable;
@@ -79,10 +83,12 @@ namespace Rebellion.Game.ShipComponents
     /// Provides sublight movement and maneuvering.
     /// </summary>
     [PersistableObject]
-    public sealed class Engine : ShipComponent
+    [PersistableReadAlias("Engine")]
+    public sealed class SublightEngine : ShipComponent
     {
         public int SublightSpeed { get; set; }
         public int Maneuverability { get; set; }
+        public float? MaximumTurnRate { get; set; }
 
         /// <summary>
         /// Creates an independent copy of this engine.
@@ -90,10 +96,11 @@ namespace Rebellion.Game.ShipComponents
         /// <returns>The copied engine.</returns>
         public override ShipComponent CreateCopy()
         {
-            Engine copy = new Engine
+            SublightEngine copy = new SublightEngine
             {
                 SublightSpeed = SublightSpeed,
                 Maneuverability = Maneuverability,
+                MaximumTurnRate = MaximumTurnRate,
             };
             CopyComponentStateTo(copy);
             return copy;

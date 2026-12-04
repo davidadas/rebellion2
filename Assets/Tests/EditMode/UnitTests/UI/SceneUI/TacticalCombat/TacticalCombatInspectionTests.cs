@@ -239,6 +239,7 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
             {
                 InstanceID = name,
                 TypeID = "capital",
+                Model = new() { PresentationIndex = 1 },
                 MaxHullStrength = 100,
                 CurrentHullStrength = 100,
                 SublightSpeed = 10,
@@ -269,6 +270,7 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
                 {
                     InstanceID = id,
                     TypeID = type.ToString(CultureInfo.InvariantCulture),
+                    Sprites = new() { PresentationIndex = type },
                     MaxSquadronSize = maximum,
                     CurrentSquadronSize = current,
                 },
@@ -307,16 +309,7 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
                 CombatSide.Attacker,
                 100,
                 new SystemRandomProvider(1),
-                TacticalCombatPlanner.Attach,
-                definition: new TacticalCombatDefinition
-                {
-                    Units = new()
-                    {
-                        new() { UnitTypeID = "capital", PresentationIndex = 1 },
-                        new() { UnitTypeID = "29", PresentationIndex = 29 },
-                        new() { UnitTypeID = "31", PresentationIndex = 31 },
-                    },
-                }
+                TacticalCombatPlanner.Attach
             );
     }
 }

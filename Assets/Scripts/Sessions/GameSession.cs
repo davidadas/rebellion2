@@ -400,8 +400,27 @@ namespace Rebellion.Gameplay
         private void RebuildContentBindings()
         {
             _gameData.BindOfficerDefinitions(GetPersistedOfficers());
-            if (Game.Metadata.SaveVersion < GameMetadata.ShipEquipmentSaveVersion)
-                _gameData.MigrateCapitalShipEquipment(Game.GetSceneNodesByType<CapitalShip>());
+            IEnumerable<CapitalShip> ships = Game.GetRegisteredSceneNodesByType<CapitalShip>(
+                includeDisabled: true
+            );
+            IEnumerable<Starfighter> fighters = Game.GetRegisteredSceneNodesByType<Starfighter>(
+                includeDisabled: true
+            );
+            if (Game.ActiveBattle is { } battle)
+            {
+                ships = ships.Concat(
+                    battle.Combatants.Select(unit => unit.Unit).OfType<CapitalShip>()
+                );
+                fighters = fighters.Concat(
+                    battle.Combatants.Select(unit => unit.Unit).OfType<Starfighter>()
+                );
+            }
+            _gameData.BindCapitalShipContent(
+                ships,
+                Game.Metadata.SaveVersion < GameMetadata.ShipEquipmentSaveVersion
+            );
+
+            _gameData.BindStarfighterContent(fighters);
 
             IManufacturable[] templates = CopyTemplates(_gameData.Buildings)
                 .Cast<IManufacturable>()

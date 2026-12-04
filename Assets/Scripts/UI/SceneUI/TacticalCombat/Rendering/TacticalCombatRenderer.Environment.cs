@@ -1,12 +1,11 @@
 using System;
 using Rebellion.Game.Combat;
+using Rebellion.Game.Units;
 using Rebellion.UI;
 using UnityEngine;
 using ShadowCastingMode = global::UnityEngine.Rendering.ShadowCastingMode;
 using TacticalCombatEnvironmentDefinition = global::Rebellion.Content.TacticalCombatEnvironmentDefinition;
-using TacticalCombatFighterSprites = global::Rebellion.Content.TacticalCombatFighterSprites;
 using TacticalCombatTextureOverride = global::Rebellion.Content.TacticalCombatTextureOverride;
-using TacticalCombatUnitDefinition = global::Rebellion.Content.TacticalCombatUnitDefinition;
 
 namespace Rebellion.Tactical.Rendering
 {
@@ -17,16 +16,17 @@ namespace Rebellion.Tactical.Rendering
         /// <summary>
         /// Loads the selected planet's authored scenery and palette-dependent texture substitutions.
         /// </summary>
-        /// <param name="session">The captured encounter environment.</param>
+        /// <param name="session">The deployed encounter.</param>
+        /// <param name="environment">The planet artwork and texture substitutions.</param>
         /// <param name="assets">The addressed content source.</param>
         /// <param name="showPlanet">Whether the planet image and its scenery-position draws are enabled.</param>
         private void PrepareEnvironment(
             TacticalCombatSession session,
+            TacticalCombatEnvironmentDefinition environment,
             ContentAssets assets,
             bool showPlanet
         )
         {
-            TacticalCombatEnvironmentDefinition environment = session.Environment;
             if (environment == null)
                 return;
             foreach (TacticalCombatTextureOverride replacement in environment.TextureOverrides)
@@ -124,7 +124,7 @@ namespace Rebellion.Tactical.Rendering
             TacticalCombatSession session
         )
         {
-            TacticalCombatFighterSprites sprites = GetUnitDefinition(visual.Unit)?.FighterSprites;
+            StarfighterSprites sprites = (visual.Unit.Unit as Starfighter)?.Sprites;
             if (sprites == null)
             {
                 CreatePlaceholderBillboard(visual, 0.3f);
@@ -163,7 +163,7 @@ namespace Rebellion.Tactical.Rendering
         /// <param name="battleDepth">The encounter's deployment span.</param>
         private void CreateStation(Visual visual, ContentAssets assets, float battleDepth)
         {
-            TacticalCombatUnitDefinition definition = GetUnitDefinition(visual.Unit);
+            ShipModel definition = (visual.Unit.Unit as CapitalShip)?.Model;
             string path =
                 visual.Unit.Status == CombatUnitStatus.UnderConstruction
                     ? definition?.ConstructionBillboardImagePath

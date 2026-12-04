@@ -260,7 +260,7 @@ namespace Rebellion.Tests.Game.Combat
                     CurrentHullStrength = 1000,
                 }
             );
-            TacticalCombatDeployment.InitializeUnit(unit, null, CombatSide.Attacker, 1);
+            TacticalCombatDeployment.InitializeUnit(unit, CombatSide.Attacker, 1);
             unit.Position = new Vector3(12, 0, -48);
             unit.ApplyHullLoss(99.5f);
             TacticalCombatDamage.ApplyComponentEvent(
@@ -299,7 +299,7 @@ namespace Rebellion.Tests.Game.Combat
                 OwnerInstanceID = "owner",
                 CurrentHullStrength = 100,
                 MaxHullStrength = 100,
-                Engine = new Engine { SublightSpeed = 10, Maneuverability = 3 },
+                SublightEngine = new SublightEngine { SublightSpeed = 10, Maneuverability = 3 },
             };
             foreach (int damage in new[] { 7, 11 })
                 source
@@ -327,7 +327,7 @@ namespace Rebellion.Tests.Game.Combat
             );
             Assert.AreEqual(200, source.GetWeaponRange(HardpointWeaponType.LaserCannon));
             CombatUnit unit = game.ActiveBattle.AddCombatant(source);
-            TacticalCombatDeployment.InitializeUnit(unit, null, CombatSide.Attacker, 1);
+            TacticalCombatDeployment.InitializeUnit(unit, CombatSide.Attacker, 1);
             unit.DischargeBattery(TacticalWeaponArc.Starboard, HardpointWeaponType.LaserCannon);
             TacticalCombatFireControl.RechargeBatteries(unit, 1, 6);
 

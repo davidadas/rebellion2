@@ -183,16 +183,15 @@ namespace Rebellion.Tests.Tactical
                     );
             }
 
-            TacticalCombatDefinition definition =
-                SerializationHelper.Deserialize<TacticalCombatDefinition>(
-                    "<TacticalCombatDefinition><Sounds><TacticalCombatSoundDefinition>"
-                        + "<Name>bow-gun</Name><Variants><TacticalCombatSoundClip>"
-                        + "<Path>test/bow-laser</Path></TacticalCombatSoundClip></Variants>"
-                        + "</TacticalCombatSoundDefinition><TacticalCombatSoundDefinition>"
-                        + "<Name>stern-gun</Name><Variants><TacticalCombatSoundClip>"
-                        + "<Path>test/stern-laser</Path></TacticalCombatSoundClip></Variants>"
-                        + "</TacticalCombatSoundDefinition></Sounds></TacticalCombatDefinition>"
-                );
+            SpaceCombatAudio definition = SerializationHelper.Deserialize<SpaceCombatAudio>(
+                "<SpaceCombatAudio><Sounds><TacticalCombatSoundDefinition>"
+                    + "<Name>bow-gun</Name><Variants><TacticalCombatSoundClip>"
+                    + "<Path>test/bow-laser</Path></TacticalCombatSoundClip></Variants>"
+                    + "</TacticalCombatSoundDefinition><TacticalCombatSoundDefinition>"
+                    + "<Name>stern-gun</Name><Variants><TacticalCombatSoundClip>"
+                    + "<Path>test/stern-laser</Path></TacticalCombatSoundClip></Variants>"
+                    + "</TacticalCombatSoundDefinition></Sounds></SpaceCombatAudio>"
+            );
 
             TacticalCombatSession session = CreateSession(
                 attacker,
@@ -3488,9 +3487,9 @@ namespace Rebellion.Tests.Tactical
         /// </summary>
         /// <param name="ids">The notification message IDs to author.</param>
         /// <returns>The addressed media bank.</returns>
-        private static TacticalCombatDefinition NotificationBank(params int[] ids)
+        private static SpaceCombatAudio NotificationBank(params int[] ids)
         {
-            TacticalCombatDefinition definition = new();
+            SpaceCombatAudio definition = new();
             foreach (int id in ids)
                 definition.Notifications.Add(
                     new()
@@ -3790,7 +3789,7 @@ namespace Rebellion.Tests.Tactical
         private static TacticalCombatSession CreateSession(
             CapitalShip attacker,
             CapitalShip defender,
-            TacticalCombatDefinition definition = null,
+            SpaceCombatAudio definition = null,
             CombatSide player = CombatSide.Attacker,
             IReadOnlyList<string> personnelHostInstanceIDs = null
         )
@@ -3824,7 +3823,7 @@ namespace Rebellion.Tests.Tactical
         private static TacticalCombatSession CreateEncounter(
             CombatUnit first,
             CombatUnit second,
-            TacticalCombatDefinition definition,
+            SpaceCombatAudio definition,
             CombatSide player,
             IReadOnlyList<string> personnelHostInstanceIDs = null
         )
@@ -3884,7 +3883,7 @@ namespace Rebellion.Tests.Tactical
         /// <param name="enterAttackSequence">Whether to enter the two-minute sequence before returning.</param>
         /// <returns>The encounter used to observe membership command transitions.</returns>
         private static TacticalCombatSession CreateMembershipSession(
-            TacticalCombatDefinition definition = null,
+            SpaceCombatAudio definition = null,
             bool fighterHyperdrive = false,
             int fighterCategory = 4,
             CombatSide player = CombatSide.Attacker
@@ -4062,7 +4061,7 @@ namespace Rebellion.Tests.Tactical
         private static TacticalCombatSession CreateAttackSession(
             bool reserveFighter = false,
             CombatSide player = CombatSide.Attacker,
-            TacticalCombatDefinition definition = null,
+            SpaceCombatAudio definition = null,
             int fighterCategory = 4,
             bool enterAttackSequence = true
         )
@@ -4114,9 +4113,6 @@ namespace Rebellion.Tests.Tactical
                 units.Add(reserve);
                 groups.Add(new TacticalCombatGroup(3, new[] { reserve }, Vector3.UnitZ));
             }
-            definition ??= new TacticalCombatDefinition();
-            definition.AttackRunSuccessMoviePath = "Pack/Videos/success";
-            definition.AttackRunFailureMoviePath = "Pack/Videos/failure";
             TacticalCombatSession session = new(
                 units,
                 groups,

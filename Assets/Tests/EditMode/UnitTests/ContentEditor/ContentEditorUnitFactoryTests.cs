@@ -73,7 +73,7 @@ namespace Rebellion.Tests.ContentEditor
                 new GameSerializer(typeof(CapitalShip)).Deserialize(text);
 
             Assert.IsEmpty(unit.GetHardpoints());
-            Assert.IsNotNull(definition.Element("Hardpoints"));
+            Assert.IsNotNull(definition.Element("Components")?.Element("Hardpoints"));
             Assert.IsNull(definition.Element("PrimaryWeapons"));
             foreach (HardpointWeaponType weapon in Enum.GetValues(typeof(HardpointWeaponType)))
             {

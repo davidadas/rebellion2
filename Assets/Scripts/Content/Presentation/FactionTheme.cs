@@ -42,6 +42,18 @@ public class FactionTheme
 
     public TacticalHUDLayout TacticalHUDLayout { get; set; }
 
+    public List<TacticalCombatHudImage> SpaceCombatHud { get; set; } = new();
+
+    public string SpaceCombatPresentationPath { get; set; }
+
+    public string SpaceCombatAudioPath { get; set; }
+
+    public string SpaceCombatVoicePath { get; set; }
+
+    public string AttackRunSuccessMoviePath { get; set; }
+
+    public string AttackRunFailureMoviePath { get; set; }
+
     public StrategyAdvisorTheme StrategyAdvisor { get; set; }
 
     public StrategyBriefingTheme StrategyBriefing { get; set; }
@@ -305,5 +317,15 @@ public sealed class PlanetDestructionCutscene
     public string ShipTypeID { get; set; }
 
     [PersistableAttribute]
+    public string Path { get; set; }
+}
+
+/// <summary>
+/// Associates one semantic tactical image with a private content address.
+/// </summary>
+[PersistableObject]
+public sealed class TacticalCombatHudImage
+{
+    public string Key { get; set; }
     public string Path { get; set; }
 }

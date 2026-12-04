@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using Rebellion.Game.Encyclopedia;
+using Rebellion.Game.ShipComponents;
 using Rebellion.SceneGraph;
 using Rebellion.Util.Serialization;
 
@@ -30,6 +32,18 @@ namespace Rebellion.Game.Units
         public string BattleResultInTransitImagePath { get; set; }
         public string BattleResultDamagedImagePath { get; set; }
         public string BackgroundImagePath { get; set; }
+
+        [PersistableIgnore]
+        public ShipModel Model { get; set; }
+
+        [PersistableIgnore]
+        public StarfighterSprites Sprites { get; set; }
+
+        /// <summary>
+        /// Gets or sets the initial slot in the classic four-group deployment.
+        /// </summary>
+        [PersistableIgnore]
+        public int? TacticalFormationSlot { get; set; }
 
         // Construction Info.
         public int ConstructionCost { get; set; }
@@ -132,25 +146,38 @@ namespace Rebellion.Game.Units
         [PersistableMember(Name = nameof(Agility))]
         private int _agility;
 
-        // Weapon Info.
-        [PersistableMember(Name = nameof(LaserCannon))]
+        private List<ShipComponent> _components;
+        private List<Hardpoint> _hardpoints;
         private int _laserCannon;
-
-        [PersistableMember(Name = nameof(IonCannon))]
         private int _ionCannon;
-
-        [PersistableMember(Name = nameof(Torpedoes))]
         private int _torpedoes;
-
-        // Weapon Range Info.
-        [PersistableMember(Name = nameof(LaserRange))]
         private int _laserRange;
-
-        [PersistableMember(Name = nameof(IonRange))]
         private int _ionRange;
-
-        [PersistableMember(Name = nameof(TorpedoRange))]
         private int _torpedoRange;
+
+        [PersistableMember(Name = "Components")]
+        [SuppressMessage(
+            "Roslynator",
+            "RCS1213",
+            Justification = "Reads and saves authored equipment."
+        )]
+        private ShipEquipment SavedComponents
+        {
+            get =>
+                _hardpoints == null && _components == null
+                    ? null
+                    : new ShipEquipment
+                    {
+                        Items = _components ?? new(),
+                        Hardpoints =
+                            _hardpoints == null ? null : HardpointLayout.FromMounts(_hardpoints),
+                    };
+            set
+            {
+                _components = value?.Items;
+                _hardpoints = value?.Hardpoints?.ToMounts();
+            }
+        }
 
         [PersistableIgnore]
         public int MaxSquadronSize
@@ -208,8 +235,6 @@ namespace Rebellion.Game.Units
             set => _hyperdrive = value;
         }
 
-        internal bool HasBackupHyperdriveRating => _backupHyperdrive.HasValue;
-
         [PersistableIgnore]
         public int BackupHyperdrive
         {
@@ -245,43 +270,102 @@ namespace Rebellion.Game.Units
         [PersistableIgnore]
         public int LaserCannon
         {
-            get => _laserCannon;
+            get =>
+                _hardpoints == null
+                    ? _laserCannon
+                    : GetWeaponStrength(HardpointWeaponType.LaserCannon);
             set => _laserCannon = value;
+        }
+
+        [PersistableMember(Name = nameof(LaserCannon))]
+        [SuppressMessage("Roslynator", "RCS1213", Justification = "Reads legacy fighter ratings.")]
+        private int? LegacyLaserCannon
+        {
+            get => _hardpoints == null ? _laserCannon : null;
+            set => _laserCannon = value.GetValueOrDefault();
         }
 
         [PersistableIgnore]
         public int IonCannon
         {
-            get => _ionCannon;
+            get =>
+                _hardpoints == null ? _ionCannon : GetWeaponStrength(HardpointWeaponType.IonCannon);
             set => _ionCannon = value;
+        }
+
+        [PersistableMember(Name = nameof(IonCannon))]
+        [SuppressMessage("Roslynator", "RCS1213", Justification = "Reads legacy fighter ratings.")]
+        private int? LegacyIonCannon
+        {
+            get => _hardpoints == null ? _ionCannon : null;
+            set => _ionCannon = value.GetValueOrDefault();
         }
 
         [PersistableIgnore]
         public int Torpedoes
         {
-            get => _torpedoes;
+            get =>
+                _hardpoints == null
+                    ? _torpedoes
+                    : GetWeaponStrength(HardpointWeaponType.TorpedoLauncher);
             set => _torpedoes = value;
+        }
+
+        [PersistableMember(Name = nameof(Torpedoes))]
+        [SuppressMessage("Roslynator", "RCS1213", Justification = "Reads legacy fighter ratings.")]
+        private int? LegacyTorpedoes
+        {
+            get => _hardpoints == null ? _torpedoes : null;
+            set => _torpedoes = value.GetValueOrDefault();
         }
 
         [PersistableIgnore]
         public int LaserRange
         {
-            get => _laserRange;
+            get =>
+                _hardpoints == null ? _laserRange : GetWeaponRange(HardpointWeaponType.LaserCannon);
             set => _laserRange = value;
+        }
+
+        [PersistableMember(Name = nameof(LaserRange))]
+        [SuppressMessage("Roslynator", "RCS1213", Justification = "Reads legacy fighter ratings.")]
+        private int? LegacyLaserRange
+        {
+            get => _hardpoints == null ? _laserRange : null;
+            set => _laserRange = value.GetValueOrDefault();
         }
 
         [PersistableIgnore]
         public int IonRange
         {
-            get => _ionRange;
+            get => _hardpoints == null ? _ionRange : GetWeaponRange(HardpointWeaponType.IonCannon);
             set => _ionRange = value;
+        }
+
+        [PersistableMember(Name = nameof(IonRange))]
+        [SuppressMessage("Roslynator", "RCS1213", Justification = "Reads legacy fighter ratings.")]
+        private int? LegacyIonRange
+        {
+            get => _hardpoints == null ? _ionRange : null;
+            set => _ionRange = value.GetValueOrDefault();
         }
 
         [PersistableIgnore]
         public int TorpedoRange
         {
-            get => _torpedoRange;
+            get =>
+                _hardpoints == null
+                    ? _torpedoRange
+                    : GetWeaponRange(HardpointWeaponType.TorpedoLauncher);
             set => _torpedoRange = value;
+        }
+
+        [PersistableMember(Name = nameof(TorpedoRange))]
+        [SuppressMessage("Roslynator", "RCS1213", Justification = "Reads legacy fighter ratings.")]
+        private int? LegacyTorpedoRange
+        {
+            get => _hardpoints == null ? _torpedoRange : null;
+            set => _torpedoRange = value.GetValueOrDefault();
         }
 
         // Manufacturing Info.
@@ -297,8 +381,48 @@ namespace Rebellion.Game.Units
         /// <summary>
         /// Supplies a fighter's backup travel rating when an older record omitted it.
         /// </summary>
-        /// <param name="rating">The fallback rating from the legacy tactical catalog.</param>
+        /// <param name="rating">The fallback rating from the unit template.</param>
         internal void MigrateBackupHyperdrive(int rating) => _backupHyperdrive ??= rating;
+
+        /// <summary>
+        /// Returns the authored weapon mounts for one craft of the squadron.
+        /// </summary>
+        /// <returns>The per-craft loadout, when the design declares one.</returns>
+        internal IReadOnlyList<Hardpoint> GetHardpoints() => _hardpoints;
+
+        /// <summary>
+        /// Returns the authored non-weapon equipment for one craft of the squadron.
+        /// </summary>
+        /// <returns>The installed components, when supplied by the content pack.</returns>
+        internal IReadOnlyList<ShipComponent> GetComponents() => _components;
+
+        /// <summary>
+        /// Sums installed weapons of one type into the classic per-craft attack rating.
+        /// </summary>
+        /// <param name="type">The weapon type to total.</param>
+        /// <returns>The combined per-craft volley strength.</returns>
+        private int GetWeaponStrength(HardpointWeaponType type)
+        {
+            double strength = 0;
+            foreach (Hardpoint mount in _hardpoints)
+                if (mount.Weapon is { } weapon && weapon.WeaponType == type)
+                    strength += weapon.VolleyDamage;
+            return (int)strength;
+        }
+
+        /// <summary>
+        /// Reads the longest bank range used by the classic squadron rules.
+        /// </summary>
+        /// <param name="type">The weapon type being measured.</param>
+        /// <returns>The maximum authored range.</returns>
+        private int GetWeaponRange(HardpointWeaponType type)
+        {
+            int range = 0;
+            foreach (Hardpoint mount in _hardpoints)
+                if (mount.Weapon is { } weapon && weapon.WeaponType == type)
+                    range = Math.Max(range, (int)weapon.Range);
+            return range;
+        }
 
         /// <summary>
         /// Default constructor used for deserialization.
@@ -324,6 +448,9 @@ namespace Rebellion.Game.Units
             copy.BattleResultInTransitImagePath = BattleResultInTransitImagePath;
             copy.BattleResultDamagedImagePath = BattleResultDamagedImagePath;
             copy.BackgroundImagePath = BackgroundImagePath;
+            copy.Model = Model?.CreateCopy();
+            copy.Sprites = Sprites?.CreateCopy();
+            copy.TacticalFormationSlot = TacticalFormationSlot;
             copy.ConstructionCost = ConstructionCost;
             copy.MaintenanceCost = MaintenanceCost;
             copy.BaseBuildSpeed = BaseBuildSpeed;
@@ -348,12 +475,14 @@ namespace Rebellion.Game.Units
             copy._backupHyperdrive = _backupHyperdrive;
             copy.SublightSpeed = SublightSpeed;
             copy.Agility = Agility;
-            copy.LaserCannon = LaserCannon;
-            copy.IonCannon = IonCannon;
-            copy.Torpedoes = Torpedoes;
-            copy.LaserRange = LaserRange;
-            copy.IonRange = IonRange;
-            copy.TorpedoRange = TorpedoRange;
+            copy._hardpoints = _hardpoints?.ConvertAll(mount => (Hardpoint)mount.CreateCopy());
+            copy._components = _components?.ConvertAll(component => component.CreateCopy());
+            copy._laserCannon = _laserCannon;
+            copy._ionCannon = _ionCannon;
+            copy._torpedoes = _torpedoes;
+            copy._laserRange = _laserRange;
+            copy._ionRange = _ionRange;
+            copy._torpedoRange = _torpedoRange;
             copy.ProducerOwnerID = ProducerOwnerID;
             copy.ProducerPlanetID = ProducerPlanetID;
             copy.ManufacturingQueueSequence = ManufacturingQueueSequence;
@@ -502,5 +631,30 @@ namespace Rebellion.Game.Units
         {
             return Movement == null;
         }
+    }
+
+    /// <summary>
+    /// Provides the three fighter sprite detail levels, each ordered by friendly group and enemy.
+    /// </summary>
+    [PersistableObject]
+    public sealed class StarfighterSprites
+    {
+        public int PresentationIndex { get; set; }
+        public List<string> NearImages { get; set; } = new();
+        public List<string> MiddleImages { get; set; } = new();
+        public List<string> FarImages { get; set; } = new();
+
+        /// <summary>
+        /// Copies the ordered sprite addresses with the squadron.
+        /// </summary>
+        /// <returns>The squadron's independent sprite settings.</returns>
+        internal StarfighterSprites CreateCopy() =>
+            new()
+            {
+                PresentationIndex = PresentationIndex,
+                NearImages = NearImages == null ? null : new(NearImages),
+                MiddleImages = MiddleImages == null ? null : new(MiddleImages),
+                FarImages = FarImages == null ? null : new(FarImages),
+            };
     }
 }

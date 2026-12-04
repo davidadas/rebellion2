@@ -1,5 +1,5 @@
 using System;
-using Rebellion.Content;
+using System.Collections.Generic;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
 
@@ -16,14 +16,12 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="config">The authored battle support configuration.</param>
         /// <param name="game">The campaign supplying persisted setup and active faction identity.</param>
-        /// <param name="tacticalCombat">The shared authored faction-index map.</param>
         /// <param name="profile">The selected complete profile, or null when resolution fails.</param>
         /// <param name="factions">The campaign factions in authored tactical order.</param>
         /// <returns>True when the exact saved context has a complete profile.</returns>
         internal static bool TryResolveProfile(
             this GameConfig.SpaceCombatSupportConfig config,
             GameRoot game,
-            TacticalCombatDefinition tacticalCombat,
             out GameConfig.SpaceCombatSupportProfile profile,
             out (Faction First, Faction Second) factions
         )
@@ -34,7 +32,7 @@ namespace Rebellion.Gameplay
                 game?.Summary == null
                 || game.Metadata == null
                 || !TryResolveFactionIDs(
-                    tacticalCombat,
+                    game.Config?.Combat?.SpaceCombat?.ClassicFactionIDs,
                     out string firstFactionID,
                     out string secondFactionID
                 )
@@ -68,37 +66,27 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Resolves each configured strategic side from its unique authored tactical index.
+        /// Resolves the two distinct faction IDs used by classic support profiles.
         /// </summary>
-        /// <param name="definition">The shared faction-index definition.</param>
-        /// <param name="firstFactionID">The faction bound to index zero.</param>
-        /// <param name="secondFactionID">The faction bound to index one.</param>
-        /// <returns>True when both indices have distinct, unambiguous faction identities.</returns>
+        /// <param name="classicFactions">The factions in their classic registration order.</param>
+        /// <param name="firstFactionID">The first configured faction.</param>
+        /// <param name="secondFactionID">The second configured faction.</param>
+        /// <returns>Whether both distinct identities were supplied.</returns>
         private static bool TryResolveFactionIDs(
-            TacticalCombatDefinition definition,
+            IReadOnlyList<string> classicFactions,
             out string firstFactionID,
             out string secondFactionID
         )
         {
             firstFactionID = null;
             secondFactionID = null;
-            if (definition?.Factions == null)
+            if (classicFactions?.Count != 2)
                 return false;
 
-            foreach (TacticalCombatFactionDefinition faction in definition.Factions)
-            {
-                if (faction == null || string.IsNullOrEmpty(faction.FactionInstanceID))
-                    return false;
-                if (faction.FactionIndex == 0 && firstFactionID == null)
-                    firstFactionID = faction.FactionInstanceID;
-                else if (faction.FactionIndex == 1 && secondFactionID == null)
-                    secondFactionID = faction.FactionInstanceID;
-                else
-                    return false;
-            }
-
-            return firstFactionID != null
-                && secondFactionID != null
+            firstFactionID = classicFactions[0];
+            secondFactionID = classicFactions[1];
+            return !string.IsNullOrEmpty(firstFactionID)
+                && !string.IsNullOrEmpty(secondFactionID)
                 && firstFactionID != secondFactionID;
         }
 

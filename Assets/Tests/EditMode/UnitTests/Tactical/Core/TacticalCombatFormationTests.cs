@@ -1,7 +1,6 @@
 using System;
 using System.Numerics;
 using NUnit.Framework;
-using Rebellion.Content;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Results;
 using Rebellion.Game.Units;
@@ -382,12 +381,7 @@ namespace Rebellion.Tests.Tactical
                     Maneuverability = 2,
                 }
             );
-            TacticalCombatDeployment.InitializeUnit(
-                unit,
-                new TacticalCombatUnitDefinition(),
-                CombatSide.Attacker,
-                index
-            );
+            TacticalCombatDeployment.InitializeUnit(unit, CombatSide.Attacker, index);
             return unit;
         }
 
@@ -405,12 +399,7 @@ namespace Rebellion.Tests.Tactical
                     CurrentHullStrength = 100,
                 }
             );
-            TacticalCombatDeployment.InitializeUnit(
-                unit,
-                new TacticalCombatUnitDefinition(),
-                CombatSide.Attacker,
-                1
-            );
+            TacticalCombatDeployment.InitializeUnit(unit, CombatSide.Attacker, 1);
             return unit;
         }
 

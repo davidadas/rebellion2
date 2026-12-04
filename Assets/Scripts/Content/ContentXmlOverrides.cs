@@ -597,6 +597,14 @@ public static class ContentXmlOverrides
             "Planet" or "GameEvent" or "Faction" or "MessageDefinition" => "InstanceID",
             "FactionTheme" => "FactionInstanceID",
             "Trait" => "ID",
+            "Hardpoint"
+            or "SublightEngine"
+            or "Engine"
+            or "Hyperdrive"
+            or "ShieldGenerator"
+            or "StarfighterBay"
+            or "GravityWellGenerator"
+            or "DockingPort" => "ComponentID",
             "Entry" => "Key",
             _ => null,
         };

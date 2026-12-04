@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using System.Numerics;
 using Rebellion.Game.Encyclopedia;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.ShipComponents;
@@ -165,7 +166,40 @@ namespace Rebellion.Game.Units
         private int? _hyperdriveCount;
 
         public CapitalShipSystemDamage SystemDamage { get; set; } = new CapitalShipSystemDamage();
-        public CapitalShipGeometry PhysicalGeometry { get; set; }
+
+        [PersistableIgnore]
+        public ShipModel Model { get; set; }
+
+        public ComponentBounds Bounds { get; set; }
+
+        [PersistableReadAlias("Collision")]
+        public MovementCollision MovementCollision { get; set; }
+
+        private float? _legacyMaximumTurnRate;
+
+        [PersistableMember(Name = "PhysicalGeometry")]
+        [PersistableIgnore]
+        [SuppressMessage("Roslynator", "RCS1213", Justification = "Reads older ship geometry.")]
+        private CapitalShipGeometry LegacyPhysicalGeometry
+        {
+            get => null;
+            set
+            {
+                if (value == null)
+                    return;
+
+                Bounds ??= new ComponentBounds
+                {
+                    Size = new Vector3(value.HullWidth, value.HullHeight, value.HullDepth),
+                };
+                MovementCollision ??= new MovementCollision
+                {
+                    Diameter = value.CollisionRadius * 2,
+                    Height = value.HalfHeight * 2,
+                };
+                ApplyLegacyTurnRate(value.MaximumTurnRate);
+            }
+        }
         public ShipFlight Flight { get; set; }
 
         [PersistableMember(Name = "Components")]
@@ -212,14 +246,14 @@ namespace Rebellion.Game.Units
             }
         }
 
-        [PersistableMember(Name = nameof(Engine))]
+        [PersistableMember(Name = "Engine")]
         [PersistableIgnore]
         [SuppressMessage(
             "Roslynator",
             "RCS1213",
             Justification = "Reads older ship content and saves."
         )]
-        private Engine LegacyEngine
+        private SublightEngine LegacyEngine
         {
             get => null;
             set => ReadLegacyComponent(value);
@@ -265,9 +299,9 @@ namespace Rebellion.Game.Units
         }
 
         [PersistableIgnore]
-        public Engine Engine
+        public SublightEngine SublightEngine
         {
-            get => GetFirstComponent<Engine>();
+            get => GetFirstComponent<SublightEngine>();
             set => SetFirstComponent(value);
         }
 
@@ -383,7 +417,7 @@ namespace Rebellion.Game.Units
         [SuppressMessage("Roslynator", "RCS1213", Justification = "Used by the game serializer.")]
         private int? LegacySublightSpeed
         {
-            get => Engine == null ? _sublightSpeed : null;
+            get => SublightEngine == null ? _sublightSpeed : null;
             set => _sublightSpeed = value.GetValueOrDefault();
         }
 
@@ -393,7 +427,7 @@ namespace Rebellion.Game.Units
         [SuppressMessage("Roslynator", "RCS1213", Justification = "Used by the game serializer.")]
         private int? LegacyManeuverability
         {
-            get => Engine == null ? _maneuverability : null;
+            get => SublightEngine == null ? _maneuverability : null;
             set => _maneuverability = value.GetValueOrDefault();
         }
 
@@ -587,10 +621,10 @@ namespace Rebellion.Game.Units
         [PersistableIgnore]
         public int SublightSpeed
         {
-            get => Engine?.SublightSpeed ?? _sublightSpeed;
+            get => SublightEngine?.SublightSpeed ?? _sublightSpeed;
             set
             {
-                if (Engine is { } engine)
+                if (SublightEngine is { } engine)
                     engine.SublightSpeed = value;
                 _sublightSpeed = value;
             }
@@ -599,10 +633,10 @@ namespace Rebellion.Game.Units
         [PersistableIgnore]
         public int Maneuverability
         {
-            get => Engine?.Maneuverability ?? _maneuverability;
+            get => SublightEngine?.Maneuverability ?? _maneuverability;
             set
             {
-                if (Engine is { } engine)
+                if (SublightEngine is { } engine)
                     engine.Maneuverability = value;
                 _maneuverability = value;
             }
@@ -756,15 +790,27 @@ namespace Rebellion.Game.Units
         }
 
         /// <summary>
+        /// Restores a turn cap from older ship content when the engine supplies no cap.
+        /// </summary>
+        /// <param name="rate">The legacy maximum turn rate.</param>
+        internal void ApplyLegacyTurnRate(float? rate)
+        {
+            _legacyMaximumTurnRate ??= rate;
+            if (SublightEngine != null)
+                SublightEngine.MaximumTurnRate ??= _legacyMaximumTurnRate;
+        }
+
+        /// <summary>
         /// Installs any missing equipment from legacy flat ship ratings.
         /// </summary>
         internal void InstallLegacyEquipment()
         {
-            Engine ??= new Engine
+            SublightEngine ??= new SublightEngine
             {
                 SublightSpeed = _sublightSpeed,
                 Maneuverability = _maneuverability,
             };
+            SublightEngine.MaximumTurnRate ??= _legacyMaximumTurnRate;
             ShieldGenerator ??= new ShieldGenerator
             {
                 Capacity = _maxShieldStrength,
@@ -931,7 +977,10 @@ namespace Rebellion.Game.Units
             copy.MaxShieldStrength = MaxShieldStrength;
             copy.ShieldRechargeRate = ShieldRechargeRate;
             copy._hyperdriveCount = _hyperdriveCount;
-            copy.PhysicalGeometry = PhysicalGeometry?.CreateCopy();
+            copy.Model = Model?.CreateCopy();
+            copy.Bounds = Bounds?.CreateCopy();
+            copy.MovementCollision = MovementCollision?.CreateCopy();
+            copy._legacyMaximumTurnRate = _legacyMaximumTurnRate;
             copy.Flight = Flight?.CreateCopy();
             copy.FlightPaths = FlightPaths?.ConvertAll(path => path.CreateCopy());
             copy.SystemDamage = SystemDamage?.CreateCopy() ?? new CapitalShipSystemDamage();

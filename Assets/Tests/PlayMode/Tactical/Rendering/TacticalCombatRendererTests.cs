@@ -44,6 +44,9 @@ namespace Rebellion.Tests.Tactical.Rendering
         private TacticalCombatController controller;
         private TacticalCombatView view;
         private ContentPack _pack;
+        private FactionThemeLibrary _themes;
+        private SpaceCombatPresentation _presentation => _pack.GameData.SpaceCombatPresentation;
+        private string _planetIconPath => _presentation.Environments[1].PlanetIconPath;
         private ContentAssets assets;
         private ContentModelCache models;
         private readonly Dictionary<
@@ -62,6 +65,7 @@ namespace Rebellion.Tests.Tactical.Rendering
             if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
                 Assert.Ignore("Tactical render targets require a graphics device.");
             _pack = ContentPackLoader.OpenActive();
+            _themes = new FactionThemeLibrary(_pack.GameData.FactionThemes);
         }
 
         /// <summary>
@@ -338,6 +342,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 encounter.IsPaused = true;
                 CombatUnit target = encounter.GetUnit("ALCS008");
                 target.Unit.TypeID = "custom-ship";
+                ((CapitalShip)target.Unit).Model = null;
                 target.HullDimensions = new Vector3N(2, 3, 4);
                 target.Position = Vector3N.Zero;
                 UserInputSettings settings = new();
@@ -430,7 +435,10 @@ namespace Rebellion.Tests.Tactical.Rendering
                 TacticalCombatGroup firstFormation = encounter.GetRequestedGroup(first);
                 TacticalCombatGroup secondFormation = encounter.GetRequestedGroup(second);
                 foreach (CombatUnit unit in encounter.Units.Where(unit => !unit.IsFighter))
+                {
                     unit.Unit.TypeID = "custom-ship";
+                    ((CapitalShip)unit.Unit).Model = null;
+                }
 
                 yield return PrepareController(encounter, new PresentationDriver(encounter));
                 Canvas.ForceUpdateCanvases();
@@ -545,6 +553,7 @@ namespace Rebellion.Tests.Tactical.Rendering
             TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
             CombatUnit unit = encounter.GetUnit("ALCS008");
             unit.Unit.TypeID = "custom-ship";
+            ((CapitalShip)unit.Unit).Model = null;
             unit.HullDimensions = new Vector3N(2, 3, 4);
 
             yield return PrepareRenderer(encounter);
@@ -574,7 +583,13 @@ namespace Rebellion.Tests.Tactical.Rendering
                 _ => { },
                 CancellationToken.None
             );
-            Task preparation = controller.PrepareAsync(models, assets);
+            Task preparation = controller.PrepareAsync(
+                models,
+                assets,
+                _themes.GetTheme,
+                _presentation,
+                _planetIconPath
+            );
             while (!preparation.IsCompleted)
                 yield return null;
             preparation.GetAwaiter().GetResult();
@@ -598,8 +613,9 @@ namespace Rebellion.Tests.Tactical.Rendering
                     .localPosition
             );
             Texture2D expectedPaletteTexture = assets.GetTexture(
-                encounter
-                    .Environment.TextureOverrides.Single(item => item.TextureName == "GUNSHIP.BMP")
+                _presentation
+                    .Environments[1]
+                    .TextureOverrides.Single(item => item.TextureName == "GUNSHIP.BMP")
                     .ImagePath
             );
             Assert.IsTrue(
@@ -713,12 +729,9 @@ namespace Rebellion.Tests.Tactical.Rendering
                 guest.SynchronizedCommandRequested += commands.Add;
                 PresentationDriver driver = new(guest);
                 yield return PrepareController(guest, driver);
-                string framePath = guest
-                    .Definition.HudImages.Concat(
-                        guest
-                            .Definition.Factions.Single(faction => faction.FactionIndex == 1)
-                            .HudImages
-                    )
+                string framePath = _themes
+                    .GetTheme(null)
+                    .SpaceCombatHud.Concat(_themes.GetTheme("FNEMP1").SpaceCombatHud)
                     .Last(image => image.Key == "frame")
                     .Path;
                 RawImage frame = view.GetComponentsInChildren<RawImage>(true)
@@ -877,7 +890,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 CombatUnit unit = guest.GetUnit(departing.InstanceID);
                 TacticalCombatDeparturePose expected = TacticalCombatDeparturePose.Evaluate(
                     unit.Index,
-                    guest.Definition.FindUnit(unit.TypeID).PresentationIndex,
+                    TacticalCombatInspection.GetPresentationIndex(unit),
                     unit.Position,
                     guest.GetSide(unit.Side).Forward,
                     1100
@@ -977,7 +990,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 TacticalCombatDeparturePose expectedDeparture =
                     TacticalCombatDeparturePose.Evaluate(
                         leaving.Index,
-                        guest.Definition.FindUnit(leaving.TypeID).PresentationIndex,
+                        TacticalCombatInspection.GetPresentationIndex(leaving),
                         leaving.Position,
                         guest.GetSide(leaving.Side).Forward,
                         1200
@@ -1169,9 +1182,7 @@ namespace Rebellion.Tests.Tactical.Rendering
 
             Assert.AreSame(
                 assets.GetTexture(
-                    encounter
-                        .Definition.Units.Single(item => item.UnitTypeID == fighter.TypeID)
-                        .FighterSprites.MiddleImages[
+                    ((Starfighter)fighter.Unit).Sprites.MiddleImages[
                         encounter.GetRequestedGroup(fighter).FighterCategory
                     ]
                 ),
@@ -1195,7 +1206,13 @@ namespace Rebellion.Tests.Tactical.Rendering
                 _ => { },
                 CancellationToken.None
             );
-            Task preparation = controller.PrepareAsync(models, assets);
+            Task preparation = controller.PrepareAsync(
+                models,
+                assets,
+                _themes.GetTheme,
+                _presentation,
+                _planetIconPath
+            );
             while (!preparation.IsCompleted)
                 yield return null;
             preparation.GetAwaiter().GetResult();
@@ -1222,7 +1239,10 @@ namespace Rebellion.Tests.Tactical.Rendering
             Image pause = view.transform.Find("Canvas/Frame/Pause").GetComponent<Image>();
             Assert.AreSame(
                 assets.GetSprite(
-                    encounter.Definition.HudImages.Single(item => item.Key == "pause-down").Path
+                    _themes
+                        .GetTheme(null)
+                        .SpaceCombatHud.Single(item => item.Key == "pause-down")
+                        .Path
                 ),
                 pause.sprite
             );
@@ -1303,7 +1323,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 0
             );
 
-            float scale = _pack.GameData.TacticalCombat.FindUnit(source.TypeID).ModelScale;
+            float scale = ((CapitalShip)source.Unit).Model.Scale;
             Transform[] objects = view.Renderer.GetComponentsInChildren<Transform>(true);
             Transform root = objects.Single(item => item.name == source.InstanceID);
             Transform beam = objects.Single(item => item.name == "Weapon beam");
@@ -1701,8 +1721,9 @@ namespace Rebellion.Tests.Tactical.Rendering
             Transform panel = view.transform.Find("Canvas/Frame/Right panel");
             RawImage preview = panel.Find("Object preview").GetComponent<RawImage>();
             string imageKey = "unit-preview-" + details.PreviewIndex.Value;
-            string imagePath = encounter
-                .Definition.HudImages.Single(image => image.Key == imageKey)
+            string imagePath = _themes
+                .GetTheme(null)
+                .SpaceCombatHud.Single(image => image.Key == imageKey)
                 .Path;
             Assert.AreSame(assets.GetTexture(imagePath), preview.texture);
             Assert.AreEqual(
@@ -1745,10 +1766,10 @@ namespace Rebellion.Tests.Tactical.Rendering
             );
             CapitalShip ship = (CapitalShip)unit.Unit;
             view.PrepareArtwork(
-                encounter.Definition,
-                new TacticalCombatFactionDefinition
+                _themes.GetTheme(null),
+                new FactionTheme
                 {
-                    HudImages = new()
+                    SpaceCombatHud = new()
                     {
                         new()
                         {
@@ -2132,7 +2153,7 @@ namespace Rebellion.Tests.Tactical.Rendering
             Vector3N position = unit.Position;
             TacticalCombatDeparturePose expected = TacticalCombatDeparturePose.Evaluate(
                 unit.Index,
-                encounter.Definition.FindUnit(unit.TypeID).PresentationIndex,
+                TacticalCombatInspection.GetPresentationIndex(unit),
                 position,
                 encounter.GetSide(unit.Side).Forward,
                 unit.HyperspaceMilliseconds
@@ -2655,10 +2676,9 @@ namespace Rebellion.Tests.Tactical.Rendering
                 .Renderer.GetComponentsInChildren<MeshRenderer>(true)
                 .Single(renderer => renderer.name == "Lock");
             Assert.IsTrue(loop.enabled);
-            TacticalCombatEffectDefinition definition =
-                _pack.GameData.TacticalCombat.Effects.Single(effect =>
-                    effect.Kind == TacticalCombatEffectKind.TractorRestraint
-                );
+            TacticalCombatEffectDefinition definition = _presentation.Effects.Single(effect =>
+                effect.Kind == TacticalCombatEffectKind.TractorRestraint
+            );
             Assert.AreSame(
                 assets.GetTexture(definition.FramePaths[0]),
                 loop.sharedMaterial.mainTexture
@@ -2694,10 +2714,9 @@ namespace Rebellion.Tests.Tactical.Rendering
                 .Where(renderer => renderer.name == "Lock")
                 .ToArray();
             Assert.IsNotEmpty(loops);
-            TacticalCombatEffectDefinition definition =
-                _pack.GameData.TacticalCombat.Effects.Single(effect =>
-                    effect.Kind == TacticalCombatEffectKind.GravityLock
-                );
+            TacticalCombatEffectDefinition definition = _presentation.Effects.Single(effect =>
+                effect.Kind == TacticalCombatEffectKind.GravityLock
+            );
             Assert.IsTrue(
                 loops.All(renderer =>
                     renderer.enabled
@@ -3149,7 +3168,13 @@ namespace Rebellion.Tests.Tactical.Rendering
                 inputManager: view.gameObject.AddComponent<InputManager>(),
                 inputSettings: inputSettings
             );
-            Task preparation = controller.PrepareAsync(models, assets);
+            Task preparation = controller.PrepareAsync(
+                models,
+                assets,
+                _themes.GetTheme,
+                _presentation,
+                _planetIconPath
+            );
             while (!preparation.IsCompleted)
                 yield return null;
             preparation.GetAwaiter().GetResult();
@@ -3255,7 +3280,9 @@ namespace Rebellion.Tests.Tactical.Rendering
                 assets,
                 CancellationToken.None,
                 videoSettings,
-                GetReplicaPlayback(encounter)
+                GetReplicaPlayback(encounter),
+                _presentation,
+                _planetIconPath
             );
             while (!preparation.IsCompleted)
                 yield return null;
@@ -3298,12 +3325,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 ship.HasGravityWell = false;
                 ship.GetHardpoints().Clear();
                 CombatUnit unit = CombatUnit.Create(ship);
-                TacticalCombatDeployment.InitializeUnit(
-                    unit,
-                    catalog.TacticalCombat.FindUnit(ship.TypeID),
-                    side,
-                    units.Count + 1
-                );
+                TacticalCombatDeployment.InitializeUnit(unit, side, units.Count + 1);
                 unit.Position = CreateSide(side).Forward * -50;
                 unit.Heading = CreateSide(side).Forward;
                 unit.DesiredHeading = CreateSide(side).Forward;
@@ -3323,8 +3345,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 100,
                 random,
                 TacticalCombatPlanner.Attach,
-                catalog.TacticalCombat,
-                catalog.TacticalCombat.Environments[1],
+                catalog.SpaceCombatAudio,
                 new TacticalCombatSceneryRandom(random, () => 1)
             );
         }
@@ -3346,8 +3367,6 @@ namespace Rebellion.Tests.Tactical.Rendering
             bool? gravityWell = null
         )
         {
-            Dictionary<string, TacticalCombatUnitDefinition> definitions =
-                catalog.TacticalCombat.Units.ToDictionary(item => item.UnitTypeID);
             List<CombatUnit> units = new();
             foreach (string type in new[] { "ALCS008", "CSEM006", "CSEM015", "CSAL009" })
             {
@@ -3362,13 +3381,9 @@ namespace Rebellion.Tests.Tactical.Rendering
                     type == "ALCS008" || allCapitalsPlayer
                         ? CombatSide.Attacker
                         : CombatSide.Defender;
+                ship.OwnerInstanceID = side == CombatSide.Attacker ? "FNALL1" : "FNEMP1";
                 CombatUnit unit = CombatUnit.Create(ship);
-                TacticalCombatDeployment.InitializeUnit(
-                    unit,
-                    definitions[type],
-                    side,
-                    units.Count + 1
-                );
+                TacticalCombatDeployment.InitializeUnit(unit, side, units.Count + 1);
                 unit.Position = new Vector3N(
                     type == "ALCS008" ? -12 : 12,
                     0,
@@ -3380,11 +3395,11 @@ namespace Rebellion.Tests.Tactical.Rendering
             Starfighter fighter = (Starfighter)
                 catalog.Starfighters.Single(item => item.TypeID == "SFAL01").CreateCopy();
             fighter.InstanceID = "fighter";
+            fighter.OwnerInstanceID = "FNALL1";
             fighter.CurrentSquadronSize = fighter.MaxSquadronSize;
             CombatUnit fighterUnit = CombatUnit.Create(fighter);
             TacticalCombatDeployment.InitializeUnit(
                 fighterUnit,
-                definitions[fighter.TypeID],
                 CombatSide.Attacker,
                 units.Count + 1
             );
@@ -3411,8 +3426,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 100,
                 random,
                 TacticalCombatPlanner.Attach,
-                catalog.TacticalCombat,
-                catalog.TacticalCombat.Environments[1],
+                catalog.SpaceCombatAudio,
                 new TacticalCombatSceneryRandom(random, () => 1)
             );
         }

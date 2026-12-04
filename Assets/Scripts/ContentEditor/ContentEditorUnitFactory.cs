@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Xml.Linq;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Util.Serialization;
 
@@ -89,6 +90,7 @@ internal static class ContentEditorUnitFactory
                     new XElement(nameof(Starfighter.BackgroundImagePath)),
                     new XElement("MaxSquadronSize", 1),
                     new XElement("CurrentSquadronSize", 1),
+                    new XElement("Components", new XElement("Hardpoints")),
                     Zeroes(
                         nameof(Starfighter.DetectionRating),
                         nameof(Starfighter.Bombardment),
@@ -97,12 +99,6 @@ internal static class ContentEditorUnitFactory
                         nameof(Starfighter.HyperdriveCount),
                         nameof(Starfighter.SublightSpeed),
                         nameof(Starfighter.Agility),
-                        nameof(Starfighter.LaserCannon),
-                        nameof(Starfighter.IonCannon),
-                        nameof(Starfighter.Torpedoes),
-                        nameof(Starfighter.LaserRange),
-                        nameof(Starfighter.IonRange),
-                        nameof(Starfighter.TorpedoRange),
                         nameof(Starfighter.UprisingDefense)
                     )
                 );
@@ -113,14 +109,8 @@ internal static class ContentEditorUnitFactory
                     new XElement("MaxHullStrength", 1),
                     new XElement("CurrentHullStrength", 1),
                     Zeroes(
-                        nameof(CapitalShip.MaxShieldStrength),
-                        nameof(CapitalShip.ShieldRechargeRate),
                         nameof(CapitalShip.DamageControl),
-                        nameof(CapitalShip.Hyperdrive),
                         nameof(CapitalShip.HyperdriveCount),
-                        nameof(CapitalShip.SublightSpeed),
-                        nameof(CapitalShip.Maneuverability),
-                        nameof(CapitalShip.StarfighterCapacity),
                         nameof(CapitalShip.RegimentCapacity),
                         nameof(CapitalShip.DetectionRating),
                         nameof(CapitalShip.WeaponRecharge),
@@ -130,11 +120,21 @@ internal static class ContentEditorUnitFactory
                         nameof(CapitalShip.SectorSuppression),
                         nameof(CapitalShip.UprisingDefense)
                     ),
-                    new XElement("HasGravityWell", false),
                     new XElement("CanDestroyPlanets", false),
                     new XElement("Roles"),
                     new XElement("ShipNamePoolID"),
-                    new XElement("Hardpoints")
+                    new XElement(
+                        "Components",
+                        new XElement(
+                            nameof(SublightEngine),
+                            new XAttribute(nameof(ShipComponent.ComponentID), "sublight-engine-1"),
+                            Zeroes(
+                                nameof(SublightEngine.SublightSpeed),
+                                nameof(SublightEngine.Maneuverability)
+                            )
+                        ),
+                        new XElement("Hardpoints")
+                    )
                 );
                 break;
             case "Regiment":

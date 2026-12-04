@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Rebellion.Util.Serialization;
 
 namespace Rebellion.Game.Units
@@ -18,11 +19,50 @@ namespace Rebellion.Game.Units
         public float HullHeight { get; set; }
         public float HullDepth { get; set; }
         public float MaximumTurnRate { get; set; }
+    }
+
+    /// <summary>
+    /// Describes the cylinder used for capital ship movement collisions.
+    /// </summary>
+    [PersistableObject]
+    public sealed class MovementCollision
+    {
+        internal const float DefaultDiameter = 7.20000028f;
+        internal const float DefaultHeight = 6f;
+
+        public float Diameter { get; set; } = DefaultDiameter;
+        public float Height { get; set; } = DefaultHeight;
+
+        [PersistableMember(Name = "Radius")]
+        [PersistableIgnore]
+        [SuppressMessage(
+            "Roslynator",
+            "RCS1213",
+            Justification = "Reads saved movement cylinders."
+        )]
+        private float LegacyRadius
+        {
+            get => Diameter / 2;
+            set => Diameter = value * 2;
+        }
+
+        [PersistableMember(Name = "HalfHeight")]
+        [PersistableIgnore]
+        [SuppressMessage(
+            "Roslynator",
+            "RCS1213",
+            Justification = "Reads saved movement cylinders."
+        )]
+        private float LegacyHalfHeight
+        {
+            get => Height / 2;
+            set => Height = value * 2;
+        }
 
         /// <summary>
-        /// Copies the ship's hull dimensions and maneuver limit.
+        /// Copies the movement cylinder with the ship.
         /// </summary>
-        /// <returns>The independent physical definition.</returns>
-        internal CapitalShipGeometry CreateCopy() => (CapitalShipGeometry)MemberwiseClone();
+        /// <returns>The ship's independent collision dimensions.</returns>
+        internal MovementCollision CreateCopy() => (MovementCollision)MemberwiseClone();
     }
 }

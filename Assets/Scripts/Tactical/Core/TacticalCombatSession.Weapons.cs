@@ -125,6 +125,7 @@ namespace Rebellion.Tactical
         /// <param name="source">Firing unit.</param>
         /// <param name="group">Group supplying target priorities.</param>
         /// <param name="mount">Mount preparing to fire.</param>
+        /// <param name="requireRange">Whether acquisition requires the target to be within weapon range.</param>
         /// <returns>The target that the mount can engage, if any.</returns>
         private static CombatUnit SelectWeaponTarget(
             CombatUnit source,
@@ -147,6 +148,7 @@ namespace Rebellion.Tactical
         /// <param name="source">Firing unit.</param>
         /// <param name="target">Proposed target.</param>
         /// <param name="mount">Mount whose aim is being checked.</param>
+        /// <param name="requireRange">Whether acquisition requires the target to be within weapon range.</param>
         /// <returns>Whether the mount can fire at the target.</returns>
         private static bool CanAimAt(
             CombatUnit source,

@@ -1,5 +1,6 @@
 using Rebellion.Game.Combat;
 using Rebellion.Game.ShipComponents;
+using Rebellion.Game.Units;
 using Rebellion.UI;
 using UnityEngine;
 using TacticalCombatEffectKind = global::Rebellion.Content.TacticalCombatEffectKind;
@@ -40,7 +41,7 @@ namespace Rebellion.Tactical.Rendering
             _effects.ShowShot(
                 shot,
                 factionIndex,
-                GetUnitDefinition(shot.Target)?.SplitTurbolaserBeams == true
+                shot.Target.Unit is CapitalShip { Model.SplitTurbolaserBeams: true }
             );
 
         /// <summary>

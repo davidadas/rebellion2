@@ -26,22 +26,20 @@ namespace Rebellion.Gameplay
         private readonly Action<TacticalCombatSession> _attachAutomation;
         private readonly Func<LinearCongruentialRandomProvider> _createRandom;
         private readonly Func<DateTimeOffset> _localClock;
-        private readonly TacticalCombatDefinition _definition;
-        private readonly Dictionary<string, TacticalCombatUnitDefinition> _definitions;
-        private readonly Dictionary<string, TacticalCombatFactionDefinition> _factions;
+        private readonly SpaceCombatAudio _audio;
 
         /// <summary>
-        /// Creates the battle-entry boundary for the active campaign and tactical definitions.
+        /// Creates the battle-entry boundary for the active campaign and combat audio banks.
         /// </summary>
         /// <param name="game">The active campaign graph.</param>
-        /// <param name="definition">The selected tactical combat definitions.</param>
+        /// <param name="audio">The composed space combat sound and voice banks.</param>
         /// <param name="queries">The campaign encounter and departure queries.</param>
         /// <param name="attachAutomation">Attaches the configured tactical AI after the encounter is constructed.</param>
         /// <param name="createRandom">An optional replay stream factory; live battles capture the entry clock.</param>
         /// <param name="localClock">The platform's local clock, acquired only when scenery first needs a random position.</param>
         public TacticalCombatFactory(
             GameRoot game,
-            TacticalCombatDefinition definition,
+            SpaceCombatAudio audio,
             SpaceCombatQueries queries,
             Action<TacticalCombatSession> attachAutomation,
             Func<LinearCongruentialRandomProvider> createRandom = null,
@@ -59,15 +57,7 @@ namespace Rebellion.Gameplay
                 );
             _localClock = localClock ?? (() => DateTimeOffset.Now);
             this._queries = queries ?? throw new ArgumentNullException(nameof(queries));
-            _definition = definition ?? throw new ArgumentNullException(nameof(definition));
-            _definitions = _definition.Units.ToDictionary(
-                unit => unit.UnitTypeID,
-                StringComparer.Ordinal
-            );
-            _factions = _definition.Factions.ToDictionary(
-                faction => faction.FactionInstanceID,
-                StringComparer.Ordinal
-            );
+            _audio = audio ?? throw new ArgumentNullException(nameof(audio));
         }
 
         internal sealed class EncounterRoster
@@ -78,8 +68,7 @@ namespace Rebellion.Gameplay
             internal IReadOnlyList<(
                 BaseSceneNode Source,
                 CombatSide Side,
-                int Index,
-                TacticalCombatUnitDefinition Definition
+                int Index
             )> Units { get; }
             internal IReadOnlyList<string> PersonnelHostIDs { get; }
 
@@ -95,12 +84,7 @@ namespace Rebellion.Gameplay
                 Planet planet,
                 EncounterSide attacker,
                 EncounterSide defender,
-                IReadOnlyList<(
-                    BaseSceneNode Source,
-                    CombatSide Side,
-                    int Index,
-                    TacticalCombatUnitDefinition Definition
-                )> units,
+                IReadOnlyList<(BaseSceneNode Source, CombatSide Side, int Index)> units,
                 IReadOnlyList<string> personnelHostIDs
             )
             {
@@ -115,27 +99,30 @@ namespace Rebellion.Gameplay
         internal sealed class EncounterSide
         {
             internal CombatSide Side { get; }
-            internal TacticalCombatFactionDefinition Faction { get; }
+            internal int FactionIndex { get; }
             internal IReadOnlyList<Fleet> Fleets { get; }
-            internal string OwnerID => Faction.FactionInstanceID;
+            internal string OwnerID { get; }
             internal int LastRegistrationIndex { get; private set; }
 
             /// <summary>
             /// Captures one faction and starts its tactical registration range.
             /// </summary>
             /// <param name="side">The side identified by the encounter.</param>
-            /// <param name="faction">The faction providing the side's registration range.</param>
+            /// <param name="ownerID">The campaign faction taking this side.</param>
+            /// <param name="factionIndex">The classic registration slot for this faction.</param>
             /// <param name="fleets">The campaign fleets participating on this side.</param>
             internal EncounterSide(
                 CombatSide side,
-                TacticalCombatFactionDefinition faction,
+                string ownerID,
+                int factionIndex,
                 IReadOnlyList<Fleet> fleets
             )
             {
                 Side = side;
-                Faction = faction;
+                OwnerID = ownerID;
+                FactionIndex = factionIndex;
                 Fleets = fleets;
-                LastRegistrationIndex = faction.FactionIndex * 1000000;
+                LastRegistrationIndex = factionIndex * 1000000;
             }
 
             /// <summary>
@@ -223,9 +210,8 @@ namespace Rebellion.Gameplay
         /// Rebuilds tactical execution around the saved participant objects and pending work.
         /// </summary>
         /// <param name="battle">The saved encounter.</param>
-        /// <param name="planet">The system where the encounter is taking place.</param>
         /// <returns>The encounter ready to present in its paused state.</returns>
-        internal TacticalCombatSession Resume(ActiveBattle battle, Planet planet)
+        internal TacticalCombatSession Resume(ActiveBattle battle)
         {
             ActiveBattle.ResumeState state = battle.Resume;
             Dictionary<string, CombatUnit> byID = battle.Combatants.ToDictionary(
@@ -244,10 +230,7 @@ namespace Rebellion.Gameplay
                 state.BattleDepth,
                 random,
                 _attachAutomation,
-                _definition,
-                _definition.Environments.FirstOrDefault(environment =>
-                    environment.PlanetIconPath == planet.PlanetIconPath
-                ),
+                _audio,
                 new TacticalCombatSceneryRandom(
                     random,
                     () => TacticalCombatSeed.FromClock(_localClock()),
@@ -282,17 +265,12 @@ namespace Rebellion.Gameplay
                 { attacker.OwnerID, attacker },
                 { defender.OwnerID, defender },
             };
-            if (attacker.Faction.FactionIndex == defender.Faction.FactionIndex)
+            if (attacker.FactionIndex == defender.FactionIndex)
                 throw new InvalidDataException(
                     "Opposing factions require distinct tactical registration indexes."
                 );
             List<string> personnelHostInstanceIDs = new();
-            List<(
-                BaseSceneNode Source,
-                CombatSide Side,
-                int Index,
-                TacticalCombatUnitDefinition Definition
-            )> units = new();
+            List<(BaseSceneNode Source, CombatSide Side, int Index)> units = new();
             CapitalShip construction = GetConstructionStation(planet);
             EncounterSide constructionSide = null;
             if (construction?.OwnerInstanceID != null)
@@ -361,16 +339,12 @@ namespace Rebellion.Gameplay
 
             void RegisterUnit(BaseSceneNode unit, EncounterSide side, int index)
             {
-                _definitions.TryGetValue(
-                    unit.TypeID ?? string.Empty,
-                    out TacticalCombatUnitDefinition definition
-                );
-                units.Add((unit, side.Side, index, definition));
+                units.Add((unit, side.Side, index));
             }
         }
 
         /// <summary>
-        /// Resolves the faction definition and participating campaign fleets for a side.
+        /// Resolves the classic registration slot and campaign fleets for a side.
         /// </summary>
         /// <param name="side">The side identified by the encounter.</param>
         /// <param name="ownerID">The campaign faction's instance ID.</param>
@@ -382,15 +356,13 @@ namespace Rebellion.Gameplay
             IReadOnlyList<string> fleetIDs
         )
         {
-            if (string.IsNullOrEmpty(ownerID) || !_factions.TryGetValue(ownerID, out var faction))
+            List<string> classicFactions = _game.Config.Combat.SpaceCombat.ClassicFactionIDs;
+            int factionIndex = classicFactions.IndexOf(ownerID);
+            if (string.IsNullOrEmpty(ownerID) || classicFactions.Count != 2 || factionIndex < 0)
                 throw new InvalidDataException(
                     $"Tactical deployment is missing for faction '{ownerID}'."
                 );
-            if (faction.FactionIndex is < 0 or > 1 || Math.Abs(faction.ForwardZ) != 1)
-                throw new InvalidDataException(
-                    $"Tactical deployment is invalid for faction '{ownerID}'."
-                );
-            return new EncounterSide(side, faction, _queries.GetFleets(fleetIDs));
+            return new EncounterSide(side, ownerID, factionIndex, _queries.GetFleets(fleetIDs));
         }
 
         /// <summary>
@@ -433,12 +405,7 @@ namespace Rebellion.Gameplay
                         + ship.GetChildren<Starfighter>()
                             .Count(SpaceCombatQueries.IsActiveStarfighter);
                 }
-                TacticalCombatDeployment.InitializeUnit(
-                    unit,
-                    participant.Definition,
-                    participant.Side,
-                    participant.Index
-                );
+                TacticalCombatDeployment.InitializeUnit(unit, participant.Side, participant.Index);
                 rosters[(int)participant.Side].Add(unit);
                 byID.Add(unit.InstanceID, unit);
             }
@@ -464,7 +431,7 @@ namespace Rebellion.Gameplay
                 EncounterSide entry = side == 0 ? roster.Attacker : roster.Defender;
                 EncounterSide opposingEntry = side == 0 ? roster.Defender : roster.Attacker;
                 List<CombatUnit> sideUnits = rosters[side];
-                Vector3 forward = new(0, 0, entry.Faction.ForwardZ);
+                Vector3 forward = new(0, 0, entry.FactionIndex == 0 ? 1 : -1);
                 TacticalCombatDeployment.PlaceUnits(sideUnits, forward, depth);
                 (Officer admiral, Officer commander) = SpaceCombatCommands.GetCommandOfficers(
                     entry.Fleets,
@@ -488,14 +455,14 @@ namespace Rebellion.Gameplay
                         : Math.Max(
                             (int)(
                                 (int)(distance / _game.Config.Movement.DistanceDivisor)
-                                * (long)_definition.WithdrawalDistancePercent
+                                * (long)_game.Config.Combat.SpaceCombat.WithdrawalDistancePercent
                                 / 100
                             ),
                             1
                         );
                 sides[side] = new TacticalCombatSide(
                     entry.Side,
-                    entry.Faction.FactionIndex,
+                    entry.FactionIndex,
                     forward,
                     withdrawal.CanWithdraw,
                     departureSeconds * 1000,
@@ -509,15 +476,7 @@ namespace Rebellion.Gameplay
                 foreach (CombatUnit unit in sideUnits)
                     unit.CommandBudget = sides[side].GetCommandBudget(unit.IsFighter);
                 int groupIndex = entry.LastRegistrationIndex;
-                TacticalCombatDeployment.CreateGroups(
-                    sideUnits,
-                    groups,
-                    forward,
-                    groupIndex,
-                    unit =>
-                        _definitions.GetValueOrDefault(unit.TypeID ?? string.Empty)?.FighterGroup
-                        ?? 0
-                );
+                TacticalCombatDeployment.CreateGroups(sideUnits, groups, forward, groupIndex);
             }
             groups.Sort(CompareGroupRegistration);
             LinearCongruentialRandomProvider random = seed.HasValue
@@ -532,10 +491,7 @@ namespace Rebellion.Gameplay
                 depth,
                 random,
                 _attachAutomation,
-                _definition,
-                _definition.Environments.FirstOrDefault(environment =>
-                    environment.PlanetIconPath == planet.PlanetIconPath
-                ),
+                _audio,
                 new TacticalCombatSceneryRandom(
                     random,
                     () =>
@@ -621,12 +577,17 @@ namespace Rebellion.Gameplay
                 return 0.9f;
             if (
                 planet.IsHeadquarters
-                    && _game
-                        .GetFactionByOwnerInstanceID(side.OwnerID)
-                        ?.Settings.Headquarters.IsMobile == true
-                || _definition.CriticalPlanetInstanceIDs.Contains(planet.InstanceID)
+                && _game.GetFactionByOwnerInstanceID(side.OwnerID)?.Settings.Headquarters.IsMobile
+                    == true
             )
                 return 0;
+            if (
+                _game.Config.Combat.SpaceCombat.DefendedPlanetRetreatRatios.TryGetValue(
+                    planet.InstanceID,
+                    out float ratio
+                )
+            )
+                return Math.Min(ratio, 0.9f);
             int own = GetStrategicFleetAttack(side.Fleets);
             int opposing = GetStrategicFleetAttack(opposingSide.Fleets);
             return Math.Min(opposing > 0 ? (float)own / opposing : own, 0.9f);

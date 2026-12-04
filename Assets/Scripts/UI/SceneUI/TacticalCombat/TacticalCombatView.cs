@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using Rebellion.Content;
 using Rebellion.Game.Combat;
 using Rebellion.Tactical.Rendering;
 using TMPro;
@@ -447,18 +446,14 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         /// <summary>
         /// Resolves the frame and image-button states through the selected content pack.
         /// </summary>
-        /// <param name="definition">The encounter's authored common images.</param>
+        /// <param name="neutral">The shared space combat artwork.</param>
         /// <param name="faction">The player's image overrides.</param>
         /// <param name="assets">The content owner retaining the loaded textures and sprites.</param>
-        public void PrepareArtwork(
-            TacticalCombatDefinition definition,
-            TacticalCombatFactionDefinition faction,
-            ContentAssets assets
-        )
+        public void PrepareArtwork(FactionTheme neutral, FactionTheme faction, ContentAssets assets)
         {
             _assets = assets ?? throw new ArgumentNullException(nameof(assets));
-            AddImages(definition.HudImages);
-            AddImages(faction.HudImages);
+            AddImages(neutral.SpaceCombatHud);
+            AddImages(faction.SpaceCombatHud);
             _frameImage.texture = Texture("frame");
             _frameImage.enabled = true;
             _objectHeader.enabled = true;

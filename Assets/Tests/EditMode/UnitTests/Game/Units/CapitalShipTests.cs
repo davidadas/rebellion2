@@ -216,7 +216,7 @@ namespace Rebellion.Tests.Game.Units
             XElement saved = XElement.Parse(SerializationHelper.Serialize(ship));
             XElement equipment = saved.Element("Components");
             Assert.IsNotNull(equipment);
-            Assert.AreEqual(3, (int)equipment.Element("Engine").Element("SublightSpeed"));
+            Assert.AreEqual(3, (int)equipment.Element("SublightEngine").Element("SublightSpeed"));
             Assert.AreEqual(270, ship.MaxShieldStrength);
             Assert.AreEqual(11, ship.ShieldRechargeRate);
             Assert.AreEqual(4, ship.GetHyperdriveRating(0));
@@ -224,7 +224,7 @@ namespace Rebellion.Tests.Game.Units
             Assert.IsTrue(ship.HasGravityWell);
             Assert.IsNull(saved.Element("Engine"));
             Assert.IsNull(saved.Element("Hyperdrives"));
-            Assert.IsNull(equipment.Element("Engine").Element("Position"));
+            Assert.IsNull(equipment.Element("SublightEngine").Element("Position"));
         }
 
         [TestCase(true)]
@@ -259,10 +259,27 @@ namespace Rebellion.Tests.Game.Units
             CapitalShip restored = SerializationHelper.Deserialize<CapitalShip>(
                 SerializationHelper.Serialize(copy)
             );
-            Assert.AreEqual(new System.Numerics.Vector3(1, 2, 3), restored.Engine.Position);
-            Engine port = restored.GetComponents().OfType<Engine>().Last();
+            Assert.AreEqual(new System.Numerics.Vector3(1, 2, 3), restored.SublightEngine.Position);
+            SublightEngine port = restored.GetComponents().OfType<SublightEngine>().Last();
             Assert.AreEqual("Engines/Port", port.ModelNodePath);
             Assert.AreEqual(new System.Numerics.Vector3(-1, 2, 3), port.Position);
+        }
+
+        [Test]
+        public void Deserialize_ComponentID_PreservesTheAuthoredKeyThroughCopyAndSave()
+        {
+            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(
+                "<CapitalShip><Components><SublightEngine ComponentID=\"port-engine\" />"
+                    + "<Hardpoints><Hardpoint ComponentID=\"bow-turbolaser-1\" /></Hardpoints>"
+                    + "</Components></CapitalShip>"
+            );
+            CapitalShip copy = (CapitalShip)ship.CreateCopy();
+            CapitalShip restored = SerializationHelper.Deserialize<CapitalShip>(
+                SerializationHelper.Serialize(copy)
+            );
+
+            Assert.AreEqual("port-engine", restored.SublightEngine.ComponentID);
+            Assert.AreEqual("bow-turbolaser-1", restored.GetHardpoints()[0].ComponentID);
         }
 
         [Test]

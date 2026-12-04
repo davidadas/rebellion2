@@ -4506,7 +4506,14 @@ namespace Rebellion.Tests.Gameplay
                     $"first-{index}",
                     "SFEM01"
                 );
-            CreateDeploymentFighter(game, planet, attacker.OwnerInstanceID, "third", "SFEM02");
+            CreateDeploymentFighter(
+                game,
+                planet,
+                attacker.OwnerInstanceID,
+                "third",
+                "SFEM02",
+                tacticalFormationSlot: 2
+            );
 
             TacticalCombatSession battle = commands.BeginTacticalCombat();
 
@@ -4762,11 +4769,7 @@ namespace Rebellion.Tests.Gameplay
             CombatUnit victim = battle.GetUnit(attacker.InstanceID);
             CombatUnit shooter = battle.Units.Single(unit => unit.Side != battle.PlayerSide);
             string personnelClip = battle
-                .Definition.Notifications.Single(message =>
-                    message.MessageID == 260
-                    && message.FactionInstanceID == attacker.OwnerInstanceID
-                )
-                .Variants.Single()
+                .Audio.Clips.Single(clip => clip.Path == "test-personnel-loss")
                 .Path;
             int reports = 0;
             battle.Audio.Playback = (clip, _) =>
@@ -4828,7 +4831,7 @@ namespace Rebellion.Tests.Gameplay
             (GameRoot game, SpaceCombatCommands commands, CapitalShip attacker) =
                 CreateTacticalEncounter();
             attacker.TypeID = "custom-ship";
-            attacker.PhysicalGeometry = new CapitalShipGeometry { CollisionRadius = 7 };
+            attacker.MovementCollision = new MovementCollision { Diameter = 14 };
 
             Assert.IsTrue(commands.CanTakeCommand);
             TacticalCombatSession session = commands.BeginTacticalCombat();
@@ -5172,6 +5175,11 @@ namespace Rebellion.Tests.Gameplay
                 CreateTacticalEncounter();
             (Planet destination, _) = CreatePlanet(game, "repair-withdrawal-home", "FNEMP1");
             Fleet fleet = attacker.GetParentOfType<Fleet>();
+            attacker.Hyperdrives = new[]
+            {
+                new Hyperdrive { Rating = attacker.Hyperdrive },
+                new Hyperdrive { Rating = 2 },
+            };
             CapitalShip companion = (CapitalShip)attacker.CreateCopy();
             companion.InstanceID = "mobile-companion";
             game.AttachNode(companion, fleet);
@@ -5662,12 +5670,14 @@ namespace Rebellion.Tests.Gameplay
         /// <param name="ownerID">The squadron's owner.</param>
         /// <param name="instanceID">The squadron identifier.</param>
         /// <param name="typeID">The authored fighter type.</param>
+        /// <param name="tacticalFormationSlot">The initial classic tactical group.</param>
         private static void CreateDeploymentFighter(
             GameRoot game,
             Planet planet,
             string ownerID,
             string instanceID,
-            string typeID
+            string typeID,
+            int tacticalFormationSlot = 0
         )
         {
             game.AttachNode(
@@ -5675,6 +5685,8 @@ namespace Rebellion.Tests.Gameplay
                 {
                     InstanceID = instanceID,
                     TypeID = typeID,
+                    FormationPriority = 40,
+                    TacticalFormationSlot = tacticalFormationSlot,
                     OwnerInstanceID = ownerID,
                     ManufacturingStatus = ManufacturingStatus.Complete,
                     MaxSquadronSize = 12,
@@ -5735,9 +5747,11 @@ namespace Rebellion.Tests.Gameplay
                 movementQueries
             );
             SpaceCombatQueries queries = new(game, movementQueries);
+            game.Config.Combat.SpaceCombat.ClassicFactionIDs = new() { "FNALL1", "FNEMP1" };
+            game.Config.Combat.SpaceCombat.WithdrawalDistancePercent = 100;
             TacticalCombatFactory factory = new(
                 game,
-                TacticalTestData.CreateDefinition(),
+                TacticalTestData.CreateAudio(),
                 queries,
                 TacticalCombatPlanner.Attach,
                 () => new LinearCongruentialRandomProvider(42)

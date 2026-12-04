@@ -144,7 +144,7 @@ namespace Rebellion.Gameplay
                 );
 
             _aftermath?.ValidateBattle(roster.Planet);
-            TacticalCombatSession session = _tacticalFactory.Resume(battle, roster.Planet);
+            TacticalCombatSession session = _tacticalFactory.Resume(battle);
             PublishTacticalEncounter(roster, battle, session);
             _pendingDecision = decision;
             return true;

@@ -893,7 +893,7 @@ namespace Rebellion.Tests.Tactical
                         new TacticalCombatGroup(1000300, new[] { SecondEnemy }, -Vector3.UnitZ)
                     );
                 }
-                TacticalCombatDefinition definition = new();
+                SpaceCombatAudio definition = new();
                 for (int message = 21; message < 286; message++)
                     definition.Notifications.Add(
                         new TacticalCombatNotificationDefinition

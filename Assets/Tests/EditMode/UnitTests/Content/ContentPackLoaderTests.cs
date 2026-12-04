@@ -86,21 +86,39 @@ namespace Rebellion.Tests.Content
         public void OpenActive_TacticalAssetAddresses_ResolveEveryDeclaredResource()
         {
             ContentPack pack = TestContent.Pack;
-            using MemoryStream serialized = new MemoryStream();
-            new GameSerializer(typeof(TacticalCombatDefinition)).Serialize(
-                serialized,
-                pack.GameData.TacticalCombat
-            );
-            serialized.Position = 0;
-            string[] addresses = XDocument
-                .Load(serialized)
-                .Descendants()
-                .Where(element => !element.HasElements)
-                .Select(element => element.Value)
-                .Where(address =>
-                    address.StartsWith("Pack/", StringComparison.Ordinal)
-                    || address.StartsWith("Application/", StringComparison.Ordinal)
+            GameDataCatalog data = pack.GameData;
+            SpaceCombatPresentation presentation = data.SpaceCombatPresentation;
+            SpaceCombatAudio audio = data.SpaceCombatAudio;
+            string[] addresses = presentation
+                .Environments.SelectMany(environment =>
+                    environment
+                        .TextureOverrides.Select(texture => texture.ImagePath)
+                        .Append(environment.PlanetImagePath)
                 )
+                .Append(presentation.BackgroundImagePath)
+                .Concat(presentation.Effects.SelectMany(effect => effect.FramePaths))
+                .Concat(audio.Sounds.SelectMany(sound => sound.Variants).Select(clip => clip.Path))
+                .Concat(
+                    audio.Notifications.SelectMany(cue => cue.Variants).Select(clip => clip.Path)
+                )
+                .Concat(
+                    data.FactionThemes.SelectMany(theme =>
+                        theme
+                            .SpaceCombatHud.Select(image => image.Path)
+                            .Append(theme.AttackRunSuccessMoviePath)
+                            .Append(theme.AttackRunFailureMoviePath)
+                    )
+                )
+                .Concat(data.CapitalShips.SelectMany(ship => ModelPaths(ship.Model)))
+                .Concat(
+                    data.Starfighters.SelectMany(fighter =>
+                        ModelPaths(fighter.Model)
+                            .Concat(fighter.Sprites?.NearImages ?? Enumerable.Empty<string>())
+                            .Concat(fighter.Sprites?.MiddleImages ?? Enumerable.Empty<string>())
+                            .Concat(fighter.Sprites?.FarImages ?? Enumerable.Empty<string>())
+                    )
+                )
+                .Where(address => !string.IsNullOrWhiteSpace(address))
                 .Distinct(StringComparer.Ordinal)
                 .ToArray();
 
@@ -110,6 +128,13 @@ namespace Rebellion.Tests.Content
                     pack.FileResolver.ResolveFile(address, ".png", ".glb", ".wav", ".mp4"),
                     $"Missing tactical combat resource: {address}"
                 );
+
+            static System.Collections.Generic.IEnumerable<string> ModelPaths(ShipModel model) =>
+                model == null
+                    ? Enumerable.Empty<string>()
+                    : model
+                        .Paths.Append(model.BillboardImagePath)
+                        .Append(model.ConstructionBillboardImagePath);
         }
 
         [Test]
@@ -123,7 +148,16 @@ namespace Rebellion.Tests.Content
                 .Distinct(StringComparer.Ordinal)
                 .ToArray();
             string[] tacticalTypeIDs = data
-                .TacticalCombat.Units.Select(unit => unit.UnitTypeID)
+                .CapitalShips.Where(ship =>
+                    ship.Model?.Paths.Count > 0 || ship.Model?.BillboardImagePath != null
+                )
+                .Select(ship => ship.TypeID)
+                .Concat(
+                    data.Starfighters.Where(fighter =>
+                            fighter.Sprites != null || fighter.Model != null
+                        )
+                        .Select(fighter => fighter.TypeID)
+                )
                 .Distinct(StringComparer.Ordinal)
                 .ToArray();
 

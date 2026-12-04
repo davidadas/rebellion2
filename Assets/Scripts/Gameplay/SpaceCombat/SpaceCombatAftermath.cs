@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using Rebellion.Content;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
@@ -16,23 +15,16 @@ namespace Rebellion.Gameplay
     public sealed class SpaceCombatAftermath
     {
         private readonly GameRoot _game;
-        private readonly TacticalCombatDefinition _definition;
         private readonly PersonnelCommands _personnel;
 
         /// <summary>
         /// Creates the campaign aftermath owner for manually played space battles.
         /// </summary>
         /// <param name="game">The campaign whose retained losses and current military values are read.</param>
-        /// <param name="definition">The authored faction-index mapping.</param>
         /// <param name="personnel">The commands applying loyalty changes.</param>
-        public SpaceCombatAftermath(
-            GameRoot game,
-            TacticalCombatDefinition definition,
-            PersonnelCommands personnel
-        )
+        public SpaceCombatAftermath(GameRoot game, PersonnelCommands personnel)
         {
             _game = game ?? throw new ArgumentNullException(nameof(game));
-            _definition = definition ?? throw new ArgumentNullException(nameof(definition));
             _personnel = personnel ?? throw new ArgumentNullException(nameof(personnel));
         }
 
@@ -45,7 +37,6 @@ namespace Rebellion.Gameplay
             if (
                 _game.Config.SupportShift.BattleSupport?.TryResolveProfile(
                     _game,
-                    _definition,
                     out _,
                     out var factions
                 ) != true
@@ -83,7 +74,6 @@ namespace Rebellion.Gameplay
                 if (
                     _game.Config.SupportShift.BattleSupport?.TryResolveProfile(
                         _game,
-                        _definition,
                         out GameConfig.SpaceCombatSupportProfile profile,
                         out var factions
                     ) != true

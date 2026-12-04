@@ -114,8 +114,7 @@ namespace Rebellion.Tactical
         public TacticalCombatMovieRequest PendingAttackRunMovie { get; private set; }
         public ITacticalCombatSceneryRandom SceneryRandom { get; }
         public TacticalCombatBattleStation BattleStation { get; }
-        public TacticalCombatDefinition Definition { get; }
-        public TacticalCombatEnvironmentDefinition Environment { get; }
+        internal string PlanetInstanceID => _battle?.PlanetInstanceID;
         public TacticalCombatAttackRun ActiveAttackRun { get; private set; }
         public event Action<TacticalCombatShot> ShotFired;
 
@@ -167,6 +166,19 @@ namespace Rebellion.Tactical
         internal event Action<TacticalCombatSide> AutomationRequested;
 
         /// <summary>
+        /// Resolves the campaign faction represented by an encounter side.
+        /// </summary>
+        /// <param name="side">The encounter side whose owner is needed.</param>
+        /// <returns>The campaign faction's ID, when the encounter has one.</returns>
+        internal string GetFactionID(CombatSide side) =>
+            (
+                side == CombatSide.Attacker
+                    ? _battle?.AttackingFactionIDs
+                    : _battle?.DefendingFactionIDs
+            )?.FirstOrDefault()
+            ?? _units.FirstOrDefault(unit => unit.Side == side)?.Unit.OwnerInstanceID;
+
+        /// <summary>
         /// Creates the simulation over the battle's existing combatants.
         /// </summary>
         /// <param name="battle">The battle owning the units to simulate.</param>
@@ -177,8 +189,7 @@ namespace Rebellion.Tactical
         /// <param name="battleDepth">The deployment span used by movement and withdrawal.</param>
         /// <param name="random">The encounter's random-number stream.</param>
         /// <param name="attachAutomation">Attaches the selected tactical AI after encounter initialization.</param>
-        /// <param name="definition">The shared tactical presentation definitions.</param>
-        /// <param name="environment">The planet-specific tactical scenery and texture palette.</param>
+        /// <param name="audio">The shared sound and faction voice banks.</param>
         /// <param name="sceneryRandom">The encounter-owned scenery stream, when presentation is available.</param>
         /// <param name="battleClock">The host clock or controlled clock for the battle scheduler.</param>
         /// <param name="personnelHostInstanceIDs">The captured host identity for each available embarked officer.</param>
@@ -191,8 +202,7 @@ namespace Rebellion.Tactical
             float battleDepth,
             IRandomNumberProvider random,
             Action<TacticalCombatSession> attachAutomation,
-            TacticalCombatDefinition definition = null,
-            TacticalCombatEnvironmentDefinition environment = null,
+            SpaceCombatAudio audio = null,
             ITacticalCombatSceneryRandom sceneryRandom = null,
             Func<uint> battleClock = null,
             IReadOnlyList<string> personnelHostInstanceIDs = null
@@ -208,8 +218,7 @@ namespace Rebellion.Tactical
                 battleDepth,
                 random,
                 attachAutomation,
-                definition,
-                environment,
+                audio,
                 sceneryRandom,
                 personnelHostInstanceIDs: personnelHostInstanceIDs,
                 battle: battle
@@ -230,8 +239,7 @@ namespace Rebellion.Tactical
         /// <param name="battleDepth">The deployment span used by movement and withdrawal.</param>
         /// <param name="random">The encounter's random-number stream.</param>
         /// <param name="attachAutomation">Attaches the selected tactical AI after encounter initialization.</param>
-        /// <param name="definition">The shared tactical presentation definitions.</param>
-        /// <param name="environment">The planet-specific tactical scenery and texture palette.</param>
+        /// <param name="audio">The shared sound and faction voice banks.</param>
         /// <param name="sceneryRandom">The encounter-owned scenery stream, when presentation is available.</param>
         /// <param name="presentationClock">An optional unscaled millisecond clock for encounter replay.</param>
         /// <param name="personnelHostInstanceIDs">The captured host identity for each available embarked officer.</param>
@@ -245,8 +253,7 @@ namespace Rebellion.Tactical
             float battleDepth,
             IRandomNumberProvider random,
             Action<TacticalCombatSession> attachAutomation,
-            TacticalCombatDefinition definition = null,
-            TacticalCombatEnvironmentDefinition environment = null,
+            SpaceCombatAudio audio = null,
             ITacticalCombatSceneryRandom sceneryRandom = null,
             Func<uint> presentationClock = null,
             IReadOnlyList<string> personnelHostInstanceIDs = null,
@@ -271,21 +278,16 @@ namespace Rebellion.Tactical
                 throw new ArgumentException(
                     "The encounter requires attacker and defender side state."
                 );
-            Definition = definition;
-            Environment = environment;
             SceneryRandom = sceneryRandom;
             PlayerSide = playerSide;
             BattleDepth = battleDepth;
             Navigation = new TacticalCombatNavigation(battleDepth);
-            string playerFactionID = definition
-                ?.Factions.Find(faction => faction.FactionIndex == GetSide(playerSide).FactionIndex)
-                ?.FactionInstanceID;
             if (attachAutomation == null)
                 throw new ArgumentNullException(nameof(attachAutomation));
             Audio = TacticalCombatAudio.Create(
-                definition,
+                audio,
                 random,
-                playerFactionID,
+                GetFactionID(playerSide),
                 () => IsPaused,
                 presentationClock
             );

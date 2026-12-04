@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using Rebellion.Game.Combat;
+using Rebellion.Game.Units;
 using Rebellion.Tactical;
 
 namespace Rebellion.UI.SceneUI.TacticalCombat
@@ -26,8 +27,15 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         /// </summary>
         /// <param name="unit">The inspected participant.</param>
         /// <returns>The ordinal from the unit type's content entry.</returns>
-        private int GetPresentationIndex(CombatUnit unit) =>
-            _session.Definition?.FindUnit(unit.TypeID)?.PresentationIndex ?? 0;
+        internal static int GetPresentationIndex(CombatUnit unit) =>
+            unit.Unit switch
+            {
+                CapitalShip ship => ship.Model?.PresentationIndex ?? 0,
+                Starfighter fighter => fighter.Sprites?.PresentationIndex
+                    ?? fighter.Model?.PresentationIndex
+                    ?? 0,
+                _ => 0,
+            };
 
         /// <summary>
         /// Reads one participant without substituting applied ownership for its requested assignment.

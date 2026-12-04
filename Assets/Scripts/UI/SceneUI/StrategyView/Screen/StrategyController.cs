@@ -4440,9 +4440,13 @@ public sealed class StrategyController
                     )
             );
             tacticalOptionsHost.VisibilityChanged += HandleTacticalOptionsVisibility;
+            Planet planet = session.Game.GetSceneNodeByInstanceID<Planet>(battle.PlanetInstanceID);
             await controller.PrepareAsync(
-                AppBootstrap.Instance.GetContentModelCache(),
-                AppBootstrap.Instance.GetContentAssets()
+                bootstrap.GetContentModelCache(),
+                bootstrap.GetContentAssets(),
+                uiContext.GetTheme,
+                bootstrap.GetContentPack().GameData.SpaceCombatPresentation,
+                planet?.PlanetIconPath
             );
         }
         catch

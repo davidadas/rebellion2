@@ -268,9 +268,7 @@ namespace Rebellion.Tests.Content
         {
             GameDataCatalog source = TacticalTestData.CreateCatalog(TestConfig.Create());
             CapitalShip template = source.CapitalShips.First(ship =>
-                source.TacticalCombat.Units.Any(unit =>
-                    unit.UnitTypeID == ship.TypeID && unit.BackupHyperdrive > 0
-                )
+                ship.GetHyperdriveRating(1) > 0
             );
             CapitalShip[] supplied = { template };
             GameDataCatalog derived = new(
@@ -312,46 +310,30 @@ namespace Rebellion.Tests.Content
         }
 
         [Test]
-        public void Constructor_SharedLegacyTemplates_KeepsEachCatalogsEquipmentDefaults()
+        public void BindStarfighterContent_LoadedSquadron_RebindsArtworkAndLegacyDrive()
         {
-            CapitalShip ship = TacticalTestData.CreateCapital("capital");
-            Starfighter fighter = TacticalTestData.CreateFighter("fighter");
-            CapitalShip[] ships = { ship };
-            Starfighter[] fighters = { fighter };
+            Starfighter template = SerializationHelper.Deserialize<Starfighter>(
+                "<Starfighter><TypeID>fighter</TypeID><TacticalFormationSlot>2</TacticalFormationSlot>"
+                    + "<BackupHyperdrive>3</BackupHyperdrive>"
+                    + "<Model><Paths><String>Pack/Models/fighter</String></Paths></Model>"
+                    + "<Sprites><NearImages><String>Pack/Sprites/near</String></NearImages></Sprites>"
+                    + "</Starfighter>"
+            );
+            Starfighter loaded = new() { TypeID = template.TypeID };
+            GameDataCatalog catalog = TestGameData.Create(starfighters: new[] { template });
 
-            GameDataCatalog first = CreateCatalog(2, 3, 12);
-            GameDataCatalog second = CreateCatalog(4, 5, 24);
+            catalog.BindStarfighterContent(new[] { loaded });
 
-            Assert.AreEqual(2, first.CapitalShips.Single().GetHyperdriveRating(1));
-            Assert.AreEqual(4, second.CapitalShips.Single().GetHyperdriveRating(1));
-            Assert.AreEqual(12, first.CapitalShips.Single().PhysicalGeometry.HullWidth);
-            Assert.AreEqual(24, second.CapitalShips.Single().PhysicalGeometry.HullWidth);
-            Assert.AreEqual(3, first.Starfighters.Single().BackupHyperdrive);
-            Assert.AreEqual(5, second.Starfighters.Single().BackupHyperdrive);
-            Assert.AreSame(ship, ships.Single());
-            Assert.AreSame(fighter, fighters.Single());
-            Assert.Zero(ship.GetHyperdriveRating(1));
-            Assert.IsNull(ship.PhysicalGeometry);
-            Assert.Zero(fighter.BackupHyperdrive);
-
-            GameDataCatalog CreateCatalog(int shipDrive, int fighterDrive, float hullWidth) =>
-                TestGameData.Create(
-                    capitalShips: ships,
-                    starfighters: fighters,
-                    tacticalCombat: new TacticalCombatDefinition
-                    {
-                        Units =
-                        {
-                            new()
-                            {
-                                UnitTypeID = ship.TypeID,
-                                BackupHyperdrive = shipDrive,
-                                HullWidth = hullWidth,
-                            },
-                            new() { UnitTypeID = fighter.TypeID, BackupHyperdrive = fighterDrive },
-                        },
-                    }
-                );
+            Assert.AreEqual(2, loaded.TacticalFormationSlot);
+            Assert.AreEqual(3, loaded.BackupHyperdrive);
+            CollectionAssert.AreEqual(template.Model.Paths, loaded.Model.Paths);
+            CollectionAssert.AreEqual(template.Sprites.NearImages, loaded.Sprites.NearImages);
+            Assert.AreNotSame(template.Model, loaded.Model);
+            Assert.AreNotSame(template.Sprites, loaded.Sprites);
+            string saved = SerializationHelper.Serialize(loaded);
+            StringAssert.DoesNotContain("<TacticalFormationSlot>", saved);
+            StringAssert.DoesNotContain("<Sprites>", saved);
+            StringAssert.DoesNotContain("<Model>", saved);
         }
 
         /// <summary>

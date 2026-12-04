@@ -28,13 +28,13 @@ namespace Rebellion.Tests.Tactical
                         CurrentSquadronSize = 12,
                     }
                 );
-                TacticalCombatDeployment.InitializeUnit(unit, null, CombatSide.Attacker, index + 1);
+                TacticalCombatDeployment.InitializeUnit(unit, CombatSide.Attacker, index + 1);
                 fighters[index] = unit;
             }
             List<TacticalCombatGroup> groups = new();
 
             TacticalCombatDeployment.PlaceUnits(fighters, Vector3.UnitZ, 136);
-            TacticalCombatDeployment.CreateGroups(fighters, groups, Vector3.UnitZ, 12, _ => 0);
+            TacticalCombatDeployment.CreateGroups(fighters, groups, Vector3.UnitZ, 12);
 
             Assert.That(
                 fighters.Select(unit => unit.Position.X),
