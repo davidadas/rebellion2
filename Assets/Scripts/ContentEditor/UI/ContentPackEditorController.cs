@@ -135,6 +135,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
             ContentEditorSettings settings = settingsManager.Load();
             view.ApplySettings(settings);
             view.ColorModeChanged += RememberColorMode;
+            view.EditingModeChanged += RememberEditingMode;
             view.LayoutChanged += RememberLayout;
             applicationAssets = new ContentAssets(
                 new ContentFileResolver(contentRootPath, contentRootPath)
@@ -287,6 +288,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
             view.CloseRequested -= ClosePack;
             view.ExitRequested -= RequestQuit;
             view.ColorModeChanged -= RememberColorMode;
+            view.EditingModeChanged -= RememberEditingMode;
             view.LayoutChanged -= RememberLayout;
             view.PlayRequested -= PlayGame;
             view.PreviewRequested -= PreviewMedia;
@@ -394,6 +396,13 @@ public sealed class ContentPackEditorController : MonoBehaviour
     {
         RunOperation(() => settingsManager.SaveColorMode(mode));
     }
+
+    /// <summary>
+    /// Saves the author's explicit editing mode choice.
+    /// </summary>
+    /// <param name="advanced">Whether the author chose the full editor.</param>
+    private void RememberEditingMode(bool advanced) =>
+        RunOperation(() => settingsManager.SaveEditingMode(advanced));
 
     /// <summary>
     /// Persists content zoom and the splitter position as application preferences.

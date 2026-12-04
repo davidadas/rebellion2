@@ -14,6 +14,8 @@ activate it.
 Use **Export** to share a ZIP. Mods can add units, factions, or scenarios.
 **Open project** supports both mods and game packs.
 
+Choose **Advanced mode** above the sidebar search to edit interfaces, game rules, and starting setup.
+
 ### 1. Find the Mods directory
 
 Run Rebellion 2 once so the installer or launcher can finish creating the game directories. Open

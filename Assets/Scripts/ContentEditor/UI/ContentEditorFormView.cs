@@ -1410,13 +1410,15 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <param name="maximumHeight">The largest useful image height for this presentation.</param>
     /// <param name="top">The top of the preview in the form.</param>
     /// <param name="left">The left edge of the preview in the form.</param>
+    /// <param name="smooth">Whether the preview should use filtered artwork.</param>
     /// <returns>The vertical space occupied by the preview and its trailing margin.</returns>
     private int RenderPreview(
         string address,
         float width,
         float maximumHeight = 280,
         int top = 0,
-        int left = 4
+        int left = 4,
+        bool smooth = false
     )
     {
         ContentPackEditorField unitImage = selectedRecord
@@ -1434,7 +1436,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         try
         {
             if (!string.IsNullOrWhiteSpace(address))
-                texture = assets.GetTexture(address);
+                texture = smooth ? assets.GetSmoothTexture(address) : assets.GetTexture(address);
         }
         catch (ArgumentException)
         {
@@ -5533,11 +5535,23 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             }
             if (factionIdentity && record.Kind == "Faction")
             {
+                float previewWidth = Mathf.Min(144, width - 2 * _inspectorPadding);
+                int previewHeight = Mathf.Max(
+                    0,
+                    RenderPreview(
+                        selectedPage.ImageAddress,
+                        previewWidth,
+                        112,
+                        y + _inspectorPadding,
+                        _inspectorPadding,
+                        smooth: true
+                    ) - _previewMargin
+                );
                 y = PlaceInspectorFields(
                     group,
                     width,
                     y,
-                    Vector2.zero,
+                    new Vector2(previewWidth, previewHeight),
                     ref fieldIndex,
                     ref headingIndex
                 );

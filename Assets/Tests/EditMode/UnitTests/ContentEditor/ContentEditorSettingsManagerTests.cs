@@ -41,6 +41,7 @@ namespace Rebellion.Tests.ContentEditor
             ContentEditorSettings settings = new ContentEditorSettingsManager(path).Load();
             Assert.AreEqual(1, settings.Zoom);
             Assert.AreEqual(ContentEditorColorMode.Dark, settings.ColorMode);
+            Assert.IsFalse(settings.AdvancedEditing);
             Assert.IsFalse(Directory.Exists(folder));
         }
 
@@ -63,6 +64,19 @@ namespace Rebellion.Tests.ContentEditor
             Assert.AreEqual(0.75f, settings.Zoom);
             Assert.AreEqual(0.3f, settings.Split);
             Assert.IsTrue(settings.AlphaNoticeAcknowledged);
+        }
+
+        [Test]
+        public void SaveEditingMode_AfterApplicationRestart_RestoresTheChosenMode()
+        {
+            ContentEditorSettingsManager manager = new(path);
+            manager.SaveColorMode(ContentEditorColorMode.Light);
+            manager.SaveEditingMode(true);
+
+            ContentEditorSettings settings = new ContentEditorSettingsManager(path).Load();
+
+            Assert.IsTrue(settings.AdvancedEditing);
+            Assert.AreEqual(ContentEditorColorMode.Light, settings.ColorMode);
         }
 
         [Test]
