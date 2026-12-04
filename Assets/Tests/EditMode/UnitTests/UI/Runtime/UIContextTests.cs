@@ -122,12 +122,39 @@ namespace Rebellion.Tests.UI.Runtime
         public void ReplaceGame_ReplacementGame_UpdatesPlayerContext()
         {
             GameRoot replacement = CreateGame("FNEMP1");
+            replacement.Config.AI.Garrison.SupportThreshold = 47;
+            replacement.Config.SupportShift.OwnershipTransferThreshold = 61;
 
             _context.ReplaceGame(replacement);
 
             Assert.AreSame(replacement, _context.Game);
             Assert.AreEqual("FNEMP1", _context.GetPlayerFactionInstanceID());
             Assert.AreSame(_themeLibrary.GetTheme("FNEMP1"), _context.GetPlayerFactionTheme());
+            Assert.AreEqual("FNEMP1", _context.GetPlayerFactionPresentation()?.InstanceID);
+            Assert.AreEqual(47, _context.GetGarrisonConfig().SupportThreshold);
+            Assert.AreEqual(61, _context.GetOwnershipTransferThreshold());
+        }
+
+        [Test]
+        public void PresentationSnapshots_AuthoritativeValuesChange_RemainDetached()
+        {
+            Faction playerFaction = _game.GetFactions()[0];
+            GameConfig.GarrisonConfig originalGarrison = _game.Config.AI.Garrison;
+            int expectedSupportThreshold = originalGarrison.SupportThreshold;
+            int expectedOwnershipThreshold = _game.Config.SupportShift.OwnershipTransferThreshold;
+
+            playerFaction.InstanceID = "changed";
+            originalGarrison.SupportThreshold++;
+            _game.Config.SupportShift.OwnershipTransferThreshold++;
+
+            Assert.AreNotSame(playerFaction, _context.GetPlayerFactionPresentation());
+            Assert.AreEqual(_playerFactionId, _context.GetPlayerFactionPresentation()?.InstanceID);
+            Assert.AreNotSame(originalGarrison, _context.GetGarrisonConfig());
+            Assert.AreEqual(
+                expectedSupportThreshold,
+                _context.GetGarrisonConfig().SupportThreshold
+            );
+            Assert.AreEqual(expectedOwnershipThreshold, _context.GetOwnershipTransferThreshold());
         }
 
         [Test]

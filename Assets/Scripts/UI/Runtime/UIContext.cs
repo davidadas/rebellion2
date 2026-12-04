@@ -21,6 +21,9 @@ public sealed class UIContext
     private readonly Func<string, Color32, Texture2D> loadAlphaTintedTexture;
     private readonly Func<Texture2D, RectInt> getTextureContentBounds;
     private IReadOnlyList<Faction> factionPresentations;
+    private GameConfig.GarrisonConfig garrisonConfig;
+    private int ownershipTransferThreshold;
+    private Faction playerFactionPresentation;
     private string playerFactionInstanceId;
 
     public GameRoot Game => game;
@@ -137,6 +140,33 @@ public sealed class UIContext
     }
 
     /// <summary>
+    /// Gets detached identity data for the current player faction.
+    /// </summary>
+    /// <returns>The player faction presentation, or <see langword="null"/>.</returns>
+    public Faction GetPlayerFactionPresentation()
+    {
+        return playerFactionPresentation;
+    }
+
+    /// <summary>
+    /// Gets the presentation snapshot of the configured garrison rules.
+    /// </summary>
+    /// <returns>An independent copy of the active garrison rules.</returns>
+    public GameConfig.GarrisonConfig GetGarrisonConfig()
+    {
+        return garrisonConfig;
+    }
+
+    /// <summary>
+    /// Gets the support threshold used to present planetary control.
+    /// </summary>
+    /// <returns>The configured ownership-transfer threshold.</returns>
+    public int GetOwnershipTransferThreshold()
+    {
+        return ownershipTransferThreshold;
+    }
+
+    /// <summary>
     /// Replaces the active game and captures presentation-safe faction identity metadata.
     /// </summary>
     /// <param name="newGame">The replacement active game.</param>
@@ -159,6 +189,11 @@ public sealed class UIContext
             })
             .ToList()
             .AsReadOnly();
+        playerFactionPresentation = factionPresentations.FirstOrDefault(faction =>
+            string.Equals(faction.InstanceID, playerFactionInstanceId, StringComparison.Ordinal)
+        );
+        garrisonConfig = game.Config?.AI?.Garrison?.CreateCopy() ?? new GameConfig.GarrisonConfig();
+        ownershipTransferThreshold = game.Config?.SupportShift?.OwnershipTransferThreshold ?? 0;
     }
 
     /// <summary>
