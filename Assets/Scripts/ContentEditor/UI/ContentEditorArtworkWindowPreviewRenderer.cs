@@ -1543,22 +1543,11 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
             entry => entry.Name == previewPanel
         );
         FinderWindowTheme finderTheme = theme.StrategyWindows?.Finder;
-        WindowButtonImageTheme[] tabs = mode switch
-        {
-            FinderMode.Systems => new[]
-            {
-                finderTheme?.AllSystemsButton,
-                finderTheme?.SystemsButton,
-                finderTheme?.NeutralSystemsButton,
-                finderTheme?.UnexploredSystemsButton,
-            },
-            FinderMode.Fleets => new[]
-            {
-                finderTheme?.AllSystemsButton,
-                finderTheme?.SystemsButton,
-            },
-            _ => new[] { finderTheme?.SystemsButton },
-        };
+        List<FinderWindowTab> tabs = FinderWindowTabCatalog.Create(
+            mode,
+            content.GetFactions(),
+            theme.FactionInstanceID
+        );
         IReadOnlyList<FinderWindowDialogButtonRenderData> commands =
             FinderWindowProjector.CreateDialogButtons(
                 path => GetTexture(assets, path),
@@ -1616,11 +1605,21 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                     commands
                 ),
                 tabs.Select(
-                        (button, index) =>
-                            new FinderWindowTabRenderData(
+                        (tab, index) =>
+                        {
+                            WindowButtonImageTheme button =
+                                tab.IsNeutral ? finderTheme?.NeutralSystemsButton
+                                : tab.IsUnexplored ? finderTheme?.UnexploredSystemsButton
+                                : tab.IsAll ? finderTheme?.AllSystemsButton
+                                : content
+                                    .GetFactionTheme(tab.FactionInstanceId)
+                                    ?.StrategyWindows?.Finder?.SystemsButton
+                                    ?? finderTheme?.SystemsButton;
+                            return new FinderWindowTabRenderData(
                                 GetTexture(assets, button?.GetImagePath(index == 0)),
                                 GetTexture(assets, button?.GetImagePath(true))
-                            )
+                            );
+                        }
                     )
                     .ToArray(),
                 new[]

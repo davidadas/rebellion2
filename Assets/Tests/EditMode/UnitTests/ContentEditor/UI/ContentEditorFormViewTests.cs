@@ -3653,6 +3653,119 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
         }
 
+        [TestCase("systems", false, 5, 1)]
+        [TestCase("fleets", false, 3, 1)]
+        [TestCase("ships", false, 3, 1)]
+        [TestCase("troops", false, 2, 0)]
+        [TestCase("officers", false, 2, 0)]
+        [TestCase("special forces", false, 2, 0)]
+        [TestCase("fleets", true, 4, 1)]
+        [TestCase("officers", true, 3, 0)]
+        public void Render_FinderFactions_ShowsOrderedFactionTabs(
+            string subject,
+            bool addFaction,
+            int expectedTabs,
+            int firstFactionTab
+        )
+        {
+            ConfigureInterfaceWindow(
+                ContentEditorContentSections.FinderCategory,
+                new XElement("Finder")
+            );
+            string additionalFaction = null;
+            if (addFaction)
+            {
+                additionalFaction = project.AddFaction().ID;
+                ContentPackEditorDocument manifest = project.Documents.Single(document =>
+                    document.Address == "Pack/pack.xml"
+                );
+                XDocument definition = XDocument.Parse(manifest.Text);
+                XElement declarations = definition.Root.Element("FactionPaths");
+                declarations.ReplaceNodes(
+                    declarations
+                        .Elements()
+                        .Reverse()
+                        .Select(element => new XElement(element))
+                        .ToArray()
+                );
+                project.SetDocumentText(manifest, definition.ToString());
+            }
+            string[] artwork =
+            {
+                "Pack/Factions/Alliance/Strategy/Messages/Images/advice",
+                "Pack/Factions/Empire/Strategy/Messages/Images/advice",
+                "Application/Strategy/UI/Windows/ui_strategyview_open_location_button",
+            };
+            var paths = project
+                .GetFactionOptions()
+                .Keys.Select((id, index) => (id, path: artwork[index]))
+                .ToDictionary(item => item.id, item => item.path);
+            foreach (string id in paths.Keys)
+            {
+                ContentPackEditorRecord theme = project
+                    .GetCatalogs()
+                    .SelectMany(catalog => catalog.Records)
+                    .Single(record =>
+                        record.Kind == nameof(FactionTheme)
+                        && record.Element.Element("FactionInstanceID")?.Value == id
+                    );
+                XDocument xml = XDocument.Parse(theme.Catalog.Document.Text);
+                XElement definition = xml.Descendants(nameof(FactionTheme)).Single();
+                XElement strategy = definition.Element("StrategyWindows");
+                if (strategy == null)
+                {
+                    strategy = new XElement("StrategyWindows");
+                    definition.Add(strategy);
+                }
+                strategy.Element("Finder")?.Remove();
+                strategy.Add(
+                    new XElement(
+                        "Finder",
+                        new XElement(
+                            "SystemsButton",
+                            new XElement("UpImagePath", paths[id]),
+                            new XElement("DownImagePath", paths[id])
+                        )
+                    )
+                );
+                project.SetDocumentText(theme.Catalog.Document, xml.ToString());
+            }
+            ContentPackEditorRecord selectedTheme = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .Single(record =>
+                    record.Kind == nameof(FactionTheme)
+                    && record.Element.Element("FactionInstanceID")?.Value == "FNEMP1"
+                );
+            view.SetInterfaceScope(selectedTheme.Key);
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+
+            SelectPage(
+                navigation
+                    .Find("interfaces")
+                    .Children.Single(node => node.Caption == $"Finder window ({subject})")
+            );
+
+            RawImage[] tabs = view.GetComponentInChildren<FinderWindowView>()
+                .GetComponentsInChildren<RawImage>()
+                .Where(image =>
+                    image.name.StartsWith("TabSlot", StringComparison.Ordinal)
+                    && image.name.EndsWith("ButtonImage", StringComparison.Ordinal)
+                )
+                .OrderBy(image => image.name, StringComparer.Ordinal)
+                .ToArray();
+            Assert.That(tabs, Has.Length.EqualTo(expectedTabs));
+            string[] factionOrder = addFaction
+                ? new[] { "FNEMP1", additionalFaction, "FNALL1" }
+                : new[] { "FNEMP1", "FNALL1" };
+            for (int index = 0; index < factionOrder.Length; index++)
+                Assert.That(
+                    tabs[firstFactionTab + index].texture,
+                    Is.SameAs(assets.GetTexture(paths[factionOrder[index]]))
+                );
+        }
+
         [Test]
         public void Render_FinderPageWithGalaxyMapFilters_ListsOnlyFinderArtwork()
         {
