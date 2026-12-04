@@ -1661,13 +1661,12 @@ public static class ContentPackEditorPrefabBuilder
     private static void BuildNotification(Transform parent, ContentPackEditorView view)
     {
         Image notice = Surface("Notification", parent, ContentEditorColorRole.Panel);
-        Rect(notice.rectTransform, 0, 58, 620, 96);
+        Rect(notice.rectTransform, 0, 58, 620, 50);
         notice.rectTransform.anchorMin = notice.rectTransform.anchorMax = new Vector2(0.5f, 1);
         notice.rectTransform.pivot = new Vector2(0.5f, 1);
         notice.rectTransform.anchoredPosition = new Vector2(0, -58);
         TextMeshProUGUI text = Label("Text", notice.transform, string.Empty, 15);
-        Stretch(text.rectTransform, 20, 8, 152, 8);
-        text.alignment = TextAlignmentOptions.TopLeft;
+        Rect(text.rectTransform, 16, 10, 448, 30);
         text.overflowMode = TextOverflowModes.Overflow;
         text.textWrappingMode = TextWrappingModes.Normal;
         Image linkHitArea = Surface("OpenInvalidField", notice.transform, Color.clear);
@@ -1678,7 +1677,6 @@ public static class ContentPackEditorPrefabBuilder
         linkImage.texture =
             AssetDatabase.LoadAssetAtPath<Texture2D>(_locationLinkIconPath)
             ?? throw new FileNotFoundException("The location-link icon is missing.");
-        linkImage.color = Color.white;
         linkImage.raycastTarget = false;
         linkImage
             .gameObject.AddComponent<ContentTextureBinding>()
@@ -1686,13 +1684,7 @@ public static class ContentPackEditorPrefabBuilder
         Rect(linkImage.rectTransform, 7, 7, 16, 16);
         Button link = linkHitArea.gameObject.AddComponent<Button>();
         link.targetGraphic = linkImage;
-        ColorBlock linkColors = link.colors;
-        linkColors.normalColor = Color.white;
-        linkColors.highlightedColor = new Color(1f, 1f, 1f, 0.72f);
-        linkColors.selectedColor = linkColors.highlightedColor;
-        linkColors.pressedColor = new Color(1f, 1f, 1f, 0.55f);
-        linkColors.fadeDuration = 0.05f;
-        link.colors = linkColors;
+        BindColor(linkImage, ContentEditorColorRole.TextButton, link);
         link.gameObject.AddComponent<HelpTooltipView>()
             .Configure("Go to the field that needs attention.");
         RectTransform validationRoot = Layer("ValidationErrors", notice.transform);
@@ -1705,7 +1697,7 @@ public static class ContentPackEditorPrefabBuilder
         Rect(row, 0, 0, 572, 72);
         ContentEditorValidationIssueView issue =
             row.gameObject.AddComponent<ContentEditorValidationIssueView>();
-        Image rowSurface = Surface("ValidationIssueLink", row, ContentEditorColorRole.Button);
+        Image rowSurface = Surface("ValidationIssueLink", row, ContentEditorColorRole.Background);
         Stretch(rowSurface.rectTransform, 0, 2, 0, 2);
         rowSurface.raycastTarget = false;
         TextMeshProUGUI message = Label("Message", rowSurface.transform, string.Empty, 13);
@@ -1716,16 +1708,16 @@ public static class ContentPackEditorPrefabBuilder
         Image issueLinkHitArea = Surface("OpenValidationIssue", rowSurface.transform, Color.clear);
         issueLinkHitArea.raycastTarget = true;
         Rect(issueLinkHitArea.rectTransform, 0, 0, 36, 36);
+        Vector2 centerRight = new Vector2(1, 0.5f);
         issueLinkHitArea.rectTransform.anchorMin = issueLinkHitArea.rectTransform.anchorMax =
-            Vector2.right;
-        issueLinkHitArea.rectTransform.pivot = Vector2.right;
+            centerRight;
+        issueLinkHitArea.rectTransform.pivot = centerRight;
         issueLinkHitArea.rectTransform.anchoredPosition = new Vector2(-8, 0);
         RawImage issueLinkImage = Layer("Icon", issueLinkHitArea.transform)
             .gameObject.AddComponent<RawImage>();
         issueLinkImage.texture =
             AssetDatabase.LoadAssetAtPath<Texture2D>(_locationLinkIconPath)
             ?? throw new FileNotFoundException("The location-link icon is missing.");
-        issueLinkImage.color = Color.white;
         issueLinkImage.raycastTarget = false;
         issueLinkImage
             .gameObject.AddComponent<ContentTextureBinding>()
@@ -1733,13 +1725,7 @@ public static class ContentPackEditorPrefabBuilder
         Rect(issueLinkImage.rectTransform, 10, 10, 16, 16);
         Button open = issueLinkHitArea.gameObject.AddComponent<Button>();
         open.targetGraphic = issueLinkImage;
-        ColorBlock openColors = open.colors;
-        openColors.normalColor = new Color(0.78f, 0.78f, 0.78f, 1);
-        openColors.highlightedColor = Color.white;
-        openColors.selectedColor = Color.white;
-        openColors.pressedColor = new Color(0.58f, 0.58f, 0.58f, 1);
-        openColors.fadeDuration = 0.05f;
-        open.colors = openColors;
+        BindColor(issueLinkImage, ContentEditorColorRole.TextButton, open);
         open.gameObject.AddComponent<HelpTooltipView>()
             .Configure("Go to the field that needs attention.");
         Assign(issue, "openButton", open);
@@ -1748,12 +1734,12 @@ public static class ContentPackEditorPrefabBuilder
         Assign(validationList, "rowTemplate", issue);
         row.gameObject.SetActive(false);
         validationRoot.gameObject.SetActive(false);
-        Button validationToggle = Button("ToggleValidationErrors", notice.transform, "Hide");
+        Button validationToggle = PlainButton("ToggleValidationErrors", notice.transform, "Hide");
         Rect((RectTransform)validationToggle.transform, 464, 10, 72, 30);
         TextMeshProUGUI validationToggleText =
             validationToggle.GetComponentInChildren<TextMeshProUGUI>();
         validationToggle.gameObject.SetActive(false);
-        Button close = Button("Dismiss", notice.transform, "Close");
+        Button close = PlainButton("Dismiss", notice.transform, "Close");
         Rect((RectTransform)close.transform, 544, 10, 60, 30);
         Assign(view, "notice", notice.gameObject);
         Assign(view, "noticeText", text);

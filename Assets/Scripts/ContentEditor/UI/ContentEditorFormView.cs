@@ -598,6 +598,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <returns>Whether the field has a visible control in the current form.</returns>
     public bool FocusField(ContentPackEditorField field, string validationError = null)
     {
+        if (selectedRecord?.Kind == nameof(GameGenerationConfig) && field.Container != null)
+            ShowGenerationField(field);
         if (selectedPage?.InterfaceCategory != null)
             SelectInterfaceArtwork(field);
         if (IsMissionReportSection)
@@ -623,8 +625,13 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         }
         ContentEditorFieldView row = fieldViews.SingleOrDefault(item =>
             item.gameObject.activeSelf
-            && item.Field.XmlElement == field.XmlElement
-            && item.Field.XmlAttributeName == field.XmlAttributeName
+            && (
+                SameField(item.Field, field)
+                || field.XmlElement.Parent == null
+                    && field.Container != null
+                    && item.Field?.Container == field.Container
+                    && item.Field.MemberName == field.MemberName
+            )
         );
         if (row == null)
             return false;
@@ -5408,6 +5415,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             headingIndex = 0,
             imageIndex = 0;
         bool factionPage = selectedPage.Key.StartsWith("factions/", StringComparison.Ordinal);
+        bool factionIdentity = factionPage && section == "General";
         bool collection = factionPage && section == "Ship names";
         if (collection)
         {
@@ -5481,7 +5489,11 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                         || ContentEditorContentSections.FactionSection(field) == section
                     )
                 )
-                .GroupBy(field => field.Record)
+                .GroupBy(field =>
+                    factionIdentity && field.Record.Kind == "Faction"
+                        ? selectedPage.Record
+                        : field.Record
+                )
         )
         {
             ContentPackEditorRecord record = group.Key;
@@ -5519,7 +5531,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 y += 24;
                 continue;
             }
-            if (factionPage && section == "General" && record.Kind == "Faction")
+            if (factionIdentity && record.Kind == "Faction")
             {
                 y = PlaceInspectorFields(
                     group,
@@ -5761,6 +5773,64 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 return "Pool " + id + ": " + usage;
             }
         );
+    }
+
+    /// <summary>
+    /// Opens the setup task and collection entries containing a requested field.
+    /// </summary>
+    /// <param name="field">The nested setting to reveal.</param>
+    private void ShowGenerationField(ContentPackEditorField field)
+    {
+        XElement[] path = field
+            .Container.AncestorsAndSelf()
+            .TakeWhile(element => element != selectedRecord.Element)
+            .Reverse()
+            .ToArray();
+        var groups = ContentEditorGenerationLayout.Groups(section);
+        int task = -1;
+        for (int i = 0; i < groups.Count; i++)
+        {
+            string[] groupPath = groups[i].Path;
+            if (
+                (task < 0 || groupPath.Length > groups[task].Path.Length)
+                && groupPath.SequenceEqual(
+                    path.Take(groupPath.Length).Select(element => element.Name.LocalName)
+                )
+            )
+                task = i;
+        }
+        if (task < 0)
+            return;
+
+        string[] selectedPath = groups[task].Path;
+        bool changedTask =
+            !setupTasks.TryGetValue(section, out int previousTask) || previousTask != task;
+        setupTasks[section] = task;
+        for (int i = selectedPath.Length - 1; i + 1 < path.Length; i++)
+        {
+            XElement container = path[i];
+            Type item = ContentPackEditorFieldSchema.GetItemType(
+                ContentPackEditorFieldSchema.GetValueType(selectedRecord.Element, container)
+            );
+            if (item == null || TypeHelper.IsScalar(item))
+                continue;
+
+            ContentPackEditorCollection collection =
+                i == selectedPath.Length - 1
+                    ? project.GetCollection(selectedRecord, selectedRecord.Element, selectedPath)
+                    : project.GetCollection(
+                        selectedRecord,
+                        container.Parent,
+                        container.Name.LocalName
+                    );
+            int entry = path[i + 1].ElementsBeforeSelf().Count();
+            changedTask |=
+                !setupEntries.TryGetValue(collection.Key, out int previousEntry)
+                || previousEntry != entry;
+            setupEntries[collection.Key] = entry;
+        }
+        if (changedTask)
+            RenderFields(true);
     }
 
     /// <summary>

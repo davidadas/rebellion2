@@ -957,6 +957,34 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
+        public void Save_ApprovedDraftWithMissingArtwork_PersistsItsWorkingXml()
+        {
+            const string missingArtwork = "Pack/Assets/missing-officer-image";
+            using ContentPackEditorProject project = CreateLoadableProject();
+            ContentPackEditorDocument officers = project
+                .GetCatalogs()
+                .First(catalog => catalog.Name == "Officers")
+                .Document;
+            XDocument xml = XDocument.Parse(officers.Text);
+            xml.Descendants("Officer").First().SetElementValue("DisplayImagePath", missingArtwork);
+            project.SetDocumentText(officers, xml.ToString());
+
+            ContentPackEditorStorage.Save(project, null, allowContentErrors: true);
+
+            using ContentPackEditorProject reopened = ContentPackEditorStorage.OpenFolder(
+                project.ContentRootPath,
+                project.ProjectRootPath
+            );
+            Assert.That(
+                reopened
+                    .GetCatalogs()
+                    .Single(catalog => catalog.Document.Address == officers.Address)
+                    .Document.Text,
+                Does.Contain(missingArtwork)
+            );
+        }
+
+        [Test]
         public void Save_MalformedXml_DoesNotReplaceTarget()
         {
             ContentPackEditorProject project = ContentPackEditorStorage.Create(

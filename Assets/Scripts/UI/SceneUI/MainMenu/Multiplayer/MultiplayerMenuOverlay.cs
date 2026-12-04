@@ -864,13 +864,10 @@ namespace Rebellion.UI.SceneUI.MainMenu.Multiplayer
             _saves = _coordinator.GetVisibleSavedGames();
             _saveSlots.Clear();
             ContentPack pack = _coordinator.LobbyContent;
-            FactionThemeLibrary themes = new FactionThemeLibrary(pack.GameData.FactionThemes);
             IContentAssetSource assets = AppBootstrap.EnsureExists().GetContentAssets();
             foreach (SaveGameEntry entry in _saves)
             {
-                string path = string.IsNullOrEmpty(entry.Metadata?.PlayerFactionID)
-                    ? null
-                    : themes.GetTheme(entry.Metadata.PlayerFactionID)?.SavedGameSlotIconImagePath;
+                string path = pack.GetFactionIconImagePath(entry.Metadata?.PlayerFactionID);
                 _saveSlots.Add(
                     OptionsSaveSlot.FromSave(
                         entry,

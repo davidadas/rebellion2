@@ -40,17 +40,16 @@ internal sealed class ContentEditorValidationIssue
     /// Creates a link to an inspector section or to the authored XML for a document.
     /// </summary>
     /// <param name="exception">The contextual validation failure.</param>
-    /// <param name="documentAddress">The logical content address, including for staged copies.</param>
+    /// <param name="documentAddress">The logical content address, or null when no location is known.</param>
     /// <param name="section">The editor tab, or null to open the authored XML.</param>
     public ContentEditorValidationIssue(
         Exception exception,
-        string documentAddress,
+        string documentAddress = null,
         string section = null
     )
     {
         this.exception = exception ?? throw new ArgumentNullException(nameof(exception));
-        DocumentAddress =
-            documentAddress ?? throw new ArgumentNullException(nameof(documentAddress));
+        DocumentAddress = documentAddress;
         Section = section;
     }
 

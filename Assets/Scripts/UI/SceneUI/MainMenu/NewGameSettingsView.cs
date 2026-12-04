@@ -1105,12 +1105,10 @@ public sealed class NewGameSettingsView : MonoBehaviour, IContentInitializable
     /// <returns>The configured faction icon, or null when unavailable.</returns>
     private Texture2D ResolveFactionIcon(string factionID)
     {
-        if (contentAssets == null || string.IsNullOrWhiteSpace(factionID))
+        if (contentAssets == null)
             return null;
 
-        string path = new FactionThemeLibrary(settingsSession.Pack.GameData.FactionThemes)
-            .GetTheme(factionID)
-            ?.SavedGameSlotIconImagePath;
+        string path = settingsSession.Pack.GetFactionIconImagePath(factionID);
         return string.IsNullOrWhiteSpace(path) ? null : contentAssets.GetTexture(path);
     }
 
