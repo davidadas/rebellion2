@@ -295,9 +295,20 @@ public sealed class ContentEditorNavigation
                 }
                 bool planetSector = category == ContentEditorContentSections.PlanetSectorCategory;
                 bool construction = category == ContentEditorContentSections.ConstructionCategory;
-                bool hasDefaultLayout =
-                    interfaceThemes.Length > 0 && (construction || category == "Encyclopedia");
-                if (categoryFields.Length == 0 && !planetSector && !hasDefaultLayout)
+                bool hasSharedBackground =
+                    interfaceThemes.Length > 0
+                    && category
+                        is (
+                            ContentEditorContentSections.ConstructionCategory
+                            or ContentEditorContentSections.FacilitiesCategory
+                            or ContentEditorContentSections.MissionCreateCategory
+                            or "Defense window"
+                            or "Encyclopedia"
+                            or "Fleet window"
+                            or "Messages"
+                            or "Missions"
+                        );
+                if (categoryFields.Length == 0 && !planetSector && !hasSharedBackground)
                     continue;
                 interfaces.Children.Add(
                     new ContentEditorTreeNode(
@@ -308,7 +319,7 @@ public sealed class ContentEditorNavigation
                         pack,
                         categoryFields,
                         interfaceThemes,
-                        interfaceCategory: categoryFields.Length > 0 || hasDefaultLayout
+                        interfaceCategory: categoryFields.Length > 0 || hasSharedBackground
                             ? category
                             : null,
                         interfacePanel: construction

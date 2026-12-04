@@ -1346,9 +1346,12 @@ public sealed partial class ContentEditorFormView
             or nameof(MessagesWindowLayout.AbortButtonArea)
                 when region.Window == ContentEditorArtworkWindowPreview.MessagesWindowName =>
                 ContentEditorArtworkWindowPreview.MissionResponsePanelName,
-            nameof(MessagesWindowLayout.TextArea)
-                when region.Window == ContentEditorArtworkWindowPreview.MessagesWindowName =>
-                region.Window,
+            _ when region.Window == ContentEditorArtworkWindowPreview.MessagesWindowName
+                    && (
+                        region.Member == nameof(MessagesWindowLayout.TextArea)
+                        || interfaceWindowName
+                            == ContentEditorArtworkWindowPreview.MessagesIndexPanelName
+                    ) => region.Window,
             _ when region.Window != null
                     && ContentEditorArtworkWindowPreview.GetPreviewWindowName(interfaceWindowName)
                         != region.Window => GetInterfacePanels()
@@ -1587,6 +1590,8 @@ public sealed partial class ContentEditorFormView
                     or "Messages"
                     or "Advisor"
                     or "Encyclopedia"
+                    or ContentEditorContentSections.FinderCategory
+                    or ContentEditorContentSections.GalacticInformationDisplayCategory
                     or "Strategy view"
                 )
             || !FactionThemes.IsNeutral(record.Element.Element("FactionInstanceID")?.Value)

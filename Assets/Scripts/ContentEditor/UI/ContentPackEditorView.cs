@@ -918,10 +918,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                 : null;
         string sectorKey = project == value ? mapSector?.Key : null;
         string restoredSection = project == value ? section : "General";
-        if (project != value || assets != contentAssets)
-            interfaceThumbnails.Clear();
-        else
-            interfaceThumbnails.Invalidate(selectedPage);
+        interfaceThumbnails.Clear();
         if (project != value)
         {
             previewScenario = value.Definition.DefaultScenarioID;
@@ -3981,6 +3978,10 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     {
         form.Refresh();
         RefreshProjectState();
+        interfaceThumbnails.Invalidate(selectedPage);
+        interfaceThumbnailsPending |=
+            ContentEditorInterfaceThumbnails.Supports(selectedPage)
+            && ContentEditorInterfaceThumbnails.CanCapture;
     }
 
     /// <summary>

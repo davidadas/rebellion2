@@ -763,7 +763,10 @@ public sealed class FinderWindowView : MonoBehaviour
         if (activeRowTemplate == template && rowsList != null)
             return rowsList;
 
-        rowsList?.Clear();
+        if (rowsList == null)
+            ClearCopiedResultRows();
+        else
+            rowsList.Clear();
         activeRowTemplate = template;
         rowsList = new SelectableListView<FinderWindowRowView, FinderWindowRowRenderData>(
             rowsScrollArea,
@@ -776,6 +779,32 @@ public sealed class FinderWindowView : MonoBehaviour
             transform
         );
         return rowsList;
+    }
+
+    /// <summary>
+    /// Removes generated result rows from a copied window while keeping its authored row templates.
+    /// </summary>
+    private void ClearCopiedResultRows()
+    {
+        foreach (
+            FinderWindowRowView row in rowsScrollArea.ContentRoot.GetComponentsInChildren<FinderWindowRowView>(
+                true
+            )
+        )
+        {
+            if (
+                row == rowTemplate
+                || row == personnelRowTemplate
+                || row == personnelPanelRowTemplate
+            )
+                continue;
+
+            row.gameObject.SetActive(false);
+            if (Application.isPlaying)
+                Destroy(row.gameObject);
+            else
+                DestroyImmediate(row.gameObject);
+        }
     }
 
     /// <summary>

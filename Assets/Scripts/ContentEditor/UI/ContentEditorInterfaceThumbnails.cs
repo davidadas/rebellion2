@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Rebellion.Util.Logging;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -109,13 +110,30 @@ internal sealed class ContentEditorInterfaceThumbnails
     }
 
     /// <summary>
-    /// Invalidates the image for an edited interface.
+    /// Invalidates an edited interface and other modes that share its layout.
     /// </summary>
     /// <param name="page">The edited page.</param>
     internal void Invalidate(ContentEditorTreeNode page)
     {
-        if (Supports(page) && images.Remove(page.Key, out Texture2D image))
+        if (!Supports(page))
+            return;
+
+        string key =
+            page.InterfaceCategory == ContentEditorContentSections.FinderCategory
+                ? ContentEditorContentSections.GetInterfacePageKey(page.InterfaceCategory)
+                : page.Key;
+        foreach (
+            string cachedKey in images
+                .Keys.Where(candidate =>
+                    candidate == key || candidate.StartsWith(key + "/", StringComparison.Ordinal)
+                )
+                .ToArray()
+        )
+        {
+            Texture2D image = images[cachedKey];
+            images.Remove(cachedKey);
             Destroy(image);
+        }
     }
 
     /// <summary>

@@ -3686,6 +3686,32 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public void Render_GalacticInformationBackgroundColor_PreservesAuthoredOpacity()
+        {
+            ConfigureGalacticInformationDisplay();
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(
+                navigation.Find(
+                    ContentEditorContentSections.GetInterfacePageKey(
+                        ContentEditorContentSections.GalacticInformationDisplayCategory
+                    )
+                )
+            );
+            TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            elements.value = elements.options.FindIndex(option => option.text == "Background");
+            ContentEditorColorPickerView picker =
+                view.GetComponentInChildren<ContentEditorColorPickerView>();
+            TMP_InputField hex = picker.GetComponentInChildren<TMP_InputField>();
+
+            hex.text = "11223380";
+            hex.onEndEdit.Invoke(hex.text);
+
+            Assert.That(picker.Field.Value, Is.EqualTo("11223380"));
+        }
+
+        [Test]
         public void Render_ConstructionBackgroundChanged_UsesThePackArtwork()
         {
             const string address = "Pack/Factions/Alliance/Strategy/Messages/Images/advice";
@@ -3714,6 +3740,32 @@ namespace Rebellion.Tests.ContentEditor.UI
                 project.Definition.WindowBackgrounds.Single().ImagePath,
                 Is.EqualTo(address)
             );
+        }
+
+        [TestCase("Header area", nameof(MessagesWindowLayout.HeaderArea))]
+        [TestCase("Next button area", nameof(MessagesWindowLayout.NextButtonArea))]
+        public void Render_DetailRegionSelectedFromMessageList_ShowsTheRegion(
+            string caption,
+            string member
+        )
+        {
+            ConfigureMessageTheme("Alliance");
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(
+                navigation.Find(ContentEditorContentSections.GetInterfacePageKey("Messages"))
+            );
+            TMP_Dropdown panels = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfacePanel");
+            panels.value = panels.options.FindIndex(option => option.text == "Message list");
+            MessagesWindowView messages = view.GetComponentInChildren<MessagesWindowView>();
+            Assert.That(messages.IsRegionVisible(member), Is.False);
+            TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+
+            elements.value = elements.options.FindIndex(option => option.text == caption);
+
+            Assert.That(messages.IsRegionVisible(member), Is.True);
         }
 
         [Test]

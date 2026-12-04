@@ -321,7 +321,7 @@ internal static class ContentPackEditorFieldMetadata
     internal static string GetDescription(ContentPackEditorField field)
     {
         if (
-            field.Container?.Name == nameof(GalacticInformationDisplayTheme)
+            field.Container?.Name == nameof(FactionTheme.GalacticInformationDisplay)
             && field.MemberName == nameof(GalacticInformationDisplayTheme.BackgroundImagePath)
         )
             return "Leave empty to use the background color.";

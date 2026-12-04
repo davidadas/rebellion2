@@ -56,7 +56,9 @@ public sealed class ContentEditorColorPickerView : MonoBehaviour
     internal ContentPackEditorField LinkField { get; private set; }
 
     private bool RetainsOpacity =>
-        field.IsFactionColor || field.Container?.Name == nameof(GalacticInformationDisplayTheme);
+        field.IsFactionColor
+        || field.Container?.Name == nameof(FactionTheme.GalacticInformationDisplay)
+            && field.MemberName == nameof(GalacticInformationDisplayTheme.BackgroundColorHex);
 
     /// <summary>
     /// Connects the authored controls before the first render.

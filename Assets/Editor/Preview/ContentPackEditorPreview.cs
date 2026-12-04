@@ -141,7 +141,8 @@ public static class ContentPackEditorPreview
             {
                 "Defense window",
                 "Encyclopedia",
-                "Facilities and construction",
+                ContentEditorContentSections.FacilitiesCategory,
+                ContentEditorContentSections.ConstructionCategory,
                 "Common controls",
                 "Planet sector",
                 "Status window",
@@ -181,7 +182,8 @@ public static class ContentPackEditorPreview
                 "Fleet window" => "Fleet list area",
                 "Combat" => "Header area",
                 "Encyclopedia" => "Search area",
-                "Facilities and construction" => "Shipyard tab area",
+                ContentEditorContentSections.FacilitiesCategory => "Shipyard tab area",
+                ContentEditorContentSections.ConstructionCategory => "Count input area",
                 "Strategy view" => "Galaxy background",
                 _ => null,
             };
@@ -241,22 +243,6 @@ public static class ContentPackEditorPreview
                     preview,
                     root,
                     "_screenshots/ContentEditor/Interfaces-Shared-navigation.png"
-                );
-            }
-            if (category == "Facilities and construction")
-            {
-                TMP_Dropdown panels = view.GetComponentsInChildren<TMP_Dropdown>()
-                    .Single(control => control.name == "InterfacePanel");
-                panels.value = panels.options.FindIndex(option => option.text == "Construction");
-                TMP_Dropdown regions = view.GetComponentsInChildren<TMP_Dropdown>()
-                    .Single(control => control.name == "InterfaceElement");
-                regions.value = regions.options.FindIndex(option =>
-                    option.text == "Count input area"
-                );
-                SavePreview(
-                    preview,
-                    root,
-                    "_screenshots/ContentEditor/Interfaces-Construction.png"
                 );
             }
         }

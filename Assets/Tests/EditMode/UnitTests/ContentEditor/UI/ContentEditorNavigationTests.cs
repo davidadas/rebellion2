@@ -176,6 +176,24 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public void Render_MissionScreenWithoutFactionArtwork_IncludesItsBackgroundEditor()
+        {
+            using ContentPackEditorProject project = ContentEditorTestData.CreateProject(directory);
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+
+            ContentEditorTreeNode page = navigation.Find(
+                ContentEditorContentSections.GetInterfacePageKey(
+                    ContentEditorContentSections.MissionCreateCategory
+                )
+            );
+            Assert.That(
+                page?.InterfaceCategory,
+                Is.EqualTo(ContentEditorContentSections.MissionCreateCategory)
+            );
+        }
+
+        [Test]
         public void Render_InterfaceSurface_ContainsOnlyFieldsForThatWindow()
         {
             ContentPackEditorProject project = ContentEditorTestData.CreateProject(directory);
