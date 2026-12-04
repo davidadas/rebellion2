@@ -108,6 +108,19 @@ namespace Rebellion.Game.Scripting
 
         public RollInteger RollInteger { get; set; }
     }
+
+    /// <summary>
+    /// Holds officers out of new AI assignments until the event's release conditions pass.
+    /// Each event owns one reservation. Activating this action again replaces that reservation.
+    /// </summary>
+    [PersistableObject(Name = "ReserveOfficers")]
+    public sealed class ReserveOfficersAction : GameAction
+    {
+        [PersistableMember(Name = "Officers")]
+        public List<GameSelector> Selectors { get; set; } = new List<GameSelector>();
+
+        public List<GameConditional> Until { get; set; } = new List<GameConditional>();
+    }
     #endregion
 
     #region FogOfWarActions
@@ -216,7 +229,16 @@ namespace Rebellion.Game.Scripting
         public string CaptorFactionInstanceID { get; set; }
 
         [PersistableAttribute]
+        public string CaptorUnitInstanceID { get; set; }
+
+        [PersistableAttribute]
+        public string CaptorLocationInstanceID { get; set; }
+
+        [PersistableAttribute]
         public bool CanEscape { get; set; } = true;
+
+        [PersistableAttribute]
+        public bool RollCaptureInjury { get; set; }
 
         [PersistableMember(Name = "Officers")]
         public List<GameSelector> Selectors { get; set; } = new List<GameSelector>();
@@ -688,6 +710,32 @@ namespace Rebellion.Game.Scripting
         /// </summary>
         [PersistableAttribute]
         public string DepartureUnitInstanceID { get; set; }
+    }
+
+    /// <summary>
+    /// Creates a named location outside the campaign map.
+    /// </summary>
+    [PersistableObject(Name = "CreateOffMapLocation")]
+    public sealed class CreateOffMapLocationAction : GameAction
+    {
+        [PersistableAttribute]
+        public string InstanceID { get; set; }
+
+        [PersistableAttribute]
+        public string DisplayName { get; set; }
+    }
+
+    /// <summary>
+    /// Sends an escort and the captives at its current off-map location to a receiving container.
+    /// </summary>
+    [PersistableObject(Name = "EscortCaptives")]
+    public sealed class EscortCaptivesAction : UnitTransferAction
+    {
+        /// <summary>
+        /// Gets or sets whether to release the captives into their own faction's custody.
+        /// </summary>
+        [PersistableAttribute]
+        public bool Release { get; set; }
     }
 
     /// <summary>

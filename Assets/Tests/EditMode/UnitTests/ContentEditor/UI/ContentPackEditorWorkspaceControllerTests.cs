@@ -132,6 +132,47 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public void RenderValidationErrors_StartingPlanetInAnotherFaction_OpensItsExactRow()
+        {
+            project = ContentEditorTestData.CreateLoadableProject(
+                Path.Combine(folder, "InheritedContent")
+            );
+            ContentPackEditorDocument generation = project
+                .GetCatalogs()
+                .Single(catalog => catalog.Name == "Starting setup")
+                .Document;
+            XDocument xml = XDocument.Parse(generation.Text);
+            xml.Descendants("StartingPlanets")
+                .Last()
+                .Add(new XElement("StartingPlanet", new XElement("Loyalty", 43)));
+            project.SetDocumentText(generation, xml.ToString());
+            ContentPackEditorStorage.Save(project);
+            workspace.RenderProject(project, assets);
+            using ContentPackEditorProject snapshot = ContentPackEditorStorage.OpenFolder(
+                project.ContentRootPath,
+                project.ProjectRootPath
+            );
+            ContentEditorValidationIssue issue = ContentEditorPackValidator
+                .GetFieldErrors(snapshot)
+                .Single(item => item.Field?.MemberName == "PlanetTypeID");
+
+            view.RenderValidationErrors(new[] { issue });
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "OpenInvalidField")
+                .onClick.Invoke();
+
+            ContentEditorFieldView planet = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Single(row => row.Field?.MemberName == "PlanetTypeID");
+            Assert.That(planet.Field.Container.Element("Loyalty")?.Value, Is.EqualTo("43"));
+            Assert.That(
+                planet
+                    .GetComponentsInChildren<TMP_Text>()
+                    .Any(label => label.text == "Choose a starting planet."),
+                Is.True
+            );
+        }
+
+        [Test]
         public void RenderValidationIssue_SnapshotInvalidChoice_RevealsAndFocusesItsDropdown()
         {
             GameObject eventSystem = new GameObject("EventSystem");

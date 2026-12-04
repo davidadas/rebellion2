@@ -1027,7 +1027,7 @@ namespace Rebellion.AI.Planners
             {
                 if (demand.Kind == AIProductionDemandKind.PlanetaryDefense)
                 {
-                    Planet producer = context.Game.GetSceneNodeByInstanceID<Planet>(
+                    Planet producer = context.Assessment.GetOwnedPlanet(
                         demand.ExistingOrder.ProducerPlanetID
                     );
                     Technology continuationProduct = GetUnlockedTechnologies(

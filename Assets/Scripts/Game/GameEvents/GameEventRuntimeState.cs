@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Rebellion.Game.Scripting;
 using Rebellion.Util.Serialization;
 
 namespace Rebellion.Game.GameEvents
@@ -14,6 +15,56 @@ namespace Rebellion.Game.GameEvents
             new Dictionary<string, GameEventState>(StringComparer.Ordinal);
         public Dictionary<string, int> Variables { get; set; } =
             new Dictionary<string, int>(StringComparer.Ordinal);
+
+        [PersistableMember(Name = "OfficerReservations")]
+        private Dictionary<string, EventOfficerReservation> _officerReservations = new Dictionary<
+            string,
+            EventOfficerReservation
+        >(StringComparer.Ordinal);
+        private HashSet<string> _reservedOfficerIDs;
+
+        internal IReadOnlyDictionary<string, EventOfficerReservation> OfficerReservations =>
+            _officerReservations;
+        internal bool HasOfficerReservations => _officerReservations.Count > 0;
+
+        /// <summary>
+        /// Replaces the reservation owned by the given event.
+        /// </summary>
+        /// <param name="eventID">The event owning the reservation.</param>
+        /// <param name="reservation">The officers and their release conditions.</param>
+        internal void ReserveOfficers(string eventID, EventOfficerReservation reservation)
+        {
+            _officerReservations[eventID] = reservation;
+            _reservedOfficerIDs = null;
+        }
+
+        /// <summary>
+        /// Removes the reservation owned by the given event.
+        /// </summary>
+        /// <param name="eventID">The event whose reservation has expired.</param>
+        internal void ReleaseOfficerReservation(string eventID)
+        {
+            if (_officerReservations.Remove(eventID))
+                _reservedOfficerIDs = null;
+        }
+
+        /// <summary>
+        /// Checks whether a story event has reserved this officer from new AI assignments.
+        /// </summary>
+        /// <param name="officerID">The officer being considered by the AI.</param>
+        /// <returns>True when at least one active reservation holds the officer.</returns>
+        internal bool IsOfficerReserved(string officerID)
+        {
+            if (!HasOfficerReservations)
+                return false;
+            if (_reservedOfficerIDs == null)
+            {
+                _reservedOfficerIDs = new HashSet<string>(StringComparer.Ordinal);
+                foreach (EventOfficerReservation reservation in _officerReservations.Values)
+                    _reservedOfficerIDs.UnionWith(reservation.OfficerInstanceIDs);
+            }
+            return _reservedOfficerIDs.Contains(officerID);
+        }
 
         /// <summary>
         /// Gets state.
@@ -58,5 +109,15 @@ namespace Rebellion.Game.GameEvents
                 throw new ArgumentException("Event variable key is required.", nameof(key));
             Variables[key] = value;
         }
+    }
+
+    /// <summary>
+    /// Records officer IDs and release conditions for one event's AI assignment reservation.
+    /// </summary>
+    [PersistableObject]
+    internal sealed class EventOfficerReservation
+    {
+        public List<string> OfficerInstanceIDs { get; set; } = new List<string>();
+        public List<GameConditional> Until { get; set; } = new List<GameConditional>();
     }
 }

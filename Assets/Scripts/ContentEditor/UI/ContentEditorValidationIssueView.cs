@@ -45,6 +45,7 @@ public sealed class ContentEditorValidationIssueView : MonoBehaviour
         Bind();
         issue = value ?? throw new ArgumentNullException(nameof(value));
         selected = selection ?? throw new ArgumentNullException(nameof(selection));
+        openButton.interactable = value.DocumentAddress != null;
         message.text = value.Message;
         gameObject.SetActive(true);
     }

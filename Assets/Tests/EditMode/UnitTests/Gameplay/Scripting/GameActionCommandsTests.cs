@@ -36,6 +36,43 @@ namespace Rebellion.Tests.Gameplay.Scripting
         }
 
         [Test]
+        public void Execute_CreateOffMapLocationFromXml_RegistersLocationOutsideGalaxy()
+        {
+            const string xml =
+                "<GameEvent><Actions>"
+                + "<CreateOffMapLocation InstanceID=\"SAFEHOUSE\" DisplayName=\"Safehouse\" />"
+                + "</Actions></GameEvent>";
+            GameEvent gameEvent = SerializationHelper.Deserialize<GameEvent>(xml);
+
+            gameEvent.Actions.Single().Execute(_game);
+
+            OffMapLocation location = _game.GetSceneNodeByInstanceID<OffMapLocation>("SAFEHOUSE");
+            Assert.That(location?.GetDisplayName(), Is.EqualTo("Safehouse"));
+            Assert.That(_game.GetSceneNodesByType<OffMapLocation>(), Is.Empty);
+        }
+
+        [Test]
+        public void Execute_CreateOffMapLocationWithPlanetID_RejectsDuplicate()
+        {
+            GameRoot game = BuildGame(out Planet planet, out _);
+            CreateOffMapLocationAction action = new CreateOffMapLocationAction
+            {
+                InstanceID = planet.InstanceID,
+                DisplayName = "Safehouse",
+            };
+
+            InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() =>
+                action.Execute(game)
+            );
+
+            StringAssert.Contains("duplicate node", exception.Message);
+            Assert.That(
+                game.GetSceneNodeByInstanceID<Planet>(planet.InstanceID),
+                Is.SameAs(planet)
+            );
+        }
+
+        [Test]
         public void Execute_PlaceUnitsInactiveExistingUnit_ThrowsInvalidOperationException()
         {
             GameRoot game = BuildGame(out Planet destination, out _);
@@ -594,6 +631,31 @@ namespace Rebellion.Tests.Gameplay.Scripting
             Assert.AreEqual("empire", officer.CaptorInstanceID);
             Assert.IsTrue(officer.CanEscape);
             Assert.AreSame(officer, result.TargetOfficer);
+        }
+
+        [Test]
+        public void Execute_SetCaptureStatusWithInjury_RecordsInjuryBeforeCapture()
+        {
+            GameRoot game = BuildGame(out Planet planet, out _);
+            Officer officer = EntityFactory.CreateOfficer("officer", planet.OwnerInstanceID);
+            officer.IsMain = true;
+            game.AttachNode(officer, planet);
+            game.Config.DuelResolution.MinimumInjuryChance = 1;
+            game.Config.DuelResolution.InjuryBase = 1;
+            SetCaptureStatusAction action = new SetCaptureStatusAction
+            {
+                OfficerInstanceID = officer.InstanceID,
+                IsCaptured = true,
+                CaptorFactionInstanceID = "empire",
+                RollCaptureInjury = true,
+            };
+
+            List<GameResult> results = action.Execute(game, new FixedRandomProvider(new[] { 0.0 }));
+
+            CollectionAssert.AreEqual(
+                new[] { typeof(OfficerInjuredResult), typeof(OfficerCaptureStateResult) },
+                results.Select(result => result.GetType())
+            );
         }
 
         [Test]

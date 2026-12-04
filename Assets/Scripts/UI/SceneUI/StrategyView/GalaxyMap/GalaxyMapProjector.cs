@@ -335,7 +335,7 @@ public sealed class GalaxyMapProjector
                         false
                     )
                 : GalacticInformationFilterEvaluator.Evaluate(
-                    context.Game,
+                    context.GetFactionPresentations(),
                     planet.Planet,
                     playerFactionId,
                     filter
@@ -395,7 +395,7 @@ public sealed class GalaxyMapProjector
                     GalacticInformationFilterMode.PopularSupport
                 );
             return GalacticInformationFilterEvaluator.Evaluate(
-                context.Game,
+                context.GetFactionPresentations(),
                 planet,
                 briefing.PlayerFactionInstanceID,
                 filter
@@ -408,7 +408,7 @@ public sealed class GalaxyMapProjector
                 .GetPlayerFactionTheme()
                 ?.GalacticInformationDisplay?.GetFilter(GalacticInformationFilterMode.IdleFleets);
             return GalacticInformationFilterEvaluator.Evaluate(
-                context.Game,
+                context.GetFactionPresentations(),
                 planet,
                 briefing.PlayerFactionInstanceID,
                 filter
@@ -431,7 +431,7 @@ public sealed class GalaxyMapProjector
                     StringComparison.Ordinal
                 )
                 && planet.GetPopularSupport(highlightedFaction)
-                    >= context.Game.Config.SupportShift.OwnershipTransferThreshold;
+                    >= context.GetOwnershipTransferThreshold();
             return new GalacticInformationMarker(
                 highlighted ? 3 : 0,
                 highlighted ? highlightedFaction : planet.OwnerInstanceID,
@@ -465,7 +465,7 @@ public sealed class GalaxyMapProjector
                     StringComparison.Ordinal
                 )
                 && planet.GetPopularSupport(controllingFaction)
-                    < context.Game.Config.SupportShift.OwnershipTransferThreshold;
+                    < context.GetOwnershipTransferThreshold();
             return new GalacticInformationMarker(
                 controlled ? 3 : 0,
                 controlled ? controllingFaction : planet.OwnerInstanceID,

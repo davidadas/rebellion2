@@ -47,6 +47,8 @@ namespace Rebellion.Gameplay.Scripting
                 SelectFirst value => Select(value, game, provider, context),
                 SelectBinding value => Select(value, game, context),
                 SelectNearestParent value => Select(value, game, provider, context),
+                SelectParent value => Select(value, game),
+                SelectEscapeDestinations value => Select(value, game),
                 SelectPreviousLocation value => Select(value, game, context),
                 SpawnUnits => throw new InvalidOperationException(
                     "SpawnUnits may only be used as a PlaceUnits unit source."
@@ -559,6 +561,40 @@ namespace Rebellion.Gameplay.Scripting
                 .Select(node => SceneAncestors.Resolve(node, definition.Type))
                 .Where(node => node != null)
                 .Distinct();
+
+        /// <summary>
+        /// Returns the current immediate parent of the authored unit.
+        /// </summary>
+        /// <param name="definition">The authored unit reference.</param>
+        /// <param name="game">The game containing the unit.</param>
+        /// <returns>The unit's live parent, if present.</returns>
+        private static IEnumerable<ISceneNode> Select(SelectParent definition, GameRoot game)
+        {
+            ISceneNode parent = game.GetSceneNodeByInstanceID<ISceneNode>(definition.UnitInstanceID)
+                ?.GetParent();
+            return parent == null ? Enumerable.Empty<ISceneNode>() : new[] { parent };
+        }
+
+        /// <summary>
+        /// Returns the authored officer's escape destinations in movement order.
+        /// </summary>
+        /// <param name="definition">The authored officer reference.</param>
+        /// <param name="game">The active campaign.</param>
+        /// <returns>The candidate destinations for the officer's faction.</returns>
+        private static IEnumerable<ISceneNode> Select(
+            SelectEscapeDestinations definition,
+            GameRoot game
+        )
+        {
+            Officer officer = game.GetSceneNodeByInstanceID<Officer>(definition.UnitInstanceID);
+            return officer == null
+                ? Enumerable.Empty<ISceneNode>()
+                : CaptiveCommands.GetEscapeDestinations(
+                    game,
+                    game.GetFactionByOwnerInstanceID(officer.GetOwnerInstanceID()),
+                    officer.GetParentOfType<Planet>()
+                );
+        }
 
         /// <summary>
         /// Returns the remembered previous location of the authored unit.

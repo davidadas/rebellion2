@@ -2763,6 +2763,21 @@ namespace Rebellion.Tests.ContentEditor.Integration
             Assert.That(dialog.gameObject.activeSelf, Is.False);
         }
 
+        [TestCase("Save anyway", true)]
+        [TestCase("Cancel", false)]
+        public void ConfirmSaveWithErrors_Choice_SavesOnlyWithApproval(string choice, bool expected)
+        {
+            bool saved = false;
+
+            view.ConfirmSaveWithErrors(false, () => saved = true);
+            view.GetComponentInChildren<ActionDialogView>()
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.GetComponentInChildren<TMP_Text>().text == choice)
+                .onClick.Invoke();
+
+            Assert.That(saved, Is.EqualTo(expected));
+        }
+
         [Test]
         public void ConfirmDiscard_InvalidField_AllowsDiscardWithoutCommittingIt()
         {

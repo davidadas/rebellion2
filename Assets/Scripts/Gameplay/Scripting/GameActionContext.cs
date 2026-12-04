@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Rebellion.Game;
+using Rebellion.Game.GameEvents;
 using Rebellion.Game.Results;
 using Rebellion.Util.Random;
 
@@ -12,9 +13,15 @@ namespace Rebellion.Gameplay.Scripting
     /// </summary>
     public sealed class GameActionContext
     {
+        private Stack<Action> _preparationUndo;
+        private bool _hasCommittedEffects;
+
         public GameRoot Game { get; }
         public IRandomNumberProvider Random { get; }
         public GameEvaluationContext Evaluation { get; }
+        internal bool StopRequested { get; private set; }
+        internal bool RetryRequested => StopRequested && !_hasCommittedEffects;
+        internal EventOfficerReservation OfficerReservation { get; set; }
         internal List<(
             string Name,
             string SourceEventInstanceID,
@@ -37,6 +44,38 @@ namespace Rebellion.Gameplay.Scripting
             Game = game ?? throw new ArgumentNullException(nameof(game));
             Random = random ?? throw new ArgumentNullException(nameof(random));
             Evaluation = evaluation;
+        }
+
+        /// <summary>
+        /// Registers how to undo a reversible preparation step if a transfer cannot start.
+        /// </summary>
+        /// <param name="undo">Restores the state from before the step.</param>
+        internal void TrackPreparation(Action undo)
+        {
+            if (!_hasCommittedEffects)
+                (_preparationUndo ??= new Stack<Action>()).Push(undo);
+        }
+
+        /// <summary>
+        /// Preserves applied effects and their results if a later transfer cannot start.
+        /// </summary>
+        internal void CommitEffects()
+        {
+            _hasCommittedEffects = true;
+            _preparationUndo = null;
+        }
+
+        /// <summary>
+        /// Stops the actions after a rejected transfer and undoes preparation when retry is safe.
+        /// </summary>
+        internal void StopAfterRejectedTransfer()
+        {
+            StopRequested = true;
+            if (RetryRequested && _preparationUndo != null)
+            {
+                while (_preparationUndo.TryPop(out Action undo))
+                    undo();
+            }
         }
 
         /// <summary>

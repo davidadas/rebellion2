@@ -986,6 +986,11 @@ namespace Rebellion.Tests.ContentEditor.UI
                         rank,
                         "Choose a listed value."
                     ),
+                    new ContentEditorValidationIssue(
+                        new ArgumentException("Display name: Enter a name."),
+                        rank.Record.GetField("DisplayName"),
+                        "Enter a name."
+                    ),
                 }
             );
 
@@ -1020,13 +1025,18 @@ namespace Rebellion.Tests.ContentEditor.UI
                             rank,
                             "Choose a listed value."
                         ),
+                        new ContentEditorValidationIssue(
+                            new ArgumentException("Display name: Enter a name."),
+                            officer.GetField("DisplayName"),
+                            "Enter a name."
+                        ),
                     }
                 );
                 ContentEditorValidationIssueListView list =
                     view.GetComponentInChildren<ContentEditorValidationIssueListView>(true);
 
                 Button link = list.GetComponentsInChildren<Button>()
-                    .Single(button => button.name == "OpenValidationIssue");
+                    .First(button => button.name == "OpenValidationIssue");
                 Assert.AreEqual("Icon", link.targetGraphic.name);
                 Assert.AreNotEqual(link.colors.normalColor, link.colors.highlightedColor);
                 link.OnPointerClick(
@@ -1041,7 +1051,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                         .Single(item => item.Field?.MemberName == "CurrentRank");
                 Assert.IsTrue(list.transform.parent.gameObject.activeSelf);
                 Assert.IsTrue(list.gameObject.activeSelf);
-                Assert.AreEqual(130, ((RectTransform)list.transform.parent).rect.height);
+                Assert.AreEqual(202, ((RectTransform)list.transform.parent).rect.height);
                 Assert.IsTrue(field.HasError);
                 Assert.AreEqual(
                     "Choose a listed value.",
@@ -1071,8 +1081,11 @@ namespace Rebellion.Tests.ContentEditor.UI
             }
         }
 
-        [Test]
-        public void RenderValidationErrors_InvalidArtworkIssue_KeepsReportVisibleDuringNavigation()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void RenderValidationErrors_SingleArtworkIssue_ShowsLinkedMessageInOneNotice(
+            bool projectSaved
+        )
         {
             ContentPackEditorCatalog catalog = project
                 .GetCatalogs()
@@ -1089,29 +1102,35 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .First(item => item.Name == "Officers")
                 .Records.First()
                 .GetField("EncyclopediaImagePath");
-            view.RenderValidationErrors(
-                new[]
-                {
-                    new ContentEditorValidationIssue(
-                        new ArgumentException("Artwork: Use a content-relative path."),
-                        artwork,
-                        "Use a content-relative path."
-                    ),
-                }
+            ContentEditorValidationIssue issue = new ContentEditorValidationIssue(
+                new ArgumentException("Artwork: Use a content-relative path."),
+                artwork,
+                "Use a content-relative path."
             );
+
+            view.RenderValidationErrors(new[] { issue }, projectSaved);
+
             ContentEditorValidationIssueListView list =
                 view.GetComponentInChildren<ContentEditorValidationIssueListView>(true);
+            Transform notice = list.transform.parent;
+            Button link = notice
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.name == "OpenInvalidField");
 
-            list.GetComponentsInChildren<Button>()
-                .Single(button => button.name == "OpenValidationIssue")
-                .onClick.Invoke();
-
-            Assert.IsTrue(list.gameObject.activeSelf);
-            Assert.IsTrue(
-                view.GetComponentsInChildren<Button>(true)
-                    .Single(button => button.name == "ToggleValidationErrors")
-                    .gameObject.activeSelf
+            Assert.IsFalse(list.gameObject.activeSelf);
+            Assert.IsFalse(
+                notice
+                    .GetComponentsInChildren<Button>()
+                    .Any(button => button.name == "ToggleValidationErrors")
             );
+            Assert.AreEqual(
+                projectSaved ? $"Project saved.\n{issue.Message}" : issue.Message,
+                notice.Find("Text").GetComponent<TMP_Text>().text
+            );
+
+            link.onClick.Invoke();
+
+            Assert.IsTrue(notice.gameObject.activeSelf);
             ContentEditorFieldView field = view.GetComponentsInChildren<ContentEditorFieldView>()
                 .Single(item => item.Field?.MemberName == "EncyclopediaImagePath");
             Assert.IsTrue(field.HasError);

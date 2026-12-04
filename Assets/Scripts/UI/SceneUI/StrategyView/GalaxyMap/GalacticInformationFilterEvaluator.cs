@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Units;
@@ -44,13 +43,13 @@ public static class GalacticInformationFilterEvaluator
     /// <summary>
     /// Evaluates one visible planet for a configured galactic-information filter.
     /// </summary>
-    /// <param name="game">The active game containing visible factions.</param>
+    /// <param name="factions">The faction identities available to presentation.</param>
     /// <param name="planet">The visible planet snapshot.</param>
     /// <param name="viewerFactionId">The viewing player's faction identifier.</param>
     /// <param name="filter">The configured filter and marker thresholds.</param>
     /// <returns>The evaluated marker presentation.</returns>
     public static GalacticInformationMarker Evaluate(
-        GameRoot game,
+        IReadOnlyList<Faction> factions,
         Planet planet,
         string viewerFactionId,
         GalacticInformationFilterTheme filter
@@ -62,35 +61,35 @@ public static class GalacticInformationFilterEvaluator
         return filter.Mode switch
         {
             GalacticInformationFilterMode.IdleFleets => EvaluateFactionCounts(
-                game,
+                factions,
                 planet,
                 viewerFactionId,
                 CountFleets(planet, false),
                 filter
             ),
             GalacticInformationFilterMode.FleetsEnroute => EvaluateFactionCounts(
-                game,
+                factions,
                 planet,
                 viewerFactionId,
                 CountFleets(planet, true),
                 filter
             ),
             GalacticInformationFilterMode.FleetWaypoints => EvaluateFactionCounts(
-                game,
+                factions,
                 planet,
                 viewerFactionId,
                 CountWaypointFleets(planet),
                 filter
             ),
             GalacticInformationFilterMode.IdlePersonnel => EvaluateFactionCounts(
-                game,
+                factions,
                 planet,
                 viewerFactionId,
                 CountPersonnel(planet, true),
                 filter
             ),
             GalacticInformationFilterMode.ActivePersonnel => EvaluateFactionCounts(
-                game,
+                factions,
                 planet,
                 viewerFactionId,
                 CountPersonnel(planet, false),
@@ -286,14 +285,14 @@ public static class GalacticInformationFilterEvaluator
     /// <summary>
     /// Evaluates faction-count filters including mixed-faction marker presentation.
     /// </summary>
-    /// <param name="game">The active game containing visible factions.</param>
+    /// <param name="factions">The faction identities available to presentation.</param>
     /// <param name="planet">The visible planet snapshot.</param>
     /// <param name="viewerFactionId">The viewing player's faction identifier.</param>
     /// <param name="counts">The evaluated entity counts keyed by faction identifier.</param>
     /// <param name="filter">The configured marker thresholds.</param>
     /// <returns>The evaluated marker presentation.</returns>
     private static GalacticInformationMarker EvaluateFactionCounts(
-        GameRoot game,
+        IReadOnlyList<Faction> factions,
         Planet planet,
         string viewerFactionId,
         IReadOnlyDictionary<string, int> counts,
@@ -302,7 +301,7 @@ public static class GalacticInformationFilterEvaluator
     {
         int viewerCount = GetCount(counts, viewerFactionId);
         List<Faction> opposingFactions =
-            game?.GetFactions()
+            factions
                 ?.Where(faction =>
                     faction != null
                     && !string.Equals(faction.InstanceID, viewerFactionId, StringComparison.Ordinal)

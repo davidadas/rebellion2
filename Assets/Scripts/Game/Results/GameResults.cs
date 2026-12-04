@@ -371,6 +371,12 @@ namespace Rebellion.Game.Results
         public bool IsCaptured { get; set; }
         public string CaptorInstanceID { get; set; }
         public ISceneNode CapturingUnit { get; set; }
+
+        /// <summary>
+        /// Gets or sets whether a co-located capturing officer can hold the captive in place.
+        /// </summary>
+        public bool AllowCustodyWithCapturingUnit { get; set; }
+
         public Officer CapturedOfficer { get; set; }
         public Officer LinkedOfficer { get; set; }
         public IGameEntity Context { get; set; }
@@ -561,12 +567,13 @@ namespace Rebellion.Game.Results
     }
 
     /// <summary>
-    /// A unit completed transit and arrived at its destination planet.
+    /// A unit completed transit and arrived at a planet or an off-map location.
     /// </summary>
     public class UnitArrivedResult : GameResult
     {
         public IGameEntity Unit { get; set; }
         public Planet Destination { get; set; }
+        public OffMapLocation OffMapDestination { get; set; }
         public string MovementGroupID { get; set; }
         public Fleet ArrivedFleet { get; set; }
     }

@@ -168,9 +168,10 @@ internal sealed class DefenseWindowProjector
         if (tab != DefenseWindowTab.Regiments || mapPlanet?.Planet == null)
             return string.Empty;
 
-        Faction playerFaction = uiContext.Game.GetPlayerFaction();
+        Faction playerFaction = uiContext.GetPlayerFactionPresentation();
         if (
-            !string.Equals(
+            playerFaction == null
+            || !string.Equals(
                 mapPlanet.Planet.OwnerInstanceID,
                 playerFaction.InstanceID,
                 StringComparison.Ordinal
@@ -181,7 +182,7 @@ internal sealed class DefenseWindowProjector
         int requirement = UprisingQueries.CalculateGarrisonRequirement(
             mapPlanet.Planet,
             playerFaction,
-            uiContext.Game.Config.AI.Garrison
+            uiContext.GetGarrisonConfig()
         );
         return $"Garrison Requirement: {requirement}";
     }
