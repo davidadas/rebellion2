@@ -1,8 +1,10 @@
 using System;
 using Rebellion.Game.Combat;
+using Rebellion.Game.Results;
+using Rebellion.Tactical;
 using BriefingStage = Rebellion.Game.Combat.ActiveBattle.BriefingStage;
 
-namespace Rebellion.Tactical
+namespace Rebellion.UI.SceneUI.TacticalCombat
 {
     /// <summary>
     /// Sequences encounter briefings and observes attack-run admission edges on unscaled time.
@@ -20,6 +22,47 @@ namespace Rebellion.Tactical
         private readonly int _playerFactionIndex;
         private readonly Action<int> _requestNotification;
         private BriefingStage _stage;
+
+        /// <summary>
+        /// Owns the briefing for this tactical screen and observes admitted presentation time.
+        /// </summary>
+        /// <param name="session">The battle shown by the tactical screen.</param>
+        /// <returns>The action that detaches the briefing when the screen closes.</returns>
+        internal static Action Attach(TacticalCombatSession session)
+        {
+            CombatSide player = session.PlayerSide;
+            TacticalCombatBriefingSequence local = new(
+                session.GetSide(player).FactionIndex,
+                message => session.EnqueueFactionNotification(player, message)
+            );
+            if (session.RestoredBriefing is { } restored)
+                local.RestoreState(restored);
+            CombatSide other =
+                player == CombatSide.Attacker ? CombatSide.Defender : CombatSide.Attacker;
+            TacticalCombatBriefingSequence remote = null;
+
+            void AdvanceFrame(float elapsed, TacticalCombatBattleStation.AttackReadiness readiness)
+            {
+                local.Advance(elapsed, readiness, session.IsArriving);
+                if (session.IsSynchronized && !session.IsReplica)
+                {
+                    remote ??= new(
+                        session.GetSide(other).FactionIndex,
+                        message => session.EnqueueFactionNotification(other, message)
+                    );
+                    remote.Advance(elapsed, readiness, session.IsArriving);
+                }
+            }
+
+            session.BriefingFrameAdvanced += AdvanceFrame;
+            session.CaptureBriefingState = local.CaptureState;
+            return () =>
+            {
+                session.BriefingFrameAdvanced -= AdvanceFrame;
+                session.CaptureBriefingState = null;
+            };
+        }
+
         private float _remainingMilliseconds;
         private bool _previousAdmission;
 

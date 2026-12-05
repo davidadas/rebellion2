@@ -12,6 +12,7 @@ using Rebellion.Gameplay;
 using Rebellion.Tactical;
 using Rebellion.Tactical.Synchronization;
 using Rebellion.UI;
+using Rebellion.UI.SceneUI.TacticalCombat;
 using Rebellion.Util.Random;
 using TacticalCombatPlanner = global::Rebellion.AI.Tactical.TacticalCombatPlanner;
 
@@ -3737,7 +3738,7 @@ namespace Rebellion.Tests.Tactical
                 1
             );
             enemy.Position = new Vector3(0, 0, 40);
-            return new TacticalCombatSession(
+            TacticalCombatSession session = new(
                 new[] { enemy, station, carrier, fighter },
                 new[]
                 {
@@ -3752,6 +3753,8 @@ namespace Rebellion.Tests.Tactical
                 new SystemRandomProvider(42),
                 TacticalCombatPlanner.Attach
             );
+            TacticalCombatBriefingSequence.Attach(session);
+            return session;
         }
 
         /// <summary>
@@ -3808,7 +3811,7 @@ namespace Rebellion.Tests.Tactical
                     TacticalCombatDeployment.CreateUnit(secondSource, CombatSide.Defender, 1000001)
                 );
             }
-            return new TacticalCombatSession(
+            TacticalCombatSession session = new(
                 units,
                 Array.Empty<TacticalCombatGroup>(),
                 CreateSide(CombatSide.Attacker, 1 - fighterFaction, Vector3.UnitZ, true),
@@ -3819,6 +3822,8 @@ namespace Rebellion.Tests.Tactical
                 TacticalCombatPlanner.Attach,
                 presentationClock: () => 0
             );
+            TacticalCombatBriefingSequence.Attach(session);
+            return session;
         }
 
         /// <summary>
@@ -3958,7 +3963,7 @@ namespace Rebellion.Tests.Tactical
             TacticalCombatGroup secondGroup = new(2, new[] { second }, -Vector3.UnitZ);
             firstGroup.SetTarget(second);
             secondGroup.SetTarget(first);
-            return new TacticalCombatSession(
+            TacticalCombatSession session = new(
                 new[] { first, second },
                 new[] { firstGroup, secondGroup },
                 new TacticalCombatSide(
@@ -3995,6 +4000,8 @@ namespace Rebellion.Tests.Tactical
                 presentationClock: () => 0,
                 personnelHostInstanceIDs: personnelHostInstanceIDs
             );
+            TacticalCombatBriefingSequence.Attach(session);
+            return session;
         }
 
         /// <summary>
@@ -4041,7 +4048,7 @@ namespace Rebellion.Tests.Tactical
                 CombatSide.Defender,
                 1000001
             );
-            return new TacticalCombatSession(
+            TacticalCombatSession session = new(
                 new[] { first, second, fighter, enemy },
                 new[]
                 {
@@ -4061,6 +4068,8 @@ namespace Rebellion.Tests.Tactical
                 TacticalCombatPlanner.Attach,
                 definition == null ? null : definition.GetCombatCues
             );
+            TacticalCombatBriefingSequence.Attach(session);
+            return session;
         }
 
         /// <summary>

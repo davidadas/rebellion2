@@ -144,12 +144,10 @@ namespace Rebellion.Tactical
                 );
             if (!AdvanceArrival(elapsedMilliseconds) || IsComplete)
                 return;
-            _briefing.Advance(
+            BriefingFrameAdvanced?.Invoke(
                 elapsedMilliseconds,
-                CaptureBattleStationAttackReadiness(),
-                IsArriving
+                CaptureBattleStationAttackReadiness()
             );
-            AdvanceSynchronizedNotifications(elapsedMilliseconds);
             if (IsPaused)
             {
                 Selection.ProcessPendingCommands();

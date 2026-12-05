@@ -46,7 +46,7 @@ namespace Rebellion.Tactical
                 DirectCommandsSuspended = _directCommandsSuspended,
                 Winner = Winner,
                 EndingMillisecondsRemaining = _ending.CaptureRemainingMilliseconds(),
-                Briefing = _briefing.CaptureState(),
+                Briefing = CaptureBriefingState?.Invoke() ?? _battle.Resume?.Briefing,
                 Selection = Selection.CaptureState(),
                 Notifications = Audio.Notifications.CaptureState(),
                 LatestAttackGroupID = ActiveAttackRun?.Group.ID,
@@ -172,7 +172,6 @@ namespace Rebellion.Tactical
         private void RestoreSavedState(ActiveBattle.ResumeState state)
         {
             BattleStation?.ApplySnapshot(state.StationCharge, state.StationDeparted);
-            _briefing.RestoreState(state.Briefing);
             _centers[0] = state.AttackerCenter;
             _centers[1] = state.DefenderCenter;
             _directCommandsSuspended = state.DirectCommandsSuspended;

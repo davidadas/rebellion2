@@ -20,7 +20,6 @@ namespace Rebellion.Tactical
         private long _appliedSnapshotSequence = -1;
         private int _synchronizedSystemTime = 3;
         private int _synchronizedMovieID;
-        private TacticalCombatBriefingSequence _remoteNotificationBriefing;
         private CombatSide? _synchronizedNotificationRecipient;
         private bool _synchronizedEntryPresentation;
         internal bool IsRefreshingSynchronizedPresentation { get; private set; }
@@ -87,12 +86,6 @@ namespace Rebellion.Tactical
                 );
             Audio.NotificationRequested += CaptureSynchronizedNotification;
             Audio.SoundRequested += CaptureSynchronizedWeaponSound;
-            CombatSide remote =
-                PlayerSide == CombatSide.Attacker ? CombatSide.Defender : CombatSide.Attacker;
-            _remoteNotificationBriefing = new TacticalCombatBriefingSequence(
-                GetSide(remote).FactionIndex,
-                message => EnqueueFactionNotification(remote, message)
-            );
             TractorSourcesChanged += (unit, populated) =>
                 RecordSynchronizedEvent(
                     new()
@@ -595,17 +588,6 @@ namespace Rebellion.Tactical
                     }
                 );
         }
-
-        /// <summary>
-        /// Observes the same battle facts through the other faction's existing briefing sequence.
-        /// </summary>
-        /// <param name="elapsedMilliseconds">The authoritative unscaled interval.</param>
-        private void AdvanceSynchronizedNotifications(float elapsedMilliseconds) =>
-            _remoteNotificationBriefing?.Advance(
-                elapsedMilliseconds,
-                CaptureBattleStationAttackReadiness(),
-                IsArriving
-            );
 
         /// <summary>
         /// Resolves an attack cue's authored recipient index to its authenticated encounter side.

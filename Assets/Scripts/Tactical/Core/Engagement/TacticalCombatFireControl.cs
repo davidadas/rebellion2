@@ -1117,9 +1117,12 @@ namespace Rebellion.Tactical
             if (!unit.IsBatteryReady(battery))
                 return false;
             IReadOnlyList<Hardpoint> mounts = unit.GetBatteryMounts(battery);
-            return mounts.Count == 0
-                || mounts[0].GroupID is not { } groupID
-                || !unit.GetWeaponTimers().Any(timer => timer.Mount.GroupID == groupID);
+            if (mounts.Count == 0 || mounts[0].GroupID is not { } groupID)
+                return true;
+            foreach (CombatUnit.WeaponTimer timer in unit.GetWeaponTimers())
+                if (timer.Mount.GroupID == groupID)
+                    return false;
+            return true;
         }
 
         /// <summary>
