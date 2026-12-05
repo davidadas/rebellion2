@@ -23,9 +23,7 @@ internal static class ContentPackEditorProjector
     )
     {
         ContentEditorTreeNode visiblePage =
-            page?.Fields != null || page?.Catalog?.IsMap == true && page.Record == null
-                ? page
-                : null;
+            page != null && (page.Fields != null || page.Key != record?.Key) ? page : null;
         if (
             section is "Advanced" or "Rules"
             || page?.Fields != null

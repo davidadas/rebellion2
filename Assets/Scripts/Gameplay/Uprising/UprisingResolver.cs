@@ -22,6 +22,7 @@ namespace Rebellion.Gameplay
         private readonly GameRoot _game;
         private readonly IRandomNumberProvider _provider;
         private readonly PlanetaryControlCommands _planetaryControl;
+        private readonly CaptiveCommands _captives;
         private readonly DuelResolver _duelResolver;
         private readonly FogOfWarRecorder _intelligence = new();
         private readonly Dictionary<Planet, int> _garrisonSurplusByPlanet =
@@ -34,16 +35,19 @@ namespace Rebellion.Gameplay
         /// <param name="provider">Random number provider for uprising rolls.</param>
         /// <param name="planetaryControl">Planetary control operations for ownership changes.</param>
         /// <param name="jediCommands">The session-owned Force progression operations.</param>
+        /// <param name="captives">Releases captives when their travel to safety is accepted.</param>
         public UprisingResolver(
             GameRoot game,
             IRandomNumberProvider provider,
             PlanetaryControlCommands planetaryControl,
-            JediCommands jediCommands
+            JediCommands jediCommands,
+            CaptiveCommands captives
         )
         {
             _game = game;
             _provider = provider;
             _planetaryControl = planetaryControl;
+            _captives = captives ?? throw new ArgumentNullException(nameof(captives));
             _duelResolver = new DuelResolver(
                 game,
                 provider,
@@ -1141,26 +1145,22 @@ namespace Rebellion.Gameplay
                     && officer.Movement == null
                     && !officer.IsKilled
                     && officer.IsCaptured == isCaptured
+                    && (!isCaptured || officer.IsActive())
                 )
                 .ToList();
         }
 
         /// <summary>
-        /// Releases an officer and records the capture-state transition.
+        /// Sends a captive to safety and records the release after movement is accepted.
         /// </summary>
         /// <param name="officer">The officer whose state changes.</param>
         /// <param name="planet">The planet where the incident occurs.</param>
         /// <param name="results">The result collection receiving the state change.</param>
         private void FreeOfficer(Officer officer, Planet planet, List<GameResult> results)
         {
-            results.Add(
-                CaptiveStateTransition.Release(
-                    officer,
-                    planet,
-                    _game.CurrentTick,
-                    officer.CaptorInstanceID
-                )
-            );
+            OfficerCaptureStateResult release = _captives.TryReleaseToSafety(officer, planet);
+            if (release != null)
+                results.Add(release);
         }
 
         /// <summary>

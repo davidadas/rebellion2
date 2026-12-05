@@ -426,7 +426,13 @@ namespace Rebellion.Tests.Gameplay
                 new FogOfWarQueries(_game),
                 new MovementQueries(_game)
             );
-            UprisingResolver uprising = new(_game, new ThrowingRNG(), control, _jediCommands);
+            UprisingResolver uprising = new(
+                _game,
+                new ThrowingRNG(),
+                control,
+                _jediCommands,
+                new CaptiveCommands(_game, new ThrowingRNG(), _movement)
+            );
             _observer = new PlanetNotificationObserver(_smuggling, uprising);
             _results = new GameResultBus();
             _observer.Connect(_results);

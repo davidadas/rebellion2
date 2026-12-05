@@ -62,12 +62,14 @@ internal static class ContentEditorContentSections
         "Advisor",
         "Combat",
         "Common controls",
+        ConstructionCategory,
         MissionCreateCategory,
         "Defense window",
         "Encyclopedia",
-        "Facilities and construction",
+        FacilitiesCategory,
+        FinderCategory,
         "Fleet window",
-        "Galactic information",
+        GalacticInformationDisplayCategory,
         "Messages",
         "Missions",
         "Planet sector",
@@ -77,6 +79,10 @@ internal static class ContentEditorContentSections
 
     internal const string NeutralThemePageKey = "factions/neutral-theme";
     internal const string MapMarkersPageKey = "galaxy/map-icons";
+    internal const string ConstructionCategory = "Construction window";
+    internal const string FacilitiesCategory = "Facilities window";
+    internal const string FinderCategory = "Finder";
+    internal const string GalacticInformationDisplayCategory = "Galactic information display";
     internal const string MissionCreateCategory = "Create mission";
     internal const string PlanetSectorCategory = "Planet sector";
     internal const string PlanetSectorWindowPageKey = "interfaces/window-controls";
@@ -289,9 +295,7 @@ internal static class ContentEditorContentSections
         {
             "Advisor" => "Advisor report window",
             "Combat" => "Combat preview",
-            "Encyclopedia" => "Galactic encyclopedia",
-            "Facilities and construction" => "Facilities and construction windows",
-            "Galactic information" => "Galactic information window",
+            "Encyclopedia" => "Finder window (encyclopedia)",
             "Messages" => "Messages window",
             "Missions" => "Missions window",
             "Planet sector" => "Planet sector window",
@@ -346,6 +350,7 @@ internal static class ContentEditorContentSections
                 or "Facility"
                 or "AdvisorReport"
                 or "Encyclopedia"
+                or "Finder"
                 or "BattleAlert"
                 or "Defense";
 
@@ -671,7 +676,7 @@ internal static class ContentEditorContentSections
         if (root == nameof(FactionTheme.SaveIndicatorAnimation))
             return "Strategy view";
         if (root == nameof(FactionTheme.GalacticInformationDisplay))
-            return "Galactic information";
+            return GalacticInformationDisplayCategory;
         if (root is nameof(FactionTheme.StrategyAdvisor) or nameof(FactionTheme.StrategyBriefing))
             return "Advisor";
         if (root == nameof(FactionTheme.TacticalHUDLayout))
@@ -685,12 +690,16 @@ internal static class ContentEditorContentSections
                 "Fleet" => "Fleet window",
                 nameof(StrategyWindowsTheme.Missions) => "Missions",
                 nameof(StrategyWindowsTheme.MissionCreate) => MissionCreateCategory,
-                "Facility" => "Facilities and construction",
+                nameof(StrategyWindowsTheme.Facility) => field
+                    .XmlElement.Ancestors()
+                    .Any(element => element.Name == nameof(FacilityWindowTheme.ConstructionLayout))
+                    ? ConstructionCategory
+                    : FacilitiesCategory,
                 "Status" => "Status window",
                 "Messages" => "Messages",
                 "BattleAlert" => "Combat",
                 "Encyclopedia" => "Encyclopedia",
-                "Finder" => "Galactic information",
+                nameof(StrategyWindowsTheme.Finder) => FinderCategory,
                 "AdvisorReport" => "Advisor",
                 _ => null,
             };
@@ -721,7 +730,7 @@ internal static class ContentEditorContentSections
             .Select(element => element.Name.LocalName)
             .ToHashSet(StringComparer.Ordinal);
         if (ancestors.Contains(nameof(PlanetWindowTheme.BuildingsPane)))
-            return "Facilities and construction";
+            return FacilitiesCategory;
         if (ancestors.Contains(nameof(PlanetWindowTheme.FleetsPane)))
             return "Fleet window";
         if (ancestors.Contains(nameof(PlanetWindowTheme.GarrisonPanel)))
@@ -913,15 +922,17 @@ internal static class ContentEditorContentSections
                 "Fleet details, banners, unit tabs, construction states, badges, and selection artwork.",
             "Missions" => "Artwork and layout for the active missions list.",
             MissionCreateCategory => "Title, tabs, and personnel headers for setting up a mission.",
-            "Facilities and construction" =>
-                "Facility-window controls, selection artwork, resource nodes, and construction presentation.",
+            FacilitiesCategory =>
+                "Facilities tabs, manufacturing queues, inventory, and resource nodes.",
+            ConstructionCategory => "Control placement in the build selection dialog.",
             "Status window" => "Status backgrounds, fleet states, and shipyard presentation.",
             "Messages" => "Message-window categories, controls, and state artwork.",
             "Combat" =>
                 "Battle alerts, combatant states, result controls, and victory or defeat presentation.",
             "Encyclopedia" => "Encyclopedia navigation, controls, frames, and category artwork.",
-            "Galactic information" =>
-                "Galactic-information categories, frames, close controls, and finder artwork.",
+            FinderCategory =>
+                "Finder layouts and artwork for systems, fleets, ships, troops, officers, and special forces.",
+            GalacticInformationDisplayCategory => "Artwork for galaxy map filters.",
             "Advisor" => "Advisor animations, reports, objectives, and briefing artwork.",
             "Common controls" =>
                 "Window title bars, checkboxes, and saved-game slot icons, shown with their current artwork.",

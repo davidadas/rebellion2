@@ -1257,6 +1257,59 @@ namespace Rebellion.Tests.Content
             );
         }
 
+        [Test]
+        public void OpenExact_ThemeWithRetiredLegendSettings_PreservesFilterArtwork()
+        {
+            string contentRoot = Path.Combine(Path.GetTempPath(), "legacy-theme-" + Guid.NewGuid());
+            try
+            {
+                ContentPack fixture = TestPackFixture.Install(contentRoot);
+                string themePath = Path.Combine(
+                    fixture.PackRootPath,
+                    "Factions/Empire/Strategy/UI/theme.xml"
+                );
+                const string icon = "Pack/Assets/filter-icon";
+                XDocument theme = XDocument.Load(themePath);
+                theme
+                    .Root.Element(nameof(FactionTheme))
+                    .Add(
+                        XElement.Parse(
+                            "<GalacticInformationDisplay>"
+                                + "<LegendSourcePosition><X>10</X><Y>20</Y></LegendSourcePosition>"
+                                + "<CloseSourceInset><X>1</X><Y>2</Y></CloseSourceInset>"
+                                + "<CloseUpImagePath>Pack/Assets/retired-close</CloseUpImagePath>"
+                                + "<ClosePressedImagePath>Pack/Assets/retired-close</ClosePressedImagePath>"
+                                + "<Categories><GalacticInformationCategoryTheme><Filters>"
+                                + "<!-- Artwork configured by an older pack -->"
+                                + "<GalacticInformationFilterTheme><Mode>PopularSupport</Mode>"
+                                + $"<IconImagePath>{icon}</IconImagePath>"
+                                + "<LegendImagePath>Pack/Assets/retired-legend</LegendImagePath>"
+                                + "</GalacticInformationFilterTheme></Filters></GalacticInformationCategoryTheme>"
+                                + "</Categories></GalacticInformationDisplay>"
+                        )
+                    );
+                theme.Save(themePath);
+
+                ContentPack pack = ContentPackLoader.OpenExact(
+                    contentRoot,
+                    fixture.Definition.ID,
+                    fixture.Scenario.ID,
+                    null
+                );
+                GalacticInformationDisplayTheme display = pack
+                    .GameData.FactionThemes.Single(theme => theme.FactionInstanceID == "FNEMP1")
+                    .GalacticInformationDisplay;
+                Assert.That(
+                    display.GetFilter(GalacticInformationFilterMode.PopularSupport).IconImagePath,
+                    Is.EqualTo(icon)
+                );
+            }
+            finally
+            {
+                Directory.Delete(contentRoot, true);
+            }
+        }
+
         [TestCase("Pack/Assets/faction-icon", "Pack/Assets/faction-icon")]
         [TestCase(null, "Pack/Assets/save-badge")]
         public void OpenExact_FactionIcon_UsesSharedLogoOrThemeBadge(string icon, string expected)

@@ -1,5 +1,7 @@
+using System.Collections.Generic;
 using NUnit.Framework;
 using Rebellion.Game.GameEvents;
+using Rebellion.Game.Scripting;
 
 namespace Rebellion.Tests.Game.GameEvents
 {
@@ -52,6 +54,34 @@ namespace Rebellion.Tests.Game.GameEvents
             Assert.AreEqual(3, restored.GetState("event").ActivationCount);
             Assert.IsTrue(restored.GetState("event").ScopedStates["target"].IsComplete);
             Assert.AreEqual(2, restored.GetState("event").ScopedStates["target"].ActivationCount);
+        }
+
+        [Test]
+        public void IsOfficerReserved_SavedReservation_PersistsUntilRelease()
+        {
+            GameEventRuntimeState runtime = new GameEventRuntimeState();
+            runtime.ReserveOfficers(
+                "escort",
+                new EventOfficerReservation
+                {
+                    OfficerInstanceIDs = new List<string> { "escort-officer" },
+                    Until = new List<GameConditional>
+                    {
+                        new HasEventActivatedConditional { EventInstanceID = "arrived" },
+                    },
+                }
+            );
+            GameEventRuntimeState restored = SerializationHelper.Deserialize<GameEventRuntimeState>(
+                SerializationHelper.Serialize(runtime)
+            );
+
+            Assert.IsTrue(restored.IsOfficerReserved("escort-officer"));
+            Assert.IsTrue(
+                restored.OfficerReservations["escort"].Until[0]
+                    is HasEventActivatedConditional { EventInstanceID: "arrived" }
+            );
+            restored.ReleaseOfficerReservation("escort");
+            Assert.IsFalse(restored.IsOfficerReserved("escort-officer"));
         }
 
         [Test]

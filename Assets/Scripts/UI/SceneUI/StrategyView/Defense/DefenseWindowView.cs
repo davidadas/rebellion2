@@ -69,38 +69,38 @@ public sealed class DefenseWindowView : MonoBehaviour, IPointerClickHandler, IDr
     /// <summary>
     /// Gets the bounds of the Defense window's editable regions.
     /// </summary>
-    public IReadOnlyDictionary<string, RectInt> LayoutRegions =>
-        new Dictionary<string, RectInt>
+    public IReadOnlyDictionary<string, WindowLayoutRegion> LayoutRegions =>
+        new Dictionary<string, WindowLayoutRegion>
         {
-            [nameof(DefenseWindowLayout.UnitListArea)] = UILayout.GetSourceRect(
+            [nameof(DefenseWindowLayout.UnitListArea)] = UILayout.GetLayoutRegion(
                 (RectTransform)itemsScrollArea.transform,
                 transform
             ),
-            [nameof(DefenseWindowLayout.TabTitleArea)] = UILayout.GetSourceRect(
+            [nameof(DefenseWindowLayout.TabTitleArea)] = UILayout.GetLayoutRegion(
                 tabTitleTextField.rectTransform,
                 transform
             ),
-            [nameof(DefenseWindowLayout.GarrisonTextArea)] = UILayout.GetSourceRect(
+            [nameof(DefenseWindowLayout.GarrisonTextArea)] = UILayout.GetLayoutRegion(
                 garrisonRequirementTextField.rectTransform,
                 transform
             ),
-            [nameof(DefenseWindowLayout.PersonnelTabArea)] = UILayout.GetSourceRect(
+            [nameof(DefenseWindowLayout.PersonnelTabArea)] = UILayout.GetLayoutRegion(
                 tabImages[0].rectTransform,
                 transform
             ),
-            [nameof(DefenseWindowLayout.TroopTabArea)] = UILayout.GetSourceRect(
+            [nameof(DefenseWindowLayout.TroopTabArea)] = UILayout.GetLayoutRegion(
                 tabImages[1].rectTransform,
                 transform
             ),
-            [nameof(DefenseWindowLayout.FighterTabArea)] = UILayout.GetSourceRect(
+            [nameof(DefenseWindowLayout.FighterTabArea)] = UILayout.GetLayoutRegion(
                 tabImages[2].rectTransform,
                 transform
             ),
-            [nameof(DefenseWindowLayout.ShieldTabArea)] = UILayout.GetSourceRect(
+            [nameof(DefenseWindowLayout.ShieldTabArea)] = UILayout.GetLayoutRegion(
                 tabImages[3].rectTransform,
                 transform
             ),
-            [nameof(DefenseWindowLayout.BatteryTabArea)] = UILayout.GetSourceRect(
+            [nameof(DefenseWindowLayout.BatteryTabArea)] = UILayout.GetLayoutRegion(
                 tabImages[4].rectTransform,
                 transform
             ),

@@ -92,9 +92,6 @@ public sealed class StrategyController
     private GalacticInformationDisplayView galacticInformationDisplayPrefab;
 
     [SerializeField]
-    private GalacticInformationLegendView galacticInformationLegend;
-
-    [SerializeField]
     private BookmarkBarView bookmarkBar;
 
     [SerializeField]
@@ -414,7 +411,6 @@ public sealed class StrategyController
         galacticInformationDisplayController.RestoreFilter(GetSavedGalacticInformationFilter());
         galacticInformationDisplayController.FilterChanged += SaveGalacticInformationFilter;
         galacticInformationDisplayController.Initialize(this);
-        galacticInformationDisplayController.BindLegendView(galacticInformationLegend);
     }
 
     /// <summary>
@@ -1525,7 +1521,7 @@ public sealed class StrategyController
     }
 
     /// <summary>
-    /// Validates the authored galactic-information selector and legend layers.
+    /// Validates the authored galactic-information selector.
     /// </summary>
     private void ValidateGalacticInformationLayer()
     {
@@ -1533,13 +1529,7 @@ public sealed class StrategyController
             throw new MissingReferenceException(
                 "GalacticInformationDisplay prefab is missing GalacticInformationDisplayView."
             );
-        if (galacticInformationLegend == null)
-            throw new MissingReferenceException(
-                "GalacticInformationLegend is missing GalacticInformationLegendView."
-            );
-
         RequireRectTransform(galacticInformationDisplayPrefab, "GalacticInformationDisplay prefab");
-        RequireRectTransform(galacticInformationLegend, "GalacticInformationLegend");
     }
 
     /// <summary>

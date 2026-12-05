@@ -38,27 +38,52 @@ public sealed class ContentEditorArtworkWindowPreview
     internal const string PlanetHeaderCategory = "Planet Window Header";
     internal const string GalaxyMapCategory = "Galaxy map";
     internal const string GalaxyMapWindowName = "GalaxyMap";
+    internal const string ConstructionWindowName = "ConstructionWindow";
+    internal const string FinderWindowName = "FinderWindow";
+    internal const string MessagesWindowName = "MessagesWindow";
+    public const string MessagesIndexPanelName = "MessagesIndexPanel";
+    internal const string MissionResponsePanelName = "Mission response";
     public const string PlanetHeaderWindowName = "PlanetWindowShell";
+
+    internal static readonly (
+        string Name,
+        string Subject,
+        FinderMode Mode,
+        bool Alternate
+    )[] FinderPanels =
+    {
+        ("System finder", "systems", FinderMode.Systems, false),
+        ("Fleet finder", "fleets", FinderMode.Fleets, false),
+        ("Ship finder", "ships", FinderMode.Fleets, true),
+        ("Troop finder", "troops", FinderMode.Troops, false),
+        ("Officer finder", "officers", FinderMode.Personnel, false),
+        ("Special forces finder", "special forces", FinderMode.Personnel, true),
+    };
 
     private static readonly IReadOnlyDictionary<string, string[]> _windowNames = new Dictionary<
         string,
         string[]
     >(StringComparer.Ordinal)
     {
+        [ContentEditorContentSections.GalacticInformationDisplayCategory] = new[]
+        {
+            "GalacticInformationDisplay",
+        },
         ["Defense window"] = new[] { "DefenseWindow" },
         ["Fleet window"] = new[] { "FleetWindow" },
         ["Missions"] = new[] { "MissionsWindow" },
         [ContentEditorContentSections.MissionCreateCategory] = new[] { "MissionCreateWindow" },
-        ["Facilities and construction"] = new[] { "FacilityWindow", "ConstructionWindow" },
+        [ContentEditorContentSections.FacilitiesCategory] = new[] { "FacilityWindow" },
+        [ContentEditorContentSections.ConstructionCategory] = new[] { ConstructionWindowName },
         ["Status window"] = new[] { "StatusWindow" },
-        ["Messages"] = new[] { "MessagesWindow" },
+        ["Messages"] = new[] { MessagesWindowName },
         ["Combat"] = new[] { "BattleAlertWindow" },
         ["Common controls"] = new[] { "CommonControlsPreview" },
         [ConfirmationCategory] = new[] { "ConfirmationDialog" },
         [PlanetHeaderCategory] = new[] { PlanetHeaderWindowName },
         [GalaxyMapCategory] = new[] { GalaxyMapWindowName },
         ["Encyclopedia"] = new[] { "EncyclopediaWindow", EncyclopediaDetailWindowName },
-        ["Galactic information"] = new[] { "FinderWindow" },
+        [ContentEditorContentSections.FinderCategory] = new[] { FinderWindowName },
         ["Advisor"] = new[] { "AdvisorReportWindow" },
         ["Strategy view"] = new[] { "StrategyView" },
     };
@@ -135,6 +160,16 @@ public sealed class ContentEditorArtworkWindowPreview
     /// <returns>The authored panel names.</returns>
     internal IReadOnlyList<string> GetWindowNames(string category) =>
         _windowNames.TryGetValue(category, out string[] names) ? names : Array.Empty<string>();
+
+    /// <summary>
+    /// Resolves a preview panel to the gameplay prefab it uses.
+    /// </summary>
+    /// <param name="panel">The selected preview panel.</param>
+    /// <returns>The prefab name that owns the panel's controls.</returns>
+    internal static string GetPreviewWindowName(string panel) =>
+        panel is MissionResponsePanelName or MessagesIndexPanelName ? MessagesWindowName
+        : FinderPanels.Any(entry => entry.Name == panel) ? FinderWindowName
+        : panel;
 
     /// <summary>
     /// Selects artwork immediately when the preview is used as an interface editor.
@@ -408,7 +443,7 @@ public sealed class ContentEditorArtworkWindowPreview
 
         Clear();
         activeCategory = category;
-        activeWindowName = windowName;
+        activeWindowName = GetPreviewWindowName(windowName);
         ContentEditorArtworkPreviewContent content = new(project, theme, assets);
         IReadOnlyList<RectTransform> windows = GetWindows(category);
         gameObject.SetActive(windows.Count > 0);
@@ -422,24 +457,16 @@ public sealed class ContentEditorArtworkWindowPreview
                 )
             )
                 target.Clear();
-            foreach (
-                ContentEditorThemeTextureBinding binding in window.GetComponentsInChildren<ContentEditorThemeTextureBinding>(
-                    true
-                )
-            )
-            {
-                binding.Apply(theme, assets);
-            }
-            ContentEditorArtworkWindowPreviewRenderer.Render(
+            RenderWindow(
                 window,
                 content,
                 theme,
                 assets,
+                project.Definition,
+                headerLayout,
+                windowName,
                 selectedField
             );
-            if (window.TryGetComponent(out PlanetWindowHeader header))
-                header.Apply(headerLayout, assets);
-            DisableGameplayInput(window);
             AttachEditCommands(window, themeFields, surfaceFields, assets, state);
             if (category == "Strategy view")
                 AttachHudCounterPlacement(window, themeRecord);
@@ -488,13 +515,131 @@ public sealed class ContentEditorArtworkWindowPreview
         gameObject.SetActive(windows.Count > 0);
         foreach (RectTransform window in windows)
         {
-            ConfirmationDialogView dialog = window.GetComponent<ConfirmationDialogView>();
-            dialog.InitializeContent(assets, artwork);
-            dialog.Show("Are you sure you want to quit?", takeFocus: false);
-            DisableGameplayInput(window);
+            RenderConfirmationWindow(window, assets, artwork);
         }
         activeCategory = ConfirmationCategory;
         Layout(windows);
+    }
+
+    /// <summary>
+    /// Copies the corresponding gameplay window into an offscreen thumbnail surface.
+    /// </summary>
+    /// <param name="parent">The offscreen canvas receiving the copy.</param>
+    /// <param name="category">The editor interface category.</param>
+    /// <param name="panel">The optional gameplay mode represented by the sidebar page.</param>
+    /// <param name="project">The current working pack.</param>
+    /// <param name="theme">The faction presentation for the thumbnail.</param>
+    /// <param name="assets">The pack's resolved artwork.</param>
+    /// <returns>The live thumbnail surface, or null if the window is unavailable.</returns>
+    internal RectTransform CreateThumbnailSurface(
+        Transform parent,
+        string category,
+        string panel,
+        ContentPackEditorProject project,
+        FactionTheme theme,
+        ContentAssets assets
+    )
+    {
+        if (!_windowNames.TryGetValue(category, out string[] names))
+            return null;
+        string name = GetPreviewWindowName(panel) ?? names[0];
+        if (transform.Find(name) is not RectTransform template)
+            return null;
+
+        RectTransform window = Instantiate(template, parent, false);
+        window.name = name;
+        ContentBindings.Apply(window.gameObject, assets);
+        foreach (
+            var editTarget in window.GetComponentsInChildren<ContentEditorArtworkEditTarget>(true)
+        )
+        {
+            editTarget.Clear();
+            editTarget.enabled = false;
+        }
+        window.gameObject.SetActive(true);
+        if (category == ConfirmationCategory)
+        {
+            RenderConfirmationWindow(window, assets, project.Definition.ConfirmationWindowArtwork);
+            window
+                .GetComponent<ConfirmationDialogView>()
+                .SetConfirmationMessageArea(project.Definition.ConfirmationMessageArea);
+        }
+        else
+        {
+            RenderWindow(
+                window,
+                new ContentEditorArtworkPreviewContent(project, theme, assets),
+                theme,
+                assets,
+                project.Definition,
+                project.Definition.PlanetWindowHeaderLayout,
+                panel,
+                null
+            );
+        }
+        return window;
+    }
+
+    /// <summary>
+    /// Applies shared artwork and renders one representative gameplay window.
+    /// </summary>
+    /// <param name="window">The gameplay window copy.</param>
+    /// <param name="content">The sample content for the working pack.</param>
+    /// <param name="theme">The selected faction appearance.</param>
+    /// <param name="assets">The current asset store.</param>
+    /// <param name="pack">The working pack definition.</param>
+    /// <param name="headerLayout">The pack's shared header settings.</param>
+    /// <param name="panel">The optional gameplay mode of this preview.</param>
+    /// <param name="selectedField">The control that determines which content is visible.</param>
+    private static void RenderWindow(
+        RectTransform window,
+        ContentEditorArtworkPreviewContent content,
+        FactionTheme theme,
+        ContentAssets assets,
+        ContentPackDefinition pack,
+        PlanetWindowHeaderLayout headerLayout,
+        string panel,
+        ContentPackEditorField selectedField
+    )
+    {
+        foreach (
+            var binding in window.GetComponentsInChildren<ContentEditorThemeTextureBinding>(true)
+        )
+            binding.Apply(theme, assets);
+        foreach (var binding in window.GetComponentsInChildren<ContentTextureBinding>(true))
+        {
+            if (!string.IsNullOrEmpty(binding.WindowBackgroundID))
+                binding.Bind(assets, pack);
+        }
+        ContentEditorArtworkWindowPreviewRenderer.Render(
+            window,
+            content,
+            theme,
+            assets,
+            selectedField,
+            panel
+        );
+        if (window.TryGetComponent(out PlanetWindowHeader header))
+            header.Apply(headerLayout, assets);
+        DisableGameplayInput(window);
+    }
+
+    /// <summary>
+    /// Initializes the confirmation dialog as a representative static window.
+    /// </summary>
+    /// <param name="window">The copied confirmation dialog.</param>
+    /// <param name="assets">The resolved pack artwork.</param>
+    /// <param name="artwork">The pack's optional dialog artwork.</param>
+    private static void RenderConfirmationWindow(
+        RectTransform window,
+        ContentAssets assets,
+        ConfirmationWindowArtwork artwork
+    )
+    {
+        ConfirmationDialogView dialog = window.GetComponent<ConfirmationDialogView>();
+        dialog.InitializeContent(assets, artwork);
+        dialog.Show("Are you sure you want to quit?", takeFocus: false);
+        DisableGameplayInput(window);
     }
 
     /// <summary>
@@ -736,9 +881,32 @@ public sealed class ContentEditorArtworkWindowPreview
         Dictionary<string, ContentPackEditorField> fieldsByAddress = new(StringComparer.Ordinal);
         foreach (ContentPackEditorField field in surfaceFields)
             RegisterFieldAddress(field, assets, fieldsByAddress);
+        bool filterSelector = window.TryGetComponent<GalacticInformationDisplayView>(out _);
         foreach (RawImage image in window.GetComponentsInChildren<RawImage>(true))
         {
-            if (!image.gameObject.activeInHierarchy || !image.enabled || image.texture == null)
+            if (!image.gameObject.activeInHierarchy || !image.enabled)
+                continue;
+            ContentPackEditorField background =
+                image.TryGetComponent(out ContentTextureBinding binding)
+                && !string.IsNullOrEmpty(binding.WindowBackgroundID)
+                    ? surfaceFields.FirstOrDefault(field =>
+                        field.Container?.Element(nameof(WindowBackgroundArtwork.ID))?.Value
+                            == binding.WindowBackgroundID
+                        && field.Container.Name == nameof(WindowBackgroundArtwork)
+                    )
+                : filterSelector && image.name == "BackgroundImage"
+                    ? surfaceFields.FirstOrDefault(field =>
+                        field.MemberName
+                        == nameof(GalacticInformationDisplayTheme.BackgroundImagePath)
+                    )
+                : null;
+            if (background != null)
+            {
+                if (!renderedFields.Contains(background))
+                    renderedFields.Add(background);
+                continue;
+            }
+            if (image.texture == null)
                 continue;
             ContentPackEditorField colorField = ResolveTintColorField(
                 image.texture,
@@ -1234,7 +1402,7 @@ public sealed class ContentEditorArtworkWindowPreview
     }
 
     /// <summary>
-    /// Opens artwork beneath transparent gameplay hit areas on a primary-button double click.
+    /// Selects the visible control or opens artwork from a completed primary-button gesture.
     /// </summary>
     /// <param name="eventData">The completed pointer gesture.</param>
     public void OnPointerClick(PointerEventData eventData)
@@ -1247,7 +1415,9 @@ public sealed class ContentEditorArtworkWindowPreview
             return;
         UpdatePointerTarget(eventData);
         ContentEditorArtworkEditTarget.Select(hoveredTarget);
-        if (!TrySelectArtwork(hoveredTarget?.Field))
+        if (TrySelectArtwork(hoveredTarget?.Field))
+            eventData.Use();
+        else
             hoveredTarget?.TryOpen(eventData);
     }
 
