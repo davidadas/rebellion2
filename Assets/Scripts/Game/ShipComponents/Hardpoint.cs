@@ -110,6 +110,11 @@ namespace Rebellion.Game.ShipComponents
             return new FiringArcSector { StartDegrees = start, SweepDegrees = sweep };
         }
 
+        /// <summary>
+        /// Checks whether the authored sector equals its standard coverage.
+        /// </summary>
+        /// <param name="sector">The authored firing sector.</param>
+        /// <returns>Whether the sector uses the default firing coverage.</returns>
         private bool MatchesStandardFiringArc(FiringArcSector sector)
         {
             if (
@@ -126,6 +131,10 @@ namespace Rebellion.Game.ShipComponents
             return sector.SweepDegrees == sweep && NormalizeDegrees(sector.StartDegrees) == start;
         }
 
+        /// <summary>
+        /// Gets the standard sector relative to the mount.
+        /// </summary>
+        /// <returns>The sector's starting angle and width in degrees.</returns>
         private (float Start, float Sweep) GetStandardFiringAngles()
         {
             bool independent = Weapon?.FiresIndependently == true;
@@ -137,6 +146,11 @@ namespace Rebellion.Game.ShipComponents
             return (NormalizeDegrees(center - sweep / 2), sweep);
         }
 
+        /// <summary>
+        /// Wraps a bearing to one full turn.
+        /// </summary>
+        /// <param name="value">The angle in degrees.</param>
+        /// <returns>The normalized bearing.</returns>
         private static float NormalizeDegrees(float value)
         {
             float angle = value % 360;
@@ -211,6 +225,10 @@ namespace Rebellion.Game.ShipComponents
         public float? MaxDegrees { get; set; }
         public float SpeedDegreesPerSecond { get; set; }
 
+        /// <summary>
+        /// Copies the pivot's limits and speed.
+        /// </summary>
+        /// <returns>The independent copy.</returns>
         internal TurretPivot CreateCopy() => (TurretPivot)MemberwiseClone();
     }
 
@@ -232,6 +250,10 @@ namespace Rebellion.Game.ShipComponents
         [PersistableAttribute]
         public float? IdleResetDelaySeconds { get; set; }
 
+        /// <summary>
+        /// Copies the authored aiming fields and idle timing.
+        /// </summary>
+        /// <returns>The independent copy.</returns>
         internal TurretTargeting CreateCopy() => (TurretTargeting)MemberwiseClone();
     }
 
@@ -365,6 +387,10 @@ namespace Rebellion.Game.ShipComponents
         [PersistableAttribute]
         public double? Max { get; set; }
 
+        /// <summary>
+        /// Copies the authored cooldown bounds.
+        /// </summary>
+        /// <returns>The independent copy.</returns>
         internal CooldownRange CreateCopy() => (CooldownRange)MemberwiseClone();
     }
 
@@ -429,6 +455,10 @@ namespace Rebellion.Game.ShipComponents
         [PersistableAttribute]
         public double Subsystem { get; set; } = 1;
 
+        /// <summary>
+        /// Copies the projectile's damage factors.
+        /// </summary>
+        /// <returns>The independent copy.</returns>
         internal ProjectileDamageFactors CreateCopy() => (ProjectileDamageFactors)MemberwiseClone();
     }
 
@@ -450,6 +480,10 @@ namespace Rebellion.Game.ShipComponents
         [PersistableAttribute]
         public string DamageType { get; set; }
 
+        /// <summary>
+        /// Copies the projectile's shockwave settings.
+        /// </summary>
+        /// <returns>The independent copy.</returns>
         internal ProjectileShockwave CreateCopy() => (ProjectileShockwave)MemberwiseClone();
     }
 

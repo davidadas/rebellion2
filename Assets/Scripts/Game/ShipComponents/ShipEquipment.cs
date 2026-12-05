@@ -37,6 +37,11 @@ namespace Rebellion.Game.ShipComponents
         [PersistableInlineCollection]
         public List<IHardpointEntry> Entries { get; set; } = new();
 
+        /// <summary>
+        /// Builds the serialized ordering of standalone and grouped mounts.
+        /// </summary>
+        /// <param name="mounts">The ship's installed hardpoints.</param>
+        /// <returns>The layout to serialize.</returns>
         internal static HardpointLayout FromMounts(IEnumerable<Hardpoint> mounts)
         {
             var layout = new HardpointLayout();
@@ -60,6 +65,10 @@ namespace Rebellion.Game.ShipComponents
             return layout;
         }
 
+        /// <summary>
+        /// Reads the layout into installed mounts with group membership.
+        /// </summary>
+        /// <returns>The ordered list of mounts.</returns>
         internal List<Hardpoint> ToMounts()
         {
             var mounts = new List<Hardpoint>();

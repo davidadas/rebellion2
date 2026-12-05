@@ -15,6 +15,10 @@ namespace Rebellion.Game.ShipComponents
         [PersistableInlineCollection]
         public List<FlightWaypoint> Waypoints { get; set; } = new();
 
+        /// <summary>
+        /// Copies the flight path and each waypoint.
+        /// </summary>
+        /// <returns>The independent copy.</returns>
         internal FlightPath CreateCopy() =>
             new() { Name = Name, Waypoints = Waypoints.ConvertAll(point => point.CreateCopy()) };
     }
@@ -37,6 +41,10 @@ namespace Rebellion.Game.ShipComponents
         [PersistableAttribute]
         public float Radius { get; set; }
 
+        /// <summary>
+        /// Copies the waypoint and its passage radius.
+        /// </summary>
+        /// <returns>The independent copy.</returns>
         internal FlightWaypoint CreateCopy() => (FlightWaypoint)MemberwiseClone();
     }
 
@@ -52,6 +60,10 @@ namespace Rebellion.Game.ShipComponents
         [PersistableAttribute]
         public bool? Reverse { get; set; }
 
+        /// <summary>
+        /// Copies this reference to a named route.
+        /// </summary>
+        /// <returns>The independent copy.</returns>
         internal FlightPathReference CreateCopy() => (FlightPathReference)MemberwiseClone();
     }
 
@@ -70,6 +82,10 @@ namespace Rebellion.Game.ShipComponents
         [PersistableCollectionItem(Name = "ApproachPath")]
         public List<FlightPathReference> ApproachPaths { get; set; }
 
+        /// <summary>
+        /// Copies the docking port, its slots, and approach routes.
+        /// </summary>
+        /// <returns>The independent copy.</returns>
         public override ShipComponent CreateCopy()
         {
             var copy = new DockingPort
@@ -92,6 +108,10 @@ namespace Rebellion.Game.ShipComponents
         [PersistableAttribute]
         public string ModelNodePath { get; set; }
 
+        /// <summary>
+        /// Copies the docking slot's model binding.
+        /// </summary>
+        /// <returns>The independent copy.</returns>
         internal DockingSlot CreateCopy() => (DockingSlot)MemberwiseClone();
     }
 }

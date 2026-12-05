@@ -20,6 +20,10 @@ namespace Rebellion.Game.Units
         public float? RotationDampingSeconds { get; set; }
         public float? BankingConstant { get; set; }
 
+        /// <summary>
+        /// Copies the authored movement settings and turn times.
+        /// </summary>
+        /// <returns>The independent copy.</returns>
         internal ShipFlight CreateCopy()
         {
             var copy = (ShipFlight)MemberwiseClone();
@@ -43,6 +47,10 @@ namespace Rebellion.Game.Units
         [PersistableAttribute]
         public float? Roll { get; set; }
 
+        /// <summary>
+        /// Copies the turn times for the ship's axes.
+        /// </summary>
+        /// <returns>The independent copy.</returns>
         internal ShipTurnTime CreateCopy() => (ShipTurnTime)MemberwiseClone();
     }
 }
