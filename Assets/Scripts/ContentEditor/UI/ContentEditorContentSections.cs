@@ -204,14 +204,6 @@ internal static class ContentEditorContentSections
             "Weapon type"
         );
         Add(bank, typeof(WeaponData), nameof(WeaponData.Range), weaponSection, "0");
-        Add(
-            projectile,
-            typeof(ProjectileData),
-            nameof(ProjectileData.Damage),
-            weaponSection,
-            "0",
-            "Damage per shot"
-        );
         Add(bank, typeof(WeaponData), nameof(WeaponData.FiringSound), weaponSection, "");
         Add(bank, typeof(WeaponData), nameof(WeaponData.ShotsPerVolley), timingSection, "1");
         Add(
@@ -230,6 +222,15 @@ internal static class ContentEditorContentSections
             "",
             "Max cooldown (s)"
         );
+        string[] projectileSection = weaponSection.Append("Projectile").ToArray();
+        Add(
+            projectile,
+            typeof(ProjectileData),
+            nameof(ProjectileData.Damage),
+            projectileSection,
+            "0",
+            "Damage per shot"
+        );
         if (data.UsesTimedFire)
         {
             Add(
@@ -241,7 +242,6 @@ internal static class ContentEditorContentSections
                 "Time between shots (s)"
             );
             Add(bank, typeof(WeaponData), nameof(WeaponData.Accuracy), timingSection, "");
-            string[] projectileSection = weaponSection.Append("Projectile").ToArray();
             Add(
                 projectile,
                 typeof(ProjectileData),
