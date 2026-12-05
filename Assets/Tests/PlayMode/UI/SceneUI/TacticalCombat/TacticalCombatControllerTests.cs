@@ -117,14 +117,21 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
                 100,
                 new LinearCongruentialRandomProvider(42),
                 TacticalCombatPlanner.Attach,
-                new SpaceCombatAudio
+                new FactionThemes
                 {
-                    Sounds = new()
+                    new()
                     {
-                        new()
+                        FactionInstanceID = "DEFAULT",
+                        SpaceCombat = new()
                         {
-                            Kind = TacticalCombatSound.CapitalLaser,
-                            Variants = new() { new() { Path = "notification" } },
+                            Cues = new()
+                            {
+                                new()
+                                {
+                                    MessageID = (int)TacticalCombatSound.CapitalLaser,
+                                    Variants = new() { "notification" },
+                                },
+                            },
                         },
                     },
                 },

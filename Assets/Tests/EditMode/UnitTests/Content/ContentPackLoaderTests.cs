@@ -6,6 +6,7 @@ using System.Xml.Schema;
 using NUnit.Framework;
 using Rebellion.Content;
 using Rebellion.Game;
+using Rebellion.Game.Galaxy;
 using Rebellion.Game.Units;
 using Rebellion.Util.Serialization;
 using UnityEngine;
@@ -87,27 +88,42 @@ namespace Rebellion.Tests.Content
         {
             ContentPack pack = TestContent.Pack;
             GameDataCatalog data = pack.GameData;
-            SpaceCombatPresentation presentation = data.SpaceCombatPresentation;
-            SpaceCombatAudio audio = data.SpaceCombatAudio;
-            string[] addresses = presentation
-                .Environments.SelectMany(environment =>
-                    environment
-                        .TextureOverrides.Select(texture => texture.ImagePath)
-                        .Append(environment.PlanetImagePath)
+            SpaceCombatTheme[] themes = data
+                .FactionThemes.Select(theme => theme.SpaceCombat)
+                .Where(theme => theme != null)
+                .ToArray();
+            SpaceCombatTheme neutral = data
+                .FactionThemes.Single(theme => FactionThemes.IsNeutral(theme.FactionInstanceID))
+                .SpaceCombat;
+            foreach (
+                Planet planet in data.PlanetSectors.SelectMany(sector =>
+                    sector.GetChildren<Planet>()
                 )
-                .Append(presentation.BackgroundImagePath)
-                .Concat(presentation.Effects.SelectMany(effect => effect.FramePaths))
-                .Concat(audio.Sounds.SelectMany(sound => sound.Variants).Select(clip => clip.Path))
-                .Concat(
-                    audio.Notifications.SelectMany(cue => cue.Variants).Select(clip => clip.Path)
-                )
-                .Concat(
-                    data.FactionThemes.SelectMany(theme =>
-                        theme
-                            .SpaceCombatHud.Select(image => image.Path)
-                            .Append(theme.AttackRunSuccessMoviePath)
-                            .Append(theme.AttackRunFailureMoviePath)
-                    )
+            )
+                Assert.That(
+                    neutral.PlanetAppearances.ContainsKey(planet.BattleAppearance),
+                    Is.True,
+                    planet.InstanceID
+                );
+
+            string[] addresses = themes
+                .SelectMany(theme =>
+                    theme
+                        .PlanetAppearances.Values.SelectMany(appearance =>
+                            appearance.TextureOverrides.Values.Append(appearance.PlanetImagePath)
+                        )
+                        .Append(theme.BackgroundImagePath)
+                        .Concat(
+                            theme.Effects.SelectMany(effect =>
+                                (effect.FramePaths ?? Enumerable.Empty<string>()).Append(
+                                    effect.ModelPath
+                                )
+                            )
+                        )
+                        .Concat(theme.Cues.SelectMany(cue => cue.Variants))
+                        .Concat(theme.Hud.Select(image => image.Path))
+                        .Append(theme.AttackRunSuccessMoviePath)
+                        .Append(theme.AttackRunFailureMoviePath)
                 )
                 .Concat(data.CapitalShips.SelectMany(ship => ModelPaths(ship.Model)))
                 .Concat(

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using Rebellion.Content;
 using Rebellion.Game.Combat;
 using Rebellion.Tactical.Rendering;
 using TMPro;
@@ -455,8 +456,8 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         {
             _assets = assets ?? throw new ArgumentNullException(nameof(assets));
             _images.Clear();
-            AddImages(neutral.SpaceCombatHud);
-            AddImages(faction.SpaceCombatHud);
+            AddImages(neutral.SpaceCombat?.Hud);
+            AddImages(faction.SpaceCombat?.Hud);
             _frameImage.texture = Texture("frame");
             _frameImage.enabled = true;
             _objectHeader.enabled = true;
@@ -752,6 +753,8 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         /// <param name="images">The authored image records.</param>
         private void AddImages(IEnumerable<TacticalCombatHudImage> images)
         {
+            if (images == null)
+                return;
             foreach (TacticalCombatHudImage image in images)
                 _images[image.Key] = image;
         }

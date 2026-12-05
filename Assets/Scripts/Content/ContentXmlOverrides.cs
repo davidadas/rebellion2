@@ -724,6 +724,11 @@ public static class ContentXmlOverrides
         string name = element.Name.LocalName switch
         {
             "Preload" when element.Parent?.Parent?.Name == "ContentPack" => "ID",
+            "Cue"
+                when element.Element(nameof(TacticalCombatCue.MessageID)) == null
+                    && element.Attribute(nameof(TacticalCombatCue.MessageID)) == null => nameof(
+                TacticalCombatCue.Name
+            ),
             _ => IdentityMemberName(element.Name.LocalName),
         };
         return name != null && (element.Element(name) != null || element.Attribute(name) != null)
@@ -751,6 +756,7 @@ public static class ContentXmlOverrides
             "FactionTheme" => "FactionInstanceID",
             "Trait" or nameof(WindowBackgroundArtwork) => "ID",
             "TacticalCombatHudImage" => "Key",
+            "Cue" => nameof(TacticalCombatCue.MessageID),
             "Effect" => "EffectID",
             "Hardpoint"
             or "SublightEngine"
@@ -774,9 +780,12 @@ public static class ContentXmlOverrides
         if (IsPackRegistration(element))
             return element.Value;
         XName name = IdentityName(element);
-        return name == null
-            ? null
-            : (string)element.Element(name) ?? (string)element.Attribute(name);
+        if (name == null)
+            return null;
+        string value = (string)element.Element(name) ?? (string)element.Attribute(name);
+        return element.Name == "Cue" && name == nameof(TacticalCombatCue.Name)
+            ? "name=" + value
+            : value;
     }
 
     /// <summary>

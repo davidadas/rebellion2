@@ -101,6 +101,12 @@ namespace Rebellion.Game.Units
         [PersistableIgnore]
         public ShipModel Model { get; set; }
 
+        /// <summary>
+        /// Offsets which hyperspace animation variant plays for this design.
+        /// </summary>
+        [PersistableIgnore]
+        public int? HyperspaceStagger { get; set; }
+
         public ComponentBounds Bounds { get; set; }
 
         public MovementCollision MovementCollision { get; set; }
@@ -693,6 +699,7 @@ namespace Rebellion.Game.Units
             copy.RepairIntervalTicks = RepairIntervalTicks;
             copy.DamageControl = DamageControl;
             copy.Model = Model?.CreateCopy();
+            copy.HyperspaceStagger = HyperspaceStagger;
             copy.Bounds = Bounds?.CreateCopy();
             copy.MovementCollision = MovementCollision?.CreateCopy();
             copy.MaximumVelocity = MaximumVelocity;

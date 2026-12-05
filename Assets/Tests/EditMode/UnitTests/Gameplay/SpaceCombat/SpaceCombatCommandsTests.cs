@@ -4768,13 +4768,13 @@ namespace Rebellion.Tests.Gameplay
             TacticalCombatSession battle = commands.BeginTacticalCombat();
             CombatUnit victim = battle.GetUnit(attacker.InstanceID);
             CombatUnit shooter = battle.Units.Single(unit => unit.Side != battle.PlayerSide);
-            string personnelClip = battle
-                .Audio.Clips.Single(clip => clip.Path == "test-personnel-loss")
-                .Path;
+            string personnelClip = battle.Audio.ClipPaths.Single(clip =>
+                clip == "test-personnel-loss"
+            );
             int reports = 0;
             battle.Audio.Playback = (clip, _) =>
             {
-                if (clip.Path == personnelClip)
+                if (clip == personnelClip)
                     reports++;
                 return null;
             };

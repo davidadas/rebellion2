@@ -13,18 +13,15 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         /// <summary>
         /// Starts an owned notification playback using its authored loop setting.
         /// </summary>
-        /// <param name="clip">The selected notification variant.</param>
+        /// <param name="path">The address of the selected clip.</param>
         /// <param name="loop">Whether the scheduler owns a repeating playback.</param>
         /// <returns>The playback's actual activity and cancellation boundary.</returns>
-        private ITacticalCombatNotificationPlayback PlayNotification(
-            TacticalCombatSoundClip clip,
-            bool loop
-        )
+        private ITacticalCombatNotificationPlayback PlayNotification(string path, bool loop)
         {
             if (_disposed || AudioManager.Instance == null)
                 return null;
             AudioPlaybackHandle playback = AudioManager.Instance.PlaySfxInstance(
-                _assets.GetPreloadedAudio(clip.Path),
+                _assets.GetPreloadedAudio(path),
                 loop
             );
             return playback == null ? null : new NotificationPlayback(playback);

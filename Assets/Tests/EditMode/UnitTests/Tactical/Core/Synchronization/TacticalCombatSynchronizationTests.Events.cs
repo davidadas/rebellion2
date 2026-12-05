@@ -52,12 +52,17 @@ namespace Rebellion.Tests.Tactical
         [Test]
         public void ApplyCapturedProjection_FiringSound_PlaysTheHardpointSoundForTheOtherPlayer()
         {
-            SpaceCombatAudio definition = new();
-            definition.Sounds.Add(
-                new TacticalCombatSoundDefinition
+            FactionThemes definition = TacticalTestData.CreateAudioTheme(
+                new SpaceCombatTheme
                 {
-                    Name = "bow-laser",
-                    Variants = new() { new() { Path = "test/forward-battery" } },
+                    Cues = new()
+                    {
+                        new()
+                        {
+                            Name = "bow-laser",
+                            Variants = new() { "test/forward-battery" },
+                        },
+                    },
                 }
             );
             TacticalCombatSession authority = CreateSession(
@@ -78,7 +83,7 @@ namespace Rebellion.Tests.Tactical
             List<string> played = new();
             replica.Audio.Playback = (clip, _) =>
             {
-                played.Add(clip.Path);
+                played.Add(clip);
                 return null;
             };
 

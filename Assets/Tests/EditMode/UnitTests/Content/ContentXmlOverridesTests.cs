@@ -228,22 +228,53 @@ namespace Rebellion.Tests.Content
         }
 
         [Test]
+        public void Merge_CombatCues_ReplacesOrderedVariantsAndRetainsOtherCues()
+        {
+            const string baseline =
+                "<FactionThemes><FactionTheme><FactionInstanceID>DEFAULT</FactionInstanceID>"
+                + "<SpaceCombat><Cues>"
+                + "<Cue><MessageID>0</MessageID><Name>CapitalLaser</Name><Variants>"
+                + "<Clip>laser-a</Clip><Clip>laser-b</Clip></Variants></Cue>"
+                + "<Cue><MessageID>32</MessageID><Variants><Clip>voice</Clip></Variants></Cue>"
+                + "<Cue><Name>red-laser</Name><Variants><Clip>red-a</Clip></Variants></Cue>"
+                + "</Cues></SpaceCombat></FactionTheme></FactionThemes>";
+            const string overlay =
+                "<FactionThemes Inherit=\"true\"><FactionTheme><FactionInstanceID>DEFAULT</FactionInstanceID>"
+                + "<SpaceCombat><Cues>"
+                + "<Cue><MessageID>32</MessageID><Variants><Clip /><Clip>new-voice</Clip></Variants></Cue>"
+                + "<Cue><Name>red-laser</Name><Variants><Clip>red-b</Clip></Variants></Cue>"
+                + "</Cues></SpaceCombat></FactionTheme></FactionThemes>";
+
+            FactionThemes themes = FactionThemes.Read(ContentXmlOverrides.Merge(baseline, overlay));
+            var cues = themes.Single().SpaceCombat.Cues;
+
+            Assert.That(cues.Count, Is.EqualTo(3));
+            Assert.That(cues[0].Name, Is.EqualTo("CapitalLaser"));
+            Assert.That(cues[0].Variants, Is.EqualTo(new[] { "laser-a", "laser-b" }));
+            Assert.That(cues[1].MessageID, Is.EqualTo(32));
+            Assert.That(cues[1].Variants.Count, Is.EqualTo(2));
+            Assert.That(cues[1].Variants[0], Is.Null.Or.Empty);
+            Assert.That(cues[1].Variants[1], Is.EqualTo("new-voice"));
+            Assert.That(cues[2].Name, Is.EqualTo("red-laser"));
+            Assert.That(cues[2].Variants, Is.EqualTo(new[] { "red-b" }));
+        }
+
+        [Test]
         public void Merge_NamedCombatEffects_UpdatesOneEffect()
         {
             const string baseline =
-                "<SpaceCombatPresentation><Effects>"
+                "<SpaceCombatTheme><Effects>"
                 + "<Effect EffectID=\"ShieldHit\"><Size>2</Size></Effect>"
                 + "<Effect EffectID=\"BlueExhaust\"><Size>1</Size></Effect>"
-                + "</Effects></SpaceCombatPresentation>";
+                + "</Effects></SpaceCombatTheme>";
             const string overlay =
-                "<SpaceCombatPresentation Inherit=\"true\"><Effects>"
+                "<SpaceCombatTheme Inherit=\"true\"><Effects>"
                 + "<Effect EffectID=\"ShieldHit\"><Size>3</Size></Effect>"
-                + "</Effects></SpaceCombatPresentation>";
+                + "</Effects></SpaceCombatTheme>";
 
-            SpaceCombatPresentation presentation =
-                SerializationHelper.Deserialize<SpaceCombatPresentation>(
-                    ContentXmlOverrides.Merge(baseline, overlay)
-                );
+            SpaceCombatTheme presentation = SerializationHelper.Deserialize<SpaceCombatTheme>(
+                ContentXmlOverrides.Merge(baseline, overlay)
+            );
             Assert.AreEqual(2, presentation.Effects.Count);
             Assert.AreEqual(
                 3,

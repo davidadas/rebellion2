@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using Rebellion.Content;
 using Rebellion.Game.Combat;
 using Rebellion.Tactical;
 
@@ -11,7 +12,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
     public sealed class TacticalCombatCutsceneController : IDisposable
     {
         private readonly TacticalCombatSession session;
-        private readonly FactionTheme _theme;
+        private readonly SpaceCombatTheme _theme;
         private readonly Func<string, Action, IDisposable> play;
         private readonly Action<bool> setPresentationActive;
         private readonly Action<Exception> reportPlaybackError;
@@ -34,7 +35,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         /// <param name="completeMovie">Acknowledges shared playback, or null to release a local movie directly.</param>
         public TacticalCombatCutsceneController(
             TacticalCombatSession session,
-            FactionTheme theme,
+            SpaceCombatTheme theme,
             Func<string, Action, IDisposable> play,
             Action<bool> setPresentationActive,
             Action<Exception> reportPlaybackError,
@@ -43,7 +44,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         )
         {
             this.session = session ?? throw new ArgumentNullException(nameof(session));
-            _theme = theme ?? throw new ArgumentNullException(nameof(theme));
+            _theme = theme;
             this.play = play ?? throw new ArgumentNullException(nameof(play));
             this.setPresentationActive =
                 setPresentationActive
@@ -56,8 +57,8 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             if (
                 session.BattleStation != null
                 && (
-                    string.IsNullOrWhiteSpace(theme.AttackRunSuccessMoviePath)
-                    || string.IsNullOrWhiteSpace(theme.AttackRunFailureMoviePath)
+                    string.IsNullOrWhiteSpace(theme?.AttackRunSuccessMoviePath)
+                    || string.IsNullOrWhiteSpace(theme?.AttackRunFailureMoviePath)
                 )
             )
                 throw new InvalidDataException(

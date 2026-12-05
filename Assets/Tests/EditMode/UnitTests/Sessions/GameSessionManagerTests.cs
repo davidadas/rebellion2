@@ -1205,7 +1205,7 @@ namespace Rebellion.Tests.Managers
                     data.EncyclopediaEntries,
                     data.FactionThemes,
                     data.OfficerTraits,
-                    tactical.SpaceCombatAudio
+                    tactical.CombatAudioThemes
                 ),
                 new Dictionary<string, ContentPreloadManifest>()
             );

@@ -60,7 +60,6 @@ namespace Rebellion.Tactical.Rendering
         private TacticalCombatDetailProjection _detailProjection;
         public Camera Camera => _battleCamera;
         public RenderTexture Target => _renderTarget;
-        private IReadOnlyDictionary<string, int> _hyperspaceStaggers;
 
         public bool IsPresentingArrival { get; private set; }
         public event Action<bool> ArrivalPresentationChanged;
@@ -70,15 +69,13 @@ namespace Rebellion.Tactical.Rendering
         /// </summary>
         /// <param name="unit">The unit being presented.</param>
         /// <returns>The stagger used to select a hyperspace motion variant.</returns>
-        internal int GetHyperspaceStagger(CombatUnit unit)
-        {
-            if (
-                unit.TypeID != null
-                && _hyperspaceStaggers?.TryGetValue(unit.TypeID, out int stagger) == true
-            )
-                return stagger;
-            return 0;
-        }
+        internal static int GetHyperspaceStagger(CombatUnit unit) =>
+            unit.Unit switch
+            {
+                CapitalShip ship => ship.HyperspaceStagger.GetValueOrDefault(),
+                Starfighter fighter => fighter.HyperspaceStagger.GetValueOrDefault(),
+                _ => 0,
+            };
 
         /// <summary>
         /// Loads required content into an isolated scene without advancing battle time.
@@ -90,7 +87,7 @@ namespace Rebellion.Tactical.Rendering
         /// <param name="videoSettings">The encounter's video settings, or null to use their authored defaults for isolated presentation.</param>
         /// <param name="replicaPlayback">The connection-owned replica timeline, or null for an authoritative encounter.</param>
         /// <param name="presentation">The shared space combat scenery and effect artwork.</param>
-        /// <param name="planetIconPath">The system's artwork key for selecting scenery.</param>
+        /// <param name="battleAppearance">The optional appearance selected by the battle planet.</param>
         /// <returns>The asynchronous presentation preparation.</returns>
         public Task PrepareAsync(
             TacticalCombatSession session,
@@ -99,8 +96,8 @@ namespace Rebellion.Tactical.Rendering
             CancellationToken cancellationToken,
             UserVideoSettings videoSettings = null,
             ITacticalCombatPresentationTimeline replicaPlayback = null,
-            SpaceCombatPresentation presentation = null,
-            string planetIconPath = null
+            SpaceCombatTheme presentation = null,
+            string battleAppearance = null
         ) =>
             PrepareAsync(
                 session,
@@ -110,7 +107,7 @@ namespace Rebellion.Tactical.Rendering
                 new TacticalCombatRenderSettings(videoSettings ?? new UserVideoSettings()),
                 replicaPlayback,
                 presentation,
-                planetIconPath
+                battleAppearance
             );
 
         /// <summary>
@@ -123,7 +120,7 @@ namespace Rebellion.Tactical.Rendering
         /// <param name="videoSettings">The encounter's captured video options.</param>
         /// <param name="replicaPlayback">The connection-owned replica timeline, or null for an authoritative encounter.</param>
         /// <param name="presentation">The shared space combat scenery and effect artwork.</param>
-        /// <param name="planetIconPath">The system's artwork key for selecting scenery.</param>
+        /// <param name="battleAppearance">The optional appearance selected by the battle planet.</param>
         /// <returns>The asynchronous presentation preparation.</returns>
         public async Task PrepareAsync(
             TacticalCombatSession session,
@@ -132,8 +129,8 @@ namespace Rebellion.Tactical.Rendering
             CancellationToken cancellationToken,
             TacticalCombatRenderSettings videoSettings,
             ITacticalCombatPresentationTimeline replicaPlayback = null,
-            SpaceCombatPresentation presentation = null,
-            string planetIconPath = null
+            SpaceCombatTheme presentation = null,
+            string battleAppearance = null
         )
         {
             if (_battleCamera == null || _modelRoot == null || _fighterShader == null)
@@ -149,7 +146,6 @@ namespace Rebellion.Tactical.Rendering
                     nameof(replicaPlayback)
                 );
             _session = session;
-            _hyperspaceStaggers = presentation?.HyperspaceStaggers;
             _replicaPlayback = replicaPlayback;
             _showPyro = videoSettings.ShowPyro;
             _highDetail = videoSettings.HighDetail;
@@ -196,9 +192,9 @@ namespace Rebellion.Tactical.Rendering
                 videoSettings.ShowHolocube
             );
             UpdateFieldOfView();
-            TacticalCombatEnvironmentDefinition environment = presentation?.Environments.Find(
-                candidate => candidate.PlanetIconPath == planetIconPath
-            );
+            PlanetBattleAppearance environment = string.IsNullOrEmpty(battleAppearance)
+                ? null
+                : presentation?.PlanetAppearances.GetValueOrDefault(battleAppearance);
             PrepareEnvironment(session, environment, assets, videoSettings.ShowPlanet);
             _battleCamera.nearClipPlane = 1;
             foreach (CombatUnit unit in session.Units)

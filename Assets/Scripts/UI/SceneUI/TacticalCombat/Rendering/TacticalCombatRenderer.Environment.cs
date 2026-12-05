@@ -3,9 +3,8 @@ using Rebellion.Game.Combat;
 using Rebellion.Game.Units;
 using Rebellion.UI;
 using UnityEngine;
+using PlanetBattleAppearance = global::Rebellion.Content.PlanetBattleAppearance;
 using ShadowCastingMode = global::UnityEngine.Rendering.ShadowCastingMode;
-using TacticalCombatEnvironmentDefinition = global::Rebellion.Content.TacticalCombatEnvironmentDefinition;
-using TacticalCombatTextureOverride = global::Rebellion.Content.TacticalCombatTextureOverride;
 
 namespace Rebellion.Tactical.Rendering
 {
@@ -22,19 +21,19 @@ namespace Rebellion.Tactical.Rendering
         /// <param name="showPlanet">Whether the planet image and its scenery-position draws are enabled.</param>
         private void PrepareEnvironment(
             TacticalCombatSession session,
-            TacticalCombatEnvironmentDefinition environment,
+            PlanetBattleAppearance environment,
             ContentAssets assets,
             bool showPlanet
         )
         {
             if (environment == null)
                 return;
-            foreach (TacticalCombatTextureOverride replacement in environment.TextureOverrides)
+            foreach ((string textureName, string imagePath) in environment.TextureOverrides)
                 _environmentTextures.Add(
-                    replacement.TextureName,
-                    assets.GetSmoothTexture(replacement.ImagePath)
+                    textureName,
+                    assets.GetSmoothTexture(imagePath)
                         ?? throw new InvalidOperationException(
-                            "A tactical environment texture is missing: " + replacement.ImagePath
+                            "A tactical environment texture is missing: " + imagePath
                         )
                 );
             if (!showPlanet || string.IsNullOrWhiteSpace(environment.PlanetImagePath))

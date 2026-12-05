@@ -18,7 +18,7 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
     [TestFixture]
     public sealed class TacticalCombatCutsceneControllerTests
     {
-        private static readonly FactionTheme _attackRunTheme = new()
+        private static readonly SpaceCombatTheme _attackRunTheme = new()
         {
             AttackRunSuccessMoviePath = "Pack/Videos/success",
             AttackRunFailureMoviePath = "Pack/Videos/failure",
@@ -343,16 +343,15 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
         {
             TacticalCombatSession session = CreateSession();
             using TacticalCombatAudio audio = new(
-                Array.Empty<TacticalCombatSoundDefinition>(),
-                new SystemRandomProvider(42),
                 new[]
                 {
-                    new TacticalCombatNotificationDefinition
+                    new TacticalCombatCue
                     {
                         MessageID = 32,
-                        Variants = new() { new() { Path = "voice" } },
+                        Variants = new() { "voice" },
                     },
                 },
+                new SystemRandomProvider(42),
                 clock: () => 0
             );
             List<NotificationPlayback> sounds = new();

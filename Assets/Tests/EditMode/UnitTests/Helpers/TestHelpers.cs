@@ -587,9 +587,8 @@ public static class TestGameData
     /// <param name="capitalShips">The fixture's ship templates.</param>
     /// <param name="starfighters">The fixture's fighter templates.</param>
     /// <param name="regiments">The fixture's troop templates.</param>
-    /// <param name="spaceCombatAudio">The fixture's combat sounds and voices.</param>
+    /// <param name="factionThemes">The fixture's presentation, including combat sounds and artwork.</param>
     /// <returns>The created value.</returns>
-    /// <param name="spaceCombatPresentation">The effect and scenery definitions.</param>
     public static GameDataCatalog Create(
         GameConfig config = null,
         MessageDefinition[] messageDefinitions = null,
@@ -599,8 +598,7 @@ public static class TestGameData
         CapitalShip[] capitalShips = null,
         Starfighter[] starfighters = null,
         Regiment[] regiments = null,
-        SpaceCombatAudio spaceCombatAudio = null,
-        SpaceCombatPresentation spaceCombatPresentation = null
+        FactionThemes factionThemes = null
     )
     {
         return new GameDataCatalog(
@@ -617,10 +615,8 @@ public static class TestGameData
             gameEvents ?? Array.Empty<GameEvent>(),
             messageDefinitions ?? Array.Empty<MessageDefinition>(),
             new EncyclopediaEntries(),
-            new FactionThemes(),
-            officerTraits,
-            spaceCombatAudio,
-            spaceCombatPresentation
+            factionThemes ?? new FactionThemes(),
+            officerTraits
         );
     }
 
@@ -672,8 +668,7 @@ public static class TestGameData
             source.EncyclopediaEntries,
             source.FactionThemes,
             source.OfficerTraits,
-            source.SpaceCombatAudio,
-            source.SpaceCombatPresentation
+            source.CombatAudioThemes
         );
     }
 }
