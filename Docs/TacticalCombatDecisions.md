@@ -13,19 +13,20 @@ Bring back the ship equipment model from the older 3D combat branch and preserve
 
 ## Ship components and firing arcs
 
-- Reuse the `Game/ShipComponents` model from #335. Ships own their equipment, including `SublightEngine`, `Hyperdrive`, `ShieldGenerator`, `StarfighterBay`, and `HardpointGroup`. Copy that equipment with the ship. Use the older model's explicit weapon and component data where it represents information the current battle needs. [3D combat foundations](https://github.com/davidadas/rebellion2/pull/335)
-- Mounts own their facing and `FiringArcs`. The authored group determines which mounts share firing readiness. The stock ships keep their original battery coverage, and fighter squadrons keep their forward battery and torpedoes.
-- Load the ship's installed equipment from its own XML. The campaign loader requires the current save version. Tactical snapshots and multiplayer recovery have their own format versions.
+- Reuse the `Game/ShipComponents` model from #335. Each ship owns its installed sublight engines, hyperdrives, shield generators, starfighter bays, and hardpoints. Copy that equipment with the ship. [3D combat foundations](https://github.com/davidadas/rebellion2/pull/335)
+- Each hardpoint can author `FiringArcs`. The stock bank locations retain the original sector coverage.
+- Load the current ship format directly from the campaign catalogs. Older campaign saves require a fresh campaign.
 - Derive each arc's laser, ion, and turbolaser totals from the authored mounts. Preserve the original ranges, shared recharge budget and queue order, system damage levels, target selection, and damage math. #532's independent per-gun targeting and cooldowns would change those rules. [Hardpoint follow-up](https://github.com/davidadas/rebellion2/pull/532)
 
 ### Hardpoint and projectile follow-up
 
 - Give each hardpoint one `Banks` list, with a `Bank` entry for each firing profile. A bank owns its range, burst timing, `RandomCooldownSeconds`, and projectile. Banks share the mount's model, muzzles, and health. The legacy single-weapon accessor reads the first bank.
-- Replace mandatory per-arc groups with optional, explicitly authored `HardpointGroup` membership. Remove `FireIndependently`. An ungrouped hardpoint fires on its own timer. A group fires together when its guns are ready on their own timers. Author the stock batteries as explicit groups and compare firing order, recharge, damage, and outcomes before and after in 3D combat and auto-resolve.
+- Put multiple hardpoints in a group when they should fire together. Each gun uses its own readiness rules. The group waits for every participating gun. Stock energy banks retain ship recharge and authored cooldowns use timed fire.
 - Place `<Hardpoints>` under `<Components>`. Put standalone mounts directly in the list and grouped mounts in their `<HardpointGroup>`. Each mount is authored once.
 - Give the hardpoint an optional turret `ModelPath` and attach it at `ModelNodePath` in the ship model. Use fixed turret attachments in the first pass. Place named muzzle nodes at the barrel tips in the turret model and reference them from the hardpoint. Alternating cycles through those nodes one shot at a time using the hardpoint's existing burst and cooldown settings.
 - Store optional `YawPivot` and `PitchPivot` entries on the hardpoint. Each names a model node and gives its speed in degrees per second. Author travel limits relative to the rest pose when the pivot has mechanical stops. Keep the allowed targeting directions in `FiringArcs`.
-- Reserve component health, targetability, destroyed model nodes, and destruction effects in the XML for individual component damage. The current simulator tracks damage by ship system.
+- Component health determines whether an installed hardpoint can fire. Component targeting and hit detection can use the authored targeting fields in a future update.
+- Change the ship damage model and battle results to carry individual mount damage into the campaign save. A destroyed turret stays disabled on the surviving ship until the campaign repair system restores it.
 - Allow optional component-local `Bounds` in the serialized `ShipComponent` model for future hitboxes on turrets, engines, and shield generators. Using those bounds for hit detection is a separate follow-up.
 - Put custom shield and hull hit visuals on the projectile. Combat reports the hit outcome and the renderer plays the authored effect for that hit, using the current default when the projectile leaves it unspecified. The destroyed ship or mount owns its explosion.
 - Store movement settings directly on the ship. The current simulator reads yaw turn time and forward speed. Turret targeting coverage and idle reset timing are independent of mechanical pivot travel.
@@ -37,7 +38,7 @@ Bring back the ship equipment model from the older 3D combat branch and preserve
 
 - `TacticalCombatSession` advances the live battle through one scheduler. Gameplay and tests use the same scheduler with their respective clocks. The simulation owns ordered timing and random draws that affect the fight. UI owns camera work and audio playback.
 - `SpaceCombatCommands` applies a completed result to the campaign once. Multiplayer validates the incoming payload before handing it to that path. Keep the serialized `TacticalCombatOutcome` beside the existing results in `Game/Results` and construct it in Tactical.
-- Content loading binds the backup drive rating. Campaign recovery uses the ship's existing repair schedule. Authored HUD images, sounds, and notification assets belong with content presentation. Battle support settings follow `GameConfig`; gameplay calculates their effects.
+- The ship owns each installed hyperdrive rating. Campaign recovery uses the ship's existing repair schedule. Existing ship, faction, and planet records own battle visuals and audio. The gameplay system applies battle support rules from `GameConfig`.
 
 ## Fighter recovery after battle
 
@@ -51,16 +52,16 @@ Bring back the ship equipment model from the older 3D combat branch and preserve
   - Fold readiness into `Fleet` and blockade checks into the existing `Planet` logic.
   - Replace `SpaceCombatMilitaryRoster` and `SpaceCombatLossLedger` with the existing campaign unit indexes and destruction results. Verify the same units count at the same point in battle aftermath, including neutral and delivering units where applicable.
   - Put `SpaceCombatSupportConfig` beside `GameConfig`. Gameplay selects and applies those settings.
-  - Move the tactical XML types into the content system. Keep the ship equipment and presentation data their callers use.
+  - Load tactical artwork, audio, and effects from the existing ship catalogs, faction themes, and planet records.
 - Review and ship tactical snapshots and synchronization with the multiplayer driver in PR #735.
 - Put arrival animation, briefing playback, display cycling, and highlights in the tactical UI. Keep the rules for when orders are accepted and what orders do in Tactical Core.
-- Use the ship's existing repair schedule for combat damage committed to the campaign.
-- Put the backup hyperdrive rating on the ship's equipment. Remove the tactical definition binding pass over campaign ships and templates.
+- Use the campaign ship's repair schedule to fix damaged components after the battle.
+- Store backup drive ratings alongside the other installed hyperdrives.
 - Settle destruction, withdrawal, and blockade reactions explicitly at battle completion before applying loyalty and support. Verify the current ordering before removing the dedicated result-bus phases and pending result source.
 - Apply the final fighter counts and ship damage once through the campaign result path. Bring PR #735 onto that path, then remove the extra `BattleResultReconciler` once the result-path tests cover those updates.
 - Validate one battle-entry roster and deploy that same roster. Use the same admission checks when reporting availability and starting the battle. Preserve eligibility filters and registration order for fleets, ships, fighters, and other carried units. Verify neutral and third-faction handling separately before changing who enters a battle.
 - Give each carrier one owner for occupied, reserved, and available berths. Keep occupied and reserved counts distinct. Preserve the existing launch order, random draws, and timing, and check every attach, reserve, launch, recover, and detach transition before deriving counts from the lists. Preserve end-of-battle reassignment and station fallback.
-- Put collision dimensions and turn limits on the ship's physical definition. Carry over the effective values when moving their ownership. Preserve the original resource-21 default and turn cap, and account for the original model-bounds override when checking source parity. Keep the currently ignored authored turn-limit field from changing behavior during migration.
+- Store movement collision and turn limits on the ship. Preserve the original effective values when moving their ownership.
 - Give Death Star attack eligibility one gameplay owner. Share the common station, fighter-count, and existing-run checks across targeting, briefing, and order admission. Preserve any extra checks tied to the caller, including withdrawal, command authority, and the AI's pending attack request.
 - Reuse the battle roster when building reports. Capture the extra report fields needed for cargo and personnel without making a second full copy of every unit.
 - Record active and requested group membership once each. Derive reverse lookups when applying multiplayer snapshots.
