@@ -168,6 +168,19 @@ public sealed class TextInputHistory : MonoBehaviour
     public bool Undo() => Restore(undo, redo);
 
     /// <summary>
+    /// Uses the accepted value when a rejected draft has no recorded typing history.
+    /// </summary>
+    /// <param name="accepted">The last value accepted by the owning form.</param>
+    /// <returns>Whether the draft was undone.</returns>
+    public bool Undo(string accepted)
+    {
+        BindControls();
+        if (!CanUndo && accepted != input.text)
+            undo.Push(new State(accepted, accepted.Length, accepted.Length));
+        return Undo();
+    }
+
+    /// <summary>
     /// Reapplies the most recently undone text change.
     /// </summary>
     /// <returns>Whether a text change was reapplied.</returns>

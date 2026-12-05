@@ -425,8 +425,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         && section == ContentEditorContentSections.HardpointsSection;
 
     public bool HasTextFocus => FocusedTextInput() != null;
-    public bool CanUndoText => TextHistory()?.CanUndo == true;
-    public bool CanRedoText => (TextHistory() ?? textRedoTarget)?.CanRedo == true;
+    public bool CanUndoText =>
+        TextHistory()?.CanUndo == true || xml.HasDraft || form.RejectedField != null;
+    public bool CanRedoText => RedoHistory()?.CanRedo == true;
     private static string ShortcutModifier =>
         Application.platform is RuntimePlatform.OSXPlayer or RuntimePlatform.OSXEditor
             ? "Cmd"
@@ -454,7 +455,19 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             return focused.GetComponent<TextInputHistory>();
         if (selectedRecord != null && xml.PendingTextHistory != null)
             return xml.PendingTextHistory;
-        return form.InvalidTextHistory;
+        return form
+            .RejectedField?.GetComponentInChildren<TMP_InputField>()
+            ?.GetComponent<TextInputHistory>();
+    }
+
+    /// <summary>
+    /// Retains the last undone draft when a menu command is invoked outside text editing.
+    /// </summary>
+    /// <returns>The active or retained text history.</returns>
+    private TextInputHistory RedoHistory()
+    {
+        TextInputHistory history = TextHistory();
+        return history?.CanRedo == true || HasTextFocus ? history : textRedoTarget;
     }
 
     /// <summary>
@@ -465,9 +478,11 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     {
         TextInputHistory history = TextHistory();
         if (history?.Undo() != true)
+            history = xml.UndoDraft() ?? form.RejectedField?.UndoRejectedDraft();
+        if (history == null)
             return false;
         textRedoTarget = history;
-        if (!HasTextFocus)
+        if (!history.GetComponent<TMP_InputField>().isFocused)
             history.GetComponentInParent<ContentEditorFieldView>()?.Commit();
         return true;
     }
@@ -478,10 +493,10 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <returns>Whether a pending text edit was reapplied.</returns>
     public bool RedoText()
     {
-        TextInputHistory history = TextHistory() ?? textRedoTarget;
+        TextInputHistory history = RedoHistory();
         if (history?.Redo() != true)
             return false;
-        if (!HasTextFocus)
+        if (!history.GetComponent<TMP_InputField>().isFocused)
             history.GetComponentInParent<ContentEditorFieldView>()?.Commit();
         return true;
     }
@@ -1364,6 +1379,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                     "Mod settings",
                     children: new[]
                     {
+                        new ContentEditorMenuCommand("Name and version", ShowModSettings),
                         new ContentEditorMenuCommand(
                             "Required mods...",
                             () => ModRuleRequested?.Invoke(ContentEditorModRule.Requires)
@@ -1380,6 +1396,15 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                 )
             );
         ShowMenu(fileButton, commands.ToArray());
+    }
+
+    /// <summary>
+    /// Opens the mod's editable package details from the File menu.
+    /// </summary>
+    private void ShowModSettings()
+    {
+        ContentPackEditorCatalog catalog = catalogs.Single(item => item.Document.IsModManifest);
+        SelectRecord(catalog.DocumentRecord, navigation.FindDocumentPage(catalog.DocumentRecord));
     }
 
     /// <summary>
@@ -2544,9 +2569,12 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         textRedoTarget = null;
         navigation.Render(catalogs);
         navigation.Reveal(record, page?.Key);
-        xml.Hide();
         bool isMap = record?.Catalog.IsMap == true;
-        bool advanced = section == "Advanced";
+        bool advanced = record != null && section == "Advanced";
+        if (advanced)
+            xml.Show();
+        else
+            xml.Hide();
         mapSector = sector;
         form.HidePreview();
         map.gameObject.SetActive(isMap && !advanced);
@@ -2632,11 +2660,12 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         if (advanced)
         {
             if (
-                selectedPage?.Key
-                is ContentEditorMainMenuSettings.PageKey
-                    or ContentEditorContentSections.PlanetSectorWindowPageKey
-                    or ContentEditorContentSections.PlanetWindowHeaderPageKey
-                    or ContentEditorContentSections.ConfirmationWindowPageKey
+                selectedRecord?.Catalog.Document.IsModPackOverlay == true
+                || selectedPage?.Key
+                    is ContentEditorMainMenuSettings.PageKey
+                        or ContentEditorContentSections.PlanetSectorWindowPageKey
+                        or ContentEditorContentSections.PlanetWindowHeaderPageKey
+                        or ContentEditorContentSections.ConfirmationWindowPageKey
             )
                 BindInspectorXml();
             xml.Show();
@@ -2706,6 +2735,18 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                 }
             );
         }
+        else if (selectedRecord?.Catalog.Document is { IsModPackOverlay: true } overlay)
+            xml.BindScopes(
+                new[]
+                {
+                    new ContentEditorXmlScope(
+                        selectedRecord,
+                        XElement.Parse(overlay.AuthoredText),
+                        "Campaign changes",
+                        isAuthoredDocument: true
+                    ),
+                }
+            );
         else
             xml.Bind(selectedRecord, selectedPage?.Fields);
     }
@@ -2720,7 +2761,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         bool planetSector =
             selectedPage?.Key == ContentEditorContentSections.PlanetSectorWindowPageKey;
         advancedTab.gameObject.SetActive(
-            selectedRecord.Kind != "PlanetSectors"
+            !selectedRecord.Catalog.Document.IsModManifest
+                && selectedRecord.Kind != "PlanetSectors"
                 && (selectedPage?.InterfaceCategory == null || planetSector)
         );
         IReadOnlyList<ContentPackEditorField> fields = ContentEditorInspectorLayout.GetFields(
@@ -3981,6 +4023,11 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             return;
         searchInput.SetTextWithoutNotify(string.Empty);
         ContentPackEditorRecord record = catalog.DocumentRecord;
+        if (catalog.Document.IsModPackOverlay && tab == null && advancedEditing)
+        {
+            SelectRecord(record, navigation.FindDocumentPage(record), tab: "Advanced");
+            return;
+        }
         SelectRecord(record, tab: tab ?? "Advanced");
         if (tab == "Galaxy")
             form.SelectGenerationTask(0);

@@ -18,6 +18,7 @@ internal sealed class ContentEditorValidationIssue
     public string Section { get; }
 
     public string Message => exception.Message;
+    internal bool BlocksSave { get; }
 
     /// <summary>
     /// Creates a navigable validation issue from a contextual field failure.
@@ -42,15 +43,18 @@ internal sealed class ContentEditorValidationIssue
     /// <param name="exception">The contextual validation failure.</param>
     /// <param name="documentAddress">The logical content address, or null when no location is known.</param>
     /// <param name="section">The editor tab, or null to open the authored XML.</param>
+    /// <param name="blocksSave">Whether the document must be corrected before saving.</param>
     public ContentEditorValidationIssue(
         Exception exception,
         string documentAddress = null,
-        string section = null
+        string section = null,
+        bool blocksSave = false
     )
     {
         this.exception = exception ?? throw new ArgumentNullException(nameof(exception));
         DocumentAddress = documentAddress;
         Section = section;
+        BlocksSave = blocksSave;
     }
 
     /// <summary>
