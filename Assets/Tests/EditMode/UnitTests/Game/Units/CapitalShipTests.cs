@@ -831,12 +831,10 @@ namespace Rebellion.Tests.Game.Units
             const string xml =
                 @"
 <CapitalShip>
-  <Flight>
-    <MaximumVelocity X=""0"" Y=""5"" Z=""100"" />
-    <TurnTimeSeconds Pitch=""163"" Yaw=""188"" Roll=""139"" />
-    <ForwardAccelerationTimeSeconds>20</ForwardAccelerationTimeSeconds>
-    <RotationDampingSeconds>1</RotationDampingSeconds>
-  </Flight>
+  <MaximumVelocity X=""0"" Y=""5"" Z=""100"" />
+  <TurnTimeSeconds Pitch=""163"" Yaw=""188"" Roll=""139"" />
+  <ForwardAccelerationTimeSeconds>20</ForwardAccelerationTimeSeconds>
+  <RotationDampingSeconds>1</RotationDampingSeconds>
   <Components>
     <Hardpoints>
       <HardpointGroup>
@@ -937,7 +935,8 @@ namespace Rebellion.Tests.Game.Units
             );
 
             CapitalShip restored = SerializationHelper.Deserialize<CapitalShip>(saved);
-            Assert.That(restored.Flight.TurnTimeSeconds.Yaw, Is.EqualTo(188));
+            Assert.That(restored.TurnTimeSeconds.Yaw, Is.EqualTo(188));
+            Assert.That(XElement.Parse(saved).Element("Flight"), Is.Null);
             Assert.That(
                 restored.GetHardpoints()[0].Banks[0].RandomCooldownSeconds.Min,
                 Is.EqualTo(7)
