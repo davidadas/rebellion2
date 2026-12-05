@@ -36,7 +36,8 @@ public sealed class ContentPackEditorCatalog
     public bool CanAddEvent => recordName == "GameEvent";
     public bool CanAddTrait => recordName == "Trait";
     public bool CanAddFaction =>
-        xml.Root.Name.LocalName is "ContentPack" or ContentPackageManifest.RootName;
+        !Document.IsModManifest
+        && xml.Root.Name.LocalName is "ContentPack" or ContentPackageManifest.RootName;
     public bool CanDuplicate =>
         recordName != null
         && recordName != "Faction"
@@ -57,7 +58,7 @@ public sealed class ContentPackEditorCatalog
             FactionThemes.RemoveRetiredSettings(xml.Root);
         xml.Changed += (_, _) => Revision++;
         recordName = GetRecordName(xml.Root.Name.LocalName);
-        Name = GetName(xml.Root.Name.LocalName);
+        Name = document.IsModManifest ? "Mod settings" : GetName(xml.Root.Name.LocalName);
         string[] parts = document.Address.Split('/');
         Faction = parts.Length > 3 && parts[1] == "Factions" ? parts[2] : "Shared";
         RefreshRecords();
@@ -416,6 +417,12 @@ public sealed class ContentPackEditorCatalog
     /// <returns>Its element and attribute identities.</returns>
     internal static IEnumerable<string> GetIdentityValues(XElement record)
     {
+        if (
+            record.Name == nameof(ContentModDefinition)
+            || record.Name == ContentPackageManifest.RootName
+                && (string)record.Attribute("Type") == nameof(ContentPackageType.Mod)
+        )
+            return Enumerable.Empty<string>();
         return record
             .Elements()
             .Where(element => IsIdentityName(element.Name.LocalName))

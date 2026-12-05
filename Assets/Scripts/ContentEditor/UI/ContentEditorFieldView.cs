@@ -654,6 +654,16 @@ public sealed class ContentEditorFieldView : MonoBehaviour
     }
 
     /// <summary>
+    /// Restores a rejected draft through text history so it can still be redone.
+    /// </summary>
+    /// <returns>The history that handled the revision, or null when nothing changed.</returns>
+    internal TextInputHistory UndoRejectedDraft()
+    {
+        TextInputHistory history = input.GetComponent<TextInputHistory>();
+        return HasRejectedDraft && history?.Undo(GetEditorText(field)) == true ? history : null;
+    }
+
+    /// <summary>
     /// Selects the active control representing this field.
     /// </summary>
     public void Focus()

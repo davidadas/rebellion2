@@ -74,6 +74,18 @@ public sealed class ContentFileResolver
     }
 
     /// <summary>
+    /// Validates a mod definition read from an observed manifest revision.
+    /// </summary>
+    /// <param name="document">The complete manifest XML.</param>
+    /// <returns>The validated mod definition.</returns>
+    public static ContentModDefinition ReadValidatedMod(XmlDocument document)
+    {
+        ContentModDefinition definition = ReadModDefinition(document);
+        ValidateDefinition(definition);
+        return definition;
+    }
+
+    /// <summary>
     /// Gets the user-content directory beside the installed Content directory.
     /// </summary>
     /// <param name="contentRootPath">The installed Content directory.</param>
