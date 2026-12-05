@@ -61,6 +61,35 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [UnityTest]
+        public IEnumerator RenderProject_MessageDefinition_ShowsTheDefaultArtworkInItsRow()
+        {
+            var record = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(item => item.Kind == "MessageDefinition");
+            const string address = "Pack/Factions/Alliance/Strategy/Messages/Images/advice";
+            XDocument xml = XDocument.Parse(record.Catalog.Document.Text);
+            XElement message = xml.Descendants("MessageDefinition").First();
+            const string id = "MESSAGE_SIDEBAR_TEST";
+            const string caption = "Sidebar message test";
+            message.SetElementValue("InstanceID", id);
+            message.SetElementValue("DisplayName", caption);
+            message.Element("BackgroundImage")?.Remove();
+            message.Element("ImagePaths")?.Remove();
+            message.Add(new XElement("BackgroundImage", new XAttribute("Path", address)));
+            project.SetDocumentText(record.Catalog.Document, xml.ToString());
+            workspace.RenderProject(project, assets);
+            Texture expected = assets.GetTexture(address);
+
+            GetSidebarSearch().text = id;
+            for (int frame = 0; frame < 4; frame++)
+                yield return null;
+
+            Assert.That(expected, Is.Not.Null);
+            Assert.That(GetThumbnail(caption), Is.SameAs(expected));
+        }
+
+        [UnityTest]
         public IEnumerator RenderProject_FinderThumbnailWhileTyping_KeepsSearchFocused()
         {
             RequireGraphics();

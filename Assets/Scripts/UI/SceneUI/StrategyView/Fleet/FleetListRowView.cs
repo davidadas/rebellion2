@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Rebellion.SceneGraph;
 using TMPro;
 using UnityEngine;
@@ -42,6 +43,7 @@ public sealed class FleetListRowView : MonoBehaviour, IStrategyStatusDoubleClick
     private RawImage selectionImage;
 
     private UIPointerGestureRelay pointerGestures;
+    private readonly Dictionary<RectTransform, Vector2> artworkPositions = new();
 
     /// <summary>
     /// Occurs when the control is double-clicked.
@@ -122,7 +124,8 @@ public sealed class FleetListRowView : MonoBehaviour, IStrategyStatusDoubleClick
     /// Applies one complete row presentation.
     /// </summary>
     /// <param name="data">The immutable row snapshot.</param>
-    public void Render(FleetListRowRenderData data)
+    /// <param name="layout">The same artwork positions used by each fleet-list row.</param>
+    public void Render(FleetListRowRenderData data, FleetWindowLayout layout = null)
     {
         if (data == null)
             throw new ArgumentNullException(nameof(data));
@@ -138,9 +141,20 @@ public sealed class FleetListRowView : MonoBehaviour, IStrategyStatusDoubleClick
         );
         UILayout.SetImageTexture(selectionImage, data.SelectionTexture);
         UILayout.SetImageTexture(iconImage, data.IconTexture);
+        UILayout.ApplyImageOffset(iconImage, layout?.ListIconOffset, artworkPositions);
         RectInt iconRect = UILayout.GetSourceRect(iconImage.rectTransform);
-        RenderStatusImage(enrouteOverlayImage, data.EnrouteOverlayTexture, iconRect);
-        RenderStatusImage(damagedOverlayImage, data.DamagedOverlayTexture, iconRect);
+        RenderStatusImage(
+            enrouteOverlayImage,
+            data.EnrouteOverlayTexture,
+            iconRect,
+            layout?.ListEnrouteOverlayOffset
+        );
+        RenderStatusImage(
+            damagedOverlayImage,
+            data.DamagedOverlayTexture,
+            iconRect,
+            layout?.ListDamagedOverlayOffset
+        );
         GameplayArtworkLayout.Apply(
             GameplayArtworkOrder.Resolve(data.ArtworkLayerOrder, GameplayArtworkOrder.ShipDefault),
             iconImage.transform,
@@ -150,6 +164,18 @@ public sealed class FleetListRowView : MonoBehaviour, IStrategyStatusDoubleClick
         UILayout.SetImageTexture(starfighterBadgeImage, data.StarfighterBadgeTexture);
         UILayout.SetImageTexture(troopBadgeImage, data.TroopBadgeTexture);
         UILayout.SetImageTexture(personnelBadgeImage, data.PersonnelBadgeTexture);
+        UILayout.ApplyImageOffset(selectionImage, layout?.ListSelectionOffset, artworkPositions);
+        UILayout.ApplyImageOffset(
+            starfighterBadgeImage,
+            layout?.ListStarfighterBadgeOffset,
+            artworkPositions
+        );
+        UILayout.ApplyImageOffset(troopBadgeImage, layout?.ListTroopBadgeOffset, artworkPositions);
+        UILayout.ApplyImageOffset(
+            personnelBadgeImage,
+            layout?.ListPersonnelBadgeOffset,
+            artworkPositions
+        );
         UILayout.SetTextContent(nameTextField, data.Name);
         gameObject.SetActive(true);
     }
@@ -160,10 +186,23 @@ public sealed class FleetListRowView : MonoBehaviour, IStrategyStatusDoubleClick
     /// <param name="image">The status image to update.</param>
     /// <param name="texture">The visible status texture, or null.</param>
     /// <param name="iconRect">The fleet icon's authored frame.</param>
-    private static void RenderStatusImage(RawImage image, Texture texture, RectInt iconRect)
+    /// <param name="offset">The displacement of the status artwork from its icon.</param>
+    private static void RenderStatusImage(
+        RawImage image,
+        Texture texture,
+        RectInt iconRect,
+        SourcePointLayout offset
+    )
     {
         Vector2Int size = UILayout.GetFittedImageSize(texture, iconRect);
-        UILayout.SetImage(image, texture, iconRect.x, iconRect.y, size.x, size.y);
+        UILayout.SetImage(
+            image,
+            texture,
+            iconRect.x + (offset?.X ?? 0),
+            iconRect.y + (offset?.Y ?? 0),
+            size.x,
+            size.y
+        );
     }
 
     /// <summary>

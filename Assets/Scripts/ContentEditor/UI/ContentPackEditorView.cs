@@ -1625,16 +1625,17 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         ContentEditorTreeNode page = navigation.Find(pageKey);
         if (page == null || !CommitFields())
             return;
-        form.SetInterfaceScope(themeKey);
+        form.SetInterfaceScope(
+            themeKey,
+            selectFactionArtwork: selectedPage?.Key.StartsWith(
+                "factions/",
+                StringComparison.Ordinal
+            ) == true
+                && page.InterfaceCategory == ContentEditorContentSections.PlanetSectorCategory
+        );
         SelectNode(page);
         if (page.Key.StartsWith("factions/", StringComparison.Ordinal))
             ShowSection("Colors");
-        else if (
-            page.Key == ContentEditorContentSections.PlanetSectorWindowPageKey
-            && selectedPage?.Key == page.Key
-            && page.InterfaceCategory != null
-        )
-            ShowSection("Artwork");
     }
 
     /// <summary>
@@ -2650,11 +2651,15 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     {
         if (selectedRecord == null)
             return;
-        bool planetSector =
-            selectedPage?.Key == ContentEditorContentSections.PlanetSectorWindowPageKey;
         advancedTab.gameObject.SetActive(
             selectedRecord.Kind != "PlanetSectors"
-                && (selectedPage?.InterfaceCategory == null || planetSector)
+                && (
+                    selectedPage?.InterfaceCategory == null
+                    || selectedPage.Key
+                        is ContentEditorContentSections.PlanetSectorWindowPageKey
+                            or ContentEditorContentSections.PlanetWindowHeaderPageKey
+                            or ContentEditorContentSections.ConfirmationWindowPageKey
+                )
         );
         IReadOnlyList<ContentPackEditorField> fields = ContentEditorInspectorLayout.GetFields(
             selectedRecord
@@ -2701,16 +2706,12 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             selectedPage?.MissionID != null
             && selectedPage.Fields.Count > 0
             && selectedPage.Fields.All(field => field.Record.Kind == "GameConfig");
-        artworkTab.GetComponentInChildren<TMP_Text>().text =
-            faction ? "Interfaces"
-            : planetSector ? "Faction artwork"
-            : "Artwork";
+        artworkTab.GetComponentInChildren<TMP_Text>().text = faction ? "Interfaces" : "Artwork";
         interfaceLinkIcon.gameObject.SetActive(faction);
         RectTransform artworkLabel = artworkTab.GetComponentInChildren<TMP_Text>().rectTransform;
         artworkLabel.offsetMax = new Vector2(faction ? -26 : -8, artworkLabel.offsetMax.y);
         propertiesTab.GetComponentInChildren<TMP_Text>().text =
-            planetSector ? "Shared layout"
-            : selectedPage?.Key == ContentEditorContentSections.MapMarkersPageKey ? "Artwork"
+            selectedPage?.Key == ContentEditorContentSections.MapMarkersPageKey ? "Artwork"
             : selectedPage?.InterfaceCategory != null ? "Appearance"
             : faction ? "Faction"
             : selectedPage?.IsMissionPresentation == true ? "Presentation"
@@ -2723,8 +2724,6 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                     ContentEditorContentSections.IsFactionInterfaceField(field, neutral)
                 )
             );
-        else if (planetSector)
-            artworkTab.gameObject.SetActive(selectedPage.InterfaceCategory != null);
         defaultBackgroundsTab.gameObject.SetActive(
             faction
                 && selectedPage.Fields.Any(ContentEditorContentSections.IsFactionBackgroundField)
@@ -3050,8 +3049,25 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// </summary>
     /// <param name="texture">The resolved artwork.</param>
     /// <param name="address">The content address shown in the preview caption.</param>
-    public void ShowImagePreview(Texture2D texture, string address) =>
-        imagePreview.Show(texture, address);
+    /// <param name="openLocation">Opens the source file's containing folder.</param>
+    public void ShowImagePreview(Texture2D texture, string address, Action openLocation = null) =>
+        imagePreview.Show(texture, address, openLocation);
+
+    /// <summary>
+    /// Opens the shared preview overlay and loads an interactive model into it.
+    /// </summary>
+    /// <param name="source">The working project's content assets.</param>
+    /// <param name="address">The model's content address.</param>
+    /// <param name="openLocation">Opens the source model's containing folder.</param>
+    /// <returns>The model preview loading operation.</returns>
+    internal System.Threading.Tasks.Task ShowModelPreviewAsync(
+        ContentAssets source,
+        string address,
+        Action openLocation
+    ) =>
+        imagePreview
+            .GetComponentInChildren<ContentEditorModelPreview>(true)
+            .ShowAsync(imagePreview, source, address, openLocation);
 
     /// <summary>
     /// Plays a cutscene in the shared media viewer at a selected game resolution.
@@ -4033,7 +4049,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         if (page?.Key == ContentEditorContentSections.MapMarkersPageKey)
             return "General";
         if (page?.Key == ContentEditorContentSections.PlanetSectorWindowPageKey)
-            return field.Record.Kind == nameof(FactionTheme) ? "Artwork" : "General";
+            return "General";
         if (ContentEditorPlanetArtwork.IsImageField(field))
             return ContentEditorPlanetArtwork.GetSection(field);
         if (

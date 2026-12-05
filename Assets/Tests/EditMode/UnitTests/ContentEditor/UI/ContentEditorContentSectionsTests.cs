@@ -467,9 +467,8 @@ namespace Rebellion.Tests.ContentEditor.UI
                     fields.Single(field => field.Value == "Pack/Factions/Alliance/context-check")
                 )
             );
-            Assert.AreEqual(
-                "Common controls",
-                ContentEditorContentSections.FactionArtworkCategory(
+            Assert.IsFalse(
+                ContentEditorContentSections.IsFactionInterfaceField(
                     fields.Single(field => field.Value == "Pack/Factions/Alliance/save-icon")
                 )
             );

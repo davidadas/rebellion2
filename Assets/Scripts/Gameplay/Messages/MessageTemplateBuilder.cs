@@ -71,11 +71,7 @@ namespace Rebellion.Gameplay
                     BackgroundImageKey = definition.BackgroundImage?.Key,
                     DisplayImagePath =
                         imageOverride
-                        ?? GetAssetPath(
-                            definition.BackgroundImage?.Path,
-                            definition.ImagePaths,
-                            (imageFaction ?? faction)?.InstanceID
-                        ),
+                        ?? definition.GetDefaultImagePath((imageFaction ?? faction)?.InstanceID),
                     OverlayImagePath = definition.OverlayImage?.Path ?? overlayImagePath,
                     BackgroundAudioPath = GetAssetPath(
                         definition.BackgroundAudioPath,

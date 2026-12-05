@@ -148,9 +148,9 @@ public sealed class ContentPackDefinition
     /// Finds the pack artwork for an individual window background.
     /// </summary>
     /// <param name="id">The authored background slot identifier.</param>
-    /// <returns>The optional replacement image address.</returns>
-    internal string GetWindowBackgroundPath(string id) =>
-        WindowBackgrounds.Find(background => background.ID == id)?.ImagePath;
+    /// <returns>The optional artwork and placement override.</returns>
+    internal WindowBackgroundArtwork GetWindowBackground(string id) =>
+        WindowBackgrounds.Find(background => background.ID == id);
 }
 
 /// <summary>
@@ -200,6 +200,7 @@ public sealed class WindowBackgroundArtwork
 {
     public string ID { get; set; }
     public string ImagePath { get; set; }
+    public SourcePointLayout PositionOffset { get; set; }
 }
 
 /// <summary>

@@ -129,6 +129,13 @@ public sealed class StrategyHudView : MonoBehaviour
     private bool eventsBound;
     private int hoveredResourceBreakdownIndex = -1;
     private float resourceBreakdownShowTime;
+    private RectInt? authoredSaveIndicatorBounds;
+    private RectInt? appliedSaveIndicatorBounds;
+
+    /// <summary>
+    /// Gets the shared transform for the save animation and its label.
+    /// </summary>
+    public RectTransform SaveIndicatorTransform => (RectTransform)saveMedallion.transform;
 
     /// <summary>
     /// Validates authored references and subscribes child controls when Unity creates the view.
@@ -173,6 +180,7 @@ public sealed class StrategyHudView : MonoBehaviour
         VerifyReferences();
         SetBackground(data.BackgroundTexture);
         SetCounter(tickTextField, data.TickCounter);
+        ApplySaveIndicatorBounds(data.SaveIndicatorBounds);
         bool saving = !string.IsNullOrEmpty(data.SaveIndicatorText);
         saveLabel.text = data.SaveIndicatorText;
         saveLabel.enabled = saving;
@@ -306,6 +314,21 @@ public sealed class StrategyHudView : MonoBehaviour
 
         messageNotificationClickHandlers = Array.Empty<UnityAction>();
         eventsBound = false;
+    }
+
+    /// <summary>
+    /// Positions the save animation and label together, restoring their authored position when unset.
+    /// </summary>
+    /// <param name="bounds">The optional faction-specific source rectangle.</param>
+    private void ApplySaveIndicatorBounds(RectInt? bounds)
+    {
+        if (bounds == appliedSaveIndicatorBounds)
+            return;
+
+        authoredSaveIndicatorBounds ??= UILayout.GetSourceRect(SaveIndicatorTransform);
+        RectInt area = bounds ?? authoredSaveIndicatorBounds.Value;
+        UILayout.SetSourceRect(SaveIndicatorTransform, area.x, area.y, area.width, area.height);
+        appliedSaveIndicatorBounds = bounds;
     }
 
     /// <summary>

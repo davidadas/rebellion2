@@ -211,6 +211,19 @@ namespace Rebellion.Game.Messages
         public string OfficerVoicePath { get; set; }
 
         /// <summary>
+        /// Resolves the definition's explicit illustration for a faction.
+        /// </summary>
+        /// <param name="factionID">The faction whose artwork should be used.</param>
+        /// <returns>The faction illustration or the shared illustration path.</returns>
+        public string GetDefaultImagePath(string factionID) =>
+            !string.IsNullOrEmpty(factionID)
+            && ImagePaths != null
+            && ImagePaths.TryGetValue(factionID, out string image)
+            && !string.IsNullOrEmpty(image)
+                ? image
+                : BackgroundImage?.Path;
+
+        /// <summary>
         /// Selects the category for a unit based on its immediate attachment.
         /// </summary>
         /// <param name="parent">The parent of the unit being reported.</param>
