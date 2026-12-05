@@ -38,6 +38,16 @@ public sealed class ContentEditorXmlView : MonoBehaviour
         HasDraft ? input.GetComponent<TextInputHistory>() : null;
 
     /// <summary>
+    /// Uses the authored XML as the undo baseline for a draft without typing history.
+    /// </summary>
+    /// <returns>The history that restored the text, or null when nothing changed.</returns>
+    internal TextInputHistory UndoDraft()
+    {
+        TextInputHistory history = PendingTextHistory;
+        return history?.Undo(Scope?.Text ?? string.Empty) == true ? history : null;
+    }
+
+    /// <summary>
     /// Connects authored controls before the first draft is displayed.
     /// </summary>
     private void Awake() => BindControls();
