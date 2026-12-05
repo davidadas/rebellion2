@@ -88,6 +88,10 @@ namespace Rebellion.Game.Units
         private CapitalShipSystemDamage _systemDamage = new();
         private Hyperdrive[] _driveSlots;
 
+        internal bool HasDamagedComponents =>
+            _components.Exists(component => component.NeedsRepair)
+            || _hardpoints.Exists(component => component.NeedsRepair);
+
         public CapitalShipSystemDamage SystemDamage
         {
             get
@@ -469,10 +473,6 @@ namespace Rebellion.Game.Units
         /// </summary>
         /// <returns>The installed non-weapon components.</returns>
         public IReadOnlyList<ShipComponent> GetComponents() => _components;
-
-        internal bool HasDamagedComponents =>
-            _components.Exists(component => component.NeedsRepair)
-            || _hardpoints.Exists(component => component.NeedsRepair);
 
         /// <summary>
         /// Enumerates installed systems and hardpoints in their authored order.
