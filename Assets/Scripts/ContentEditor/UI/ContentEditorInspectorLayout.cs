@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Xml.Linq;
+using Rebellion.Game.Galaxy;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 
@@ -53,8 +54,12 @@ internal static class ContentEditorInspectorLayout
             fields.RemoveAll(field => field.Group == nameof(Officer.VoiceSet));
             fields.AddRange(ContentEditorUnitAudio.GetFields(record));
         }
-        if (record.Kind == "Planet")
-            foreach (string member in ContentEditorPlanetArtwork.Members)
+        if (record.Kind == nameof(Planet))
+            foreach (
+                string member in ContentEditorPlanetArtwork.Members.Append(
+                    nameof(Planet.BattleAppearance)
+                )
+            )
                 if (!fields.Any(field => field.MemberName == member))
                     fields.Add(record.GetField(member));
         if (record.Kind == "ContentPack")

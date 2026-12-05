@@ -11,6 +11,7 @@ using NUnit.Framework;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Messages;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Util.Serialization;
 
@@ -2363,6 +2364,51 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
+        public void GetReferenceOptions_BattleAppearance_ShowsTheNeutralThemeChoices()
+        {
+            using ContentPackEditorProject project = CreateSpaceCombatProject();
+            ContentPackEditorRecord planet = project
+                .GetCatalogs()
+                .Where(catalog => catalog.IsMap)
+                .SelectMany(catalog => catalog.Records)
+                .SelectMany(record => record.Planets)
+                .First();
+            ContentPackEditorField field = ContentEditorInspectorLayout
+                .GetFields(planet)
+                .Single(item => item.MemberName == nameof(Planet.BattleAppearance));
+            string before = field.Document.Text;
+
+            var options = project.GetReferenceOptions(field);
+
+            Assert.That(field.Value, Is.Null.Or.Empty);
+            Assert.That(options["pearled"], Is.EqualTo("Pearled"));
+            Assert.That(options[string.Empty], Is.EqualTo("Default starfield"));
+            Assert.That(field.Document.Text, Is.EqualTo(before));
+            Assert.That(project.IsDirty, Is.False);
+        }
+
+        [Test]
+        public void GetReferenceOptions_HardpointSounds_UsesNamedAndNumberedNeutralCues()
+        {
+            using ContentPackEditorProject project = CreateSpaceCombatProject();
+            ContentPackEditorRecord ship = project
+                .GetCatalogs()
+                .First(catalog => catalog.Name == "Capital ships")
+                .Records.First();
+            var mount = ContentEditorContentSections.ReadShipHardpoints(ship).First();
+            ContentPackEditorField field = ContentEditorContentSections
+                .HardpointFields(ship, mount.Element, mount.Component)
+                .Single(item => item.MemberName == nameof(WeaponData.FiringSound));
+
+            var options = project.GetReferenceOptions(field);
+
+            Assert.That(options.Keys, Does.Contain("broadside"));
+            Assert.That(options.Keys, Does.Contain("IonHullHit"));
+            Assert.That(options.Keys, Does.Contain(string.Empty));
+            Assert.That(project.IsDirty, Is.False);
+        }
+
+        [Test]
         [Category("RequiresMedia")]
         public void GetReferenceOptions_GenerationMine_ShowsBuildingNamesWithoutChangingTheDocument()
         {
@@ -2600,6 +2646,32 @@ namespace Rebellion.Tests.ContentEditor
                     "Pack/Shared/Icons/" + image
                 ))
             );
+
+        /// <summary>
+        /// Opens an inherited fixture pack with battle appearances and sound cues on Neutral.
+        /// </summary>
+        /// <returns>The editable working project.</returns>
+        private ContentPackEditorProject CreateSpaceCombatProject()
+        {
+            using ContentPackEditorProject fixture = CreateLoadableProject();
+            WriteFixtureFile(
+                "Shared/Strategy/UI/Neutral/theme.xml",
+                "<FactionThemes><FactionTheme><FactionInstanceID>DEFAULT</FactionInstanceID>"
+                    + "<SpaceCombat><PlanetAppearances>"
+                    + "<Entry><Key>pearled</Key><Value><PlanetBattleAppearance /></Value></Entry>"
+                    + "</PlanetAppearances><Cues>"
+                    + "<Cue><Name>broadside</Name><Variants><Clip>Application/Audio/tone</Clip></Variants></Cue>"
+                    + "<Cue><MessageID>19</MessageID><Variants><Clip>Application/Audio/tone</Clip></Variants></Cue>"
+                    + "</Cues></SpaceCombat></FactionTheme></FactionThemes>"
+            );
+            return ContentPackEditorStorage.Create(
+                contentRoot,
+                "base-pack",
+                "battle-theme-test",
+                "Battle theme test",
+                "1.0.0"
+            );
+        }
 
         /// <summary>
         /// Creates an inherited officer catalog with optional fixture voice data.

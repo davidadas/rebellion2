@@ -499,24 +499,7 @@ public static class ContentPackEditorStorage
                 path => readDocument("Pack/" + path)
             )
         )
-        {
-            string address = AddDocumentAddress(addresses, path);
-            XElement theme = XElement.Parse(readDocument(address));
-            if (
-                !FactionThemes.IsNeutral(
-                    (string)theme.Element(nameof(FactionTheme.FactionInstanceID))
-                )
-            )
-                continue;
-            AddDocumentAddress(
-                addresses,
-                (string)theme.Element(nameof(FactionTheme.SpaceCombatPresentationPath))
-            );
-            AddDocumentAddress(
-                addresses,
-                (string)theme.Element(nameof(FactionTheme.SpaceCombatAudioPath))
-            );
-        }
+            AddDocumentAddress(addresses, path);
 
         foreach (string path in definition.ScenarioPaths)
         {

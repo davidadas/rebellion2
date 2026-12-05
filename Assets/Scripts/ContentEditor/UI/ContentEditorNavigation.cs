@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Rebellion.Content;
 using Rebellion.Game.Missions;
 
 /// <summary>
@@ -107,8 +106,6 @@ public sealed class ContentEditorNavigation
                 .Where(catalog =>
                     !_unitCategories.Contains(catalog.Name)
                     && catalog.Name is not "Scenarios" and not "Interface" and not "Asset preloads"
-                    && catalog.DocumentRecord.Kind
-                        is not (nameof(SpaceCombatAudio) or nameof(SpaceCombatPresentation))
                 )
                 .GroupBy(catalog => catalog.Name)
         )

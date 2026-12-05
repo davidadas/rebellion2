@@ -112,11 +112,10 @@ public sealed partial class ContentEditorFormView
         else
             ReturnModelViewerToForm();
         int viewerBottom = RenderModelCard(GetModelFields(), modelBounds, editingHardpoints: true);
-        string battlefieldBackground = catalogs
-            .FirstOrDefault(catalog =>
-                catalog.DocumentRecord.Kind == nameof(SpaceCombatPresentation)
-            )
-            ?.DocumentRecord.Element.Element(nameof(SpaceCombatPresentation.BackgroundImagePath))
+        string battlefieldBackground = ContentEditorPresentation
+            .GetNeutralThemeRecord(catalogs)
+            ?.Element.Element(nameof(FactionTheme.SpaceCombat))
+            ?.Element(nameof(SpaceCombatTheme.BackgroundImagePath))
             ?.Value;
         modelPreview.SetCombatMapBackground(
             string.IsNullOrWhiteSpace(battlefieldBackground)
