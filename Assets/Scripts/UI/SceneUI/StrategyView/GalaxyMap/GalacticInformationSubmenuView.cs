@@ -120,6 +120,14 @@ public sealed class GalacticInformationSubmenuView : MonoBehaviour
     }
 
     /// <summary>
+    /// Gets the authored image slot for the given filter row.
+    /// </summary>
+    /// <param name="filter">The filter row index.</param>
+    /// <returns>The icon image, or null when the slot does not exist.</returns>
+    internal RawImage GetIconImage(int filter) =>
+        filter >= 0 && filter < iconImages.Length ? iconImages[filter] : null;
+
+    /// <summary>
     /// Applies one immutable filter presentation to an authored row slot.
     /// </summary>
     /// <param name="index">The authored row-slot index.</param>

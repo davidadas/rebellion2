@@ -185,6 +185,12 @@ public sealed class BattleAlertWindowView : MonoBehaviour
     > textDefaults = new();
 
     /// <summary>
+    /// Gets whether the current result uses the planetary category positions.
+    /// </summary>
+    public bool UsesPlanetaryResultLayout =>
+        lastRenderData?.Result?.UsesPlanetaryCategoryLayout == true;
+
+    /// <summary>
     /// Gets the effective bounds of the window's editable controls.
     /// </summary>
     public IReadOnlyDictionary<string, WindowLayoutRegion> LayoutRegions =>
@@ -347,6 +353,40 @@ public sealed class BattleAlertWindowView : MonoBehaviour
                 buttons,
                 pending,
                 null
+            )
+        );
+
+    /// <summary>
+    /// Displays representative data in the completed battle panels.
+    /// </summary>
+    /// <param name="theme">The faction theme supplying the artwork and colors.</param>
+    /// <param name="panel">The selected battle panel.</param>
+    /// <param name="category">The selected result category.</param>
+    /// <param name="planetary">Whether to use the planetary result layout.</param>
+    /// <param name="firstVictorious">Whether to show the first side as victorious.</param>
+    /// <param name="background">The resolved background for the selected panel.</param>
+    /// <param name="getTexture">Resolves the faction's artwork addresses.</param>
+    /// <param name="examples">The unit names and icons to show in the result table.</param>
+    public void RenderResultPreview(
+        FactionTheme theme,
+        BattleAlertPanel panel,
+        BattleResultCategory category,
+        bool planetary,
+        bool firstVictorious,
+        Texture2D background,
+        Func<string, Texture2D> getTexture,
+        IEnumerable<(string Name, Texture2D Icon)> examples
+    ) =>
+        Render(
+            BattleAlertWindowProjector.ProjectResultPreview(
+                theme,
+                BattleAlertPanelCatalog.ToResultPanel(panel),
+                category,
+                planetary,
+                firstVictorious,
+                background,
+                getTexture,
+                examples
             )
         );
 
@@ -992,7 +1032,7 @@ public sealed class BattleAlertWindowView : MonoBehaviour
     /// <param name="pressVisuals">The authored pressed-state visuals.</param>
     /// <param name="buttons">The authored button controls.</param>
     /// <param name="data">The button presentations.</param>
-    private static void RenderButtons(
+    private void RenderButtons(
         IReadOnlyList<RawImage> images,
         IReadOnlyList<RawImagePressVisual> pressVisuals,
         IReadOnlyList<Button> buttons,
@@ -1013,7 +1053,7 @@ public sealed class BattleAlertWindowView : MonoBehaviour
     /// <param name="pressVisual">The authored pressed-state visual.</param>
     /// <param name="button">The authored button control.</param>
     /// <param name="data">The presentation to apply, or null to hide the control.</param>
-    private static void RenderButton(
+    private void RenderButton(
         RawImage image,
         RawImagePressVisual pressVisual,
         Button button,
@@ -1025,16 +1065,7 @@ public sealed class BattleAlertWindowView : MonoBehaviour
             .GetComponentInChildren<UISelectionFrameView>(true)
             ?.Render(data?.Selected == true, data?.SelectionColor ?? Color.white);
         button.interactable = data?.Interactable == true;
-        if (data?.Bounds is RectInt bounds)
-        {
-            UILayout.SetSourceRect(
-                image.rectTransform,
-                bounds.x,
-                bounds.y,
-                bounds.width,
-                bounds.height
-            );
-        }
+        UILayout.ApplyImageLayout(image, data?.Bounds, layoutDefaults);
 
         pressVisual.SetInteractiveTextures(
             visible ? data.Texture : null,
@@ -1048,7 +1079,7 @@ public sealed class BattleAlertWindowView : MonoBehaviour
     /// <param name="images">The authored button images.</param>
     /// <param name="pressVisuals">The authored pressed-state visuals.</param>
     /// <param name="buttons">The authored button controls.</param>
-    private static void HideButtons(
+    private void HideButtons(
         IReadOnlyList<RawImage> images,
         IReadOnlyList<RawImagePressVisual> pressVisuals,
         IReadOnlyList<Button> buttons

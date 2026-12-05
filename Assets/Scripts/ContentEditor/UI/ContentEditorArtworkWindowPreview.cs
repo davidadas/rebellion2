@@ -49,15 +49,52 @@ public sealed class ContentEditorArtworkWindowPreview
         string Name,
         string Subject,
         FinderMode Mode,
-        bool Alternate
+        bool Alternate,
+        string BackgroundMember
     )[] FinderPanels =
     {
-        ("System finder", "systems", FinderMode.Systems, false),
-        ("Fleet finder", "fleets", FinderMode.Fleets, false),
-        ("Ship finder", "ships", FinderMode.Fleets, true),
-        ("Troop finder", "troops", FinderMode.Troops, false),
-        ("Officer finder", "officers", FinderMode.Personnel, false),
-        ("Special forces finder", "special forces", FinderMode.Personnel, true),
+        (
+            "System finder",
+            "systems",
+            FinderMode.Systems,
+            false,
+            nameof(FinderWindowTheme.SystemFinderBackgroundImagePath)
+        ),
+        (
+            "Fleet finder",
+            "fleets",
+            FinderMode.Fleets,
+            false,
+            nameof(FinderWindowTheme.FleetFinderBackgroundImagePath)
+        ),
+        (
+            "Ship finder",
+            "ships",
+            FinderMode.Fleets,
+            true,
+            nameof(FinderWindowTheme.ShipFinderBackgroundImagePath)
+        ),
+        (
+            "Troop finder",
+            "troops",
+            FinderMode.Troops,
+            false,
+            nameof(FinderWindowTheme.TroopFinderBackgroundImagePath)
+        ),
+        (
+            "Officer finder",
+            "officers",
+            FinderMode.Personnel,
+            false,
+            nameof(FinderWindowTheme.PersonnelFinderBackgroundImagePath)
+        ),
+        (
+            "Special forces finder",
+            "special forces",
+            FinderMode.Personnel,
+            true,
+            nameof(FinderWindowTheme.SpecialForcesFinderBackgroundImagePath)
+        ),
     };
 
     private static readonly IReadOnlyDictionary<string, string[]> _windowNames = new Dictionary<
@@ -78,6 +115,10 @@ public sealed class ContentEditorArtworkWindowPreview
         ["Status window"] = new[] { "StatusWindow" },
         ["Messages"] = new[] { MessagesWindowName },
         ["Combat"] = new[] { "BattleAlertWindow" },
+        [ContentEditorContentSections.CombatResultsCategory] = new[]
+        {
+            ContentEditorContentSections.CombatResultsCategory,
+        },
         ["Common controls"] = new[] { "CommonControlsPreview" },
         [ConfirmationCategory] = new[] { "ConfirmationDialog" },
         [PlanetHeaderCategory] = new[] { PlanetHeaderWindowName },
@@ -168,6 +209,7 @@ public sealed class ContentEditorArtworkWindowPreview
     /// <returns>The prefab name that owns the panel's controls.</returns>
     internal static string GetPreviewWindowName(string panel) =>
         panel is MissionResponsePanelName or MessagesIndexPanelName ? MessagesWindowName
+        : panel == ContentEditorContentSections.CombatResultsCategory ? "BattleAlertWindow"
         : FinderPanels.Any(entry => entry.Name == panel) ? FinderWindowName
         : panel;
 
@@ -446,11 +488,14 @@ public sealed class ContentEditorArtworkWindowPreview
         activeWindowName = GetPreviewWindowName(windowName);
         ContentEditorArtworkPreviewContent content = new(project, theme, assets);
         IReadOnlyList<RectTransform> windows = GetWindows(category);
+        IReadOnlyList<string> panels = GetWindowNames(category);
         gameObject.SetActive(windows.Count > 0);
         foreach (RectTransform window in windows)
             window.gameObject.SetActive(true);
         foreach (RectTransform window in windows)
         {
+            string panel =
+                windowName ?? panels.First(name => GetPreviewWindowName(name) == window.name);
             foreach (
                 ContentEditorArtworkEditTarget target in window.GetComponentsInChildren<ContentEditorArtworkEditTarget>(
                     true
@@ -464,10 +509,10 @@ public sealed class ContentEditorArtworkWindowPreview
                 assets,
                 project.Definition,
                 headerLayout,
-                windowName,
+                panel,
                 selectedField
             );
-            AttachEditCommands(window, themeFields, surfaceFields, assets, state);
+            AttachEditCommands(window, themeFields, surfaceFields, assets, state, panel, content);
             if (category == "Strategy view")
                 AttachHudCounterPlacement(window, themeRecord);
         }
@@ -542,7 +587,8 @@ public sealed class ContentEditorArtworkWindowPreview
     {
         if (!_windowNames.TryGetValue(category, out string[] names))
             return null;
-        string name = GetPreviewWindowName(panel) ?? names[0];
+        string previewPanel = panel ?? names[0];
+        string name = GetPreviewWindowName(previewPanel);
         if (transform.Find(name) is not RectTransform template)
             return null;
 
@@ -573,7 +619,7 @@ public sealed class ContentEditorArtworkWindowPreview
                 assets,
                 project.Definition,
                 project.Definition.PlanetWindowHeaderLayout,
-                panel,
+                previewPanel,
                 null
             );
         }
@@ -788,8 +834,9 @@ public sealed class ContentEditorArtworkWindowPreview
         if (category == null || !_windowNames.TryGetValue(category, out string[] names))
             return windows;
 
-        foreach (string windowName in names)
+        foreach (string panel in names)
         {
+            string windowName = GetPreviewWindowName(panel);
             if (
                 category == activeCategory
                 && activeWindowName != null
@@ -870,18 +917,35 @@ public sealed class ContentEditorArtworkWindowPreview
     /// <param name="surfaceFields">The selected interface surface's theme fields.</param>
     /// <param name="assets">The working pack's resolved artwork.</param>
     /// <param name="state">The interaction state displayed by compatible controls.</param>
+    /// <param name="panel">The gameplay panel currently shown.</param>
+    /// <param name="content">The project records used to render this preview.</param>
     private void AttachEditCommands(
         RectTransform window,
         IReadOnlyList<ContentPackEditorField> themeFields,
         IReadOnlyList<ContentPackEditorField> surfaceFields,
         ContentAssets assets,
-        ContentEditorArtworkPreviewState state
+        ContentEditorArtworkPreviewState state,
+        string panel,
+        ContentEditorArtworkPreviewContent content
     )
     {
         Dictionary<string, ContentPackEditorField> fieldsByAddress = new(StringComparer.Ordinal);
         foreach (ContentPackEditorField field in surfaceFields)
             RegisterFieldAddress(field, assets, fieldsByAddress);
-        bool filterSelector = window.TryGetComponent<GalacticInformationDisplayView>(out _);
+        bool filterSelector = window.TryGetComponent(out GalacticInformationDisplayView display);
+        Dictionary<RawImage, ContentPackEditorField> displayIcons = filterSelector
+            ? GetDisplayIconFields(display, surfaceFields)
+            : null;
+        var finderPanel = FinderPanels.FirstOrDefault(item => item.Name == panel);
+        string finderBackground = finderPanel.BackgroundMember;
+        IReadOnlyList<FinderWindowTab> finderTabs = window.TryGetComponent(
+            out FinderWindowView finder
+        )
+            ? content.GetFinderTabs(finderPanel.Mode)
+            : Array.Empty<FinderWindowTab>();
+        bool planetaryResult =
+            window.TryGetComponent(out BattleAlertWindowView battle)
+            && battle.UsesPlanetaryResultLayout;
         foreach (RawImage image in window.GetComponentsInChildren<RawImage>(true))
         {
             if (!image.gameObject.activeInHierarchy || !image.enabled)
@@ -934,19 +998,40 @@ public sealed class ContentEditorArtworkWindowPreview
                 continue;
             }
             Texture releasedTexture = image.texture;
-            ContentPackEditorField releasedField = ResolveBoundField(image, surfaceFields);
+            int tabIndex = finder != null ? finder.GetTabIndex(image) : -1;
+            bool finderTab = tabIndex >= 0 && tabIndex < finderTabs.Count;
+            bool encyclopediaTab =
+                image.transform.parent.name == "Tabs"
+                && window.GetComponent<EncyclopediaWindowView>() != null;
+            ContentPackEditorField releasedField;
+            if (finderBackground != null && image.name == "BackgroundImage")
+                releasedField = surfaceFields.FirstOrDefault(field =>
+                    field.MemberName == finderBackground
+                );
+            else if (displayIcons != null && displayIcons.TryGetValue(image, out var iconField))
+                releasedField = iconField;
+            else if (finderTab)
+                releasedField = content.GetFinderTabField(
+                    finderTabs[tabIndex],
+                    tabIndex == 0,
+                    surfaceFields
+                );
+            else
+                releasedField =
+                    ResolveBoundField(image, surfaceFields)
+                    ?? ResolveTextureField(releasedTexture, fieldsByAddress, assets);
             ContentEditorArtworkPlacement advisorPlacement = ResolveAdvisorPlacement(
                 image,
                 themeFields
             );
-            releasedField ??= ResolveTextureField(releasedTexture, fieldsByAddress, assets);
             RawImagePressVisual visual = image.GetComponent<RawImagePressVisual>();
             Texture authoredHoverTexture = visual?.PressedTexture;
             ContentPackEditorField hoverField = ResolveCompanionStateField(
                 releasedField,
-                themeFields
+                finderTab ? surfaceFields : themeFields
             );
-            hoverField ??= ResolveTextureField(authoredHoverTexture, fieldsByAddress, assets);
+            if (!finderTab)
+                hoverField ??= ResolveTextureField(authoredHoverTexture, fieldsByAddress, assets);
             hoverField ??= releasedField;
             if (releasedField == null && hoverField == null && advisorPlacement == null)
                 continue;
@@ -974,7 +1059,23 @@ public sealed class ContentEditorArtworkWindowPreview
                 advisorPlacement == null
                     ? ResolvePlacementFields(releasedField, hoverField, themeFields)
                     : new[] { advisorPlacement };
-            XElement owner = releasedField?.XmlElement.Parent;
+            XElement owner = releasedField?.Container;
+            if (
+                planetaryResult
+                && owner?.Parent?.Name.LocalName == nameof(StrategyWindowsTheme.BattleAlert)
+                && owner.Name.LocalName.StartsWith("Result", StringComparison.Ordinal)
+                && owner.Name.LocalName.EndsWith("Button", StringComparison.Ordinal)
+                && System.Enum.TryParse(owner.Name.LocalName[6..^6], out BattleResultCategory _)
+            )
+                placements = new[]
+                {
+                    ContentEditorArtworkPlacement.CreateRectangle(
+                        releasedField.Record,
+                        owner.Parent,
+                        "Planetary" + owner.Name.LocalName[..^6] + "Layout",
+                        UILayout.GetSourceRect(image.rectTransform)
+                    ),
+                };
             if (
                 placements.Count == 0
                 && releasedField?.Group == nameof(FactionTheme.GalaxyBackground)
@@ -1008,21 +1109,57 @@ public sealed class ContentEditorArtworkWindowPreview
                 );
                 placements = new[] { new ContentEditorArtworkPlacement(x, y) };
             }
-            if (
-                placements.Count == 0
-                && window.GetComponent<EncyclopediaWindowView>() != null
-                && owner?.Name.LocalName is "CloseButton" or "TopicButton" or "IndexButton"
-                && owner.Element(nameof(WindowButtonImageTheme.SourceLayout)) == null
-            )
-                placements = new[]
+            if (placements.Count == 0 && owner != null)
+            {
+                RectInt rect = UILayout.GetSourceRect(image.rectTransform);
+                if (displayIcons?.ContainsKey(image) == true)
                 {
-                    ContentEditorArtworkPlacement.CreateRectangle(
-                        releasedField.Record,
-                        owner,
-                        nameof(WindowButtonImageTheme.SourceLayout),
-                        UILayout.GetSourceRect(image.rectTransform)
-                    ),
-                };
+                    XElement row = owner.Element(
+                        nameof(GalacticInformationFilterTheme.RowSourceLayout)
+                    );
+                    rect.position -= new Vector2Int(
+                        (int?)row?.Element(nameof(SourceRectLayout.X)) ?? 0,
+                        (int?)row?.Element(nameof(SourceRectLayout.Y)) ?? 0
+                    );
+                    placements = new[]
+                    {
+                        ContentEditorArtworkPlacement.CreateRectangle(
+                            releasedField.Record,
+                            owner,
+                            nameof(GalacticInformationFilterTheme.IconSourceLayout),
+                            rect
+                        ),
+                    };
+                }
+                else if (
+                    releasedField.ContainerType == typeof(WindowButtonImageTheme)
+                    && (
+                        finderTab
+                        || encyclopediaTab
+                        || owner.Parent?.Name.LocalName == nameof(StrategyWindowsTheme.Finder)
+                        || (
+                            window.GetComponent<EncyclopediaWindowView>() != null
+                            && owner.Name.LocalName
+                                is "CloseButton"
+                                    or "TopicButton"
+                                    or "IndexButton"
+                        )
+                    )
+                )
+                {
+                    if (finderTab || encyclopediaTab)
+                        rect.position = Vector2Int.zero;
+                    placements = new[]
+                    {
+                        ContentEditorArtworkPlacement.CreateRectangle(
+                            releasedField.Record,
+                            owner,
+                            nameof(WindowButtonImageTheme.SourceLayout),
+                            rect
+                        ),
+                    };
+                }
+            }
             BindArtwork(
                 image,
                 releasedField,
@@ -1033,6 +1170,37 @@ public sealed class ContentEditorArtworkWindowPreview
                 ResolveInteractionArea(image, window)
             );
         }
+    }
+
+    /// <summary>
+    /// Associates each selector icon with the theme row rendered in its slot.
+    /// </summary>
+    /// <param name="view">The rendered galactic information selector.</param>
+    /// <param name="fields">The editable selector artwork.</param>
+    /// <returns>The artwork fields by their rendered image.</returns>
+    private static Dictionary<RawImage, ContentPackEditorField> GetDisplayIconFields(
+        GalacticInformationDisplayView view,
+        IReadOnlyList<ContentPackEditorField> fields
+    )
+    {
+        Dictionary<RawImage, ContentPackEditorField> icons = new();
+        foreach (ContentPackEditorField field in fields)
+        {
+            if (field.MemberName != nameof(GalacticInformationFilterTheme.IconImagePath))
+                continue;
+            XElement row = field.Container;
+            XElement category = row
+                ?.AncestorsAndSelf(nameof(GalacticInformationCategoryTheme))
+                .FirstOrDefault();
+            if (category == null)
+                continue;
+            int categoryIndex = category.ElementsBeforeSelf(category.Name).Count();
+            int? filterIndex = row == category ? null : row.ElementsBeforeSelf(row.Name).Count();
+            RawImage icon = view.GetIconImage(categoryIndex, filterIndex);
+            if (icon != null)
+                icons[icon] = field;
+        }
+        return icons;
     }
 
     /// <summary>
@@ -1176,6 +1344,10 @@ public sealed class ContentEditorArtworkWindowPreview
                 continue;
             AddPlacementLayout(layouts, owner.Element(nameof(GalaxyBackground.SourcePosition)));
             AddPlacementLayout(layouts, owner.Element("SourceLayout"));
+            AddPlacementLayout(
+                layouts,
+                owner.Element(nameof(GalacticInformationFilterTheme.IconSourceLayout))
+            );
             if (owner.Name.LocalName == nameof(StrategyHudButtonTheme))
             {
                 AddPlacementLayout(
@@ -1680,16 +1852,18 @@ public sealed class ContentEditorArtworkWindowPreview
                 .Select(target =>
                 {
                     bool hit = target.TryHitScreenPoint(position, camera, out bool onArtwork);
-                    return (Target: target, Hit: hit, DirectPlacement: onArtwork && target.CanMove);
+                    return (Target: target, Hit: hit, OnArtwork: onArtwork);
                 })
                 .Where(candidate => candidate.Hit)
-                .OrderByDescending(candidate => candidate.DirectPlacement)
+                .OrderByDescending(candidate =>
+                    candidate.OnArtwork && (!fromPress || candidate.Target.CanMove)
+                )
                 .ThenBy(candidate =>
                 {
-                    if (!candidate.Target.IsContentRegion)
+                    if (fromPress && !candidate.Target.IsContentRegion)
                         return 0f;
-                    Rect area = ((RectTransform)candidate.Target.transform).rect;
-                    return area.width * area.height;
+                    Rect rect = ((RectTransform)candidate.Target.transform).rect;
+                    return rect.width * rect.height;
                 })
                 .ThenByDescending(candidate => candidate.Target.GetComponent<Graphic>().depth)
                 .ThenBy(candidate =>
