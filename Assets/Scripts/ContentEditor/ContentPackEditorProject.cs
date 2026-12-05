@@ -33,7 +33,7 @@ public sealed class ContentPackEditorProject : IDisposable
 
     public string ProjectRootPath { get; }
 
-    public ContentModDefinition Mod { get; }
+    public ContentModDefinition Mod { get; private set; }
 
     public string DisplayName => Mod?.DisplayName ?? Definition.DisplayName;
 
@@ -48,10 +48,11 @@ public sealed class ContentPackEditorProject : IDisposable
     public ContentPackDefinition Definition { get; private set; }
 
     internal IReadOnlyList<ContentPackEditorDocument> AllDocuments => documents;
+    internal ContentPackEditorDocument ModManifest { get; private set; }
     internal string ArtworkConversionReport { get; set; }
 
     public IReadOnlyList<ContentPackEditorDocument> Documents =>
-        documents.Where(document => !document.IsRemoved).ToArray();
+        documents.Where(document => !document.IsRemoved && !document.IsModManifest).ToArray();
 
     internal IEnumerable<string> RemovedDocumentPaths =>
         documents.Where(document => document.IsRemoved).Select(document => document.TargetPath);
@@ -131,6 +132,8 @@ public sealed class ContentPackEditorProject : IDisposable
         else
         {
             var merged = diskDocuments.ToDictionary(item => item.Address, StringComparer.Ordinal);
+            if (ModManifest != null)
+                merged.Add(ModManifest.Address, ModManifest);
             foreach (ContentPackEditorDocument pending in documents)
             {
                 if (pending == document || !pending.IsDirty)
@@ -144,6 +147,11 @@ public sealed class ContentPackEditorProject : IDisposable
         }
         history.ReloadDocuments(updated, savePoints);
         documents = updated;
+        if (document.IsModManifest)
+        {
+            ModManifest = updated.Single(item => item.IsModManifest);
+            Mod = ModManifest.ReadModDefinition();
+        }
         Definition = definition ?? Definition;
         catalogs = null;
     }
@@ -304,6 +312,8 @@ public sealed class ContentPackEditorProject : IDisposable
     public void SetField(ContentPackEditorField field, string value)
     {
         RequireOwnedRecord(field.Record);
+        if (field.Document.IsModManifest)
+            value = value?.Trim();
         ValidateFieldValues(field, new[] { value });
         if (field.Record.Kind == "Building" && field.MemberName == nameof(Building.BuildingType))
         {
@@ -316,6 +326,8 @@ public sealed class ContentPackEditorProject : IDisposable
                 SetFactionColor(field, value);
             else
                 field.SetValue(value);
+            if (field.Document.IsModManifest)
+                Mod = ModManifest.ReadModDefinition();
             LinkRulesOverride(field.Document);
             if (field.Container?.AncestorsAndSelf(nameof(WindowBackgroundArtwork)).Any() == true)
                 RefreshDefinition();
@@ -599,6 +611,38 @@ public sealed class ContentPackEditorProject : IDisposable
     }
 
     /// <summary>
+    /// Validates a working document and links invalid campaign overrides to their authored XML.
+    /// </summary>
+    /// <param name="document">The working document being saved or exported.</param>
+    internal void ValidateDocument(ContentPackEditorDocument document)
+    {
+        if (!document.IsModPackOverlay || document.IsRemoved)
+        {
+            document.Validate();
+            return;
+        }
+        try
+        {
+            document.Validate();
+            if (document.InheritsAll)
+                return;
+            if (!Mod.ExtendsPack)
+                throw new InvalidDataException(
+                    "Set ExtendsPack in the mod's top-level pack.xml to edit campaign settings."
+                );
+            ContentPackLoader.ValidateModPackOverlay(document.AuthoredText);
+        }
+        catch (Exception exception) when (exception is InvalidDataException or XmlException)
+        {
+            throw new ContentEditorValidationIssue(
+                exception,
+                document.Address,
+                blocksSave: true
+            ).AttachToException();
+        }
+    }
+
+    /// <summary>
     /// Validates authored values against one shared set of content layers and faction choices.
     /// </summary>
     /// <param name="field">The edited field.</param>
@@ -617,6 +661,8 @@ public sealed class ContentPackEditorProject : IDisposable
         string[] authored = values.ToArray();
         field.ValidateValues(authored);
         string[] nonempty = authored.Where(value => !string.IsNullOrWhiteSpace(value)).ToArray();
+        if (field.Document.IsModManifest && nonempty.Length != 1)
+            throw new ArgumentException(field.Caption + " is required.");
         if (field.IsFactionReference)
         {
             if (nonempty.Any(value => !factions.ContainsKey(value)))
@@ -1153,10 +1199,14 @@ public sealed class ContentPackEditorProject : IDisposable
     /// <summary>
     /// Refreshes manifest references after a structural edit or its undo.
     /// </summary>
-    private void RefreshDefinition() =>
+    private void RefreshDefinition()
+    {
         Definition = ContentDefinitionSerializer.DeserializeText<ContentPackDefinition>(
             documents.Single(document => document.Address == _packDefinitionAddress).Text
         );
+        if (ModManifest != null)
+            Mod = ModManifest.ReadModDefinition();
+    }
 
     /// <summary>
     /// Applies advanced XML edits without bypassing project ownership or edit history.
@@ -1166,6 +1216,8 @@ public sealed class ContentPackEditorProject : IDisposable
     public void SetDocumentText(ContentPackEditorDocument document, string text)
     {
         RequireOwnedDocument(document);
+        if (document.IsModManifest)
+            throw new InvalidOperationException("Edit the mod's name and version in Mod settings.");
         XDocument.Parse(text);
         using (BeginEdit(document.DisplayName))
         {
@@ -1187,6 +1239,8 @@ public sealed class ContentPackEditorProject : IDisposable
             throw new ArgumentNullException(nameof(scope));
         ContentPackEditorRecord source = scope.Record;
         RequireOwnedRecord(source);
+        if (source.Catalog.Document.IsModManifest)
+            throw new InvalidOperationException("Edit the mod's name and version in Mod settings.");
         if (source.Kind == "GameEvent")
             return SetEventXml(source, text);
         XElement replacement = XElement.Parse(text);
@@ -1762,7 +1816,8 @@ public sealed class ContentPackEditorProject : IDisposable
     /// <returns>The active catalogs ordered by category and faction.</returns>
     private IReadOnlyList<ContentPackEditorCatalog> CreateCatalogs()
     {
-        ContentPackEditorCatalog[] all = Documents
+        ContentPackEditorCatalog[] all = documents
+            .Where(document => !document.IsRemoved)
             .Select(document => new ContentPackEditorCatalog(document))
             .ToArray();
         ContentPackEditorCatalog[] declarations = all.Where(catalog =>
@@ -1825,12 +1880,14 @@ public sealed class ContentPackEditorProject : IDisposable
     /// <param name="documents">The already resolved editable documents.</param>
     /// <param name="modRoot">The authored project's root for a mod.</param>
     /// <param name="mod">The mod's independent identity, when present.</param>
+    /// <param name="modManifest">The observed package manifest for an editable mod.</param>
     internal ContentPackEditorProject(
         ContentFileResolver resolver,
         ContentPackDefinition definition,
         IEnumerable<ContentPackEditorDocument> documents,
         string modRoot = null,
-        ContentModDefinition mod = null
+        ContentModDefinition mod = null,
+        ContentPackEditorDocument modManifest = null
     )
     {
         ContentRootPath = resolver.ContentRootPath;
@@ -1838,8 +1895,11 @@ public sealed class ContentPackEditorProject : IDisposable
         PackRootPath =
             mod == null ? ProjectRootPath : Path.Combine(ProjectRootPath, "Content", "Pack");
         Mod = mod;
+        ModManifest = modManifest;
         Definition = definition ?? throw new ArgumentNullException(nameof(definition));
         this.documents = documents.ToList();
+        if (modManifest != null)
+            this.documents.Add(modManifest);
         history = new ContentPackEditorHistory(this.documents);
     }
 

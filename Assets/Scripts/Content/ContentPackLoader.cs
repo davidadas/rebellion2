@@ -338,20 +338,25 @@ public static class ContentPackLoader
         var root = System.Xml.Linq.XElement.Parse(overlay);
         if (root.Name != "ContentPack" || !ContentXmlOverrides.IsOverlay(overlay))
             throw new InvalidDataException("A mod's pack.xml must inherit from its base pack.");
-        if (
-            root.Attribute("RemoveAttributes") != null
-            || root.Elements()
-                .Any(element =>
-                    element.Name.LocalName
-                        is "ID"
-                            or "Version"
-                            or "BasePackID"
-                            or "DisplayName"
-                            or "InheritedPacks"
-                )
-        )
-            throw new InvalidDataException("Change the mod identity in its package manifest.");
+        if (root.Attribute("RemoveAttributes") != null)
+            throw new InvalidDataException(
+                "Remove the RemoveAttributes instruction from the mod's Content/Pack/pack.xml."
+            );
+        var identity = root.Elements()
+            .FirstOrDefault(element => IsModPackIdentityField(element.Name.LocalName));
+        if (identity != null)
+            throw new InvalidDataException(
+                $"Remove {identity.Name.LocalName} from the mod's Content/Pack/pack.xml. This file can only change campaign settings."
+            );
     }
+
+    /// <summary>
+    /// Identifies root campaign fields reserved for the selected game pack.
+    /// </summary>
+    /// <param name="member">The XML element name.</param>
+    /// <returns>True when a mod cannot change the field.</returns>
+    public static bool IsModPackIdentityField(string member) =>
+        member is "ID" or "Version" or "BasePackID" or "DisplayName" or "InheritedPacks";
 
     /// <summary>
     /// Loads an exact content-pack folder without registering it or changing saved preferences.

@@ -2382,6 +2382,11 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 return;
             }
 
+            if (errors.Any(issue => issue.BlocksSave))
+            {
+                view.RenderValidationErrors(errors);
+                return;
+            }
             if (errors.Count > 0 && !hasUnappliedInput)
                 view.RenderValidationErrors(errors);
             view.ConfirmSaveWithErrors(

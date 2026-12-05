@@ -41,6 +41,8 @@ public sealed class ContentPackEditorDocument
 
     internal string AuthoredText => authoredText;
     internal bool IsApplicationRulesOverride { get; }
+    internal bool IsModPackOverlay { get; }
+    internal bool IsModManifest => Address == ContentPackageManifest.FileName;
     internal bool IsRemoved => authoredText == null;
     internal string SavedText => savedText;
     internal bool InheritsAll =>
@@ -54,6 +56,17 @@ public sealed class ContentPackEditorDocument
     /// </summary>
     public event Action<ContentPackEditorDocument, string> Changed;
     internal event Action<ContentPackEditorDocument, ContentPackEditorDocumentState> StateChanged;
+
+    /// <summary>
+    /// Reads the mod identity from this document's current revision.
+    /// </summary>
+    /// <returns>The validated package definition.</returns>
+    internal ContentModDefinition ReadModDefinition()
+    {
+        var document = new XmlDocument();
+        document.LoadXml(AuthoredText);
+        return ContentFileResolver.ReadValidatedMod(document);
+    }
 
     /// <summary>
     /// Creates a legacy document without setting inheritance.
@@ -81,6 +94,7 @@ public sealed class ContentPackEditorDocument
     /// <param name="sources">The observed source files, including inherited dependencies.</param>
     /// <param name="isApplicationRulesOverride">Whether only application rules exist beneath this rules path.</param>
     /// <param name="legacyRulesDefaults">The resolved application baseline used by legacy sparse rules.</param>
+    /// <param name="isModPackOverlay">Whether this document stores changes to a mod's base game pack.</param>
     internal ContentPackEditorDocument(
         string address,
         string sourcePath,
@@ -89,7 +103,8 @@ public sealed class ContentPackEditorDocument
         string inheritedText,
         IReadOnlyDictionary<string, string> sources,
         bool isApplicationRulesOverride = false,
-        string legacyRulesDefaults = null
+        string legacyRulesDefaults = null,
+        bool isModPackOverlay = false
     )
     {
         Address = address ?? throw new ArgumentNullException(nameof(address));
@@ -102,6 +117,7 @@ public sealed class ContentPackEditorDocument
         this.inheritedText = inheritedText;
         this.legacyRulesDefaults = legacyRulesDefaults;
         IsApplicationRulesOverride = isApplicationRulesOverride;
+        IsModPackOverlay = isModPackOverlay;
         string relative = address.StartsWith("Pack/", StringComparison.Ordinal)
             ? address[5..]
             : address;
