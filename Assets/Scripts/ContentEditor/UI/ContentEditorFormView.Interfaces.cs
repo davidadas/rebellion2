@@ -1253,6 +1253,7 @@ public sealed partial class ContentEditorFormView
         interfaceHint.text =
             sector ? "Select an element to edit its artwork or placement."
             : window ? "Select a control. Scroll to zoom; drag empty space to pan."
+            : theme == null ? "Select an element to edit shared artwork."
             : GetInterfaceScopeName(theme) + " artwork · choose an element to inspect.";
     }
 

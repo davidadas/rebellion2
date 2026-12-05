@@ -322,10 +322,10 @@ public sealed class StrategyHudView : MonoBehaviour
     /// <param name="bounds">The optional faction-specific source rectangle.</param>
     private void ApplySaveIndicatorBounds(RectInt? bounds)
     {
+        authoredSaveIndicatorBounds ??= UILayout.GetSourceRect(SaveIndicatorTransform);
         if (bounds == appliedSaveIndicatorBounds)
             return;
 
-        authoredSaveIndicatorBounds ??= UILayout.GetSourceRect(SaveIndicatorTransform);
         RectInt area = bounds ?? authoredSaveIndicatorBounds.Value;
         UILayout.SetSourceRect(SaveIndicatorTransform, area.x, area.y, area.width, area.height);
         appliedSaveIndicatorBounds = bounds;

@@ -805,6 +805,27 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.AreEqual(new RectInt(0, 0, (int)root.rect.width, (int)root.rect.height), bounds);
         }
 
+        [TestCase(ContentEditorContentSections.PlanetWindowHeaderPageKey)]
+        [TestCase(ContentEditorContentSections.ConfirmationWindowPageKey)]
+        public void Render_SharedWindowArtworkOnly_ShowsSharedArtworkHint(string pageKey)
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find(pageKey));
+            TMP_Dropdown panels = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfacePanel");
+            int artwork = panels.options.FindIndex(option => option.text == "Artwork only");
+            Assert.That(artwork, Is.GreaterThanOrEqualTo(0));
+
+            panels.value = artwork;
+
+            Assert.That(
+                view.GetComponentsInChildren<TMP_Text>()
+                    .Any(text => text.text == "Select an element to edit shared artwork."),
+                Is.True
+            );
+        }
+
         [Test]
         public void Render_ConfirmationWindow_ExposesEditableArtworkStates()
         {
@@ -1422,6 +1443,40 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(UILayout.GetSourceRect(indicator).position, Is.EqualTo(initial + delta));
             Assert.That(indicator.Find("Medallion"), Is.Not.Null);
             Assert.That(indicator.Find("SavingLabel"), Is.Not.Null);
+        }
+
+        [Test]
+        public void Render_FirstAutosaveMoveUndone_RestoresTheAuthoredPosition()
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(
+                navigation.Find(ContentEditorContentSections.GetInterfacePageKey("Strategy view"))
+            );
+            Canvas.ForceUpdateCanvases();
+            StrategyHudView hud = view.GetComponentInChildren<StrategyHudView>();
+            RectTransform indicator = hud.SaveIndicatorTransform;
+            ContentEditorArtworkEditTarget target =
+                indicator.GetComponent<ContentEditorArtworkEditTarget>();
+            Vector2Int initial = UILayout.GetSourceRect(indicator).position;
+            Vector2Int delta = new(11, 5);
+            view.ArtworkPlacementSubmitted += changes =>
+            {
+                using (project.BeginEdit("Move interface artwork"))
+                    foreach (ContentEditorArtworkPlacementChange change in changes)
+                        project.SetField(
+                            change.Field,
+                            change.Value.ToString(CultureInfo.InvariantCulture)
+                        );
+            };
+
+            Assert.That(target.Nudge(delta), Is.True);
+            RenderForm();
+            Assert.That(UILayout.GetSourceRect(indicator).position, Is.EqualTo(initial + delta));
+            Assert.That(project.Undo(), Is.True);
+            RenderForm();
+
+            Assert.That(UILayout.GetSourceRect(indicator).position, Is.EqualTo(initial));
         }
 
         [Test]
