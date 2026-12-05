@@ -279,6 +279,18 @@ public sealed class FactionArtworkDefaults
 public sealed class FactionThemes : List<FactionTheme>
 {
     /// <summary>
+    /// Resolves shared combat cues and the selected faction's voices from authored themes.
+    /// </summary>
+    /// <param name="factionID">The faction whose voices are used in the encounter.</param>
+    /// <returns>The cues for the encounter's audio scheduler.</returns>
+    internal IReadOnlyList<TacticalCombatCue> GetCombatCues(string factionID) =>
+        this.Where(theme =>
+                IsNeutral(theme.FactionInstanceID) || theme.FactionInstanceID == factionID
+            )
+            .SelectMany(theme => theme.SpaceCombat?.Cues ?? Enumerable.Empty<TacticalCombatCue>())
+            .ToArray();
+
+    /// <summary>
     /// Reads resolved faction themes while discarding settings for retired presentation.
     /// </summary>
     /// <param name="xml">The effective theme XML.</param>

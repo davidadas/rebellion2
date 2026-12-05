@@ -1044,7 +1044,7 @@ namespace Rebellion.Tests.Tactical
                 100,
                 random,
                 TacticalCombatPlanner.Attach,
-                audioThemes: definition
+                getAudioCues: definition == null ? null : definition.GetCombatCues
             );
         }
 

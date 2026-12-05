@@ -121,6 +121,14 @@ public sealed class GameDataCatalog
     }
 
     /// <summary>
+    /// Resolves shared sounds and the selected faction's voices from authoritative content.
+    /// </summary>
+    /// <param name="factionID">The faction whose voices are used in the encounter.</param>
+    /// <returns>The cues for the encounter's audio scheduler.</returns>
+    internal IReadOnlyList<TacticalCombatCue> GetCombatCues(string factionID) =>
+        CombatAudioThemes.GetCombatCues(factionID);
+
+    /// <summary>
     /// Verifies component identities, ship-local routes, and effect IDs at the content boundary.
     /// </summary>
     private void ValidateSpaceCombatContent()

@@ -3948,7 +3948,7 @@ namespace Rebellion.Tests.Tactical
                 100,
                 new SystemRandomProvider(42),
                 TacticalCombatPlanner.Attach,
-                definition,
+                definition == null ? null : definition.GetCombatCues,
                 presentationClock: () => 0,
                 personnelHostInstanceIDs: personnelHostInstanceIDs
             );
@@ -4016,7 +4016,7 @@ namespace Rebellion.Tests.Tactical
                 100,
                 new SystemRandomProvider(42),
                 TacticalCombatPlanner.Attach,
-                definition
+                definition == null ? null : definition.GetCombatCues
             );
         }
 
@@ -4205,7 +4205,7 @@ namespace Rebellion.Tests.Tactical
                 100,
                 new SystemRandomProvider(42),
                 TacticalCombatPlanner.Attach,
-                definition
+                definition == null ? null : definition.GetCombatCues
             );
             session.SetOrder(group, TacticalCombatOrder.AttackBattleStation);
             for (int index = 0; index < 100 && session.ActiveAttackRun == null; index++)

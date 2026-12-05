@@ -41,11 +41,12 @@ namespace Rebellion.Tests.Tactical.Rendering
     [Category("RequiresMedia")]
     public sealed class TacticalCombatRendererTests
     {
+        private const string _battleAppearance = "white-clouded";
+
         private TacticalCombatController controller;
         private TacticalCombatView view;
         private ContentPack _pack;
         private FactionThemeLibrary _themes;
-        private const string _battleAppearance = "white-clouded";
         private SpaceCombatTheme _presentation => _themes.GetTheme(null).SpaceCombat;
         private ContentAssets assets;
         private ContentModelCache models;
@@ -3344,7 +3345,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 100,
                 random,
                 TacticalCombatPlanner.Attach,
-                catalog.CombatAudioThemes,
+                catalog.CombatAudioThemes.GetCombatCues,
                 new TacticalCombatSceneryRandom(random, () => 1)
             );
         }
@@ -3425,7 +3426,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 100,
                 random,
                 TacticalCombatPlanner.Attach,
-                catalog.CombatAudioThemes,
+                catalog.CombatAudioThemes.GetCombatCues,
                 new TacticalCombatSceneryRandom(random, () => 1)
             );
         }

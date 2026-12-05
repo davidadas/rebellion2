@@ -1,6 +1,5 @@
 using System;
 using System.Threading.Tasks;
-using Rebellion.Content;
 using Rebellion.Game.Combat;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Tactical;

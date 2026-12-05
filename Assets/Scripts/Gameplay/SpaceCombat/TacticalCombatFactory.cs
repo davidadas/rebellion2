@@ -26,14 +26,14 @@ namespace Rebellion.Gameplay
         private readonly Action<TacticalCombatSession> _attachAutomation;
         private readonly Func<LinearCongruentialRandomProvider> _createRandom;
         private readonly Func<DateTimeOffset> _localClock;
-        private readonly FactionThemes _audioThemes;
+        private readonly Func<string, IReadOnlyList<TacticalCombatCue>> _getAudioCues;
         private readonly IReadOnlyList<Starfighter> _starfighterTypes;
 
         /// <summary>
         /// Creates the battle-entry boundary for the active campaign and combat audio banks.
         /// </summary>
         /// <param name="game">The active campaign graph.</param>
-        /// <param name="audioThemes">The authoritative themes supplying the battle cues.</param>
+        /// <param name="getAudioCues">Resolves shared sounds and the battle faction's voices.</param>
         /// <param name="queries">The campaign encounter and departure queries.</param>
         /// <param name="attachAutomation">Attaches the configured tactical AI after the encounter is constructed.</param>
         /// <param name="createRandom">An optional replay stream factory; live battles capture the entry clock.</param>
@@ -41,7 +41,7 @@ namespace Rebellion.Gameplay
         /// <param name="starfighterTypes">The campaign's fighter roster, including undeployed designs.</param>
         public TacticalCombatFactory(
             GameRoot game,
-            FactionThemes audioThemes,
+            Func<string, IReadOnlyList<TacticalCombatCue>> getAudioCues,
             SpaceCombatQueries queries,
             Action<TacticalCombatSession> attachAutomation,
             Func<LinearCongruentialRandomProvider> createRandom = null,
@@ -60,7 +60,7 @@ namespace Rebellion.Gameplay
                 );
             _localClock = localClock ?? (() => DateTimeOffset.Now);
             this._queries = queries ?? throw new ArgumentNullException(nameof(queries));
-            _audioThemes = audioThemes ?? throw new ArgumentNullException(nameof(audioThemes));
+            _getAudioCues = getAudioCues ?? throw new ArgumentNullException(nameof(getAudioCues));
             _starfighterTypes = starfighterTypes;
         }
 
@@ -234,7 +234,7 @@ namespace Rebellion.Gameplay
                 state.BattleDepth,
                 random,
                 _attachAutomation,
-                _audioThemes,
+                _getAudioCues,
                 new TacticalCombatSceneryRandom(
                     random,
                     () => TacticalCombatSeed.FromClock(_localClock()),
@@ -509,7 +509,7 @@ namespace Rebellion.Gameplay
                 depth,
                 random,
                 _attachAutomation,
-                _audioThemes,
+                _getAudioCues,
                 new TacticalCombatSceneryRandom(
                     random,
                     () =>

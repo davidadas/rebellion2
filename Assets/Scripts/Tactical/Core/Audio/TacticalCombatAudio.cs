@@ -73,37 +73,6 @@ namespace Rebellion.Tactical
             };
 
         /// <summary>
-        /// Composes notification scheduling from the battle's explicitly supplied stream and live clocks.
-        /// </summary>
-        /// <param name="themes">The authoritative themes supplying battle audio.</param>
-        /// <param name="random">The shared encounter stream.</param>
-        /// <param name="factionInstanceID">The selected spoken notification faction.</param>
-        /// <param name="isPaused">The live encounter pause state.</param>
-        /// <param name="clock">The optional controlled presentation clock.</param>
-        /// <returns>The owned notification service.</returns>
-        internal static TacticalCombatAudio Create(
-            FactionThemes themes,
-            IRandomNumberProvider random,
-            string factionInstanceID,
-            Func<bool> isPaused,
-            Func<uint> clock
-        )
-        {
-            TacticalCombatCue[] cues =
-                themes
-                    ?.Where(theme =>
-                        FactionThemes.IsNeutral(theme.FactionInstanceID)
-                        || theme.FactionInstanceID == factionInstanceID
-                    )
-                    .SelectMany(theme =>
-                        theme.SpaceCombat?.Cues ?? Enumerable.Empty<TacticalCombatCue>()
-                    )
-                    .ToArray()
-                ?? Array.Empty<TacticalCombatCue>();
-            return new TacticalCombatAudio(cues, random, isPaused, clock);
-        }
-
-        /// <summary>
         /// Captures sound and selected-faction notification banks on the shared battle random stream.
         /// </summary>
         /// <param name="cues">The shared and selected faction's battle cues.</param>

@@ -165,12 +165,9 @@ namespace Rebellion.Tests.Tactical.Audio
                     SpaceCombat = new() { Cues = new() { CreateMessage(32, "empire") } },
                 },
             };
-            using TacticalCombatAudio audio = TacticalCombatAudio.Create(
-                themes,
-                new SystemRandomProvider(42),
-                "FNEMP1",
-                isPaused: null,
-                clock: null
+            using TacticalCombatAudio audio = new(
+                themes.GetCombatCues("FNEMP1"),
+                new SystemRandomProvider(42)
             );
             string selected = null;
             audio.Playback = (clip, _) =>
