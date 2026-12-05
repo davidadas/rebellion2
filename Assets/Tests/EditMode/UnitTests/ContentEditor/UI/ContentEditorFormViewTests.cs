@@ -3429,6 +3429,8 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
             Assert.That(project.Undo(), Is.True);
             Assert.That(theme.Catalog.Document.Text, Is.EqualTo(before));
+            RenderForm();
+            Assert.That(UILayout.GetSourceRect(moved.rectTransform), Is.EqualTo(origin));
         }
 
         [Test]
@@ -3725,6 +3727,27 @@ namespace Rebellion.Tests.ContentEditor.UI
                             "SystemsButton",
                             new XElement("UpImagePath", paths[id]),
                             new XElement("DownImagePath", paths[id])
+                        ),
+                        new XElement(
+                            "AllSystemsButton",
+                            new XElement(
+                                "DownImagePath",
+                                "Pack/Shared/Strategy/UI/Windows/Encyclopedia/encyclopedia-window-all-systems-button-pressed"
+                            )
+                        ),
+                        new XElement(
+                            "NeutralSystemsButton",
+                            new XElement(
+                                "UpImagePath",
+                                "Pack/Shared/Strategy/UI/Windows/Finder/finder-window-systems-button-up"
+                            )
+                        ),
+                        new XElement(
+                            "UnexploredSystemsButton",
+                            new XElement(
+                                "UpImagePath",
+                                "Pack/Shared/Strategy/UI/Windows/Finder/finder-window-unexplored-systems-button-up"
+                            )
                         )
                     )
                 );
@@ -3767,6 +3790,99 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public void Render_FinderTabsWithSharedArtwork_DragUpdatesTheOwningFaction()
+        {
+            project = ContentPackEditorStorage.CreateInFolder(
+                TestContent.Pack.ContentRootPath,
+                TestContent.Pack.Definition.ID,
+                Path.Combine(folder, "finder-tabs"),
+                "finder-tabs-test",
+                "Finder tabs test",
+                "1.0.0"
+            );
+            var themes = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .Where(record => record.Kind == nameof(FactionTheme))
+                .ToArray();
+            ContentPackEditorRecord alliance = themes.Single(record =>
+                record.Catalog.Faction == "Alliance"
+            );
+            ContentPackEditorRecord empire = themes.Single(record =>
+                record.Catalog.Faction == "Empire"
+            );
+            ContentPackEditorField allianceTab = alliance
+                .GetFields()
+                .Single(field =>
+                    field.Container?.Name == nameof(FinderWindowTheme.SystemsButton)
+                    && field.Container.Parent?.Name == nameof(StrategyWindowsTheme.Finder)
+                    && field.MemberName == nameof(WindowButtonImageTheme.UpImagePath)
+                );
+            ContentPackEditorField empireTab = empire
+                .GetFields()
+                .Single(field =>
+                    field.Container?.Name == nameof(FinderWindowTheme.SystemsButton)
+                    && field.Container.Parent?.Name == nameof(StrategyWindowsTheme.Finder)
+                    && field.MemberName == nameof(WindowButtonImageTheme.UpImagePath)
+                );
+            project.SetField(empireTab, allianceTab.Value);
+            view.SetInterfaceScope(alliance.Key);
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(
+                navigation.Find(
+                    ContentEditorContentSections.GetInterfacePageKey(
+                        ContentEditorContentSections.FinderCategory
+                    )
+                )
+            );
+            ContentEditorArtworkWindowPreview preview =
+                view.GetComponentInChildren<ContentEditorArtworkWindowPreview>();
+            FinderWindowView finder = preview.GetComponentInChildren<FinderWindowView>();
+            RawImage rival = finder
+                .GetComponentsInChildren<RawImage>()
+                .Single(image => image.name == "TabSlot2ButtonImage");
+            Canvas.ForceUpdateCanvases();
+            Vector3 point = rival.rectTransform.TransformPoint(rival.rectTransform.rect.center);
+            Vector2 start = RectTransformUtility.WorldToScreenPoint(null, point);
+            Vector2 end = RectTransformUtility.WorldToScreenPoint(
+                null,
+                point + rival.rectTransform.TransformVector(new Vector3(6, -3, 0))
+            );
+            PointerEventData gesture = new(null)
+            {
+                button = PointerEventData.InputButton.Left,
+                pressPosition = start,
+                position = start,
+            };
+            view.ArtworkPlacementSubmitted += changes =>
+            {
+                using (project.BeginEdit("Move Finder tab"))
+                    foreach (ContentEditorArtworkPlacementChange change in changes)
+                        project.SetField(
+                            change.Field,
+                            change.Value.ToString(CultureInfo.InvariantCulture)
+                        );
+            };
+
+            preview.OnBeginDrag(gesture);
+            gesture.position = end;
+            preview.OnDrag(gesture);
+            preview.OnEndDrag(gesture);
+
+            XElement layout = empireTab.Container.Element(
+                nameof(WindowButtonImageTheme.SourceLayout)
+            );
+            Assert.That(layout, Is.Not.Null);
+            Assert.That((int)layout.Element(nameof(SourceRectLayout.X)), Is.EqualTo(6));
+            Assert.That((int)layout.Element(nameof(SourceRectLayout.Y)), Is.EqualTo(3));
+            Assert.That(
+                allianceTab.Container.Element(nameof(WindowButtonImageTheme.SourceLayout)),
+                Is.Null
+            );
+        }
+
+        [Test]
         public void Render_FinderPageWithGalaxyMapFilters_ListsOnlyFinderArtwork()
         {
             ConfigureGalacticInformationDisplay();
@@ -3786,6 +3902,77 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(
                 elements.options.Select(option => option.text),
                 Does.Contain("Overlay frame image").And.Not.Contain("Popular support icon")
+            );
+        }
+
+        [Test]
+        public void Render_ShipFinderBackground_UsesTheShipBackgroundField()
+        {
+            const string system =
+                "Pack/Shared/Strategy/UI/Windows/Finder/finder-window-system-finder-background";
+            const string ship =
+                "Pack/Factions/Alliance/Strategy/UI/Windows/Finder/finder-window-ship-finder-background";
+            ConfigureInterfaceWindow(
+                ContentEditorContentSections.FinderCategory,
+                new XElement(
+                    nameof(StrategyWindowsTheme.Finder),
+                    new XElement(nameof(FinderWindowTheme.SystemFinderBackgroundImagePath), system),
+                    new XElement(nameof(FinderWindowTheme.ShipFinderBackgroundImagePath), ship)
+                )
+            );
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(
+                navigation
+                    .Find("interfaces")
+                    .Children.Single(node => node.Caption == "Finder window (ships)")
+            );
+
+            RawImage background = view.GetComponentInChildren<FinderWindowView>()
+                .GetComponentsInChildren<RawImage>()
+                .Single(image => image.name == "BackgroundImage");
+
+            Assert.That(background.texture, Is.SameAs(assets.GetTexture(ship)));
+            Assert.That(
+                background.GetComponent<ContentEditorArtworkEditTarget>().Field.MemberName,
+                Is.EqualTo(nameof(FinderWindowTheme.ShipFinderBackgroundImagePath))
+            );
+        }
+
+        [Test]
+        public void Render_CombatResultsAssaultSelected_ShowsTheAssaultArtworkInTheResultFrame()
+        {
+            const string frame = "Pack/Factions/Alliance/Strategy/UI/Combat/tactical-result-frame";
+            const string assault = "Pack/Factions/Alliance/Strategy/Messages/Images/assault";
+            SelectPage(
+                ConfigureInterfaceWindow(
+                    ContentEditorContentSections.CombatResultsCategory,
+                    new XElement(
+                        nameof(StrategyWindowsTheme.BattleAlert),
+                        new XElement(nameof(BattleAlertWindowTheme.ResultFrameImagePath), frame),
+                        new XElement(
+                            nameof(BattleAlertWindowTheme.PlanetaryAssaultImagePath),
+                            assault
+                        )
+                    )
+                )
+            );
+            TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            elements.value = elements.options.FindIndex(option =>
+                option.text == "Planetary assault image"
+            );
+
+            RawImage[] images = view.GetComponentInChildren<BattleAlertWindowView>()
+                .GetComponentsInChildren<RawImage>();
+
+            Assert.That(
+                images.Single(image => image.name == "FrameImage").texture,
+                Is.SameAs(assets.GetTexture(frame))
+            );
+            Assert.That(
+                images.Single(image => image.name == "PanelBackgroundImage").texture,
+                Is.SameAs(assets.GetTexture(assault))
             );
         }
 
@@ -3824,6 +4011,52 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public void Render_GalacticInformationFilterMoved_PersistsItsOwnRowRelativePosition()
+        {
+            ConfigureGalacticInformationDisplay();
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(
+                navigation.Find(
+                    ContentEditorContentSections.GetInterfacePageKey(
+                        ContentEditorContentSections.GalacticInformationDisplayCategory
+                    )
+                )
+            );
+            TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            elements.value = elements.options.FindIndex(option =>
+                option.text == "Popular support icon"
+            );
+            RawImage icon = view.GetComponentInChildren<GalacticInformationSubmenuView>()
+                .GetComponentsInChildren<RawImage>()
+                .Single(image => image.name == "PopularSupportFilterIconImage");
+            ContentEditorArtworkEditTarget target =
+                icon.GetComponent<ContentEditorArtworkEditTarget>();
+            RectInt origin = UILayout.GetSourceRect(icon.rectTransform);
+            view.ArtworkPlacementSubmitted += changes =>
+            {
+                using (project.BeginEdit("Move filter icon"))
+                    foreach (ContentEditorArtworkPlacementChange change in changes)
+                        project.SetField(
+                            change.Field,
+                            change.Value.ToString(CultureInfo.InvariantCulture)
+                        );
+            };
+
+            Assert.That(target.Nudge(new Vector2Int(4, 3)), Is.True);
+
+            RenderForm();
+            RawImage moved = view.GetComponentInChildren<GalacticInformationSubmenuView>()
+                .GetComponentsInChildren<RawImage>()
+                .Single(image => image.name == "PopularSupportFilterIconImage");
+            Assert.That(
+                UILayout.GetSourceRect(moved.rectTransform).position,
+                Is.EqualTo(origin.position + new Vector2Int(4, 3))
+            );
+        }
+
+        [Test]
         public void Render_GalacticInformationBackgroundColor_PreservesAuthoredOpacity()
         {
             ConfigureGalacticInformationDisplay();
@@ -3838,7 +4071,11 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
             TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
                 .Single(control => control.name == "InterfaceElement");
-            elements.value = elements.options.FindIndex(option => option.text == "Background");
+            int colorIndex = elements.options.FindIndex(option =>
+                option.text == "Background color"
+            );
+            Assert.That(colorIndex, Is.GreaterThanOrEqualTo(0));
+            elements.value = colorIndex;
             ContentEditorColorPickerView picker =
                 view.GetComponentInChildren<ContentEditorColorPickerView>();
             TMP_InputField hex = picker.GetComponentInChildren<TMP_InputField>();

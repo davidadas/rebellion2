@@ -141,7 +141,7 @@ public sealed class GalacticInformationDisplayProjector
     )
     {
         SourceRectLayout row = category?.RowSourceLayout;
-        SourceRectLayout icon = theme.MenuIconSourceLayout;
+        SourceRectLayout icon = category?.IconSourceLayout ?? theme.MenuIconSourceLayout;
         SourceRectLayout text = theme.MenuTextSourceLayout;
         SourceRectLayout arrow = theme.SubmenuArrowSourceLayout;
         if (row == null || icon == null || text == null || arrow == null)
@@ -267,9 +267,10 @@ public sealed class GalacticInformationDisplayProjector
     )
     {
         SourceRectLayout row = filter?.RowSourceLayout;
-        SourceRectLayout icon = theme.MenuIconSourceLayout;
+        SourceRectLayout sharedIcon = theme.MenuIconSourceLayout;
+        SourceRectLayout icon = filter?.IconSourceLayout ?? sharedIcon;
         SourceRectLayout text = theme.MenuTextSourceLayout;
-        if (row == null || icon == null || text == null)
+        if (row == null || icon == null || sharedIcon == null || text == null)
         {
             return new GalacticInformationFilterRenderData(
                 filter?.Mode ?? GalacticInformationFilterMode.DisplayOff,
@@ -287,7 +288,12 @@ public sealed class GalacticInformationDisplayProjector
             ToRect(row),
             new GalacticInformationImageRenderData(
                 selected ? checkMarkTexture : null,
-                new RectInt(row.X + icon.X - icon.Width, row.Y + icon.Y, icon.Width, icon.Height)
+                new RectInt(
+                    row.X + sharedIcon.X - sharedIcon.Width,
+                    row.Y + sharedIcon.Y,
+                    sharedIcon.Width,
+                    sharedIcon.Height
+                )
             ),
             new GalacticInformationImageRenderData(
                 getTexture(filter.IconImagePath),

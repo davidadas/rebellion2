@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 using System.Xml.Linq;
 using NUnit.Framework;
@@ -13,6 +14,68 @@ namespace Rebellion.Tests.ContentEditor.UI
     [Category("RequiresMedia")]
     public sealed class ContentPackEditorViewTests : ContentEditorViewTestBase
     {
+        [TestCase(false)]
+        [TestCase(true)]
+        public void RenderProject_FinderButtonOverrideCleared_RestoresItsAuthoredPosition(
+            bool openAnotherProject
+        )
+        {
+            string source = TestContent.Pack.Definition.ID;
+            string content = TestContent.Pack.ContentRootPath;
+            project = ContentPackEditorStorage.CreateInFolder(
+                content,
+                source,
+                Path.Combine(folder, "finder-edit"),
+                "finder-edit",
+                "Finder edit",
+                "1.0.0"
+            );
+            workspace.RenderProject(project, assets);
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            ContentEditorTreeNode page = navigation
+                .Find("interfaces")
+                .Children.Single(node => node.Caption == "Finder window (ships)");
+            SelectPage(page);
+            RawImage button = view.GetComponentInChildren<FinderWindowView>()
+                .GetComponentsInChildren<RawImage>()
+                .Single(image => image.name.EndsWith("ShipButtonImage", StringComparison.Ordinal));
+            RectInt original = UILayout.GetSourceRect(button.rectTransform);
+            Vector2Int delta = new(-8, 6);
+            Assert.That(
+                button.GetComponent<ContentEditorArtworkEditTarget>().Nudge(delta),
+                Is.True
+            );
+            Assert.That(
+                UILayout.GetSourceRect(button.rectTransform).position,
+                Is.EqualTo(original.position + delta)
+            );
+
+            if (openAnotherProject)
+            {
+                workspace.ClearProject();
+                project = ContentPackEditorStorage.CreateInFolder(
+                    content,
+                    source,
+                    Path.Combine(folder, "finder-next"),
+                    "finder-next",
+                    "Finder next",
+                    "1.0.0"
+                );
+                workspace.RenderProject(project, assets);
+                navigation.Render(project.GetCatalogs());
+                SelectPage(navigation.Find(page.Key));
+            }
+            else
+            {
+                Assert.That(project.Undo(), Is.True);
+                workspace.RenderProject(project, assets);
+            }
+
+            Assert.That(button.gameObject.activeInHierarchy, Is.True);
+            Assert.That(UILayout.GetSourceRect(button.rectTransform), Is.EqualTo(original));
+        }
+
         [Test]
         public void RequestEditingMode_SimplifiedMode_HidesAdvancedTools()
         {

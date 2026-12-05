@@ -321,16 +321,64 @@ public sealed partial class ContentEditorFormView
         if (!panels.Contains(interfaceWindowName))
             interfaceWindowName = panels.FirstOrDefault();
         bool neutral = FactionThemes.IsNeutral(theme.Element.Element("FactionInstanceID")?.Value);
+        string finderBackground = ContentEditorArtworkWindowPreview
+            .FinderPanels.FirstOrDefault(panel => panel.Name == selectedPage.InterfacePanel)
+            .BackgroundMember;
         interfaceElements = theme
             .GetFields()
             .Where(field =>
                 ContentEditorContentSections.IsFactionInterfaceField(field, neutral)
                 && !ContentEditorContentSections.IsWindowRegionField(field)
                 && ContentEditorContentSections.FactionArtworkCategory(field) == category
+                && (finderBackground == null || !IsFinderBackground(field))
             )
             .GroupBy(GetInterfaceControlOwner)
             .Select(group => group.ToArray())
             .ToArray();
+        if (finderBackground != null)
+        {
+            XElement windows =
+                theme.Element.Element(nameof(FactionTheme.StrategyWindows))
+                ?? new XElement(nameof(FactionTheme.StrategyWindows));
+            XElement finder =
+                windows.Element(nameof(StrategyWindowsTheme.Finder))
+                ?? new XElement(nameof(StrategyWindowsTheme.Finder));
+            IReadOnlyDictionary<string, string> factions = project.GetFactionOptions();
+            interfaceElements = interfaceElements
+                .Concat(
+                    GetInterfaceThemes()
+                        .Where(other =>
+                            other.Key != theme.Key
+                            && factions.ContainsKey(
+                                other.Element.Element(nameof(FactionTheme.FactionInstanceID))?.Value
+                                    ?? string.Empty
+                            )
+                        )
+                        .Select(other => other.GetFields().Where(IsFinderFactionTab).ToArray())
+                        .Where(fields => fields.Length > 0)
+                )
+                .Prepend(
+                    new[]
+                    {
+                        ContentPackEditorField.CreateOptional(
+                            theme,
+                            finder,
+                            finderBackground,
+                            typeof(string),
+                            "Background",
+                            attachOwner: () =>
+                            {
+                                if (windows.Parent == null)
+                                    theme.Element.Add(windows);
+                                if (finder.Parent == null)
+                                    windows.Add(finder);
+                            },
+                            containerTypeOverride: typeof(FinderWindowTheme)
+                        ),
+                    }
+                )
+                .ToArray();
+        }
         if (
             category == ContentEditorContentSections.GalacticInformationDisplayCategory
             && theme.Element.Element(nameof(FactionTheme.GalacticInformationDisplay))
@@ -338,8 +386,21 @@ public sealed partial class ContentEditorFormView
         )
         {
             string image = nameof(GalacticInformationDisplayTheme.BackgroundImagePath);
+            string color = nameof(GalacticInformationDisplayTheme.BackgroundColorHex);
             interfaceElements = interfaceElements
-                .Where(fields => fields[0].MemberName != image)
+                .Where(fields => fields[0].MemberName != image && fields[0].MemberName != color)
+                .Prepend(
+                    new[]
+                    {
+                        ContentPackEditorField.CreateOptional(
+                            theme,
+                            display,
+                            color,
+                            typeof(string),
+                            "Background color"
+                        ),
+                    }
+                )
                 .Prepend(
                     new[]
                     {
@@ -350,13 +411,6 @@ public sealed partial class ContentEditorFormView
                             typeof(string),
                             "Background image"
                         ),
-                        ContentPackEditorField.CreateOptional(
-                            theme,
-                            display,
-                            nameof(GalacticInformationDisplayTheme.BackgroundColorHex),
-                            typeof(string),
-                            "Background color"
-                        ),
                     }
                 )
                 .ToArray();
@@ -365,7 +419,7 @@ public sealed partial class ContentEditorFormView
             .GetWindowNames(category)
             .SelectMany(name =>
                 artworkWindowPreview
-                    .transform.Find(name)
+                    .transform.Find(ContentEditorArtworkWindowPreview.GetPreviewWindowName(name))
                     ?.GetComponentsInChildren<ContentTextureBinding>(true)
                 ?? Array.Empty<ContentTextureBinding>()
             )
@@ -706,9 +760,13 @@ public sealed partial class ContentEditorFormView
     /// </summary>
     /// <param name="fields">The artwork states belonging to the control.</param>
     /// <returns>The control's readable name.</returns>
-    private static string GetInterfaceElementName(ContentPackEditorField[] fields)
+    private string GetInterfaceElementName(ContentPackEditorField[] fields)
     {
         XElement element = fields[0].Container;
+        if (IsFinderBackground(fields[0]))
+            return "Background";
+        if (IsFinderFactionTab(fields[0]))
+            return GetInterfaceScopeName(fields[0].Record) + " tab";
         if (
             fields[0].Group == nameof(FactionTheme.GalacticInformationDisplay)
             && fields[0].MemberName == nameof(GalacticInformationFilterTheme.IconImagePath)
@@ -721,11 +779,6 @@ public sealed partial class ContentEditorFormView
             && fields[0].MemberName == nameof(GalaxyBackground.ImagePath)
         )
             return "Galaxy background";
-        if (
-            fields[0].Container?.Name.LocalName == nameof(FactionTheme.GalacticInformationDisplay)
-            && fields[0].MemberName == nameof(GalacticInformationDisplayTheme.BackgroundImagePath)
-        )
-            return "Background";
         if (GetInterfaceBackgroundID(fields[0]) != null)
             return fields[0].Caption + " (shared)";
         if (fields[0].Record.Kind == "ContentPack")
@@ -749,6 +802,27 @@ public sealed partial class ContentEditorFormView
                 element?.Name.LocalName.Replace("Theme", string.Empty) ?? "Artwork"
             );
     }
+
+    /// <summary>
+    /// Identifies one of the mode-specific Finder backgrounds.
+    /// </summary>
+    /// <param name="field">The authored artwork field.</param>
+    /// <returns>Whether the field supplies the background for a Finder mode.</returns>
+    private static bool IsFinderBackground(ContentPackEditorField field) =>
+        field.Container?.Name.LocalName == nameof(StrategyWindowsTheme.Finder)
+        && ContentEditorArtworkWindowPreview.FinderPanels.Any(panel =>
+            panel.BackgroundMember == field.MemberName
+        );
+
+    /// <summary>
+    /// Identifies artwork belonging to a faction's Finder tab.
+    /// </summary>
+    /// <param name="field">The authored artwork field.</param>
+    /// <returns>Whether the field supplies one of the tab's images.</returns>
+    private static bool IsFinderFactionTab(ContentPackEditorField field) =>
+        field.IsMedia
+        && field.Container?.Name == nameof(FinderWindowTheme.SystemsButton)
+        && field.Container.Parent?.Name == nameof(StrategyWindowsTheme.Finder);
 
     /// <summary>
     /// Finds one authored image for an element, preferring the control's resting artwork.
@@ -839,13 +913,17 @@ public sealed partial class ContentEditorFormView
     /// <returns>The control's path relative to its owning record.</returns>
     private static string GetInterfaceElementKey(ContentPackEditorField[] fields)
     {
+        if (IsFinderFactionTab(fields[0]))
+            return nameof(FinderWindowTheme.SystemsButton) + "/" + fields[0].Record.Key;
         if (GetInterfaceBackgroundID(fields[0]) is string background)
             return nameof(ContentPackDefinition.WindowBackgrounds) + "/" + background;
         if (
             fields[0].Container?.Name == nameof(FactionTheme.GalacticInformationDisplay)
-            && fields[0].MemberName == nameof(GalacticInformationDisplayTheme.BackgroundImagePath)
+            && fields[0].MemberName
+                is nameof(GalacticInformationDisplayTheme.BackgroundImagePath)
+                    or nameof(GalacticInformationDisplayTheme.BackgroundColorHex)
         )
-            return nameof(FactionTheme.GalacticInformationDisplay) + "/Background";
+            return nameof(FactionTheme.GalacticInformationDisplay) + "/" + fields[0].MemberName;
         ContentPackEditorField rectangle = fields.FirstOrDefault(field =>
             field.ContainerType == typeof(SourceRectLayout)
             && field.MemberName == nameof(SourceRectLayout.X)
@@ -1138,6 +1216,28 @@ public sealed partial class ContentEditorFormView
             fieldScroll.SetContentHeight(y);
             return;
         }
+        ContentPackEditorField element = fields[0];
+        if (
+            element.Container?.Name == nameof(FactionTheme.GalacticInformationDisplay)
+            && element.MemberName == nameof(GalacticInformationDisplayTheme.BackgroundColorHex)
+        )
+        {
+            ContentEditorColorPickerView picker = GetColorPicker(0);
+            picker.Render(
+                element,
+                default,
+                Color.black,
+                default,
+                (field, value) => SubmitField(field, new[] { value }),
+                HandleFieldChanged,
+                ReportValidationError
+            );
+            fieldScroll.SetContentHeight(
+                y + picker.SetLayout(4, y, width - 8) + 12,
+                !reflowingFields
+            );
+            return;
+        }
         bool shared = fields[0].Record.Kind == "ContentPack";
         bool background = GetInterfaceBackgroundID(fields[0]) != null;
         bool sharedPosition = shared && !background;
@@ -1158,8 +1258,11 @@ public sealed partial class ContentEditorFormView
             true
         );
         y += PlaceLabel(
-            shared
-                ? "Changes apply to all factions."
+            shared ? "Changes apply to all factions."
+                : IsFinderFactionTab(fields[0])
+                    ? "Edits the "
+                        + GetInterfaceScopeName(fields[0].Record)
+                        + " tab wherever it appears."
                 : "Changes apply only to " + GetInterfaceScopeName(GetInterfaceTheme()) + ".",
             labelIndex++,
             4,
@@ -1240,23 +1343,6 @@ public sealed partial class ContentEditorFormView
         }
         if (region)
             y += PlaceLabel("Artwork", labelIndex++, 4, y, width - 8, true);
-        ContentPackEditorField color = fields.FirstOrDefault(field =>
-            field.MemberName == nameof(GalacticInformationDisplayTheme.BackgroundColorHex)
-        );
-        if (color != null)
-        {
-            ContentEditorColorPickerView picker = GetColorPicker(0);
-            picker.Render(
-                color,
-                default,
-                Color.black,
-                default,
-                (field, value) => SubmitField(field, new[] { value }),
-                HandleFieldChanged,
-                ReportValidationError
-            );
-            y += picker.SetLayout(4, y, width - 8) + 12;
-        }
         IReadOnlyList<ContentPackEditorField> rendered = artworkSectorPreview
             .gameObject
             .activeInHierarchy

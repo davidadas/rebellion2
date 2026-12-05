@@ -80,11 +80,7 @@ public static class UILayout
         Transform relativeTo = null
     )
     {
-        if (!defaults.TryGetValue(target, out RectInt original))
-        {
-            original = GetSourceRect(target);
-            defaults.Add(target, original);
-        }
+        RectInt original = GetAuthoredSourceRect(target, defaults);
         RectInt area =
             layout == null
                 ? original
@@ -98,6 +94,47 @@ public static class UILayout
             area.position -= GetSourceRect((RectTransform)target.parent, relativeTo).position;
         SetSourceRect(target, area.x, area.y, area.width, area.height);
         return relativeTo == null ? area : GetSourceRect(target, relativeTo);
+    }
+
+    /// <summary>
+    /// Applies image bounds using the authored slot whenever the current theme has no override.
+    /// </summary>
+    /// <param name="image">The image occupying the layout slot.</param>
+    /// <param name="bounds">The optional content override.</param>
+    /// <param name="defaults">The owning view's authored rectangles.</param>
+    /// <param name="rightAlignedTexture">The texture to fit against the slot's right edge, when applicable.</param>
+    internal static void ApplyImageLayout(
+        RawImage image,
+        RectInt? bounds,
+        IDictionary<RectTransform, RectInt> defaults,
+        Texture rightAlignedTexture = null
+    )
+    {
+        RectInt authored = GetAuthoredSourceRect(image.rectTransform, defaults);
+        if (bounds == null && rightAlignedTexture != null)
+        {
+            SetRightAlignedImageSize(image, rightAlignedTexture, authored);
+            return;
+        }
+
+        RectInt rect = bounds ?? authored;
+        SetSourceRect(image.rectTransform, rect.x, rect.y, rect.width, rect.height);
+    }
+
+    /// <summary>
+    /// Captures the slot before its first themed render and reuses its authored bounds thereafter.
+    /// </summary>
+    /// <param name="target">The layout slot.</param>
+    /// <param name="defaults">The owning view's authored rectangles.</param>
+    /// <returns>The original source rectangle.</returns>
+    private static RectInt GetAuthoredSourceRect(
+        RectTransform target,
+        IDictionary<RectTransform, RectInt> defaults
+    )
+    {
+        if (!defaults.TryGetValue(target, out RectInt authored))
+            defaults.Add(target, authored = GetSourceRect(target));
+        return authored;
     }
 
     /// <summary>
@@ -375,15 +412,20 @@ public static class UILayout
     /// </summary>
     /// <param name="image">The image to resize.</param>
     /// <param name="texture">The displayed texture.</param>
-    public static void SetRightAlignedImageSize(RawImage image, Texture texture)
+    /// <param name="authoredBounds">The original slot bounds, when already captured by its view.</param>
+    public static void SetRightAlignedImageSize(
+        RawImage image,
+        Texture texture,
+        RectInt? authoredBounds = null
+    )
     {
         if (image == null || texture == null)
             return;
 
-        RectInt authoredRect = GetSourceRect(image.rectTransform);
+        RectInt authoredRect = authoredBounds ?? GetSourceRect(image.rectTransform);
         Vector2Int size = GetTextureSourceSize(texture);
         if (size.x <= 0 || size.y <= 0)
-            return;
+            size = authoredRect.size;
 
         SetSourceRect(
             image.rectTransform,

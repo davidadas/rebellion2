@@ -588,7 +588,7 @@ public sealed class FinderWindowView : MonoBehaviour
     /// <param name="button">The authored button control.</param>
     /// <param name="defaultTexture">The authored fallback texture.</param>
     /// <param name="data">The resolved command presentation.</param>
-    private static void RenderDialogButton(
+    private void RenderDialogButton(
         RawImage image,
         RawImagePressVisual pressVisual,
         Button button,
@@ -604,27 +604,9 @@ public sealed class FinderWindowView : MonoBehaviour
             return;
         }
 
-        ApplyButtonLayout(image, data.SourceRect, texture);
+        UILayout.ApplyImageLayout(image, data.SourceRect, layoutDefaults, texture);
         pressVisual.SetInteractiveTextures(texture, data.PressedTexture ?? texture);
         button.interactable = true;
-    }
-
-    /// <summary>
-    /// Applies configured source bounds or preserves authored right alignment.
-    /// </summary>
-    /// <param name="image">The authored button image.</param>
-    /// <param name="sourceRect">The optional configured source bounds.</param>
-    /// <param name="texture">The resolved button texture.</param>
-    private static void ApplyButtonLayout(RawImage image, RectInt? sourceRect, Texture texture)
-    {
-        if (!sourceRect.HasValue)
-        {
-            UILayout.SetRightAlignedImageSize(image, texture);
-            return;
-        }
-
-        RectInt rect = sourceRect.Value;
-        UILayout.SetSourceRect(image.rectTransform, rect.x, rect.y, rect.width, rect.height);
     }
 
     /// <summary>
@@ -684,7 +666,7 @@ public sealed class FinderWindowView : MonoBehaviour
         for (int i = 0; i < data.Tabs.Count; i++)
         {
             RawImage image = tabImageSlots[i];
-            ApplyTabLayout(image, i, data.Mode);
+            ApplyTabLayout(image, i, data.Mode, data.Tabs[i].Offset);
             Texture texture = data.Tabs[i].Texture ?? defaultTabTextures[i];
             tabPressVisuals[i]
                 .SetInteractiveTextures(texture, data.Tabs[i].PressedTexture ?? texture);
@@ -697,6 +679,13 @@ public sealed class FinderWindowView : MonoBehaviour
             tabButtons[i].interactable = false;
         }
     }
+
+    /// <summary>
+    /// Finds the semantic slot occupied by a rendered tab image.
+    /// </summary>
+    /// <param name="image">The image to identify.</param>
+    /// <returns>The slot index, or -1 for images outside the tab bar.</returns>
+    public int GetTabIndex(RawImage image) => Array.IndexOf(tabImageSlots, image);
 
     /// <summary>
     /// Renders the active tab title using the authored mode-specific typography template.
@@ -972,7 +961,8 @@ public sealed class FinderWindowView : MonoBehaviour
     /// <param name="image">The tab image to position.</param>
     /// <param name="index">The authored tab slot index.</param>
     /// <param name="mode">The active Finder category.</param>
-    private void ApplyTabLayout(RawImage image, int index, FinderMode mode)
+    /// <param name="offset">The authored displacement from this mode's slot.</param>
+    private void ApplyTabLayout(RawImage image, int index, FinderMode mode, Vector2Int offset)
     {
         RectTransform[] templates = GetTabLayoutTemplates(mode);
         RectInt first = UILayout.GetSourceRect(templates[0]);
@@ -984,7 +974,13 @@ public sealed class FinderWindowView : MonoBehaviour
             rect = new RectInt(first.x + index * tabPitch, first.y, first.width, first.height);
         }
 
-        UILayout.SetSourceRect(image.rectTransform, rect.x, rect.y, rect.width, rect.height);
+        UILayout.SetSourceRect(
+            image.rectTransform,
+            rect.x + offset.x,
+            rect.y + offset.y,
+            rect.width,
+            rect.height
+        );
     }
 
     /// <summary>

@@ -304,6 +304,13 @@ public sealed class EncyclopediaIndexPanelView : MonoBehaviour
         {
             RawImage image = tabImageSlots[i];
             EncyclopediaTabRenderData tab = data.Tabs[i];
+            RectTransform rect = image.rectTransform;
+            if (!layoutDefaults.TryGetValue(rect, out RectInt original))
+            {
+                original = UILayout.GetSourceRect(rect);
+                layoutDefaults.Add(rect, original);
+            }
+            UILayout.SetSourcePosition(rect, original.x + tab.Offset.x, original.y + tab.Offset.y);
             Texture texture = tab.Texture;
             UILayout.SetImageTexture(image, texture);
             image.raycastTarget = texture != null;
