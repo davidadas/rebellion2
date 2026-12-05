@@ -76,11 +76,7 @@ namespace Rebellion.Tactical
                 );
             if (!AdvanceArrival(elapsedMilliseconds) || IsComplete)
                 return;
-            _briefing.Advance(
-                elapsedMilliseconds,
-                CaptureBattleStationAttackReadiness(),
-                IsArriving
-            );
+            BriefingFrameAdvanced?.Invoke(elapsedMilliseconds, CaptureBattleStationAttackReadiness());
             if (IsPaused)
             {
                 Selection.ProcessPendingCommands();
@@ -96,7 +92,7 @@ namespace Rebellion.Tactical
                 && PendingAttackRunMovie == null
                 && _scheduler.Progress >= ActiveBattle.ClockState.InitialSystemTime
             )
-                AdvanceIndependentWeapons(elapsedMilliseconds);
+                AdvanceTimedWeapons(elapsedMilliseconds);
         }
 
         /// <summary>

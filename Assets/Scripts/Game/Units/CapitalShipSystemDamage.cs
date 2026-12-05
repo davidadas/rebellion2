@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using Rebellion.Game.Combat;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Util.Serialization;
 
 namespace Rebellion.Game.Units
@@ -15,54 +17,70 @@ namespace Rebellion.Game.Units
         public int Weapons { get; set; }
         public int TractorBeam { get; set; }
         public int Engines { get; set; }
-        private int[] _hyperdriveDamage = Array.Empty<int>();
-        private bool _hasDriveDamageArray;
+        private IReadOnlyList<Hyperdrive> _drives;
+        private Dictionary<string, int> _driveDamage;
+        private int[] _unboundDriveDamage = Array.Empty<int>();
+        private int _driveDamageLength;
 
-        public int[] HyperdriveDamage
+        [PersistableObject]
+        private sealed class DriveDamage
         {
-            get => _hyperdriveDamage;
+            [PersistableAttribute]
+            public string ComponentID { get; set; }
+
+            [PersistableAttribute]
+            public int Level { get; set; }
+        }
+
+        [PersistableMember(Name = "DriveDamage")]
+        [PersistableCollectionItem(Name = "Drive")]
+        [SuppressMessage("Roslynator", "RCS1213", Justification = "Used by the game serializer.")]
+        private List<DriveDamage> SavedDriveDamage
+        {
+            get
+            {
+                if (_driveDamage is not { Count: > 0 })
+                    return null;
+                List<DriveDamage> entries = new(_driveDamage.Count);
+                foreach ((string id, int level) in _driveDamage)
+                    entries.Add(new DriveDamage { ComponentID = id, Level = level });
+                entries.Sort(
+                    (first, second) => string.CompareOrdinal(first.ComponentID, second.ComponentID)
+                );
+                return entries;
+            }
             set
             {
-                _hyperdriveDamage = value ?? Array.Empty<int>();
-                _hasDriveDamageArray = true;
+                _driveDamage = value == null ? null : new(StringComparer.Ordinal);
+                if (value == null)
+                    return;
+                foreach (DriveDamage entry in value)
+                    _driveDamage.Add(entry.ComponentID, entry.Level);
             }
         }
 
-        [PersistableMember(Name = "PrimaryHyperdrive")]
-        [PersistableIgnore]
-        [SuppressMessage("Roslynator", "RCS1213", Justification = "Reads older ship damage.")]
-        private int LegacyFirstDriveDamage
+        /// <summary>
+        /// Projects drive damage in battle registration order for the existing simulation and snapshot.
+        /// </summary>
+        internal int[] HyperdriveDamage
         {
-            get => 0;
-            set => ReadLegacyDriveDamage(0, value);
-        }
-
-        [PersistableMember(Name = "BackupHyperdrive")]
-        [PersistableIgnore]
-        [SuppressMessage("Roslynator", "RCS1213", Justification = "Reads older ship damage.")]
-        private int LegacySecondDriveDamage
-        {
-            get => 0;
-            set => ReadLegacyDriveDamage(1, value);
-        }
-
-        // Older saves and battle outcomes carried a separate component timer.
-        [PersistableMember(Name = "RepairDueTick")]
-        [PersistableIgnore]
-        [SuppressMessage("Roslynator", "RCS1213", Justification = "Used by the game serializer.")]
-        private int LegacyRepairDueTick
-        {
-            get => 0;
-            set { }
-        }
-
-        [PersistableMember(Name = "RepairInterval")]
-        [PersistableIgnore]
-        [SuppressMessage("Roslynator", "RCS1213", Justification = "Used by the game serializer.")]
-        private int LegacyRepairInterval
-        {
-            get => 0;
-            set { }
+            get
+            {
+                if (_driveDamageLength == 0)
+                    return Array.Empty<int>();
+                int[] damage = new int[_driveDamageLength];
+                for (int index = 0; index < damage.Length; index++)
+                    damage[index] = GetHyperdriveDamage(index);
+                return damage;
+            }
+            set
+            {
+                _driveDamage?.Clear();
+                _unboundDriveDamage = Array.Empty<int>();
+                _driveDamageLength = value?.Length ?? 0;
+                for (int index = 0; index < _driveDamageLength; index++)
+                    SetHyperdriveDamage(index, value[index]);
+            }
         }
 
         [PersistableIgnore]
@@ -73,19 +91,79 @@ namespace Rebellion.Game.Units
             get
             {
                 int total = 0;
-                foreach (int damage in _hyperdriveDamage)
-                    total += damage;
+                if (_drives == null && _driveDamage != null)
+                    foreach (int level in _driveDamage.Values)
+                        total += level;
+                for (int index = 0; index < _driveDamageLength; index++)
+                    total += GetHyperdriveDamage(index);
                 return total;
             }
         }
+
+        /// <summary>
+        /// Binds indexed combat damage to the installed drive IDs.
+        /// </summary>
+        /// <param name="drives">The drive components in the ship's equipment order.</param>
+        internal void BindDrives(IReadOnlyList<Hyperdrive> drives)
+        {
+            if (ReferenceEquals(_drives, drives))
+                return;
+            _drives = drives;
+
+            int unboundCount = Math.Min(_unboundDriveDamage.Length, drives.Count);
+            for (int index = 0; index < unboundCount; index++)
+            {
+                int level = _unboundDriveDamage[index];
+                if (level != 0)
+                    (_driveDamage ??= new(StringComparer.Ordinal)).TryAdd(
+                        drives[index].ComponentID,
+                        level
+                    );
+                _unboundDriveDamage[index] = 0;
+            }
+            if (Array.TrueForAll(_unboundDriveDamage, level => level == 0))
+                _unboundDriveDamage = Array.Empty<int>();
+
+            for (int index = 0; index < drives.Count; index++)
+                if (_driveDamage?.ContainsKey(drives[index].ComponentID) == true)
+                    _driveDamageLength = Math.Max(_driveDamageLength, index + 1);
+        }
+
+        /// <summary>
+        /// Determines whether every named damage entry belongs to an installed drive.
+        /// </summary>
+        /// <returns>Whether the record matches the bound loadout.</returns>
+        internal bool HasValidDriveIDs()
+        {
+            if (_driveDamage is not { Count: > 0 })
+                return true;
+            if (_drives == null)
+                return false;
+            int matched = 0;
+            foreach (Hyperdrive drive in _drives)
+                if (_driveDamage.ContainsKey(drive.ComponentID))
+                    matched++;
+            return matched == _driveDamage.Count;
+        }
+
+        /// <summary>
+        /// Retains the registered slot count when capturing a combat result.
+        /// </summary>
+        /// <param name="count">The number of slots in the captured equipment.</param>
+        internal void IncludeDriveSlots(int count) =>
+            _driveDamageLength = Math.Max(_driveDamageLength, count);
 
         /// <summary>
         /// Reads the recorded damage to one installed drive.
         /// </summary>
         /// <param name="index">The drive index.</param>
         /// <returns>The recorded damage, or zero if the drive is undamaged.</returns>
-        internal int GetHyperdriveDamage(int index) =>
-            index < _hyperdriveDamage.Length ? _hyperdriveDamage[index] : 0;
+        internal int GetHyperdriveDamage(int index)
+        {
+            if (_drives != null && index < _drives.Count)
+                return _driveDamage?.GetValueOrDefault(_drives[index].ComponentID) ?? 0;
+            return index < _unboundDriveDamage.Length ? _unboundDriveDamage[index] : 0;
+        }
 
         /// <summary>
         /// Updates one drive and preserves damage to the other drives.
@@ -94,24 +172,25 @@ namespace Rebellion.Game.Units
         /// <param name="damage">The new damage level.</param>
         internal void SetHyperdriveDamage(int index, int damage)
         {
-            if (index >= _hyperdriveDamage.Length)
+            if (damage != 0)
+                IncludeDriveSlots(index + 1);
+            if (_drives != null && index < _drives.Count)
+            {
+                string componentID = _drives[index].ComponentID;
+                if (damage != 0)
+                    (_driveDamage ??= new(StringComparer.Ordinal))[componentID] = damage;
+                else
+                    _driveDamage?.Remove(componentID);
+                return;
+            }
+
+            if (index >= _unboundDriveDamage.Length)
             {
                 if (damage == 0)
                     return;
-                Array.Resize(ref _hyperdriveDamage, index + 1);
+                Array.Resize(ref _unboundDriveDamage, index + 1);
             }
-            _hyperdriveDamage[index] = damage;
-        }
-
-        /// <summary>
-        /// Imports damage from an older save with two named drive elements.
-        /// </summary>
-        /// <param name="index">The legacy drive index.</param>
-        /// <param name="damage">The serialized damage level.</param>
-        private void ReadLegacyDriveDamage(int index, int damage)
-        {
-            if (!_hasDriveDamageArray)
-                SetHyperdriveDamage(index, damage);
+            _unboundDriveDamage[index] = damage;
         }
 
         /// <summary>
@@ -178,7 +257,11 @@ namespace Rebellion.Game.Units
                 Weapons = Weapons,
                 TractorBeam = TractorBeam,
                 Engines = Engines,
-                HyperdriveDamage = (int[])_hyperdriveDamage.Clone(),
+                _drives = _drives,
+                _driveDamage =
+                    _driveDamage == null ? null : new(_driveDamage, StringComparer.Ordinal),
+                _unboundDriveDamage = (int[])_unboundDriveDamage.Clone(),
+                _driveDamageLength = _driveDamageLength,
             };
         }
 
@@ -214,14 +297,15 @@ namespace Rebellion.Game.Units
                 return;
             }
             index -= Engines;
-            for (int drive = 0; drive < _hyperdriveDamage.Length; drive++)
+            for (int drive = 0; drive < _driveDamageLength; drive++)
             {
-                if (index < _hyperdriveDamage[drive])
+                int damage = GetHyperdriveDamage(drive);
+                if (index < damage)
                 {
-                    _hyperdriveDamage[drive]--;
+                    SetHyperdriveDamage(drive, damage - 1);
                     return;
                 }
-                index -= _hyperdriveDamage[drive];
+                index -= damage;
             }
         }
     }

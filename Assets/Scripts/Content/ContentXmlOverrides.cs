@@ -4,8 +4,11 @@ using System.IO;
 using System.Linq;
 using System.Xml;
 using System.Xml.Linq;
+using Rebellion.Content;
 using Rebellion.Game;
 using Rebellion.Game.Messages;
+using Rebellion.Game.ShipComponents;
+using Rebellion.Game.Units;
 using Rebellion.Util.Serialization;
 
 /// <summary>
@@ -178,21 +181,29 @@ public static class ContentXmlOverrides
     /// <summary>
     /// Checks whether a setting can inherit independently without removing a record selector.
     /// </summary>
-    /// <param name="element">The displayed setting.</param>
+    /// <param name="element">The displayed member.</param>
     /// <param name="attribute">The edited attribute, when present.</param>
-    /// <param name="container">The owner of an absent optional setting.</param>
+    /// <param name="container">The owner of an absent optional member.</param>
+    /// <param name="authoredRoot">The overlay defining any explicitly replaced collections.</param>
     /// <returns>True for non-selector settings outside the contents of an atomic collection.</returns>
     public static bool CanResetSetting(
         XElement element,
         XName attribute = null,
-        XElement container = null
-    ) =>
-        !IsSelector(element, attribute, container)
-        && !(
-            element.Parent == null && container != null
-                ? container.AncestorsAndSelf()
-                : element.Ancestors()
-        ).Any(IsAtomicCollection);
+        XElement container = null,
+        XElement authoredRoot = null
+    )
+    {
+        if (IsSelector(element, attribute, container))
+            return false;
+        bool missing = element.Parent == null && container != null;
+        if ((missing ? container.AncestorsAndSelf() : element.Ancestors()).Any(IsAtomicCollection))
+            return false;
+
+        XElement authored = FindEquivalent(missing ? container : element, authoredRoot);
+        return (missing ? authored?.AncestorsAndSelf() : authored?.Ancestors())?.Any(
+                IsAtomicCollection
+            ) != true;
+    }
 
     /// <summary>
     /// Locates an effective member in another version of the same document.
@@ -295,6 +306,13 @@ public static class ContentXmlOverrides
     private static void MergeElement(XElement target, XElement source)
     {
         Type type = ElementType(target);
+        if (type == typeof(MovementCollision))
+            MergeMovementCollisionShapes(target, source);
+        else if (type == typeof(ShieldGenerator))
+            MergeShieldCoverage(target, source);
+        else if (type == typeof(TacticalCombatEffectDefinition))
+            MergeEffectSource(target, source);
+
         foreach (XName name in RemovedAttributes(source))
             target.Attribute(name)?.Remove();
         foreach (XAttribute attribute in source.Attributes().Where(IsValueAttribute))
@@ -333,8 +351,11 @@ public static class ContentXmlOverrides
             target.ReplaceNodes(source.Nodes().Select(CloneNode));
             return;
         }
+        bool isMountLayout = type == typeof(HardpointLayout);
         if (
-            IsAtomicCollection(target)
+            (isMountLayout || type == typeof(List<WeaponData>))
+                && (bool?)source.Attribute(_inherit) == false
+            || IsAtomicCollection(target)
             || target.Name.LocalName == "MessageDefinitions" && IsAtomicCollection(source)
         )
         {
@@ -355,7 +376,7 @@ public static class ContentXmlOverrides
                         .ToArray()
                 )
                     attribute.Remove();
-            XElement existing = FindChild(target, child);
+            XElement existing = FindChild(target, child, isMountLayout);
             if ((bool?)child.Attribute(_remove) == true)
             {
                 existing?.Remove();
@@ -385,6 +406,70 @@ public static class ContentXmlOverrides
     }
 
     /// <summary>
+    /// Switches inherited shield ratings when a mod supplies a different coverage layout.
+    /// </summary>
+    /// <param name="target">The inherited shield generator.</param>
+    /// <param name="source">The authored shield override.</param>
+    private static void MergeShieldCoverage(XElement target, XElement source)
+    {
+        bool hasArcs = HasAuthoredMember(source, nameof(ShieldGenerator.Arcs));
+        bool hasSharedRatings =
+            HasAuthoredMember(source, nameof(ShieldGenerator.Capacity))
+            || HasAuthoredMember(source, nameof(ShieldGenerator.RechargeRate));
+        if (hasArcs && !hasSharedRatings)
+        {
+            target.Element(nameof(ShieldGenerator.Capacity))?.Remove();
+            target.Element(nameof(ShieldGenerator.RechargeRate))?.Remove();
+        }
+        else if (hasSharedRatings && !hasArcs)
+            target.Element(nameof(ShieldGenerator.Arcs))?.Remove();
+    }
+
+    /// <summary>
+    /// Switches inherited artwork when a mod supplies a different kind of effect asset.
+    /// </summary>
+    /// <param name="target">The inherited effect.</param>
+    /// <param name="source">The authored effect override.</param>
+    private static void MergeEffectSource(XElement target, XElement source)
+    {
+        bool hasModel = HasAuthoredMember(source, nameof(TacticalCombatEffectDefinition.ModelPath));
+        bool hasFrames = HasAuthoredMember(
+            source,
+            nameof(TacticalCombatEffectDefinition.FramePaths)
+        );
+        if (hasModel && !hasFrames)
+            target.Element(nameof(TacticalCombatEffectDefinition.FramePaths))?.Remove();
+        else if (hasFrames && !hasModel)
+            target.Element(nameof(TacticalCombatEffectDefinition.ModelPath))?.Remove();
+    }
+
+    /// <summary>
+    /// Checks for an explicitly supplied element that is available after overlay removals.
+    /// </summary>
+    /// <param name="source">The authored XML branch.</param>
+    /// <param name="member">The element name.</param>
+    /// <returns>Whether the overlay supplies the member.</returns>
+    private static bool HasAuthoredMember(XElement source, string member) =>
+        source.Element(member) is { } child && (bool?)child.Attribute(_remove) != true;
+
+    /// <summary>
+    /// Applies a collision override while keeping one movement shape.
+    /// </summary>
+    /// <param name="target">The inherited movement volume.</param>
+    /// <param name="source">The authored collision override.</param>
+    private static void MergeMovementCollisionShapes(XElement target, XElement source)
+    {
+        XElement cylinder = source.Element(nameof(MovementCollision.Cylinder));
+        XElement box = source.Element(nameof(MovementCollision.Box));
+        bool selectsCylinder = cylinder != null && (bool?)cylinder.Attribute(_remove) != true;
+        bool selectsBox = box != null && (bool?)box.Attribute(_remove) != true;
+        if (selectsCylinder && !selectsBox)
+            target.Element(nameof(MovementCollision.Box))?.Remove();
+        if (selectsBox && !selectsCylinder)
+            target.Element(nameof(MovementCollision.Cylinder))?.Remove();
+    }
+
+    /// <summary>
     /// Builds the authored differences while retaining previously explicit settings.
     /// </summary>
     /// <param name="baseline">The inherited branch.</param>
@@ -401,14 +486,41 @@ public static class ContentXmlOverrides
             removed.SetAttributeValue(_remove, true);
             return removed;
         }
-        if (IsAtomicCollection(baseline) || !baseline.HasElements && !edited.HasElements)
-            return !XNode.DeepEquals(baseline, edited) || previous != null
-                ? WithElementRemovals(
-                    edited,
-                    previous,
-                    WithAttributeRemovals(baseline, edited, previous, new XElement(edited))
-                )
-                : null;
+        Type type = ElementType(baseline);
+        bool isWeaponCollection =
+            type == typeof(HardpointLayout) || type == typeof(List<WeaponData>);
+        bool replaceWeaponCollection =
+            isWeaponCollection
+            && (
+                (bool?)previous?.Attribute(_inherit) == false
+                || !HasSameItemOrder(baseline, edited)
+                || type == typeof(HardpointLayout)
+                    && baseline
+                        .Elements("HardpointGroup")
+                        .Zip(edited.Elements("HardpointGroup"), HasSameItemOrder)
+                        .Any(sameOrder => !sameOrder)
+            );
+        if (
+            IsAtomicCollection(baseline)
+            || replaceWeaponCollection
+            || !baseline.HasElements && !edited.HasElements
+        )
+        {
+            if (XNode.DeepEquals(baseline, edited) && previous == null)
+                return null;
+            XElement replacement = new(edited);
+            if (isWeaponCollection)
+            {
+                replacement.SetAttributeValue(_inherit, false);
+                return replacement;
+            }
+            return WithElementRemovals(
+                edited,
+                previous,
+                WithAttributeRemovals(baseline, edited, previous, replacement)
+            );
+        }
+
         XElement result = IdentityElement(edited);
         foreach (XAttribute attribute in edited.Attributes().Where(IsValueAttribute))
             if (
@@ -435,6 +547,18 @@ public static class ContentXmlOverrides
         WithElementRemovals(edited, previous, result);
         return HasOnlyIdentity(result) ? null : result;
     }
+
+    /// <summary>
+    /// Checks whether sparse edits can keep the authored order of an equipment collection.
+    /// </summary>
+    /// <param name="baseline">The inherited collection.</param>
+    /// <param name="edited">The edited collection.</param>
+    /// <returns>True when each entry keeps its position and key.</returns>
+    private static bool HasSameItemOrder(XElement baseline, XElement edited) =>
+        baseline
+            .Elements()
+            .Select(item => (item.Name, Identity(item)))
+            .SequenceEqual(edited.Elements().Select(item => (item.Name, Identity(item))));
 
     /// <summary>
     /// Retains explicit deletions when a base update also omits the removed member.
@@ -501,8 +625,13 @@ public static class ContentXmlOverrides
     /// </summary>
     /// <param name="parent">The branch to search.</param>
     /// <param name="source">The requested member or record.</param>
+    /// <param name="includeGroupedMounts">Whether a keyed edit can match a mount within a group.</param>
     /// <returns>The matching child, or null.</returns>
-    private static XElement FindChild(XElement parent, XElement source)
+    private static XElement FindChild(
+        XElement parent,
+        XElement source,
+        bool includeGroupedMounts = false
+    )
     {
         string key = Identity(source);
         Type type = ElementType(parent);
@@ -515,7 +644,13 @@ public static class ContentXmlOverrides
                     && SerializationMetadata.GetMemberIdentity(type, child.Name.LocalName) == member
             );
         if (key != null)
+        {
+            if (includeGroupedMounts && source.Name == "Hardpoint")
+                candidates = candidates.Concat(
+                    parent.Elements("HardpointGroup").Elements("Hardpoint")
+                );
             return candidates.SingleOrDefault(child => Identity(child) == key);
+        }
         int index = source.ElementsBeforeSelf(source.Name).Count();
         return candidates.ElementAtOrDefault(index);
     }
@@ -569,10 +704,11 @@ public static class ContentXmlOverrides
     /// <returns>The identity member name, or null for an ordered item.</returns>
     private static XName IdentityName(XElement element)
     {
-        string name =
-            element.Name == "Preload" && element.Parent?.Parent?.Name == "ContentPack"
-                ? "ID"
-                : IdentityMemberName(element.Name.LocalName);
+        string name = element.Name.LocalName switch
+        {
+            "Preload" when element.Parent?.Parent?.Name == "ContentPack" => "ID",
+            _ => IdentityMemberName(element.Name.LocalName),
+        };
         return name != null && (element.Element(name) != null || element.Attribute(name) != null)
             ? name
             : null;
@@ -597,6 +733,19 @@ public static class ContentXmlOverrides
             "Planet" or "GameEvent" or "Faction" or "MessageDefinition" => "InstanceID",
             "FactionTheme" => "FactionInstanceID",
             "Trait" or nameof(WindowBackgroundArtwork) => "ID",
+            "TacticalCombatHudImage" => "Key",
+            "Cue" => nameof(TacticalCombatCue.Name),
+            "Effect" => "EffectID",
+            "Hardpoint"
+            or "SublightEngine"
+            or "Hyperdrive"
+            or "ShieldGenerator"
+            or "StarfighterBay"
+            or "GravityWellGenerator"
+            or "TractorBeam"
+            or "DockingPort" => "ComponentID",
+            "HardpointGroup" => nameof(HardpointGroup.GroupID),
+            "Bank" => nameof(WeaponData.BankID),
             "Entry" => "Key",
             _ => null,
         };
@@ -611,9 +760,9 @@ public static class ContentXmlOverrides
         if (IsPackRegistration(element))
             return element.Value;
         XName name = IdentityName(element);
-        return name == null
-            ? null
-            : (string)element.Element(name) ?? (string)element.Attribute(name);
+        if (name == null)
+            return null;
+        return (string)element.Element(name) ?? (string)element.Attribute(name);
     }
 
     /// <summary>
@@ -735,10 +884,16 @@ public static class ContentXmlOverrides
     /// <returns>True for a collection without stable record identities.</returns>
     private static bool IsAtomicCollection(XElement element)
     {
+        Type type = ElementType(element);
+        bool isWeaponCollection =
+            type == typeof(HardpointLayout) || type == typeof(List<WeaponData>);
+        if (isWeaponCollection)
+            return (bool?)element.Attribute(_inherit) == false;
         XElement[] children = element.Elements().ToArray();
         if (children.Length > 0 && children.All(child => Identity(child) != null))
             return false;
-        Type type = ElementType(element);
+        if (type == typeof(ShipEquipment))
+            return false;
         Type itemType = SerializationMetadata.GetCollectionItemType(type);
         if (itemType == typeof(MessageDefinition) && children.Length > 0)
             return true;

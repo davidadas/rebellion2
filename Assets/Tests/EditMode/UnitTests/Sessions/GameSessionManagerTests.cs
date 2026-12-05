@@ -1204,8 +1204,7 @@ namespace Rebellion.Tests.Managers
                         .ToArray(),
                     data.EncyclopediaEntries,
                     data.FactionThemes,
-                    data.OfficerTraits,
-                    tactical.TacticalCombat
+                    data.OfficerTraits
                 ),
                 new Dictionary<string, ContentPreloadManifest>()
             );

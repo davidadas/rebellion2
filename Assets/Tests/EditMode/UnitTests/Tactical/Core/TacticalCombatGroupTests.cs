@@ -51,6 +51,63 @@ namespace Rebellion.Tests.Tactical
         }
 
         [Test]
+        public void Advance_AssignedFiringLane_ApproachesAndHoldsAtRange()
+        {
+            CombatUnit member = CreateCapital(1, new[] { 1, 1, 1, 1, 35 });
+            member.Position = new Vector3(0, 0, -30);
+            CombatUnit target = CreateCapital(
+                1000001,
+                new[] { 0, 0, 0, 0, 0 },
+                CombatSide.Defender
+            );
+            TacticalCombatGroup group = new(10, new[] { member }, Vector3.UnitZ);
+            Vector3 firingPosition = new(0, 10, -30);
+            group.ApplyTarget(target, false, firingPosition);
+            group.Refresh(new[] { member, target }, 0);
+
+            group.Advance(1000, 100, 0);
+
+            Assert.Greater(group.Formation.Position.Y, 0);
+            Vector3 settled =
+                Vector3.Normalize(firingPosition) * group.Engagement.FiringPositionRange;
+            group.Formation.SetPosition(settled);
+            target.Position = new Vector3(0, 0, -3);
+
+            group.Advance(1000, 100, 0);
+
+            Assert.AreEqual(settled, group.Formation.Position);
+            Assert.AreEqual(Vector3.Zero, group.Formation.Velocity);
+            Assert.IsTrue(group.CaptureState(true).AttackApproachDirection.HasValue);
+
+            group.RemoveTarget(target, requested: false);
+
+            Assert.IsNull(group.CaptureState(true).AttackApproachDirection);
+        }
+
+        [Test]
+        public void GetMemberMovement_StandOff_StopsWithinTheOriginalFormationTolerance()
+        {
+            CombatUnit leader = CreateCapital(1, new[] { 1, 1, 1, 1, 17 });
+            CombatUnit member = CreateCapital(2, new[] { 1, 1, 1, 1, 50 });
+            member.Position = new Vector3(-12, 0, -0.9f);
+            CombatUnit target = CreateCapital(
+                1000001,
+                new[] { 0, 0, 0, 0, 0 },
+                CombatSide.Defender
+            );
+            target.Position = new Vector3(0, 0, 47.9f);
+            TacticalCombatGroup group = new(10, new[] { leader, member }, Vector3.UnitZ);
+            group.SetTarget(target);
+            group.Refresh(new[] { leader, member, target }, 0);
+
+            group.Advance(50, 106, 0);
+
+            Assert.AreEqual(Vector3.Zero, group.Formation.Position);
+            Assert.AreEqual(Vector3.Zero, group.Formation.Velocity);
+            Assert.AreEqual(Vector3.Zero, group.GetMemberMovement(member, 106, null));
+        }
+
+        [Test]
         public void Advance_DistantCapitalEngagement_RetainsRangeScalarUntilStepStores()
         {
             CombatUnit[] members = new CombatUnit[6];
@@ -90,6 +147,82 @@ namespace Rebellion.Tests.Tactical
             Assert.AreEqual(0x3ece5cb0, BitConverter.SingleToInt32Bits(group.Formation.Position.X));
             Assert.AreEqual(0x3e5c1e9a, BitConverter.SingleToInt32Bits(group.Formation.Position.Y));
             Assert.AreEqual(0x3f2bf7e9, BitConverter.SingleToInt32Bits(group.Formation.Position.Z));
+        }
+
+        [Test]
+        public void ApplyTarget_Append_OrdersRequestedAndAppliedTargetsByUnsignedRegistration()
+        {
+            CombatUnit member = CreateFighter("fighter", CombatSide.Attacker);
+            CombatUnit clickedFirst = CreateCapital(
+                unchecked((int)0x80000000),
+                new[] { 1, 1, 1, 1, 40 },
+                CombatSide.Defender
+            );
+            CombatUnit earlier = CreateCapital(
+                1000001,
+                new[] { 1, 1, 1, 1, 40 },
+                CombatSide.Defender
+            );
+            TacticalCombatGroup group = new(10, new[] { member }, Vector3.UnitZ);
+            group.SetTarget(clickedFirst);
+
+            group.RequestTarget(earlier, true);
+
+            CollectionAssert.AreEqual(new[] { earlier, clickedFirst }, group.RequestedTargets);
+            Assert.AreSame(clickedFirst, group.PrimaryTarget);
+
+            group.ApplyTarget(earlier, true);
+
+            CollectionAssert.AreEqual(new[] { earlier, clickedFirst }, group.Targets);
+            Assert.AreSame(earlier, group.PrimaryTarget);
+        }
+
+        [Test]
+        public void Advance_FighterArrivesAtWaypoint_KeepsHeadingToTheRemainingRoute()
+        {
+            CombatUnit member = CreateFighter("fighter", CombatSide.Attacker);
+            CombatUnit target = CreateFighter("target", CombatSide.Defender);
+            target.Position = new Vector3(30, 0, 0);
+            Vector3 arrived = new(0, 0, 0.5f);
+            Vector3 next = new(0, 0, 20);
+            TacticalCombatGroup group = new(10, new[] { member }, Vector3.UnitZ);
+            group.SetTarget(target);
+            group.SetWaypoint(arrived);
+            group.SetWaypoint(next, true);
+
+            group.Advance(50, 100, 0);
+
+            Assert.AreEqual(arrived, group.Formation.Position);
+            Assert.AreEqual(next, group.PrimaryWaypoint);
+            Assert.AreSame(target, group.PrimaryTarget);
+        }
+
+        [Test]
+        public void Advance_FighterLosesTarget_KeepsAppliedOrderUntilRemoval()
+        {
+            CombatUnit fighter = CreateFighter("fighter", CombatSide.Attacker);
+            CombatUnit target = CreateFighter("target", CombatSide.Defender);
+            target.Position = new Vector3(15, 0, 25);
+            TacticalCombatGroup group = new(10, new[] { fighter }, Vector3.UnitZ);
+            group.SetTarget(target);
+            group.Refresh(new[] { fighter, target }, 0);
+            target.Status = CombatUnitStatus.Destroyed;
+            int losses = 0;
+            group.TargetLost += (_, _) => losses++;
+
+            group.Advance(50, 100, 0);
+            Vector3 position = group.Formation.Position;
+            group.Advance(50, 100, 0);
+
+            Assert.AreEqual(1, losses);
+            Assert.AreSame(target, group.PrimaryTarget);
+            Assert.AreEqual(position, group.Formation.Position);
+            Assert.IsTrue(group.CaptureState(true).PrimaryTargetLost);
+
+            group.RemoveTarget(target, false);
+
+            Assert.IsNull(group.PrimaryTarget);
+            Assert.IsFalse(group.CaptureState(true).PrimaryTargetLost);
         }
 
         [TestCase(1000f, unchecked((int)0xbef9c7d2))]
@@ -188,6 +321,7 @@ namespace Rebellion.Tests.Tactical
             CapitalShip ship = new() { InstanceID = "rear-weapon", MaxHullStrength = 1000 };
             Hardpoint hardpoint = new()
             {
+                GroupID = independentlyFired ? null : "forward",
                 FiringArcs = new()
                 {
                     new() { StartDegrees = 135, SweepDegrees = 90 },
@@ -196,7 +330,6 @@ namespace Rebellion.Tests.Tactical
                 {
                     WeaponType = HardpointWeaponType.Turbolaser,
                     Range = 100,
-                    FireIndependently = independentlyFired,
                     Projectile = new() { Damage = 100 },
                 },
             };
@@ -325,8 +458,13 @@ namespace Rebellion.Tests.Tactical
         /// </summary>
         /// <param name="id">The battle-local identifier.</param>
         /// <param name="weapons">The four strengths followed by their range.</param>
+        /// <param name="side">The owning combat side.</param>
         /// <returns>The captured tactical capital ship.</returns>
-        private static CombatUnit CreateCapital(int id, int[] weapons)
+        private static CombatUnit CreateCapital(
+            int id,
+            int[] weapons,
+            CombatSide side = CombatSide.Attacker
+        )
         {
             CapitalShip ship = new()
             {
@@ -335,7 +473,7 @@ namespace Rebellion.Tests.Tactical
                 CurrentHullStrength = 100,
             };
             ship.SetPrimaryWeapon(HardpointWeaponType.LaserCannon, weapons);
-            return TacticalCombatDeployment.CreateUnit(ship, CombatSide.Attacker, id);
+            return TacticalCombatDeployment.CreateUnit(ship, side, id);
         }
 
         /// <summary>

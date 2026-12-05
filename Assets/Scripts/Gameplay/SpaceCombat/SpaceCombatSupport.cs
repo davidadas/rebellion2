@@ -1,5 +1,4 @@
 using System;
-using Rebellion.Content;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
 
@@ -10,132 +9,60 @@ namespace Rebellion.Gameplay
         private const int _percentDivisor = 100;
 
         /// <summary>
-        /// Resolves a complete authored profile from saved launch settings or multiplayer identity.
-        /// Missing or ambiguous faction mappings, campaign factions, contexts, or values fail without
-        /// selecting another profile.
+        /// Resolves the leading gap scale for each participant from the saved campaign setup.
         /// </summary>
         /// <param name="config">The authored battle support configuration.</param>
-        /// <param name="game">The campaign supplying persisted setup and active faction identity.</param>
-        /// <param name="tacticalCombat">The shared authored faction-index map.</param>
-        /// <param name="profile">The selected complete profile, or null when resolution fails.</param>
-        /// <param name="factions">The campaign factions in authored tactical order.</param>
-        /// <returns>True when the exact saved context has a complete profile.</returns>
-        internal static bool TryResolveProfile(
+        /// <param name="game">The campaign supplying the setup and participants.</param>
+        /// <param name="attackerID">The attacking faction's instance ID.</param>
+        /// <param name="defenderID">The defending faction's instance ID.</param>
+        /// <param name="scales">The leading gap scales in campaign faction order.</param>
+        /// <param name="factions">The participants in the same order.</param>
+        /// <returns>True when the encounter has all inputs required for battle support.</returns>
+        internal static bool TryResolveWeights(
             this GameConfig.SpaceCombatSupportConfig config,
             GameRoot game,
-            TacticalCombatDefinition tacticalCombat,
-            out GameConfig.SpaceCombatSupportProfile profile,
+            string attackerID,
+            string defenderID,
+            out (int First, int Second) scales,
             out (Faction First, Faction Second) factions
         )
         {
-            profile = null;
+            scales = default;
             factions = default;
             if (
-                game?.Summary == null
+                config?.HasAllSharedValues() != true
+                || game?.Summary is not { } summary
                 || game.Metadata == null
-                || !TryResolveFactionIDs(
-                    tacticalCombat,
-                    out string firstFactionID,
-                    out string secondFactionID
+                || !SpaceCombatQueries.TryResolveBattleFactions(
+                    game.GetFactions(),
+                    attackerID,
+                    defenderID,
+                    out var participants
                 )
             )
                 return false;
 
-            Faction first = game.GetFactions()
-                .Find(faction => faction.InstanceID == firstFactionID);
-            Faction second = game.GetFactions()
-                .Find(faction => faction.InstanceID == secondFactionID);
-            if (first == null || second == null)
-                return false;
-
-            GameConfig.SpaceCombatSupportContext? context = game.Metadata.IsMultiplayer
-                ? GameConfig.SpaceCombatSupportContext.Multiplayer
-                : ResolveSinglePlayerContext(game.Summary, firstFactionID, secondFactionID);
-            if (
-                !context.HasValue
-                || config?.Profiles == null
-                || !config.Profiles.TryGetValue(
-                    context.Value,
-                    out GameConfig.SpaceCombatSupportProfile selected
-                )
-                || selected?.HasAllValues() != true
-            )
-                return false;
-
-            profile = selected;
-            factions = (first, second);
-            return true;
-        }
-
-        /// <summary>
-        /// Resolves each configured strategic side from its unique authored tactical index.
-        /// </summary>
-        /// <param name="definition">The shared faction-index definition.</param>
-        /// <param name="firstFactionID">The faction bound to index zero.</param>
-        /// <param name="secondFactionID">The faction bound to index one.</param>
-        /// <returns>True when both indices have distinct, unambiguous faction identities.</returns>
-        private static bool TryResolveFactionIDs(
-            TacticalCombatDefinition definition,
-            out string firstFactionID,
-            out string secondFactionID
-        )
-        {
-            firstFactionID = null;
-            secondFactionID = null;
-            if (definition?.Factions == null)
-                return false;
-
-            foreach (TacticalCombatFactionDefinition faction in definition.Factions)
+            int human = config.HumanLeadingGapScale.Value;
+            if (game.Metadata.IsMultiplayer)
+                scales = (human, human);
+            else
             {
-                if (faction == null || string.IsNullOrEmpty(faction.FactionInstanceID))
+                bool firstIsHuman = summary.PlayerFactionID == participants.First.InstanceID;
+                if (
+                    !firstIsHuman && summary.PlayerFactionID != participants.Second.InstanceID
+                    || summary.Difficulty
+                        is not (GameDifficulty.Easy or GameDifficulty.Medium or GameDifficulty.Hard)
+                    || config.AILeadingGapScaleByDifficulty?.TryGetValue(
+                        summary.Difficulty,
+                        out int ai
+                    ) != true
+                )
                     return false;
-                if (faction.FactionIndex == 0 && firstFactionID == null)
-                    firstFactionID = faction.FactionInstanceID;
-                else if (faction.FactionIndex == 1 && secondFactionID == null)
-                    secondFactionID = faction.FactionInstanceID;
-                else
-                    return false;
+
+                scales = firstIsHuman ? (human, ai) : (ai, human);
             }
-
-            return firstFactionID != null
-                && secondFactionID != null
-                && firstFactionID != secondFactionID;
-        }
-
-        /// <summary>
-        /// Selects one of the six single-player contexts using the campaign's saved launch faction.
-        /// </summary>
-        /// <param name="summary">The saved campaign setup.</param>
-        /// <param name="firstFactionID">The faction bound to tactical index zero.</param>
-        /// <param name="secondFactionID">The faction bound to tactical index one.</param>
-        /// <returns>The exact setup context, or null for an unsupported faction or difficulty.</returns>
-        private static GameConfig.SpaceCombatSupportContext? ResolveSinglePlayerContext(
-            GameSummary summary,
-            string firstFactionID,
-            string secondFactionID
-        )
-        {
-            if (summary.PlayerFactionID == firstFactionID)
-                return summary.Difficulty switch
-                {
-                    GameDifficulty.Easy => GameConfig.SpaceCombatSupportContext.FirstFactionEasy,
-                    GameDifficulty.Medium => GameConfig
-                        .SpaceCombatSupportContext
-                        .FirstFactionMedium,
-                    GameDifficulty.Hard => GameConfig.SpaceCombatSupportContext.FirstFactionHard,
-                    _ => null,
-                };
-            if (summary.PlayerFactionID == secondFactionID)
-                return summary.Difficulty switch
-                {
-                    GameDifficulty.Easy => GameConfig.SpaceCombatSupportContext.SecondFactionEasy,
-                    GameDifficulty.Medium => GameConfig
-                        .SpaceCombatSupportContext
-                        .SecondFactionMedium,
-                    GameDifficulty.Hard => GameConfig.SpaceCombatSupportContext.SecondFactionHard,
-                    _ => null,
-                };
-            return null;
+            factions = participants;
+            return true;
         }
 
         /// <summary>
@@ -146,9 +73,8 @@ namespace Rebellion.Gameplay
         /// <param name="firstSideLoss">The accumulated lost unit value of configured side one.</param>
         /// <param name="secondSideLoss">The accumulated lost unit value of configured side two.</param>
         /// <param name="survivingSide">The surviving configured side, numbered one or two.</param>
-        /// <param name="firstSideWeights">The first side's calculation inputs.</param>
-        /// <param name="secondSideWeights">The second side's calculation inputs.</param>
-        /// <param name="divisor">The signed divisor applied to the weighted loss difference.</param>
+        /// <param name="config">The shared support calculation inputs.</param>
+        /// <param name="leadingGapScales">The gap weights for the first and second sides.</param>
         /// <param name="adjustment">The resulting support rule, or its default value for an invalid side.</param>
         /// <returns>True when the survivor identifies one of the two configured sides.</returns>
         public static bool TryCalculate(
@@ -157,9 +83,8 @@ namespace Rebellion.Gameplay
             int firstSideLoss,
             int secondSideLoss,
             int survivingSide,
-            GameConfig.SpaceCombatSupportSideConfig firstSideWeights,
-            GameConfig.SpaceCombatSupportSideConfig secondSideWeights,
-            int divisor,
+            GameConfig.SpaceCombatSupportConfig config,
+            (int First, int Second) leadingGapScales,
             out Adjustment adjustment
         )
         {
@@ -173,12 +98,7 @@ namespace Rebellion.Gameplay
             int trailingTotal = firstSideLeads ? secondSideTotal : firstSideTotal;
             int leadingLoss = firstSideLeads ? firstSideLoss : secondSideLoss;
             int trailingLoss = firstSideLeads ? secondSideLoss : firstSideLoss;
-            GameConfig.SpaceCombatSupportSideConfig leadingWeights = firstSideLeads
-                ? firstSideWeights
-                : secondSideWeights;
-            GameConfig.SpaceCombatSupportSideConfig trailingWeights = firstSideLeads
-                ? secondSideWeights
-                : firstSideWeights;
+            int leadingGapScale = firstSideLeads ? leadingGapScales.First : leadingGapScales.Second;
 
             int leadingTerm = 0;
             int trailingTerm = 0;
@@ -186,13 +106,12 @@ namespace Rebellion.Gameplay
             {
                 int gap = unchecked(leadingTotal - trailingTotal);
                 leadingTerm = unchecked(
-                    leadingWeights.LeadingFlat.Value
-                    + MultiplyDivide(leadingWeights.LeadingGapScale.Value, gap, leadingTotal)
+                    config.LeadingFlat.Value + MultiplyDivide(leadingGapScale, gap, leadingTotal)
                 );
                 trailingTerm = unchecked(
-                    trailingWeights.TrailingFlat.Value
-                    + trailingWeights.TrailingGapScale.Value
-                    - MultiplyDivide(trailingWeights.TrailingGapScale.Value, gap, leadingTotal)
+                    config.TrailingFlat.Value
+                    + config.TrailingGapScale.Value
+                    - MultiplyDivide(config.TrailingGapScale.Value, gap, leadingTotal)
                 );
             }
 
@@ -202,7 +121,7 @@ namespace Rebellion.Gameplay
                 leadingSide == survivingSide
                     ? unchecked(trailingWeighted * 2 - leadingWeighted)
                     : unchecked(leadingWeighted * 2 - trailingWeighted);
-            int magnitude = numerator / divisor;
+            int magnitude = numerator / config.Divisor.Value;
             int beneficiarySide = survivingSide;
             if (magnitude < 0)
             {
@@ -210,18 +129,11 @@ namespace Rebellion.Gameplay
                 beneficiarySide = 3 - beneficiarySide;
             }
 
-            GameConfig.SpaceCombatSupportSideConfig beneficiaryWeights =
-                beneficiarySide == 1 ? firstSideWeights : secondSideWeights;
-            int comparisonSide = 3 - beneficiarySide;
-            GameConfig.SpaceCombatSupportSideConfig comparisonWeights =
-                comparisonSide == 1 ? firstSideWeights : secondSideWeights;
             adjustment = new Adjustment(
                 beneficiarySide,
-                unchecked(
-                    (uint)Math.Min(beneficiaryWeights.MagnitudeCap.Value, Math.Max(0, magnitude))
-                ),
-                comparisonSide,
-                comparisonWeights.SupportThreshold.Value
+                unchecked((uint)Math.Min(config.MagnitudeCap.Value, Math.Max(0, magnitude))),
+                3 - beneficiarySide,
+                config.SupportThreshold.Value
             );
             return true;
         }

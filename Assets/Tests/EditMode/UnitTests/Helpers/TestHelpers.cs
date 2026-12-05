@@ -4,7 +4,6 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
-using Rebellion.Content;
 using Rebellion.Game;
 using Rebellion.Game.Encyclopedia;
 using Rebellion.Game.Factions;
@@ -558,8 +557,19 @@ public static class TestGameData
             ?.Weapon;
         if (weaponData == null)
         {
-            weaponData = new WeaponData { WeaponType = weapon };
-            mounts.Add(new Hardpoint { FacingDegrees = (int)arc * 90, Weapon = weaponData });
+            weaponData = new WeaponData { BankID = "bank", WeaponType = weapon };
+            mounts.Add(
+                new Hardpoint
+                {
+                    FacingDegrees = (int)arc * 90,
+                    GroupID = weapon
+                        is HardpointWeaponType.TorpedoLauncher
+                            or HardpointWeaponType.MissileLauncher
+                        ? null
+                        : $"facing-{arc}",
+                    Weapon = weaponData,
+                }
+            );
         }
 
         return weaponData;
@@ -576,7 +586,7 @@ public static class TestGameData
     /// <param name="capitalShips">The fixture's ship templates.</param>
     /// <param name="starfighters">The fixture's fighter templates.</param>
     /// <param name="regiments">The fixture's troop templates.</param>
-    /// <param name="tacticalCombat">The fixture's tactical definitions.</param>
+    /// <param name="factionThemes">The fixture's presentation, including combat sounds and artwork.</param>
     /// <returns>The created value.</returns>
     public static GameDataCatalog Create(
         GameConfig config = null,
@@ -587,7 +597,7 @@ public static class TestGameData
         CapitalShip[] capitalShips = null,
         Starfighter[] starfighters = null,
         Regiment[] regiments = null,
-        TacticalCombatDefinition tacticalCombat = null
+        FactionThemes factionThemes = null
     )
     {
         return new GameDataCatalog(
@@ -604,9 +614,8 @@ public static class TestGameData
             gameEvents ?? Array.Empty<GameEvent>(),
             messageDefinitions ?? Array.Empty<MessageDefinition>(),
             new EncyclopediaEntries(),
-            new FactionThemes(),
-            officerTraits,
-            tacticalCombat
+            factionThemes ?? new FactionThemes(),
+            officerTraits
         );
     }
 
@@ -658,7 +667,7 @@ public static class TestGameData
             source.EncyclopediaEntries,
             source.FactionThemes,
             source.OfficerTraits,
-            source.TacticalCombat
+            source.CombatAudioThemes
         );
     }
 }

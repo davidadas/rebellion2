@@ -13,9 +13,9 @@ namespace Rebellion.Tactical
     /// </summary>
     public sealed partial class TacticalCombatGroup
     {
-        private static readonly Comparer<CombatUnit> _memberComparer = Comparer<CombatUnit>.Create(
-            CompareMembers
-        );
+        private const float _firingLaneTolerance = 5;
+        private static readonly Comparer<CombatUnit> _registrationComparer =
+            Comparer<CombatUnit>.Create(CompareRegistration);
         private readonly List<CombatUnit> _members = new();
         private readonly List<CombatUnit> _requestedMembers = new();
         private readonly List<CombatUnit> _targets = new();
@@ -24,6 +24,8 @@ namespace Rebellion.Tactical
         private readonly List<CombatUnit> _requestedTargets = new();
         private readonly List<Vector3> _requestedWaypoints = new();
         private float _orbitPhase;
+        private bool _primaryTargetLost;
+        private Vector3 _attackApproachDirection;
         public int ID { get; }
         public CombatSide Side { get; }
         public Vector3 SideLane { get; }
@@ -60,7 +62,7 @@ namespace Rebellion.Tactical
         public CombatUnit PrimaryMember { get; private set; }
         public CombatUnit RequestedLeader { get; private set; }
         public event Action<CombatUnit> HyperspaceRequested;
-        public event Action<TacticalCombatGroup, CombatUnit> TargetRemoved;
+        internal event Action<TacticalCombatGroup, CombatUnit> TargetLost;
         public event Action<TacticalCombatGroup> NavigationCompleted;
 
         /// <summary>
@@ -152,6 +154,9 @@ namespace Rebellion.Tactical
                 ActiveCloseAttack = ActiveCloseAttack,
                 RequestedFormation = RequestedFormation,
                 OrbitPhase = _orbitPhase,
+                PrimaryTargetLost = _primaryTargetLost,
+                AttackApproachDirection =
+                    _attackApproachDirection == Vector3.Zero ? null : _attackApproachDirection,
                 MinimumRange = Engagement.MinimumRange,
                 MaximumRange = Engagement.MaximumRange,
                 MovementDistance = Engagement.MovementDistance,
@@ -195,15 +200,25 @@ namespace Rebellion.Tactical
                 ActiveCloseAttack = state.ActiveCloseAttack,
                 RequestedFormation = state.RequestedFormation,
                 _orbitPhase = state.OrbitPhase,
+                _attackApproachDirection = state.AttackApproachDirection ?? Vector3.Zero,
             };
             group._members.AddRange(state.Members.Select(session.GetUnit));
             group._requestedMembers.Clear();
             group._requestedMembers.AddRange(state.RequestedMembers.Select(session.GetUnit));
             group._targets.AddRange(state.Targets.Select(session.GetUnit));
+            CombatUnit savedPrimary = group.PrimaryTarget;
+            group._targets.Sort(_registrationComparer);
+            group._primaryTargetLost =
+                state.PrimaryTargetLost && savedPrimary == group.PrimaryTarget;
             group._requestedTargets.AddRange(state.RequestedTargets.Select(session.GetUnit));
+            group._requestedTargets.Sort(_registrationComparer);
             group._firingTargets.AddRange(state.FiringTargets.Select(session.GetUnit));
-            group._waypoints.AddRange(state.Waypoints);
-            group._requestedWaypoints.AddRange(state.RequestedWaypoints);
+            group._waypoints.AddRange(
+                state.Waypoints.OrderBy(session.Navigation.GetWaypointRegistrationIndex)
+            );
+            group._requestedWaypoints.AddRange(
+                state.RequestedWaypoints.OrderBy(session.Navigation.GetWaypointRegistrationIndex)
+            );
             group.Engagement.RestoreState(state);
             group.Formation.RestoreState(state.Formation, session.GetUnit);
             return group;
@@ -247,7 +262,7 @@ namespace Rebellion.Tactical
         {
             if (!_requestedMembers.Contains(unit))
             {
-                int index = _requestedMembers.BinarySearch(unit, _memberComparer);
+                int index = _requestedMembers.BinarySearch(unit, _registrationComparer);
                 _requestedMembers.Insert(index < 0 ? ~index : index, unit);
             }
         }
@@ -271,7 +286,7 @@ namespace Rebellion.Tactical
         {
             if (!_members.Contains(unit))
             {
-                int index = _members.BinarySearch(unit, _memberComparer);
+                int index = _members.BinarySearch(unit, _registrationComparer);
                 _members.Insert(index < 0 ? ~index : index, unit);
             }
             PrimaryMember ??= unit;
@@ -291,12 +306,12 @@ namespace Rebellion.Tactical
         }
 
         /// <summary>
-        /// Orders member traversal by unsigned battle registration identity.
+        /// Orders combatants by unsigned battle registration identity.
         /// </summary>
         /// <param name="first">The first member.</param>
         /// <param name="second">The second member.</param>
         /// <returns>The registry ordering.</returns>
-        private static int CompareMembers(CombatUnit first, CombatUnit second) =>
+        private static int CompareRegistration(CombatUnit first, CombatUnit second) =>
             ((uint)first.Index).CompareTo((uint)second.Index);
 
         /// <summary>
@@ -357,6 +372,8 @@ namespace Rebellion.Tactical
         /// <param name="order">The due behavior order.</param>
         internal void ApplyOrder(TacticalCombatOrder order)
         {
+            if (order != TacticalCombatOrder.None)
+                _attackApproachDirection = Vector3.Zero;
             if (ActiveOrder == TacticalCombatOrder.HoldFire)
                 _targets.Clear();
             ActiveOrder = order;
@@ -371,6 +388,8 @@ namespace Rebellion.Tactical
                     or TacticalCombatOrder.AttackBattleStation
             )
                 _targets.Clear();
+            if (_targets.Count == 0)
+                _primaryTargetLost = false;
             if (order == TacticalCombatOrder.HoldFire && !IsFighterGroup)
                 ApplyFormation(TacticalCombatFormationKind.Surround);
             RebuildFiringTargets(null);
@@ -398,8 +417,7 @@ namespace Rebellion.Tactical
                 throw new ArgumentNullException(nameof(target));
             if (!append)
                 _requestedTargets.Clear();
-            if (!_requestedTargets.Contains(target))
-                _requestedTargets.Add(target);
+            InsertTarget(_requestedTargets, target);
         }
 
         /// <summary>
@@ -407,13 +425,37 @@ namespace Rebellion.Tactical
         /// </summary>
         /// <param name="target">The designated target.</param>
         /// <param name="append">Whether to extend the active list.</param>
-        internal void ApplyTarget(CombatUnit target, bool append)
+        /// <param name="relativeFiringPosition">The firing position relative to the target.</param>
+        internal void ApplyTarget(
+            CombatUnit target,
+            bool append,
+            Vector3 relativeFiringPosition = default
+        )
         {
+            CombatUnit previous = PrimaryTarget;
             if (!append)
+            {
                 _targets.Clear();
-            if (!_targets.Contains(target))
-                _targets.Add(target);
+                _primaryTargetLost = false;
+            }
+            InsertTarget(_targets, target);
+            if (!append)
+                _attackApproachDirection = TacticalCombatGeometry.Normalize(relativeFiringPosition);
+            else if (PrimaryTarget != previous)
+                _attackApproachDirection = Vector3.Zero;
             RebuildFiringTargets(null);
+        }
+
+        /// <summary>
+        /// Inserts the target in registration order.
+        /// </summary>
+        /// <param name="targets">Ordered target list.</param>
+        /// <param name="target">Combat unit to insert.</param>
+        private static void InsertTarget(List<CombatUnit> targets, CombatUnit target)
+        {
+            int index = targets.BinarySearch(target, _registrationComparer);
+            if (index < 0)
+                targets.Insert(~index, target);
         }
 
         /// <summary>
@@ -427,7 +469,10 @@ namespace Rebellion.Tactical
                 _requestedTargets.Remove(target);
             else
             {
+                if (target == PrimaryTarget)
+                    _attackApproachDirection = Vector3.Zero;
                 _targets.Remove(target);
+                _primaryTargetLost = false;
                 RebuildFiringTargets(null);
             }
         }
@@ -448,12 +493,16 @@ namespace Rebellion.Tactical
         /// </summary>
         /// <param name="position">The selected navigation point.</param>
         /// <param name="append">Whether to extend the requested route.</param>
-        internal void RequestWaypoint(Vector3 position, bool append)
+        /// <param name="navigation">The encounter's registered navigation points, when available.</param>
+        internal void RequestWaypoint(
+            Vector3 position,
+            bool append,
+            TacticalCombatNavigation navigation = null
+        )
         {
             if (!append)
                 _requestedWaypoints.Clear();
-            if (!_requestedWaypoints.Contains(position))
-                _requestedWaypoints.Add(position);
+            InsertWaypoint(_requestedWaypoints, position, navigation);
         }
 
         /// <summary>
@@ -461,12 +510,41 @@ namespace Rebellion.Tactical
         /// </summary>
         /// <param name="position">The selected navigation point.</param>
         /// <param name="append">Whether to extend the active route.</param>
-        internal void ApplyWaypoint(Vector3 position, bool append)
+        /// <param name="navigation">The encounter's registered navigation points, when available.</param>
+        internal void ApplyWaypoint(
+            Vector3 position,
+            bool append,
+            TacticalCombatNavigation navigation = null
+        )
         {
             if (!append)
                 _waypoints.Clear();
-            if (!_waypoints.Contains(position))
-                _waypoints.Add(position);
+            InsertWaypoint(_waypoints, position, navigation);
+        }
+
+        /// <summary>
+        /// Inserts the waypoint in navigation registration order.
+        /// </summary>
+        /// <param name="waypoints">Ordered waypoint list.</param>
+        /// <param name="position">Waypoint to insert.</param>
+        /// <param name="navigation">Navigation lattice used to break ties.</param>
+        private static void InsertWaypoint(
+            List<Vector3> waypoints,
+            Vector3 position,
+            TacticalCombatNavigation navigation
+        )
+        {
+            if (waypoints.Contains(position))
+                return;
+            int index = -1;
+            if (navigation != null)
+            {
+                int registration = navigation.GetWaypointRegistrationIndex(position);
+                index = waypoints.FindIndex(point =>
+                    navigation.GetWaypointRegistrationIndex(point) > registration
+                );
+            }
+            waypoints.Insert(index >= 0 ? index : waypoints.Count, position);
         }
 
         /// <summary>
@@ -608,29 +686,29 @@ namespace Rebellion.Tactical
                 Vector3 heading = TacticalCombatGeometry.Normalize(point - Formation.Position);
                 if (Formation.MoveTowards(point, elapsedMilliseconds, 1, heading))
                     return;
+                if (IsFighterGroup)
+                    Formation.SetPosition(point);
                 _waypoints.RemoveAt(0);
                 _requestedWaypoints.Remove(point);
                 if (_waypoints.Count == 0)
                     NavigationCompleted?.Invoke(this);
-                if (!IsFighterGroup)
+                if (!IsFighterGroup || _waypoints.Count > 0)
                     return;
             }
             CombatUnit target = PrimaryTarget;
-            if (target == null)
+            if (target == null || IsFighterGroup && _primaryTargetLost)
                 return;
-            if (!target.IsTargetable)
+            if (!target.IsActiveDisplayObject && !_primaryTargetLost)
             {
-                _targets.RemoveAt(0);
-                _requestedTargets.Remove(target);
-                TargetRemoved?.Invoke(this, target);
-                return;
+                _primaryTargetLost = true;
+                TargetLost?.Invoke(this, target);
             }
             if (ActiveOrder == TacticalCombatOrder.Stop)
                 return;
             if (IsFighterGroup)
                 AdvanceFighterEngagement(target, elapsedMilliseconds);
             else
-                AdvanceCapitalEngagement(target, elapsedMilliseconds, appliedGroups);
+                AdvanceCapitalEngagement(target, elapsedMilliseconds, battleDepth, appliedGroups);
         }
 
         /// <summary>
@@ -793,10 +871,12 @@ namespace Rebellion.Tactical
         /// </summary>
         /// <param name="target">The designated opposing unit.</param>
         /// <param name="elapsedMilliseconds">The continuous movement interval.</param>
+        /// <param name="battleDepth">The span used to bound the formation's approach.</param>
         /// <param name="appliedGroups">The encounter's applied group membership.</param>
         private void AdvanceCapitalEngagement(
             CombatUnit target,
             float elapsedMilliseconds,
+            float battleDepth,
             IReadOnlyDictionary<CombatUnit, TacticalCombatGroup> appliedGroups
         )
         {
@@ -811,6 +891,37 @@ namespace Rebellion.Tactical
                 heading = TacticalCombatGeometry.NormalizeWithStoredScale(delta);
             float distance = TacticalCombatGeometry.GetMovementLength(delta);
             double buffered = (double)distance + 2;
+            if (
+                _attackApproachDirection != Vector3.Zero
+                && !ActiveCloseAttack
+                && !IsAutomated
+                && target.IsTargetable
+                && Engagement.FiringPositionRange > 0
+            )
+            {
+                Vector3 point =
+                    target.Position + _attackApproachDirection * Engagement.FiringPositionRange;
+                float bound = battleDepth * 0.6666667f;
+                if (
+                    Math.Abs(point.X) <= bound
+                    && Math.Abs(point.Y) <= bound
+                    && Math.Abs(point.Z) <= bound
+                )
+                {
+                    float depth = Vector3.Dot(-delta, _attackApproachDirection);
+                    if (
+                        buffered >= Engagement.MinimumRange
+                        && buffered <= Engagement.MaximumRange
+                        && depth >= 0
+                        && (-delta - _attackApproachDirection * depth).LengthSquared()
+                            <= _firingLaneTolerance * _firingLaneTolerance
+                    )
+                        Formation.Stop();
+                    else
+                        Formation.MoveTowards(point, elapsedMilliseconds, 1, heading);
+                    return;
+                }
+            }
             if (buffered >= Engagement.MinimumRange && buffered <= Engagement.MaximumRange)
             {
                 Formation.Stop();

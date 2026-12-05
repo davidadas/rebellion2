@@ -132,8 +132,8 @@ namespace Rebellion.Gameplay
                     "The saved battle's forces or tactical content are unavailable."
                 );
 
-            _aftermath?.ValidateBattle(roster.Planet);
-            TacticalCombatSession session = _tacticalFactory.Resume(battle, roster.Planet);
+            _aftermath?.ValidateBattle(roster);
+            TacticalCombatSession session = _tacticalFactory.Resume(battle);
             PublishTacticalEncounter(roster, battle, session);
             _pendingDecision = decision;
             return true;
@@ -154,8 +154,7 @@ namespace Rebellion.Gameplay
                 throw new InvalidOperationException(
                     "Tactical deployment is unavailable for this encounter."
                 );
-            Planet planet = roster.Planet;
-            _aftermath?.ValidateBattle(planet);
+            _aftermath?.ValidateBattle(roster);
             (ActiveBattle battle, TacticalCombatSession session) = _tacticalFactory.Create(roster);
             PublishTacticalEncounter(roster, battle, session);
             return session;
@@ -253,6 +252,7 @@ namespace Rebellion.Gameplay
                     && ships.TryGetValue(unit.InstanceID, out var shipState)
                 )
                 {
+                    ValidateComponentHealth(ship, shipState.ComponentDamage);
                     result.ShipDamage.Add(
                         new ShipDamageResult
                         {
@@ -260,6 +260,7 @@ namespace Rebellion.Gameplay
                             HullBefore = (int)unit.InitialHull,
                             HullAfter = shipState.Hull,
                             SystemDamage = shipState.SystemDamage,
+                            ComponentDamage = shipState.ComponentDamage,
                         }
                     );
                     if (shipState.Withdrawn)
@@ -316,6 +317,37 @@ namespace Rebellion.Gameplay
                 ?? throw new InvalidDataException(
                     $"Tactical source '{sourceID}' is no longer present in the campaign."
                 );
+        }
+
+        /// <summary>
+        /// Validates component identities and health against the installed campaign equipment.
+        /// </summary>
+        /// <param name="ship">The campaign ship receiving the battle result.</param>
+        /// <param name="states">The component health reported at battle completion.</param>
+        private static void ValidateComponentHealth(
+            CapitalShip ship,
+            TacticalCombatOutcome.ComponentDamage[] states
+        )
+        {
+            if (states == null)
+                return;
+
+            var components = ship.GetInstalledComponents()
+                .Where(component => !string.IsNullOrEmpty(component.ComponentID))
+                .ToDictionary(component => component.ComponentID, StringComparer.Ordinal);
+            HashSet<string> seen = new(StringComparer.Ordinal);
+            foreach (TacticalCombatOutcome.ComponentDamage state in states)
+                if (
+                    string.IsNullOrEmpty(state?.ComponentID)
+                    || !seen.Add(state.ComponentID)
+                    || !components.TryGetValue(state.ComponentID, out var component)
+                    || !double.IsFinite(state.CurrentHealth)
+                    || state.CurrentHealth < 0
+                    || state.CurrentHealth > component.Health
+                )
+                    throw new InvalidDataException(
+                        "A tactical component health result is invalid."
+                    );
         }
 
         /// <summary>
@@ -1839,10 +1871,28 @@ namespace Rebellion.Gameplay
                 if (ship == null)
                     continue;
 
-                bool wasDamaged = ship.IsDamaged();
+                bool wasDamaged = ship.IsDamaged() || ship.HasDamagedComponents;
                 ship.CurrentHullStrength = damage.HullAfter;
                 if (damage.SystemDamage != null)
                     ship.SystemDamage = damage.SystemDamage.CreateCopy();
+                if (damage.ComponentDamage is { Length: > 0 } states)
+                {
+                    var healthByComponent = states.ToDictionary(
+                        state => state.ComponentID,
+                        state => state.CurrentHealth,
+                        StringComparer.Ordinal
+                    );
+                    foreach (var component in ship.GetInstalledComponents())
+                        if (
+                            !string.IsNullOrEmpty(component.ComponentID)
+                            && healthByComponent.TryGetValue(
+                                component.ComponentID,
+                                out double health
+                            )
+                        )
+                            component.CurrentHealth =
+                                component.Health > 0 && health == component.Health ? null : health;
+                }
 
                 if (damage.HullAfter < damage.HullBefore)
                     events.Add(
@@ -1869,7 +1919,7 @@ namespace Rebellion.Gameplay
                     events.Add(CreateCombatDestructionResult(ship, planet, _game.CurrentTick));
                     GameLogger.Log($"Ship destroyed: {ship.GetDisplayName()}");
                 }
-                else if (!wasDamaged && ship.IsDamaged())
+                else if (!wasDamaged && (ship.IsDamaged() || ship.HasDamagedComponents))
                 {
                     shipyardLocations ??= RecoveryLocationRules.BuildShipyardIndex(_game);
                     ship.ScheduleRepair(

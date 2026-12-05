@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using Rebellion.Content;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
@@ -16,44 +15,38 @@ namespace Rebellion.Gameplay
     public sealed class SpaceCombatAftermath
     {
         private readonly GameRoot _game;
-        private readonly TacticalCombatDefinition _definition;
         private readonly PersonnelCommands _personnel;
 
         /// <summary>
         /// Creates the campaign aftermath owner for manually played space battles.
         /// </summary>
         /// <param name="game">The campaign whose retained losses and current military values are read.</param>
-        /// <param name="definition">The authored faction-index mapping.</param>
         /// <param name="personnel">The commands applying loyalty changes.</param>
-        public SpaceCombatAftermath(
-            GameRoot game,
-            TacticalCombatDefinition definition,
-            PersonnelCommands personnel
-        )
+        public SpaceCombatAftermath(GameRoot game, PersonnelCommands personnel)
         {
             _game = game ?? throw new ArgumentNullException(nameof(game));
-            _definition = definition ?? throw new ArgumentNullException(nameof(definition));
             _personnel = personnel ?? throw new ArgumentNullException(nameof(personnel));
         }
 
         /// <summary>
         /// Requires complete authored inputs before the campaign admits a manual encounter.
         /// </summary>
-        /// <param name="planet">The encounter's campaign location.</param>
-        internal void ValidateBattle(Planet planet)
+        /// <param name="roster">The encounter's validated system and participants.</param>
+        internal void ValidateBattle(TacticalCombatFactory.EncounterRoster roster)
         {
             if (
-                _game.Config.SupportShift.BattleSupport?.TryResolveProfile(
+                !_game.Config.SupportShift.BattleSupport.TryResolveWeights(
                     _game,
-                    _definition,
+                    roster.Attacker.OwnerID,
+                    roster.Defender.OwnerID,
                     out _,
                     out var factions
-                ) != true
+                )
             )
                 throw new InvalidOperationException(
-                    "The campaign has no complete battle support profile."
+                    "The campaign has incomplete battle support settings."
                 );
-            PlanetSector sector = planet?.GetParentOfType<PlanetSector>();
+            PlanetSector sector = roster.Planet.GetParentOfType<PlanetSector>();
             if (sector == null)
                 throw new InvalidOperationException("The combat planet has no sector.");
             if (
@@ -80,16 +73,21 @@ namespace Rebellion.Gameplay
                 if (result.RemainingSide is not CombatSide remaining)
                     continue;
 
+                GameConfig.SpaceCombatSupportConfig supportConfig = _game
+                    .Config
+                    .SupportShift
+                    .BattleSupport;
                 if (
-                    _game.Config.SupportShift.BattleSupport?.TryResolveProfile(
+                    !supportConfig.TryResolveWeights(
                         _game,
-                        _definition,
-                        out GameConfig.SpaceCombatSupportProfile profile,
+                        result.GetOwner(CombatSide.Attacker),
+                        result.GetOwner(CombatSide.Defender),
+                        out var scales,
                         out var factions
-                    ) != true
+                    )
                 )
                     throw new InvalidOperationException(
-                        "The campaign has no complete battle support profile."
+                        "The campaign has incomplete battle support settings."
                     );
 
                 (Faction first, Faction second) = factions;
@@ -124,9 +122,8 @@ namespace Rebellion.Gameplay
                     firstLoss,
                     secondLoss,
                     survivingSide,
-                    profile.FirstSide,
-                    profile.SecondSide,
-                    profile.Divisor.Value,
+                    supportConfig,
+                    scales,
                     out SpaceCombatSupport.Adjustment adjustment
                 );
 

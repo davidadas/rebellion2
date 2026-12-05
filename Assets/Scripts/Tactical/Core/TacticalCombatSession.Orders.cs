@@ -348,6 +348,16 @@ namespace Rebellion.Tactical
         }
 
         /// <summary>
+        /// Checks for a command category that should acknowledge its attack order.
+        /// </summary>
+        /// <param name="group">Group receiving a target order.</param>
+        /// <returns>Whether the group belongs to such a category.</returns>
+        private static bool HasCategoryAttackOrder(TacticalCombatGroup group) =>
+            group.ActiveOrder
+                is TacticalCombatOrder.AttackFighters
+                    or TacticalCombatOrder.AttackCapitalShips;
+
+        /// <summary>
         /// Applies a delayed group behavior and its recovery or attack-run lifecycle changes.
         /// </summary>
         /// <param name="group">The registered group.</param>
@@ -370,11 +380,7 @@ namespace Rebellion.Tactical
                 ClearGroupCategories(group);
             _pendingManeuvers.Remove(group);
             _pendingAttackOrders.Remove(group);
-            if (
-                order
-                is TacticalCombatOrder.AttackFighters
-                    or TacticalCombatOrder.AttackCapitalShips
-            )
+            if (HasCategoryAttackOrder(group))
                 _pendingAttackOrders.Add(group);
             if (
                 order

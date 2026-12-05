@@ -1857,100 +1857,35 @@ namespace Rebellion.Game
         }
 
         /// <summary>
-        /// Identifies the saved campaign setup selecting an authored battle support profile.
-        /// </summary>
-        public enum SpaceCombatSupportContext
-        {
-            FirstFactionEasy = 1,
-            FirstFactionMedium = 2,
-            FirstFactionHard = 3,
-            SecondFactionEasy = 4,
-            SecondFactionMedium = 5,
-            SecondFactionHard = 6,
-            Multiplayer = 7,
-        }
-
-        /// <summary>
-        /// Stores the authored battle support profiles for campaign setup.
+        /// Controls the sector support shift after a manually played space battle.
         /// </summary>
         [PersistableObject]
         public sealed class SpaceCombatSupportConfig
         {
-            public Dictionary<
-                SpaceCombatSupportContext,
-                SpaceCombatSupportProfile
-            > Profiles { get; set; } = new();
-
-            /// <summary>
-            /// Creates an independent copy without supplying missing profiles or scalar values.
-            /// </summary>
-            /// <returns>The copied profile collection.</returns>
-            public SpaceCombatSupportConfig CreateCopy() =>
-                new()
-                {
-                    Profiles = Profiles?.ToDictionary(
-                        entry => entry.Key,
-                        entry => entry.Value?.CreateCopy()
-                    ),
-                };
-        }
-
-        /// <summary>
-        /// Supplies one campaign context's divisor and weights for the two authored strategic sides.
-        /// Null values remain explicitly missing until authored configuration supplies them.
-        /// </summary>
-        [PersistableObject]
-        public sealed class SpaceCombatSupportProfile
-        {
             public int? Divisor { get; set; }
-            public SpaceCombatSupportSideConfig FirstSide { get; set; }
-            public SpaceCombatSupportSideConfig SecondSide { get; set; }
-
-            /// <summary>
-            /// Creates an independent copy retaining all missing values.
-            /// </summary>
-            /// <returns>The copied profile.</returns>
-            public SpaceCombatSupportProfile CreateCopy() =>
-                new()
-                {
-                    Divisor = Divisor,
-                    FirstSide = FirstSide?.CreateCopy(),
-                    SecondSide = SecondSide?.CreateCopy(),
-                };
-
-            /// <summary>
-            /// Checks that all calculation inputs were supplied, including a nonzero divisor.
-            /// </summary>
-            /// <returns>True when the profile can supply every calculation input.</returns>
-            internal bool HasAllValues() =>
-                Divisor.HasValue
-                && Divisor.Value != 0
-                && FirstSide?.HasAllValues() == true
-                && SecondSide?.HasAllValues() == true;
-        }
-
-        /// <summary>
-        /// Defines one strategic side's authored force-order weights and support bounds.
-        /// </summary>
-        [PersistableObject]
-        public sealed class SpaceCombatSupportSideConfig
-        {
             public int? LeadingFlat { get; set; }
-            public int? LeadingGapScale { get; set; }
+            public int? HumanLeadingGapScale { get; set; }
+            public Dictionary<GameDifficulty, int> AILeadingGapScaleByDifficulty { get; set; } =
+                new();
             public int? TrailingFlat { get; set; }
             public int? TrailingGapScale { get; set; }
             public int? MagnitudeCap { get; set; }
             public uint? SupportThreshold { get; set; }
 
             /// <summary>
-            /// Creates an independent copy retaining every authored or missing scalar value.
+            /// Copies the authored values and the difficulty table.
             /// </summary>
-            /// <returns>The copied side settings.</returns>
-            public SpaceCombatSupportSideConfig CreateCopy() =>
+            /// <returns>Independent battle support settings.</returns>
+            public SpaceCombatSupportConfig CreateCopy() =>
                 new()
                 {
+                    Divisor = Divisor,
                     LeadingFlat = LeadingFlat,
-                    LeadingGapScale = LeadingGapScale,
+                    HumanLeadingGapScale = HumanLeadingGapScale,
+                    AILeadingGapScaleByDifficulty =
+                        AILeadingGapScaleByDifficulty == null
+                            ? null
+                            : new(AILeadingGapScaleByDifficulty),
                     TrailingFlat = TrailingFlat,
                     TrailingGapScale = TrailingGapScale,
                     MagnitudeCap = MagnitudeCap,
@@ -1958,12 +1893,13 @@ namespace Rebellion.Game
                 };
 
             /// <summary>
-            /// Checks that all six side-specific calculation inputs were supplied.
+            /// Checks the required inputs common to every battle.
             /// </summary>
-            /// <returns>True when no side input is missing.</returns>
-            internal bool HasAllValues() =>
-                LeadingFlat.HasValue
-                && LeadingGapScale.HasValue
+            /// <returns>True when every shared value is authored and the divisor is nonzero.</returns>
+            internal bool HasAllSharedValues() =>
+                Divisor is not null and not 0
+                && LeadingFlat.HasValue
+                && HumanLeadingGapScale.HasValue
                 && TrailingFlat.HasValue
                 && TrailingGapScale.HasValue
                 && MagnitudeCap.HasValue
@@ -2191,17 +2127,15 @@ namespace Rebellion.Game
         }
 
         /// <summary>
-        /// Automatic space-combat resolution parameters.
+        /// Space-combat deployment, withdrawal, and automatic resolution rules.
         /// </summary>
         [PersistableObject]
         public class SpaceCombatConfig
         {
-            /// <summary>
-            /// Accepts obsolete unit hardware metadata without applying or writing it.
-            /// </summary>
-            [PersistableMember(Name = nameof(HyperdriveSystemCounts))]
-            [PersistableIgnore]
-            private Dictionary<string, int> HyperdriveSystemCounts { get; set; }
+            public int WithdrawalDistancePercent { get; set; }
+
+            public Dictionary<string, float> DefendedPlanetRetreatRatios { get; set; } =
+                new(StringComparer.Ordinal);
 
             public int AdmiralLeadershipDivisor { get; set; }
 
@@ -2210,13 +2144,6 @@ namespace Rebellion.Game
             public double LaserCannonCapitalDamageMultiplier { get; set; }
 
             public double TurbolaserFighterDamageMultiplier { get; set; }
-
-            /// <summary>
-            /// Accepts an obsolete volley setting without applying or writing it.
-            /// </summary>
-            [PersistableMember(Name = nameof(FighterIonCannonFighterDamageMultiplier))]
-            [PersistableIgnore]
-            private double FighterIonCannonFighterDamageMultiplier { get; set; }
 
             public double AutoResolveWeaponDamagePerStrength { get; set; }
 
@@ -2233,74 +2160,11 @@ namespace Rebellion.Game
 
             public double AutoResolveFighterHullPerCraft { get; set; }
 
-            /// <summary>
-            /// Accepts the former combat step limit without applying or writing it.
-            /// </summary>
-            [PersistableMember(Name = nameof(AutoResolveMaximumIterations))]
-            [PersistableIgnore]
-            private int AutoResolveMaximumIterations { get; set; }
-
             public int AutoResolveStagnationIterations { get; set; }
 
             public double AutoResolveRetreatStrengthRatio { get; set; }
 
             public double AutoResolveMinimumManeuverRatio { get; set; }
-
-            /// <summary>
-            /// Accepts an obsolete volley setting without applying or writing it.
-            /// </summary>
-            [PersistableMember(Name = nameof(AutoResolveTargetScanDivisor))]
-            [PersistableIgnore]
-            private int AutoResolveTargetScanDivisor { get; set; }
-
-            /// <summary>
-            /// Accepts an obsolete volley setting without applying or writing it.
-            /// </summary>
-            [PersistableMember(Name = nameof(AutoResolveStartingDistance))]
-            [PersistableIgnore]
-            private double AutoResolveStartingDistance { get; set; }
-
-            /// <summary>
-            /// Accepts the former retreat-distance setting without applying or writing it.
-            /// </summary>
-            [PersistableMember(Name = nameof(AutoResolveWithdrawalDistance))]
-            [PersistableIgnore]
-            private double AutoResolveWithdrawalDistance { get; set; }
-
-            /// <summary>
-            /// Accepts an obsolete volley setting without applying or writing it.
-            /// </summary>
-            [PersistableMember(Name = nameof(AutoResolveComponentDamageInterval))]
-            [PersistableIgnore]
-            private double AutoResolveComponentDamageInterval { get; set; }
-
-            /// <summary>
-            /// Accepts an obsolete volley setting without applying or writing it.
-            /// </summary>
-            [PersistableMember(Name = nameof(AutoResolveComponentDamageRollMaximum))]
-            [PersistableIgnore]
-            private int AutoResolveComponentDamageRollMaximum { get; set; }
-
-            /// <summary>
-            /// Accepts an obsolete volley setting without applying or writing it.
-            /// </summary>
-            [PersistableMember(Name = nameof(AutoResolveComponentDelayMinimum))]
-            [PersistableIgnore]
-            private int AutoResolveComponentDelayMinimum { get; set; }
-
-            /// <summary>
-            /// Accepts an obsolete volley setting without applying or writing it.
-            /// </summary>
-            [PersistableMember(Name = nameof(AutoResolveComponentDelayMaximum))]
-            [PersistableIgnore]
-            private int AutoResolveComponentDelayMaximum { get; set; }
-
-            /// <summary>
-            /// Accepts an obsolete volley setting without applying or writing it.
-            /// </summary>
-            [PersistableMember(Name = nameof(AutoResolveComponentDelayRecovery))]
-            [PersistableIgnore]
-            private int AutoResolveComponentDelayRecovery { get; set; }
 
             public int AttackRunSelectionMaximumEvaluations { get; set; }
 
@@ -2321,6 +2185,11 @@ namespace Rebellion.Game
             public SpaceCombatConfig CreateCopy() =>
                 new SpaceCombatConfig
                 {
+                    WithdrawalDistancePercent = WithdrawalDistancePercent,
+                    DefendedPlanetRetreatRatios = new(
+                        DefendedPlanetRetreatRatios,
+                        StringComparer.Ordinal
+                    ),
                     AdmiralLeadershipDivisor = AdmiralLeadershipDivisor,
                     CommanderCombatDivisor = CommanderCombatDivisor,
                     LaserCannonCapitalDamageMultiplier = LaserCannonCapitalDamageMultiplier,
@@ -2353,18 +2222,9 @@ namespace Rebellion.Game
         [PersistableObject]
         public class BlockadeConfig
         {
-            [PersistableReadAlias("CapitalShipProductionPenaltyPercent")]
             public int CapitalShipWithdrawalPenaltyPercent { get; set; }
 
-            [PersistableReadAlias("FighterProductionPenaltyPercent")]
             public int FighterWithdrawalPenaltyPercent { get; set; }
-
-            /// <summary>
-            /// Accepts the retired fixed loss setting without applying or writing it.
-            /// </summary>
-            [PersistableMember(Name = nameof(EvacuationLossPercent))]
-            [PersistableIgnore]
-            private int EvacuationLossPercent { get; set; }
 
             /// <summary>
             /// Creates an independent snapshot of these settings.
@@ -2571,20 +2431,6 @@ namespace Rebellion.Game
             public int FastRepairIntervalTicks { get; set; }
 
             public int NormalRepairIntervalTicks { get; set; }
-
-            /// <summary>
-            /// Accepts the former fast repair amount element during content migration.
-            /// </summary>
-            [PersistableMember(Name = nameof(FastRepairAmount))]
-            [PersistableIgnore]
-            private int FastRepairAmount { get; set; }
-
-            /// <summary>
-            /// Accepts the former normal repair amount element during content migration.
-            /// </summary>
-            [PersistableMember(Name = nameof(NormalRepairAmount))]
-            [PersistableIgnore]
-            private int NormalRepairAmount { get; set; }
 
             public int FastReplacementIntervalTicks { get; set; }
 

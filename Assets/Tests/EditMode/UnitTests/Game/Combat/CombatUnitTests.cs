@@ -65,24 +65,16 @@ namespace Rebellion.Tests.Game.Combat
 
         [TestCase(null)]
         [TestCase("alternate-carrier")]
-        public void Deserialize_LegacyCampaignCarrier_PreservesCurrentAssignment(string carrierID)
+        public void Deserialize_CombatCarrier_RestoresCurrentAssignment(string carrierID)
         {
             CombatUnit combatant = CombatUnit.Create(new Starfighter { InstanceID = "fighter" });
             combatant.CarrierID = carrierID;
-            string xml = SerializationHelper
-                .Serialize(combatant)
-                .Replace(
-                    "</CombatUnit>",
-                    "<CarrierSourceUnitInstanceID>campaign-carrier</CarrierSourceUnitInstanceID></CombatUnit>"
-                );
 
-            CombatUnit loaded = SerializationHelper.Deserialize<CombatUnit>(xml);
+            CombatUnit loaded = SerializationHelper.Deserialize<CombatUnit>(
+                SerializationHelper.Serialize(combatant)
+            );
 
             Assert.AreEqual(carrierID, loaded.CarrierID);
-            StringAssert.DoesNotContain(
-                "CarrierSourceUnitInstanceID",
-                SerializationHelper.Serialize(loaded)
-            );
         }
 
         [Test]
@@ -212,7 +204,7 @@ namespace Rebellion.Tests.Game.Combat
                 TacticalWeaponArc.Forward,
                 999
             );
-            TacticalCombatDeployment.InitializeUnit(combatant, null, CombatSide.Attacker, 1);
+            TacticalCombatDeployment.InitializeUnit(combatant, CombatSide.Attacker, 1);
             CombatUnit unit = combatant;
 
             Assert.AreEqual("Entry name", unit.DisplayName);
@@ -248,7 +240,7 @@ namespace Rebellion.Tests.Game.Combat
             fighter.CurrentSquadronSize = 0;
             fighter.LaserCannon = 0;
             fighter.ShieldStrength = 0;
-            TacticalCombatDeployment.InitializeUnit(combatant, null, CombatSide.Attacker, 1);
+            TacticalCombatDeployment.InitializeUnit(combatant, CombatSide.Attacker, 1);
             CombatUnit unit = combatant;
 
             Assert.IsTrue(unit.IsFighter);

@@ -34,7 +34,6 @@ namespace Rebellion.Tactical
 
         // Index the carriers' recovery assignments by fighter for queued commands and movement.
         private readonly Dictionary<CombatUnit, TacticalCombatCarrier.Recovery> _recoveries = new();
-        private readonly HashSet<CombatUnit> _tractorCommandsPending = new();
         private readonly Dictionary<
             CombatUnit,
             SortedDictionary<uint, CombatUnit>
@@ -48,7 +47,6 @@ namespace Rebellion.Tactical
         private readonly Vector3[] _centers = new Vector3[2];
         private readonly HashSet<TacticalCombatGroup> _pendingManeuvers = new();
         private readonly HashSet<TacticalCombatGroup> _pendingAttackOrders = new();
-        private readonly List<TacticalCombatGroup> _completedAttackOrders = new();
         private readonly TacticalCombatMotion _motion = new();
         private readonly TacticalCombatSide[] _sides;
         private readonly TacticalCombatTargeting _targeting;
@@ -61,7 +59,6 @@ namespace Rebellion.Tactical
         private TacticalCombatScheduler _scheduler;
         private double _elapsedFrameClock;
         private bool _usesFrameClock;
-        private readonly TacticalCombatBriefingSequence _briefing;
         private readonly TacticalCombatEnding _ending = new();
         private bool _completionStarted;
         private ITacticalCombatEntry _arrival;
@@ -81,6 +78,9 @@ namespace Rebellion.Tactical
         public float BattleDepth { get; }
         public TacticalCombatNavigation Navigation { get; }
         public TacticalCombatAudio Audio { get; }
+        internal event Action<float, TacticalCombatBattleStation.AttackReadiness> BriefingFrameAdvanced;
+        internal Func<ActiveBattle.BriefingState> CaptureBriefingState { private get; set; }
+        internal ActiveBattle.BriefingState RestoredBriefing => _battle?.Resume?.Briefing;
         public TacticalCombatSelection Selection { get; }
         internal TacticalCombatTargeting Targeting => _targeting;
         public int SystemTime => unchecked((int)_clockState.SystemTime);
@@ -105,8 +105,7 @@ namespace Rebellion.Tactical
         public TacticalCombatMovieRequest PendingAttackRunMovie { get; private set; }
         public ITacticalCombatSceneryRandom SceneryRandom { get; }
         public TacticalCombatBattleStation BattleStation { get; }
-        public TacticalCombatDefinition Definition { get; }
-        public TacticalCombatEnvironmentDefinition Environment { get; }
+        internal string PlanetInstanceID => _battle?.PlanetInstanceID;
         public TacticalCombatAttackRun ActiveAttackRun { get; private set; }
         public event Action<TacticalCombatShot> ShotFired;
 
@@ -116,7 +115,8 @@ namespace Rebellion.Tactical
         public event Action<
             CombatUnit,
             HardpointWeaponType,
-            TacticalCombatImpactKind
+            TacticalCombatImpactKind,
+            string
         > ImpactApplied;
 
         /// <summary>
@@ -157,6 +157,19 @@ namespace Rebellion.Tactical
         internal event Action<TacticalCombatSide> AutomationRequested;
 
         /// <summary>
+        /// Resolves the campaign faction represented by an encounter side.
+        /// </summary>
+        /// <param name="side">The encounter side whose owner is needed.</param>
+        /// <returns>The campaign faction's ID, when the encounter has one.</returns>
+        internal string GetFactionID(CombatSide side) =>
+            (
+                side == CombatSide.Attacker
+                    ? _battle?.AttackingFactionIDs
+                    : _battle?.DefendingFactionIDs
+            )?.FirstOrDefault()
+            ?? _units.FirstOrDefault(unit => unit.Side == side)?.Unit.OwnerInstanceID;
+
+        /// <summary>
         /// Creates the simulation over the battle's existing combatants.
         /// </summary>
         /// <param name="battle">The battle owning the units to simulate.</param>
@@ -167,8 +180,7 @@ namespace Rebellion.Tactical
         /// <param name="battleDepth">The deployment span used by movement and withdrawal.</param>
         /// <param name="random">The encounter's random-number stream.</param>
         /// <param name="attachAutomation">Attaches the selected tactical AI after encounter initialization.</param>
-        /// <param name="definition">The shared tactical presentation definitions.</param>
-        /// <param name="environment">The planet-specific tactical scenery and texture palette.</param>
+        /// <param name="getAudioCues">Resolves shared sounds and the battle faction's voices.</param>
         /// <param name="sceneryRandom">The encounter-owned scenery stream, when presentation is available.</param>
         /// <param name="battleClock">The host clock or controlled clock for the battle scheduler.</param>
         /// <param name="personnelHostInstanceIDs">The captured host identity for each available embarked officer.</param>
@@ -181,8 +193,7 @@ namespace Rebellion.Tactical
             float battleDepth,
             IRandomNumberProvider random,
             Action<TacticalCombatSession> attachAutomation,
-            TacticalCombatDefinition definition = null,
-            TacticalCombatEnvironmentDefinition environment = null,
+            Func<string, int, IReadOnlyList<TacticalCombatCue>> getAudioCues = null,
             ITacticalCombatSceneryRandom sceneryRandom = null,
             Func<uint> battleClock = null,
             IReadOnlyList<string> personnelHostInstanceIDs = null
@@ -198,8 +209,7 @@ namespace Rebellion.Tactical
                 battleDepth,
                 random,
                 attachAutomation,
-                definition,
-                environment,
+                getAudioCues,
                 sceneryRandom,
                 personnelHostInstanceIDs: personnelHostInstanceIDs,
                 battle: battle
@@ -220,8 +230,7 @@ namespace Rebellion.Tactical
         /// <param name="battleDepth">The deployment span used by movement and withdrawal.</param>
         /// <param name="random">The encounter's random-number stream.</param>
         /// <param name="attachAutomation">Attaches the selected tactical AI after encounter initialization.</param>
-        /// <param name="definition">The shared tactical presentation definitions.</param>
-        /// <param name="environment">The planet-specific tactical scenery and texture palette.</param>
+        /// <param name="getAudioCues">Resolves shared sounds and the battle faction's voices.</param>
         /// <param name="sceneryRandom">The encounter-owned scenery stream, when presentation is available.</param>
         /// <param name="presentationClock">An optional unscaled millisecond clock for encounter replay.</param>
         /// <param name="personnelHostInstanceIDs">The captured host identity for each available embarked officer.</param>
@@ -235,8 +244,7 @@ namespace Rebellion.Tactical
             float battleDepth,
             IRandomNumberProvider random,
             Action<TacticalCombatSession> attachAutomation,
-            TacticalCombatDefinition definition = null,
-            TacticalCombatEnvironmentDefinition environment = null,
+            Func<string, int, IReadOnlyList<TacticalCombatCue>> getAudioCues = null,
             ITacticalCombatSceneryRandom sceneryRandom = null,
             Func<uint> presentationClock = null,
             IReadOnlyList<string> personnelHostInstanceIDs = null,
@@ -261,28 +269,23 @@ namespace Rebellion.Tactical
                 throw new ArgumentException(
                     "The encounter requires attacker and defender side state."
                 );
-            Definition = definition;
-            Environment = environment;
             SceneryRandom = sceneryRandom;
             PlayerSide = playerSide;
             BattleDepth = battleDepth;
             Navigation = new TacticalCombatNavigation(battleDepth);
-            string playerFactionID = definition
-                ?.Factions.Find(faction => faction.FactionIndex == GetSide(playerSide).FactionIndex)
-                ?.FactionInstanceID;
             if (attachAutomation == null)
                 throw new ArgumentNullException(nameof(attachAutomation));
-            Audio = TacticalCombatAudio.Create(
-                definition,
+            Audio = new TacticalCombatAudio(
+                getAudioCues?.Invoke(GetFactionID(playerSide), GetSide(playerSide).FactionIndex)
+                    ?? Array.Empty<TacticalCombatCue>(),
                 random,
-                playerFactionID,
                 () => IsPaused,
                 presentationClock
             );
             Damage.SystemChangeRequested += QueueSystemChange;
             Damage.LethalHit += ReportDestruction;
-            Damage.ImpactApplied += (unit, weapon, impact) =>
-                ImpactApplied?.Invoke(unit, weapon, impact);
+            Damage.ImpactApplied += (unit, weapon, impact, shot) =>
+                ImpactApplied?.Invoke(unit, weapon, impact, shot.GetImpactEffect(impact));
             Units = this._units.AsReadOnly();
             Groups = this._groups.AsReadOnly();
             if (personnelHostInstanceIDs != null)
@@ -294,8 +297,8 @@ namespace Rebellion.Tactical
             foreach (CombatUnit unit in this._units)
             {
                 _unitsByID.Add(unit.InstanceID, unit);
-                if (!unit.IsBattleStation && unit.GetWeaponTimers().Count != 0)
-                    _independentlyArmedUnits.Add(unit);
+                if (!unit.IsBattleStation)
+                    RegisterTimedWeapons(unit);
                 if (!unit.IsBattleStation)
                     _registeredMobileUnits.Add(unit);
                 if (unit.IsBattleStation)
@@ -378,10 +381,6 @@ namespace Rebellion.Tactical
             _spatial = new TacticalCombatSpatialIndex(this._units);
             _targeting = new TacticalCombatTargeting(this);
             Selection = new TacticalCombatSelection(this);
-            _briefing = new TacticalCombatBriefingSequence(
-                GetSide(PlayerSide).FactionIndex,
-                messageID => EnqueueFactionNotification(PlayerSide, messageID)
-            );
             _fireControl.ShotRequested += RequestShot;
             _fireControl.TractorTargetRequested += RequestTractorTarget;
             if (WasRestored)
@@ -473,7 +472,7 @@ namespace Rebellion.Tactical
             /// <param name="run">The optional fighter attack sequence.</param>
             /// <param name="runState">The requested fighter attack phase.</param>
             /// <param name="value">The requested group behavior.</param>
-            /// <param name="position">The requested navigation point.</param>
+            /// <param name="position">The navigation point or firing position relative to the target.</param>
             public Command(
                 CommandKind kind,
                 CombatUnit source,

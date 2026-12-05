@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Results;
 using Rebellion.Game.Units;
@@ -115,12 +116,26 @@ namespace Rebellion.Tactical
                 {
                     int hull = GetCapitalResultHull(unit);
                     CapitalShipSystemDamage damage = unit.CaptureDamage();
+                    TacticalCombatOutcome.ComponentDamage[] componentDamage = (
+                        (CapitalShip)unit.Unit
+                    )
+                        .GetInstalledComponents()
+                        .Where(component =>
+                            component.Health > 0 || component.CurrentHealth.HasValue
+                        )
+                        .Select(component => new TacticalCombatOutcome.ComponentDamage
+                        {
+                            ComponentID = component.ComponentID,
+                            CurrentHealth = component.CurrentHealth ?? component.Health,
+                        })
+                        .ToArray();
                     ships.Add(
                         new TacticalCombatOutcome.ShipOutcome
                         {
                             UnitID = unit.InstanceID,
                             Hull = hull,
                             SystemDamage = damage,
+                            ComponentDamage = componentDamage.Length == 0 ? null : componentDamage,
                             Withdrawn = withdrawn,
                         }
                     );

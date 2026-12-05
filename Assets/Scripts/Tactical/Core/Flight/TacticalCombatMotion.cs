@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using Rebellion.Game.Combat;
+using Rebellion.Game.ShipComponents;
+using Rebellion.Game.Units;
 
 namespace Rebellion.Tactical
 {
@@ -140,26 +142,40 @@ namespace Rebellion.Tactical
         }
 
         /// <summary>
-        /// Calculates the restraint applied by this unit's tractor beam.
-        /// </summary>
-        /// <param name="unit">The affected battle unit.</param>
-        /// <returns>The tractor restraint after hull and component damage.</returns>
-        internal static float GetTractorBudget(CombatUnit unit) =>
-            (float)GetTractorContribution(unit);
-
-        /// <summary>
         /// Retains the hull-scaled tractor contribution until it is added to the target's ordered accumulator.
         /// </summary>
-        /// <param name="unit">The affected battle unit.</param>
+        /// <param name="unit">The unit supplying tractor power.</param>
+        /// <param name="target">The target whose distance limits which emitters contribute.</param>
+        /// <param name="retained">Whether a retained lock waits for the queued unlock.</param>
         /// <returns>The nonnegative contribution after hull and tractor-system damage.</returns>
-        internal static double GetTractorContribution(CombatUnit unit)
+        internal static double GetTractorContribution(
+            CombatUnit unit,
+            CombatUnit target = null,
+            bool retained = false
+        )
         {
-            float scaled = unit.ScaleByHull(unit.TractorPower);
+            float power = unit.TractorPower;
+            if (target != null && unit.Unit is CapitalShip ship)
+            {
+                IReadOnlyList<ShipComponent> components = ship.GetComponents();
+                float distance = TacticalCombatGeometry.GetTractorDistance(
+                    unit.Position,
+                    target.Position
+                );
+                power = 0;
+                foreach (ShipComponent component in components)
+                    if (
+                        component is TractorBeam { IsOperational: true } beam
+                        && distance <= beam.Range
+                    )
+                        power += beam.Power;
+                // Keep the native restraint until the queued release is applied.
+                if (retained && power == 0)
+                    power = ShipEquipment.GetTractorPower(components);
+            }
+            float scaled = unit.ScaleByHull(power);
             double remaining =
-                scaled
-                - (double)unit.TractorPower
-                    * 0.25f
-                    * unit.GetDamage(TacticalShipSystem.TractorBeam);
+                scaled - (double)power * 0.25f * unit.GetDamage(TacticalShipSystem.TractorBeam);
             return remaining < 0 || double.IsNaN(remaining) ? 0 : remaining;
         }
 
@@ -266,19 +282,7 @@ namespace Rebellion.Tactical
             float verticalSpeed = (float)((double)speed * 0.4f);
             float verticalStep = (float)((double)verticalSpeed * elapsed * 0.001f);
             float originalY = unit.Position.Y;
-            bool collision = false;
-            if (_moveDown && _moveUp)
-            {
-                double gap = (double)_upper - _lower;
-                if ((double)unit.HalfHeight + unit.HalfHeight <= gap)
-                    MoveY(unit, gap * 0.5f - unit.Position.Y, verticalStep);
-                else
-                    collision = true;
-            }
-            else if (_moveDown)
-                MoveY(unit, (double)_upper - unit.Position.Y, verticalStep);
-            else if (_moveUp)
-                MoveY(unit, (double)_lower - unit.Position.Y, verticalStep);
+            bool collision = ApplyVerticalSeparation(unit, verticalStep);
             if (desired.Y != 0 && !_moveUp && !_moveDown)
             {
                 double step = Math.Min(Math.Abs((double)desired.Y), verticalStep);
@@ -346,9 +350,9 @@ namespace Rebellion.Tactical
             if (dot != 0 && unit.DesiredMovement != Vector3.Zero)
             {
                 unit.Velocity = new Vector3(
-                    (float)((double)unit.Heading.X * verticalSpeed * dot),
+                    (float)((double)unit.Heading.X * speed * dot),
                     0,
-                    (float)((double)unit.Heading.Z * verticalSpeed * dot)
+                    (float)((double)unit.Heading.Z * speed * dot)
                 );
                 unit.Position = TacticalCombatGeometry.Integrate(
                     unit.Position,
@@ -398,19 +402,7 @@ namespace Rebellion.Tactical
             ResolveVerticalBounds(unit);
             float verticalSpeed = (float)(speed * 0.4f);
             float step = (float)((double)verticalSpeed * elapsed * 0.001f);
-            if (_moveDown)
-            {
-                if (_moveUp)
-                {
-                    double gap = (double)_upper - _lower;
-                    if ((double)unit.HalfHeight + unit.HalfHeight <= gap)
-                        MoveY(unit, gap * 0.5f - unit.Position.Y, step);
-                }
-                else
-                    MoveY(unit, (double)_upper - unit.Position.Y, step);
-            }
-            else if (_moveUp)
-                MoveY(unit, (double)_lower - unit.Position.Y, step);
+            ApplyVerticalSeparation(unit, step);
             unit.Velocity = new Vector3(
                 (float)(speed * unit.Heading.X * dot),
                 (float)(speed * unit.Heading.Y * dot),
@@ -516,6 +508,29 @@ namespace Rebellion.Tactical
                 else
                     UpdateUpper(unit, candidate);
             }
+        }
+
+        /// <summary>
+        /// Separates the unit from the surrounding capital ships.
+        /// </summary>
+        /// <param name="unit">The moving unit.</param>
+        /// <param name="step">The available vertical movement.</param>
+        /// <returns>Whether the unit is trapped between opposing bounds.</returns>
+        private bool ApplyVerticalSeparation(CombatUnit unit, float step)
+        {
+            if (_moveDown && _moveUp)
+            {
+                double gap = (double)_upper - _lower;
+                if ((double)unit.HalfHeight + unit.HalfHeight <= gap)
+                    MoveY(unit, gap * 0.5f - unit.Position.Y, step);
+                else
+                    return true;
+            }
+            else if (_moveDown)
+                MoveY(unit, (double)_upper - unit.Position.Y, step);
+            else if (_moveUp)
+                MoveY(unit, (double)_lower - unit.Position.Y, step);
+            return false;
         }
 
         /// <summary>

@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Numerics;
-using Rebellion.Content;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Results;
 using Rebellion.Game.ShipComponents;
@@ -86,7 +84,7 @@ namespace Rebellion.Tactical
         internal static CombatUnit CreateUnit(BaseSceneNode source, CombatSide side, int index)
         {
             CombatUnit unit = CombatUnit.Create(source);
-            InitializeUnit(unit, null, side, index);
+            InitializeUnit(unit, side, index);
             return unit;
         }
 
@@ -94,26 +92,13 @@ namespace Rebellion.Tactical
         /// Initializes the detached participant with its tactical registration and ship equipment.
         /// </summary>
         /// <param name="unit">The battle participant being evaluated or updated.</param>
-        /// <param name="definition">The content entry supplying equipment defaults.</param>
         /// <param name="side">The side identified by the encounter.</param>
         /// <param name="index">The tactical registration index.</param>
-        internal static void InitializeUnit(
-            CombatUnit unit,
-            TacticalCombatUnitDefinition definition,
-            CombatSide side,
-            int index
-        )
+        internal static void InitializeUnit(CombatUnit unit, CombatSide side, int index)
         {
             BaseSceneNode battleUnit = unit.Unit;
             CapitalShip ship = battleUnit as CapitalShip;
             Starfighter fighter = battleUnit as Starfighter;
-            if (ship != null)
-            {
-                definition?.MigrateCapitalShip(ship);
-                ship.InstallLegacyEquipment();
-            }
-            else
-                fighter.MigrateBackupHyperdrive(definition?.BackupHyperdrive ?? 0);
 
             bool isFighter = fighter != null;
             bool isBattleStation = ship?.CanDestroyPlanets == true;
@@ -129,10 +114,12 @@ namespace Rebellion.Tactical
             float weaponRecharge = isFighter ? 0.25f : (float)((double)ship.WeaponRecharge * 3.75f);
             float shieldRecharge = isFighter ? 1 : ship.ShieldRechargeRate;
             float movementBudget = isFighter
-                ? (float)((double)fighter.SublightSpeed * 0.4f)
-                : (float)((double)ship.SublightSpeed * 0.4f * 0.6f);
+                ? (float)((double)fighter.EffectiveSublightSpeed * 0.4f)
+                : (float)((double)ship.EffectiveSublightSpeed * 0.4f * 0.6f);
             float maneuverability = isFighter ? fighter.Agility : ship.Maneuverability;
-            float tractorBeamPower = isFighter ? 0 : ship.TractorBeamPower;
+            float tractorBeamPower = isFighter
+                ? 0
+                : ShipEquipment.GetTractorPower(ship.GetComponents());
             float damageControl = isFighter ? 0 : ship.DamageControl;
 
             unit.Side = side;
@@ -146,7 +133,6 @@ namespace Rebellion.Tactical
                 movementBudget,
                 maneuverability,
                 tractorBeamPower,
-                unit.CountInstalledHyperdrives(),
                 damageControl
             );
             if (unit.HasComponentDamage)
@@ -159,23 +145,20 @@ namespace Rebellion.Tactical
                     + unit.GetDamage(TacticalShipSystem.TractorBeam);
             }
             TacticalCombatFireControl.InitializeBatteries(unit);
-            CapitalShipGeometry geometry = ship?.PhysicalGeometry;
-            unit.MaximumTurnRate = geometry?.MaximumTurnRate ?? 0;
+            MovementCollisionCylinder cylinder = ship?.MovementCollision?.Cylinder;
+            unit.MaximumTurnRate =
+                (ship?.TurnTimeSeconds ?? fighter?.TurnTimeSeconds)?.MaximumYawRate ?? 0;
             unit.HalfHeight = isFighter
                 ? 0.3f
-                : geometry?.HalfHeight ?? CapitalShipGeometry.DefaultHalfHeight;
+                : (cylinder?.Height ?? MovementCollisionCylinder.DefaultHeight) / 2;
             unit.CollisionRadius = isFighter
                 ? 1.2f
-                : geometry?.CollisionRadius ?? CapitalShipGeometry.DefaultCollisionRadius;
+                : (cylinder?.Diameter ?? MovementCollisionCylinder.DefaultDiameter) / 2;
             unit.Heading = Vector3.UnitZ;
             unit.CommandBudget = 1;
-            if (geometry is { HullWidth: > 0, HullDepth: > 0 })
-                unit.HullDimensions = new Vector3(
-                    geometry.HullWidth,
-                    geometry.HullHeight,
-                    geometry.HullDepth
-                );
-            unit.DesiredHeading = unit.Heading;
+            if (ship?.Bounds?.Size is { X: > 0, Z: > 0 } size)
+                unit.HullDimensions = size;
+            unit.DesiredHeading = Vector3.Zero;
             unit.Status =
                 isFighter && unit.CarrierID != null && !unit.HasHyperdrive ? CombatUnitStatus.Docked
                 : isUnderConstruction ? CombatUnitStatus.UnderConstruction
@@ -198,11 +181,12 @@ namespace Rebellion.Tactical
                 if (unit.IsBattleStation)
                     continue;
                 unit.Heading = forward;
-                unit.DesiredHeading = forward;
                 if (unit.Status == CombatUnitStatus.Docked)
                     continue;
                 int index = unit.IsFighter ? fighterIndex++ : capitalIndex++;
-                float x = index == 0 ? 0 : ((index + 1) / 2) * 5 * (index % 2 == 1 ? 1 : -1);
+                int offset = (index + 1) / 2;
+                int direction = index % 4 < 2 ? 1 : -1;
+                float x = offset * 5 * direction;
                 unit.Position = new Vector3(
                     x,
                     0,
@@ -218,13 +202,13 @@ namespace Rebellion.Tactical
         /// <param name="groups">The groups receiving the new deployment.</param>
         /// <param name="forward">The side's heading.</param>
         /// <param name="counter">The last registration ID assigned to the side.</param>
-        /// <param name="getFighterCategory">Reads an entering fighter's authored category.</param>
+        /// <param name="fighterOrder">The faction's complete ordered roster of fighter designs.</param>
         internal static void CreateGroups(
             IEnumerable<CombatUnit> units,
             List<TacticalCombatGroup> groups,
             Vector3 forward,
             int counter,
-            Func<CombatUnit, int> getFighterCategory
+            List<string> fighterOrder = null
         )
         {
             List<CombatUnit>[] fighters = { new(), new(), new(), new() };
@@ -235,12 +219,10 @@ namespace Rebellion.Tactical
                     continue;
                 if (unit.IsFighter)
                 {
-                    int category = getFighterCategory(unit);
-                    if (category is < 0 or > 3)
-                        throw new InvalidDataException(
-                            $"Fighter group category is invalid for '{unit.TypeID}'."
-                        );
-                    fighters[category].Add(unit);
+                    int order =
+                        fighterOrder?.IndexOf(unit.TypeID ?? string.Empty)
+                        ?? ((Starfighter)unit.Unit).FormationOrder.GetValueOrDefault();
+                    fighters[Math.Clamp(order, 0, fighters.Length - 1)].Add(unit);
                 }
                 else
                 {
@@ -315,7 +297,8 @@ namespace Rebellion.Tactical
                 if (count < 8)
                     continue;
                 List<CombatUnit> moved = new(count / 2);
-                for (int index = 0; index < count / 2; index++)
+                // The source formation keeps its lead squadron.
+                for (int index = 1; index <= count / 2; index++)
                     moved.Add(source.Members[index]);
                 foreach (CombatUnit unit in moved)
                 {

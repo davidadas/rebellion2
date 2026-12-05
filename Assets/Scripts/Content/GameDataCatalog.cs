@@ -9,6 +9,7 @@ using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.GameEvents;
 using Rebellion.Game.Messages;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 
 /// <summary>
@@ -48,7 +49,7 @@ public sealed class GameDataCatalog
 
     public FactionThemes FactionThemes { get; }
 
-    public TacticalCombatDefinition TacticalCombat { get; }
+    internal FactionThemes CombatAudioThemes { get; }
 
     /// <summary>
     /// Creates a complete typed game-data catalog.
@@ -68,7 +69,7 @@ public sealed class GameDataCatalog
     /// <param name="encyclopediaEntries">The authored encyclopedia entries.</param>
     /// <param name="factionThemes">The neutral and faction presentation themes.</param>
     /// <param name="officerTraits">The content-authored officer trait definitions.</param>
-    /// <param name="tacticalCombat">The shared tactical deployment and geometry definitions.</param>
+    /// <param name="combatAudioThemes">The authoritative themes used to schedule battle audio.</param>
     public GameDataCatalog(
         GameConfig gameConfig,
         GameGenerationConfig generationConfig,
@@ -85,7 +86,7 @@ public sealed class GameDataCatalog
         EncyclopediaEntries encyclopediaEntries,
         FactionThemes factionThemes,
         OfficerTraitDefinition[] officerTraits = null,
-        TacticalCombatDefinition tacticalCombat = null
+        FactionThemes combatAudioThemes = null
     )
     {
         GameConfig = gameConfig ?? throw new ArgumentNullException(nameof(gameConfig));
@@ -115,59 +116,245 @@ public sealed class GameDataCatalog
         EncyclopediaEntries =
             encyclopediaEntries ?? throw new ArgumentNullException(nameof(encyclopediaEntries));
         FactionThemes = factionThemes ?? throw new ArgumentNullException(nameof(factionThemes));
-        TacticalCombat = tacticalCombat ?? new TacticalCombatDefinition();
-        MigrateShipTemplates();
+        CombatAudioThemes = combatAudioThemes ?? FactionThemes;
+        ValidateSpaceCombatContent();
     }
 
     /// <summary>
-    /// Installs catalog defaults on detached legacy templates without modifying the supplied templates.
+    /// Resolves shared sounds and the selected faction's voices from authoritative content.
     /// </summary>
-    private void MigrateShipTemplates()
+    /// <param name="factionID">The faction whose voices are used in the encounter.</param>
+    /// <param name="factionIndex">The faction's encounter slot.</param>
+    /// <returns>The cues for the encounter's audio scheduler.</returns>
+    internal IReadOnlyList<TacticalCombatCue> GetCombatCues(string factionID, int factionIndex) =>
+        CombatAudioThemes.GetCombatCues(factionID, factionIndex);
+
+    /// <summary>
+    /// Verifies component identities, ship-local routes, and effect IDs at the content boundary.
+    /// </summary>
+    private void ValidateSpaceCombatContent()
     {
-        Dictionary<string, TacticalCombatUnitDefinition> definitions =
-            TacticalCombat.Units.ToDictionary(unit => unit.UnitTypeID, StringComparer.Ordinal);
-        for (int index = 0; index < CapitalShips.Length; index++)
+        HashSet<string> effectIDs = new(StringComparer.Ordinal);
+        SpaceCombatTheme neutral = FactionThemes
+            .Find(theme => FactionThemes.IsNeutral(theme.FactionInstanceID))
+            ?.SpaceCombat;
+        foreach (
+            TacticalCombatEffectDefinition effect in neutral?.Effects
+                ?? Enumerable.Empty<TacticalCombatEffectDefinition>()
+        )
         {
-            CapitalShip ship = CapitalShips[index];
+            if (string.IsNullOrWhiteSpace(effect.EffectID) || !effectIDs.Add(effect.EffectID))
+                throw new InvalidDataException(
+                    $"Space combat effect ID '{effect.EffectID}' is empty or repeated."
+                );
+            bool hasFrames = effect.FramePaths is { Count: > 0 };
+            bool hasModel = !string.IsNullOrWhiteSpace(effect.ModelPath);
             if (
-                ship.PhysicalGeometry != null && ship.HasAuthoredHyperdrives
-                || !definitions.TryGetValue(ship.TypeID ?? string.Empty, out var definition)
+                hasFrames == hasModel
+                || hasFrames && effect.FramePaths.Any(string.IsNullOrWhiteSpace)
             )
-                continue;
-
-            CapitalShip template = (CapitalShip)
-                ship.CreateCopy(recursive: true, includeDisabled: true);
-            definition.MigrateCapitalShip(template);
-            CapitalShips[index] = template;
+                throw new InvalidDataException(
+                    $"Space combat effect '{effect.EffectID}' needs either sprite frames or a model."
+                );
+            if (
+                effect.DurationSeconds is { } duration
+                && (!(duration > 0) || !float.IsFinite(duration))
+            )
+                throw new InvalidDataException(
+                    $"Space combat effect '{effect.EffectID}' has an invalid duration."
+                );
         }
-        for (int index = 0; index < Starfighters.Length; index++)
-        {
-            Starfighter fighter = Starfighters[index];
-            if (fighter.HasBackupHyperdriveRating)
-                continue;
+        foreach (CapitalShip ship in CapitalShips)
+            ValidateShip(
+                ship.TypeID,
+                ship.Model,
+                ship.GetComponents(),
+                ship.GetHardpoints(),
+                ship.FlightPaths
+            );
+        foreach (Starfighter fighter in Starfighters)
+            ValidateShip(
+                fighter.TypeID,
+                fighter.Model,
+                fighter.GetComponents(),
+                fighter.GetHardpoints(),
+                null
+            );
 
-            definitions.TryGetValue(fighter.TypeID ?? string.Empty, out var definition);
-            Starfighter template = (Starfighter)fighter.CreateCopy();
-            template.MigrateBackupHyperdrive(definition?.BackupHyperdrive ?? 0);
-            Starfighters[index] = template;
+        void ValidateShip(
+            string typeID,
+            ShipModel model,
+            IEnumerable<ShipComponent> components,
+            IEnumerable<Hardpoint> hardpoints,
+            IEnumerable<FlightPath> paths
+        )
+        {
+            HashSet<string> routeNames = new(StringComparer.Ordinal);
+            foreach (FlightPath path in paths ?? Enumerable.Empty<FlightPath>())
+                if (string.IsNullOrWhiteSpace(path.Name) || !routeNames.Add(path.Name))
+                    throw new InvalidDataException(
+                        $"Ship '{typeID}' has an empty or repeated flight path name '{path.Name}'."
+                    );
+
+            ValidateEffect(model?.BurningEffect, "model");
+            ValidateEffect(model?.DestructionEffect, "model");
+            HashSet<string> componentIDs = new(StringComparer.Ordinal);
+            foreach (
+                ShipComponent component in components.Concat(
+                    hardpoints ?? Enumerable.Empty<Hardpoint>()
+                )
+            )
+                ValidateComponent(component);
+
+            void ValidateComponent(ShipComponent component)
+            {
+                if (
+                    (component.Targetable || component.ComponentID != null)
+                    && (
+                        string.IsNullOrWhiteSpace(component.ComponentID)
+                        || !componentIDs.Add(component.ComponentID)
+                    )
+                )
+                    throw new InvalidDataException(
+                        $"Ship '{typeID}' has an empty or repeated ComponentID '{component.ComponentID}' on {component.GetType().Name}."
+                    );
+
+                string componentName = component.ComponentID ?? component.GetType().Name;
+                ValidateEffect(component.DestructionEffect, componentName);
+                switch (component)
+                {
+                    case ShieldGenerator generator:
+                        if (
+                            generator.Capacity is < 0
+                            || generator.RechargeRate is < 0
+                            || generator.HasDirectionalCoverage
+                                && (
+                                    generator.HasSharedRatings
+                                    || generator.Arcs.Any(arc =>
+                                        (uint)arc.Facing >= 4
+                                        || arc.Capacity < 0
+                                        || arc.RechargeRate < 0
+                                    )
+                                    || generator.Arcs.Select(arc => arc.Facing).Distinct().Count()
+                                        != generator.Arcs.Count
+                                )
+                        )
+                            throw new InvalidDataException(
+                                $"Ship '{typeID}' shield '{componentName}' requires shared ratings or distinct, nonnegative directional ratings."
+                            );
+                        break;
+                    case SublightEngine { Thrust: { } thrust }
+                        when !float.IsFinite(thrust) || thrust < 0:
+                        throw new InvalidDataException(
+                            $"Ship '{typeID}' engine '{componentName}' has invalid thrust."
+                        );
+                    case TractorBeam beam when beam.Power < 0 || beam.Range < 0:
+                        throw new InvalidDataException(
+                            $"Ship '{typeID}' tractor beam '{componentName}' requires nonnegative Power and Range."
+                        );
+                    case StarfighterBay bay:
+                        ValidateRoutes(componentName, bay.LaunchPaths);
+                        ValidateRoutes(componentName, bay.RecoveryPaths);
+                        if (bay.DockingPorts != null)
+                            foreach (DockingPort port in bay.DockingPorts)
+                                ValidateComponent(port);
+                        break;
+                    case DockingPort port:
+                        if (string.IsNullOrWhiteSpace(port.ComponentID))
+                            throw new InvalidDataException(
+                                $"Ship '{typeID}' has a docking port without a ComponentID."
+                            );
+                        ValidateRoutes(componentName, port.ApproachPaths);
+                        break;
+                    case Hardpoint { Banks: { } banks } mount:
+                        var bankIDs = new HashSet<string>(StringComparer.Ordinal);
+                        foreach (WeaponData bank in banks)
+                        {
+                            if (string.IsNullOrWhiteSpace(bank.BankID) || !bankIDs.Add(bank.BankID))
+                                throw new InvalidDataException(
+                                    $"Ship '{typeID}' hardpoint '{componentName}' has an empty or repeated BankID '{bank.BankID}'."
+                                );
+                            if (bank.FiringSequence is { } sequence)
+                                foreach (WeaponFireStep step in sequence)
+                                    if (
+                                        step?.Muzzles is not { Count: > 0 } muzzles
+                                        || muzzles.Distinct(StringComparer.Ordinal).Count()
+                                            != muzzles.Count
+                                        || muzzles.Any(muzzle =>
+                                            string.IsNullOrWhiteSpace(muzzle)
+                                            || mount.Muzzles?.Contains(
+                                                muzzle,
+                                                StringComparer.Ordinal
+                                            ) != true
+                                        )
+                                    )
+                                        throw new InvalidDataException(
+                                            $"Ship '{typeID}' hardpoint '{componentName}' has a firing step with missing, repeated, or undeclared muzzles."
+                                        );
+                            ValidateEffect(bank.Projectile?.TrailEffect, componentName);
+                            ValidateEffect(bank.Projectile?.ShieldImpactEffect, componentName);
+                            ValidateEffect(bank.Projectile?.HullImpactEffect, componentName);
+                        }
+                        break;
+                }
+            }
+
+            void ValidateRoutes(string componentName, IEnumerable<FlightPathReference> routes)
+            {
+                if (routes == null)
+                    return;
+                foreach (FlightPathReference route in routes)
+                    if (!routeNames.Contains(route.PathName ?? string.Empty))
+                        throw new InvalidDataException(
+                            $"Ship '{typeID}' component '{componentName}' references unknown flight path '{route.PathName}'."
+                        );
+            }
+
+            void ValidateEffect(string effectID, string componentName)
+            {
+                if (!string.IsNullOrWhiteSpace(effectID) && !effectIDs.Contains(effectID))
+                    throw new InvalidDataException(
+                        $"Ship '{typeID}' component '{componentName}' references unknown effect '{effectID}'."
+                    );
+            }
         }
     }
 
     /// <summary>
-    /// Supplies ship-owned ratings for older packs and saves that authored them in tactical XML.
+    /// Binds model assets from the selected ship templates.
     /// </summary>
-    /// <param name="ships">The newly created or loaded ships.</param>
-    internal void MigrateCapitalShipEquipment(IEnumerable<CapitalShip> ships)
+    /// <param name="ships">The loaded campaign ships and battle copies.</param>
+    internal void BindCapitalShipContent(IEnumerable<CapitalShip> ships)
     {
-        Dictionary<string, TacticalCombatUnitDefinition> definitions =
-            TacticalCombat.Units.ToDictionary(unit => unit.UnitTypeID, StringComparer.Ordinal);
+        Dictionary<string, CapitalShip> templates = CapitalShips
+            .Where(ship => !string.IsNullOrEmpty(ship.TypeID))
+            .ToDictionary(ship => ship.TypeID, StringComparer.Ordinal);
         foreach (CapitalShip ship in ships)
         {
-            definitions.TryGetValue(
-                ship.TypeID ?? string.Empty,
-                out TacticalCombatUnitDefinition definition
-            );
-            definition?.MigrateCapitalShip(ship);
+            if (!templates.TryGetValue(ship.TypeID ?? string.Empty, out CapitalShip template))
+                continue;
+
+            ship.Model ??= template.Model?.CreateCopy();
+            ship.HyperspaceStagger ??= template.HyperspaceStagger;
+        }
+    }
+
+    /// <summary>
+    /// Binds template artwork to loaded campaign and battle squadrons.
+    /// </summary>
+    /// <param name="fighters">The loaded campaign and battle squadrons.</param>
+    internal void BindStarfighterContent(IEnumerable<Starfighter> fighters)
+    {
+        Dictionary<string, Starfighter> templates = Starfighters
+            .Where(fighter => !string.IsNullOrEmpty(fighter.TypeID))
+            .ToDictionary(fighter => fighter.TypeID, StringComparer.Ordinal);
+        foreach (Starfighter fighter in fighters)
+        {
+            if (!templates.TryGetValue(fighter.TypeID ?? string.Empty, out Starfighter template))
+                continue;
+
+            fighter.Model ??= template.Model?.CreateCopy();
+            fighter.HyperspaceStagger ??= template.HyperspaceStagger;
         }
     }
 

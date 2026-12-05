@@ -400,8 +400,6 @@ namespace Rebellion.Gameplay
         private void RebuildContentBindings()
         {
             _gameData.BindOfficerDefinitions(GetPersistedOfficers());
-            if (Game.Metadata.SaveVersion < GameMetadata.ShipEquipmentSaveVersion)
-                _gameData.MigrateCapitalShipEquipment(Game.GetSceneNodesByType<CapitalShip>());
 
             IManufacturable[] templates = CopyTemplates(_gameData.Buildings)
                 .Cast<IManufacturable>()

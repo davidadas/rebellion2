@@ -26,18 +26,16 @@ namespace Rebellion.Tactical
         private const uint _effectLifetimeMilliseconds = 225;
         private const uint _otherLifetimeMilliseconds = 3000;
         private const int _pausedLifetimeShift = 2;
-        private readonly Dictionary<int, TacticalCombatNotificationDefinition> _definitions = new();
-        private readonly IReadOnlyDictionary<string, TacticalCombatNotificationDefinition> _sounds;
+        private readonly Dictionary<int, TacticalCombatCue> _definitions = new();
+        private readonly Dictionary<string, TacticalCombatCue> _sounds = new(
+            StringComparer.Ordinal
+        );
         private readonly LinkedList<Notification> _active = new();
         private readonly LinkedList<Notification> _pending = new();
         private readonly IRandomNumberProvider _random;
         private readonly Func<uint> _clock;
         private readonly Func<bool> _isPaused;
-        private readonly Func<
-            TacticalCombatSoundClip,
-            bool,
-            ITacticalCombatNotificationPlayback
-        > _play;
+        private readonly Func<string, bool, ITacticalCombatNotificationPlayback> _play;
         private uint _nextQueueID = 1;
         private uint _activeIDSeed = 1;
         private uint _pendingIDSeed = 1;
@@ -49,47 +47,56 @@ namespace Rebellion.Tactical
         /// <summary>
         /// Captures the selected faction's authored message bank and live playback boundaries.
         /// </summary>
-        /// <param name="definitions">Shared and selected-faction records with unique message IDs.</param>
+        /// <param name="cues">Shared sounds and the selected faction's voiced cues.</param>
         /// <param name="random">The battle's shared random-number stream.</param>
         /// <param name="clock">The unscaled presentation clock in unsigned milliseconds.</param>
         /// <param name="isPaused">Whether tactical simulation is currently paused.</param>
         /// <param name="play">Starts an owned playback, or returns null when playback fails.</param>
-        /// <param name="sounds">Named sound effects from the same battle content.</param>
         public TacticalCombatNotifications(
-            IReadOnlyList<TacticalCombatNotificationDefinition> definitions,
+            IReadOnlyList<TacticalCombatCue> cues,
             IRandomNumberProvider random,
             Func<uint> clock,
             Func<bool> isPaused,
-            Func<TacticalCombatSoundClip, bool, ITacticalCombatNotificationPlayback> play,
-            IReadOnlyDictionary<string, TacticalCombatNotificationDefinition> sounds = null
+            Func<string, bool, ITacticalCombatNotificationPlayback> play
         )
         {
-            if (definitions == null)
-                throw new ArgumentNullException(nameof(definitions));
+            if (cues == null)
+                throw new ArgumentNullException(nameof(cues));
             _random = random ?? throw new ArgumentNullException(nameof(random));
             _clock = clock ?? throw new ArgumentNullException(nameof(clock));
             _isPaused = isPaused ?? throw new ArgumentNullException(nameof(isPaused));
             _play = play ?? throw new ArgumentNullException(nameof(play));
-            _sounds = sounds;
-            foreach (TacticalCombatNotificationDefinition definition in definitions)
+            foreach (TacticalCombatCue cue in cues)
             {
+                string name = cue?.Name?.Trim();
                 if (
-                    definition == null
-                    || definition.MessageID < 0
-                    || definition.MessageID >= _messageCount
-                    || definition.Variants == null
-                    || definition.Variants.Count == 0
-                    || definition.Variants.Count > _maximumVariantCount
+                    cue?.Variants is not { Count: > 0 }
+                    || (cue.MessageID == null && string.IsNullOrEmpty(name))
                 )
                     throw new InvalidDataException(
-                        "A tactical notification requires a bounded message ID and one to four variant slots."
+                        "A tactical cue needs an address and at least one variant."
                     );
-                foreach (TacticalCombatSoundClip clip in definition.Variants)
-                    if (clip == null)
+                if (cue.MessageID is int id)
+                {
+                    if ((uint)id >= _messageCount || cue.Variants.Count > _maximumVariantCount)
                         throw new InvalidDataException(
-                            "A tactical notification variant slot must be explicit."
+                            "A numbered tactical cue requires a bounded message ID and one to four variant slots."
                         );
-                _definitions.Add(definition.MessageID, definition);
+                    if (!_definitions.TryAdd(id, cue))
+                        throw new InvalidDataException(
+                            $"Tactical message ID {id} is declared twice."
+                        );
+                }
+                if (string.IsNullOrEmpty(name))
+                    continue;
+                if (cue.Variants.Exists(string.IsNullOrWhiteSpace))
+                    throw new InvalidDataException(
+                        $"The tactical sound '{name}' requires an address for every clip."
+                    );
+                if (!_sounds.TryAdd(name, cue))
+                    throw new InvalidDataException(
+                        $"The tactical sound '{name}' is declared twice."
+                    );
             }
         }
 
@@ -113,7 +120,7 @@ namespace Rebellion.Tactical
         /// </summary>
         /// <param name="name">The authored sound name.</param>
         /// <returns>Whether the sound is present in the bank.</returns>
-        internal bool HasSound(string name) => name != null && _sounds?.ContainsKey(name) == true;
+        internal bool HasSound(string name) => name != null && _sounds.ContainsKey(name);
 
         /// <summary>
         /// Requests one playback of a named sound effect.
@@ -137,7 +144,7 @@ namespace Rebellion.Tactical
             uint queueID = _nextQueueID = unchecked(_nextQueueID + 1);
             if (!Enabled || messageID is < 0 or >= _messageCount)
                 return 0;
-            TacticalCombatNotificationDefinition definition =
+            TacticalCombatCue definition =
                 FindDefinition(messageID, soundName)
                 ?? throw new InvalidDataException(
                     $"Tactical audio '{soundName ?? messageID.ToString()}' has no authored sound bank."
@@ -288,11 +295,9 @@ namespace Rebellion.Tactical
                     continue;
                 if (active.PlaybackSample is int sample)
                 {
-                    TacticalCombatSoundClip clip = notification.Definition.Variants[
-                        active.VariantIndex
-                    ];
+                    string clip = notification.Definition.Variants[active.VariantIndex];
                     notification.Started = true;
-                    notification.Playback = string.IsNullOrEmpty(clip.Path)
+                    notification.Playback = string.IsNullOrEmpty(clip)
                         ? null
                         : _play(clip, notification.Loop);
                     if (notification.Playback is ITacticalCombatNotificationPosition position)
@@ -313,10 +318,7 @@ namespace Rebellion.Tactical
         /// <returns>The restored queue entry.</returns>
         private Notification RestoreNotification(ActiveBattle.NotificationState state, uint now)
         {
-            TacticalCombatNotificationDefinition definition = FindDefinition(
-                state.MessageID,
-                state.SoundName
-            );
+            TacticalCombatCue definition = FindDefinition(state.MessageID, state.SoundName);
             if (definition == null || (uint)state.VariantIndex >= (uint)definition.Variants.Count)
                 return null;
 
@@ -338,13 +340,10 @@ namespace Rebellion.Tactical
         /// <param name="messageID">The legacy message ID.</param>
         /// <param name="soundName">The authored effect name.</param>
         /// <returns>The available definition for this cue.</returns>
-        private TacticalCombatNotificationDefinition FindDefinition(
-            int? messageID,
-            string soundName
-        ) =>
+        private TacticalCombatCue FindDefinition(int? messageID, string soundName) =>
             soundName == null
                 ? _definitions.GetValueOrDefault(messageID.GetValueOrDefault())
-                : _sounds?.GetValueOrDefault(soundName);
+                : _sounds.GetValueOrDefault(soundName);
 
         /// <summary>
         /// Reports whether an owned active record remains started after its latest playback refresh.
@@ -406,9 +405,9 @@ namespace Rebellion.Tactical
         /// <returns>Whether a playback start was attempted.</returns>
         private bool TryStart(Notification record)
         {
-            List<TacticalCombatSoundClip> variants = record.Definition.Variants;
+            List<string> variants = record.Definition.Variants;
             int index = variants.Count > 1 ? _random.NextInt(0, variants.Count) : 0;
-            TacticalCombatSoundClip clip = variants[index];
+            string clip = variants[index];
             int group = GetGroup(record);
             if (CountActive(group) >= GetActiveLimit(group))
             {
@@ -419,7 +418,7 @@ namespace Rebellion.Tactical
                 return false;
             record.Started = true;
             record.VariantIndex = index;
-            record.Playback = string.IsNullOrEmpty(clip.Path) ? null : _play(clip, record.Loop);
+            record.Playback = string.IsNullOrEmpty(clip) ? null : _play(clip, record.Loop);
             return true;
         }
 
@@ -535,7 +534,7 @@ namespace Rebellion.Tactical
         private sealed class Notification
         {
             public uint QueueID { get; set; }
-            public TacticalCombatNotificationDefinition Definition { get; }
+            public TacticalCombatCue Definition { get; }
             public string SoundName { get; }
             public uint Created { get; }
             public bool Loop { get; }
@@ -553,7 +552,7 @@ namespace Rebellion.Tactical
             /// <param name="soundName">The effect name when it comes from the sound bank.</param>
             public Notification(
                 uint queueID,
-                TacticalCombatNotificationDefinition definition,
+                TacticalCombatCue definition,
                 uint created,
                 bool loop,
                 string soundName

@@ -264,6 +264,7 @@ namespace Rebellion.Tactical
             group.HyperspaceRequested += RequestHyperspace;
             group.OrderRequested += RequestOrder;
             group.AttackModeRequested += QueueAttackMode;
+            group.TargetLost += RemoveLostTarget;
         }
 
         /// <summary>
@@ -332,10 +333,10 @@ namespace Rebellion.Tactical
             group.HyperspaceRequested -= RequestHyperspace;
             group.OrderRequested -= RequestOrder;
             group.AttackModeRequested -= QueueAttackMode;
+            group.TargetLost -= RemoveLostTarget;
             DetachAttackRun(group);
             _pendingManeuvers.Remove(group);
             _pendingAttackOrders.Remove(group);
-            _completedAttackOrders.Remove(group);
             _groupsByID.Remove(group.ID);
             _groups.Remove(group);
         }
@@ -396,7 +397,7 @@ namespace Rebellion.Tactical
         public void SetWaypoint(TacticalCombatGroup group, Vector3 position, bool append = false)
         {
             ValidateGroup(group);
-            group.RequestWaypoint(position, append);
+            group.RequestWaypoint(position, append, Navigation);
             QueueCommand(
                 new Command(
                     CommandKind.Waypoint,
@@ -406,6 +407,17 @@ namespace Rebellion.Tactical
                     position: position
                 )
             );
+        }
+
+        /// <summary>
+        /// Removes a destroyed or departed target from a group's target list.
+        /// </summary>
+        /// <param name="group">Group that was tracking the target.</param>
+        /// <param name="target">Unit that is no longer available.</param>
+        private void RemoveLostTarget(TacticalCombatGroup group, CombatUnit target)
+        {
+            if (group.Side == PlayerSide)
+                RemoveTarget(group, target);
         }
 
         /// <summary>

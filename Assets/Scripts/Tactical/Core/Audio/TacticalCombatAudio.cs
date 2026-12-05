@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using Rebellion.Content;
 using Rebellion.Game.Combat;
@@ -20,12 +19,8 @@ namespace Rebellion.Tactical
         public event Action<int, bool> NotificationRequested;
         internal event Action<string> SoundRequested;
         internal TacticalCombatNotifications Notifications { get; }
-        public IReadOnlyList<TacticalCombatSoundClip> Clips { get; }
-        public Func<
-            TacticalCombatSoundClip,
-            bool,
-            ITacticalCombatNotificationPlayback
-        > Playback { get; set; }
+        public IReadOnlyList<string> ClipPaths { get; }
+        public Func<string, bool, ITacticalCombatNotificationPlayback> Playback { get; set; }
 
         /// <summary>
         /// Selects the explosion size from the captured unit category and complete hull.
@@ -41,7 +36,7 @@ namespace Rebellion.Tactical
         /// Selects the original discharge cue for a weapon without an authored sound.
         /// </summary>
         /// <param name="shot">The requested discharge.</param>
-        /// <param name="factionIndex">The firing side's authored faction index.</param>
+        /// <param name="factionIndex">The firing side's encounter index.</param>
         /// <returns>The cue requested when the discharge is applied.</returns>
         private static TacticalCombatSound GetDefaultFiringSound(
             TacticalCombatShot shot,
@@ -78,125 +73,37 @@ namespace Rebellion.Tactical
             };
 
         /// <summary>
-        /// Composes notification scheduling from the battle's explicitly supplied stream and live clocks.
-        /// </summary>
-        /// <param name="definition">The authored sound and notification banks.</param>
-        /// <param name="random">The shared encounter stream.</param>
-        /// <param name="factionInstanceID">The selected spoken notification faction.</param>
-        /// <param name="isPaused">The live encounter pause state.</param>
-        /// <param name="clock">The optional controlled presentation clock.</param>
-        /// <returns>The owned notification service.</returns>
-        internal static TacticalCombatAudio Create(
-            TacticalCombatDefinition definition,
-            IRandomNumberProvider random,
-            string factionInstanceID,
-            Func<bool> isPaused,
-            Func<uint> clock
-        ) =>
-            new TacticalCombatAudio(
-                definition?.Sounds ?? new List<TacticalCombatSoundDefinition>(),
-                random,
-                definition?.Notifications,
-                factionInstanceID,
-                isPaused,
-                clock
-            );
-
-        /// <summary>
         /// Captures sound and selected-faction notification banks on the shared battle random stream.
         /// </summary>
-        /// <param name="definitions">Typed combat sound variants.</param>
+        /// <param name="cues">The shared and selected faction's battle cues.</param>
         /// <param name="random">The shared battle random-number stream.</param>
-        /// <param name="notifications">Shared and faction-specific notification banks.</param>
-        /// <param name="factionInstanceID">The faction whose spoken notification bank is selected.</param>
         /// <param name="isPaused">Whether the tactical simulation is currently paused.</param>
         /// <param name="clock">An optional unscaled millisecond clock for replay.</param>
         internal TacticalCombatAudio(
-            IReadOnlyList<TacticalCombatSoundDefinition> definitions,
+            IReadOnlyList<TacticalCombatCue> cues,
             IRandomNumberProvider random,
-            IReadOnlyList<TacticalCombatNotificationDefinition> notifications = null,
-            string factionInstanceID = null,
             Func<bool> isPaused = null,
             Func<uint> clock = null
         )
         {
-            if (definitions == null)
-                throw new ArgumentNullException(nameof(definitions));
-            Dictionary<int, TacticalCombatNotificationDefinition> messages = new();
-            Dictionary<string, TacticalCombatNotificationDefinition> sounds = new(
-                StringComparer.Ordinal
-            );
-            foreach (TacticalCombatSoundDefinition definition in definitions)
-            {
-                if (definition.Variants.Count == 0)
-                    throw new InvalidDataException(
-                        "A tactical sound requires at least one variant."
-                    );
-                foreach (TacticalCombatSoundClip clip in definition.Variants)
-                    if (clip == null || string.IsNullOrWhiteSpace(clip.Path))
-                        throw new InvalidDataException(
-                            "A tactical sound requires an addressed clip."
-                        );
-                TacticalCombatNotificationDefinition playback = new()
-                {
-                    Variants = definition.Variants,
-                };
-                string name = definition.Name?.Trim();
-                if (!string.IsNullOrEmpty(name))
-                {
-                    if (!sounds.TryAdd(name, playback))
-                        throw new InvalidDataException(
-                            $"The tactical sound '{name}' is declared twice."
-                        );
-                    continue;
-                }
-
-                playback.MessageID = GetMessageID(
-                    definition.Kind ?? TacticalCombatSound.CapitalLaser
-                );
-                messages.Add(playback.MessageID, playback);
-            }
-            if (notifications != null)
-            {
-                HashSet<int> selected = new();
-                foreach (TacticalCombatNotificationDefinition definition in notifications)
-                {
-                    if (
-                        !string.IsNullOrEmpty(definition.FactionInstanceID)
-                        && definition.FactionInstanceID != factionInstanceID
-                    )
-                        continue;
-                    if (!selected.Add(definition.MessageID))
-                        throw new InvalidDataException(
-                            "The selected notification bank contains duplicate message IDs."
-                        );
-                    messages[definition.MessageID] = definition;
-                }
-            }
-            Clips = Array.AsReadOnly(
-                messages
-                    .Values.Concat(sounds.Values)
-                    .SelectMany(message => message.Variants)
-                    .ToArray()
-            );
             Notifications = new TacticalCombatNotifications(
-                messages.Values.ToArray(),
+                cues,
                 random,
                 clock ?? CreatePresentationClock(),
                 isPaused ?? (() => false),
-                Play,
-                sounds
+                Play
             );
+            ClipPaths = Array.AsReadOnly(cues.SelectMany(cue => cue.Variants).ToArray());
         }
 
         /// <summary>
         /// Queues the sounds named by the installed mounts contributing to this discharge.
         /// </summary>
         /// <param name="shot">The discharged weapon lane and its battery.</param>
-        /// <param name="factionIndex">The firing faction used by legacy content.</param>
+        /// <param name="factionIndex">The firing faction used for a default sound.</param>
         internal void EnqueueFiringSound(TacticalCombatShot shot, int factionIndex)
         {
-            if (!EnqueueWeaponSounds(shot, impact: false))
+            if (!EnqueueWeaponSounds(shot, weapon => weapon.FiringSound))
                 Enqueue(GetDefaultFiringSound(shot, factionIndex));
         }
 
@@ -207,47 +114,78 @@ namespace Rebellion.Tactical
         /// <param name="cue">The default impact or destruction cue.</param>
         internal void EnqueueImpactSound(TacticalCombatShot shot, TacticalCombatSound cue)
         {
-            if (
-                cue is >= TacticalCombatSound.HeavyShieldHit and <= TacticalCombatSound.IonHullHit
-                && EnqueueWeaponSounds(shot, impact: true)
-            )
-                return;
-            Enqueue(cue);
+            Func<WeaponData, string> getSound = cue switch
+            {
+                TacticalCombatSound.HeavyShieldHit
+                or TacticalCombatSound.LaserShieldHit
+                or TacticalCombatSound.IonShieldHit => weapon =>
+                    weapon.Projectile?.ShieldImpactSound,
+                TacticalCombatSound.HeavyHullHit
+                or TacticalCombatSound.LaserHullHit
+                or TacticalCombatSound.IonHullHit => weapon => weapon.Projectile?.HullImpactSound,
+                _ => null,
+            };
+            if (getSound == null || !EnqueueWeaponSounds(shot, getSound, cue))
+                Enqueue(cue);
         }
 
         /// <summary>
         /// Queues the distinct sound names attached to the participating weapons or projectiles.
         /// </summary>
         /// <param name="shot">The attack identifying the battery and weapon type.</param>
-        /// <param name="impact">Whether to use the projectile's impact sound.</param>
+        /// <param name="getSound">Selects the sound attached to a participating weapon.</param>
+        /// <param name="defaultSound">The simulation's typed cue for this event, if any.</param>
         /// <returns>Whether any sound is explicitly authored.</returns>
-        private bool EnqueueWeaponSounds(TacticalCombatShot shot, bool impact)
+        private bool EnqueueWeaponSounds(
+            TacticalCombatShot shot,
+            Func<WeaponData, string> getSound,
+            TacticalCombatSound? defaultSound = null
+        )
         {
-            if (shot.MountedWeapon is { FiresIndependently: true } installed)
+            if (shot.Mount is { UsesTimedFire: true, Weapon: { } installed })
             {
-                string name = impact ? installed.Projectile?.ImpactSound : installed.FiringSound;
+                string name = getSound(installed);
                 if (string.IsNullOrWhiteSpace(name))
                     return false;
-                EnqueueSound(name.Trim());
+                EnqueueWeaponSound(name.Trim(), defaultSound);
                 return true;
             }
-            HashSet<string> sounds = null;
+            string firstSound = null;
+            HashSet<string> additionalSounds = null;
             for (int index = 0; index < shot.BatteryHardpoints.Count; index++)
             {
                 WeaponData weapon = shot.GetParticipatingWeapon(index);
                 if (weapon == null)
                     continue;
 
-                string name = impact ? weapon.Projectile.ImpactSound : weapon.FiringSound;
+                string name = getSound(weapon);
                 if (string.IsNullOrWhiteSpace(name))
                     continue;
-                sounds ??= new(StringComparer.Ordinal);
                 name = name.Trim();
-                if (sounds.Add(name))
-                    EnqueueSound(name);
+                if (firstSound == null)
+                    firstSound = name;
+                else if (
+                    name == firstSound
+                    || !(additionalSounds ??= new(StringComparer.Ordinal)).Add(name)
+                )
+                    continue;
+                EnqueueWeaponSound(name, defaultSound);
             }
 
-            return sounds != null;
+            return firstSound != null;
+        }
+
+        /// <summary>
+        /// Queues a weapon's sound using its playback slot when it matches the event's default.
+        /// </summary>
+        /// <param name="name">The sound selected by the weapon or projectile.</param>
+        /// <param name="defaultSound">The typed cue for the event, when supplied.</param>
+        private void EnqueueWeaponSound(string name, TacticalCombatSound? defaultSound)
+        {
+            if (defaultSound.HasValue && name == defaultSound.Value.ToString())
+                Enqueue(defaultSound.Value);
+            else
+                EnqueueSound(name);
         }
 
         /// <summary>
@@ -276,7 +214,7 @@ namespace Rebellion.Tactical
         /// <param name="sound">The weapon or unit event requesting sound.</param>
         public void Enqueue(TacticalCombatSound sound)
         {
-            EnqueueNotification(GetMessageID(sound));
+            EnqueueNotification((int)sound);
         }
 
         /// <summary>
@@ -332,44 +270,13 @@ namespace Rebellion.Tactical
         /// <summary>
         /// Starts a playback through the presentation owner's provider.
         /// </summary>
-        /// <param name="clip">The already selected playback variant.</param>
+        /// <param name="path">The already selected clip address.</param>
         /// <param name="loop">Whether the queue handle must be stopped explicitly.</param>
         /// <returns>The owned playback, or null when audio playback is unavailable.</returns>
-        private ITacticalCombatNotificationPlayback Play(TacticalCombatSoundClip clip, bool loop)
+        private ITacticalCombatNotificationPlayback Play(string path, bool loop)
         {
-            return _playbackAvailable ? Playback?.Invoke(clip, loop) : null;
+            return _playbackAvailable ? Playback?.Invoke(path, loop) : null;
         }
-
-        /// <summary>
-        /// Resolves a typed weapon or unit sound to its addressed notification record.
-        /// </summary>
-        /// <param name="sound">The typed combat sound.</param>
-        /// <returns>The notification message ID.</returns>
-        private static int GetMessageID(TacticalCombatSound sound) =>
-            sound switch
-            {
-                TacticalCombatSound.CapitalLaser => 0,
-                TacticalCombatSound.HeavyWeapon => 1,
-                TacticalCombatSound.CapitalIon => 2,
-                TacticalCombatSound.AllianceFighterLaser => 3,
-                TacticalCombatSound.EmpireFighterLaser => 4,
-                TacticalCombatSound.FighterIon => 5,
-                TacticalCombatSound.TractorEngaged => 6,
-                TacticalCombatSound.TractorReleased => 7,
-                TacticalCombatSound.TargetLocked => 8,
-                TacticalCombatSound.SmallExplosion => 9,
-                TacticalCombatSound.MediumExplosion => 10,
-                TacticalCombatSound.LargeExplosion => 11,
-                TacticalCombatSound.HeavyShieldHit => 12,
-                TacticalCombatSound.LaserShieldHit => 13,
-                TacticalCombatSound.IonShieldHit => 14,
-                TacticalCombatSound.HeavyHullHit => 17,
-                TacticalCombatSound.LaserHullHit => 18,
-                TacticalCombatSound.IonHullHit => 19,
-                TacticalCombatSound.Superlaser => 20,
-                TacticalCombatSound.FighterLaunch => 27,
-                _ => throw new ArgumentOutOfRangeException(nameof(sound)),
-            };
     }
 
     /// <summary>

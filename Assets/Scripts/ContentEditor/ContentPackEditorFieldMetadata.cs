@@ -4,6 +4,8 @@ using System.Linq;
 using System.Xml.Linq;
 using Rebellion.Game;
 using Rebellion.Game.Missions;
+using Rebellion.Game.ShipComponents;
+using Rebellion.Game.Units;
 using UnityEngine;
 
 /// <summary>
@@ -274,12 +276,10 @@ internal static class ContentPackEditorFieldMetadata
             "The base value used by this unit's manufacturing-progress calculation.",
         ["Hyperdrive"] =
             "Controls hyperspace travel duration together with distance and movement rules.",
-        ["HyperdriveCount"] =
-            "The number of hyperdrive systems on each craft. Combat damage can disable them; losing all systems prevents independent retreat. This does not change travel speed.",
         ["Roles"] = "The combat tasks this unit design is intended to perform.",
         ["Role"] = "The combat role assigned to this starfighter design. Choose one role.",
-        ["FormationPriority"] =
-            "Sets a fixed place in the faction's formation order, including when this design is absent. Lower values come first. Leave blank to order present fighter types by role, then type ID.",
+        ["FormationOrder"] =
+            "Orders the design in the faction's initial formations even when it is absent. Lower numbers come first. Without a number, present designs are ordered by combat role and type ID.",
         ["DistanceDivisor"] =
             "Divides travel distance when calculating transit duration. Larger values shorten trips.",
         ["MinTransitTicks"] = "The minimum number of turns for a trip between different sectors.",
@@ -417,6 +417,16 @@ internal static class ContentPackEditorFieldMetadata
             return field.MemberName == "PlanetIconPath" ? "Map image" : "Encyclopedia image";
         if (IsAIDecisionInterval(field))
             return "Decision interval (ticks)";
+        if (
+            field.Group == nameof(CapitalShip.MaximumVelocity)
+            && field.MemberName == nameof(System.Numerics.Vector3.Z)
+        )
+            return "Maximum forward speed";
+        if (
+            field.Group == nameof(CapitalShip.TurnTimeSeconds)
+            && field.MemberName == nameof(ShipTurnTime.Yaw)
+        )
+            return "Full turn time (s)";
 
         string caption = field.MemberName switch
         {
@@ -458,7 +468,6 @@ internal static class ContentPackEditorFieldMetadata
             "IsJediTrainer" => "Can train Force users",
             "SharesPersonnelTravelTimeModifier" => "Share travel modifier with companions",
             "Bombardment" when field.Record.Kind == "Building" => "Bombardment resistance",
-            "TractorBeamnRange" => "Tractor beam range",
             "LeadershipBonusPercent" => "Leadership bonus (%)",
             "PersonnelTravelTimePercent" => "Personnel travel time (%)",
             "NamePoolID" => "Pool ID",
@@ -723,6 +732,24 @@ internal static class ContentPackEditorFieldMetadata
         if (field.IsMedia)
             return "Artwork";
         string member = field.Group;
+        if (field.Record.Kind is nameof(CapitalShip) or nameof(Starfighter))
+        {
+            Type owner = field.ContainerType;
+            if (
+                owner == typeof(Hyperdrive)
+                || owner == typeof(SublightEngine)
+                || member
+                    is nameof(CapitalShip.MaximumVelocity)
+                        or nameof(CapitalShip.TurnTimeSeconds)
+            )
+                return "Movement";
+            if (owner == typeof(ShieldGenerator) || owner == typeof(ShieldArc))
+                return "Durability";
+            if (owner == typeof(StarfighterBay))
+                return "Capacity";
+            if (owner == typeof(WeaponData) || owner == typeof(ProjectileData))
+                return "Weapons";
+        }
         if (field.Record.Kind == "Faction")
         {
             if (field.Container?.Name.LocalName == "Headquarters")
@@ -758,7 +785,7 @@ internal static class ContentPackEditorFieldMetadata
             return "Command and missions";
         if (field.Record.Kind == "CapitalShip" && member is "Roles" or "ShipNamePoolID")
             return "Fleet assignment";
-        if (field.Record.Kind == "Starfighter" && member is "Role" or "FormationPriority")
+        if (field.Record.Kind == "Starfighter" && member is "Role" or "FormationOrder")
             return "Fleet assignment";
         if (field.Record.Kind == "Building" && member == "Upgrades")
             return "Production";
@@ -835,14 +862,6 @@ internal static class ContentPackEditorFieldMetadata
             member.Contains("Weapon", StringComparison.Ordinal)
             || member.Contains("Attack", StringComparison.Ordinal)
             || member.Contains("Bombard", StringComparison.Ordinal)
-            || member
-                is "LaserCannon"
-                    or "IonCannon"
-                    or "Torpedoes"
-                    or "LaserRange"
-                    or "IonRange"
-                    or "TorpedoRange"
-            || member.StartsWith("TractorBeam", StringComparison.Ordinal)
         )
             return "Weapons";
         if (

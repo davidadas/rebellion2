@@ -13,10 +13,10 @@ namespace Rebellion.Tactical
         private const float _quarterTurnComponent = 0.70710677f;
 
         /// <summary>
-        /// Measures the angle above the horizontal ship plane.
+        /// Measures elevation above the tactical horizontal plane.
         /// </summary>
-        /// <param name="delta">The target's displacement in combat space.</param>
-        /// <returns>The elevation in degrees.</returns>
+        /// <param name="delta">The offset from the firing position.</param>
+        /// <returns>The angle in degrees.</returns>
         internal static double GetElevation(Vector3 delta)
         {
             double horizontal = Math.Sqrt((double)delta.X * delta.X + (double)delta.Z * delta.Z);
@@ -24,11 +24,11 @@ namespace Rebellion.Tactical
         }
 
         /// <summary>
-        /// Checks the vertical extent of an authored firing sector.
+        /// Checks whether an elevation lies inside a sector.
         /// </summary>
-        /// <param name="arc">The sector to check.</param>
-        /// <param name="elevation">The elevation in degrees.</param>
-        /// <returns>Whether the elevation is inside the sector boundaries.</returns>
+        /// <param name="arc">The firing sector.</param>
+        /// <param name="elevation">The target elevation in degrees.</param>
+        /// <returns>Whether the sector includes the elevation.</returns>
         internal static bool CoversElevation(FiringArcSector arc, double elevation) =>
             arc != null
             && elevation >= arc.MinElevationDegrees
@@ -67,14 +67,14 @@ namespace Rebellion.Tactical
         }
 
         /// <summary>
-        /// Checks whether this mount can aim at the target.
+        /// Checks the authored coverage or the mount default for the target bearing.
         /// </summary>
-        /// <param name="mount">The installed mount.</param>
-        /// <param name="heading">The firing ship's heading.</param>
-        /// <param name="delta">The target offset from the firing unit.</param>
-        /// <param name="standardArc">The bearing under standard battery rules.</param>
-        /// <param name="isFighter">Whether the firing unit is a squadron.</param>
-        /// <returns>Whether the mount's firing arc includes the target.</returns>
+        /// <param name="mount">The mount attempting to fire.</param>
+        /// <param name="heading">The firing ship heading.</param>
+        /// <param name="delta">The target offset.</param>
+        /// <param name="standardArc">The target bearing under the classic battery rules.</param>
+        /// <param name="isFighter">Whether the firing unit is a fighter squadron.</param>
+        /// <returns>Whether the mount can aim at the target.</returns>
         internal static bool CanAimMount(
             Hardpoint mount,
             Vector3 heading,
@@ -85,39 +85,24 @@ namespace Rebellion.Tactical
         {
             if (mount.HasCustomFiringArc)
                 return IsInFiringArc(mount, heading, delta);
-            if (!mount.Weapon.FiresIndependently)
+            if (!mount.UsesTimedFire)
                 return mount.BatteryArc == standardArc;
 
             TacticalWeaponArc arc = mount.BatteryArc;
             float bearing = mount.FacingDegrees;
             bool defaultFacing = bearing == (int)arc * 90 || !float.IsFinite(bearing);
-            float width = mount.FiringArcDegrees;
-            if (!(width > 0) || !float.IsFinite(width))
-            {
-                if (isFighter)
-                    return true;
-                if (defaultFacing)
-                    return arc == standardArc;
-                width = 90;
-            }
+            if (isFighter)
+                return true;
+            if (defaultFacing)
+                return arc == standardArc;
 
             Vector3 facing = new(heading.X, 0, heading.Z);
             Vector3 right = new(facing.Z, 0, -facing.X);
             Vector3 target = new(delta.X, 0, delta.Z);
             double radians = bearing * Math.PI / 180;
-            Vector3 outward = defaultFacing
-                ? arc switch
-                {
-                    TacticalWeaponArc.Starboard => right,
-                    TacticalWeaponArc.Aft => -facing,
-                    TacticalWeaponArc.Port => -right,
-                    _ => facing,
-                }
-                : (float)Math.Cos(radians) * facing + (float)Math.Sin(radians) * right;
+            Vector3 outward = (float)Math.Cos(radians) * facing + (float)Math.Sin(radians) * right;
             double span = Math.Sqrt((double)outward.LengthSquared() * target.LengthSquared());
-            return span == 0
-                || Vector3.Dot(outward, target)
-                    >= span * Math.Cos(Math.Min(width, 360) * Math.PI / 360);
+            return span == 0 || Vector3.Dot(outward, target) >= span * Math.Cos(Math.PI / 4);
         }
 
         /// <summary>

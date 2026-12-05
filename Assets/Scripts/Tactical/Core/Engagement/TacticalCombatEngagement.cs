@@ -10,6 +10,7 @@ namespace Rebellion.Tactical
     /// </summary>
     public sealed class TacticalCombatEngagement
     {
+        private const float _unarmedMaximumRange = 999999;
         private static readonly HardpointWeaponType[] _attackOrder =
         {
             HardpointWeaponType.IonCannon,
@@ -27,6 +28,10 @@ namespace Rebellion.Tactical
         public float MinimumRange { get; private set; }
         public float MaximumRange { get; private set; }
         public float MovementDistance { get; private set; } = 5;
+        internal float FiringPositionRange =>
+            MaximumRange < _unarmedMaximumRange && MaximumRange >= MinimumRange && MaximumRange > 2
+                ? Math.Max(MinimumRange, MaximumRange - 0.75f) - 2
+                : 0;
 
         /// <summary>
         /// Restores the engagement window that was last calculated during a system update.
@@ -107,7 +112,7 @@ namespace Rebellion.Tactical
                 float fallback = Math.Max(targetRange * 1.2f, 10);
                 MovementDistance = fallback;
                 MinimumRange = fallback;
-                MaximumRange = 999999;
+                MaximumRange = _unarmedMaximumRange;
             }
             if (MaximumRange == 0)
                 MaximumRange = 10;
@@ -129,18 +134,23 @@ namespace Rebellion.Tactical
         {
             double liveRecharge = TacticalCombatFireControl.GetWeaponRecharge(unit);
             float recharge = (float)liveRecharge;
-            if (liveRecharge == 0 || double.IsNaN(liveRecharge))
-                return 0;
             bool fighter = target?.IsFighter ?? targetIsFighter;
             TacticalWeaponArc? selected = TacticalCombatFireControl.GetStrongestArc(unit, fighter);
             if (selected == null)
                 return 0;
             TacticalWeaponArc arc = selected.Value;
+            double independent = TacticalCombatFireControl.GetIndependentAttackRate(
+                unit,
+                arc,
+                fighter
+            );
+            if (liveRecharge == 0 || double.IsNaN(liveRecharge))
+                return independent;
             uint total = unchecked(
                 (uint)(
-                    unit.GetWeaponStrength(arc, HardpointWeaponType.LaserCannon)
-                    + unit.GetWeaponStrength(arc, HardpointWeaponType.IonCannon)
-                    + unit.GetWeaponStrength(arc, HardpointWeaponType.Turbolaser)
+                    unit.GetBatteryWeaponStrength(arc, HardpointWeaponType.LaserCannon)
+                    + unit.GetBatteryWeaponStrength(arc, HardpointWeaponType.IonCannon)
+                    + unit.GetBatteryWeaponStrength(arc, HardpointWeaponType.Turbolaser)
                 )
             );
             if (unit.IsFighter)
@@ -151,7 +161,7 @@ namespace Rebellion.Tactical
             double liveNormalized = (double)total / recharge;
             float normalized = (float)liveNormalized;
             if (!(liveNormalized > 0))
-                return 0;
+                return independent;
             float maneuverRatio = (float)(
                 (double)TacticalCombatMotion.GetManeuverability(unit)
                 / (
@@ -168,7 +178,7 @@ namespace Rebellion.Tactical
             for (int index = 0; index < _attackOrder.Length; index++)
             {
                 HardpointWeaponType weapon = _attackOrder[index];
-                if (unit.GetWeaponStrength(arc, weapon) <= 0)
+                if (unit.GetBatteryWeaponStrength(arc, weapon) <= 0)
                     continue;
                 float value = TacticalCombatFireControl.GetTargetDamage(unit, arc, weapon, fighter);
                 if (fighter && weapon != HardpointWeaponType.IonCannon)
@@ -194,7 +204,7 @@ namespace Rebellion.Tactical
                     }
                 }
             }
-            return (double)damage / normalized;
+            return (double)damage / normalized + independent;
         }
 
         /// <summary>
@@ -215,18 +225,38 @@ namespace Rebellion.Tactical
             for (int index = 0; index < order.Length; index++)
             {
                 HardpointWeaponType weapon = order[index];
-                if (unit.GetWeaponStrength(selected.Value, weapon) == 0)
+                if (unit.GetBatteryWeaponStrength(selected.Value, weapon) == 0)
                     continue;
-                float range = unit.GetWeaponRange(selected.Value, weapon);
+                float range = unit.GetBatteryWeaponRange(selected.Value, weapon);
                 float scalar = TacticalCombatFireControl.GetRangeScalar(weapon, targetIsFighter);
                 float score = (float)(
                     TacticalCombatFireControl.GetWeaponRecharge(unit)
                     * scalar
-                    * unit.GetWeaponStrength(selected.Value, weapon)
+                    * unit.GetBatteryWeaponStrength(selected.Value, weapon)
                 );
                 _weapons.Add(new WeaponRange(range, subtract ? -score : score));
                 _boundaries.Add(range);
             }
+            foreach (CombatUnit.WeaponTimer timer in unit.GetWeaponTimers())
+                if (
+                    timer.Arc == selected.Value
+                    && TacticalCombatShot.ResolveMountedWeapon(
+                        unit,
+                        timer.Arc,
+                        timer.HardpointIndex
+                    )
+                        is { Range: > 0 } weapon
+                    && double.IsFinite(weapon.Range)
+                )
+                {
+                    float score = (float)
+                        TacticalCombatFireControl.GetIndependentAttackRate(weapon, targetIsFighter);
+                    if (!(score > 0))
+                        continue;
+                    float range = (float)Math.Min(weapon.Range, float.MaxValue);
+                    _weapons.Add(new WeaponRange(range, subtract ? -score : score));
+                    _boundaries.Add(range);
+                }
         }
 
         /// <summary>

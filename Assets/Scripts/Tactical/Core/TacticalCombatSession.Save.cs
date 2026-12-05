@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using Rebellion.Game.Combat;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Util.Random;
 using CommandKind = Rebellion.Game.Combat.ActiveBattle.CommandKind;
 
@@ -42,8 +44,8 @@ namespace Rebellion.Tactical
                 StationDeparted = BattleStation?.HasDeparted == true,
                 DirectCommandsSuspended = _directCommandsSuspended,
                 Winner = Winner,
-                Ending = _ending.CaptureState(),
-                Briefing = _briefing.CaptureState(),
+                EndingMillisecondsRemaining = _ending.CaptureRemainingMilliseconds(),
+                Briefing = CaptureBriefingState?.Invoke() ?? _battle.Resume?.Briefing,
                 Selection = Selection.CaptureState(),
                 Notifications = Audio.Notifications.CaptureState(),
                 LatestAttackGroupID = ActiveAttackRun?.Group.ID,
@@ -135,6 +137,7 @@ namespace Rebellion.Tactical
             )
                 return null;
 
+            TacticalCombatShot shot = command.Shot;
             return new()
             {
                 Kind = command.Kind,
@@ -145,11 +148,13 @@ namespace Rebellion.Tactical
                 Append = command.Append,
                 Value = command.Value,
                 Position = command.Position,
-                Weapon = command.Shot.Weapon,
-                FiringArc = command.Shot.Arc,
-                HardpointIndex = command.Shot.HardpointIndex,
-                BatteryMountIndices = command.Shot.BatteryMountIndices,
-                Strength = command.Shot.Strength,
+                Weapon = shot.Weapon,
+                FiringArc = shot.Arc,
+                ComponentID = shot.Mount?.ComponentID,
+                BatteryComponentIDs = shot.BatteryMountIndices is { } indices
+                    ? Array.ConvertAll(indices, index => shot.BatteryHardpoints[index].ComponentID)
+                    : null,
+                Strength = shot.Strength,
                 System = command.Change.System,
                 IsRepair = command.Change.IsRepair,
                 AttackDelay = command.Change.AttackDelay,
@@ -166,16 +171,15 @@ namespace Rebellion.Tactical
         private void RestoreSavedState(ActiveBattle.ResumeState state)
         {
             BattleStation?.ApplySnapshot(state.StationCharge, state.StationDeparted);
-            _briefing.RestoreState(state.Briefing);
             _centers[0] = state.AttackerCenter;
             _centers[1] = state.DefenderCenter;
             _directCommandsSuspended = state.DirectCommandsSuspended;
             Winner = state.Winner;
             _initiallyDockedFighters.AddRange(state.InitiallyDockedFighterIDs.Select(GetUnit));
             _departed.UnionWith(state.DepartedUnitIDs.Select(GetUnit));
-            if (state.Ending != null)
+            if (state.EndingMillisecondsRemaining is { } endingMilliseconds)
             {
-                _ending.RestoreState(state.Ending);
+                _ending.RestoreRemainingMilliseconds(endingMilliseconds);
                 _completionStarted = true;
             }
 
@@ -213,6 +217,7 @@ namespace Rebellion.Tactical
             _pendingAttackOrders.UnionWith(
                 state.PendingAttackGroupIDs.Select(id => _groupsByID[id])
             );
+
             foreach (ActiveBattle.CarrierState carrier in state.Carriers)
                 _carriers[carrier.UnitID].RestoreState(carrier, GetUnit, _recoveries);
             foreach (CombatUnit unit in _units)
@@ -258,15 +263,7 @@ namespace Rebellion.Tactical
                 is CommandKind.Fire
                     or CommandKind.FireWeapon
                     or CommandKind.Hit
-                ? new(
-                    source,
-                    target,
-                    state.Weapon,
-                    state.Strength,
-                    state.FiringArc,
-                    state.HardpointIndex,
-                    state.BatteryMountIndices
-                )
+                ? RestoreShot(state, source, target)
                 : default;
             TacticalSystemEvent change =
                 state.AttackDelay is float attackDelay && state.MovementDelay is float movementDelay
@@ -291,7 +288,61 @@ namespace Rebellion.Tactical
             else
                 QueueCommandAt(state.Iteration, command);
             if (kind is CommandKind.TractorLock or CommandKind.TractorUnlock)
-                _tractorCommandsPending.Add(source);
+                source.TractorCommandPending = true;
+        }
+
+        /// <summary>
+        /// Resolves saved hardpoint identities to the current battery positions of the firing ship.
+        /// </summary>
+        /// <param name="state">The saved firing or impact command.</param>
+        /// <param name="source">The detached ship that fired.</param>
+        /// <param name="target">The unit receiving the discharge.</param>
+        /// <returns>The queued shot using the restored battery's positions.</returns>
+        private static TacticalCombatShot RestoreShot(
+            ActiveBattle.CommandState state,
+            CombatUnit source,
+            CombatUnit target
+        )
+        {
+            int? hardpointIndex =
+                state.ComponentID == null ? null : ResolveIndex(state.ComponentID);
+            if (state.Kind == CommandKind.FireWeapon && hardpointIndex == null)
+                throw new InvalidDataException(
+                    $"Queued weapon fire on '{state.SourceID}' has no hardpoint ID."
+                );
+
+            int[] batteryIndices = null;
+            if (state.BatteryComponentIDs != null)
+            {
+                batteryIndices = Array.ConvertAll(state.BatteryComponentIDs, ResolveIndex);
+                // Participation is indexed by current battery order during firing and impact handling.
+                Array.Sort(batteryIndices);
+            }
+
+            return new(
+                source,
+                target,
+                state.Weapon,
+                state.Strength,
+                state.FiringArc,
+                hardpointIndex,
+                batteryIndices
+            );
+
+            int ResolveIndex(string componentID)
+            {
+                if (source == null)
+                    throw new InvalidDataException(
+                        $"Queued shot has no firing unit '{state.SourceID}'."
+                    );
+
+                (TacticalWeaponArc arc, int index) = source.GetHardpointLocation(componentID);
+                if (arc != state.FiringArc)
+                    throw new InvalidDataException(
+                        $"Queued shot refers to hardpoint '{componentID}' outside its saved battery on '{state.SourceID}'."
+                    );
+                return index;
+            }
         }
     }
 }

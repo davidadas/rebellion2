@@ -1,4 +1,4 @@
-using System;
+using System.Numerics;
 using Rebellion.Content;
 using Rebellion.Game;
 using Rebellion.Game.ShipComponents;
@@ -20,32 +20,24 @@ internal static class TacticalTestData
     /// <returns>The supplied configuration with explicit test rules.</returns>
     internal static GameConfig ConfigureCampaignRules(GameConfig config)
     {
+        config.Combat.SpaceCombat.WithdrawalDistancePercent = 100;
         config.Smuggling.LossPercentByMinimumSupport.TryAdd(0, 0);
-        GameConfig.SpaceCombatSupportConfig support = new();
-        GameConfig.SpaceCombatSupportSideConfig side = new()
+        config.SupportShift.BattleSupport = new()
         {
+            Divisor = 10,
             LeadingFlat = 100,
-            LeadingGapScale = 0,
+            HumanLeadingGapScale = 0,
+            AILeadingGapScaleByDifficulty =
+            {
+                [GameDifficulty.Easy] = 0,
+                [GameDifficulty.Medium] = 0,
+                [GameDifficulty.Hard] = 0,
+            },
             TrailingFlat = 100,
             TrailingGapScale = 0,
             MagnitudeCap = 20,
             SupportThreshold = 101,
         };
-        foreach (
-            GameConfig.SpaceCombatSupportContext context in Enum.GetValues(
-                typeof(GameConfig.SpaceCombatSupportContext)
-            )
-        )
-            support.Profiles.Add(
-                context,
-                new GameConfig.SpaceCombatSupportProfile
-                {
-                    Divisor = 10,
-                    FirstSide = side.CreateCopy(),
-                    SecondSide = side.CreateCopy(),
-                }
-            );
-        config.SupportShift.BattleSupport = support;
         return config;
     }
 
@@ -54,14 +46,16 @@ internal static class TacticalTestData
     /// </summary>
     /// <param name="config">The rules used by the fixture's campaign.</param>
     /// <returns>The test catalog.</returns>
-    internal static GameDataCatalog CreateCatalog(GameConfig config) =>
-        TestGameData.Create(
+    internal static GameDataCatalog CreateCatalog(GameConfig config)
+    {
+        config.Combat.SpaceCombat.WithdrawalDistancePercent = 100;
+        return TestGameData.Create(
             config,
             capitalShips: new[]
             {
-                CreateCapital("ALCS008"),
-                CreateCapital("CSEM006"),
-                CreateCapital(StationTypeID),
+                CreateCapitalTemplate("ALCS008"),
+                CreateCapitalTemplate("CSEM006"),
+                CreateCapitalTemplate(StationTypeID),
             },
             starfighters: new[] { CreateFighter("SFAL02"), CreateFighter("SFEM01") },
             regiments: new[]
@@ -69,8 +63,9 @@ internal static class TacticalTestData
                 new Regiment { TypeID = "REAL001" },
                 new Regiment { TypeID = "REEM001" },
             },
-            tacticalCombat: CreateDefinition()
+            factionThemes: CreateAudio()
         );
+    }
 
     /// <summary>
     /// Creates a factory that binds test unit templates to their tactical rules.
@@ -114,6 +109,26 @@ internal static class TacticalTestData
     }
 
     /// <summary>
+    /// Creates a complete ship template for tests that instantiate units from content.
+    /// </summary>
+    /// <param name="typeID">The test template identifier.</param>
+    /// <returns>The template with its authored equipment and model settings.</returns>
+    private static CapitalShip CreateCapitalTemplate(string typeID)
+    {
+        CapitalShip ship = CreateCapital(typeID);
+        ship.Bounds = new ComponentBounds { Size = Vector3.Zero };
+        ship.MovementCollision = new();
+        ship.Model = new ShipModel { Scale = 0 };
+        if (typeID != StationTypeID)
+            ship.Hyperdrives = new Hyperdrive[]
+            {
+                new() { Rating = 1 },
+                new() { Rating = 2 },
+            };
+        return ship;
+    }
+
+    /// <summary>
     /// Creates an operational squadron that can attach to or deploy from a carrier.
     /// </summary>
     /// <param name="typeID">The test template identifier.</param>
@@ -122,6 +137,8 @@ internal static class TacticalTestData
         new()
         {
             TypeID = typeID,
+            FormationOrder = typeID == "SFEM02" ? 2 : 0,
+            BackupHyperdrive = 0,
             MaxSquadronSize = 6,
             CurrentSquadronSize = 6,
             Hyperdrive = typeID == "SFAL02" ? 1 : 0,
@@ -133,45 +150,37 @@ internal static class TacticalTestData
         };
 
     /// <summary>
-    /// Defines the tactical rules and deployment directions used by the fixture.
+    /// Defines the audio cues exercised by tactical campaign tests.
     /// </summary>
-    /// <returns>Fresh tactical data with no external asset addresses.</returns>
-    internal static TacticalCombatDefinition CreateDefinition() =>
+    /// <returns>The cue bank for the fixture's Empire player.</returns>
+    internal static FactionThemes CreateAudio() =>
+        CreateAudioTheme(
+            new SpaceCombatTheme
+            {
+                VoiceSet = new()
+                {
+                    new()
+                    {
+                        Name = "CrewAbandoningShip",
+                        Variants = new() { "test-personnel-loss" },
+                    },
+                },
+            },
+            "FNEMP1"
+        );
+
+    /// <summary>
+    /// Supplies the cue data through the same faction theme used by an encounter.
+    /// </summary>
+    /// <param name="theme">The combat artwork and cues for the fixture.</param>
+    /// <param name="factionID">The faction that owns the fixture's cue data.</param>
+    /// <returns>The authored faction theme collection.</returns>
+    internal static FactionThemes CreateAudioTheme(
+        SpaceCombatTheme theme,
+        string factionID = "DEFAULT"
+    ) =>
         new()
         {
-            Factions = new()
-            {
-                new()
-                {
-                    FactionInstanceID = "FNALL1",
-                    FactionIndex = 0,
-                    ForwardZ = 1,
-                },
-                new()
-                {
-                    FactionInstanceID = "FNEMP1",
-                    FactionIndex = 1,
-                    ForwardZ = -1,
-                },
-            },
-            Units = new()
-            {
-                new() { UnitTypeID = "ALCS008", BackupHyperdrive = 2 },
-                new() { UnitTypeID = "CSEM006", BackupHyperdrive = 2 },
-                new() { UnitTypeID = StationTypeID, PresentationIndex = 21 },
-                new() { UnitTypeID = "SFAL02", FighterGroup = 0 },
-                new() { UnitTypeID = "SFEM01", FighterGroup = 0 },
-                new() { UnitTypeID = "SFEM02", FighterGroup = 2 },
-            },
-            Notifications = new()
-            {
-                new()
-                {
-                    FactionInstanceID = "FNEMP1",
-                    MessageID = 260,
-                    Variants = new() { new() { Path = "test-personnel-loss" } },
-                },
-            },
-            WithdrawalDistancePercent = 100,
+            new() { FactionInstanceID = factionID, SpaceCombat = theme },
         };
 }

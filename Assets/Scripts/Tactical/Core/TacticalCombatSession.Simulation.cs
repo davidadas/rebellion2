@@ -40,9 +40,9 @@ namespace Rebellion.Tactical
             QueueCommandAt(SystemTime + delay, command);
 
         /// <summary>
-        /// Restores or enqueues a command at an absolute battle tick.
+        /// Schedules a command at the given tactical clock tick.
         /// </summary>
-        /// <param name="time">Battle tick when the command is due.</param>
+        /// <param name="time">Battle clock tick when the command is due.</param>
         /// <param name="command">Command to enqueue.</param>
         private void QueueCommandAt(int time, Command command)
         {
@@ -77,6 +77,52 @@ namespace Rebellion.Tactical
         }
 
         /// <summary>
+        /// Emits each weapon participating in the allocated discharge with its per-projectile strength.
+        /// </summary>
+        /// <param name="shot">The resolved battery discharge.</param>
+        private void FireWeapons(TacticalCombatShot shot)
+        {
+            if (shot.Arc is not TacticalWeaponArc arc)
+            {
+                ShotFired?.Invoke(shot);
+                return;
+            }
+
+            double total = shot.Source.GetBatteryWeaponStrength(arc, shot.Weapon);
+            if (shot.BatteryMountIndices != null)
+            {
+                total = 0;
+                foreach (int index in shot.BatteryMountIndices)
+                    total += shot.GetParticipatingWeapon(index)?.VolleyDamage ?? 0;
+            }
+            if (!(total > 0))
+            {
+                ShotFired?.Invoke(shot);
+                return;
+            }
+
+            IReadOnlyList<Hardpoint> hardpoints = shot.BatteryHardpoints;
+            for (int index = 0; index < hardpoints.Count; index++)
+            {
+                WeaponData weapon = shot.GetParticipatingWeapon(index);
+                if (weapon == null)
+                    continue;
+
+                float strength = (float)(shot.Strength * (weapon.Projectile.Damage / total));
+                ShotFired?.Invoke(
+                    new TacticalCombatShot(
+                        shot.Source,
+                        shot.Target,
+                        shot.Weapon,
+                        strength,
+                        arc,
+                        index
+                    )
+                );
+            }
+        }
+
+        /// <summary>
         /// Queues a component mutation raised by hull damage, ion damage, or damage control.
         /// </summary>
         /// <param name="unit">The affected unit.</param>
@@ -100,36 +146,6 @@ namespace Rebellion.Tactical
             QueueCommand(new Command(CommandKind.Hyperspace, unit));
 
         /// <summary>
-        /// Requests a tractor lock or unlock while allowing only one unresolved tractor command per ship.
-        /// </summary>
-        /// <param name="unit">The tractor source.</param>
-        /// <param name="target">The designated primary target.</param>
-        private void RequestTractorTarget(CombatUnit unit, CombatUnit target)
-        {
-            if (_tractorCommandsPending.Contains(unit) || unit.TractorRange == 0)
-                return;
-            bool valid =
-                target?.IsTargetable == true
-                && TacticalCombatMotion.GetTractorBudget(unit) > 0
-                && TacticalCombatGeometry.GetTractorDistance(unit.Position, target.Position)
-                    <= unit.TractorRange;
-            if (unit.TractorTargetID != null)
-            {
-                if (valid && target.InstanceID == unit.TractorTargetID)
-                    return;
-                _tractorCommandsPending.Add(unit);
-                QueueCommand(
-                    new Command(CommandKind.TractorUnlock, unit, GetUnit(unit.TractorTargetID))
-                );
-            }
-            else if (valid)
-            {
-                _tractorCommandsPending.Add(unit);
-                QueueCommand(new Command(CommandKind.TractorLock, unit, target));
-            }
-        }
-
-        /// <summary>
         /// Advances side countdowns, carrier operations, formation assessments, and unit systems once per second.
         /// </summary>
         private void AdvanceSystems()
@@ -143,6 +159,7 @@ namespace Rebellion.Tactical
             foreach (TacticalCombatGroup group in _groups)
             {
                 group.Refresh(_units, SystemTime);
+                AdvanceGroupOrder(group);
                 if (group.ActiveOrder == TacticalCombatOrder.Recover)
                     AdvanceRecovery(group);
                 group.AttackRun?.Advance(1000);
@@ -188,38 +205,22 @@ namespace Rebellion.Tactical
         }
 
         /// <summary>
-        /// Queues one preferred category target when an explicit attack behavior first finds an eligible candidate.
+        /// Evaluates the group's order during the systems tick after preparing current candidates.
         /// </summary>
-        private void AdvanceAttackOrders()
+        /// <param name="group">The active group in battle registration order.</param>
+        private void AdvanceGroupOrder(TacticalCombatGroup group)
         {
-            _completedAttackOrders.Clear();
-            foreach (TacticalCombatGroup group in _pendingAttackOrders)
+            if (_pendingAttackOrders.Contains(group))
             {
                 CombatUnit target = _targeting.SelectBehaviorTarget(group);
-                if (target == null)
-                    continue;
-                SetTarget(group, target);
-                _completedAttackOrders.Add(group);
+                if (target != null)
+                {
+                    SetTarget(group, target);
+                    _pendingAttackOrders.Remove(group);
+                }
             }
-            foreach (TacticalCombatGroup group in _completedAttackOrders)
-                _pendingAttackOrders.Remove(group);
-        }
-
-        /// <summary>
-        /// Orders tactical object roots by unsigned registration identity.
-        /// </summary>
-        /// <param name="first">The first registered unit.</param>
-        /// <param name="second">The second registered unit.</param>
-        /// <returns>The unsigned registration comparison.</returns>
-        private static int CompareUnits(CombatUnit first, CombatUnit second) =>
-            unchecked((uint)first.Index).CompareTo(unchecked((uint)second.Index));
-
-        /// <summary>
-        /// Resolves each newly activated maneuver once using the preceding frame's opposing center.
-        /// </summary>
-        private void AdvanceManeuvers()
-        {
-            foreach (TacticalCombatGroup group in _pendingManeuvers)
+            else if (_pendingManeuvers.Remove(group))
+            {
                 if (
                     Navigation.TryGetManeuver(
                         group,
@@ -231,8 +232,17 @@ namespace Rebellion.Tactical
                     SetWaypoint(group, point);
                 else
                     SetOrder(group, TacticalCombatOrder.None);
-            _pendingManeuvers.Clear();
+            }
         }
+
+        /// <summary>
+        /// Orders tactical object roots by unsigned registration identity.
+        /// </summary>
+        /// <param name="first">The first registered unit.</param>
+        /// <param name="second">The second registered unit.</param>
+        /// <returns>The unsigned registration comparison.</returns>
+        private static int CompareUnits(CombatUnit first, CombatUnit second) =>
+            unchecked((uint)first.Index).CompareTo(unchecked((uint)second.Index));
 
         /// <summary>
         /// Captures active side centers in battle registration order for the following frame's maneuvers.
@@ -263,8 +273,6 @@ namespace Rebellion.Tactical
         /// <param name="elapsedMilliseconds">The elapsed movement interval.</param>
         private void AdvanceMovement(float elapsedMilliseconds)
         {
-            AdvanceAttackOrders();
-            AdvanceManeuvers();
             foreach (TacticalCombatGroup group in _groups)
                 group.Advance(
                     elapsedMilliseconds,
@@ -548,7 +556,7 @@ namespace Rebellion.Tactical
         /// Applies one queued mutation after resolving its current participation guards.
         /// </summary>
         /// <param name="command">The due command.</param>
-        /// <param name="dueMilliseconds">Due time for independently scheduled weapon commands.</param>
+        /// <param name="dueMilliseconds">Scheduled time for a command on the independent weapon clock.</param>
         private void ApplyCommand(Command command, double dueMilliseconds = 0)
         {
             CombatUnit source = command.Source;
@@ -607,7 +615,7 @@ namespace Rebellion.Tactical
                         else if (command.Kind == CommandKind.Formation)
                             commanded.ApplyFormation((TacticalCombatFormationKind)command.Value);
                         else if (command.Kind == CommandKind.Waypoint)
-                            commanded.ApplyWaypoint(command.Position, command.Append);
+                            commanded.ApplyWaypoint(command.Position, command.Append, Navigation);
                         else
                             commanded.RemoveWaypoint(command.Position, false);
                     }
@@ -646,16 +654,20 @@ namespace Rebellion.Tactical
                     )
                     {
                         if (command.Kind == CommandKind.Target)
-                            command.Group.ApplyTarget(target, command.Append);
+                        {
+                            registered.ApplyTarget(target, command.Append, command.Position);
+                            if (!command.Append && HasCategoryAttackOrder(registered))
+                                _pendingAttackOrders.Add(registered);
+                        }
                         else
-                            command.Group.RemoveTarget(target, false);
+                            registered.RemoveTarget(target, false);
                     }
                     break;
                 case CommandKind.Fire:
                     if (IsActiveDisplayObject(source) && IsActiveDisplayObject(target))
                     {
                         Audio.EnqueueFiringSound(command.Shot, GetSide(source.Side).FactionIndex);
-                        ShotFired?.Invoke(command.Shot);
+                        FireWeapons(command.Shot);
                     }
                     break;
                 case CommandKind.FireWeapon:
@@ -679,7 +691,8 @@ namespace Rebellion.Tactical
                                     command.Position - target.Position
                                 )
                                 : TacticalWeaponArc.Forward,
-                            useAuthoredDamage: command.Shot.IsIndependentFire
+                            useAuthoredDamage: command.Shot.IsTimedFire,
+                            shot: command.Shot
                         );
                         RefreshTractorContribution(target);
                         if (impact == TacticalCombatImpactKind.Destroyed)
@@ -687,44 +700,7 @@ namespace Rebellion.Tactical
                     }
                     break;
                 case CommandKind.System:
-                    TacticalSystemEvent change = command.Change;
-                    if (change.Kind == TacticalSystemEventKind.Disruption)
-                    {
-                        if (change.AttackDelay.HasValue && change.MovementDelay.HasValue)
-                            source.ApplyDisruption(
-                                change.AttackDelay.Value,
-                                change.MovementDelay.Value
-                            );
-                        for (int arc = 0; arc < 4; arc++)
-                            if ((change.DischargedArcMask & (1 << arc)) != 0)
-                                source.ClearBattery((TacticalWeaponArc)arc);
-                    }
-                    else
-                    {
-                        TacticalCombatDamage.ApplyComponentEvent(
-                            source,
-                            change.System,
-                            change.IsRepair
-                        );
-                        if (
-                            !change.IsRepair
-                            && change.System == TacticalShipSystem.TractorBeam
-                            && source.TractorTargetID != null
-                            && TacticalCombatMotion.GetTractorBudget(source) == 0
-                        )
-                        {
-                            _tractorCommandsPending.Add(source);
-                            QueueCommand(
-                                new Command(
-                                    CommandKind.TractorUnlock,
-                                    source,
-                                    GetUnit(source.TractorTargetID)
-                                )
-                            );
-                        }
-                    }
-                    RefreshTractorContribution(source);
-                    SystemChanged?.Invoke(source, change);
+                    ApplySystemChange(source, command.Change);
                     break;
                 case CommandKind.Launch:
                     if (
@@ -760,15 +736,10 @@ namespace Rebellion.Tactical
                     }
                     break;
                 case CommandKind.TractorLock:
-                    _tractorCommandsPending.Remove(source);
-                    if (IsActiveDisplayObject(source) && IsActiveDisplayObject(target))
-                        ApplyTractorLock(source, target);
+                    ApplyTractorLock(source, target);
                     break;
                 case CommandKind.TractorUnlock:
-                    _tractorCommandsPending.Remove(source);
-                    source.TractorTargetID = null;
-                    if (target != null)
-                        ApplyTractorUnlock(source, target);
+                    ApplyTractorUnlock(source, target);
                     break;
                 case CommandKind.Hyperspace:
                     if (!IsActiveDisplayObject(source))

@@ -5,12 +5,55 @@ using System.Linq;
 using NUnit.Framework;
 using Rebellion.Content;
 using Rebellion.Game.Units;
+using Rebellion.Util.Serialization;
 
 namespace Rebellion.Tests.Content
 {
     [TestFixture]
     public sealed class GameDataCatalogTests
     {
+        [TestCase(
+            "<Hardpoints><Hardpoint><Targetable>true</Targetable></Hardpoint></Hardpoints>",
+            "ComponentID"
+        )]
+        [TestCase(
+            "<StarfighterBay ComponentID='ventral'><LaunchPaths><LaunchPath PathName='missing'/></LaunchPaths></StarfighterBay>",
+            "unknown flight path 'missing'"
+        )]
+        [TestCase(
+            "<SublightEngine ComponentID='left'><DestructionEffect>MissingEffect</DestructionEffect></SublightEngine>",
+            "unknown effect 'MissingEffect'"
+        )]
+        [TestCase(
+            "<ShieldGenerator ComponentID='bow'><Capacity>10</Capacity><Arcs><Arc Facing='Forward'><Capacity>5</Capacity></Arc></Arcs></ShieldGenerator>",
+            "distinct, nonnegative directional ratings"
+        )]
+        [TestCase(
+            "<Hardpoints><Hardpoint ComponentID='bow'><Banks><Bank/></Banks></Hardpoint></Hardpoints>",
+            "empty or repeated BankID"
+        )]
+        [TestCase(
+            "<Hardpoints><Hardpoint ComponentID='bow'><Banks><Bank BankID='laser'/><Bank BankID='laser'/></Banks></Hardpoint></Hardpoints>",
+            "repeated BankID 'laser'"
+        )]
+        public void Create_InvalidCombatEquipment_ReportsTheShipAndInvalidSetting(
+            string equipment,
+            string expected
+        )
+        {
+            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(
+                "<CapitalShip><TypeID>authored-ship</TypeID><Components>"
+                    + equipment
+                    + "</Components></CapitalShip>"
+            );
+
+            InvalidDataException error = Assert.Throws<InvalidDataException>(() =>
+                TestGameData.Create(capitalShips: new[] { ship })
+            );
+            StringAssert.Contains("authored-ship", error.Message);
+            StringAssert.Contains(expected, error.Message);
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void BindOfficerDefinitions_MatchingTemplate_RestoresAuthoredProtection(
@@ -268,9 +311,7 @@ namespace Rebellion.Tests.Content
         {
             GameDataCatalog source = TacticalTestData.CreateCatalog(TestConfig.Create());
             CapitalShip template = source.CapitalShips.First(ship =>
-                source.TacticalCombat.Units.Any(unit =>
-                    unit.UnitTypeID == ship.TypeID && unit.BackupHyperdrive > 0
-                )
+                ship.GetHyperdriveRating(1) > 0
             );
             CapitalShip[] supplied = { template };
             GameDataCatalog derived = new(
@@ -312,46 +353,66 @@ namespace Rebellion.Tests.Content
         }
 
         [Test]
-        public void Constructor_SharedLegacyTemplates_KeepsEachCatalogsEquipmentDefaults()
+        public void BindStarfighterContent_LoadedSquadron_RebindsArtworkAndKeepsSavedEquipment()
         {
-            CapitalShip ship = TacticalTestData.CreateCapital("capital");
-            Starfighter fighter = TacticalTestData.CreateFighter("fighter");
-            CapitalShip[] ships = { ship };
-            Starfighter[] fighters = { fighter };
-
-            GameDataCatalog first = CreateCatalog(2, 3, 12);
-            GameDataCatalog second = CreateCatalog(4, 5, 24);
-
-            Assert.AreEqual(2, first.CapitalShips.Single().GetHyperdriveRating(1));
-            Assert.AreEqual(4, second.CapitalShips.Single().GetHyperdriveRating(1));
-            Assert.AreEqual(12, first.CapitalShips.Single().PhysicalGeometry.HullWidth);
-            Assert.AreEqual(24, second.CapitalShips.Single().PhysicalGeometry.HullWidth);
-            Assert.AreEqual(3, first.Starfighters.Single().BackupHyperdrive);
-            Assert.AreEqual(5, second.Starfighters.Single().BackupHyperdrive);
-            Assert.AreSame(ship, ships.Single());
-            Assert.AreSame(fighter, fighters.Single());
-            Assert.Zero(ship.GetHyperdriveRating(1));
-            Assert.IsNull(ship.PhysicalGeometry);
-            Assert.Zero(fighter.BackupHyperdrive);
-
-            GameDataCatalog CreateCatalog(int shipDrive, int fighterDrive, float hullWidth) =>
-                TestGameData.Create(
-                    capitalShips: ships,
-                    starfighters: fighters,
-                    tacticalCombat: new TacticalCombatDefinition
+            Starfighter template = SerializationHelper.Deserialize<Starfighter>(
+                "<Starfighter><TypeID>fighter</TypeID><FormationOrder>2</FormationOrder>"
+                    + "<HyperspaceStagger>3</HyperspaceStagger>"
+                    + "<Components><Hyperdrive><Rating>1</Rating></Hyperdrive>"
+                    + "<Hyperdrive><Rating>3</Rating></Hyperdrive></Components>"
+                    + "<Model><ModelPath>Pack/Models/fighter</ModelPath>"
+                    + "<BurningEffect>FighterFire</BurningEffect>"
+                    + "<BreakupModelPath>Pack/Models/fighter-breakup</BreakupModelPath>"
+                    + "<DestructionEffect>FighterExplosion</DestructionEffect>"
+                    + "<Far><SpritePaths><String>Pack/Sprites/far</String></SpritePaths></Far></Model>"
+                    + "</Starfighter>"
+            );
+            Starfighter loaded = new()
+            {
+                TypeID = template.TypeID,
+                FormationOrder = 1,
+                Hyperdrive = 2,
+                BackupHyperdrive = 4,
+            };
+            GameDataCatalog catalog = TestGameData.Create(
+                starfighters: new[] { template },
+                factionThemes: TacticalTestData.CreateAudioTheme(
+                    new SpaceCombatTheme
                     {
-                        Units =
+                        Effects = new()
                         {
                             new()
                             {
-                                UnitTypeID = ship.TypeID,
-                                BackupHyperdrive = shipDrive,
-                                HullWidth = hullWidth,
+                                EffectID = "FighterFire",
+                                ModelPath = "Pack/Models/fighter-fire",
                             },
-                            new() { UnitTypeID = fighter.TypeID, BackupHyperdrive = fighterDrive },
+                            new()
+                            {
+                                EffectID = "FighterExplosion",
+                                FramePaths = new() { "Pack/Effects/fighter-explosion" },
+                            },
                         },
                     }
-                );
+                )
+            );
+
+            catalog.BindStarfighterContent(new[] { loaded });
+
+            Assert.AreEqual(1, loaded.FormationOrder);
+            Assert.AreEqual(4, loaded.BackupHyperdrive);
+            Assert.AreEqual(3, loaded.HyperspaceStagger);
+            Assert.AreEqual(3, ((Starfighter)loaded.CreateCopy()).HyperspaceStagger);
+            Assert.AreEqual("Pack/Models/fighter", loaded.Model.ModelPath);
+            Assert.AreEqual("FighterFire", loaded.Model.BurningEffect);
+            Assert.AreEqual("Pack/Models/fighter-breakup", loaded.Model.BreakupModelPath);
+            Assert.AreEqual("FighterExplosion", loaded.Model.DestructionEffect);
+            CollectionAssert.AreEqual(template.Model.Far.SpritePaths, loaded.Model.Far.SpritePaths);
+            Assert.AreNotSame(template.Model, loaded.Model);
+            Assert.AreNotSame(template.Model.Far.SpritePaths, loaded.Model.Far.SpritePaths);
+            string saved = SerializationHelper.Serialize(loaded);
+            StringAssert.Contains("<FormationOrder>1</FormationOrder>", saved);
+            StringAssert.DoesNotContain("<Model>", saved);
+            StringAssert.DoesNotContain("<HyperspaceStagger>", saved);
         }
 
         /// <summary>

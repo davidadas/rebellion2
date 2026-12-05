@@ -15,6 +15,7 @@ using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.SceneGraph;
 using Rebellion.Tactical;
+using Rebellion.UI.SceneUI.TacticalCombat;
 using Rebellion.Util.Random;
 using SystemRandomProvider = global::Rebellion.Util.Random.SystemRandomProvider;
 using Vector3 = global::System.Numerics.Vector3;
@@ -4420,7 +4421,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void BeginTacticalCombat_SixteenMatchingFighters_SplitsLeadingHalvesInBucketOrder()
+        public void BeginTacticalCombat_SixteenMatchingFighters_PreservesLeadersWhenSplittingBuckets()
         {
             (GameRoot game, SpaceCombatCommands commands, CapitalShip attacker) =
                 CreateTacticalEncounter();
@@ -4453,31 +4454,31 @@ namespace Rebellion.Tests.Gameplay
             {
                 new[]
                 {
-                    "split-fighter-13",
+                    "split-fighter-1",
                     "split-fighter-14",
                     "split-fighter-15",
                     "split-fighter-16",
                 },
                 new[]
                 {
-                    "split-fighter-5",
-                    "split-fighter-6",
+                    "split-fighter-2",
                     "split-fighter-7",
                     "split-fighter-8",
+                    "split-fighter-9",
                 },
                 new[]
                 {
-                    "split-fighter-9",
                     "split-fighter-10",
                     "split-fighter-11",
                     "split-fighter-12",
+                    "split-fighter-13",
                 },
                 new[]
                 {
-                    "split-fighter-1",
-                    "split-fighter-2",
                     "split-fighter-3",
                     "split-fighter-4",
+                    "split-fighter-5",
+                    "split-fighter-6",
                 },
             };
             Assert.AreEqual(expected.Length, groups.Length);
@@ -4506,7 +4507,14 @@ namespace Rebellion.Tests.Gameplay
                     $"first-{index}",
                     "SFEM01"
                 );
-            CreateDeploymentFighter(game, planet, attacker.OwnerInstanceID, "third", "SFEM02");
+            CreateDeploymentFighter(
+                game,
+                planet,
+                attacker.OwnerInstanceID,
+                "third",
+                "SFEM02",
+                tacticalFormationSlot: 2
+            );
 
             TacticalCombatSession battle = commands.BeginTacticalCombat();
 
@@ -4525,7 +4533,7 @@ namespace Rebellion.Tests.Gameplay
                     .Select(group => group.ID)
             );
             CollectionAssert.AreEqual(
-                new[] { "first-5", "first-6", "first-7", "first-8" },
+                new[] { "first-1", "first-6", "first-7", "first-8" },
                 groups[0].Members.Select(unit => unit.InstanceID)
             );
             CollectionAssert.AreEqual(
@@ -4533,10 +4541,10 @@ namespace Rebellion.Tests.Gameplay
                 groups[1].Members.Select(unit => unit.InstanceID)
             );
             CollectionAssert.AreEqual(
-                new[] { "first-1", "first-2", "first-3", "first-4" },
+                new[] { "first-2", "first-3", "first-4", "first-5" },
                 groups[2].Members.Select(unit => unit.InstanceID)
             );
-            Assert.AreEqual("first-5", groups[0].PrimaryMember.InstanceID);
+            Assert.AreEqual("first-1", groups[0].PrimaryMember.InstanceID);
             Assert.AreEqual(0, groups[0].Formation.Position.X);
         }
 
@@ -4761,17 +4769,13 @@ namespace Rebellion.Tests.Gameplay
             TacticalCombatSession battle = commands.BeginTacticalCombat();
             CombatUnit victim = battle.GetUnit(attacker.InstanceID);
             CombatUnit shooter = battle.Units.Single(unit => unit.Side != battle.PlayerSide);
-            string personnelClip = battle
-                .Definition.Notifications.Single(message =>
-                    message.MessageID == 260
-                    && message.FactionInstanceID == attacker.OwnerInstanceID
-                )
-                .Variants.Single()
-                .Path;
+            string personnelClip = battle.Audio.ClipPaths.Single(clip =>
+                clip == "test-personnel-loss"
+            );
             int reports = 0;
             battle.Audio.Playback = (clip, _) =>
             {
-                if (clip.Path == personnelClip)
+                if (clip == personnelClip)
                     reports++;
                 return null;
             };
@@ -4819,7 +4823,7 @@ namespace Rebellion.Tests.Gameplay
                 weaponStrength,
                 unit.GetWeaponStrength(TacticalWeaponArc.Forward, HardpointWeaponType.Turbolaser)
             );
-            Assert.AreEqual(2, unit.GetBatteryHardpoints(TacticalWeaponArc.Forward).Count);
+            Assert.AreEqual(2, unit.GetHardpointsFacing(TacticalWeaponArc.Forward).Count);
         }
 
         [Test]
@@ -4828,7 +4832,10 @@ namespace Rebellion.Tests.Gameplay
             (GameRoot game, SpaceCombatCommands commands, CapitalShip attacker) =
                 CreateTacticalEncounter();
             attacker.TypeID = "custom-ship";
-            attacker.PhysicalGeometry = new CapitalShipGeometry { CollisionRadius = 7 };
+            attacker.MovementCollision = new MovementCollision
+            {
+                Cylinder = new MovementCollisionCylinder { Diameter = 14 },
+            };
 
             Assert.IsTrue(commands.CanTakeCommand);
             TacticalCombatSession session = commands.BeginTacticalCombat();
@@ -5166,12 +5173,43 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void CompleteTacticalCombat_DisabledHardpoint_PersistsHealthForCampaignRepair()
+        {
+            (_, SpaceCombatCommands commands, CapitalShip attacker) = CreateTacticalEncounter();
+            Hardpoint turret = attacker.GetHardpoints().First();
+            turret.ComponentID = "bow-turret";
+            turret.Health = 10;
+            TacticalCombatSession battle = commands.BeginTacticalCombat();
+            CapitalShip detachedShip = (CapitalShip)battle.GetUnit(attacker.InstanceID).Unit;
+            detachedShip
+                .GetHardpoints()
+                .Single(mount => mount.ComponentID == turret.ComponentID)
+                .CurrentHealth = 0;
+            battle.Units.Single(unit => unit.Side != battle.PlayerSide).Status =
+                CombatUnitStatus.Destroyed;
+
+            for (int frame = 0; frame < 6000 && !battle.IsComplete; frame++)
+                battle.Advance(50);
+
+            Assert.IsTrue(battle.IsComplete);
+            Assert.IsNull(turret.CurrentHealth);
+            commands.CompleteTacticalCombat(battle);
+            Assert.AreEqual(0, turret.CurrentHealth);
+            Assert.That(attacker.NextRepairTick, Is.GreaterThan(0));
+        }
+
+        [Test]
         public void CompleteTacticalCombat_DriveRepairedDuringBattle_MovesRepairedSurvivorWithFleet()
         {
             (GameRoot game, SpaceCombatCommands commands, CapitalShip attacker) =
                 CreateTacticalEncounter();
             (Planet destination, _) = CreatePlanet(game, "repair-withdrawal-home", "FNEMP1");
             Fleet fleet = attacker.GetParentOfType<Fleet>();
+            attacker.Hyperdrives = new[]
+            {
+                new Hyperdrive { Rating = attacker.Hyperdrive },
+                new Hyperdrive { Rating = 2 },
+            };
             CapitalShip companion = (CapitalShip)attacker.CreateCopy();
             companion.InstanceID = "mobile-companion";
             game.AttachNode(companion, fleet);
@@ -5667,7 +5705,8 @@ namespace Rebellion.Tests.Gameplay
             Planet planet,
             string ownerID,
             string instanceID,
-            string typeID
+            string typeID,
+            int tacticalFormationSlot = 0
         )
         {
             game.AttachNode(
@@ -5675,6 +5714,7 @@ namespace Rebellion.Tests.Gameplay
                 {
                     InstanceID = instanceID,
                     TypeID = typeID,
+                    FormationOrder = tacticalFormationSlot,
                     OwnerInstanceID = ownerID,
                     ManufacturingStatus = ManufacturingStatus.Complete,
                     MaxSquadronSize = 12,
@@ -5701,8 +5741,8 @@ namespace Rebellion.Tests.Gameplay
             GameRoot game = TestGame.Create(
                 TacticalTestData.ConfigureCampaignRules(TestConfig.Create())
             );
-            game.GetFactions().Add(new Faction { InstanceID = "FNEMP1" });
             game.GetFactions().Add(new Faction { InstanceID = "FNALL1" });
+            game.GetFactions().Add(new Faction { InstanceID = "FNEMP1" });
             game.Summary.PlayerFactionID = "FNEMP1";
             game.Random = new SystemRandomProvider(42);
             game.SetFactionController("FNEMP1", "player1", PlayerControllerType.Human);
@@ -5737,7 +5777,7 @@ namespace Rebellion.Tests.Gameplay
             SpaceCombatQueries queries = new(game, movementQueries);
             TacticalCombatFactory factory = new(
                 game,
-                TacticalTestData.CreateDefinition(),
+                TacticalTestData.CreateAudio().GetCombatCues,
                 queries,
                 TacticalCombatPlanner.Attach,
                 () => new LinearCongruentialRandomProvider(42)
@@ -6504,6 +6544,7 @@ namespace Rebellion.Tests.Gameplay
 
                 void AttachTrace()
                 {
+                    TacticalCombatBriefingSequence.Attach(battle);
                     battle.Audio.NotificationRequested += (messageID, loop) =>
                         cues.Add($"cue {frame} {battle.SystemTime} {messageID} {loop}");
                     battle.ShotFired += shot =>
@@ -6512,7 +6553,7 @@ namespace Rebellion.Tests.Gameplay
                                 $"shot {frame} {battle.SystemTime} {shot.Source.InstanceID} {shot.Target.InstanceID} {GetTraceWeapon(shot.Weapon)} {shot.Strength:R} {shot.ImpactDelay}"
                             )
                         );
-                    battle.ImpactApplied += (unit, weapon, kind) =>
+                    battle.ImpactApplied += (unit, weapon, kind, _) =>
                         trace.Add(
                             $"impact {frame} {battle.SystemTime} {unit.InstanceID} {GetTraceWeapon(weapon)} {kind}"
                         );

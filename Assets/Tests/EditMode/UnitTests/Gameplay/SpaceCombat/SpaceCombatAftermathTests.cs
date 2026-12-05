@@ -25,10 +25,8 @@ namespace Rebellion.Tests.Gameplay
         private CapitalShip _lostShip;
         private SpaceCombatResult _result;
 
-        private GameConfig.SpaceCombatSupportProfile Profile =>
-            _game.Config.SupportShift.BattleSupport.Profiles[
-                GameConfig.SpaceCombatSupportContext.FirstFactionEasy
-            ];
+        private GameConfig.SpaceCombatSupportConfig BattleSupport =>
+            _game.Config.SupportShift.BattleSupport;
 
         /// <summary>
         /// Creates a connected campaign with equal remaining forces and one accepted destruction.
@@ -56,10 +54,6 @@ namespace Rebellion.Tests.Gameplay
                         Settings = new FactionSettings { BattleLossLoyaltyDivisor = 80 },
                     }
                 );
-            GameConfig.SpaceCombatSupportProfile profile = Profile;
-            profile.Divisor = 10;
-            profile.FirstSide = CreateSide();
-            profile.SecondSide = CreateSide();
             _sector = new PlanetSector { InstanceID = "battle-sector" };
             _game.AttachNode(_sector, _game.Galaxy);
             _planet = AddPlanet("battle", _sector);
@@ -143,7 +137,7 @@ namespace Rebellion.Tests.Gameplay
         [Test]
         public void HandleResults_CurrentMilitaryRoster_WeightsLossesAfterOrdinaryReactions()
         {
-            Profile.FirstSide.LeadingGapScale = 100;
+            BattleSupport.HumanLeadingGapScale = 100;
             RecordCombatLoss(new CapitalShip { OwnerInstanceID = _firstID, UprisingDefense = 20 });
             using IDisposable reaction = _session.Results.Subscribe<SpaceCombatResult>(_ =>
                 AddShip("late-survivor", _firstID, 2000)
@@ -180,7 +174,7 @@ namespace Rebellion.Tests.Gameplay
         [Test]
         public void HandleResults_ComparisonSupportAtThreshold_ExcludesPlanetWithoutSuppressingLoyalty()
         {
-            Profile.SecondSide.SupportThreshold = 30;
+            BattleSupport.SupportThreshold = 30;
 
             List<GameResult> results = Publish();
 
@@ -293,7 +287,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void BeginTacticalCombat_MissingSupportProfile_RejectsBeforeDeployment()
+        public void BeginTacticalCombat_MissingSupportSettings_RejectsBeforeDeployment()
         {
             SpaceCombatCommands commands = CreatePendingEncounter();
             _game.Config.SupportShift.BattleSupport = null;
@@ -302,7 +296,7 @@ namespace Rebellion.Tests.Gameplay
                 commands.BeginTacticalCombat()
             );
 
-            StringAssert.Contains("support profile", error.Message);
+            StringAssert.Contains("battle support settings", error.Message);
             Assert.IsNull(commands.ActiveTacticalCombat);
             Assert.IsTrue(commands.HasPendingDecision);
             Assert.AreEqual(50, _firstOfficer.Loyalty);
@@ -418,20 +412,5 @@ namespace Rebellion.Tests.Gameplay
             _game.AttachNode(officer, _planet);
             return officer;
         }
-
-        /// <summary>
-        /// Creates a flat-weight profile for observable campaign aftermath assertions.
-        /// </summary>
-        /// <returns>The complete authored calculation inputs.</returns>
-        private static GameConfig.SpaceCombatSupportSideConfig CreateSide() =>
-            new()
-            {
-                LeadingFlat = 100,
-                LeadingGapScale = 0,
-                TrailingFlat = 100,
-                TrailingGapScale = 0,
-                MagnitudeCap = 20,
-                SupportThreshold = 101,
-            };
     }
 }

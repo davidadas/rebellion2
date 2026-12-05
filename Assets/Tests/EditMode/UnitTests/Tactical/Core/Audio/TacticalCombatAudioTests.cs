@@ -3,6 +3,9 @@ using System.Collections.Generic;
 using NUnit.Framework;
 using Rebellion.Content;
 using Rebellion.Game.Combat;
+using Rebellion.Game.Results;
+using Rebellion.Game.ShipComponents;
+using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.Tactical;
 using Rebellion.Util.Random;
@@ -15,15 +18,15 @@ namespace Rebellion.Tests.Tactical.Audio
         [Test]
         public void Restore_NamedSound_RebindsByNameAfterSoundBankIsReordered()
         {
-            TacticalCombatSoundDefinition bow = new()
+            TacticalCombatCue bow = new()
             {
                 Name = "bow-gun",
-                Variants = new() { new() { Path = "test/bow-laser" } },
+                Variants = new() { "test/bow-laser" },
             };
-            TacticalCombatSoundDefinition stern = new()
+            TacticalCombatCue stern = new()
             {
                 Name = "stern-gun",
-                Variants = new() { new() { Path = "test/stern-laser" } },
+                Variants = new() { "test/stern-laser" },
             };
             using TacticalCombatAudio before = new(
                 new[] { bow, stern },
@@ -41,7 +44,7 @@ namespace Rebellion.Tests.Tactical.Audio
             List<string> played = new();
             after.Playback = (clip, loop) =>
             {
-                played.Add(clip.Path);
+                played.Add(clip);
                 return new Playback(100, loop, () => 0);
             };
             after.Notifications.RestoreState(
@@ -50,6 +53,53 @@ namespace Rebellion.Tests.Tactical.Audio
             after.Update();
 
             CollectionAssert.AreEqual(new[] { "test/bow-laser" }, played);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Enqueue_ProjectileImpact_PlaysTheSoundForTheHitSurface(bool grouped)
+        {
+            CapitalShip ship = TacticalTestData.CreateCapital("ship");
+            Hardpoint mount = ship.GetHardpoints().Find(item => item.FacingDegrees == 0);
+            mount.GroupID = grouped ? "forward" : null;
+            mount.Weapon.Projectile.ShieldImpactSound = "shield-ping";
+            mount.Weapon.Projectile.HullImpactSound = "armor-crunch";
+            CombatUnit source = TacticalCombatDeployment.CreateUnit(ship, CombatSide.Attacker, 1);
+            TacticalCombatShot shot = new(
+                source,
+                null,
+                HardpointWeaponType.Turbolaser,
+                10,
+                TacticalWeaponArc.Forward,
+                hardpointIndex: grouped ? null : 0
+            );
+            using TacticalCombatAudio audio = new(
+                new TacticalCombatCue[]
+                {
+                    new()
+                    {
+                        Name = "shield-ping",
+                        Variants = new() { "shield-clip" },
+                    },
+                    new()
+                    {
+                        Name = "armor-crunch",
+                        Variants = new() { "hull-clip" },
+                    },
+                },
+                new SystemRandomProvider(42)
+            );
+            List<string> played = new();
+            audio.Playback = (path, _) =>
+            {
+                played.Add(path);
+                return null;
+            };
+
+            audio.EnqueueImpactSound(shot, TacticalCombatSound.HeavyShieldHit);
+            audio.EnqueueImpactSound(shot, TacticalCombatSound.HeavyHullHit);
+
+            CollectionAssert.AreEqual(new[] { "shield-clip", "hull-clip" }, played);
         }
 
         [Test]
@@ -114,7 +164,7 @@ namespace Rebellion.Tests.Tactical.Audio
         {
             SystemRandomProvider random = new(42);
             Harness harness = new(random, 4, 100);
-            TacticalCombatSoundClip selected = null;
+            string selected = null;
             harness.Audio.Playback = (clip, _) =>
             {
                 selected = clip;
@@ -122,7 +172,7 @@ namespace Rebellion.Tests.Tactical.Audio
             };
             harness.Audio.Enqueue(TacticalCombatSound.CapitalLaser);
             Assert.IsNotNull(selected);
-            StringAssert.StartsWith("clip-", selected.Path);
+            StringAssert.StartsWith("clip-", selected);
         }
 
         [TestCase(TacticalCombatSound.HeavyHullHit, 17)]
@@ -136,14 +186,13 @@ namespace Rebellion.Tests.Tactical.Audio
         )
         {
             TacticalCombatAudio audio = new(
-                Array.Empty<TacticalCombatSoundDefinition>(),
-                new SystemRandomProvider(42),
-                new[] { CreateMessage(messageID, null, "addressed") }
+                new[] { CreateMessage(messageID, "addressed") },
+                new SystemRandomProvider(42)
             );
             string selected = null;
             audio.Playback = (clip, _) =>
             {
-                selected = clip.Path;
+                selected = clip;
                 return null;
             };
             audio.Enqueue(sound);
@@ -153,23 +202,52 @@ namespace Rebellion.Tests.Tactical.Audio
         [Test]
         public void Constructor_FactionBanks_SelectsOnlyThePlayerFaction()
         {
-            TacticalCombatAudio audio = new(
-                Array.Empty<TacticalCombatSoundDefinition>(),
-                new SystemRandomProvider(42),
-                new[]
+            FactionThemes themes = new()
+            {
+                new()
                 {
-                    CreateMessage(32, "FNALL1", "alliance"),
-                    CreateMessage(32, "FNEMP1", "empire"),
+                    FactionInstanceID = "FNALL1",
+                    SpaceCombat = new()
+                    {
+                        VoiceSet = new()
+                        {
+                            new()
+                            {
+                                Name = "FleetReady",
+                                Variants = new() { "alliance" },
+                            },
+                        },
+                    },
                 },
-                "FNEMP1"
+                new()
+                {
+                    FactionInstanceID = "FNEMP1",
+                    SpaceCombat = new()
+                    {
+                        VoiceSet = new()
+                        {
+                            new()
+                            {
+                                Name = "FleetReady",
+                                Variants = new() { "empire" },
+                            },
+                        },
+                    },
+                },
+            };
+            using TacticalCombatAudio audio = new(
+                themes.GetCombatCues("FNEMP1", 1),
+                new SystemRandomProvider(42)
             );
             string selected = null;
             audio.Playback = (clip, _) =>
             {
-                selected = clip.Path;
+                selected = clip;
                 return null;
             };
             audio.Notifications.Enqueue(32);
+            Assert.IsNull(selected);
+            audio.Notifications.Enqueue(154);
             Assert.AreEqual("empire", selected);
         }
 
@@ -177,9 +255,8 @@ namespace Rebellion.Tests.Tactical.Audio
         public void Update_PlaybackUnavailable_DoesNotReserveSyntheticDuration()
         {
             TacticalCombatAudio audio = new(
-                Array.Empty<TacticalCombatSoundDefinition>(),
-                new SystemRandomProvider(42),
-                new[] { CreateMessage(32, null, "voice") }
+                new[] { CreateMessage(32, "voice") },
+                new SystemRandomProvider(42)
             );
             int requested = 0;
             audio.Playback = (_, _) =>
@@ -268,22 +345,16 @@ namespace Rebellion.Tests.Tactical.Audio
         }
 
         /// <summary>
-        /// Creates one addressed notification bank for an optional faction.
+        /// Creates a numbered cue with one clip.
         /// </summary>
         /// <param name="messageID">The addressed message.</param>
-        /// <param name="faction">The selected faction, or null for shared sounds.</param>
         /// <param name="path">The synthetic clip address.</param>
         /// <returns>The authored message record.</returns>
-        private static TacticalCombatNotificationDefinition CreateMessage(
-            int messageID,
-            string faction,
-            string path
-        ) =>
+        private static TacticalCombatCue CreateMessage(int messageID, string path) =>
             new()
             {
                 MessageID = messageID,
-                FactionInstanceID = faction,
-                Variants = new() { new() { Path = path } },
+                Variants = new() { path },
             };
 
         private sealed class Harness
@@ -302,15 +373,15 @@ namespace Rebellion.Tests.Tactical.Audio
             public Harness(IRandomNumberProvider random, int count, float duration)
             {
                 _duration = duration;
-                List<TacticalCombatSoundClip> clips = new();
+                List<string> clips = new();
                 for (int index = 0; index < count; index++)
-                    clips.Add(new() { Path = "clip-" + index });
+                    clips.Add("clip-" + index);
                 Audio = new TacticalCombatAudio(
                     new[]
                     {
-                        new TacticalCombatSoundDefinition
+                        new TacticalCombatCue
                         {
-                            Kind = TacticalCombatSound.CapitalLaser,
+                            MessageID = (int)TacticalCombatSound.CapitalLaser,
                             Variants = clips,
                         },
                     },
@@ -328,10 +399,7 @@ namespace Rebellion.Tests.Tactical.Audio
             /// <param name="clip">The selected clip.</param>
             /// <param name="loop">Whether the playback repeats.</param>
             /// <returns>The owned playback state.</returns>
-            private ITacticalCombatNotificationPlayback Play(
-                TacticalCombatSoundClip clip,
-                bool loop
-            )
+            private ITacticalCombatNotificationPlayback Play(string clip, bool loop)
             {
                 Playback playback = new(_duration, loop, () => Now);
                 Playbacks.Add(playback);

@@ -31,8 +31,6 @@ namespace Rebellion.Game.ShipComponents
             }
         }
 
-        public float FiringArcDegrees { get; set; }
-
         /// <summary>
         /// The mount's authored coverage. An omitted arc uses the standard coverage for the weapon.
         /// </summary>
@@ -61,10 +59,9 @@ namespace Rebellion.Game.ShipComponents
         public List<WeaponData> Banks { get; set; }
 
         /// <summary>
-        /// The first bank used by existing combat callers and by the legacy Weapon element.
+        /// The first bank used by existing combat callers.
         /// </summary>
-        [PersistableIgnore]
-        public WeaponData Weapon
+        internal WeaponData Weapon
         {
             get => Banks is { Count: > 0 } ? Banks[0] : null;
             set
@@ -81,14 +78,21 @@ namespace Rebellion.Game.ShipComponents
         /// <summary>
         /// The group assigned by the ship's authored hardpoint layout. Null denotes a standalone mount.
         /// </summary>
-        [PersistableIgnore]
-        public int? GroupIndex { get; set; }
+        internal string GroupID { get; set; }
+
+        internal bool UsesTimedFire =>
+            Weapon?.RandomCooldownSeconds is { Min: not null } or { Max: not null }
+            && Weapon?.WeaponType
+                is HardpointWeaponType.LaserCannon
+                    or HardpointWeaponType.Turbolaser
+                    or HardpointWeaponType.IonCannon
+                    or HardpointWeaponType.MissileLauncher
+                    or HardpointWeaponType.TorpedoLauncher;
 
         /// <summary>
         /// The ship-relative battery selected by the mount's facing.
         /// </summary>
-        [PersistableIgnore]
-        public TacticalWeaponArc BatteryArc { get; private set; }
+        internal TacticalWeaponArc BatteryArc { get; private set; }
 
         /// <summary>
         /// Whether this mount overrides its ordinary firing coverage.
@@ -111,10 +115,10 @@ namespace Rebellion.Game.ShipComponents
         }
 
         /// <summary>
-        /// Checks whether the authored sector equals its standard coverage.
+        /// Checks whether an explicit sector matches the mount default.
         /// </summary>
-        /// <param name="sector">The authored firing sector.</param>
-        /// <returns>Whether the sector uses the default firing coverage.</returns>
+        /// <param name="sector">The authored sector.</param>
+        /// <returns>Whether the sector uses standard coverage.</returns>
         private bool MatchesStandardFiringArc(FiringArcSector sector)
         {
             if (
@@ -132,25 +136,21 @@ namespace Rebellion.Game.ShipComponents
         }
 
         /// <summary>
-        /// Gets the standard sector relative to the mount.
+        /// Gets the default azimuth for the mount or its battery.
         /// </summary>
-        /// <returns>The sector's starting angle and width in degrees.</returns>
+        /// <returns>The mount-relative start and sweep in degrees.</returns>
         private (float Start, float Sweep) GetStandardFiringAngles()
         {
-            bool independent = Weapon?.FiresIndependently == true;
-            float sweep =
-                independent && FiringArcDegrees > 0 && float.IsFinite(FiringArcDegrees)
-                    ? Math.Min(FiringArcDegrees, 360)
-                    : 90;
-            float center = independent ? 0 : (int)BatteryArc * 90 - FacingDegrees;
-            return (NormalizeDegrees(center - sweep / 2), sweep);
+            bool timed = UsesTimedFire;
+            float center = timed ? 0 : (int)BatteryArc * 90 - FacingDegrees;
+            return (NormalizeDegrees(center - 45), 90);
         }
 
         /// <summary>
-        /// Wraps a bearing to one full turn.
+        /// Wraps a yaw angle into one clockwise turn.
         /// </summary>
         /// <param name="value">The angle in degrees.</param>
-        /// <returns>The normalized bearing.</returns>
+        /// <returns>The angle in the range from zero inclusive to 360 exclusive.</returns>
         private static float NormalizeDegrees(float value)
         {
             float angle = value % 360;
@@ -166,14 +166,13 @@ namespace Rebellion.Game.ShipComponents
             Hardpoint copy = new Hardpoint
             {
                 FacingDegrees = FacingDegrees,
-                FiringArcDegrees = FiringArcDegrees,
                 FiringArcs = FiringArcs?.ConvertAll(sector => sector.CreateCopy()),
                 YawPivot = YawPivot?.CreateCopy(),
                 PitchPivot = PitchPivot?.CreateCopy(),
                 Targeting = Targeting?.CreateCopy(),
                 Muzzles = Muzzles == null ? null : new List<string>(Muzzles),
                 Banks = Banks?.ConvertAll(bank => bank.CreateCopy()),
-                GroupIndex = GroupIndex,
+                GroupID = GroupID,
             };
             CopyComponentStateTo(copy);
             return copy;
@@ -226,7 +225,7 @@ namespace Rebellion.Game.ShipComponents
         public float SpeedDegreesPerSecond { get; set; }
 
         /// <summary>
-        /// Copies the pivot's limits and speed.
+        /// Copies the turret pivot settings.
         /// </summary>
         /// <returns>The independent copy.</returns>
         internal TurretPivot CreateCopy() => (TurretPivot)MemberwiseClone();
@@ -251,7 +250,7 @@ namespace Rebellion.Game.ShipComponents
         public float? IdleResetDelaySeconds { get; set; }
 
         /// <summary>
-        /// Copies the authored aiming fields and idle timing.
+        /// Copies the turret targeting settings.
         /// </summary>
         /// <returns>The independent copy.</returns>
         internal TurretTargeting CreateCopy() => (TurretTargeting)MemberwiseClone();
@@ -268,7 +267,6 @@ namespace Rebellion.Game.ShipComponents
         IonCannon,
         MissileLauncher,
         TorpedoLauncher,
-        TractorBeam,
     }
 
     public enum WeaponTargetClass
@@ -283,6 +281,12 @@ namespace Rebellion.Game.ShipComponents
     [PersistableObject]
     public sealed class WeaponData
     {
+        /// <summary>
+        /// The stable key for this bank within its hardpoint.
+        /// </summary>
+        [PersistableAttribute]
+        public string BankID { get; set; }
+
         public HardpointWeaponType WeaponType { get; set; }
 
         /// <summary>
@@ -290,20 +294,21 @@ namespace Rebellion.Game.ShipComponents
         /// </summary>
         public double Range { get; set; }
         public string FiringSound { get; set; }
+
+        /// <summary>
+        /// The ordered muzzle sets fired by this bank. Each step names muzzles on the containing hardpoint.
+        /// </summary>
+        public List<WeaponFireStep> FiringSequence { get; set; }
+
         public float FireIntervalSeconds { get; set; }
         public int ShotsPerVolley { get; set; } = 1;
 
-        /// <summary>
-        /// Firing mode carried by legacy weapon data.
-        /// </summary>
-        public bool? FireIndependently { get; set; }
         public CooldownRange RandomCooldownSeconds { get; set; }
 
         /// <summary>
-        /// The lower bound used by existing combat callers and older XML.
+        /// The lower bound used by combat callers.
         /// </summary>
-        [PersistableIgnore]
-        public double? MinCooldownSeconds
+        internal double? MinCooldownSeconds
         {
             get => RandomCooldownSeconds?.Min;
             set
@@ -317,10 +322,9 @@ namespace Rebellion.Game.ShipComponents
         }
 
         /// <summary>
-        /// The upper bound used by existing combat callers and older XML.
+        /// The upper bound used by combat callers.
         /// </summary>
-        [PersistableIgnore]
-        public double? MaxCooldownSeconds
+        internal double? MaxCooldownSeconds
         {
             get => RandomCooldownSeconds?.Max;
             set
@@ -340,20 +344,6 @@ namespace Rebellion.Game.ShipComponents
         internal double VolleyDamage => (Projectile?.Damage ?? 0) * VolleyShots;
 
         /// <summary>
-        /// Whether the mounted weapon fires on its own timer.
-        /// </summary>
-        [PersistableIgnore]
-        public bool FiresIndependently =>
-            WeaponType switch
-            {
-                HardpointWeaponType.MissileLauncher or HardpointWeaponType.TorpedoLauncher => true,
-                HardpointWeaponType.LaserCannon
-                or HardpointWeaponType.Turbolaser
-                or HardpointWeaponType.IonCannon => FireIndependently == true,
-                _ => false,
-            };
-
-        /// <summary>
         /// Creates an independent copy of the authored weapon data.
         /// </summary>
         /// <returns>The copied weapon data.</returns>
@@ -361,18 +351,36 @@ namespace Rebellion.Game.ShipComponents
         {
             return new WeaponData
             {
+                BankID = BankID,
                 WeaponType = WeaponType,
                 Range = Range,
                 FiringSound = FiringSound,
+                FiringSequence = FiringSequence?.ConvertAll(step => step.CreateCopy()),
                 FireIntervalSeconds = FireIntervalSeconds,
                 ShotsPerVolley = ShotsPerVolley,
-                FireIndependently = FireIndependently,
                 RandomCooldownSeconds = RandomCooldownSeconds?.CreateCopy(),
                 Accuracy = Accuracy,
                 AccuracyByTarget = AccuracyByTarget == null ? null : new(AccuracyByTarget),
                 Projectile = Projectile?.CreateCopy(),
             };
         }
+    }
+
+    /// <summary>
+    /// A set of muzzle nodes that fire together in one step of a bank's sequence.
+    /// </summary>
+    [PersistableObject(Name = "Step")]
+    public sealed class WeaponFireStep
+    {
+        [PersistableCollectionItem(Name = "Muzzle")]
+        public List<string> Muzzles { get; set; } = new();
+
+        /// <summary>
+        /// Copies the ordered muzzle references.
+        /// </summary>
+        /// <returns>The independent firing step.</returns>
+        internal WeaponFireStep CreateCopy() =>
+            new() { Muzzles = Muzzles == null ? null : new List<string>(Muzzles) };
     }
 
     /// <summary>
@@ -388,7 +396,7 @@ namespace Rebellion.Game.ShipComponents
         public double? Max { get; set; }
 
         /// <summary>
-        /// Copies the authored cooldown bounds.
+        /// Copies the cooldown bounds.
         /// </summary>
         /// <returns>The independent copy.</returns>
         internal CooldownRange CreateCopy() => (CooldownRange)MemberwiseClone();
@@ -420,7 +428,10 @@ namespace Rebellion.Game.ShipComponents
         public float Width { get; set; }
         public float EffectDurationSeconds { get; set; }
         public string ColorHex { get; set; }
-        public string ImpactSound { get; set; }
+        public string ModelPath { get; set; }
+        public string TrailEffect { get; set; }
+        public string ShieldImpactSound { get; set; }
+        public string HullImpactSound { get; set; }
         public string ShieldImpactEffect { get; set; }
         public string HullImpactEffect { get; set; }
         public ProjectileShockwave Shockwave { get; set; }
@@ -456,7 +467,7 @@ namespace Rebellion.Game.ShipComponents
         public double Subsystem { get; set; } = 1;
 
         /// <summary>
-        /// Copies the projectile's damage factors.
+        /// Copies the damage factors.
         /// </summary>
         /// <returns>The independent copy.</returns>
         internal ProjectileDamageFactors CreateCopy() => (ProjectileDamageFactors)MemberwiseClone();
@@ -481,7 +492,7 @@ namespace Rebellion.Game.ShipComponents
         public string DamageType { get; set; }
 
         /// <summary>
-        /// Copies the projectile's shockwave settings.
+        /// Copies the shockwave settings.
         /// </summary>
         /// <returns>The independent copy.</returns>
         internal ProjectileShockwave CreateCopy() => (ProjectileShockwave)MemberwiseClone();

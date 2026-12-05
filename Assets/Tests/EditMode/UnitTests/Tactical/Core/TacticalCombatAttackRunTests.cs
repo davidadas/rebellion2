@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using NUnit.Framework;
-using Rebellion.Content;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Results;
 using Rebellion.Game.Units;
@@ -412,12 +411,7 @@ namespace Rebellion.Tests.Tactical
                 CombatSide.Attacker,
                 100,
                 new SystemRandomProvider(42),
-                TacticalCombatPlanner.Attach,
-                new TacticalCombatDefinition
-                {
-                    AttackRunSuccessMoviePath = "Pack/Videos/success",
-                    AttackRunFailureMoviePath = "Pack/Videos/failure",
-                }
+                TacticalCombatPlanner.Attach
             );
             session.SetOrder(group, TacticalCombatOrder.AttackBattleStation);
             for (int index = 0; index < 100 && session.ActiveAttackRun == null; index++)

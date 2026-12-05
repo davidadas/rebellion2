@@ -312,24 +312,6 @@ namespace Rebellion.Tests.Tactical
         }
 
         [Test]
-        public void QueueObject_MultiSelectionAndFullCategories_AssignsIndividualTargets()
-        {
-            Encounter encounter = Create(9);
-            SelectMultiple(encounter);
-            encounter.Selection.QueueObject(encounter.Enemy);
-
-            encounter.Selection.ProcessPendingCommands();
-
-            TacticalCombatGroup first = encounter.Session.GetRequestedGroup(encounter.Friendly[0]);
-            TacticalCombatGroup second = encounter.Session.GetRequestedGroup(encounter.Friendly[1]);
-            Assert.AreNotSame(first, second);
-            Assert.AreEqual(TacticalCombatGroupKind.Command, first.Kind);
-            CollectionAssert.AreEqual(new[] { encounter.Enemy }, first.RequestedTargets);
-            CollectionAssert.AreEqual(new[] { encounter.Enemy }, second.RequestedTargets);
-            Assert.AreEqual(TacticalCombatSelectionKind.SingleObject, encounter.Selection.Kind);
-        }
-
-        [Test]
         public void QueueWaypoint_ExtendedRoute_TogglesRequestedPointWithoutApplyingIt()
         {
             Encounter encounter = Create();
@@ -822,16 +804,13 @@ namespace Rebellion.Tests.Tactical
                         new TacticalCombatGroup(1000300, new[] { SecondEnemy }, -Vector3.UnitZ)
                     );
                 }
-                TacticalCombatDefinition definition = new();
+                SpaceCombatTheme theme = new();
                 for (int message = 21; message < 286; message++)
-                    definition.Notifications.Add(
-                        new TacticalCombatNotificationDefinition
+                    theme.SoundEffects.Add(
+                        new TacticalCombatCue
                         {
                             MessageID = message,
-                            Variants = new List<TacticalCombatSoundClip>
-                            {
-                                new() { Path = message.ToString() },
-                            },
+                            Variants = new() { message.ToString() },
                         }
                     );
                 Session = new TacticalCombatSession(
@@ -843,12 +822,12 @@ namespace Rebellion.Tests.Tactical
                     100,
                     Random,
                     TacticalCombatPlanner.Attach,
-                    definition,
+                    TacticalTestData.CreateAudioTheme(theme).GetCombatCues,
                     presentationClock: () => 0
                 );
                 Session.Audio.Playback = (clip, loop) =>
                 {
-                    Playback playback = new(clip.Path, loop);
+                    Playback playback = new(clip, loop);
                     Playbacks.Add(playback);
                     return playback;
                 };

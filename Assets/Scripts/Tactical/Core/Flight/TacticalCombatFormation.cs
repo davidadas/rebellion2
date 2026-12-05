@@ -389,7 +389,8 @@ namespace Rebellion.Tactical
                     elapsedMilliseconds,
                     out float turn
                 );
-                RotateOffsets(turn);
+                if (Kind == TacticalCombatFormationKind.Line)
+                    RotateOffsets(turn);
             }
             else if (Velocity == Vector3.Zero)
                 Velocity = Vector3.UnitY;

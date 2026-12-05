@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using NUnit.Framework;
 using Rebellion.Tactical;
+using Rebellion.UI.SceneUI.TacticalCombat;
 
 namespace Rebellion.Tests.Tactical
 {

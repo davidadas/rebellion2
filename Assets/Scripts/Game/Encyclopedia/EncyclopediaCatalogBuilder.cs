@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using Rebellion.Game.Galaxy;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
 
@@ -12,6 +14,14 @@ namespace Rebellion.Game.Encyclopedia
     /// </summary>
     public sealed class EncyclopediaCatalogBuilder
     {
+        private static readonly TacticalWeaponArc[] _weaponDisplayOrder =
+        {
+            TacticalWeaponArc.Forward,
+            TacticalWeaponArc.Aft,
+            TacticalWeaponArc.Port,
+            TacticalWeaponArc.Starboard,
+        };
+
         /// <summary>
         /// Builds the encyclopedia catalog from authored entries and static game data.
         /// </summary>
@@ -194,7 +204,7 @@ namespace Rebellion.Game.Encyclopedia
                 OwnerInstanceID = owner,
                 ImagePath = entity.EncyclopediaImagePath,
                 BackgroundImagePath = GetArtworkBackground(entity, owner, defaultBackground),
-                Stats = CloneStats(entity.EncyclopediaStats),
+                Stats = CloneStats(entity.EncyclopediaStats, entity),
                 Description = GetEncyclopediaDescription(entity),
             };
         }
@@ -290,8 +300,12 @@ namespace Rebellion.Game.Encyclopedia
         /// Creates copies of encyclopedia stat rows.
         /// </summary>
         /// <param name="stats">The stat rows to copy.</param>
+        /// <param name="ship">The source ship when a row reads its installed weapons.</param>
         /// <returns>The copied stat rows.</returns>
-        private static List<EncyclopediaEntryStat> CloneStats(List<EncyclopediaEntryStat> stats)
+        private static List<EncyclopediaEntryStat> CloneStats(
+            List<EncyclopediaEntryStat> stats,
+            BaseGameEntity ship = null
+        )
         {
             List<EncyclopediaEntryStat> clonedStats = new List<EncyclopediaEntryStat>();
             if (stats == null)
@@ -303,11 +317,44 @@ namespace Rebellion.Game.Encyclopedia
                     continue;
 
                 clonedStats.Add(
-                    new EncyclopediaEntryStat { Label = stat.Label, Value = stat.Value }
+                    new EncyclopediaEntryStat
+                    {
+                        Label = stat.Label,
+                        Value = stat.WeaponType is { } weaponType
+                            ? GetWeaponStatValue(ship, weaponType) ?? stat.Value
+                            : stat.Value,
+                    }
                 );
             }
 
             return clonedStats;
         }
+
+        /// <summary>
+        /// Formats the weapon rating from the ship design's installed armament.
+        /// </summary>
+        /// <param name="source">The ship or squadron supplying the armament.</param>
+        /// <param name="weapon">The weapon type displayed in the encyclopedia.</param>
+        /// <returns>The weapon rating, when the source supports that row.</returns>
+        private static string GetWeaponStatValue(
+            BaseGameEntity source,
+            HardpointWeaponType weapon
+        ) =>
+            source switch
+            {
+                CapitalShip ship => string.Join(
+                    "\t\t",
+                    _weaponDisplayOrder.Select(arc =>
+                        ship.GetWeaponStrength(weapon, arc).ToString(CultureInfo.InvariantCulture)
+                    )
+                ),
+                Starfighter fighter when weapon == HardpointWeaponType.LaserCannon =>
+                    fighter.LaserCannon.ToString(CultureInfo.InvariantCulture),
+                Starfighter fighter when weapon == HardpointWeaponType.IonCannon =>
+                    fighter.IonCannon.ToString(CultureInfo.InvariantCulture),
+                Starfighter fighter when weapon == HardpointWeaponType.TorpedoLauncher =>
+                    fighter.Torpedoes.ToString(CultureInfo.InvariantCulture),
+                _ => null,
+            };
     }
 }
