@@ -827,6 +827,30 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public void Render_ConfirmationArtworkOnly_UsesBuiltInBackground()
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find(ContentEditorContentSections.ConfirmationWindowPageKey));
+            ChooseInterfaceElement("Background image (shared)");
+            Texture builtIn =
+                view.GetComponentInChildren<ConfirmationDialogView>().BackgroundArtwork.texture;
+            Assert.That(builtIn, Is.Not.Null);
+            TMP_Dropdown panels = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfacePanel");
+            int artwork = panels.options.FindIndex(option => option.text == "Artwork only");
+            Assert.That(artwork, Is.GreaterThanOrEqualTo(0));
+
+            panels.value = artwork;
+
+            RawImage preview = view
+                .transform.Find("InterfaceWorkspace/Canvas/ArtworkSlot/Artwork")
+                .GetComponent<RawImage>();
+            Assert.That(preview.enabled, Is.True);
+            Assert.That(preview.texture, Is.SameAs(builtIn));
+        }
+
+        [Test]
         public void Render_ConfirmationWindow_ExposesEditableArtworkStates()
         {
             ContentEditorNavigation navigation = new();

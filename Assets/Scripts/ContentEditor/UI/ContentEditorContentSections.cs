@@ -127,7 +127,10 @@ internal static class ContentEditorContentSections
         && _factionCutsceneMembers.Contains(field.MemberName)
             ? CutscenesSection
         : field.Record.Kind == nameof(FactionTheme)
-        && field.Group == nameof(FactionTheme.ConfirmDialogTheme)
+        && (
+            field.Group == nameof(FactionTheme.ConfirmDialogTheme)
+            || field.MemberName == nameof(FactionTheme.SavedGameSlotIconImagePath)
+        )
             ? "Advanced"
         : neutral
             ? IsFactionInterfaceField(field, neutral: true) ? "Interfaces"

@@ -1201,12 +1201,12 @@ public sealed partial class ContentEditorFormView
         else
         {
             artworkWindowPreview.Clear();
-            Texture2D texture =
-                selected?.IsMedia == true ? ResolveArtworkTexture(selected)
-                : GetInterfaceSharedControl(interfaceElements[interfaceElementIndex])?.Image
-                    is RawImage sharedImage
-                    ? sharedImage.texture as Texture2D
-                : null;
+            Texture2D texture = selected?.IsMedia == true ? ResolveArtworkTexture(selected) : null;
+            texture ??=
+                (
+                    GetInterfaceSharedControl(interfaceElements[interfaceElementIndex])?.Image
+                    as RawImage
+                )?.texture as Texture2D;
             interfaceAssetPreview.texture = texture;
             interfaceAssetPreview.enabled = texture != null;
             if (texture != null)
