@@ -1611,25 +1611,17 @@ namespace Rebellion.Util.Serialization
                     typeof(PersistableMemberAttribute),
                     true
                 );
-                bool hasIgnoreAttribute = member.IsDefined(
-                    typeof(PersistableIgnoreAttribute),
-                    true
-                );
+                var ignore = member.GetCustomAttribute<PersistableIgnoreAttribute>();
+                bool isIgnored =
+                    ignore != null && (operationType == OperationType.Write || ignore.OnRead);
                 bool hasAlternativePersistableAttribute = member.IsDefined(
                     typeof(PersistableAttributeAttribute),
                     true
                 );
 
-                if (operationType == OperationType.Write)
-                {
-                    return (isInstanceField || isInstanceProperty)
-                        && (isPublicField || isPublicProperty || hasPersistableAttribute)
-                        && !hasIgnoreAttribute
-                        && !hasAlternativePersistableAttribute;
-                }
-
                 return (isInstanceField || isInstanceProperty)
                     && (isPublicField || isPublicProperty || hasPersistableAttribute)
+                    && !isIgnored
                     && !hasAlternativePersistableAttribute;
             }
 
@@ -1778,19 +1770,13 @@ namespace Rebellion.Util.Serialization
                     typeof(PersistableAttributeAttribute),
                     true
                 );
-                bool hasIgnoreAttribute = member.IsDefined(
-                    typeof(PersistableIgnoreAttribute),
-                    true
-                );
+                var ignore = member.GetCustomAttribute<PersistableIgnoreAttribute>();
+                bool isIgnored =
+                    ignore != null && (operationType == OperationType.Write || ignore.OnRead);
 
-                if (operationType == OperationType.Write)
-                {
-                    return (isInstanceField || isInstanceProperty)
-                        && hasPersistableAttribute
-                        && !hasIgnoreAttribute;
-                }
-
-                return (isInstanceField || isInstanceProperty) && hasPersistableAttribute;
+                return (isInstanceField || isInstanceProperty)
+                    && hasPersistableAttribute
+                    && !isIgnored;
             }
 
             IEnumerable<MemberInfo> fields = classType

@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Xml;
 using NUnit.Framework;
 using Rebellion.Game;
 using Rebellion.Game.Results;
@@ -27,13 +26,38 @@ namespace Rebellion.Tests.Gameplay
             CollectionAssert.AreEqual(GetResolvedShipHulls(first), GetResolvedShipHulls(second));
         }
 
+        [Test]
+        public void Resolve_ExistingWeaponDamage_ReducesFireAndExportsNewSystemDamage()
+        {
+            CapitalShip attacker = CreateShip("attacker", 100, 100);
+            CapitalShip target = CreatePassiveTarget("target", 1000);
+            attacker.WeaponRecharge = 20;
+            attacker.SystemDamage.Weapons = 2;
+            target.SystemDamage.TractorBeam = 1;
+
+            SpaceCombatResult result = ResolveSingleStep(
+                CreateConfig(),
+                new[] { attacker },
+                Array.Empty<Starfighter>(),
+                new[] { target },
+                Array.Empty<Starfighter>(),
+                random: new FixedCombatRNG(75)
+            );
+
+            ShipDamageResult damage = result.ShipDamage.Single(item => item.Ship == target);
+            Assert.That(damage.HullAfter, Is.GreaterThan(980).And.LessThan(1000));
+            Assert.AreEqual(1, damage.SystemDamage.TractorBeam);
+            Assert.AreEqual(1, damage.SystemDamage.Weapons);
+            Assert.AreEqual(0, target.SystemDamage.Weapons);
+        }
+
         [TestCase(false, 0, false)]
         [TestCase(false, 1, true)]
         [TestCase(false, 2, true)]
         [TestCase(true, 0, false)]
         [TestCase(true, 1, true)]
         [TestCase(true, 2, true)]
-        public void Resolve_UnitHyperdriveCount_ControlsWithdrawal(
+        public void Resolve_InstalledHyperdrives_ControlWithdrawal(
             bool starfighter,
             int count,
             bool withdraws
@@ -41,9 +65,13 @@ namespace Rebellion.Tests.Gameplay
         {
             CapitalShip opponent = CreatePassiveTarget("opponent", 100);
             CapitalShip ship = CreatePassiveTarget("target", 100);
-            ship.HyperdriveCount = count;
+            ship.Hyperdrives = Enumerable
+                .Range(0, count)
+                .Select(_ => new Hyperdrive { Rating = 80 })
+                .ToArray();
             Starfighter fighter = CreateFighter("target", 12, 0);
-            fighter.HyperdriveCount = count;
+            fighter.Hyperdrive = count > 0 ? 60 : 0;
+            fighter.BackupHyperdrive = count > 1 ? 130 : 0;
             ISceneNode target = starfighter ? fighter : ship;
 
             SpaceCombatResult result = Resolve(
@@ -495,7 +523,7 @@ namespace Rebellion.Tests.Gameplay
                 .Select(index => new Starfighter
                 {
                     TypeID = "configured-type-" + index,
-                    FormationPriority = index,
+                    FormationOrder = index,
                     ManufacturingFactionInstanceIDs = new List<string> { "test-faction" },
                 })
                 .ToArray();
@@ -682,10 +710,8 @@ namespace Rebellion.Tests.Gameplay
                 GetShipOutcome(result, defender).HullAfter
             );
             Assert.AreEqual(
-                attackerHasInitiative
-                    ? SpaceCombatResult.BattleOutcome.Attacker
-                    : SpaceCombatResult.BattleOutcome.Defender,
-                result.Winner
+                attackerHasInitiative ? CombatSide.Attacker : CombatSide.Defender,
+                result.WinningSide
             );
             Assert.AreEqual(1, result.IterationsCompleted);
         }
@@ -1089,12 +1115,9 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(0, GetShipOutcome(result, defender).HullAfter);
         }
 
-        [TestCase(false, 1)]
-        [TestCase(true, 4096)]
-        public void Resolve_LegacyIterationLimit_ContinuesBeyond4096Iterations(
-            bool reverseSides,
-            int legacyLimit
-        )
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Resolve_ProgressingBattle_ContinuesBeyond4096Iterations(bool reverseSides)
         {
             CapitalShip attacker = CreateShip("attacker", hull: 100, weaponStrength: 1);
             attacker.MaxShieldStrength = 100;
@@ -1102,15 +1125,6 @@ namespace Rebellion.Tests.Gameplay
             CapitalShip defender = CreateShip("defender", hull: 6000, weaponStrength: 1);
             GameConfig.SpaceCombatConfig config = CreateConfig();
             config.AutoResolveStagnationIterations = 8000;
-            XmlDocument document = new XmlDocument();
-            document.LoadXml(SerializationHelper.Serialize(config));
-            XmlElement limit = document.CreateElement("AutoResolveMaximumIterations");
-            limit.InnerText = legacyLimit.ToString();
-            document.DocumentElement.AppendChild(limit);
-            config = SerializationHelper.Deserialize<GameConfig.SpaceCombatConfig>(
-                document.OuterXml
-            );
-
             SpaceCombatResult result = Resolve(
                 config,
                 new[] { reverseSides ? defender : attacker },
@@ -1124,10 +1138,8 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(0, GetShipOutcome(result, defender).HullAfter);
             Assert.AreEqual(100, GetShipOutcome(result, attacker).HullAfter);
             Assert.AreEqual(
-                reverseSides
-                    ? SpaceCombatResult.BattleOutcome.Defender
-                    : SpaceCombatResult.BattleOutcome.Attacker,
-                result.Winner
+                reverseSides ? CombatSide.Defender : CombatSide.Attacker,
+                result.WinningSide
             );
         }
 
@@ -2876,11 +2888,21 @@ namespace Rebellion.Tests.Gameplay
             config.AutoResolveStagnationIterations = 1;
             foreach (CapitalShip target in targetShips)
             {
-                target.HyperdriveCount = 2;
+                if (target.Hyperdrive <= 0)
+                    target.Hyperdrive = 80;
+                if (target.GetHyperdriveRating(1) <= 0)
+                    target.Hyperdrives = new[]
+                    {
+                        new Hyperdrive { Rating = target.Hyperdrive },
+                        new Hyperdrive { Rating = 140 },
+                    };
             }
             foreach (Starfighter target in targetFighters)
             {
-                target.HyperdriveCount = 2;
+                if (target.Hyperdrive <= 0)
+                    target.Hyperdrive = 60;
+                if (target.BackupHyperdrive <= 0)
+                    target.BackupHyperdrive = 130;
             }
             return Resolve(
                 config,

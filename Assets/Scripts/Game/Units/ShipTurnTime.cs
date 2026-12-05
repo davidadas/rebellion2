@@ -17,6 +17,9 @@ namespace Rebellion.Game.Units
         [PersistableAttribute]
         public double? Roll { get; set; }
 
+        internal float MaximumYawRate =>
+            Yaw is > 0 and < double.PositiveInfinity ? (float)(2 * System.Math.PI / Yaw.Value) : 0;
+
         /// <summary>
         /// Copies the axis turn times.
         /// </summary>

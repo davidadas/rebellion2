@@ -9,73 +9,43 @@ namespace Rebellion.Tests.Game
     [TestFixture]
     public class GameConfigTests
     {
-        [TestCase(GameConfig.SpaceCombatSupportContext.FirstFactionEasy, 400, 200)]
-        [TestCase(GameConfig.SpaceCombatSupportContext.FirstFactionMedium, 400, 150)]
-        [TestCase(GameConfig.SpaceCombatSupportContext.FirstFactionHard, 400, 100)]
-        [TestCase(GameConfig.SpaceCombatSupportContext.SecondFactionEasy, 200, 400)]
-        [TestCase(GameConfig.SpaceCombatSupportContext.SecondFactionMedium, 150, 400)]
-        [TestCase(GameConfig.SpaceCombatSupportContext.SecondFactionHard, 100, 400)]
-        [TestCase(GameConfig.SpaceCombatSupportContext.Multiplayer, 400, 400)]
+        [Test]
         [Category("RequiresMedia")]
-        public void BattleSupport_AuthoredContext_RetainsCompleteSideParameters(
-            GameConfig.SpaceCombatSupportContext context,
-            int firstGapScale,
-            int secondGapScale
-        )
+        public void BattleSupport_AuthoredSettings_RetainSharedAndDifficultyWeights()
         {
             GameConfig.SpaceCombatSupportConfig config = TestContent
                 .Data
                 .GameConfig
                 .SupportShift
                 .BattleSupport;
-            GameConfig.SpaceCombatSupportProfile profile = config.Profiles[context];
 
-            Assert.AreEqual(7, config.Profiles.Count);
-            Assert.AreEqual(10, profile.Divisor);
-            Assert.AreEqual(firstGapScale, profile.FirstSide.LeadingGapScale);
-            Assert.AreEqual(secondGapScale, profile.SecondSide.LeadingGapScale);
-            foreach (
-                GameConfig.SpaceCombatSupportSideConfig side in new[]
-                {
-                    profile.FirstSide,
-                    profile.SecondSide,
-                }
-            )
-            {
-                Assert.AreEqual(100, side.LeadingFlat);
-                Assert.AreEqual(0, side.TrailingFlat);
-                Assert.AreEqual(100, side.TrailingGapScale);
-                Assert.AreEqual(20, side.MagnitudeCap);
-                Assert.AreEqual(101u, side.SupportThreshold);
-            }
+            Assert.AreEqual(10, config.Divisor);
+            Assert.AreEqual(100, config.LeadingFlat);
+            Assert.AreEqual(400, config.HumanLeadingGapScale);
+            Assert.AreEqual(3, config.AILeadingGapScaleByDifficulty.Count);
+            Assert.AreEqual(200, config.AILeadingGapScaleByDifficulty[GameDifficulty.Easy]);
+            Assert.AreEqual(150, config.AILeadingGapScaleByDifficulty[GameDifficulty.Medium]);
+            Assert.AreEqual(100, config.AILeadingGapScaleByDifficulty[GameDifficulty.Hard]);
+            Assert.AreEqual(0, config.TrailingFlat);
+            Assert.AreEqual(100, config.TrailingGapScale);
+            Assert.AreEqual(20, config.MagnitudeCap);
+            Assert.AreEqual(101u, config.SupportThreshold);
         }
 
         [Test]
-        public void CreateCopy_EditingBattleSupportProfile_DoesNotChangeSource()
+        public void CreateCopy_EditingBattleSupportWeights_DoesNotChangeSource()
         {
             GameConfig source = TestConfig.Create();
             source.SupportShift.BattleSupport = new GameConfig.SpaceCombatSupportConfig
             {
-                Profiles =
-                {
-                    [GameConfig.SpaceCombatSupportContext.FirstFactionEasy] =
-                        new GameConfig.SpaceCombatSupportProfile
-                        {
-                            FirstSide = new GameConfig.SpaceCombatSupportSideConfig
-                            {
-                                LeadingGapScale = 100,
-                            },
-                        },
-                },
+                HumanLeadingGapScale = 400,
+                AILeadingGapScaleByDifficulty = { [GameDifficulty.Easy] = 200 },
             };
             string before = SerializationHelper.Serialize(source);
 
             GameConfig copy = source.CreateCopy();
-            copy.SupportShift
-                .BattleSupport
-                .Profiles[GameConfig.SpaceCombatSupportContext.FirstFactionEasy]
-                .FirstSide
-                .LeadingGapScale = 999;
+            copy.SupportShift.BattleSupport.HumanLeadingGapScale = 999;
+            copy.SupportShift.BattleSupport.AILeadingGapScaleByDifficulty[GameDifficulty.Easy] = 10;
 
             Assert.AreEqual(before, SerializationHelper.Serialize(source));
         }
@@ -93,31 +63,9 @@ namespace Rebellion.Tests.Game
             );
         }
 
-        [Test]
-        public void Deserialize_LegacyBlockadeRules_PreservesWithdrawalPenaltiesWithoutFixedLoss()
-        {
-            const string xml =
-                "<GameConfig><Blockade>"
-                + "<CapitalShipProductionPenaltyPercent>17</CapitalShipProductionPenaltyPercent>"
-                + "<FighterProductionPenaltyPercent>3</FighterProductionPenaltyPercent>"
-                + "<EvacuationLossPercent>25</EvacuationLossPercent>"
-                + "</Blockade></GameConfig>";
-
-            GameConfig config = SerializationHelper.Deserialize<GameConfig>(xml);
-
-            Assert.AreEqual(17, config.Blockade.CapitalShipWithdrawalPenaltyPercent);
-            Assert.AreEqual(3, config.Blockade.FighterWithdrawalPenaltyPercent);
-            string saved = SerializationHelper.Serialize(config);
-            StringAssert.DoesNotContain("ProductionPenaltyPercent", saved);
-            StringAssert.DoesNotContain("EvacuationLossPercent", saved);
-            GameConfig loaded = SerializationHelper.Deserialize<GameConfig>(saved);
-            Assert.AreEqual(17, loaded.Blockade.CapitalShipWithdrawalPenaltyPercent);
-            Assert.AreEqual(3, loaded.Blockade.FighterWithdrawalPenaltyPercent);
-        }
-
         [TestCase(false)]
         [TestCase(true)]
-        public void MergeRules_LegacyBlockadeOverlay_ReplacesWithdrawalPenalty(bool inherit)
+        public void MergeRules_BlockadeOverlay_ReplacesWithdrawalPenalty(bool inherit)
         {
             string baseline =
                 "<GameConfig><Blockade>"
@@ -126,7 +74,7 @@ namespace Rebellion.Tests.Game
                 + "</Blockade></GameConfig>";
             string overlay =
                 (inherit ? "<GameConfig Inherit=\"true\">" : "<GameConfig>")
-                + "<Blockade><FighterProductionPenaltyPercent>7</FighterProductionPenaltyPercent>"
+                + "<Blockade><FighterWithdrawalPenaltyPercent>7</FighterWithdrawalPenaltyPercent>"
                 + "</Blockade></GameConfig>";
 
             GameConfig config = SerializationHelper.Deserialize<GameConfig>(
@@ -192,21 +140,6 @@ namespace Rebellion.Tests.Game
         }
 
         [Test]
-        public void Deserialize_ObsoleteHyperdriveCounts_AcceptsWithoutWriting()
-        {
-            GameConfig config = SerializationHelper.Deserialize<GameConfig>(
-                "<GameConfig><Combat><SpaceCombat><HyperdriveSystemCounts>"
-                    + "<Entry><Key>cruiser</Key><Value>2</Value></Entry>"
-                    + "</HyperdriveSystemCounts></SpaceCombat></Combat></GameConfig>"
-            );
-
-            Assert.That(
-                SerializationHelper.Serialize(config),
-                Does.Not.Contain("HyperdriveSystemCounts")
-            );
-        }
-
-        [Test]
         public void CreateCopy_OmittedRules_PreservesNullSettings()
         {
             GameConfig source = new GameConfig
@@ -222,65 +155,6 @@ namespace Rebellion.Tests.Game
                 SerializationHelper.Serialize(source),
                 SerializationHelper.Serialize(copy)
             );
-        }
-
-        [Test]
-        public void RecoveryConfig_LegacyRepairAmountElements_AcceptsWithoutWritingThem()
-        {
-            const string xml =
-                "<GameConfig><Recovery><FastRepairAmount>2</FastRepairAmount>"
-                + "<NormalRepairAmount>1</NormalRepairAmount></Recovery></GameConfig>";
-
-            GameConfig config = SerializationHelper.Deserialize<GameConfig>(xml);
-            string serialized = SerializationHelper.Serialize(config);
-
-            Assert.AreEqual(0, config.Recovery.FastRepairIntervalTicks);
-            Assert.AreEqual(0, config.Recovery.NormalRepairIntervalTicks);
-            StringAssert.DoesNotContain("FastRepairAmount", serialized);
-            StringAssert.DoesNotContain("NormalRepairAmount", serialized);
-        }
-
-        [TestCase(0)]
-        [TestCase(1)]
-        [TestCase(4096)]
-        public void Deserialize_LegacyCombatIterationLimit_AcceptsWithoutWritingIt(int limit)
-        {
-            string xml =
-                "<GameConfig><Combat><SpaceCombat>"
-                + $"<AutoResolveMaximumIterations>{limit}</AutoResolveMaximumIterations>"
-                + "<AutoResolveStagnationIterations>5</AutoResolveStagnationIterations>"
-                + "</SpaceCombat></Combat></GameConfig>";
-
-            GameConfig config = SerializationHelper.Deserialize<GameConfig>(xml);
-
-            Assert.AreEqual(5, config.Combat.SpaceCombat.AutoResolveStagnationIterations);
-            StringAssert.DoesNotContain(
-                "AutoResolveMaximumIterations",
-                SerializationHelper.Serialize(config)
-            );
-        }
-
-        [TestCase("FighterIonCannonFighterDamageMultiplier")]
-        [TestCase("AutoResolveTargetScanDivisor")]
-        [TestCase("AutoResolveStartingDistance")]
-        [TestCase("AutoResolveWithdrawalDistance")]
-        [TestCase("AutoResolveComponentDamageInterval")]
-        [TestCase("AutoResolveComponentDamageRollMaximum")]
-        [TestCase("AutoResolveComponentDelayMinimum")]
-        [TestCase("AutoResolveComponentDelayMaximum")]
-        [TestCase("AutoResolveComponentDelayRecovery")]
-        public void Deserialize_LegacyVolleySetting_AcceptsWithoutWritingIt(string setting)
-        {
-            string xml =
-                "<GameConfig><Combat><SpaceCombat>"
-                + $"<{setting}>3</{setting}>"
-                + "<AutoResolveStagnationIterations>5</AutoResolveStagnationIterations>"
-                + "</SpaceCombat></Combat></GameConfig>";
-
-            GameConfig config = SerializationHelper.Deserialize<GameConfig>(xml);
-
-            Assert.AreEqual(5, config.Combat.SpaceCombat.AutoResolveStagnationIterations);
-            StringAssert.DoesNotContain(setting, SerializationHelper.Serialize(config));
         }
 
         [TestCase(0, ForceRankLabel.None)]

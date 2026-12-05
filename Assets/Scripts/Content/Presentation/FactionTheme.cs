@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Xml;
 using System.Xml.Linq;
+using Rebellion.Content;
 using Rebellion.Game.Units;
 using Rebellion.Util.Serialization;
 using UnityEngine;
@@ -42,6 +43,8 @@ public class FactionTheme
     public List<PlanetDestructionCutscene> PlanetDestructionCutscenes { get; set; } = new();
 
     public TacticalHUDLayout TacticalHUDLayout { get; set; }
+
+    public SpaceCombatTheme SpaceCombat { get; set; }
 
     public StrategyAdvisorTheme StrategyAdvisor { get; set; }
 
@@ -275,6 +278,66 @@ public sealed class FactionArtworkDefaults
 [PersistableObject]
 public sealed class FactionThemes : List<FactionTheme>
 {
+    private static readonly List<string> _silentVoice = new() { null };
+
+    /// <summary>
+    /// Resolves shared combat cues and the selected faction's voices from authored themes.
+    /// </summary>
+    /// <param name="factionID">The faction whose voices are used in the encounter.</param>
+    /// <param name="factionIndex">The faction's slot for this encounter.</param>
+    /// <returns>The cues for the encounter's audio scheduler.</returns>
+    internal IReadOnlyList<TacticalCombatCue> GetCombatCues(string factionID, int factionIndex)
+    {
+        List<TacticalCombatCue> cues = new();
+        foreach (FactionTheme theme in this)
+        {
+            if (
+                theme.SpaceCombat == null
+                || !IsNeutral(theme.FactionInstanceID) && theme.FactionInstanceID != factionID
+            )
+                continue;
+
+            foreach (TacticalCombatCue cue in theme.SpaceCombat.SoundEffects)
+                cues.Add(
+                    cue.MessageID.HasValue
+                        ? cue
+                        : new TacticalCombatCue
+                        {
+                            MessageID = TacticalCombatCueNames.FindSoundSlot(cue.Name?.Trim()),
+                            Name = cue.Name,
+                            Variants = cue.Variants,
+                        }
+                );
+        }
+
+        List<TacticalCombatCue> voices = Find(theme =>
+            theme.FactionInstanceID == factionID
+        )?.SpaceCombat?.VoiceSet;
+        if (voices is not { Count: > 0 })
+            return cues;
+
+        var byName = voices.ToDictionary(cue => cue.Name, StringComparer.Ordinal);
+        for (
+            int slot = TacticalCombatCueNames.FirstVoiceSlot;
+            slot <= TacticalCombatCueNames.LastVoiceSlot;
+            slot++
+        )
+        {
+            string voice = TacticalCombatCueNames.GetVoiceName(slot, factionIndex);
+            cues.Add(
+                new TacticalCombatCue
+                {
+                    MessageID = slot,
+                    Variants =
+                        voice != null && byName.TryGetValue(voice, out TacticalCombatCue cue)
+                            ? cue.Variants
+                            : _silentVoice,
+                }
+            );
+        }
+        return cues;
+    }
+
     /// <summary>
     /// Reads resolved faction themes while discarding settings for retired presentation.
     /// </summary>

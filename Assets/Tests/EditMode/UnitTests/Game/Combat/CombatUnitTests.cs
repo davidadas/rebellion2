@@ -1,6 +1,7 @@
 using System;
 using NUnit.Framework;
 using Rebellion.Game.Combat;
+using Rebellion.Game.Results;
 using Rebellion.Game.Units;
 
 namespace Rebellion.Tests.Game.Combat
@@ -62,24 +63,16 @@ namespace Rebellion.Tests.Game.Combat
 
         [TestCase(null)]
         [TestCase("alternate-carrier")]
-        public void Deserialize_LegacyCampaignCarrier_PreservesCurrentAssignment(string carrierID)
+        public void Deserialize_CombatCarrier_RestoresCurrentAssignment(string carrierID)
         {
             CombatUnit combatant = CombatUnit.Create(new Starfighter { InstanceID = "fighter" });
             combatant.CarrierID = carrierID;
-            string xml = SerializationHelper
-                .Serialize(combatant)
-                .Replace(
-                    "</CombatUnit>",
-                    "<CarrierSourceUnitInstanceID>campaign-carrier</CarrierSourceUnitInstanceID></CombatUnit>"
-                );
 
-            CombatUnit loaded = SerializationHelper.Deserialize<CombatUnit>(xml);
+            CombatUnit loaded = SerializationHelper.Deserialize<CombatUnit>(
+                SerializationHelper.Serialize(combatant)
+            );
 
             Assert.AreEqual(carrierID, loaded.CarrierID);
-            StringAssert.DoesNotContain(
-                "CarrierSourceUnitInstanceID",
-                SerializationHelper.Serialize(loaded)
-            );
         }
 
         [Test]
@@ -87,5 +80,6 @@ namespace Rebellion.Tests.Game.Combat
         {
             Assert.Throws<ArgumentException>(() => CombatUnit.Create(new Regiment()));
         }
+
     }
 }

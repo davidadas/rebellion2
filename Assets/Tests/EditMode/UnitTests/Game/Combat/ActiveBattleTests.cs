@@ -1,14 +1,11 @@
 using System;
 using System.Linq;
-using System.Numerics;
 using System.Xml.Linq;
 using NUnit.Framework;
 using Rebellion.Game;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Results;
-using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
-using Rebellion.Util.Serialization;
 
 namespace Rebellion.Tests.Game.Combat
 {
@@ -108,13 +105,16 @@ namespace Rebellion.Tests.Game.Combat
                 {
                     Kind = ActiveBattle.CommandKind.Fire,
                     SourceID = "ship",
-                    BatteryMountIndices = new[] { 1, 4 },
+                    BatteryComponentIDs = new[] { "bow-turbolaser-1", "bow-turbolaser-2" },
                 }
             );
 
             string xml = SerializationHelper.Serialize(battle);
             Assert.That(xml, Does.Contain("<Combatants>").And.Not.Contain("<Participants>"));
-            Assert.That(xml, Does.Contain("<BatteryMountIndices>"));
+            Assert.That(
+                xml,
+                Does.Contain("<BatteryComponentIDs>").And.Not.Contain("<BatteryMountIndices>")
+            );
 
             ActiveBattle restored = SerializationHelper.Deserialize<ActiveBattle>(xml);
             CombatUnit restoredCombatant = restored.GetCombatant("ship");
@@ -126,62 +126,8 @@ namespace Rebellion.Tests.Game.Combat
             Assert.AreEqual(combatant.MovementDelay, restoredCombatant.MovementDelay);
             Assert.IsTrue(restored.Resume.Groups[0].PrimaryTargetLost);
             CollectionAssert.AreEqual(
-                new[] { 1, 4 },
-                restored.Resume.Commands[0].BatteryMountIndices
-            );
-        }
-
-        [Test]
-        public void Deserialize_ActiveBattleWithParticipants_RestoresFlatCombatants()
-        {
-            const string xml =
-                @"<ActiveBattle>
-                  <Participants>
-                    <BattleParticipant>
-                      <Combatants>
-                        <CombatUnit>
-                          <CapitalShip>
-                            <OwnerInstanceID>first</OwnerInstanceID>
-                          </CapitalShip>
-                          <SourceUnitInstanceID>ship</SourceUnitInstanceID>
-                        </CombatUnit>
-                      </Combatants>
-                      <FactionInstanceID>first</FactionInstanceID>
-                    </BattleParticipant>
-                  </Participants>
-                  <Kind>Space</Kind>
-                </ActiveBattle>";
-
-            ActiveBattle restored = SerializationHelper.Deserialize<ActiveBattle>(xml);
-
-            Assert.AreEqual("first", restored.GetCombatant("ship").Unit.OwnerInstanceID);
-        }
-
-        [Test]
-        public void Deserialize_ActiveBattleWithLegacyGroupIndexes_PreservesUnitWithoutIndexes()
-        {
-            const string xml =
-                @"<ActiveBattle>
-                  <Combatants>
-                    <CombatUnit>
-                      <CapitalShip><OwnerInstanceID>first</OwnerInstanceID></CapitalShip>
-                      <SourceUnitInstanceID>ship</SourceUnitInstanceID>
-                      <GroupID>2</GroupID>
-                      <RequestedGroupID>3</RequestedGroupID>
-                    </CombatUnit>
-                  </Combatants>
-                  <Kind>Space</Kind>
-                </ActiveBattle>";
-
-            ActiveBattle battle = SerializationHelper.Deserialize<ActiveBattle>(
-                xml,
-                new GameSerializerSettings { IgnoreUnknownElements = true }
-            );
-
-            Assert.AreEqual("first", battle.GetCombatant("ship").Unit.OwnerInstanceID);
-            Assert.That(
-                SerializationHelper.Serialize(battle),
-                Does.Not.Contain("<GroupID>").And.Not.Contain("<RequestedGroupID>")
+                new[] { "bow-turbolaser-1", "bow-turbolaser-2" },
+                restored.Resume.Commands[0].BatteryComponentIDs
             );
         }
 
@@ -227,91 +173,6 @@ namespace Rebellion.Tests.Game.Combat
                 restored.DefendingFactionIDs
             );
             Assert.AreEqual("attacker", restored.Combatants.Single().Unit.OwnerInstanceID);
-        }
-
-        [Test]
-        public void Deserialize_LegacySingleFactionPerSide_MigratesToFactionLists()
-        {
-            const string xml =
-                @"<ActiveBattle>
-                  <AttackerOwnerInstanceID>attacker</AttackerOwnerInstanceID>
-                  <DefenderOwnerInstanceID>defender</DefenderOwnerInstanceID>
-                  <Kind>Space</Kind>
-                </ActiveBattle>";
-
-            ActiveBattle restored = SerializationHelper.Deserialize<ActiveBattle>(xml);
-
-            CollectionAssert.AreEqual(new[] { "attacker" }, restored.AttackingFactionIDs);
-            CollectionAssert.AreEqual(new[] { "defender" }, restored.DefendingFactionIDs);
-            Assert.IsEmpty(restored.Combatants);
-        }
-
-        [TestCase(false)]
-        [TestCase(true)]
-        public void Deserialize_LegacyCapitalShipDamage_UsesTheLiveBattleDamage(
-            bool damageBeforeShip
-        )
-        {
-            const string ship =
-                "<CapitalShip><SystemDamage><Engines>1</Engines></SystemDamage></CapitalShip>";
-            const string damage = "<ComponentDamage><Engines>3</Engines></ComponentDamage>";
-            string contents = damageBeforeShip ? damage + ship : ship + damage;
-
-            CombatUnit restored = SerializationHelper.Deserialize<CombatUnit>(
-                "<CombatUnit>" + contents + "</CombatUnit>"
-            );
-
-            Assert.AreEqual(3u, restored.GetDamage(TacticalShipSystem.Engines));
-            Assert.AreEqual(3, ((CapitalShip)restored.Unit).SystemDamage.Engines);
-            Assert.That(
-                SerializationHelper.Serialize(restored),
-                Does.Not.Contain("<ComponentDamage>")
-            );
-        }
-
-        [Test]
-        public void Deserialize_ActiveBattleWithLegacySystems_RestoresLiveState()
-        {
-            const string xml =
-                @"<CombatUnit>
-                  <CapitalShip />
-                  <Systems>
-                    <ComponentDamage><UInt32>1</UInt32><UInt32>0</UInt32><UInt32>0</UInt32><UInt32>2</UInt32><UInt32>1</UInt32></ComponentDamage>
-                    <HyperdriveCount>2</HyperdriveCount>
-                    <DamageEventCount>4</DamageEventCount>
-                    <RepairMilliseconds>98.25</RepairMilliseconds>
-                    <ShieldLimit>50</ShieldLimit>
-                    <MaximumHull>100</MaximumHull>
-                    <Hull>35.5</Hull>
-                    <Shields>12.25</Shields>
-                  </Systems>
-                  <BatteryCharge><Single>1.5</Single><Single>0</Single><Single>0</Single><Single>0</Single></BatteryCharge>
-                  <BatteryReady><UInt32>0</UInt32><UInt32>0</UInt32><UInt32>0</UInt32><UInt32>0</UInt32></BatteryReady>
-                  <BatteryRechargeOrder><Int32>0</Int32><Int32>-1</Int32><Int32>-1</Int32><Int32>-1</Int32></BatteryRechargeOrder>
-                  <BatteryRechargeCount>1</BatteryRechargeCount>
-                </CombatUnit>";
-
-            CombatUnit restored = SerializationHelper.Deserialize<CombatUnit>(xml);
-            Assert.AreEqual(35.5f, restored.Hull);
-            Assert.AreEqual(12.25f, restored.Shields);
-            Assert.AreEqual(2u, restored.GetDamage(TacticalShipSystem.Engines));
-            Assert.AreEqual(98.25f, restored.RepairMilliseconds);
-            Assert.IsTrue(restored.HasHyperdrive);
-            Assert.AreEqual(1.5f, restored.GetBatteryCharge(TacticalWeaponArc.Forward));
-            Assert.IsFalse(restored.IsBatteryReady(TacticalWeaponArc.Forward));
-        }
-
-        [Test]
-        public void Deserialize_LegacyDriveDamageBeforeShip_DisablesTheFirstDrive()
-        {
-            const string xml =
-                "<CombatUnit><Systems>"
-                + "<ComponentDamage><UInt32>0</UInt32><UInt32>0</UInt32><UInt32>0</UInt32><UInt32>0</UInt32><UInt32>1</UInt32></ComponentDamage>"
-                + "</Systems><CapitalShip><Hyperdrive>4</Hyperdrive><BackupHyperdrive>6</BackupHyperdrive></CapitalShip></CombatUnit>";
-
-            CombatUnit restored = SerializationHelper.Deserialize<CombatUnit>(xml);
-
-            Assert.AreEqual(6, ((CapitalShip)restored.Unit).GetOperationalHyperdrive());
         }
 
         /// <summary>

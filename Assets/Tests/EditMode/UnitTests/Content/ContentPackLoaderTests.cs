@@ -4,8 +4,11 @@ using System.Linq;
 using System.Xml.Linq;
 using System.Xml.Schema;
 using NUnit.Framework;
+using Rebellion.Content;
 using Rebellion.Game;
+using Rebellion.Game.Galaxy;
 using Rebellion.Game.Units;
+using Rebellion.Util.Serialization;
 using UnityEngine;
 
 namespace Rebellion.Tests.Content
@@ -79,6 +82,100 @@ namespace Rebellion.Tests.Content
             + "<MaintenanceCapacityPercent>150</MaintenanceCapacityPercent>"
             + "</GameModifier></Value></Entry></DifficultyModifiers></GameConfig>";
 
+        [Test]
+        [Category("RequiresMedia")]
+        public void OpenActive_TacticalAssetAddresses_ResolveEveryDeclaredResource()
+        {
+            ContentPack pack = TestContent.Pack;
+            GameDataCatalog data = pack.GameData;
+            SpaceCombatTheme[] themes = data
+                .FactionThemes.Select(theme => theme.SpaceCombat)
+                .Where(theme => theme != null)
+                .ToArray();
+            string[] addresses = themes
+                .SelectMany(theme =>
+                    theme
+                        .Hud.Select(image => image.Path)
+                        .Append(theme.BackgroundImagePath)
+                        .Concat(
+                            theme.Effects.SelectMany(effect =>
+                                (effect.FramePaths ?? Enumerable.Empty<string>()).Append(
+                                    effect.ModelPath
+                                )
+                            )
+                        )
+                        .Concat(
+                            theme
+                                .SoundEffects.Concat(theme.VoiceSet)
+                                .SelectMany(cue => cue.Variants)
+                        )
+                        .Append(theme.AttackRunSuccessMoviePath)
+                        .Append(theme.AttackRunFailureMoviePath)
+                )
+                .Concat(
+                    data.PlanetSectors.SelectMany(sector =>
+                        sector.GetChildren<Planet>().Select(planet => planet.SpaceCombatImagePath)
+                    )
+                )
+                .Concat(data.CapitalShips.SelectMany(ship => ModelPaths(ship.Model)))
+                .Concat(data.Starfighters.SelectMany(fighter => ModelPaths(fighter.Model)))
+                .Where(address => !string.IsNullOrWhiteSpace(address))
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+
+            Assert.IsNotEmpty(addresses);
+            foreach (string address in addresses)
+                Assert.IsNotNull(
+                    pack.FileResolver.ResolveFile(address, ".png", ".glb", ".wav", ".mp4"),
+                    $"Missing tactical combat resource: {address}"
+                );
+
+            static System.Collections.Generic.IEnumerable<string> ModelPaths(ShipModel model) =>
+                model == null
+                    ? Enumerable.Empty<string>()
+                    : new[] { model.Near, model.Middle, model.Far }
+                        .Where(detail => detail != null)
+                        .SelectMany(detail => detail.SpritePaths)
+                        .Append(model.ModelPath)
+                        .Append(model.BillboardImagePath)
+                        .Append(model.ConstructionBillboardImagePath);
+        }
+
+        [Test]
+        [Category("RequiresMedia")]
+        public void OpenActive_TacticalRoster_ContainsEveryAuthoredShipAndFighter()
+        {
+            GameDataCatalog data = TestContent.Pack.GameData;
+            string[] authoredTypeIDs = data
+                .CapitalShips.Select(ship => ship.TypeID)
+                .Concat(data.Starfighters.Select(fighter => fighter.TypeID))
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+            string[] tacticalTypeIDs = data
+                .CapitalShips.Where(ship =>
+                    !string.IsNullOrWhiteSpace(ship.Model?.ModelPath)
+                    || ship.Model?.BillboardImagePath != null
+                )
+                .Select(ship => ship.TypeID)
+                .Concat(
+                    data.Starfighters.Where(fighter =>
+                            fighter.Model is { } artwork
+                            && (
+                                !string.IsNullOrWhiteSpace(artwork.ModelPath)
+                                || new[] { artwork.Near, artwork.Middle, artwork.Far }.Any(level =>
+                                    level?.SpritePaths is { Count: > 0 }
+                                )
+                            )
+                        )
+                        .Select(fighter => fighter.TypeID)
+                )
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+
+            Assert.IsNotEmpty(authoredTypeIDs);
+            CollectionAssert.AreEquivalent(authoredTypeIDs, tacticalTypeIDs);
+        }
+
         /// <summary>
         /// Verifies that stock ship suppression is loaded independently from destruction capability.
         /// </summary>
@@ -111,6 +208,28 @@ namespace Rebellion.Tests.Content
             Assert.IsTrue(ionCannon.IsDetectionBlocker);
             Assert.AreEqual(2, turbolasers.Length);
             Assert.IsTrue(turbolasers.All(building => !building.IsDetectionBlocker));
+        }
+
+        [TestCase("MON_MOTHMA", "FNALL1")]
+        [TestCase("LEIA_ORGANA", "FNALL1")]
+        [TestCase("LUKE_SKYWALKER", "FNALL1")]
+        [TestCase("HAN_SOLO", "FNALL1")]
+        [TestCase("EMPEROR_PALPATINE", "FNEMP1")]
+        [TestCase("DARTH_VADER", "FNEMP1")]
+        [Category("RequiresMedia")]
+        public void OpenActive_ProtectedMainOfficer_IsAssignedAndCannotBetrayOrBeRecruited(
+            string officerID,
+            string factionID
+        )
+        {
+            Officer officer = TestContent.Pack.GameData.Officers.Single(item =>
+                item.InstanceID == officerID
+            );
+
+            Assert.IsFalse(officer.IsRecruitable);
+            Assert.IsFalse(officer.CanBetray);
+            Assert.AreEqual(factionID, officer.OwnerInstanceID);
+            Assert.IsEmpty(officer.RecruitingFactionInstanceIDs);
         }
 
         [Test]
@@ -916,6 +1035,127 @@ namespace Rebellion.Tests.Content
                 "<GameConfig Inherit='true'><DifficultyModifiers Remove='true'/></GameConfig>"
             );
             Assert.IsEmpty(config.DifficultyModifiers);
+        }
+
+        [Test]
+        [Category("RequiresMedia")]
+        public void LoadGameConfig_BattleSupportWeightOverride_PreservesOtherDifficulties()
+        {
+            GameConfig config = LoadApplicationGameConfig(
+                "<GameConfig Inherit='true'><SupportShift><BattleSupport>"
+                    + "<AILeadingGapScaleByDifficulty><Entry><Key>Easy</Key><Value>321</Value>"
+                    + "</Entry></AILeadingGapScaleByDifficulty></BattleSupport></SupportShift></GameConfig>"
+            );
+
+            GameConfig.SpaceCombatSupportConfig support = config.SupportShift.BattleSupport;
+            Assert.AreEqual(3, support.AILeadingGapScaleByDifficulty.Count);
+            Assert.AreEqual(321, support.AILeadingGapScaleByDifficulty[GameDifficulty.Easy]);
+            Assert.AreEqual(150, support.AILeadingGapScaleByDifficulty[GameDifficulty.Medium]);
+            Assert.AreEqual(100, support.AILeadingGapScaleByDifficulty[GameDifficulty.Hard]);
+            Assert.AreEqual(400, support.HumanLeadingGapScale);
+            Assert.AreEqual(10, support.Divisor);
+            Assert.AreEqual(0, support.TrailingFlat);
+        }
+
+        [TestCase("Divisor")]
+        [TestCase("LeadingFlat")]
+        [TestCase("HumanLeadingGapScale")]
+        [TestCase("SupportThreshold")]
+        [Category("RequiresMedia")]
+        public void LoadGameConfig_RemovedRequiredBattleSupportInput_RejectsMergedDocument(
+            string member
+        )
+        {
+            XElement overlay = new(
+                "GameConfig",
+                new XAttribute("Inherit", true),
+                new XElement(
+                    "SupportShift",
+                    new XElement(
+                        "BattleSupport",
+                        new XElement(member, new XAttribute("Remove", true))
+                    )
+                )
+            );
+
+            Assert.Throws<XmlSchemaValidationException>(() =>
+                LoadApplicationGameConfig(overlay.ToString())
+            );
+        }
+
+        [TestCase("0")]
+        [TestCase("Unknown")]
+        [Category("RequiresMedia")]
+        public void LoadGameConfig_UnsupportedBattleSupportDifficulty_RejectsMergedDocument(
+            string difficulty
+        )
+        {
+            string application = Path.Combine(TestContent.Pack.ContentRootPath, "Application");
+            XElement defaults = XElement.Load(Path.Combine(application, "Rules", "game.xml"));
+            defaults
+                .Element("SupportShift")
+                .Element("BattleSupport")
+                .Element("AILeadingGapScaleByDifficulty")
+                .Elements("Entry")
+                .First()
+                .Element("Key")
+                .Value = difficulty;
+
+            Assert.Throws<XmlSchemaValidationException>(() =>
+                LoadGameConfigFromFixture(
+                    defaults.ToString(),
+                    null,
+                    File.ReadAllText(Path.Combine(application, "Schemas", "game-config.xsd"))
+                )
+            );
+        }
+
+        [Test]
+        [Category("RequiresMedia")]
+        public void LoadGameConfig_DuplicateBattleSupportDifficulty_RejectsDocument()
+        {
+            string application = Path.Combine(TestContent.Pack.ContentRootPath, "Application");
+            XElement defaults = XElement.Load(Path.Combine(application, "Rules", "game.xml"));
+            XElement[] entries = defaults
+                .Element("SupportShift")
+                .Element("BattleSupport")
+                .Element("AILeadingGapScaleByDifficulty")
+                .Elements("Entry")
+                .ToArray();
+            entries[1].Element("Key").Value = entries[0].Element("Key").Value;
+
+            Assert.Throws<XmlSchemaValidationException>(() =>
+                LoadGameConfigFromFixture(
+                    defaults.ToString(),
+                    null,
+                    File.ReadAllText(Path.Combine(application, "Schemas", "game-config.xsd"))
+                )
+            );
+        }
+
+        [Test]
+        [Category("RequiresMedia")]
+        public void LoadGameConfig_ZeroBattleSupportDivisor_RejectsMergedDocument()
+        {
+            Assert.Throws<XmlSchemaValidationException>(() =>
+                LoadApplicationGameConfig(
+                    "<GameConfig Inherit='true'><SupportShift><BattleSupport><Divisor>0</Divisor>"
+                        + "</BattleSupport></SupportShift></GameConfig>"
+                )
+            );
+        }
+
+        [Test]
+        [Category("RequiresMedia")]
+        public void LoadGameConfig_RemovedBattleSupportDifficulty_RejectsMergedDocument()
+        {
+            Assert.Throws<XmlSchemaValidationException>(() =>
+                LoadApplicationGameConfig(
+                    "<GameConfig Inherit='true'><SupportShift><BattleSupport><AILeadingGapScaleByDifficulty>"
+                        + "<Entry Remove='true'><Key>Easy</Key></Entry></AILeadingGapScaleByDifficulty>"
+                        + "</BattleSupport></SupportShift></GameConfig>"
+                )
+            );
         }
 
         /// <summary>

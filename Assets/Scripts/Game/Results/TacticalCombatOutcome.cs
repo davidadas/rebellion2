@@ -33,12 +33,14 @@ namespace Rebellion.Game.Results
         }
 
         /// <summary>
-        /// Final health of an installed component, keyed by its existing instance identity.
+        /// Final health of an installed component, keyed by its ship-local component ID.
         /// </summary>
         [PersistableObject(Name = "TacticalCombatComponentDamage")]
         public sealed class ComponentDamage
         {
-            public string ComponentInstanceID { get; set; }
+            [PersistableAttribute]
+            public string ComponentID { get; set; }
+
             public double CurrentHealth { get; set; }
         }
 
