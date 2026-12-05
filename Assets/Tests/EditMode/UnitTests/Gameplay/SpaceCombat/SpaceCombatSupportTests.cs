@@ -8,34 +8,25 @@ namespace Rebellion.Tests.Gameplay
     [TestFixture]
     public class SpaceCombatSupportTests
     {
-        private static readonly GameConfig.SpaceCombatSupportSideConfig _firstWeights = Weights(
+        private static readonly GameConfig.SpaceCombatSupportConfig _settings = Settings(
             100,
-            100,
-            100,
+            80,
             50,
             1000,
-            17
-        );
-        private static readonly GameConfig.SpaceCombatSupportSideConfig _secondWeights = Weights(
-            80,
-            40,
-            60,
-            20,
-            2000,
-            83
+            threshold: 83,
+            divisor: 2
         );
 
-        [TestCase(200, 100, 1, 6u, 2, 83u)]
-        [TestCase(200, 100, 2, 19u, 1, 17u)]
-        [TestCase(100, 200, 1, 17u, 2, 83u)]
-        [TestCase(100, 200, 2, 10u, 1, 17u)]
-        public void TryCalculate_UnequalTotals_UsesEachSidesSelectedProfile(
+        [TestCase(200, 100, 1, 16u, 2)]
+        [TestCase(200, 100, 2, 14u, 1)]
+        [TestCase(100, 200, 1, 25u, 2)]
+        [TestCase(100, 200, 2, 3u, 1)]
+        public void TryCalculate_UnequalTotals_UsesEachSidesLeadingGapScale(
             int firstTotal,
             int secondTotal,
             int survivingSide,
             uint expectedMagnitude,
-            int expectedComparison,
-            uint expectedThreshold
+            int expectedComparison
         )
         {
             SpaceCombatSupport.Adjustment adjustment = Calculate(
@@ -44,24 +35,22 @@ namespace Rebellion.Tests.Gameplay
                 20,
                 30,
                 survivingSide,
-                _firstWeights,
-                _secondWeights,
-                2
+                _settings,
+                (100, 40)
             );
 
             Assert.AreEqual(survivingSide, adjustment.BeneficiarySide);
             Assert.AreEqual(expectedMagnitude, adjustment.Magnitude);
             Assert.AreEqual(expectedComparison, adjustment.ComparisonSide);
-            Assert.AreEqual(expectedThreshold, adjustment.SupportThreshold);
+            Assert.AreEqual(83u, adjustment.SupportThreshold);
         }
 
-        [TestCase(1, 9u, 2, 83u)]
-        [TestCase(2, 18u, 1, 17u)]
+        [TestCase(1, 17u, 2)]
+        [TestCase(2, 11u, 1)]
         public void TryCalculate_EqualTotals_SelectsSecondSideAsLeader(
             int survivingSide,
             uint expectedMagnitude,
-            int expectedComparison,
-            uint expectedThreshold
+            int expectedComparison
         )
         {
             SpaceCombatSupport.Adjustment adjustment = Calculate(
@@ -70,20 +59,19 @@ namespace Rebellion.Tests.Gameplay
                 20,
                 30,
                 survivingSide,
-                _firstWeights,
-                _secondWeights,
-                2
+                _settings,
+                (100, 40)
             );
 
             Assert.AreEqual(survivingSide, adjustment.BeneficiarySide);
             Assert.AreEqual(expectedMagnitude, adjustment.Magnitude);
             Assert.AreEqual(expectedComparison, adjustment.ComparisonSide);
-            Assert.AreEqual(expectedThreshold, adjustment.SupportThreshold);
+            Assert.AreEqual(83u, adjustment.SupportThreshold);
         }
 
-        [TestCase(200, 100, 60, 1, 1, 2, 11u, 1, 17u)]
-        [TestCase(100, 200, 1, 60, 2, 1, 7u, 2, 83u)]
-        public void TryCalculate_NegativeResult_UsesFlippedBeneficiaryCapAndCounterpartThreshold(
+        [TestCase(200, 100, 60, 1, 1, 2, 11u, 1)]
+        [TestCase(100, 200, 1, 60, 2, 1, 11u, 2)]
+        public void TryCalculate_NegativeResult_FlipsBeneficiaryAndAppliesSharedCap(
             int firstTotal,
             int secondTotal,
             int firstLoss,
@@ -91,8 +79,7 @@ namespace Rebellion.Tests.Gameplay
             int survivingSide,
             int expectedBeneficiary,
             uint expectedMagnitude,
-            int expectedComparison,
-            uint expectedThreshold
+            int expectedComparison
         )
         {
             SpaceCombatSupport.Adjustment adjustment = Calculate(
@@ -101,19 +88,18 @@ namespace Rebellion.Tests.Gameplay
                 firstLoss,
                 secondLoss,
                 survivingSide,
-                FlatWeights(100, 7, 17),
-                FlatWeights(100, 11, 83)
+                Settings(100, 100, cap: 11, threshold: 83)
             );
 
             Assert.AreEqual(expectedBeneficiary, adjustment.BeneficiarySide);
             Assert.AreEqual(expectedMagnitude, adjustment.Magnitude);
             Assert.AreEqual(expectedComparison, adjustment.ComparisonSide);
-            Assert.AreEqual(expectedThreshold, adjustment.SupportThreshold);
+            Assert.AreEqual(83u, adjustment.SupportThreshold);
         }
 
         [TestCase(1, 0, 99, 7u)]
-        [TestCase(2, 99, 0, 11u)]
-        public void TryCalculate_PositiveResult_UsesSurvivingSidesCap(
+        [TestCase(2, 99, 0, 7u)]
+        public void TryCalculate_PositiveResult_AppliesSharedCap(
             int survivingSide,
             int firstLoss,
             int secondLoss,
@@ -126,8 +112,7 @@ namespace Rebellion.Tests.Gameplay
                 firstLoss,
                 secondLoss,
                 survivingSide,
-                FlatWeights(100, 7),
-                FlatWeights(100, 11)
+                Settings(100, 100, cap: 7)
             );
 
             Assert.AreEqual(survivingSide, adjustment.BeneficiarySide);
@@ -148,8 +133,7 @@ namespace Rebellion.Tests.Gameplay
                 int.MaxValue,
                 int.MinValue,
                 1,
-                _firstWeights,
-                _secondWeights
+                _settings
             );
 
             Assert.AreEqual(1, adjustment.BeneficiarySide);
@@ -167,8 +151,8 @@ namespace Rebellion.Tests.Gameplay
                 100,
                 100,
                 1,
-                Weights(0, 50, 0, 0, int.MaxValue, 0),
-                FlatWeights(100)
+                Settings(0, 100),
+                (50, 0)
             );
 
             Assert.AreEqual(1, adjustment.BeneficiarySide);
@@ -178,15 +162,7 @@ namespace Rebellion.Tests.Gameplay
         [Test]
         public void TryCalculate_FractionalWeightedLosses_TruncatesEachSideBeforeCombining()
         {
-            SpaceCombatSupport.Adjustment adjustment = Calculate(
-                2,
-                1,
-                9,
-                9,
-                1,
-                FlatWeights(11),
-                FlatWeights(13)
-            );
+            SpaceCombatSupport.Adjustment adjustment = Calculate(2, 1, 9, 9, 1, Settings(11, 13));
 
             Assert.AreEqual(1, adjustment.BeneficiarySide);
             Assert.AreEqual(2u, adjustment.Magnitude);
@@ -195,15 +171,7 @@ namespace Rebellion.Tests.Gameplay
         [Test]
         public void TryCalculate_NegativeWeightedLoss_TruncatesTowardZero()
         {
-            SpaceCombatSupport.Adjustment adjustment = Calculate(
-                2,
-                1,
-                3,
-                0,
-                1,
-                FlatWeights(-50),
-                FlatWeights(0)
-            );
+            SpaceCombatSupport.Adjustment adjustment = Calculate(2, 1, 3, 0, 1, Settings(-50, 0));
 
             Assert.AreEqual(1, adjustment.BeneficiarySide);
             Assert.AreEqual(1u, adjustment.Magnitude);
@@ -226,9 +194,7 @@ namespace Rebellion.Tests.Gameplay
                 firstLoss,
                 secondLoss,
                 1,
-                FlatWeights(100),
-                FlatWeights(100),
-                divisor
+                Settings(100, 100, divisor: divisor)
             );
 
             Assert.AreEqual(expectedBeneficiary, adjustment.BeneficiarySide);
@@ -244,8 +210,8 @@ namespace Rebellion.Tests.Gameplay
                 100,
                 100,
                 1,
-                Weights(100, 2, 0, 0, int.MaxValue, 0),
-                FlatWeights(100)
+                Settings(100, 100),
+                (2, 0)
             );
 
             Assert.AreEqual(1, adjustment.BeneficiarySide);
@@ -261,8 +227,8 @@ namespace Rebellion.Tests.Gameplay
                 100,
                 100,
                 1,
-                Weights(100, 1, 0, 0, int.MaxValue, 0),
-                FlatWeights(100)
+                Settings(100, 100),
+                (1, 0)
             );
 
             Assert.AreEqual(1, adjustment.BeneficiarySide);
@@ -278,8 +244,8 @@ namespace Rebellion.Tests.Gameplay
                 1,
                 0,
                 1,
-                Weights(int.MaxValue, 1, 0, 0, int.MaxValue, 0),
-                FlatWeights(0)
+                Settings(int.MaxValue, 0),
+                (1, 0)
             );
 
             Assert.AreEqual(1, adjustment.BeneficiarySide);
@@ -295,8 +261,7 @@ namespace Rebellion.Tests.Gameplay
                 0,
                 1,
                 1,
-                FlatWeights(0),
-                Weights(0, 0, int.MaxValue, 1, int.MaxValue, 0)
+                Settings(0, int.MaxValue, 1)
             );
 
             Assert.AreEqual(2, adjustment.BeneficiarySide);
@@ -312,8 +277,7 @@ namespace Rebellion.Tests.Gameplay
                 int.MaxValue,
                 0,
                 1,
-                FlatWeights(100),
-                FlatWeights(0)
+                Settings(100, 0)
             );
 
             Assert.AreEqual(1, adjustment.BeneficiarySide);
@@ -322,7 +286,7 @@ namespace Rebellion.Tests.Gameplay
 
         [TestCase(1, 2, uint.MaxValue)]
         [TestCase(2, 1, 0u)]
-        public void TryCalculate_ZeroLosses_PreservesCounterpartThresholdBits(
+        public void TryCalculate_ZeroLosses_PreservesThresholdBits(
             int survivingSide,
             int expectedComparison,
             uint expectedThreshold
@@ -334,8 +298,7 @@ namespace Rebellion.Tests.Gameplay
                 0,
                 0,
                 survivingSide,
-                FlatWeights(100, int.MaxValue, 0),
-                FlatWeights(100, int.MaxValue, uint.MaxValue)
+                Settings(100, 100, threshold: expectedThreshold)
             );
 
             Assert.AreEqual(survivingSide, adjustment.BeneficiarySide);
@@ -353,8 +316,7 @@ namespace Rebellion.Tests.Gameplay
                 0,
                 1,
                 1,
-                FlatWeights(100, -7),
-                FlatWeights(100)
+                Settings(100, 100, cap: -7)
             );
 
             Assert.AreEqual(1, adjustment.BeneficiarySide);
@@ -374,9 +336,8 @@ namespace Rebellion.Tests.Gameplay
                 1,
                 1,
                 survivingSide,
-                _firstWeights,
-                _secondWeights,
-                0,
+                Settings(100, 100, divisor: 0),
+                (100, 40),
                 out SpaceCombatSupport.Adjustment adjustment
             );
 
@@ -392,7 +353,7 @@ namespace Rebellion.Tests.Gameplay
         public void TryCalculate_ZeroDivisor_ThrowsWithoutFabricatingAMagnitude(int total)
         {
             Assert.Throws<DivideByZeroException>(() =>
-                Calculate(total, total, 0, 0, 1, _firstWeights, _secondWeights, 0)
+                Calculate(total, total, 0, 0, 1, Settings(100, 100, divisor: 0))
             );
         }
 
@@ -400,15 +361,7 @@ namespace Rebellion.Tests.Gameplay
         public void TryCalculate_UnrepresentableGapQuotient_ThrowsWithoutFabricatingAMagnitude()
         {
             Assert.Throws<OverflowException>(() =>
-                Calculate(
-                    -1,
-                    -2,
-                    0,
-                    0,
-                    1,
-                    Weights(0, int.MinValue, 0, 0, int.MaxValue, 0),
-                    FlatWeights(0)
-                )
+                Calculate(-1, -2, 0, 0, 1, Settings(0, 0), (int.MinValue, 0))
             );
         }
 
@@ -420,9 +373,8 @@ namespace Rebellion.Tests.Gameplay
         /// <param name="firstLoss">The first configured side's loss value.</param>
         /// <param name="secondLoss">The second configured side's loss value.</param>
         /// <param name="survivingSide">The surviving configured side.</param>
-        /// <param name="firstWeights">The first configured side's weights.</param>
-        /// <param name="secondWeights">The second configured side's weights.</param>
-        /// <param name="divisor">The final signed divisor.</param>
+        /// <param name="settings">Shared calculation settings.</param>
+        /// <param name="scales">Leading gap scales in campaign faction order.</param>
         /// <returns>The calculated support adjustment.</returns>
         private static SpaceCombatSupport.Adjustment Calculate(
             int firstTotal,
@@ -430,9 +382,8 @@ namespace Rebellion.Tests.Gameplay
             int firstLoss,
             int secondLoss,
             int survivingSide,
-            GameConfig.SpaceCombatSupportSideConfig firstWeights,
-            GameConfig.SpaceCombatSupportSideConfig secondWeights,
-            int divisor = 1
+            GameConfig.SpaceCombatSupportConfig settings,
+            (int First, int Second) scales = default
         )
         {
             bool calculated = SpaceCombatSupport.TryCalculate(
@@ -441,9 +392,8 @@ namespace Rebellion.Tests.Gameplay
                 firstLoss,
                 secondLoss,
                 survivingSide,
-                firstWeights,
-                secondWeights,
-                divisor,
+                settings,
+                scales,
                 out SpaceCombatSupport.Adjustment adjustment
             );
             Assert.IsTrue(calculated);
@@ -451,44 +401,31 @@ namespace Rebellion.Tests.Gameplay
         }
 
         /// <summary>
-        /// Builds a complete authored support profile for one side.
+        /// Builds the shared values used by the support calculation.
         /// </summary>
-        /// <param name="leadingFlat">The flat support weight used when this side leads.</param>
-        /// <param name="leadingGapScale">The support weight applied to the advantage over the opposing side.</param>
-        /// <param name="trailingFlat">The flat support weight used when this side trails.</param>
-        /// <param name="trailingGapScale">The support weight applied to the gap when this side trails.</param>
-        /// <param name="magnitudeCap">The maximum support adjustment for the side.</param>
-        /// <param name="supportThreshold">The upper planetary support threshold for selecting recipients.</param>
-        /// <returns>The requested force-order weights and bounds.</returns>
-        private static GameConfig.SpaceCombatSupportSideConfig Weights(
+        /// <param name="leadingFlat">The flat weight for the leading faction.</param>
+        /// <param name="trailingFlat">The flat weight for the trailing faction.</param>
+        /// <param name="trailingGapScale">The weight applied to the trailing faction's gap.</param>
+        /// <param name="cap">The maximum support shift.</param>
+        /// <param name="threshold">The threshold for selecting affected planets.</param>
+        /// <param name="divisor">The signed divisor for the result.</param>
+        /// <returns>Shared battle support settings.</returns>
+        private static GameConfig.SpaceCombatSupportConfig Settings(
             int leadingFlat,
-            int leadingGapScale,
             int trailingFlat,
-            int trailingGapScale,
-            int magnitudeCap,
-            uint supportThreshold
+            int trailingGapScale = 0,
+            int cap = int.MaxValue,
+            uint threshold = 0,
+            int divisor = 1
         ) =>
             new()
             {
+                Divisor = divisor,
                 LeadingFlat = leadingFlat,
-                LeadingGapScale = leadingGapScale,
                 TrailingFlat = trailingFlat,
                 TrailingGapScale = trailingGapScale,
-                MagnitudeCap = magnitudeCap,
-                SupportThreshold = supportThreshold,
+                MagnitudeCap = cap,
+                SupportThreshold = threshold,
             };
-
-        /// <summary>
-        /// Creates equal flat weights for both force orderings without gap scaling.
-        /// </summary>
-        /// <param name="weight">The flat weight for either ordering.</param>
-        /// <param name="cap">The beneficiary's signed upper magnitude bound.</param>
-        /// <param name="threshold">The comparison side's support threshold.</param>
-        /// <returns>The side's fixed support weights.</returns>
-        private static GameConfig.SpaceCombatSupportSideConfig FlatWeights(
-            int weight,
-            int cap = int.MaxValue,
-            uint threshold = 0
-        ) => Weights(weight, 0, weight, 0, cap, threshold);
     }
 }

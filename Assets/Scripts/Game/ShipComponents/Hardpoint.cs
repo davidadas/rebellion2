@@ -78,7 +78,7 @@ namespace Rebellion.Game.ShipComponents
         /// <summary>
         /// The group assigned by the ship's authored hardpoint layout. Null denotes a standalone mount.
         /// </summary>
-        internal int? GroupIndex { get; set; }
+        internal string GroupID { get; set; }
 
         internal bool HasAuthoredCooldown =>
             Weapon?.RandomCooldownSeconds is { Min: not null } or { Max: not null };
@@ -86,7 +86,7 @@ namespace Rebellion.Game.ShipComponents
         internal bool GroupUsesCooldowns { get; set; }
 
         internal bool UsesTimedFire =>
-            (GroupIndex == null || GroupUsesCooldowns)
+            (GroupID == null || GroupUsesCooldowns)
             && Weapon?.WeaponType
                 is HardpointWeaponType.LaserCannon
                     or HardpointWeaponType.Turbolaser
@@ -177,7 +177,7 @@ namespace Rebellion.Game.ShipComponents
                 Targeting = Targeting?.CreateCopy(),
                 Muzzles = Muzzles == null ? null : new List<string>(Muzzles),
                 Banks = Banks?.ConvertAll(bank => bank.CreateCopy()),
-                GroupIndex = GroupIndex,
+                GroupID = GroupID,
                 GroupUsesCooldowns = GroupUsesCooldowns,
             };
             CopyComponentStateTo(copy);
@@ -287,6 +287,12 @@ namespace Rebellion.Game.ShipComponents
     [PersistableObject]
     public sealed class WeaponData
     {
+        /// <summary>
+        /// The stable key for this bank within its hardpoint.
+        /// </summary>
+        [PersistableAttribute]
+        public string BankID { get; set; }
+
         public HardpointWeaponType WeaponType { get; set; }
 
         /// <summary>
@@ -351,6 +357,7 @@ namespace Rebellion.Game.ShipComponents
         {
             return new WeaponData
             {
+                BankID = BankID,
                 WeaponType = WeaponType,
                 Range = Range,
                 FiringSound = FiringSound,

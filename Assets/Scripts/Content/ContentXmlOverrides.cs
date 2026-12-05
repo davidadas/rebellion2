@@ -181,21 +181,29 @@ public static class ContentXmlOverrides
     /// <summary>
     /// Checks whether a setting can inherit independently without removing a record selector.
     /// </summary>
-    /// <param name="element">The displayed setting.</param>
+    /// <param name="element">The displayed member.</param>
     /// <param name="attribute">The edited attribute, when present.</param>
-    /// <param name="container">The owner of an absent optional setting.</param>
+    /// <param name="container">The owner of an absent optional member.</param>
+    /// <param name="authoredRoot">The overlay defining any explicitly replaced collections.</param>
     /// <returns>True for non-selector settings outside the contents of an atomic collection.</returns>
     public static bool CanResetSetting(
         XElement element,
         XName attribute = null,
-        XElement container = null
-    ) =>
-        !IsSelector(element, attribute, container)
-        && !(
-            element.Parent == null && container != null
-                ? container.AncestorsAndSelf()
-                : element.Ancestors()
-        ).Any(IsAtomicCollection);
+        XElement container = null,
+        XElement authoredRoot = null
+    )
+    {
+        if (IsSelector(element, attribute, container))
+            return false;
+        bool missing = element.Parent == null && container != null;
+        if ((missing ? container.AncestorsAndSelf() : element.Ancestors()).Any(IsAtomicCollection))
+            return false;
+
+        XElement authored = FindEquivalent(missing ? container : element, authoredRoot);
+        return (missing ? authored?.AncestorsAndSelf() : authored?.Ancestors())?.Any(
+                IsAtomicCollection
+            ) != true;
+    }
 
     /// <summary>
     /// Locates an effective member in another version of the same document.
@@ -343,23 +351,11 @@ public static class ContentXmlOverrides
             target.ReplaceNodes(source.Nodes().Select(CloneNode));
             return;
         }
-        // Existing sparse hardpoint overrides still address a mount after it moves into a group.
         bool isMountLayout = type == typeof(HardpointLayout);
-        bool editsMountsById =
-            isMountLayout
-            && source.HasElements
-            && source.Elements().All(child => child.Name == "Hardpoint" && Identity(child) != null);
-        bool editsSingleBank =
-            target.Name == nameof(Hardpoint.Banks)
-            && type == typeof(List<WeaponData>)
-            && CanMergeSingleBank(target, source);
         if (
-            isMountLayout
-                && (
-                    source.Element("HardpointGroup") != null
-                    || (bool?)source.Attribute(_inherit) == false
-                )
-            || IsAtomicCollection(target) && !editsMountsById && !editsSingleBank
+            (isMountLayout || type == typeof(List<WeaponData>))
+                && (bool?)source.Attribute(_inherit) == false
+            || IsAtomicCollection(target)
             || target.Name.LocalName == "MessageDefinitions" && IsAtomicCollection(source)
         )
         {
@@ -380,7 +376,7 @@ public static class ContentXmlOverrides
                         .ToArray()
                 )
                     attribute.Remove();
-            XElement existing = FindChild(target, child, editsMountsById);
+            XElement existing = FindChild(target, child, isMountLayout);
             if ((bool?)child.Attribute(_remove) == true)
             {
                 existing?.Remove();
@@ -408,27 +404,6 @@ public static class ContentXmlOverrides
                 MergeElement(existing, child);
         }
     }
-
-    /// <summary>
-    /// Checks if one bank can inherit directly from the only existing bank on the same mount.
-    /// </summary>
-    /// <param name="baseline">The inherited list of weapon banks.</param>
-    /// <param name="source">The authored or edited list of weapon banks.</param>
-    /// <returns>Whether the bank can be updated without replacing the list.</returns>
-    private static bool CanMergeSingleBank(XElement baseline, XElement source) =>
-        (bool?)source.Attribute(_inherit) != false
-        && HasSingleBank(baseline)
-        && HasSingleBank(source);
-
-    /// <summary>
-    /// Checks if a bank list contains exactly one bank.
-    /// </summary>
-    /// <param name="list">The bank list to inspect.</param>
-    /// <returns>Whether a single bank occupies the list.</returns>
-    private static bool HasSingleBank(XElement list) =>
-        list.Elements().FirstOrDefault() is { } bank
-        && bank.Name == "Bank"
-        && !bank.ElementsAfterSelf().Any();
 
     /// <summary>
     /// Switches inherited shield ratings when a mod supplies a different coverage layout.
@@ -511,38 +486,34 @@ public static class ContentXmlOverrides
             removed.SetAttributeValue(_remove, true);
             return removed;
         }
-        if (
-            ElementType(baseline) == typeof(HardpointLayout)
+        Type type = ElementType(baseline);
+        bool isWeaponCollection =
+            type == typeof(HardpointLayout) || type == typeof(List<WeaponData>);
+        bool replaceWeaponCollection =
+            isWeaponCollection
             && (
-                baseline.Element("HardpointGroup") != null
-                || edited.Element("HardpointGroup") != null
-            )
-        )
-        {
-            if (XNode.DeepEquals(baseline, edited) && previous == null)
-                return null;
-            XElement layout = new(edited);
-            if (layout.Element("HardpointGroup") == null)
-                layout.SetAttributeValue(_inherit, false);
-            return layout;
-        }
-        bool isBankList =
-            baseline.Name == nameof(Hardpoint.Banks)
-            && ElementType(baseline) == typeof(List<WeaponData>);
-        bool editsSingleBank =
-            isBankList
-            && (bool?)previous?.Attribute(_inherit) != false
-            && CanMergeSingleBank(baseline, edited);
+                (bool?)previous?.Attribute(_inherit) == false
+                || !HasSameItemOrder(baseline, edited)
+                || type == typeof(HardpointLayout)
+                    && baseline
+                        .Elements("HardpointGroup")
+                        .Zip(edited.Elements("HardpointGroup"), HasSameItemOrder)
+                        .Any(sameOrder => !sameOrder)
+            );
         if (
-            IsAtomicCollection(baseline) && !editsSingleBank
+            IsAtomicCollection(baseline)
+            || replaceWeaponCollection
             || !baseline.HasElements && !edited.HasElements
         )
         {
             if (XNode.DeepEquals(baseline, edited) && previous == null)
                 return null;
             XElement replacement = new(edited);
-            if (isBankList)
+            if (isWeaponCollection)
+            {
                 replacement.SetAttributeValue(_inherit, false);
+                return replacement;
+            }
             return WithElementRemovals(
                 edited,
                 previous,
@@ -576,6 +547,18 @@ public static class ContentXmlOverrides
         WithElementRemovals(edited, previous, result);
         return HasOnlyIdentity(result) ? null : result;
     }
+
+    /// <summary>
+    /// Checks whether sparse edits can keep the authored order of an equipment collection.
+    /// </summary>
+    /// <param name="baseline">The inherited collection.</param>
+    /// <param name="edited">The edited collection.</param>
+    /// <returns>True when each entry keeps its position and key.</returns>
+    private static bool HasSameItemOrder(XElement baseline, XElement edited) =>
+        baseline
+            .Elements()
+            .Select(item => (item.Name, Identity(item)))
+            .SequenceEqual(edited.Elements().Select(item => (item.Name, Identity(item))));
 
     /// <summary>
     /// Retains explicit deletions when a base update also omits the removed member.
@@ -761,6 +744,8 @@ public static class ContentXmlOverrides
             or "GravityWellGenerator"
             or "TractorBeam"
             or "DockingPort" => "ComponentID",
+            "HardpointGroup" => nameof(HardpointGroup.GroupID),
+            "Bank" => nameof(WeaponData.BankID),
             "Entry" => "Key",
             _ => null,
         };
@@ -899,14 +884,16 @@ public static class ContentXmlOverrides
     /// <returns>True for a collection without stable record identities.</returns>
     private static bool IsAtomicCollection(XElement element)
     {
+        Type type = ElementType(element);
+        bool isWeaponCollection =
+            type == typeof(HardpointLayout) || type == typeof(List<WeaponData>);
+        if (isWeaponCollection)
+            return (bool?)element.Attribute(_inherit) == false;
         XElement[] children = element.Elements().ToArray();
         if (children.Length > 0 && children.All(child => Identity(child) != null))
             return false;
-        Type type = ElementType(element);
         if (type == typeof(ShipEquipment))
             return false;
-        if (type == typeof(HardpointLayout))
-            return children.Any(child => child.Name == "HardpointGroup");
         Type itemType = SerializationMetadata.GetCollectionItemType(type);
         if (itemType == typeof(MessageDefinition) && children.Length > 0)
             return true;

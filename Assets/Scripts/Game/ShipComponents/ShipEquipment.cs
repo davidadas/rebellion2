@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using Rebellion.Util.Serialization;
 
@@ -126,6 +127,12 @@ namespace Rebellion.Game.ShipComponents
     [PersistableObject]
     internal sealed class HardpointGroup : IHardpointEntry
     {
+        /// <summary>
+        /// The stable key for this hardpoint group within its ship.
+        /// </summary>
+        [PersistableAttribute]
+        public string GroupID { get; set; }
+
         [PersistableInlineCollection]
         public List<Hardpoint> Hardpoints { get; set; } = new();
     }
@@ -147,19 +154,19 @@ namespace Rebellion.Game.ShipComponents
         internal static HardpointLayout FromMounts(IEnumerable<Hardpoint> mounts)
         {
             var layout = new HardpointLayout();
-            var groups = new Dictionary<int, HardpointGroup>();
+            var groups = new Dictionary<string, HardpointGroup>(StringComparer.Ordinal);
             foreach (Hardpoint mount in mounts)
             {
-                if (mount.GroupIndex is not int groupIndex)
+                if (mount.GroupID is not { } groupID)
                 {
                     layout.Entries.Add(mount);
                     continue;
                 }
 
-                if (!groups.TryGetValue(groupIndex, out HardpointGroup group))
+                if (!groups.TryGetValue(groupID, out HardpointGroup group))
                 {
-                    group = new HardpointGroup();
-                    groups.Add(groupIndex, group);
+                    group = new HardpointGroup { GroupID = groupID };
+                    groups.Add(groupID, group);
                     layout.Entries.Add(group);
                 }
                 group.Hardpoints.Add(mount);
@@ -174,27 +181,32 @@ namespace Rebellion.Game.ShipComponents
         internal List<Hardpoint> ToMounts()
         {
             var mounts = new List<Hardpoint>();
-            int groupIndex = 0;
+            var groupIDs = new HashSet<string>(StringComparer.Ordinal);
             foreach (IHardpointEntry entry in Entries)
             {
                 switch (entry)
                 {
                     case Hardpoint mount:
-                        mount.GroupIndex = null;
+                        mount.GroupID = null;
                         mount.GroupUsesCooldowns = false;
                         mounts.Add(mount);
                         break;
                     case HardpointGroup group:
+                        if (
+                            string.IsNullOrWhiteSpace(group.GroupID) || !groupIDs.Add(group.GroupID)
+                        )
+                            throw new InvalidDataException(
+                                $"Hardpoint group has an empty or repeated GroupID '{group.GroupID}'."
+                            );
                         bool usesCooldowns = group.Hardpoints.Exists(member =>
                             member.HasAuthoredCooldown
                         );
                         foreach (Hardpoint member in group.Hardpoints)
                         {
-                            member.GroupIndex = groupIndex;
+                            member.GroupID = group.GroupID;
                             member.GroupUsesCooldowns = usesCooldowns;
                             mounts.Add(member);
                         }
-                        groupIndex++;
                         break;
                 }
             }

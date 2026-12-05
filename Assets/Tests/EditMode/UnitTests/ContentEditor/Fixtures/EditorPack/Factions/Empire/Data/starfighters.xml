@@ -60,7 +60,7 @@
     <ResearchDifficulty>0</ResearchDifficulty>
     <Components>
       <Hardpoints>
-        <Hardpoint ComponentID="lasercannon"><Banks><Bank><WeaponType>LaserCannon</WeaponType><Range>12</Range><Projectile><Damage>5</Damage></Projectile></Bank></Banks></Hardpoint>
+        <Hardpoint ComponentID="lasercannon"><Banks><Bank BankID="bank-1"><WeaponType>LaserCannon</WeaponType><Range>12</Range><Projectile><Damage>5</Damage></Projectile></Bank></Banks></Hardpoint>
       </Hardpoints>
     </Components>
   </Starfighter>
@@ -124,9 +124,9 @@
     <ResearchDifficulty>8</ResearchDifficulty>
     <Components>
       <Hardpoints>
-        <Hardpoint ComponentID="lasercannon"><Banks><Bank><WeaponType>LaserCannon</WeaponType><Range>12</Range><Projectile><Damage>5</Damage></Projectile></Bank></Banks></Hardpoint>
-        <Hardpoint ComponentID="ioncannon"><Banks><Bank><WeaponType>IonCannon</WeaponType><Range>12</Range><Projectile><Damage>3</Damage></Projectile></Bank></Banks></Hardpoint>
-        <Hardpoint ComponentID="torpedoes"><Banks><Bank><WeaponType>TorpedoLauncher</WeaponType><Range>7</Range><Projectile><Damage>8</Damage></Projectile></Bank></Banks></Hardpoint>
+        <Hardpoint ComponentID="lasercannon"><Banks><Bank BankID="bank-1"><WeaponType>LaserCannon</WeaponType><Range>12</Range><Projectile><Damage>5</Damage></Projectile></Bank></Banks></Hardpoint>
+        <Hardpoint ComponentID="ioncannon"><Banks><Bank BankID="bank-1"><WeaponType>IonCannon</WeaponType><Range>12</Range><Projectile><Damage>3</Damage></Projectile></Bank></Banks></Hardpoint>
+        <Hardpoint ComponentID="torpedoes"><Banks><Bank BankID="bank-1"><WeaponType>TorpedoLauncher</WeaponType><Range>7</Range><Projectile><Damage>8</Damage></Projectile></Bank></Banks></Hardpoint>
       </Hardpoints>
     </Components>
   </Starfighter>

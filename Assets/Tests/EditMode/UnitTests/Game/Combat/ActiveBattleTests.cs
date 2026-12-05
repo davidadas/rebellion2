@@ -242,7 +242,7 @@ namespace Rebellion.Tests.Game.Combat
                         {
                             Position = new(2, 0.5f, damage),
                             FacingDegrees = 90,
-                            GroupIndex = (int)TacticalWeaponArc.Starboard,
+                            GroupID = "starboard",
                             FiringArcs = new()
                             {
                                 new() { StartDegrees = 347.5f, SweepDegrees = 25 },

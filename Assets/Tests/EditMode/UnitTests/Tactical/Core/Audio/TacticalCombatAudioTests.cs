@@ -61,7 +61,7 @@ namespace Rebellion.Tests.Tactical.Audio
         {
             CapitalShip ship = TacticalTestData.CreateCapital("ship");
             Hardpoint mount = ship.GetHardpoints().Find(item => item.FacingDegrees == 0);
-            mount.GroupIndex = grouped ? 0 : null;
+            mount.GroupID = grouped ? "forward" : null;
             mount.Weapon.Projectile.ShieldImpactSound = "shield-ping";
             mount.Weapon.Projectile.HullImpactSound = "armor-crunch";
             CombatUnit source = TacticalCombatDeployment.CreateUnit(ship, CombatSide.Attacker, 1);

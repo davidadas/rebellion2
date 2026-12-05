@@ -115,7 +115,7 @@ namespace Rebellion.Tests.Tactical
                         {
                             FacingDegrees = 90,
                             FiringArcs = arc,
-                            GroupIndex = independent ? null : 0,
+                            GroupID = independent ? null : "forward",
                             Weapon = new()
                             {
                                 WeaponType = HardpointWeaponType.Turbolaser,
@@ -173,11 +173,11 @@ namespace Rebellion.Tests.Tactical
             {
                 Hardpoint mount = SerializationHelper.Deserialize<Hardpoint>(
                     $"<Hardpoint><FacingDegrees>{facing}</FacingDegrees>"
-                        + $"<Banks><Bank><FiringSound>{sound}</FiringSound>"
+                        + $"<Banks><Bank BankID='laser'><FiringSound>{sound}</FiringSound>"
                         + "<WeaponType>LaserCannon</WeaponType><Projectile><Damage>10</Damage></Projectile><Range>100</Range>"
                         + "</Bank></Banks></Hardpoint>"
                 );
-                mount.GroupIndex = facing / 90;
+                mount.GroupID = $"facing-{facing / 90}";
                 attacker.GetHardpoints().Add(mount);
             }
 
@@ -216,7 +216,7 @@ namespace Rebellion.Tests.Tactical
                 .Add(
                     new()
                     {
-                        GroupIndex = 0,
+                        GroupID = "forward",
                         Weapon = new()
                         {
                             WeaponType = HardpointWeaponType.Turbolaser,
@@ -233,7 +233,7 @@ namespace Rebellion.Tests.Tactical
                 .Add(
                     new()
                     {
-                        GroupIndex = 0,
+                        GroupID = "forward",
                         Weapon = new()
                         {
                             WeaponType = HardpointWeaponType.Turbolaser,
@@ -270,7 +270,7 @@ namespace Rebellion.Tests.Tactical
                     .Add(
                         new Hardpoint
                         {
-                            GroupIndex = group,
+                            GroupID = $"group-{group}",
                             Weapon = new WeaponData
                             {
                                 WeaponType = HardpointWeaponType.Turbolaser,
@@ -316,7 +316,7 @@ namespace Rebellion.Tests.Tactical
                     .Add(
                         new Hardpoint
                         {
-                            GroupIndex = group,
+                            GroupID = $"group-{group}",
                             Weapon = new WeaponData
                             {
                                 WeaponType = HardpointWeaponType.Turbolaser,

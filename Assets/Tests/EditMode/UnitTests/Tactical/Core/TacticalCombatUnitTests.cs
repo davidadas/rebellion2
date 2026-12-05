@@ -22,7 +22,7 @@ namespace Rebellion.Tests.Tactical
             };
             Hardpoint mount = new()
             {
-                GroupIndex = 0,
+                GroupID = "forward",
                 Weapon = new()
                 {
                     WeaponType = HardpointWeaponType.Turbolaser,

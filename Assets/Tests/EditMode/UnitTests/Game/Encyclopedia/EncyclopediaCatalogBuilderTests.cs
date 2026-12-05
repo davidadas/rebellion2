@@ -78,7 +78,7 @@ namespace Rebellion.Tests.Game.Encyclopedia
             Assert.AreEqual("40\t\t60\t\t70\t\t20", entry.Stats.Single().Value);
 
             static string Mount(int facing, int strength) =>
-                $"<Hardpoint><FacingDegrees>{facing}</FacingDegrees><Banks><Bank>"
+                $"<Hardpoint><FacingDegrees>{facing}</FacingDegrees><Banks><Bank BankID='turbolaser'>"
                 + "<WeaponType>Turbolaser</WeaponType>"
                 + $"<Projectile><Damage>{strength}</Damage></Projectile>"
                 + "</Bank></Banks></Hardpoint>";

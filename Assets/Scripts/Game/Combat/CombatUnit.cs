@@ -462,19 +462,19 @@ namespace Rebellion.Game.Combat
                 return;
 
             var facings = new List<Hardpoint>[4];
-            var poweredGroups = new Dictionary<int, List<Hardpoint>>();
+            var poweredGroups = new List<IReadOnlyList<Hardpoint>>();
             if (Unit is CapitalShip ship)
             {
                 List<Hardpoint> mounts = ship.GetHardpoints();
-                var timedGroups = new HashSet<int>();
+                var timedGroups = new HashSet<string>(StringComparer.Ordinal);
                 foreach (Hardpoint mount in mounts)
-                    if (mount.GroupIndex is int group && mount.HasAuthoredCooldown)
+                    if (mount.GroupID is { } group && mount.HasAuthoredCooldown)
                         timedGroups.Add(group);
 
                 foreach (Hardpoint mount in mounts)
                 {
                     mount.GroupUsesCooldowns =
-                        mount.GroupIndex is int group && timedGroups.Contains(group);
+                        mount.GroupID is { } group && timedGroups.Contains(group);
                     (facings[(int)mount.BatteryArc] ??= new()).Add(mount);
                     _hasCustomWeaponAim |=
                         mount.Weapon is { VolleyDamage: > 0 }
@@ -483,13 +483,13 @@ namespace Rebellion.Game.Combat
                             || mount.UsesTimedFire
                                 && mount.FacingDegrees != (int)mount.BatteryArc * 90
                         );
-                    if (!mount.UsesTimedFire && mount.GroupIndex is int battery)
-                    {
-                        if (!poweredGroups.TryGetValue(battery, out List<Hardpoint> members))
-                            poweredGroups.Add(battery, members = new());
-                        members.Add(mount);
-                    }
                 }
+                poweredGroups.AddRange(
+                    mounts
+                        .Where(mount => !mount.UsesTimedFire && mount.GroupID != null)
+                        .GroupBy(mount => mount.GroupID, StringComparer.Ordinal)
+                        .Select(group => group.ToArray())
+                );
             }
             else if (Unit is Starfighter fighter)
             {
@@ -507,22 +507,22 @@ namespace Rebellion.Game.Combat
                     ),
                 };
                 facings[(int)TacticalWeaponArc.Forward] = mounts;
-                poweredGroups.Add(0, mounts);
+                poweredGroups.Add(mounts);
             }
 
             var groups =
                 new List<(TacticalWeaponArc Facing, IReadOnlyList<Hardpoint> Mounts, int Mask)>();
             int coveredFacings = 0;
-            foreach (var group in poweredGroups.OrderBy(group => group.Key))
+            foreach (IReadOnlyList<Hardpoint> mounts in poweredGroups)
             {
-                TacticalWeaponArc facing = group.Value[0].BatteryArc;
+                TacticalWeaponArc facing = mounts[0].BatteryArc;
                 int mask = 0;
-                foreach (Hardpoint mount in group.Value)
+                foreach (Hardpoint mount in mounts)
                     mask |= 1 << (int)mount.BatteryArc;
                 RequiresPerMountBatteryAim |=
                     (coveredFacings & mask) != 0 || mask != 1 << (int)facing;
                 coveredFacings |= mask;
-                groups.Add((facing, group.Value, mask));
+                groups.Add((facing, mounts, mask));
             }
 
             // Ion disruption can discharge an empty facing. Its recovery still participates in
@@ -571,7 +571,7 @@ namespace Rebellion.Game.Combat
         ) =>
             new()
             {
-                GroupIndex = 0,
+                GroupID = "squadron-guns",
                 Weapon = new WeaponData
                 {
                     WeaponType = type,

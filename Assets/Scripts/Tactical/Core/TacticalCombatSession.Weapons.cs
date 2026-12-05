@@ -53,10 +53,7 @@ namespace Rebellion.Tactical
             foreach (
                 var timers in unit.GetWeaponTimers()
                     .GroupBy(timer =>
-                        (
-                            timer.Mount.GroupIndex,
-                            Single: timer.Mount.GroupIndex == null ? timer : null
-                        )
+                        (timer.Mount.GroupID, Single: timer.Mount.GroupID == null ? timer : null)
                     )
             )
                 _timedWeaponGroups.Add(new TimedWeaponGroup(unit, timers.ToArray()));

@@ -1,4 +1,3 @@
-using System;
 using System.Numerics;
 using Rebellion.Content;
 using Rebellion.Game;
@@ -23,31 +22,22 @@ internal static class TacticalTestData
     {
         config.Combat.SpaceCombat.WithdrawalDistancePercent = 100;
         config.Smuggling.LossPercentByMinimumSupport.TryAdd(0, 0);
-        GameConfig.SpaceCombatSupportConfig support = new();
-        GameConfig.SpaceCombatSupportSideConfig side = new()
+        config.SupportShift.BattleSupport = new()
         {
+            Divisor = 10,
             LeadingFlat = 100,
-            LeadingGapScale = 0,
+            HumanLeadingGapScale = 0,
+            AILeadingGapScaleByDifficulty =
+            {
+                [GameDifficulty.Easy] = 0,
+                [GameDifficulty.Medium] = 0,
+                [GameDifficulty.Hard] = 0,
+            },
             TrailingFlat = 100,
             TrailingGapScale = 0,
             MagnitudeCap = 20,
             SupportThreshold = 101,
         };
-        foreach (
-            GameConfig.SpaceCombatSupportContext context in Enum.GetValues(
-                typeof(GameConfig.SpaceCombatSupportContext)
-            )
-        )
-            support.Profiles.Add(
-                context,
-                new GameConfig.SpaceCombatSupportProfile
-                {
-                    Divisor = 10,
-                    FirstSide = side.CreateCopy(),
-                    SecondSide = side.CreateCopy(),
-                }
-            );
-        config.SupportShift.BattleSupport = support;
         return config;
     }
 
