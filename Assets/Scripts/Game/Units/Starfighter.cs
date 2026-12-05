@@ -319,7 +319,7 @@ namespace Rebellion.Game.Units
                 if (mount.Weapon?.WeaponType == type)
                     return mount.Weapon;
 
-            var weapon = new WeaponData { WeaponType = type };
+            var weapon = new WeaponData { BankID = "main", WeaponType = type };
             _hardpoints.Add(new Hardpoint { Weapon = weapon });
             return weapon;
         }
