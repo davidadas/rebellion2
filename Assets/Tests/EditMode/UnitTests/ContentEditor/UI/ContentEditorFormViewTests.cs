@@ -2392,12 +2392,21 @@ namespace Rebellion.Tests.ContentEditor.UI
             ship.Element.Elements("Model").Remove();
             ship.Element.Add(new XElement("Model", new XElement("ModelPath", gunship.ModelPath)));
 
+            ContentEditorModelPreview preview =
+                view.GetComponentInChildren<ContentEditorModelPreview>(true);
+            using SerializedObject serializedPreview = new(preview);
+            SerializedProperty cameraField = serializedPreview.FindProperty("camera");
+            GameObject rig = new("Model preview rig");
+            rig.transform.SetParent(canvas.transform, false);
+            Camera camera = UnityEngine.Object.Instantiate(
+                (Camera)cameraField.objectReferenceValue,
+                rig.transform
+            );
+            cameraField.objectReferenceValue = camera;
+            serializedPreview.ApplyModifiedPropertiesWithoutUndo();
+
             SelectRecord(ship);
             RenderSection(ContentEditorContentSections.ModelSection);
-            ContentEditorModelPreview preview =
-                view.GetComponentInChildren<ContentEditorModelPreview>();
-            var camera = (Camera)
-                new SerializedObject(preview).FindProperty("camera").objectReferenceValue;
             float deadline = Time.realtimeSinceStartup + 8f;
             while (
                 preview.Texture == null

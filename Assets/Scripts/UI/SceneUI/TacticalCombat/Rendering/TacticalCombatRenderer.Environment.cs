@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Rebellion.Content;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Units;
 using Rebellion.UI;
@@ -85,26 +86,36 @@ namespace Rebellion.Tactical.Rendering
                 _ => null,
             };
             bool fighterArt = visual.Unit.IsFighter;
-            if (model?.GetDetail(0, fighterArt) == null)
+            var details = await ShipModelArtwork.ResolveAsync(
+                model,
+                models,
+                fighterArt,
+                cancellationToken
+            );
+            if (details[0] is (null, null))
                 return false;
 
-            visual.ModelDetails = new Transform[3];
-            Transform[] modelRoots = new Transform[3];
+            visual.ModelDetails = new Transform[details.Length];
+            Transform[] modelRoots = new Transform[details.Length];
             if (fighterArt)
-                visual.FighterTextures = new Texture2D[3];
-            for (int level = 0; level < 3; level++)
+                visual.FighterTextures = new Texture2D[details.Length];
+            for (int level = 0; level < details.Length; level++)
             {
-                ShipModelDetail detail = model.GetDetail(level, fighterArt);
-                if (string.IsNullOrWhiteSpace(detail.ModelPath))
+                var detail = details[level];
+                if (detail.SceneIndex is not int sceneIndex)
                 {
-                    visual.FighterTextures[level] = LoadFighterSprite(visual.Unit, detail, assets);
+                    visual.FighterTextures[level] = LoadFighterSprite(
+                        visual.Unit,
+                        detail.Sprites,
+                        assets
+                    );
                     visual.Billboard ??= CreateFighterBillboard(visual);
                     continue;
                 }
 
                 int existing = -1;
                 for (int previous = 0; previous < level; previous++)
-                    if (model.GetDetail(previous, fighterArt).ModelPath == detail.ModelPath)
+                    if (details[previous].SceneIndex == sceneIndex)
                     {
                         existing = previous;
                         break;
@@ -120,9 +131,10 @@ namespace Rebellion.Tactical.Rendering
                 GameObject root = new GameObject("Detail " + level);
                 root.transform.SetParent(visual.Root.transform, false);
                 ContentModelInstance instance = await models.InstantiateAsync(
-                    detail.ModelPath,
+                    model.ModelPath,
                     root.transform,
-                    cancellationToken
+                    cancellationToken,
+                    sceneIndex
                 );
                 _instances.Add(instance);
                 instance.ModelRoot.localScale = Vector3.one * model.Scale;

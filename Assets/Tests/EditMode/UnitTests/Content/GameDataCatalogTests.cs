@@ -352,7 +352,7 @@ namespace Rebellion.Tests.Content
                     + "<HyperspaceStagger>3</HyperspaceStagger>"
                     + "<Components><Hyperdrive><Rating>1</Rating></Hyperdrive>"
                     + "<Hyperdrive><Rating>3</Rating></Hyperdrive></Components>"
-                    + "<Model><Near><ModelPath>Pack/Models/fighter</ModelPath></Near>"
+                    + "<Model><ModelPath>Pack/Models/fighter</ModelPath>"
                     + "<BurningEffect>FighterFire</BurningEffect>"
                     + "<BreakupModelPath>Pack/Models/fighter-breakup</BreakupModelPath>"
                     + "<DestructionEffect>FighterExplosion</DestructionEffect>"
@@ -394,7 +394,7 @@ namespace Rebellion.Tests.Content
             Assert.AreEqual(4, loaded.BackupHyperdrive);
             Assert.AreEqual(3, loaded.HyperspaceStagger);
             Assert.AreEqual(3, ((Starfighter)loaded.CreateCopy()).HyperspaceStagger);
-            Assert.AreEqual(template.Model.Near.ModelPath, loaded.Model.Near.ModelPath);
+            Assert.AreEqual("Pack/Models/fighter", loaded.Model.ModelPath);
             Assert.AreEqual("FighterFire", loaded.Model.BurningEffect);
             Assert.AreEqual("Pack/Models/fighter-breakup", loaded.Model.BreakupModelPath);
             Assert.AreEqual("FighterExplosion", loaded.Model.DestructionEffect);

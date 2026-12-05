@@ -9,6 +9,7 @@ using System.Xml.Linq;
 using NUnit.Framework;
 using Rebellion.Content;
 using Rebellion.Game.ShipComponents;
+using Rebellion.Game.Units;
 using TMPro;
 using UnityEditor;
 using UnityEngine;
@@ -919,7 +920,9 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
             preview.Show(
                 assets,
-                address,
+                new ShipModel { ModelPath = address },
+                level: 0,
+                useSprites: false,
                 () => ready.TrySetResult(true),
                 message => ready.TrySetException(new InvalidOperationException(message)),
                 scale

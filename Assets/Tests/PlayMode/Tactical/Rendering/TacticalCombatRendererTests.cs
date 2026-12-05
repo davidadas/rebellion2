@@ -631,6 +631,21 @@ namespace Rebellion.Tests.Tactical.Rendering
                     model.GetComponentsInChildren<MeshRenderer>().Length,
                     "Each deployed capital ship must have one visible detail level."
                 );
+                Mesh[] meshes = Enumerable
+                    .Range(0, ShipModelArtwork.DetailNames.Count)
+                    .Select(level =>
+                        model
+                            .Find($"Detail {level}")
+                            ?.GetComponentInChildren<MeshFilter>(true)
+                            ?.sharedMesh
+                    )
+                    .ToArray();
+                Assert.That(meshes, Is.All.Not.Null, $"Missing model scene for {unit.TypeID}.");
+                Assert.That(
+                    meshes.Distinct().Count(),
+                    Is.EqualTo(3),
+                    $"Detail levels reused a mesh for {unit.TypeID}."
+                );
                 Vector3 heading = new(unit.Heading.X, unit.Heading.Y, unit.Heading.Z);
                 Assert.That(Vector3.Dot(model.forward, heading), Is.EqualTo(-1).Within(0.0001f));
             }
