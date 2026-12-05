@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using Rebellion.Game.Combat;
 using Rebellion.Game.ShipComponents;
@@ -37,7 +38,11 @@ namespace Rebellion.Tactical
         internal WeaponData GetParticipatingWeapon(int index) =>
             (BatteryMountIndices == null || Array.BinarySearch(BatteryMountIndices, index) >= 0)
             && ResolveHardpoint(Source, Arc, index)
-                is { UsesTimedFire: false, Weapon: { VolleyDamage: not 0 } weapon }
+                is {
+                    IsOperational: true,
+                    UsesTimedFire: false,
+                    Weapon: { VolleyDamage: not 0 } weapon
+                }
             && weapon.WeaponType == Weapon
                 ? weapon
                 : null;
@@ -368,7 +373,10 @@ namespace Rebellion.Tactical
                     );
                 for (int battery = 0; battery < unit.BatteryCount; battery++)
                 {
-                    if (unit.GetBatteryFacing(battery) != arc || !unit.IsBatteryReady(battery))
+                    if (
+                        unit.GetBatteryFacing(battery) != arc
+                        || !CanFireChargedBattery(unit, battery)
+                    )
                         continue;
                     ScoreOpportunity(unit, candidate, battery, _laserLane, distance);
                     ScoreOpportunity(unit, candidate, battery, _turbolaserLane, distance);
@@ -395,7 +403,14 @@ namespace Rebellion.Tactical
             ranges.Fill(double.NaN);
             foreach (Hardpoint mount in ship.GetHardpoints())
             {
-                if (mount is not { UsesTimedFire: false, Weapon: { VolleyDamage: not 0 } weapon })
+                if (
+                    mount
+                    is not {
+                        IsOperational: true,
+                        UsesTimedFire: false,
+                        Weapon: { VolleyDamage: not 0 } weapon
+                    }
+                )
                     continue;
                 int lane = Array.IndexOf(_batteryWeapons, weapon.WeaponType);
                 if (lane < 0)
@@ -450,7 +465,7 @@ namespace Rebellion.Tactical
             foreach (Hardpoint mount in ship.GetHardpoints())
             {
                 if (
-                    mount?.Weapon is not { VolleyDamage: > 0 } weapon
+                    mount is not { IsOperational: true, Weapon: { VolleyDamage: > 0 } weapon }
                     || !(weapon.Range >= distance)
                 )
                     continue;
@@ -653,7 +668,7 @@ namespace Rebellion.Tactical
             float distance = (float)Math.Sqrt(squaredDistance);
             for (int battery = 0; battery < unit.BatteryCount; battery++)
             {
-                if (unit.GetBatteryFacing(battery) != arc || !unit.IsBatteryReady(battery))
+                if (unit.GetBatteryFacing(battery) != arc || !CanFireChargedBattery(unit, battery))
                     continue;
                 for (int lane = 0; lane < _batteryWeapons.Length; lane++)
                 {
@@ -682,7 +697,7 @@ namespace Rebellion.Tactical
             double distance = TacticalCombatGeometry.MeasureTargetDistance(delta);
             for (int index = 0; index < unit.BatteryCount; index++)
             {
-                if (!unit.IsBatteryReady(index))
+                if (!CanFireChargedBattery(unit, index))
                     continue;
                 for (int lane = 0; lane < _batteryWeapons.Length; lane++)
                 {
@@ -718,7 +733,7 @@ namespace Rebellion.Tactical
         /// <param name="standardArc">The target bearing under standard battery rules.</param>
         /// <param name="distance">The distance to the target.</param>
         /// <param name="participating">An optional list for the indices of mounts able to fire.</param>
-        /// <param name="groupID">An optional restriction to one authored group.</param>
+        /// <param name="firingMounts">An optional restriction to the mounts supplied by the charged pool.</param>
         /// <returns>The combined volley damage of eligible mounts.</returns>
         private static double GetAimedBatteryStrength(
             CombatUnit unit,
@@ -728,7 +743,7 @@ namespace Rebellion.Tactical
             TacticalWeaponArc standardArc,
             double distance,
             List<int> participating = null,
-            string groupID = null
+            IReadOnlyList<Hardpoint> firingMounts = null
         )
         {
             double strength = 0;
@@ -736,9 +751,14 @@ namespace Rebellion.Tactical
             {
                 Hardpoint mount = mounts[index];
                 if (
-                    mount is not { UsesTimedFire: false, Weapon: { VolleyDamage: not 0 } weapon }
+                    mount
+                        is not {
+                            IsOperational: true,
+                            UsesTimedFire: false,
+                            Weapon: { VolleyDamage: not 0 } weapon
+                        }
                     || weapon.WeaponType != type
-                    || (groupID != null && mount.GroupID != groupID)
+                    || (firingMounts != null && !firingMounts.Contains(mount))
                     || !(weapon.Range >= distance)
                     || !TacticalCombatGeometry.CanAimMount(
                         mount,
@@ -927,7 +947,7 @@ namespace Rebellion.Tactical
                     standardArc,
                     distance,
                     participating,
-                    mounts[0].GroupID
+                    mounts
                 );
                 if (charge == 0)
                     continue;
@@ -1087,6 +1107,22 @@ namespace Rebellion.Tactical
         }
 
         /// <summary>
+        /// Determines whether a charge-ready pool has another group member's cooldown to await.
+        /// </summary>
+        /// <param name="unit">The firing unit.</param>
+        /// <param name="battery">The charged pool.</param>
+        /// <returns>Whether regular fire control can discharge the pool.</returns>
+        private static bool CanFireChargedBattery(CombatUnit unit, int battery)
+        {
+            if (!unit.IsBatteryReady(battery))
+                return false;
+            IReadOnlyList<Hardpoint> mounts = unit.GetBatteryMounts(battery);
+            return mounts.Count == 0
+                || mounts[0].GroupID is not { } groupID
+                || !unit.GetWeaponTimers().Any(timer => timer.Mount.GroupID == groupID);
+        }
+
+        /// <summary>
         /// Checks for any charged battery before consuming a firing-opportunity draw.
         /// </summary>
         /// <param name="unit">The firing unit.</param>
@@ -1094,7 +1130,7 @@ namespace Rebellion.Tactical
         private static bool HasReadyBattery(CombatUnit unit)
         {
             for (int battery = 0; battery < unit.BatteryCount; battery++)
-                if (unit.IsBatteryReady(battery))
+                if (CanFireChargedBattery(unit, battery))
                     return true;
             return false;
         }

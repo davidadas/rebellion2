@@ -99,6 +99,7 @@ namespace Rebellion.Game.Combat
         private float[] _shieldChargeByArc;
 
         private List<Hardpoint>[] _hardpointsByArc;
+        private HashSet<string> _timedGroupIDs;
         private bool _hasCustomWeaponAim;
 
         public string SourceUnitInstanceID { get; set; }
@@ -466,15 +467,12 @@ namespace Rebellion.Game.Combat
             if (Unit is CapitalShip ship)
             {
                 List<Hardpoint> mounts = ship.GetHardpoints();
-                var timedGroups = new HashSet<string>(StringComparer.Ordinal);
                 foreach (Hardpoint mount in mounts)
-                    if (mount.GroupID is { } group && mount.HasAuthoredCooldown)
-                        timedGroups.Add(group);
+                    if (mount.GroupID is { } group && mount.UsesTimedFire)
+                        (_timedGroupIDs ??= new(StringComparer.Ordinal)).Add(group);
 
                 foreach (Hardpoint mount in mounts)
                 {
-                    mount.GroupUsesCooldowns =
-                        mount.GroupID is { } group && timedGroups.Contains(group);
                     (facings[(int)mount.BatteryArc] ??= new()).Add(mount);
                     _hasCustomWeaponAim |=
                         mount.Weapon is { VolleyDamage: > 0 }
@@ -486,8 +484,10 @@ namespace Rebellion.Game.Combat
                 }
                 poweredGroups.AddRange(
                     mounts
-                        .Where(mount => !mount.UsesTimedFire && mount.GroupID != null)
-                        .GroupBy(mount => mount.GroupID, StringComparer.Ordinal)
+                        .Where(mount => !mount.UsesTimedFire)
+                        .GroupBy(mount =>
+                            (mount.GroupID, Single: mount.GroupID == null ? mount : null)
+                        )
                         .Select(group => group.ToArray())
                 );
             }
@@ -612,6 +612,14 @@ namespace Rebellion.Game.Combat
         internal bool IsBatteryReady(int battery) => _batteries[battery].Ready;
 
         /// <summary>
+        /// Checks whether a mount shares a firing group with a bank using its own cooldown.
+        /// </summary>
+        /// <param name="mount">A mount in this unit's bound layout.</param>
+        /// <returns>Whether the group is coordinated by the weapon scheduler.</returns>
+        private bool IsTimedGroupMember(Hardpoint mount) =>
+            mount.GroupID is { } groupID && _timedGroupIDs?.Contains(groupID) == true;
+
+        /// <summary>
         /// Checks whether any group installed in this facing can fire.
         /// </summary>
         /// <param name="arc">The ship-relative direction.</param>
@@ -672,9 +680,9 @@ namespace Rebellion.Game.Combat
                 {
                     (TacticalWeaponArc arc, int index) = GetHardpointLocation(timer.ComponentID);
                     Hardpoint mount = GetHardpointsFacing(arc)[index];
-                    if (!mount.UsesTimedFire)
+                    if (!mount.UsesTimedFire && !IsTimedGroupMember(mount))
                         throw new InvalidDataException(
-                            $"Hardpoint '{timer.ComponentID}' on '{InstanceID}' has no individual cooldown."
+                            $"Hardpoint '{timer.ComponentID}' on '{InstanceID}' has no scheduled firing group."
                         );
                     timer.Arc = arc;
                     timer.HardpointIndex = index;
@@ -689,7 +697,7 @@ namespace Rebellion.Game.Combat
             {
                 IReadOnlyList<Hardpoint> hardpoints = GetHardpointsFacing((TacticalWeaponArc)arc);
                 for (int index = 0; index < hardpoints.Count; index++)
-                    if (hardpoints[index]?.UsesTimedFire == true)
+                    if (hardpoints[index].UsesTimedFire || IsTimedGroupMember(hardpoints[index]))
                     {
                         _weaponTimers ??= new();
                         _weaponTimers.Add(
@@ -863,7 +871,7 @@ namespace Rebellion.Game.Combat
             double strength = 0;
             for (int index = 0; index < mounts.Count; index++)
                 if (
-                    mounts[index] is { Weapon: { } weapon } mount
+                    mounts[index] is { IsOperational: true, Weapon: { } weapon } mount
                     && weapon.WeaponType == type
                     && (!batteryOnly || !mount.UsesTimedFire)
                 )
@@ -900,7 +908,7 @@ namespace Rebellion.Game.Combat
             double? range = null;
             for (int index = 0; index < mounts.Count; index++)
                 if (
-                    mounts[index] is { Weapon: { } weapon } mount
+                    mounts[index] is { IsOperational: true, Weapon: { } weapon } mount
                     && weapon.WeaponType == type
                     && (!batteryOnly || !mount.UsesTimedFire)
                 )

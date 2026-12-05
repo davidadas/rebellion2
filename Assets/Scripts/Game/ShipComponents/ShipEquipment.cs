@@ -188,7 +188,6 @@ namespace Rebellion.Game.ShipComponents
                 {
                     case Hardpoint mount:
                         mount.GroupID = null;
-                        mount.GroupUsesCooldowns = false;
                         mounts.Add(mount);
                         break;
                     case HardpointGroup group:
@@ -198,13 +197,9 @@ namespace Rebellion.Game.ShipComponents
                             throw new InvalidDataException(
                                 $"Hardpoint group has an empty or repeated GroupID '{group.GroupID}'."
                             );
-                        bool usesCooldowns = group.Hardpoints.Exists(member =>
-                            member.HasAuthoredCooldown
-                        );
                         foreach (Hardpoint member in group.Hardpoints)
                         {
                             member.GroupID = group.GroupID;
-                            member.GroupUsesCooldowns = usesCooldowns;
                             mounts.Add(member);
                         }
                         break;

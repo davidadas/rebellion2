@@ -303,6 +303,50 @@ namespace Rebellion.Tests.Tactical
         }
 
         [Test]
+        public void Advance_MixedHardpointGroup_WaitsForChargeAndCooldown()
+        {
+            CapitalShip source = CreateShip("a", 1000, 0);
+            CapitalShip target = CreateShip("b", 1000, 0);
+            source.SublightSpeed = target.SublightSpeed = 0;
+            source.WeaponRecharge = 0;
+            source.GetHardpoints().Clear();
+            foreach (double? cooldown in new double?[] { null, 1, 1 })
+                source
+                    .GetHardpoints()
+                    .Add(
+                        new Hardpoint
+                        {
+                            GroupID = "linked",
+                            Health = 10,
+                            CurrentHealth = source.GetHardpoints().Count == 2 ? 0 : null,
+                            Weapon = new WeaponData
+                            {
+                                WeaponType = HardpointWeaponType.Turbolaser,
+                                Range = 100,
+                                RandomCooldownSeconds = cooldown.HasValue
+                                    ? new CooldownRange { Min = cooldown }
+                                    : null,
+                                Projectile = new ProjectileData
+                                {
+                                    Damage = 2,
+                                    DeliveryMode = WeaponDeliveryMode.Hitscan,
+                                },
+                            },
+                        }
+                    );
+
+            TacticalCombatSession session = CreateSession(source, target);
+            List<(int? Mount, int Time)> shots = new();
+            int elapsed = 0;
+            session.ShotFired += shot => shots.Add((shot.HardpointIndex, elapsed));
+            for (elapsed = 5; elapsed <= 6000; elapsed += 5)
+                session.Advance(5);
+
+            CollectionAssert.AreEqual(new int?[] { 0, 1 }, shots.Select(shot => shot.Mount));
+            Assert.AreEqual(shots[0].Time, shots[1].Time);
+        }
+
+        [Test]
         public void Advance_PoweredGroupsSharingAFacing_DischargeTheirOwnMounts()
         {
             CapitalShip source = CreateShip("a", 1000, 0);
