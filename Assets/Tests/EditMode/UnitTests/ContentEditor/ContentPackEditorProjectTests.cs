@@ -28,89 +28,34 @@ namespace Rebellion.Tests.ContentEditor
         };
 
         [Test]
-        public void SetField_DeprecatedStarfighterRole_ReplacesTheListAndSupportsUndoAndRedo()
+        public void SetField_StarfighterRole_KeepsFormationOrderAcrossHistory()
         {
             WriteFixtureFile(
                 "Data/starfighters.xml",
-                "<Starfighters><Starfighter><TypeID>FIGHTER</TypeID>"
-                    + "<Roles><StarfighterRole>Bomber</StarfighterRole>"
-                    + "<StarfighterRole>HeavyAssault</StarfighterRole></Roles>"
+                "<Starfighters><Starfighter><TypeID>FIGHTER</TypeID><Role>Bomber</Role>"
                     + "<FormationOrder>2</FormationOrder></Starfighter></Starfighters>"
             );
             UpdateBaseFactionDefinition(faction =>
                 faction.StarfightersPath = "Data/starfighters.xml"
             );
             using ContentPackEditorProject project = CreateWorkingProject();
-            ContentPackEditorRecord record = project
-                .GetCatalogs()
-                .Single(catalog => catalog.Name == "Starfighters")
-                .Records.Single();
 
-            project.SetField(record.GetField("Role"), "Interceptor");
+            project.SetField(GetStarfighterRecord(project).GetField("Role"), "Interceptor");
 
-            Assert.AreEqual("Interceptor", record.Element.Element("Role")?.Value);
-            Assert.IsNull(record.Element.Element("Roles"));
+            Assert.AreEqual("Interceptor", GetStarfighterRecord(project).GetField("Role").Value);
             Assert.IsTrue(project.Undo());
-            record = project
-                .GetCatalogs()
-                .Single(catalog => catalog.Name == "Starfighters")
-                .Records.Single();
-            Assert.IsNull(record.Element.Element("Role"));
-            Assert.AreEqual(2, record.Element.Element("Roles").Elements().Count());
-            Assert.AreEqual("Bomber", record.GetField("Role").Value);
+            Assert.AreEqual("Bomber", GetStarfighterRecord(project).GetField("Role").Value);
             Assert.IsTrue(project.Redo());
-            record = project
-                .GetCatalogs()
-                .Single(catalog => catalog.Name == "Starfighters")
-                .Records.Single();
-            Assert.AreEqual("Interceptor", record.Element.Element("Role")?.Value);
-            Assert.IsNull(record.Element.Element("Roles"));
-            Assert.AreEqual("2", record.Element.Element("FormationOrder").Value);
+            Assert.AreEqual("Interceptor", GetStarfighterRecord(project).GetField("Role").Value);
+            Assert.AreEqual("2", GetStarfighterRecord(project).GetField("FormationOrder").Value);
         }
 
         [Test]
-        public void ResetFieldToInherited_ConvertedStarfighterRole_RestoresTheInheritedRoleList()
-        {
-            WriteFixtureFile(
-                "Data/starfighters.xml",
-                "<Starfighters><Starfighter><TypeID>FIGHTER</TypeID>"
-                    + "<Roles><StarfighterRole>Bomber</StarfighterRole></Roles>"
-                    + "</Starfighter></Starfighters>"
-            );
-            UpdateBaseFactionDefinition(faction =>
-                faction.StarfightersPath = "Data/starfighters.xml"
-            );
-            using ContentPackEditorProject project = CreateWorkingProject();
-            ContentPackEditorRecord record = project
-                .GetCatalogs()
-                .Single(catalog => catalog.Name == "Starfighters")
-                .Records.Single();
-            project.SetField(record.GetField("Role"), "Interceptor");
-
-            project.ResetFieldToInherited(record.GetField("Role"));
-
-            record = project
-                .GetCatalogs()
-                .Single(catalog => catalog.Name == "Starfighters")
-                .Records.Single();
-            Assert.AreEqual("Bomber", record.GetField("Role").Value);
-            Assert.IsTrue(record.GetField("Role").IsInherited);
-        }
-
-        [TestCase(false)]
-        [TestCase(true)]
-        public void ResetFieldToInherited_ClearedCanonicalRole_RestoresDefaultAcrossHistory(
-            bool hasLegacyRole
-        )
+        public void ResetFieldToInherited_ClearedCanonicalRole_RestoresDefaultAcrossHistory()
         {
             WriteFixtureFile(
                 "Data/starfighters.xml",
                 "<Starfighters><Starfighter><TypeID>FIGHTER</TypeID><Role>Bomber</Role>"
-                    + (
-                        hasLegacyRole
-                            ? "<Roles><StarfighterRole>HeavyAssault</StarfighterRole></Roles>"
-                            : ""
-                    )
                     + "<FormationOrder>2</FormationOrder></Starfighter></Starfighters>"
             );
             UpdateBaseFactionDefinition(faction =>
@@ -144,36 +89,6 @@ namespace Rebellion.Tests.ContentEditor
             Assert.AreEqual("Bomber", field.Value);
             Assert.IsTrue(field.IsInherited);
             Assert.AreEqual("2", GetStarfighterRecord(reopened).GetField("FormationOrder").Value);
-        }
-
-        [TestCase(true)]
-        [TestCase(false)]
-        public void GetField_DeprecatedStarfighterRoleOverride_RemainsAnOverride(bool cleared)
-        {
-            WriteFixtureFile(
-                "Data/starfighters.xml",
-                "<Starfighters><Starfighter><TypeID>FIGHTER</TypeID>"
-                    + "<Roles><StarfighterRole>Bomber</StarfighterRole></Roles>"
-                    + "</Starfighter></Starfighters>"
-            );
-            UpdateBaseFactionDefinition(faction =>
-                faction.StarfightersPath = "Data/starfighters.xml"
-            );
-            using ContentPackEditorProject project = CreateWorkingProject();
-            ContentPackEditorRecord record = project
-                .GetCatalogs()
-                .Single(catalog => catalog.Name == "Starfighters")
-                .Records.Single();
-
-            if (cleared)
-                project.SetField(record.GetField("Role"), string.Empty);
-            else
-                project.SetFieldValues(record.GetField("Roles"), new[] { "HeavyAssault" });
-            ContentPackEditorField field = record.GetField("Role");
-
-            Assert.AreEqual(cleared ? string.Empty : "HeavyAssault", field.Value);
-            Assert.IsFalse(field.IsInherited);
-            Assert.IsTrue(field.CanResetToDefault);
         }
 
         [Test]
@@ -2496,14 +2411,23 @@ namespace Rebellion.Tests.ContentEditor
                 .First(catalog => catalog.Name == "Capital ships")
                 .Records.First();
             XDocument xml = XDocument.Parse(ship.Catalog.Document.Text);
-            xml.Root.Elements().First().SetElementValue("Hyperdrive", "invalid");
+            xml.Root.Elements()
+                .First()
+                .Element("Components")
+                .Element("Hyperdrive")
+                .SetElementValue("Rating", "invalid");
             project.SetDocumentText(ship.Catalog.Document, xml.ToString());
             ship = project
                 .GetCatalogs()
                 .First(catalog => catalog.Name == "Capital ships")
                 .Records.First();
             Assert.Throws<ArgumentException>(() =>
-                project.ValidateField(ship.GetField("Hyperdrive"))
+                project.ValidateField(
+                    ship.GetFields()
+                        .First(field =>
+                            field.MemberName == "Rating" && field.Container?.Name == "Hyperdrive"
+                        )
+                )
             );
         }
 

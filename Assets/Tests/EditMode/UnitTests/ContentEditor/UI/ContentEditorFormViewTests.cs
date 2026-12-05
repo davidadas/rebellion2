@@ -2004,7 +2004,12 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .GetCatalogs()
                 .First(catalog => catalog.Name == "Capital ships");
             XDocument document = XDocument.Parse(ships.Document.Text);
-            document.Root.Elements().First().SetElementValue("Hyperdrive", "invalid");
+            document
+                .Root.Elements()
+                .First()
+                .Element("Components")
+                .Element("Hyperdrive")
+                .SetElementValue("Rating", "invalid");
             project.SetDocumentText(ships.Document, document.ToString());
             RenderForm();
             SelectRecord(
@@ -2018,7 +2023,10 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.IsFalse(view.Validate());
             Assert.IsTrue(
                 view.GetComponentsInChildren<ContentEditorFieldView>()
-                    .Single(field => field.Field.MemberName == "Hyperdrive")
+                    .Single(field =>
+                        field.Field.MemberName == "Rating"
+                        && field.Field.Container?.Name == "Hyperdrive"
+                    )
                     .HasError
             );
         }

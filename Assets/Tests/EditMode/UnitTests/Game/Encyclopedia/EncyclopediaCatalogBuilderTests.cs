@@ -54,12 +54,12 @@ namespace Rebellion.Tests.Game.Encyclopedia
         public void Build_WithDerivedWeaponStat_UsesTheFourAuthoredFacingsInDisplayOrder()
         {
             CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(
-                "<CapitalShip><TypeID>SHIP1</TypeID><Hardpoints>"
+                "<CapitalShip><TypeID>SHIP1</TypeID><Components><Hardpoints>"
                     + Mount(0, 40)
                     + Mount(90, 20)
                     + Mount(270, 70)
                     + Mount(180, 60)
-                    + "</Hardpoints></CapitalShip>"
+                    + "</Hardpoints></Components></CapitalShip>"
             );
             ship.EncyclopediaStats.Add(
                 new EncyclopediaEntryStat

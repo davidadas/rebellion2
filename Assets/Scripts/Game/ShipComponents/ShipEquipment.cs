@@ -180,12 +180,18 @@ namespace Rebellion.Game.ShipComponents
                 switch (entry)
                 {
                     case Hardpoint mount:
+                        mount.GroupIndex = null;
+                        mount.GroupUsesCooldowns = false;
                         mounts.Add(mount);
                         break;
                     case HardpointGroup group:
+                        bool usesCooldowns = group.Hardpoints.Exists(member =>
+                            member.HasAuthoredCooldown
+                        );
                         foreach (Hardpoint member in group.Hardpoints)
                         {
                             member.GroupIndex = groupIndex;
+                            member.GroupUsesCooldowns = usesCooldowns;
                             mounts.Add(member);
                         }
                         groupIndex++;

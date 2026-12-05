@@ -878,7 +878,12 @@ public class SaveGameManager
             FileAccess.Read,
             FileShare.Read
         );
-        return DeserializeGame(fileStream, unknownElementSkipped);
+        GameRoot game = DeserializeGame(fileStream, unknownElementSkipped);
+        if (game.Metadata == null || game.Metadata.SaveVersion < GameMetadata.CurrentSaveVersion)
+            throw new InvalidDataException(
+                "This save predates the current combat format. Start a new campaign."
+            );
+        return game;
     }
 
     /// <summary>
@@ -896,12 +901,7 @@ public class SaveGameManager
             typeof(GameRoot),
             unknownElementSkipped: unknownElementSkipped ?? LogUnknownSaveElement
         );
-        var game = (GameRoot)serializer.Deserialize(stream);
-        if (game.Metadata == null || game.Metadata.SaveVersion < GameMetadata.CurrentSaveVersion)
-            throw new InvalidDataException(
-                "This save predates the current combat format. Start a new campaign."
-            );
-        return game;
+        return (GameRoot)serializer.Deserialize(stream);
     }
 
     /// <summary>

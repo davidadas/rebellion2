@@ -463,12 +463,7 @@ namespace Rebellion.Game.Combat
                 List<Hardpoint> mounts = ship.GetHardpoints();
                 var timedGroups = new HashSet<int>();
                 foreach (Hardpoint mount in mounts)
-                    if (
-                        mount.GroupIndex is int group
-                        && mount.Weapon?.RandomCooldownSeconds
-                            is { Min: not null }
-                                or { Max: not null }
-                    )
+                    if (mount.GroupIndex is int group && mount.HasAuthoredCooldown)
                         timedGroups.Add(group);
 
                 foreach (Hardpoint mount in mounts)

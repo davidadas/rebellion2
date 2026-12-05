@@ -80,6 +80,9 @@ namespace Rebellion.Game.ShipComponents
         /// </summary>
         internal int? GroupIndex { get; set; }
 
+        internal bool HasAuthoredCooldown =>
+            Weapon?.RandomCooldownSeconds is { Min: not null } or { Max: not null };
+
         internal bool GroupUsesCooldowns { get; set; }
 
         internal bool UsesTimedFire =>
