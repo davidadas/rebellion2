@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Xml.Linq;
+using Rebellion.Game.Factions;
 using UnityEngine;
 
 /// <summary>
@@ -104,6 +105,55 @@ internal sealed class ContentEditorArtworkPreviewContent
     /// <returns>The neutral galaxy background, when configured.</returns>
     internal GalaxyBackground GetNeutralGalaxyBackground() =>
         ContentEditorPresentation.GetNeutralTheme(project)?.GalaxyBackground;
+
+    /// <summary>
+    /// Gets the working pack's faction identities in their authored order.
+    /// </summary>
+    /// <returns>Representative factions for the shared Finder tab catalog.</returns>
+    internal IReadOnlyList<Faction> GetFactions()
+    {
+        IEnumerable<XElement> paths =
+            records
+                .FirstOrDefault(record => record.Catalog.Document.Address == "Pack/pack.xml")
+                ?.Element.Element("FactionPaths")
+                ?.Elements("Path")
+            ?? Enumerable.Empty<XElement>();
+        return paths
+            .Select(path =>
+                records
+                    .FirstOrDefault(record =>
+                        record.Catalog.Document.Address == "Pack/" + path.Value.Replace('\\', '/')
+                    )
+                    ?.Element.Element("FactionDataPath")
+                    ?.Value
+            )
+            .Where(path => !string.IsNullOrWhiteSpace(path))
+            .SelectMany(path =>
+                records.Where(record =>
+                    record.Kind == nameof(Faction)
+                    && record.Catalog.Document.Address == "Pack/" + path.Replace('\\', '/')
+                )
+            )
+            .Select(record => new Faction
+            {
+                InstanceID = record.Element.Element("InstanceID")?.Value,
+                DisplayName = record.Name,
+            })
+            .ToArray();
+    }
+
+    /// <summary>
+    /// Gets the current artwork for one faction without opening a game session.
+    /// </summary>
+    /// <param name="instanceID">The faction whose artwork is requested.</param>
+    /// <returns>The authored faction theme, or null when no theme is configured.</returns>
+    internal FactionTheme GetFactionTheme(string instanceID) =>
+        instanceID == factionInstanceID
+            ? theme
+            : ContentEditorPresentation
+                .GetFactionThemes(project)
+                .Select(item => item.Theme)
+                .FirstOrDefault(candidate => candidate.FactionInstanceID == instanceID);
 
     /// <summary>
     /// Selects a representative target for the mission previews.
@@ -245,13 +295,7 @@ internal sealed class ContentEditorArtworkPreviewContent
 
         if (string.IsNullOrWhiteSpace(owner))
             return null;
-        FactionTheme ownerTheme =
-            owner == factionInstanceID
-                ? theme
-                : ContentEditorPresentation
-                    .GetFactionThemes(project)
-                    .Select(item => item.Theme)
-                    .FirstOrDefault(candidate => candidate.FactionInstanceID == owner);
+        FactionTheme ownerTheme = GetFactionTheme(owner);
         return assets.GetTexture(ownerTheme?.ArtworkDefaults?.GetBackgroundImagePath(record.Kind));
     }
 

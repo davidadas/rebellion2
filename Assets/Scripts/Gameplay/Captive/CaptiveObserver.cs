@@ -99,6 +99,17 @@ namespace Rebellion.Gameplay
                 )
                     continue;
 
+                if (
+                    result.AllowCustodyWithCapturingUnit
+                    && result.CapturingUnit is Officer { IsKilled: false } captor
+                    && officer.GetParent() is ContainerNode location
+                    && ReferenceEquals(location, captor.GetParent())
+                )
+                {
+                    AddCustodyObservations(officer, result.Tick, reactions);
+                    continue;
+                }
+
                 EstablishCustody(
                     officer,
                     result.Context,

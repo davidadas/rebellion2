@@ -23,7 +23,8 @@ public sealed class ContentAssets : IContentAssetSource, IDisposable
     private readonly Dictionary<string, Texture2D> textures = new Dictionary<string, Texture2D>(
         StringComparer.Ordinal
     );
-    private readonly Dictionary<string, Task<Texture2D>> textureLoads = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string Address, bool Smooth), Task<Texture2D>> textureLoads =
+        new();
     private readonly SemaphoreSlim textureLoadSlots = new(4);
     private readonly Dictionary<string, Texture2D> readableTextures = new Dictionary<
         string,
@@ -173,38 +174,58 @@ public sealed class ContentAssets : IContentAssetSource, IDisposable
     /// </summary>
     /// <param name="path">The relative content address.</param>
     /// <returns>The cached texture, or null when the file is unavailable.</returns>
-    public Task<Texture2D> LoadTextureAsync(string path)
+    public Task<Texture2D> LoadTextureAsync(string path) => LoadTextureAsync(path, smooth: false);
+
+    /// <summary>
+    /// Loads smoothly filtered artwork without decoding it during a UI update.
+    /// </summary>
+    /// <param name="path">The relative content address.</param>
+    /// <returns>The cached mipmapped texture, or null when the file is unavailable.</returns>
+    public Task<Texture2D> LoadSmoothTextureAsync(string path) =>
+        LoadTextureAsync(path, smooth: true);
+
+    /// <summary>
+    /// Resolves one texture sampling mode through the corresponding cache and pending loads.
+    /// </summary>
+    /// <param name="path">The relative content address.</param>
+    /// <param name="smooth">Whether to use trilinear filtering and mipmaps.</param>
+    /// <returns>The cached texture or the pending load for that sampling mode.</returns>
+    private Task<Texture2D> LoadTextureAsync(string path, bool smooth)
     {
         ThrowIfDisposed();
         string address = NormalizeAddress(path);
         if (string.IsNullOrEmpty(address))
             return Task.FromResult<Texture2D>(null);
-        if (textures.TryGetValue(address, out Texture2D cached) && cached != null)
+        Dictionary<string, Texture2D> cache = smooth ? smoothTextures : textures;
+        if (cache.TryGetValue(address, out Texture2D cached) && cached != null)
             return Task.FromResult(cached);
         if (unavailableTextures.Contains(address))
             return Task.FromResult<Texture2D>(null);
-        if (!textureLoads.TryGetValue(address, out Task<Texture2D> load))
+        var key = (address, smooth);
+        if (!textureLoads.TryGetValue(key, out Task<Texture2D> load))
         {
-            load = LoadAndCacheTextureAsync(address);
-            textureLoads.Add(address, load);
+            load = LoadAndCacheTextureAsync(key);
+            textureLoads.Add(key, load);
         }
         return load;
     }
 
     /// <summary>
-    /// Shares one bounded background decode per address with the normal texture cache.
+    /// Shares one bounded background decode per address and sampling mode.
     /// </summary>
-    /// <param name="address">The normalized content address.</param>
+    /// <param name="key">The normalized address and its sampling mode.</param>
     /// <returns>The cache-owned texture, or null when the file is unavailable.</returns>
-    private async Task<Texture2D> LoadAndCacheTextureAsync(string address)
+    private async Task<Texture2D> LoadAndCacheTextureAsync((string Address, bool Smooth) key)
     {
+        (string address, bool smooth) = key;
+        Dictionary<string, Texture2D> cache = smooth ? smoothTextures : textures;
         await Task.Yield();
         await textureLoadSlots.WaitAsync();
         try
         {
             if (disposed)
                 return null;
-            if (textures.TryGetValue(address, out Texture2D cached) && cached != null)
+            if (cache.TryGetValue(address, out Texture2D cached) && cached != null)
                 return cached;
             if (unavailableTextures.Contains(address))
                 return null;
@@ -217,7 +238,7 @@ public sealed class ContentAssets : IContentAssetSource, IDisposable
 
             DownloadedTextureParams parameters = DownloadedTextureParams.Default;
             parameters.readable = false;
-            parameters.mipmapChain = false;
+            parameters.mipmapChain = smooth;
             using UnityWebRequest request = UnityWebRequestTexture.GetTexture(
                 new Uri(path),
                 parameters
@@ -227,7 +248,7 @@ public sealed class ContentAssets : IContentAssetSource, IDisposable
                 request.result == UnityWebRequest.Result.Success
                     ? DownloadHandlerTexture.GetContent(request)
                     : null;
-            if (disposed || textures.TryGetValue(address, out cached) && cached != null)
+            if (disposed || cache.TryGetValue(address, out cached) && cached != null)
             {
                 DestroyAsset(texture);
                 return disposed ? null : cached;
@@ -239,15 +260,15 @@ public sealed class ContentAssets : IContentAssetSource, IDisposable
             }
 
             texture.name = Path.GetFileNameWithoutExtension(path);
-            texture.filterMode = FilterMode.Point;
+            texture.filterMode = smooth ? FilterMode.Trilinear : FilterMode.Point;
             texture.wrapMode = TextureWrapMode.Clamp;
-            textures[address] = texture;
+            cache[address] = texture;
             textureAddresses[texture] = address;
             return texture;
         }
         finally
         {
-            textureLoads.Remove(address);
+            textureLoads.Remove(key);
             textureLoadSlots.Release();
             if (disposed && textureLoads.Count == 0)
                 textureLoadSlots.Dispose();
@@ -542,7 +563,38 @@ public sealed class ContentAssets : IContentAssetSource, IDisposable
         if (texture == null)
             return null;
 
-        sprite = Sprite.Create(
+        return CacheSprite(texture, cacheKey, border);
+    }
+
+    /// <summary>
+    /// Reuses a sprite for a texture already drawn by a content control.
+    /// </summary>
+    /// <param name="texture">The rendered texture to display.</param>
+    /// <returns>The cached sprite, or null when there is no texture.</returns>
+    public Sprite GetSprite(Texture2D texture)
+    {
+        ThrowIfDisposed();
+        if (texture == null)
+            return null;
+
+        string key = textureAddresses.TryGetValue(texture, out string address)
+            ? CreateSpriteCacheKey(address, Vector4.zero)
+            : $"Texture/{texture.GetInstanceID()}";
+        if (sprites.TryGetValue(key, out Sprite sprite) && sprite != null)
+            return sprite;
+        return CacheSprite(texture, key, Vector4.zero);
+    }
+
+    /// <summary>
+    /// Creates a full-texture sprite owned by the content store.
+    /// </summary>
+    /// <param name="texture">The backing texture.</param>
+    /// <param name="cacheKey">The sprite's presentation key.</param>
+    /// <param name="border">The optional nine-slice border.</param>
+    /// <returns>The created sprite.</returns>
+    private Sprite CacheSprite(Texture2D texture, string cacheKey, Vector4 border)
+    {
+        Sprite sprite = Sprite.Create(
             texture,
             new Rect(0f, 0f, texture.width, texture.height),
             new Vector2(0.5f, 0.5f),
@@ -552,7 +604,7 @@ public sealed class ContentAssets : IContentAssetSource, IDisposable
             border
         );
         sprite.name = texture.name;
-        sprites.Add(cacheKey, sprite);
+        sprites[cacheKey] = sprite;
         return sprite;
     }
 

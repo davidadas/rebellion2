@@ -516,7 +516,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 "Defense tab states should share one view heading."
             );
             Assert.AreEqual(
-                "Facilities and construction",
+                ContentEditorContentSections.FacilitiesCategory,
                 ContentEditorContentSections.FactionArtworkCategory(buildingsProduction)
             );
             Assert.AreEqual(

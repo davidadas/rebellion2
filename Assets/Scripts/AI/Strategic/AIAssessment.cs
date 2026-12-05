@@ -77,6 +77,7 @@ namespace Rebellion.AI
         private readonly Dictionary<string, double> _planetEconomicOutputs = new(
             StringComparer.Ordinal
         );
+        private readonly Dictionary<string, Planet> _ownedPlanetsById = new(StringComparer.Ordinal);
         private double? _highestDiplomacyEconomicOutput;
         private readonly Dictionary<string, double> _farthestEnemyPlanetDistances = new Dictionary<
             string,
@@ -310,6 +311,8 @@ namespace Rebellion.AI
         public IReadOnlyList<Planet> UnexploredPlanets { get; }
 
         public IReadOnlyList<Planet> OwnedPlanets { get; }
+
+        internal IReadOnlyList<IManufacturable> OwnedManufacturables { get; }
 
         public Planet FactionHeadquarters { get; }
 
@@ -939,6 +942,10 @@ namespace Rebellion.AI
             BuildMissionDetectorIndex();
             BuildMissionDefenseBaselines();
             OwnedPlanets = BuildOwnedPlanets();
+            foreach (Planet planet in OwnedPlanets)
+                _ownedPlanetsById[planet.InstanceID] = planet;
+            OwnedManufacturables =
+                _faction?.GetOwnedUnitsByType<IManufacturable>() ?? new List<IManufacturable>();
             FactionHeadquarters = OwnedPlanets.FirstOrDefault(IsFactionHeadquarters);
             OwnedSpecialForces = BuildOwnedSpecialForces();
             UnfinishedPlanetStarfighterCount = OwnedPlanets
@@ -1027,10 +1034,19 @@ namespace Rebellion.AI
         public bool CanAssignOfficerToPlanet(Officer officer, Planet planet) =>
             officer != null
             && planet != null
+            && !IsOfficerReserved(officer)
             && (
                 !IsOfficerHoldingPosition(officer)
                 || officer.GetParentOfType<Planet>()?.InstanceID == planet.InstanceID
             );
+
+        /// <summary>
+        /// Returns whether an event currently holds an officer out of new AI assignments.
+        /// </summary>
+        /// <param name="officer">The officer being considered.</param>
+        /// <returns>True when the officer has an active event reservation.</returns>
+        internal bool IsOfficerReserved(Officer officer) =>
+            officer != null && _game?.EventRuntime.IsOfficerReserved(officer.InstanceID) == true;
 
         /// <summary>
         /// Evaluates the active catalog's hold-position conditions once for this faction turn.
@@ -3192,6 +3208,20 @@ namespace Rebellion.AI
         }
 
         /// <summary>
+        /// Returns an owned planet from the turn-scoped ownership index.
+        /// </summary>
+        /// <param name="instanceId">The planet instance identifier.</param>
+        /// <returns>The owned planet, or null when the identifier is not owned.</returns>
+        internal Planet GetOwnedPlanet(string instanceId)
+        {
+            return
+                !string.IsNullOrEmpty(instanceId)
+                && _ownedPlanetsById.TryGetValue(instanceId, out Planet planet)
+                ? planet
+                : null;
+        }
+
+        /// <summary>
         /// Returns the active defending regiment count on a planet.
         /// </summary>
         /// <param name="planet">The planet to inspect.</param>
@@ -4543,7 +4573,12 @@ namespace Rebellion.AI
             if (_faction == null)
                 return new List<IMissionParticipant>();
 
-            return _faction.GetAvailableMissionParticipants().ToList();
+            List<IMissionParticipant> participants = _faction.GetAvailableMissionParticipants();
+            if (_game?.EventRuntime.HasOfficerReservations == true)
+                participants.RemoveAll(participant =>
+                    participant is Officer officer && IsOfficerReserved(officer)
+                );
+            return participants;
         }
 
         /// <summary>

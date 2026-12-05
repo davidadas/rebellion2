@@ -78,6 +78,10 @@ public sealed class ContentPackDefinition
     [XmlElement]
     public EncyclopediaWindowLayout EncyclopediaWindowLayout { get; set; }
 
+    [XmlArray]
+    [XmlArrayItem(nameof(WindowBackgroundArtwork))]
+    public List<WindowBackgroundArtwork> WindowBackgrounds { get; set; } = new();
+
     /// <summary>
     /// Gets or sets the prompt area in the shared confirmation dialog's source coordinates.
     /// </summary>
@@ -133,6 +137,20 @@ public sealed class ContentPackDefinition
     /// </summary>
     /// <returns>Whether the pack explicitly registers themes.</returns>
     public bool ShouldSerializeThemePaths() => ThemePaths.Count > 0;
+
+    /// <summary>
+    /// Omits the background list when the pack uses only the authored artwork.
+    /// </summary>
+    /// <returns>Whether the pack has window background settings.</returns>
+    public bool ShouldSerializeWindowBackgrounds() => WindowBackgrounds.Count > 0;
+
+    /// <summary>
+    /// Finds the pack artwork for an individual window background.
+    /// </summary>
+    /// <param name="id">The authored background slot identifier.</param>
+    /// <returns>The optional replacement image address.</returns>
+    internal string GetWindowBackgroundPath(string id) =>
+        WindowBackgrounds.Find(background => background.ID == id)?.ImagePath;
 }
 
 /// <summary>
@@ -173,6 +191,15 @@ public sealed class PlanetWindowHeaderLayout
     public string MinimizePressedImagePath { get; set; }
     public string CloseImagePath { get; set; }
     public string ClosePressedImagePath { get; set; }
+}
+
+/// <summary>
+/// Overrides the image for a built-in window background.
+/// </summary>
+public sealed class WindowBackgroundArtwork
+{
+    public string ID { get; set; }
+    public string ImagePath { get; set; }
 }
 
 /// <summary>

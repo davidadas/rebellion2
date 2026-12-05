@@ -7029,11 +7029,11 @@ namespace Rebellion.Tests.Gameplay
                 new PlanetaryControlQueries(game),
                 new FogOfWarQueries(game)
             );
-            UprisingResolver uprising = new UprisingResolver(
+            UprisingResolver uprising = TestSystems.CreateUprisingResolver(
                 game,
                 rng,
                 control,
-                new JediCommands(game, rng)
+                movement
             );
             MissionCommands missionSystem = TestSystems.CreateMissionCommands(
                 game,

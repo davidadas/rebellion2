@@ -1107,7 +1107,7 @@ namespace Rebellion.Gameplay
             if (movable is Fleet)
                 return true;
 
-            string movableOwner = movable.GetOwnerInstanceID();
+            string movableOwner = GetMovementControlOwner(movable);
             if (string.IsNullOrEmpty(movableOwner))
                 return false;
 
@@ -1575,6 +1575,23 @@ namespace Rebellion.Gameplay
                     ReferenceEquals(unit.GetParent(), liveDestination)
                     || liveDestination.CanAcceptChild(unit)
                 );
+        }
+
+        /// <summary>
+        /// Resolves one friendly container that can receive an entire returning officer group.
+        /// </summary>
+        /// <param name="units">The officers returning together.</param>
+        /// <param name="destination">The requested receiving container.</param>
+        /// <returns>The accepted container, or null when any officer cannot enter it.</returns>
+        internal ContainerNode ResolvePersonnelGroupDestination(
+            IReadOnlyList<IMovable> units,
+            ContainerNode destination
+        )
+        {
+            ContainerNode resolved = ResolveMoveDestination(units[0], destination, null);
+            return resolved != null && units.All(unit => CanReceiveRelocatedUnit(unit, resolved))
+                ? resolved
+                : null;
         }
 
         /// <summary>

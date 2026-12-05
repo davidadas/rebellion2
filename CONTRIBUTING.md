@@ -5,8 +5,7 @@ describe how the change was validated.
 
 ## Development
 
-Follow the [development guide](Docs/Development.md) for project setup, UI generation, tests, and
-other local checks.
+Follow the [development guide](Docs/Development.md) to set up the project and generate the UI.
 
 Do not commit generated UI prefabs, generated scenes, or copyrighted game assets. Contributors
 must own a licensed copy of a supported source title and **must never share, upload, or redistribute

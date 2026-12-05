@@ -75,7 +75,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.GalaxyMap
                 new RectInt(200, 120, 210, 160),
                 UILayout.GetSourceRect(FindTransform("SelectorPanel") as RectTransform)
             );
-            Image background = FindDirectChildComponent<Image>(
+            RawImage background = FindDirectChildComponent<RawImage>(
                 FindTransform("SelectorPanel"),
                 "BackgroundImage"
             );

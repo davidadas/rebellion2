@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Reflection;
 using NUnit.Framework;
 using UnityEngine;
@@ -14,6 +15,7 @@ public sealed class ContentBindingsTests
     private const string _downAddress = "Application/Test/UI/ui_test_button_pressed";
 
     private readonly List<UnityEngine.Object> _createdObjects = new List<UnityEngine.Object>();
+    private string _contentRoot;
 
     /// <summary>
     /// Executes tear down.
@@ -29,6 +31,9 @@ public sealed class ContentBindingsTests
         }
 
         _createdObjects.Clear();
+        if (_contentRoot != null && Directory.Exists(_contentRoot))
+            Directory.Delete(_contentRoot, true);
+        _contentRoot = null;
     }
 
     [Test]
@@ -45,6 +50,37 @@ public sealed class ContentBindingsTests
         ContentBindings.Apply(rawImage.gameObject, contentAssets);
 
         Assert.AreEqual(expectedTexture, rawImage.texture);
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Apply_PackBackground_UsesReplacementOrFallback(bool replacementAvailable)
+    {
+        const string replacementAddress = "Pack/background";
+        ContentPackDefinition pack = new()
+        {
+            WindowBackgrounds = new List<WindowBackgroundArtwork>
+            {
+                new() { ID = "Finder", ImagePath = replacementAddress },
+            },
+        };
+        using ContentAssets assets = CreateContentAssets(pack);
+        if (replacementAvailable)
+            File.WriteAllBytes(
+                Path.Combine(assets.PackRootPath, "background.png"),
+                CreateTexture().EncodeToPNG()
+            );
+        RawImage image = CreateComponent<RawImage>("PackBackground");
+        ContentTextureBinding binding = image.gameObject.AddComponent<ContentTextureBinding>();
+        binding.SetAddress(_textureAddress);
+        binding.SetWindowBackground("Finder");
+
+        ContentBindings.Apply(image.gameObject, assets);
+
+        Assert.AreSame(
+            assets.GetTexture(replacementAvailable ? replacementAddress : _textureAddress),
+            image.texture
+        );
     }
 
     [Test]
@@ -176,6 +212,28 @@ public sealed class ContentBindingsTests
             ContentBindings.Apply(rawImage.gameObject, contentAssets)
         );
         StringAssert.Contains(_textureAddress, exception.Message);
+    }
+
+    /// <summary>
+    /// Supplies real addressed files and the active pack manifest to the production binding path.
+    /// </summary>
+    /// <param name="pack">The manifest containing window background overrides.</param>
+    /// <returns>The fixture-owned asset store.</returns>
+    private ContentAssets CreateContentAssets(ContentPackDefinition pack)
+    {
+        _contentRoot = Path.Combine(
+            Path.GetTempPath(),
+            "content-bindings-" + Guid.NewGuid().ToString("N")
+        );
+        string authored = Path.Combine(_contentRoot, "Application", "Test", "UI");
+        string packRoot = Path.Combine(_contentRoot, "Pack");
+        Directory.CreateDirectory(authored);
+        Directory.CreateDirectory(packRoot);
+        File.WriteAllBytes(
+            Path.Combine(authored, "ui_test_texture.png"),
+            CreateTexture().EncodeToPNG()
+        );
+        return new ContentAssets(new ContentFileResolver(_contentRoot, packRoot), pack);
     }
 
     /// <summary>

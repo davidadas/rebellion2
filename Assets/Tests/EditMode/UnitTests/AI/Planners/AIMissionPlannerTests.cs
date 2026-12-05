@@ -2203,6 +2203,120 @@ namespace Rebellion.Tests.AI.Planners
         }
 
         [Test]
+        public void Plan_WithCapturedFriendlyOfficerAtUnknownPlanet_DoesNotAddRescueProposal()
+        {
+            GameRoot game = AITestSceneBuilder.CreateGame(out Faction empire, out Faction rebels);
+            PlanetSector system = AITestSceneBuilder.AddSector(game, "sys1");
+            Planet origin = AITestSceneBuilder.AddPlanet(game, system, "origin", empire.InstanceID);
+            Planet prison = AITestSceneBuilder.AddPlanet(game, system, "prison", rebels.InstanceID);
+            Officer prisoner = EntityFactory.CreateOfficer("prisoner", empire.InstanceID);
+            prisoner.IsCaptured = true;
+            prisoner.CaptorInstanceID = rebels.InstanceID;
+            game.AttachNode(prisoner, prison);
+            SpecialForces participant = CreateSpecialForces(
+                "rescuer",
+                empire.InstanceID,
+                RescueMission.MissionTypeID
+            );
+            game.AttachNode(participant, origin);
+            AITurnContext context = AITestSceneBuilder.CreateContext(game, empire);
+
+            List<AIProposal> proposals = new AIMissionPlanner().Plan(context);
+
+            Assert.IsFalse(
+                proposals
+                    .OfType<AIMissionProposal>()
+                    .Any(proposal => proposal.MissionTypeID == RescueMission.MissionTypeID)
+            );
+        }
+
+        [Test]
+        public void Plan_WithCapturedFriendlyOfficerMovedWithoutObservation_TargetsLastKnownPlanet()
+        {
+            GameRoot game = AITestSceneBuilder.CreateGame(out Faction empire, out Faction rebels);
+            PlanetSector system = AITestSceneBuilder.AddSector(game, "sys1");
+            Planet origin = AITestSceneBuilder.AddPlanet(game, system, "origin", empire.InstanceID);
+            Planet knownPrison = AITestSceneBuilder.AddPlanet(
+                game,
+                system,
+                "known-prison",
+                rebels.InstanceID
+            );
+            Planet hiddenPrison = AITestSceneBuilder.AddPlanet(
+                game,
+                system,
+                "hidden-prison",
+                rebels.InstanceID
+            );
+            Officer prisoner = EntityFactory.CreateOfficer("prisoner", empire.InstanceID);
+            prisoner.IsCaptured = true;
+            prisoner.CaptorInstanceID = rebels.InstanceID;
+            game.AttachNode(prisoner, knownPrison);
+            AITestSceneBuilder.RevealPlanet(game, empire, knownPrison);
+            game.MoveNode(prisoner, hiddenPrison);
+            SpecialForces participant = CreateSpecialForces(
+                "rescuer",
+                empire.InstanceID,
+                RescueMission.MissionTypeID
+            );
+            game.AttachNode(participant, origin);
+            AITurnContext context = AITestSceneBuilder.CreateContext(game, empire);
+
+            AIMissionProposal proposal = new AIMissionPlanner()
+                .Plan(context)
+                .OfType<AIMissionProposal>()
+                .Single(candidate => candidate.MissionTypeID == RescueMission.MissionTypeID);
+
+            Assert.AreEqual(knownPrison.InstanceID, proposal.TargetPlanet.InstanceID);
+            Assert.AreEqual(prisoner.InstanceID, proposal.TargetOfficer.InstanceID);
+            Assert.AreNotSame(prisoner, proposal.TargetOfficer);
+            Assert.IsTrue(proposal.CanExecute(context));
+        }
+
+        [Test]
+        public void Plan_WithCapturedFriendlyOfficerObservedAfterMove_TargetsObservedPlanet()
+        {
+            GameRoot game = AITestSceneBuilder.CreateGame(out Faction empire, out Faction rebels);
+            PlanetSector system = AITestSceneBuilder.AddSector(game, "sys1");
+            Planet origin = AITestSceneBuilder.AddPlanet(game, system, "origin", empire.InstanceID);
+            Planet firstPrison = AITestSceneBuilder.AddPlanet(
+                game,
+                system,
+                "first-prison",
+                rebels.InstanceID
+            );
+            Planet observedPrison = AITestSceneBuilder.AddPlanet(
+                game,
+                system,
+                "observed-prison",
+                rebels.InstanceID
+            );
+            Officer prisoner = EntityFactory.CreateOfficer("prisoner", empire.InstanceID);
+            prisoner.IsCaptured = true;
+            prisoner.CaptorInstanceID = rebels.InstanceID;
+            game.AttachNode(prisoner, firstPrison);
+            AITestSceneBuilder.RevealPlanet(game, empire, firstPrison);
+            game.MoveNode(prisoner, observedPrison);
+            AITestSceneBuilder.RevealPlanet(game, empire, observedPrison);
+            SpecialForces participant = CreateSpecialForces(
+                "rescuer",
+                empire.InstanceID,
+                RescueMission.MissionTypeID
+            );
+            game.AttachNode(participant, origin);
+            AITurnContext context = AITestSceneBuilder.CreateContext(game, empire);
+
+            AIMissionProposal proposal = new AIMissionPlanner()
+                .Plan(context)
+                .OfType<AIMissionProposal>()
+                .Single(candidate => candidate.MissionTypeID == RescueMission.MissionTypeID);
+
+            Assert.AreEqual(observedPrison.InstanceID, proposal.TargetPlanet.InstanceID);
+            Assert.AreEqual(prisoner.InstanceID, proposal.TargetOfficer.InstanceID);
+            Assert.IsTrue(proposal.CanExecute(context));
+        }
+
+        [Test]
         public void Plan_WithOnlyOfficerAvailable_DoesNotAddRescueProposal()
         {
             GameRoot game = AITestSceneBuilder.CreateGame(out Faction empire, out Faction rebels);
@@ -2245,6 +2359,7 @@ namespace Rebellion.Tests.AI.Planners
                 RescueMission.MissionTypeID
             );
             game.AttachNode(participant, origin);
+            AITestSceneBuilder.RevealPlanet(game, empire, prison);
             AITurnContext context = AITestSceneBuilder.CreateContext(game, empire);
 
             List<AIProposal> proposals = new AIMissionPlanner().Plan(context);
@@ -2254,6 +2369,113 @@ namespace Rebellion.Tests.AI.Planners
                     .OfType<AIMissionProposal>()
                     .Any(proposal => proposal.MissionTypeID == RescueMission.MissionTypeID)
             );
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void Plan_WithElapsedDirectCaptiveTransit_UsesKnownDestinationOrLastKnownPlanet(
+            bool destinationKnown
+        )
+        {
+            GameRoot game = AITestSceneBuilder.CreateGame(out Faction empire, out Faction rebels);
+            PlanetSector system = AITestSceneBuilder.AddSector(game, "sys1");
+            Planet origin = AITestSceneBuilder.AddPlanet(game, system, "origin", empire.InstanceID);
+            Planet prison = AITestSceneBuilder.AddPlanet(game, system, "prison", rebels.InstanceID);
+            Planet destination = AITestSceneBuilder.AddPlanet(
+                game,
+                system,
+                "destination",
+                rebels.InstanceID
+            );
+            Officer prisoner = EntityFactory.CreateOfficer("prisoner", empire.InstanceID);
+            prisoner.IsCaptured = true;
+            prisoner.CaptorInstanceID = rebels.InstanceID;
+            prisoner.Movement = TestMovement.Create(
+                transitTicks: 10,
+                destinationPlanetInstanceID: destination.InstanceID
+            );
+            game.AttachNode(prisoner, prison);
+            AITestSceneBuilder.RevealPlanet(game, empire, prison);
+            if (destinationKnown)
+                AITestSceneBuilder.RevealPlanet(game, empire, destination);
+            game.CurrentTick = 10;
+            SpecialForces participant = CreateSpecialForces(
+                "rescuer",
+                empire.InstanceID,
+                RescueMission.MissionTypeID
+            );
+            game.AttachNode(participant, origin);
+            AITurnContext context = AITestSceneBuilder.CreateContext(game, empire);
+
+            AIMissionProposal proposal = new AIMissionPlanner()
+                .Plan(context)
+                .OfType<AIMissionProposal>()
+                .Single(candidate => candidate.MissionTypeID == RescueMission.MissionTypeID);
+
+            Assert.AreEqual(
+                destinationKnown ? destination.InstanceID : prison.InstanceID,
+                proposal.TargetPlanet.InstanceID
+            );
+            Assert.AreEqual(prisoner.InstanceID, proposal.TargetOfficer.InstanceID);
+            Assert.IsTrue(proposal.CanExecute(context));
+        }
+
+        [Test]
+        public void Plan_WithElapsedRedirectedCarrierTransit_TargetsFinalObservedDestination()
+        {
+            GameRoot game = AITestSceneBuilder.CreateGame(out Faction empire, out Faction rebels);
+            PlanetSector system = AITestSceneBuilder.AddSector(game, "sys1");
+            Planet origin = AITestSceneBuilder.AddPlanet(game, system, "origin", empire.InstanceID);
+            Planet prison = AITestSceneBuilder.AddPlanet(game, system, "prison", rebels.InstanceID);
+            Planet waypoint = AITestSceneBuilder.AddPlanet(
+                game,
+                system,
+                "waypoint",
+                rebels.InstanceID
+            );
+            Planet destination = AITestSceneBuilder.AddPlanet(
+                game,
+                system,
+                "destination",
+                rebels.InstanceID
+            );
+            Fleet fleet = EntityFactory.CreateFleet("fleet", rebels.InstanceID);
+            CapitalShip ship = AITestSceneBuilder.CreateCapitalShip("ship", rebels.InstanceID);
+            Officer prisoner = EntityFactory.CreateOfficer("prisoner", empire.InstanceID);
+            prisoner.IsCaptured = true;
+            prisoner.CaptorInstanceID = rebels.InstanceID;
+            fleet.Movement = TestMovement.Create(
+                transitTicks: 10,
+                destinationPlanetInstanceID: waypoint.InstanceID
+            );
+            fleet.Movement.Redirect(
+                new MovementLeg(5, waypoint.GetPosition(), destination.InstanceID),
+                waypoint.InstanceID,
+                prison.InstanceID
+            );
+            game.AttachNode(fleet, prison);
+            game.AttachNode(ship, fleet);
+            game.AttachNode(prisoner, ship);
+            AITestSceneBuilder.RevealPlanet(game, empire, prison);
+            AITestSceneBuilder.RevealPlanet(game, empire, waypoint);
+            AITestSceneBuilder.RevealPlanet(game, empire, destination);
+            game.CurrentTick = 15;
+            SpecialForces participant = CreateSpecialForces(
+                "rescuer",
+                empire.InstanceID,
+                RescueMission.MissionTypeID
+            );
+            game.AttachNode(participant, origin);
+            AITurnContext context = AITestSceneBuilder.CreateContext(game, empire);
+
+            AIMissionProposal proposal = new AIMissionPlanner()
+                .Plan(context)
+                .OfType<AIMissionProposal>()
+                .Single(candidate => candidate.MissionTypeID == RescueMission.MissionTypeID);
+
+            Assert.AreEqual(destination.InstanceID, proposal.TargetPlanet.InstanceID);
+            Assert.AreEqual(prisoner.InstanceID, proposal.TargetOfficer.InstanceID);
+            Assert.IsTrue(proposal.CanExecute(context));
         }
 
         [Test]

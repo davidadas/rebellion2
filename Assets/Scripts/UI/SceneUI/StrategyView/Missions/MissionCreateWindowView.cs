@@ -32,6 +32,11 @@ public sealed class MissionCreateWindowView
     private RawImage backgroundImage;
 
     [SerializeField]
+    private RawImage personnelBackgroundImage;
+
+    public const string PersonnelBackgroundID = "CreateMissionPersonnel";
+
+    [SerializeField]
     private TextMeshProUGUI titleTextField;
 
     [SerializeField]
@@ -132,12 +137,6 @@ public sealed class MissionCreateWindowView
     private MissionParticipantRowView decoyRowTemplate;
 
     [Header("Authored Assets")]
-    [SerializeField]
-    private Texture2D missionBackgroundTexture;
-
-    [SerializeField]
-    private Texture2D personnelBackgroundTexture;
-
     [SerializeField]
     private Texture2D dropdownButtonUpTexture;
 
@@ -285,14 +284,6 @@ public sealed class MissionCreateWindowView
     /// <param name="contentAssets">The active content asset source.</param>
     public void InitializeContent(IContentAssetSource contentAssets)
     {
-        missionBackgroundTexture = ContentBindings.RequireTexture(
-            contentAssets,
-            "Application/Strategy/UI/Windows/ui_strategyview_missioncreate_mission_background"
-        );
-        personnelBackgroundTexture = ContentBindings.RequireTexture(
-            contentAssets,
-            "Application/Strategy/UI/Windows/ui_strategyview_missioncreate_personnel_background"
-        );
         dropdownButtonUpTexture = ContentBindings.RequireTexture(
             contentAssets,
             "Application/Strategy/UI/Windows/ui_strategyview_construction_open_button"
@@ -329,12 +320,9 @@ public sealed class MissionCreateWindowView
         VerifyContentReferences();
         dropdownOpen = data.DropdownOpen;
         UILayout.SetSourcePosition(transform as RectTransform, data.X, data.Y);
-        UILayout.SetInteractiveImageTexture(
-            backgroundImage,
-            data.ActiveTab == MissionCreateWindowTab.Mission
-                ? missionBackgroundTexture
-                : personnelBackgroundTexture
-        );
+        bool selectingMission = data.ActiveTab == MissionCreateWindowTab.Mission;
+        backgroundImage.gameObject.SetActive(selectingMission);
+        personnelBackgroundImage.gameObject.SetActive(!selectingMission);
         RenderTitle(data.TitleTexture, data.ActiveTab);
         RenderTabs(data.Tabs);
         okButtonPressVisual.SetInteractiveTextures(
@@ -968,7 +956,7 @@ public sealed class MissionCreateWindowView
     /// </summary>
     private void VerifyReferences()
     {
-        if (backgroundImage == null)
+        if (backgroundImage == null || personnelBackgroundImage == null)
             throw new MissingReferenceException($"{name}/BackgroundImage is missing.");
         if (titleTextField == null)
             throw new MissingReferenceException($"{name}/TitleTextField is missing.");
@@ -1053,10 +1041,6 @@ public sealed class MissionCreateWindowView
     /// </summary>
     private void VerifyContentReferences()
     {
-        if (missionBackgroundTexture == null)
-            throw new MissingReferenceException($"{name}/MissionBackgroundTexture is missing.");
-        if (personnelBackgroundTexture == null)
-            throw new MissingReferenceException($"{name}/PersonnelBackgroundTexture is missing.");
         if (dropdownButtonUpTexture == null)
             throw new MissingReferenceException($"{name}/DropdownButtonUpTexture is missing.");
         if (dropdownButtonDownTexture == null)

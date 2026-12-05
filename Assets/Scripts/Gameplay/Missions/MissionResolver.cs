@@ -310,6 +310,22 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Reconciles the mission after an event orders its participants to another location.
+        /// </summary>
+        /// <param name="mission">The mission that lost participants.</param>
+        /// <param name="participants">The departed participants.</param>
+        /// <param name="results">The collection receiving mission consequences.</param>
+        internal void ReconcileMissionDeparture(
+            Mission mission,
+            IReadOnlyList<IMissionParticipant> participants,
+            List<GameResult> results
+        )
+        {
+            RecordOfficersReleased(mission, participants, results);
+            ReevaluateRemainingParticipants(mission, participants, results);
+        }
+
+        /// <summary>
         /// Reevaluates the mission with its remaining roster after participants leave.
         /// </summary>
         /// <param name="mission">The mission losing participants.</param>

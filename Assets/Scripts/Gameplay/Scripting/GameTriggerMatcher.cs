@@ -433,7 +433,7 @@ namespace Rebellion.Gameplay.Scripting
             return MatchesInstanceID(definition.UnitInstanceID, arrived.Unit?.InstanceID)
                 && MatchesInstanceID(
                     definition.DestinationInstanceID,
-                    arrived.Destination?.InstanceID
+                    arrived.OffMapDestination?.InstanceID ?? arrived.Destination?.InstanceID
                 )
                 && MatchesInstanceID(
                     definition.SourceEventInstanceID,
@@ -825,6 +825,11 @@ namespace Rebellion.Gameplay.Scripting
             );
             Add<UnitArrivedResult, IGameEntity>(arguments, "Unit", result => result.Unit);
             Add<UnitArrivedResult, Planet>(arguments, "Destination", result => result.Destination);
+            Add<UnitArrivedResult, OffMapLocation>(
+                arguments,
+                "OffMapDestination",
+                result => result.OffMapDestination
+            );
             Add<UnitArrivedResult, string>(
                 arguments,
                 "MovementGroupID",

@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Xml.Linq;
 using Rebellion.Game.Messages;
 using UnityEngine;
 using UnityEngine.UI;
@@ -17,17 +18,25 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
     /// <param name="theme">The selected faction theme.</param>
     /// <param name="assets">The working pack's resolved artwork.</param>
     /// <param name="selectedField">The artwork whose control should be displayed.</param>
+    /// <param name="previewPanel">The named mode when one prefab represents multiple panels.</param>
     internal static void Render(
         RectTransform window,
         ContentEditorArtworkPreviewContent content,
         FactionTheme theme,
         ContentAssets assets,
-        ContentPackEditorField selectedField = null
+        ContentPackEditorField selectedField = null,
+        string previewPanel = null
     )
     {
         if (window.TryGetComponent(out GalaxyMapView map))
         {
             RenderGalaxyMap(map, content, theme, content.GetNeutralGalaxyBackground(), assets);
+            return;
+        }
+
+        if (window.TryGetComponent(out GalacticInformationDisplayView display))
+        {
+            RenderGalacticInformationDisplay(display, theme, assets, selectedField);
             return;
         }
 
@@ -456,7 +465,9 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
         {
             MissionCreateWindowTheme windowTheme = theme.StrategyWindows?.MissionCreate;
             MissionCreateWindowTab activeTab =
-                selectedField?.MemberName
+                selectedField?.Container?.Element(nameof(WindowBackgroundArtwork.ID))?.Value
+                    == MissionCreateWindowView.PersonnelBackgroundID
+                || selectedField?.MemberName
                     is nameof(MissionCreateWindowTheme.AgentsHeaderImagePath)
                         or nameof(MissionCreateWindowTheme.DecoysHeaderImagePath)
                 || selectedField?.XmlElement.Parent?.Name.LocalName
@@ -583,9 +594,18 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                 "CapitalShip",
                 3
             );
+            bool summary =
+                selectedField?.MemberName
+                    == nameof(BattleAlertWindowTheme.SummaryBackgroundImagePath)
+                || selectedField?.Container?.Name.LocalName == "SummaryArea";
             battleAlert.RenderPending(
                 Vector2Int.zero,
-                GetTexture(assets, windowTheme?.ListBackgroundImagePath),
+                GetTexture(
+                    assets,
+                    summary
+                        ? windowTheme?.SummaryBackgroundImagePath
+                        : windowTheme?.ListBackgroundImagePath
+                ),
                 GetTexture(assets, windowTheme?.FrameImagePath),
                 theme.GetPrimaryColor(),
                 new[]
@@ -596,9 +616,7 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                     CreateBattleButton(windowTheme?.SystemAssetsButton, assets),
                 },
                 new BattleAlertPendingRenderData(
-                    selectedField?.XmlElement.Parent?.Name.LocalName == "SummaryArea"
-                        ? BattleAlertPanel.Summary
-                        : BattleAlertPanel.FirstForces,
+                    summary ? BattleAlertPanel.Summary : BattleAlertPanel.FirstForces,
                     "Battle at Preview system",
                     "Friendly forces",
                     "Choose how these forces should respond.",
@@ -631,9 +649,11 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                 windowTheme?.CloseButton,
                 assets
             );
+            bool showList =
+                previewPanel == ContentEditorArtworkWindowPreview.MessagesIndexPanelName;
             messages.Render(
                 new MessagesWindowRenderData(
-                    true,
+                    !showList,
                     Vector2Int.zero,
                     GetTexture(assets, windowTheme?.OverlayFrameImagePath),
                     new MessagesCommandBarRenderData(
@@ -644,21 +664,48 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                         CreateMessageButton(windowTheme?.SignalButton, assets),
                         CreateMessageButton(windowTheme?.SignalTargetButton, assets)
                     ),
-                    null,
-                    new MessagesDetailPanelRenderData(
-                        "preview-message-1",
-                        officer.Name,
-                        "Representative authored message artwork from the selected faction.",
-                        messageImage,
-                        null,
-                        GetTexture(assets, windowTheme?.GetIconImagePath(MessageType.Mission)),
-                        true,
-                        true,
-                        selectedField?.XmlElement.Parent?.Name.LocalName
-                            is nameof(MessagesWindowLayout.MissionChoiceTextArea)
-                                or nameof(MessagesWindowLayout.ContinueButtonArea)
-                                or nameof(MessagesWindowLayout.AbortButtonArea)
-                    )
+                    showList
+                        ? new MessagesIndexPanelRenderData(
+                            MessagesTab.All,
+                            "All messages",
+                            MessagesWindowProjector.CreateTabRenderData(
+                                assets.GetTexture,
+                                windowTheme,
+                                MessagesTab.All
+                            ),
+                            new[]
+                            {
+                                new MessageWindowRowRenderData(
+                                    "preview-message-1",
+                                    officer.Name,
+                                    MessageType.Mission,
+                                    false,
+                                    true
+                                ),
+                            }
+                        )
+                        : null,
+                    showList
+                        ? null
+                        : new MessagesDetailPanelRenderData(
+                            "preview-message-1",
+                            officer.Name,
+                            "A mission team has returned.",
+                            messageImage,
+                            null,
+                            GetTexture(
+                                assets,
+                                windowTheme?.GetNormalIconImagePath(MessageType.Mission)
+                            ),
+                            true,
+                            true,
+                            previewPanel
+                                == ContentEditorArtworkWindowPreview.MissionResponsePanelName
+                                || selectedField?.XmlElement.Parent?.Name.LocalName
+                                    is nameof(MessagesWindowLayout.MissionChoiceTextArea)
+                                        or nameof(MessagesWindowLayout.ContinueButtonArea)
+                                        or nameof(MessagesWindowLayout.AbortButtonArea)
+                        )
                 )
             );
             return;
@@ -666,71 +713,7 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
 
         if (window.TryGetComponent(out FinderWindowView finder))
         {
-            FinderWindowTheme windowTheme = theme.StrategyWindows?.Finder;
-            WindowButtonImageTheme[] tabThemes =
-            {
-                windowTheme?.AllSystemsButton,
-                windowTheme?.SystemsButton,
-                windowTheme?.NeutralSystemsButton,
-                windowTheme?.UnexploredSystemsButton,
-            };
-            finder.Render(
-                new FinderWindowRenderData(
-                    FinderMode.Systems,
-                    false,
-                    0,
-                    0,
-                    string.Empty,
-                    "System finder",
-                    "System name:",
-                    "All systems",
-                    new FinderWindowFrameRenderData(
-                        0,
-                        0,
-                        470,
-                        331,
-                        true,
-                        theme.UseUpperButtonLayout,
-                        GetTexture(assets, windowTheme?.SystemFinderBackgroundImagePath),
-                        GetTexture(assets, windowTheme?.OverlayFrameImagePath),
-                        GetTexture(assets, windowTheme?.TwoButtonStripImagePath),
-                        new[]
-                        {
-                            CreateFinderButton(
-                                FinderWindowCommand.Close,
-                                windowTheme?.CloseButton,
-                                assets
-                            ),
-                            CreateFinderButton(
-                                FinderWindowCommand.Target,
-                                windowTheme?.TargetButton,
-                                assets
-                            ),
-                        }
-                    ),
-                    tabThemes
-                        .Select(button => new FinderWindowTabRenderData(
-                            GetTexture(assets, button?.UpImagePath),
-                            GetTexture(assets, button?.DownImagePath)
-                        ))
-                        .ToArray(),
-                    new[]
-                    {
-                        new FinderWindowRowRenderData(
-                            "preview-system-1",
-                            "Preview system",
-                            true,
-                            new[] { "2", "6", "3" }
-                        ),
-                        new FinderWindowRowRenderData(
-                            "preview-system-2",
-                            "Frontier system",
-                            false,
-                            new[] { "1", "4", "2" }
-                        ),
-                    }
-                )
-            );
+            RenderFinder(finder, content, theme, assets, previewPanel);
             return;
         }
 
@@ -861,6 +844,63 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
             );
             return;
         }
+    }
+
+    /// <summary>
+    /// Renders the filter selector and opens the category that owns the selected artwork.
+    /// </summary>
+    /// <param name="view">The selector prefab used for the preview.</param>
+    /// <param name="theme">The selected faction theme.</param>
+    /// <param name="assets">The pack's resolved artwork.</param>
+    /// <param name="selectedField">The artwork being inspected.</param>
+    private static void RenderGalacticInformationDisplay(
+        GalacticInformationDisplayView view,
+        FactionTheme theme,
+        ContentAssets assets,
+        ContentPackEditorField selectedField
+    )
+    {
+        GalacticInformationDisplayTheme display = theme.GalacticInformationDisplay;
+        if (display?.SelectorSourceLayout == null)
+            return;
+
+        XElement category = selectedField
+            ?.XmlElement.Ancestors(nameof(GalacticInformationCategoryTheme))
+            .FirstOrDefault();
+        int activeCategory =
+            category == null
+                ? display.Categories.FindIndex(item => item.SubmenuSourceLayout != null)
+                : category.ElementsBeforeSelf(category.Name).Count();
+        GalacticInformationCategoryTheme active = display.Categories.ElementAtOrDefault(
+            activeCategory
+        );
+        XElement filter = selectedField
+            ?.XmlElement.Ancestors(nameof(GalacticInformationFilterTheme))
+            .FirstOrDefault();
+        int activeFilter = filter?.ElementsBeforeSelf(filter.Name).Count() ?? 0;
+        GalacticInformationFilterMode mode =
+            active?.Filters.ElementAtOrDefault(activeFilter)?.Mode
+            ?? GalacticInformationFilterMode.DisplayOff;
+        var state = new GalacticInformationDisplayState(true, activeCategory, -1, false, mode);
+        GalacticInformationDisplayRenderData data = GalacticInformationDisplayProjector.Project(
+            theme,
+            assets.GetTexture,
+            state
+        );
+
+        RectInt selector = data.SelectorBounds;
+        Vector2Int min = selector.min;
+        Vector2Int max = selector.max;
+        foreach (GalacticInformationCategoryRenderData item in data.Categories)
+        {
+            if (item.Submenu == null)
+                continue;
+            min = Vector2Int.Min(min, selector.position + item.Submenu.Bounds.min);
+            max = Vector2Int.Max(max, selector.position + item.Submenu.Bounds.max);
+        }
+        Vector2Int size = max - min;
+        UILayout.SetSourceRect((RectTransform)view.transform, 0, 0, size.x, size.y);
+        view.Render(data, -min);
     }
 
     /// <summary>
@@ -1484,23 +1524,114 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
     }
 
     /// <summary>
-    /// Creates one Finder command button from its selected-faction theme.
+    /// Shows the selected Finder category using the same layout and commands as gameplay.
     /// </summary>
-    /// <param name="command">The represented Finder command.</param>
-    /// <param name="theme">The command artwork.</param>
+    /// <param name="finder">The shared Finder view.</param>
+    /// <param name="content">The representative records for the selected pack.</param>
+    /// <param name="theme">The faction supplying the artwork and layout.</param>
     /// <param name="assets">The working pack's resolved artwork.</param>
-    /// <returns>The complete Finder command presentation.</returns>
-    private static FinderWindowDialogButtonRenderData CreateFinderButton(
-        FinderWindowCommand command,
-        WindowButtonImageTheme theme,
-        ContentAssets assets
+    /// <param name="previewPanel">The named preview choice, or null for the system finder.</param>
+    private static void RenderFinder(
+        FinderWindowView finder,
+        ContentEditorArtworkPreviewContent content,
+        FactionTheme theme,
+        ContentAssets assets,
+        string previewPanel
     )
     {
-        return new FinderWindowDialogButtonRenderData(
-            command,
-            GetTexture(assets, theme?.UpImagePath),
-            GetTexture(assets, theme?.DownImagePath),
-            GetSourceRect(theme?.SourceLayout)
+        var (_, _, mode, alternate) = ContentEditorArtworkWindowPreview.FinderPanels.FirstOrDefault(
+            entry => entry.Name == previewPanel
+        );
+        FinderWindowTheme finderTheme = theme.StrategyWindows?.Finder;
+        List<FinderWindowTab> tabs = FinderWindowTabCatalog.Create(
+            mode,
+            content.GetFactions(),
+            theme.FactionInstanceID
+        );
+        IReadOnlyList<FinderWindowDialogButtonRenderData> commands =
+            FinderWindowProjector.CreateDialogButtons(
+                path => GetTexture(assets, path),
+                finderTheme,
+                mode,
+                alternate
+            );
+        string strip =
+            theme.UseUpperButtonLayout ? null
+            : commands.Count == 4 ? finderTheme?.FourButtonStripImagePath
+            : finderTheme?.TwoButtonStripImagePath;
+        string rowName = (mode, alternate) switch
+        {
+            (FinderMode.Fleets, false) => "First fleet",
+            (FinderMode.Fleets, true) => content.GetFirst("CapitalShip").Name,
+            (FinderMode.Personnel, false) => content.GetFirst("Officer").Name,
+            _ => "Preview system",
+        };
+        string tabTitle = (mode, alternate) switch
+        {
+            (FinderMode.Systems, _) => "All systems",
+            (FinderMode.Fleets, false) => "All fleets",
+            (FinderMode.Fleets, true) => "All ships",
+            _ => FinderWindowProjector.GetWindowTitle(mode, alternate),
+        };
+        finder.ApplyLayout(finderTheme?.Layout);
+        finder.Render(
+            new FinderWindowRenderData(
+                mode,
+                alternate,
+                0,
+                0,
+                string.Empty,
+                FinderWindowProjector.GetWindowTitle(mode, alternate),
+                FinderWindowProjector.GetWindowLabel(mode, alternate),
+                tabTitle,
+                new FinderWindowFrameRenderData(
+                    0,
+                    0,
+                    470,
+                    331,
+                    activeWindow: false,
+                    theme.UseUpperButtonLayout,
+                    GetTexture(
+                        assets,
+                        FinderWindowProjector.GetBackgroundPath(
+                            finderTheme,
+                            finderTheme,
+                            mode,
+                            alternate
+                        )
+                    ),
+                    GetTexture(assets, finderTheme?.OverlayFrameImagePath),
+                    GetTexture(assets, strip),
+                    commands
+                ),
+                tabs.Select(
+                        (tab, index) =>
+                        {
+                            WindowButtonImageTheme button =
+                                tab.IsNeutral ? finderTheme?.NeutralSystemsButton
+                                : tab.IsUnexplored ? finderTheme?.UnexploredSystemsButton
+                                : tab.IsAll ? finderTheme?.AllSystemsButton
+                                : content
+                                    .GetFactionTheme(tab.FactionInstanceId)
+                                    ?.StrategyWindows?.Finder?.SystemsButton
+                                    ?? finderTheme?.SystemsButton;
+                            return new FinderWindowTabRenderData(
+                                GetTexture(assets, button?.GetImagePath(index == 0)),
+                                GetTexture(assets, button?.GetImagePath(true))
+                            );
+                        }
+                    )
+                    .ToArray(),
+                new[]
+                {
+                    new FinderWindowRowRenderData(
+                        "preview-finder-row",
+                        rowName,
+                        true,
+                        new[] { "2", "6", "3" }
+                    ),
+                }
+            )
         );
     }
 

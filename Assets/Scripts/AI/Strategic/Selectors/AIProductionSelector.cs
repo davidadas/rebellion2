@@ -729,7 +729,12 @@ namespace Rebellion.AI.Selectors
         )
         {
             selectedProposal = proposal;
-            return proposal.GetManufacturingCount() > 0 && CanSelect(context, proposal);
+            return proposal.GetManufacturingCount() > 0
+                && CanSelect(context, proposal)
+                && (
+                    proposal.Demand.Kind != AIProductionDemandKind.ColonizationFleetSeedCapitalShip
+                    || CanReserve(context, proposal)
+                );
         }
 
         /// <summary>
@@ -992,7 +997,7 @@ namespace Rebellion.AI.Selectors
                         : 0
                 );
             int actualAvailable =
-                destination.GetAvailableEnergy() + proposal.ReleasedDestinationSpace - reserved;
+                destination.GetAvailableEnergy(proposal.ReleasedDestinationSpace) - reserved;
             int plannedAvailable = context.StrategicPlan.GetAvailableConstructionSpace(
                 destination,
                 building.BuildingType,

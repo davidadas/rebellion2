@@ -1103,7 +1103,7 @@ public static class ContentPackLoader
         FactionThemes themes = new();
         foreach (string path in themePaths)
             themes.AddRange(
-                DeserializeGameData<FactionThemes>(resolver, path, nameof(FactionThemes))
+                FactionThemes.Read(ContentXmlOverrides.Load(resolver, _packAddressPrefix + path))
             );
         if (themes.Count(theme => FactionThemes.IsNeutral(theme.FactionInstanceID)) != 1)
             throw new InvalidDataException("A game pack must define exactly one Neutral theme.");
