@@ -80,6 +80,5 @@ namespace Rebellion.Tests.Game.Combat
         {
             Assert.Throws<ArgumentException>(() => CombatUnit.Create(new Regiment()));
         }
-
     }
 }
