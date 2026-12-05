@@ -65,6 +65,7 @@ internal static class ContentEditorContentSections
     {
         "Advisor",
         "Combat",
+        CombatResultsCategory,
         "Common controls",
         ConstructionCategory,
         MissionCreateCategory,
@@ -83,6 +84,7 @@ internal static class ContentEditorContentSections
 
     internal const string NeutralThemePageKey = "factions/neutral-theme";
     internal const string MapMarkersPageKey = "galaxy/map-icons";
+    internal const string CombatResultsCategory = "Combat results";
     internal const string ConstructionCategory = "Construction window";
     internal const string FacilitiesCategory = "Facilities window";
     internal const string FinderCategory = "Finder";
@@ -528,7 +530,11 @@ internal static class ContentEditorContentSections
         ContentPackEditorField field,
         bool neutral = false
     ) =>
-        (IsFactionArtworkField(field, neutral) || IsWindowRegionField(field))
+        (
+            IsFactionArtworkField(field, neutral)
+            || IsWindowRegionField(field)
+            || IsPlanetaryResultPositionField(field)
+        )
         && field.Group != nameof(FactionTheme.ConfirmDialogTheme)
         && !IsFactionBackgroundField(field)
         && !IsUnusedUnitTileField(field)
@@ -934,7 +940,7 @@ internal static class ContentEditorContentSections
         if (root == nameof(FactionTheme.TacticalHUDLayout))
             return "Strategy view";
         if (root == nameof(FactionTheme.BattleParticipant))
-            return "Combat";
+            return CombatResultsCategory;
         if (root == nameof(FactionTheme.StrategyWindows))
             return window switch
             {
@@ -949,7 +955,9 @@ internal static class ContentEditorContentSections
                     : FacilitiesCategory,
                 "Status" => "Status window",
                 "Messages" => "Messages",
-                "BattleAlert" => "Combat",
+                nameof(StrategyWindowsTheme.BattleAlert) => IsBattleResultArtwork(field)
+                    ? CombatResultsCategory
+                    : "Combat",
                 "Encyclopedia" => "Encyclopedia",
                 nameof(StrategyWindowsTheme.Finder) => FinderCategory,
                 "AdvisorReport" => "Advisor",
@@ -968,6 +976,65 @@ internal static class ContentEditorContentSections
             return "Common controls";
         return null;
     }
+
+    /// <summary>
+    /// Identifies artwork presented after a battle has resolved.
+    /// </summary>
+    /// <param name="field">The battle-alert theme field.</param>
+    /// <returns>Whether the field belongs to a result panel.</returns>
+    private static bool IsBattleResultArtwork(ContentPackEditorField field) =>
+        field
+            .XmlElement.AncestorsAndSelf()
+            .Any(element => element.Name.LocalName.Contains("Result", StringComparison.Ordinal))
+        || field.MemberName
+            is nameof(BattleAlertWindowTheme.PlanetaryAssaultImagePath)
+                or nameof(BattleAlertWindowTheme.BombardmentNoLossesImagePath)
+                or nameof(BattleAlertWindowTheme.BombardmentAttackerLossesImagePath)
+                or nameof(BattleAlertWindowTheme.BombardmentTargetLossesImagePath);
+
+    /// <summary>
+    /// Finds the battle-result tab that owns a planetary layout or one of its values.
+    /// </summary>
+    /// <param name="field">The selected theme field.</param>
+    /// <returns>The corresponding result category when the field belongs to a planetary tab.</returns>
+    internal static BattleResultCategory? GetPlanetaryResultCategory(ContentPackEditorField field)
+    {
+        XElement owner = field?.Container;
+        string member =
+            owner?.Name.LocalName == nameof(StrategyWindowsTheme.BattleAlert)
+                ? field.MemberName
+                : owner
+                    ?.AncestorsAndSelf()
+                    .FirstOrDefault(element =>
+                        element.Parent?.Name.LocalName == nameof(StrategyWindowsTheme.BattleAlert)
+                    )
+                    ?.Name.LocalName;
+        return member switch
+        {
+            nameof(BattleAlertWindowTheme.PlanetaryResultCapitalShipsLayout) =>
+                BattleResultCategory.CapitalShips,
+            nameof(BattleAlertWindowTheme.PlanetaryResultStarfightersLayout) =>
+                BattleResultCategory.Starfighters,
+            nameof(BattleAlertWindowTheme.PlanetaryResultManufacturingLayout) =>
+                BattleResultCategory.Manufacturing,
+            nameof(BattleAlertWindowTheme.PlanetaryResultDefenseLayout) =>
+                BattleResultCategory.Defense,
+            nameof(BattleAlertWindowTheme.PlanetaryResultTroopsLayout) =>
+                BattleResultCategory.Troops,
+            nameof(BattleAlertWindowTheme.PlanetaryResultPersonnelLayout) =>
+                BattleResultCategory.Personnel,
+            _ => null,
+        };
+    }
+
+    /// <summary>
+    /// Identifies positions that can be edited on the planetary combat results preview.
+    /// </summary>
+    /// <param name="field">The theme field to inspect.</param>
+    /// <returns>Whether the field moves a planetary result tab.</returns>
+    internal static bool IsPlanetaryResultPositionField(ContentPackEditorField field) =>
+        field.MemberName is nameof(SourceRectLayout.X) or nameof(SourceRectLayout.Y)
+        && GetPlanetaryResultCategory(field).HasValue;
 
     /// <summary>
     /// Routes the historically shared planet-window containers to the concrete strategy window
@@ -1179,8 +1246,9 @@ internal static class ContentEditorContentSections
             ConstructionCategory => "Control placement in the build selection dialog.",
             "Status window" => "Status backgrounds, fleet states, and shipyard presentation.",
             "Messages" => "Message-window categories, controls, and state artwork.",
-            "Combat" =>
-                "Battle alerts, combatant states, result controls, and victory or defeat presentation.",
+            "Combat" => "The alert, force lists, and choices shown before a battle.",
+            CombatResultsCategory =>
+                "Completed battle summaries, casualties, and navigation controls.",
             "Encyclopedia" => "Encyclopedia navigation, controls, frames, and category artwork.",
             FinderCategory =>
                 "Finder layouts and artwork for systems, fleets, ships, troops, officers, and special forces.",

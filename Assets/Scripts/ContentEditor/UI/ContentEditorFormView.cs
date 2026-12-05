@@ -3297,6 +3297,9 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         Vector2Int size = GetArtworkGallerySize(columnWidth, dimensions);
         float x = contentLeft;
         int rowHeight = 0;
+        IReadOnlyList<GameplayArtworkLayer> order = ContentEditorGameplayArtworkEditor.ReadOrder(
+            selectedRecord
+        );
         foreach (
             (
                 string caption,
@@ -3394,7 +3397,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 imageIndex,
                 size,
                 dimensions,
-                overlayRoles
+                overlayRoles,
+                order
             );
             int cardHeight = labelHeight + 4 + size.y;
             if (action == null && layers.Length > 0)
@@ -3537,13 +3541,15 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <param name="size">The displayed card size.</param>
     /// <param name="target">The gameplay output size.</param>
     /// <param name="overlayRoles">The identities of the separately drawn status overlays.</param>
+    /// <param name="order">The unit's back-to-front drawing order.</param>
     /// <returns>The linked composition in the unit's drawing order.</returns>
     private ArtworkEffectPreviewFrame CreateGameplayArtworkFrame(
         int first,
         int end,
         Vector2Int size,
         Vector2Int target,
-        IReadOnlyList<GameplayArtworkLayer> overlayRoles
+        IReadOnlyList<GameplayArtworkLayer> overlayRoles,
+        IReadOnlyList<GameplayArtworkLayer> order
     )
     {
         var parts = new Dictionary<GameplayArtworkLayer, RawImage>();
@@ -3564,11 +3570,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                         parts[overlayRoles[overlay]] = image;
         }
         var layers = new List<ArtworkEffectLayerPreview>();
-        foreach (
-            GameplayArtworkLayer layer in ContentEditorGameplayArtworkEditor.ReadOrder(
-                selectedRecord
-            )
-        )
+        foreach (GameplayArtworkLayer layer in order)
         {
             if (!parts.TryGetValue(layer, out RawImage image))
                 continue;

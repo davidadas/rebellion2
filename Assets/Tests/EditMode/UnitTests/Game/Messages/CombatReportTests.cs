@@ -48,6 +48,19 @@ namespace Rebellion.Tests.Game.Messages
         }
 
         [Test]
+        public void Capture_OfficerWithoutTravelArtwork_OmitsDefaultOrder()
+        {
+            SpaceCombatResult result = new()
+            {
+                AttackingUnits = { new CombatUnitSnapshot(new Officer()) },
+            };
+
+            CombatReport report = CombatReport.Capture(result, "FNALL1", "Battle", "Resolved");
+
+            Assert.IsNull(report.AttackingUnits.Single().ArtworkLayerOrder);
+        }
+
+        [Test]
         public void CaptureBombardment_DestroyedMine_AppearsInDefendingUnits()
         {
             Building mine = new Building

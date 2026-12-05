@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Xml.Linq;
@@ -589,6 +590,11 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
         if (window.TryGetComponent(out BattleAlertWindowView battleAlert))
         {
             BattleAlertWindowTheme windowTheme = theme.StrategyWindows?.BattleAlert;
+            if (previewPanel == ContentEditorContentSections.CombatResultsCategory)
+            {
+                RenderBattleResult(battleAlert, content, theme, assets, selectedField);
+                return;
+            }
             battleAlert.ApplyLayout(windowTheme?.Layout);
             IReadOnlyList<ContentEditorArtworkPreviewEntity> ships = content.GetEntities(
                 "CapitalShip",
@@ -783,14 +789,14 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                         Enumerable
                             .Range(0, EncyclopediaWindowTabCatalog.Count)
                             .Select(index => EncyclopediaWindowTabCatalog.GetTab(index))
-                            .Select(tab => new EncyclopediaTabRenderData(
-                                tab,
-                                GetTexture(
-                                    assets,
-                                    GetEncyclopediaTabTheme(windowTheme, tab)
-                                        ?.GetImagePath(tab == activeTab)
+                            .Select(tab =>
+                                EncyclopediaTabRenderData.FromTheme(
+                                    windowTheme,
+                                    tab,
+                                    tab == activeTab,
+                                    path => GetTexture(assets, path)
                                 )
-                            ))
+                            )
                             .ToArray(),
                         new[]
                         {
@@ -1081,30 +1087,6 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                 clusters
             )
         );
-    }
-
-    /// <summary>
-    /// Resolves the configured Encyclopedia tab artwork for one semantic database.
-    /// </summary>
-    /// <param name="theme">The selected faction's Encyclopedia theme.</param>
-    /// <param name="tab">The semantic database tab.</param>
-    /// <returns>The configured tab artwork, or null when it is absent.</returns>
-    private static WindowButtonImageTheme GetEncyclopediaTabTheme(
-        EncyclopediaWindowTheme theme,
-        EncyclopediaWindowTab tab
-    )
-    {
-        return tab switch
-        {
-            EncyclopediaWindowTab.AllDatabases => theme?.AllDatabasesButton,
-            EncyclopediaWindowTab.Systems => theme?.SystemsButton,
-            EncyclopediaWindowTab.Ships => theme?.ShipButton,
-            EncyclopediaWindowTab.Facilities => theme?.FacilityButton,
-            EncyclopediaWindowTab.Missions => theme?.MissionsButton,
-            EncyclopediaWindowTab.Troops => theme?.TroopButton,
-            EncyclopediaWindowTab.Personnel => theme?.PersonnelButton,
-            _ => null,
-        };
     }
 
     /// <summary>
@@ -1524,6 +1506,179 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
     }
 
     /// <summary>
+    /// Renders the completed battle panel that displays the selected artwork.
+    /// </summary>
+    /// <param name="view">The gameplay battle-alert view.</param>
+    /// <param name="content">Representative units from the working pack.</param>
+    /// <param name="theme">The selected faction theme.</param>
+    /// <param name="assets">The working pack's resolved artwork.</param>
+    /// <param name="field">The artwork being edited.</param>
+    private static void RenderBattleResult(
+        BattleAlertWindowView view,
+        ContentEditorArtworkPreviewContent content,
+        FactionTheme theme,
+        ContentAssets assets,
+        ContentPackEditorField field
+    )
+    {
+        BattleAlertWindowTheme artwork = theme.StrategyWindows?.BattleAlert;
+        string member = field?.MemberName;
+        string control = field?.Container?.Name.LocalName;
+        BattleResultCategory? planetaryCategory =
+            ContentEditorContentSections.GetPlanetaryResultCategory(field);
+        BattleResultCategory? selectedCategory =
+            planetaryCategory
+            ?? (
+                control switch
+                {
+                    nameof(BattleAlertWindowTheme.ResultCapitalShipsButton) =>
+                        BattleResultCategory.CapitalShips,
+                    nameof(BattleAlertWindowTheme.ResultStarfightersButton) =>
+                        BattleResultCategory.Starfighters,
+                    nameof(BattleAlertWindowTheme.ResultManufacturingButton) =>
+                        BattleResultCategory.Manufacturing,
+                    nameof(BattleAlertWindowTheme.ResultDefenseButton) =>
+                        BattleResultCategory.Defense,
+                    nameof(BattleAlertWindowTheme.ResultTroopsButton) =>
+                        BattleResultCategory.Troops,
+                    nameof(BattleAlertWindowTheme.ResultPersonnelButton) =>
+                        BattleResultCategory.Personnel,
+                    _ => (BattleResultCategory?)null,
+                }
+            );
+        BattleResultCategory category =
+            selectedCategory
+            ?? (
+                member == nameof(BattleAlertWindowTheme.ResultPersonnelListBackgroundImagePath)
+                    ? BattleResultCategory.Personnel
+                    : BattleResultCategory.CapitalShips
+            );
+        bool planetary =
+            planetaryCategory.HasValue
+            || category is BattleResultCategory.Manufacturing or BattleResultCategory.Defense
+            || member
+                is nameof(BattleAlertWindowTheme.PlanetaryAssaultImagePath)
+                    or nameof(BattleAlertWindowTheme.BombardmentNoLossesImagePath)
+                    or nameof(BattleAlertWindowTheme.BombardmentAttackerLossesImagePath)
+                    or nameof(BattleAlertWindowTheme.BombardmentTargetLossesImagePath);
+        BattleAlertPanel panel = control switch
+        {
+            nameof(BattleAlertWindowTheme.ResultDirectButton)
+            or nameof(BattleAlertWindowTheme.ResultDirectSectorButton)
+            or nameof(BattleAlertWindowTheme.ResultDirectFleetButton) =>
+                BattleAlertPanel.SystemAssets,
+            nameof(BattleAlertWindowTheme.SecondForcesResultDefeatedButton)
+            or nameof(BattleAlertWindowTheme.SecondForcesResultVictoriousButton) =>
+                BattleAlertPanel.SecondForces,
+            nameof(BattleAlertWindowTheme.FirstForcesResultDefeatedButton)
+            or nameof(BattleAlertWindowTheme.FirstForcesResultVictoriousButton) =>
+                BattleAlertPanel.FirstForces,
+            _ when member == nameof(BattleAlertWindowTheme.ResultDirectBackgroundImagePath) =>
+                BattleAlertPanel.SystemAssets,
+            _ when selectedCategory != null
+                    || member
+                        is nameof(BattleAlertWindowTheme.ResultListBackgroundImagePath)
+                            or nameof(
+                                BattleAlertWindowTheme.ResultPersonnelListBackgroundImagePath
+                            ) => BattleAlertPanel.FirstForces,
+            _ => BattleAlertPanel.Summary,
+        };
+        bool detail = panel is BattleAlertPanel.FirstForces or BattleAlertPanel.SecondForces;
+        bool firstVictorious =
+            control
+            is nameof(BattleAlertWindowTheme.FirstForcesResultVictoriousButton)
+                or nameof(BattleAlertWindowTheme.SecondForcesResultDefeatedButton);
+        string backgroundMember = panel switch
+        {
+            BattleAlertPanel.FirstForces or BattleAlertPanel.SecondForces => category
+            == BattleResultCategory.Personnel
+                ? nameof(BattleAlertWindowTheme.ResultPersonnelListBackgroundImagePath)
+                : nameof(BattleAlertWindowTheme.ResultListBackgroundImagePath),
+            BattleAlertPanel.SystemAssets => nameof(
+                BattleAlertWindowTheme.ResultDirectBackgroundImagePath
+            ),
+            _ when planetary || field?.Group == nameof(FactionTheme.BattleParticipant) => member,
+            _ => nameof(BattleAlertWindowTheme.ResultSummaryImagePath),
+        };
+        bool participantImage = field?.Group == nameof(FactionTheme.BattleParticipant);
+        string background = panel switch
+        {
+            BattleAlertPanel.FirstForces or BattleAlertPanel.SecondForces =>
+                artwork?.GetResultListBackgroundImagePath(
+                    category == BattleResultCategory.Personnel
+                ),
+            BattleAlertPanel.SystemAssets => artwork?.ResultDirectBackgroundImagePath
+                ?? artwork?.ResultSummaryImagePath,
+            _ when planetary || participantImage => field.GetMediaAddress(field.Value),
+            _ => artwork?.ResultSummaryImagePath,
+        };
+        string unitKind = category switch
+        {
+            BattleResultCategory.Starfighters => "Starfighter",
+            BattleResultCategory.Manufacturing or BattleResultCategory.Defense => "Building",
+            BattleResultCategory.Troops => "Regiment",
+            BattleResultCategory.Personnel => "Officer",
+            _ => "CapitalShip",
+        };
+        view.RenderResultPreview(
+            theme,
+            panel,
+            category,
+            planetary,
+            firstVictorious,
+            GetTexture(assets, background),
+            path => GetTexture(assets, path),
+            detail
+                ? content
+                    .GetEntities(unitKind, 2)
+                    .Select(entity => (entity.Name, entity.SmallTexture))
+                : Array.Empty<(string, Texture2D)>()
+        );
+        const string themePath = "StrategyWindows.BattleAlert.";
+        BindThemeImage(
+            view.transform,
+            "FrameImage",
+            themePath + nameof(BattleAlertWindowTheme.ResultFrameImagePath)
+        );
+        BindThemeImage(
+            view.transform,
+            "PanelBackgroundImage",
+            (participantImage ? nameof(FactionTheme.BattleParticipant) + "." : themePath)
+                + backgroundMember
+        );
+        BindThemeImage(
+            view.transform,
+            "SummaryButtonImage",
+            themePath + "ResultSummaryButton.UpImagePath"
+        );
+        BindThemeImage(
+            view.transform,
+            "FirstForcesButtonImage",
+            themePath
+                + (
+                    firstVictorious
+                        ? "FirstForcesResultVictoriousButton.UpImagePath"
+                        : "FirstForcesResultDefeatedButton.UpImagePath"
+                )
+        );
+        BindThemeImage(
+            view.transform,
+            "SecondForcesButtonImage",
+            themePath
+                + (
+                    firstVictorious
+                        ? "SecondForcesResultDefeatedButton.UpImagePath"
+                        : "SecondForcesResultVictoriousButton.UpImagePath"
+                )
+        );
+        BindThemeImage(
+            view.transform,
+            "SystemAssetsButtonImage",
+            themePath + "ResultDirectButton.UpImagePath"
+        );
+    }
+
+    /// <summary>
     /// Shows the selected Finder category using the same layout and commands as gameplay.
     /// </summary>
     /// <param name="finder">The shared Finder view.</param>
@@ -1539,15 +1694,12 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
         string previewPanel
     )
     {
-        var (_, _, mode, alternate) = ContentEditorArtworkWindowPreview.FinderPanels.FirstOrDefault(
-            entry => entry.Name == previewPanel
-        );
+        var (_, _, mode, alternate, _) =
+            ContentEditorArtworkWindowPreview.FinderPanels.FirstOrDefault(entry =>
+                entry.Name == previewPanel
+            );
         FinderWindowTheme finderTheme = theme.StrategyWindows?.Finder;
-        List<FinderWindowTab> tabs = FinderWindowTabCatalog.Create(
-            mode,
-            content.GetFactions(),
-            theme.FactionInstanceID
-        );
+        IReadOnlyList<FinderWindowTab> tabs = content.GetFinderTabs(mode);
         IReadOnlyList<FinderWindowDialogButtonRenderData> commands =
             FinderWindowProjector.CreateDialogButtons(
                 path => GetTexture(assets, path),
@@ -1606,20 +1758,13 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                 ),
                 tabs.Select(
                         (tab, index) =>
-                        {
-                            WindowButtonImageTheme button =
-                                tab.IsNeutral ? finderTheme?.NeutralSystemsButton
-                                : tab.IsUnexplored ? finderTheme?.UnexploredSystemsButton
-                                : tab.IsAll ? finderTheme?.AllSystemsButton
-                                : content
-                                    .GetFactionTheme(tab.FactionInstanceId)
-                                    ?.StrategyWindows?.Finder?.SystemsButton
-                                    ?? finderTheme?.SystemsButton;
-                            return new FinderWindowTabRenderData(
-                                GetTexture(assets, button?.GetImagePath(index == 0)),
-                                GetTexture(assets, button?.GetImagePath(true))
-                            );
-                        }
+                            FinderWindowProjector.CreateTab(
+                                finderTheme,
+                                tab,
+                                index == 0,
+                                id => content.GetFactionTheme(id)?.StrategyWindows?.Finder,
+                                path => GetTexture(assets, path)
+                            )
                     )
                     .ToArray(),
                 new[]

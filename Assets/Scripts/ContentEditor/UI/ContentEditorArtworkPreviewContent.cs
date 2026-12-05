@@ -108,10 +108,11 @@ internal sealed class ContentEditorArtworkPreviewContent
         ContentEditorPresentation.GetNeutralTheme(project)?.GalaxyBackground;
 
     /// <summary>
-    /// Gets the working pack's faction identities in their authored order.
+    /// Gets the Finder tabs in the order used by the gameplay view.
     /// </summary>
-    /// <returns>Representative factions for the shared Finder tab catalog.</returns>
-    internal IReadOnlyList<Faction> GetFactions()
+    /// <param name="mode">The active Finder category.</param>
+    /// <returns>The semantic tabs for this preview.</returns>
+    internal IReadOnlyList<FinderWindowTab> GetFinderTabs(FinderMode mode)
     {
         IEnumerable<XElement> paths =
             records
@@ -119,7 +120,7 @@ internal sealed class ContentEditorArtworkPreviewContent
                 ?.Element.Element("FactionPaths")
                 ?.Elements("Path")
             ?? Enumerable.Empty<XElement>();
-        return paths
+        Faction[] factions = paths
             .Select(path =>
                 records
                     .FirstOrDefault(record =>
@@ -141,6 +142,55 @@ internal sealed class ContentEditorArtworkPreviewContent
                 DisplayName = record.Name,
             })
             .ToArray();
+        return FinderWindowTabCatalog.Create(mode, factions, factionInstanceID);
+    }
+
+    /// <summary>
+    /// Resolves a rendered Finder tab to the faction theme supplying its artwork and layout.
+    /// </summary>
+    /// <param name="tab">The tab represented by the rendered slot.</param>
+    /// <param name="active">Whether the slot displays its pressed image.</param>
+    /// <param name="fields">The Finder artwork fields available on this surface.</param>
+    /// <returns>The field supplying the tab, or null when no artwork is configured.</returns>
+    internal ContentPackEditorField GetFinderTabField(
+        FinderWindowTab tab,
+        bool active,
+        IReadOnlyList<ContentPackEditorField> fields
+    )
+    {
+        string button = tab.Kind switch
+        {
+            FinderWindowTabKind.Faction => nameof(FinderWindowTheme.SystemsButton),
+            FinderWindowTabKind.Neutral => nameof(FinderWindowTheme.NeutralSystemsButton),
+            FinderWindowTabKind.Unexplored => nameof(FinderWindowTheme.UnexploredSystemsButton),
+            _ => nameof(FinderWindowTheme.AllSystemsButton),
+        };
+        string state = active
+            ? nameof(WindowButtonImageTheme.DownImagePath)
+            : nameof(WindowButtonImageTheme.UpImagePath);
+        string faction = tab.FactionInstanceId ?? factionInstanceID;
+        if (
+            faction != factionInstanceID
+            && !records.Any(record =>
+                record.Kind == nameof(FactionTheme)
+                && record.Element.Element(nameof(FactionTheme.FactionInstanceID))?.Value == faction
+                && record
+                    .Element.Element(nameof(FactionTheme.StrategyWindows))
+                    ?.Element(nameof(StrategyWindowsTheme.Finder))
+                    ?.Element(nameof(FinderWindowTheme.SystemsButton)) != null
+            )
+        )
+            faction = factionInstanceID;
+        return fields
+            .Where(field =>
+                field.IsMedia
+                && field.Container?.Name == button
+                && field.Container.Parent?.Name == nameof(StrategyWindowsTheme.Finder)
+                && field.Record.Element.Element(nameof(FactionTheme.FactionInstanceID))?.Value
+                    == faction
+            )
+            .OrderByDescending(field => field.MemberName == state)
+            .FirstOrDefault();
     }
 
     /// <summary>

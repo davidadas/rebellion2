@@ -976,7 +976,11 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         string selectedKey = project == value ? selectedRecord?.Key : null;
         string pageKey = project == value ? selectedPage?.Key : null;
         string restoredScope =
-            pageKey == ContentEditorContentSections.MapMarkersPageKey
+            project == value
+            && (
+                selectedPage?.InterfaceCategory != null
+                || pageKey == ContentEditorContentSections.MapMarkersPageKey
+            )
                 ? form.InterfaceScopeKey
                 : null;
         string sectorKey = project == value ? mapSector?.Key : null;
