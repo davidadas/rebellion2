@@ -417,6 +417,16 @@ internal static class ContentPackEditorFieldMetadata
             return field.MemberName == "PlanetIconPath" ? "Map image" : "Encyclopedia image";
         if (IsAIDecisionInterval(field))
             return "Decision interval (ticks)";
+        if (
+            field.Group == nameof(CapitalShip.MaximumVelocity)
+            && field.MemberName == nameof(System.Numerics.Vector3.Z)
+        )
+            return "Maximum forward speed";
+        if (
+            field.Group == nameof(CapitalShip.TurnTimeSeconds)
+            && field.MemberName == nameof(ShipTurnTime.Yaw)
+        )
+            return "Full turn time (s)";
 
         string caption = field.MemberName switch
         {

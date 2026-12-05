@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Xml.Linq;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 
 /// <summary>
@@ -44,6 +46,8 @@ internal static class ContentEditorInspectorLayout
     internal static IReadOnlyList<ContentPackEditorField> GetFields(ContentPackEditorRecord record)
     {
         List<ContentPackEditorField> fields = record.GetFields().ToList();
+        if (record.Kind is nameof(CapitalShip) or nameof(Starfighter))
+            fields.RemoveAll(field => !IsUsedShipField(field));
         if (record.Kind == nameof(Officer))
         {
             fields.RemoveAll(field => field.Group == nameof(Officer.VoiceSet));
@@ -138,6 +142,116 @@ internal static class ContentEditorInspectorLayout
                 if (!fields.Any(field => field.MemberName == member))
                     fields.Add(record.GetField(member));
         return fields;
+    }
+
+    /// <summary>
+    /// Limits ship controls to settings consumed by the game and its presentation.
+    /// </summary>
+    /// <param name="field">The authored ship field.</param>
+    /// <returns>Whether to show the field in the inspector.</returns>
+    private static bool IsUsedShipField(ContentPackEditorField field) =>
+        field.Group switch
+        {
+            nameof(CapitalShip.FlightPaths)
+            or nameof(CapitalShip.ReverseSpeed)
+            or nameof(CapitalShip.ForwardAccelerationTimeSeconds)
+            or nameof(CapitalShip.ForwardDecelerationTimeSeconds)
+            or nameof(CapitalShip.SlideAccelerationTimeSeconds)
+            or nameof(CapitalShip.SlideDecelerationTimeSeconds)
+            or nameof(CapitalShip.SideSlipDampingSeconds)
+            or nameof(CapitalShip.RotationDampingSeconds)
+            or nameof(CapitalShip.BankingConstant) => false,
+            nameof(CapitalShip.MaximumVelocity) => field.MemberName
+                == nameof(System.Numerics.Vector3.Z),
+            nameof(CapitalShip.TurnTimeSeconds) => field.MemberName == nameof(ShipTurnTime.Yaw),
+            nameof(CapitalShip.MovementCollision) => field.ContainerType
+                == typeof(MovementCollisionCylinder),
+            nameof(CapitalShip.Model) => field.MemberName
+                is not (nameof(ShipModel.BurningEffect) or nameof(ShipModel.BreakupModelPath)),
+            "Components" => IsUsedShipComponentField(field),
+            _ => true,
+        };
+
+    /// <summary>
+    /// Identifies controls backed by the installed equipment used in combat.
+    /// </summary>
+    /// <param name="field">A field beneath the ship's components.</param>
+    /// <returns>Whether combat uses the setting.</returns>
+    private static bool IsUsedShipComponentField(ContentPackEditorField field)
+    {
+        XElement component = field
+            .XmlElement.AncestorsAndSelf()
+            .FirstOrDefault(node => node.Parent?.Name == "Components");
+        return component?.Name.LocalName switch
+        {
+            nameof(ShieldGenerator) => field.MemberName
+                is nameof(ShieldGenerator.Capacity)
+                    or nameof(ShieldGenerator.RechargeRate)
+                    or nameof(ShieldArc.Facing),
+            nameof(SublightEngine) => field.MemberName == nameof(SublightEngine.Thrust),
+            nameof(Hyperdrive) => field.MemberName == nameof(Hyperdrive.Rating),
+            nameof(StarfighterBay) => field.MemberName == nameof(StarfighterBay.Capacity),
+            nameof(TractorBeam) => field.MemberName
+                is nameof(TractorBeam.Power)
+                    or nameof(TractorBeam.Range),
+            "Hardpoints" => IsUsedHardpointField(field),
+            _ => false,
+        };
+    }
+
+    /// <summary>
+    /// Identifies the supported mounting, aiming, and first-bank settings.
+    /// </summary>
+    /// <param name="field">An authored field in the hardpoint layout.</param>
+    /// <returns>Whether the setting contributes to an active mount.</returns>
+    private static bool IsUsedHardpointField(ContentPackEditorField field)
+    {
+        var ancestry = field.XmlElement.AncestorsAndSelf().ToArray();
+        XElement bank = ancestry.FirstOrDefault(node => node.Name == "Bank");
+        if (bank != null)
+        {
+            if (bank.ElementsBeforeSelf(bank.Name).Any())
+                return false;
+
+            XElement setting = ancestry.FirstOrDefault(node => node.Parent == bank);
+            if (setting?.Name == nameof(WeaponData.Projectile))
+                return ancestry.FirstOrDefault(node => node.Parent == setting)?.Name.LocalName
+                    is nameof(ProjectileData.Damage)
+                        or nameof(ProjectileData.DeliveryMode)
+                        or nameof(ProjectileData.Speed)
+                        or nameof(ProjectileData.LifetimeSeconds)
+                        or nameof(ProjectileData.Length)
+                        or nameof(ProjectileData.Width)
+                        or nameof(ProjectileData.EffectDurationSeconds)
+                        or nameof(ProjectileData.ColorHex)
+                        or nameof(ProjectileData.DamageMultiplierByTarget)
+                        or nameof(ProjectileData.ImpactSound)
+                        or nameof(ProjectileData.ShieldImpactEffect)
+                        or nameof(ProjectileData.HullImpactEffect);
+
+            return setting?.Name.LocalName
+                is nameof(WeaponData.WeaponType)
+                    or nameof(WeaponData.Range)
+                    or nameof(WeaponData.FiringSound)
+                    or nameof(WeaponData.ShotsPerVolley)
+                    or nameof(WeaponData.FireIntervalSeconds)
+                    or nameof(WeaponData.RandomCooldownSeconds)
+                    or nameof(WeaponData.Accuracy)
+                    or nameof(WeaponData.AccuracyByTarget);
+        }
+
+        return ancestry
+            .FirstOrDefault(node => node.Parent?.Name == nameof(Hardpoint))
+            ?.Name.LocalName
+            is nameof(Hardpoint.Position)
+                or nameof(Hardpoint.FacingDegrees)
+                or nameof(Hardpoint.FiringArcs)
+                or nameof(Hardpoint.ModelPath)
+                or nameof(Hardpoint.ModelNodePath)
+                or nameof(Hardpoint.YawPivot)
+                or nameof(Hardpoint.PitchPivot)
+                or nameof(Hardpoint.Targeting)
+                or nameof(Hardpoint.Muzzles);
     }
 
     /// <summary>

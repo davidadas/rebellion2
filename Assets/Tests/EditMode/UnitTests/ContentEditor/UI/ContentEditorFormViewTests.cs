@@ -75,6 +75,85 @@ namespace Rebellion.Tests.ContentEditor.UI
                 Directory.Delete(folder, true);
         }
 
+        [TestCase("CapitalShip")]
+        [TestCase("Starfighter")]
+        public void Render_ShipGeneral_ShowsMovementAndEquipmentUsedInCombat(string kind)
+        {
+            ContentPackEditorRecord ship = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.Kind == kind);
+            XElement definition = ship.Element;
+            definition.Elements("MaximumVelocity").Remove();
+            definition.Elements("TurnTimeSeconds").Remove();
+            definition.Elements("MovementCollision").Remove();
+            definition.Add(
+                XElement.Parse("<MaximumVelocity X='1' Y='2' Z='3' />"),
+                XElement.Parse("<TurnTimeSeconds Pitch='4' Yaw='5' Roll='6' />")
+            );
+            definition.SetElementValue("ReverseSpeed", "7");
+            definition.SetElementValue("BankingConstant", "8");
+
+            if (kind == "CapitalShip")
+            {
+                XElement equipment = definition.Element("Components");
+                equipment.Elements("StarfighterBay").Remove();
+                equipment.Add(
+                    XElement.Parse(
+                        "<StarfighterBay><Capacity>9</Capacity><LaunchDelaySeconds>10</LaunchDelaySeconds></StarfighterBay>"
+                    )
+                );
+                definition.Add(
+                    XElement.Parse(
+                        "<MovementCollision><Cylinder><Diameter>11</Diameter><Height>12</Height></Cylinder></MovementCollision>"
+                    )
+                );
+            }
+
+            SelectRecord(ship);
+            Canvas.ForceUpdateCanvases();
+            ContentPackEditorField[] fields = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Select(control => control.Field)
+                .ToArray();
+
+            Assert.That(
+                fields
+                    .Where(field => field.Group == "MaximumVelocity")
+                    .Select(field => field.Caption),
+                Is.EqualTo(new[] { "Maximum forward speed" })
+            );
+            Assert.That(
+                fields
+                    .Where(field => field.Group == "TurnTimeSeconds")
+                    .Select(field => field.Caption),
+                Is.EqualTo(new[] { "Full turn time (s)" })
+            );
+            Assert.That(
+                fields
+                    .Select(field => field.MemberName)
+                    .Intersect(new[] { "ReverseSpeed", "BankingConstant", "LaunchDelaySeconds" }),
+                Is.Empty
+            );
+            if (kind == "CapitalShip")
+            {
+                Assert.That(fields.Select(field => field.MemberName), Has.Member("Diameter"));
+                Assert.That(
+                    fields.Any(field =>
+                        field.MemberName == "Capacity"
+                        && field.Container?.Name == "StarfighterBay"
+                        && field.Value == "9"
+                    ),
+                    Is.True
+                );
+                Assert.That(
+                    definition.Descendants("LaunchDelaySeconds").Single().Value,
+                    Is.EqualTo("10")
+                );
+            }
+
+            Assert.That(definition.Element("ReverseSpeed").Value, Is.EqualTo("7"));
+        }
+
         [TestCase("Officer")]
         [TestCase("SpecialForce")]
         [TestCase("Regiment")]
