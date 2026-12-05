@@ -729,7 +729,12 @@ namespace Rebellion.AI.Selectors
         )
         {
             selectedProposal = proposal;
-            return proposal.GetManufacturingCount() > 0 && CanSelect(context, proposal);
+            return proposal.GetManufacturingCount() > 0
+                && CanSelect(context, proposal)
+                && (
+                    proposal.Demand.Kind != AIProductionDemandKind.ColonizationFleetSeedCapitalShip
+                    || CanReserve(context, proposal)
+                );
         }
 
         /// <summary>

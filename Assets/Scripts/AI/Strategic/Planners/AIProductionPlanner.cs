@@ -1150,8 +1150,36 @@ namespace Rebellion.AI.Planners
             List<AIProposal> proposals
         )
         {
+            if (demand.QuantityNeeded <= 0)
+                return;
+
+            if (demand.Kind == AIProductionDemandKind.ColonizationFleetSeedCapitalShip)
+            {
+                AIManufactureProposal[] transportChoices = GetUnlockedCapitalShipTechnologies(
+                        context,
+                        demand
+                    )
+                    .Where(technology =>
+                        CanFillCapitalShipRole(
+                            (CapitalShip)technology.GetReference(),
+                            AICapitalShipProductionRole.TroopTransport
+                        )
+                    )
+                    .OrderByDescending(technology =>
+                        ((CapitalShip)technology.GetReference()).RegimentCapacity > 1
+                    )
+                    .ThenBy(technology => technology.GetReference().GetConstructionCost())
+                    .SelectMany(technology =>
+                        GetCapitalShipProducerProposals(context, demand, technology)
+                    )
+                    .ToArray();
+                if (transportChoices.Length > 0)
+                    proposals.Add(new AIManufactureProposal(transportChoices));
+                return;
+            }
+
             Technology preferred = GetUnlockedCapitalShipTechnology(context, demand);
-            if (preferred == null || demand.QuantityNeeded <= 0)
+            if (preferred == null)
                 return;
 
             List<AIManufactureProposal> candidates = new();
@@ -1212,27 +1240,30 @@ namespace Rebellion.AI.Planners
                             demand.CapitalShipRole
                         )
                     )
-                    .Select(technology => CreateCapitalShipChoice(context, demand, technology))
-                    .Where(choice => choice != null)
+                    .Select(technology =>
+                        GetCapitalShipProducerProposals(context, demand, technology).ToArray()
+                    )
+                    .Where(producers => producers.Length > 0)
+                    .Select(producers => new AIManufactureProposal(producers))
                     .ToArray();
             proposals.Add(new AIManufactureProposal(ranked, capitalShipChoices: choices));
         }
 
         /// <summary>
-        /// Prepares one hull's eligible idle producers in construction-and-delivery order.
+        /// Offers one hull at eligible idle producers in construction-and-delivery order.
         /// </summary>
         /// <param name="context">The current faction turn.</param>
-        /// <param name="demand">The receiving fleet's requirements.</param>
+        /// <param name="demand">The fleet production demand.</param>
         /// <param name="technology">The hull definition offered for selection.</param>
-        /// <returns>One hull choice with producer alternatives, or null when no yard can build it.</returns>
-        private AIManufactureProposal CreateCapitalShipChoice(
+        /// <returns>Manufacturing proposals for one hull at each eligible producer.</returns>
+        private IEnumerable<AIManufactureProposal> GetCapitalShipProducerProposals(
             AITurnContext context,
             AIProductionDemand demand,
             Technology technology
         )
         {
             IManufacturable hull = technology.GetReference();
-            AIManufactureProposal[] candidates = FindProducerPlanets(context, demand, hull, 1)
+            return FindProducerPlanets(context, demand, hull, 1)
                 .Where(producer =>
                     CanBuildCapitalShip(context, producer, hull)
                     && (
@@ -1246,10 +1277,8 @@ namespace Rebellion.AI.Planners
                     demand.WithQuantity(1),
                     producer,
                     technology,
-                    true
-                ))
-                .ToArray();
-            return candidates.Length == 0 ? null : new AIManufactureProposal(candidates);
+                    distributesDemand: demand.Kind == AIProductionDemandKind.FleetCapitalShip
+                ));
         }
 
         /// <summary>
@@ -2083,8 +2112,7 @@ namespace Rebellion.AI.Planners
                 .ToList();
             if (
                 demand.CapitalShipRole != AICapitalShipProductionRole.TroopTransport
-                || demand.Kind != AIProductionDemandKind.ColonizationFleetSeedCapitalShip
-                    && demand.DestinationFleet?.RoleType != FleetRoleType.Colonization
+                || demand.DestinationFleet?.RoleType != FleetRoleType.Colonization
             )
                 return technologies;
 
