@@ -4,7 +4,9 @@ using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Rebellion.Content;
 using Rebellion.Game.ShipComponents;
+using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using TMPro;
 using UnityEngine;
@@ -56,7 +58,9 @@ public sealed class ContentEditorModelPreview
     private bool framingCombatMap;
     private double? weaponRangeDraft;
     private ContentAssets source;
-    private string address;
+    private ShipModel artwork;
+    private int detailLevel;
+    private bool allowSprites;
     private CancellationTokenSource pending;
     private ContentModelCache cache;
     private ContentModelInstance instance;
@@ -89,6 +93,7 @@ public sealed class ContentEditorModelPreview
     private bool hullTransformsDirty;
 
     internal Texture Texture => texture;
+    internal string SpriteAddress { get; private set; }
     private bool HasPreviewHull => modelMount != null && hullMeshes.Length > 0;
     internal bool CanPlaceOnHull =>
         HasPreviewHull && (selectedHardpoint >= 0 || PlacingNewHardpoint);
@@ -457,38 +462,76 @@ public sealed class ContentEditorModelPreview
     }
 
     /// <summary>
-    /// Displays the chosen model once it is loaded. An empty address clears the preview.
+    /// Displays the selected detail level from the ship's authored artwork.
     /// </summary>
     /// <param name="assets">The working pack's asset resolver.</param>
-    /// <param name="modelAddress">The resolved content address of the GLB.</param>
-    /// <param name="ready">Reflows the form when the preview becomes visible.</param>
+    /// <param name="model">The model address and authored sprites.</param>
+    /// <param name="level">The requested detail level.</param>
+    /// <param name="useSprites">Whether the ship supports fighter sprites.</param>
+    /// <param name="ready">Reflows the form when the preview is available.</param>
     /// <param name="reportError">Reports a load error while the selection is current.</param>
     /// <param name="modelScale">The authored scale of the model in the battle.</param>
     internal void Show(
         ContentAssets assets,
-        string modelAddress,
+        ShipModel model,
+        int level,
+        bool useSprites,
         Action ready,
         Action<string> reportError,
         float? modelScale = null
     )
     {
+        bool sameFile = ReferenceEquals(source, assets) && artwork?.ModelPath == model?.ModelPath;
         if (
-            ReferenceEquals(source, assets)
-            && address == modelAddress
+            sameFile
+            && detailLevel == level
+            && allowSprites == useSprites
             && appliedModelScale == modelScale
+            && (!useSprites || SameSprites(artwork, model))
         )
             return;
 
+        ContentModelCache retainedCache = sameFile ? cache : null;
+        ViewState? retainedView = sameFile && appliedModelScale == modelScale ? CurrentView : null;
+        if (retainedCache != null)
+            cache = null;
         Clear();
-        if (assets == null || string.IsNullOrWhiteSpace(modelAddress))
+        if (assets == null || model == null)
+        {
+            retainedCache?.Dispose();
             return;
+        }
 
         source = assets;
-        address = modelAddress;
+        artwork = model;
+        detailLevel = level;
+        allowSprites = useSprites;
         appliedModelScale = modelScale;
+        cache = retainedCache;
+        if (cache == null && !string.IsNullOrWhiteSpace(model.ModelPath))
+            cache = new ContentModelCache(assets);
         pending = new CancellationTokenSource();
-        _ = LoadAsync(assets, modelAddress, pending.Token, ready, reportError);
+        _ = LoadAsync(pending.Token, retainedView, ready, reportError);
     }
+
+    /// <summary>
+    /// Checks whether two preview requests use the same authored sprite paths.
+    /// </summary>
+    /// <param name="first">The previous preview artwork.</param>
+    /// <param name="second">The requested preview artwork.</param>
+    /// <returns>Whether the sprite lists agree at all three levels.</returns>
+    private static bool SameSprites(ShipModel first, ShipModel second) =>
+        Paths(first?.Near).SequenceEqual(Paths(second?.Near))
+        && Paths(first?.Middle).SequenceEqual(Paths(second?.Middle))
+        && Paths(first?.Far).SequenceEqual(Paths(second?.Far));
+
+    /// <summary>
+    /// Reads a detail level's ordered sprite paths.
+    /// </summary>
+    /// <param name="detail">The authored detail level.</param>
+    /// <returns>The supplied paths, or an empty sequence.</returns>
+    private static IEnumerable<string> Paths(ShipModelDetail detail) =>
+        detail?.SpritePaths ?? Enumerable.Empty<string>();
 
     /// <summary>
     /// Cancels the current selection and releases its scene and render resources.
@@ -499,6 +542,7 @@ public sealed class ContentEditorModelPreview
         pending?.Dispose();
         pending = null;
         LoadFailed = false;
+        SpriteAddress = null;
         ClearHardpoints();
         hullMeshes = Array.Empty<MeshFilter>();
         hullColliders = null;
@@ -523,7 +567,7 @@ public sealed class ContentEditorModelPreview
         cache?.Dispose();
         cache = null;
         source = null;
-        address = null;
+        artwork = null;
     }
 
     /// <summary>
@@ -532,43 +576,69 @@ public sealed class ContentEditorModelPreview
     private void OnDestroy() => Clear();
 
     /// <summary>
-    /// Frames the model and retains it only when this request is still current.
+    /// Loads the scene or sprite chosen for the current preview request.
     /// </summary>
-    /// <param name="assets">The selected pack's assets.</param>
-    /// <param name="modelAddress">The GLB address.</param>
     /// <param name="cancellation">The token invalidated when the selection changes.</param>
-    /// <param name="ready">The callback that reveals the rendered texture.</param>
+    /// <param name="retainedView">The existing camera framing when switching details.</param>
+    /// <param name="ready">The callback that reveals the loaded artwork.</param>
     /// <param name="reportError">The callback that reports a GLB load failure.</param>
-    /// <returns>The model load and framing task.</returns>
+    /// <returns>The preview load and framing task.</returns>
     private async Task LoadAsync(
-        ContentAssets assets,
-        string modelAddress,
         CancellationToken cancellation,
+        ViewState? retainedView,
         Action ready,
         Action<string> reportError
     )
     {
-        ContentModelCache loading = new(assets);
+        ContentModelCache loading = cache;
+        ShipModel model = artwork;
+        int level = detailLevel;
+        bool useSprites = allowSprites;
+        float? scale = appliedModelScale;
         ContentModelInstance loaded = null;
         GameObject mount = null;
         try
         {
+            await Task.Yield();
+            cancellation.ThrowIfCancellationRequested();
+            var details = await ShipModelArtwork.ResolveAsync(
+                model,
+                loading,
+                useSprites,
+                cancellation
+            );
+            cancellation.ThrowIfCancellationRequested();
+            var detail = details[level];
+            if (detail.SceneIndex is not int sceneIndex)
+            {
+                SpriteAddress = detail.Sprites?.SpritePaths.FirstOrDefault(path =>
+                    !string.IsNullOrWhiteSpace(path)
+                );
+                if (SpriteAddress != null)
+                    ready();
+                return;
+            }
+
             mount = new GameObject("Preview model");
             mount.transform.SetParent(camera.transform.parent, false);
             // Keep the preview pivot separate from a scene root reused by glTFast.
             Transform geometry = new GameObject("Geometry").transform;
             geometry.SetParent(mount.transform, false);
-            loaded = await loading.InstantiateAsync(modelAddress, geometry, cancellation);
+            loaded = await loading.InstantiateAsync(
+                model.ModelPath,
+                geometry,
+                cancellation,
+                sceneIndex
+            );
             cancellation.ThrowIfCancellationRequested();
-            if (appliedModelScale is float scale)
-                loaded.ModelRoot.localScale = Vector3.one * scale;
+            if (scale is float authoredScale)
+                loaded.ModelRoot.localScale = Vector3.one * authoredScale;
             if (!Frame(loaded.ModelRoot, mount.transform))
                 throw new InvalidOperationException("The GLB has no renderable model.");
 
             CreateTexture();
             camera.enabled = true;
             GetComponent<RawImage>().raycastTarget = true;
-            cache = loading;
             instance = loaded;
             modelMount = mount;
             hullMeshes = loaded
@@ -577,10 +647,12 @@ public sealed class ContentEditorModelPreview
                     filter.sharedMesh != null && filter.GetComponent<Renderer>()?.enabled == true
                 )
                 .ToArray();
-            UpdateMarkers();
+            if (retainedView is { } view)
+                RestoreView(view);
+            else
+                UpdateMarkers();
             mount = null;
             loaded = null;
-            loading = null;
             ready();
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
@@ -596,7 +668,6 @@ public sealed class ContentEditorModelPreview
         {
             loaded?.Dispose();
             DestroyMount(mount);
-            loading?.Dispose();
         }
     }
 

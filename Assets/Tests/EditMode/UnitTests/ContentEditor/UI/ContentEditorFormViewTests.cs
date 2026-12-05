@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -12,6 +13,7 @@ using TMPro;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.TestTools;
 using UnityEngine.UI;
 
 namespace Rebellion.Tests.ContentEditor.UI
@@ -2350,7 +2352,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void Render_ModelDetail_ImportsIntoTheSelectedLevel()
+        public void Render_FarModelPreview_ImportsIntoTheSharedModelPath()
         {
             SelectRecord(
                 project
@@ -2373,8 +2375,58 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .Single(button => button.name == "ChangeModel")
                 .onClick.Invoke();
 
-            Assert.AreEqual("Far", requested?.Container?.Name.LocalName);
+            Assert.AreEqual("Model", requested?.Container?.Name.LocalName);
             Assert.AreEqual("ModelPath", requested?.MemberName);
+        }
+
+        [UnityTest]
+        public IEnumerator Render_ShipPreviewChangesDetail_LoadsTheNamedGlbScene()
+        {
+            ContentPackEditorRecord ship = project
+                .GetCatalogs()
+                .First(catalog => catalog.Name == "Capital ships")
+                .Records.First();
+            ShipModel gunship = TestContent
+                .Pack.GameData.CapitalShips.Single(unit => unit.TypeID == "CSAL009")
+                .Model;
+            ship.Element.Elements("Model").Remove();
+            ship.Element.Add(new XElement("Model", new XElement("ModelPath", gunship.ModelPath)));
+
+            SelectRecord(ship);
+            RenderSection(ContentEditorContentSections.ModelSection);
+            ContentEditorModelPreview preview =
+                view.GetComponentInChildren<ContentEditorModelPreview>();
+            var camera = (Camera)
+                new SerializedObject(preview).FindProperty("camera").objectReferenceValue;
+            float deadline = Time.realtimeSinceStartup + 8f;
+            while (
+                preview.Texture == null
+                && !preview.LoadFailed
+                && Time.realtimeSinceStartup < deadline
+            )
+                yield return null;
+            Assert.IsNotNull(preview.Texture);
+            Assert.AreEqual(
+                "model-2090",
+                camera.transform.parent.GetComponentsInChildren<MeshFilter>(true).Single().name
+            );
+
+            view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(dropdown => dropdown.name == "CollectionSelection")
+                .value = 2;
+            deadline = Time.realtimeSinceStartup + 8f;
+            while (
+                preview.Texture == null
+                && !preview.LoadFailed
+                && Time.realtimeSinceStartup < deadline
+            )
+                yield return null;
+            Assert.IsNotNull(preview.Texture);
+            Assert.AreEqual(
+                "model-2092",
+                camera.transform.parent.GetComponentsInChildren<MeshFilter>(true).Single().name
+            );
+            Assert.AreEqual(gunship.ModelPath, ship.GetShipModelPath().Value);
         }
 
         [TestCase(1250, true)]

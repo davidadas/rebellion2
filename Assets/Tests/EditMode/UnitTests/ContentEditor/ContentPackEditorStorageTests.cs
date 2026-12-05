@@ -871,28 +871,26 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
-        public void SetField_InheritedFarModel_PreservesTheOtherDetailLevels()
+        public void SetField_InheritedShipModel_ReplacesTheSharedPath()
         {
             UpdateBaseFactionDefinition(definition =>
                 definition.CapitalShipsPath = "Factions/Fixture/Data/capital-ships.xml"
             );
             const string definition =
                 "<CapitalShips><CapitalShip><TypeID>ship</TypeID><Model>"
-                + "<Near><ModelPath>Pack/Data/high</ModelPath></Near>"
-                + "<Far><ModelPath>Pack/Data/low</ModelPath></Far>"
+                + "<ModelPath>Pack/Data/ship</ModelPath>"
                 + "<Scale>3</Scale></Model></CapitalShip></CapitalShips>";
             WriteFixtureFile("Factions/Fixture/Data/capital-ships.xml", definition);
-            WriteFixtureFile("Data/high.glb", "High model fixture");
-            WriteFixtureFile("Data/low.glb", "Low model fixture");
+            WriteFixtureFile("Data/ship.glb", "Ship model fixture");
             WriteFixtureFile("Data/test-model.glb", "Model fixture");
             ContentPackEditorProject project = CreateWorkingProject();
             ContentPackEditorRecord ship = project
                 .GetCatalogs()
                 .SelectMany(catalog => catalog.Records)
                 .Single(record => record.Kind == "CapitalShip" && record.ID == "ship");
-            ContentPackEditorField field = ship.GetShipModelPath("Far");
+            ContentPackEditorField field = ship.GetShipModelPath();
             Assert.AreEqual(ContentPackEditorMediaType.Model, field.MediaType);
-            Assert.AreEqual("Pack/Data/low", field.Value);
+            Assert.AreEqual("Pack/Data/ship", field.Value);
             ContentPackEditorDocument document = ship.Catalog.Document;
             Assert.IsFalse(document.IsDirty);
 
@@ -915,7 +913,7 @@ namespace Rebellion.Tests.ContentEditor
 
             Assert.IsTrue(project.Undo());
             Assert.IsFalse(File.Exists(imported));
-            AssertModel(document, "Pack/Data/low");
+            AssertModel(document, "Pack/Data/ship");
             Assert.IsTrue(project.Redo());
             Assert.IsTrue(File.Exists(imported));
             ContentPackEditorStorage.Save(project);
@@ -930,15 +928,11 @@ namespace Rebellion.Tests.ContentEditor
             );
             Assert.AreEqual(definition, File.ReadAllText(document.SourcePath));
 
-            static void AssertModel(ContentPackEditorDocument document, string far)
+            static void AssertModel(ContentPackEditorDocument document, string address)
             {
                 XElement model = XElement.Parse(document.Text).Descendants("Model").Single();
-                Assert.AreEqual(
-                    "Pack/Data/high",
-                    (string)model.Element("Near").Element("ModelPath")
-                );
-                Assert.AreEqual(far, (string)model.Element("Far").Element("ModelPath"));
-                Assert.IsNull(model.Element("Middle"));
+                Assert.AreEqual(address, (string)model.Element("ModelPath"));
+                Assert.AreEqual(1, model.Descendants("ModelPath").Count());
                 Assert.AreEqual("3", model.Element("Scale").Value);
             }
         }

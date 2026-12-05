@@ -83,64 +83,82 @@ public sealed class ContentPackEditorRecord
         ?? Enumerable.Empty<XElement>();
 
     /// <summary>
-    /// Gets the GLB address for an explicit detail level.
+    /// Gets the ship's GLB address and creates its XML parent when edited.
     /// </summary>
-    /// <param name="level">The serialized detail level.</param>
     /// <returns>The editable model path.</returns>
-    internal ContentPackEditorField GetShipModelPath(string level = nameof(ShipModel.Near)) =>
-        GetShipDetailField(level, nameof(ShipModelDetail.ModelPath), "Ship model", typeof(string));
+    internal ContentPackEditorField GetShipModelPath()
+    {
+        XElement model =
+            Element.Element(nameof(CapitalShip.Model)) ?? new XElement(nameof(CapitalShip.Model));
+        XElement path =
+            model.Element(nameof(ShipModel.ModelPath)) ?? new XElement(nameof(ShipModel.ModelPath));
+        return new ContentPackEditorField(
+            this,
+            path,
+            "Ship model",
+            attach: () =>
+            {
+                if (model.Parent == null)
+                    Element.Add(model);
+                if (path.Parent == null)
+                    model.AddFirst(path);
+            },
+            valueTypeOverride: typeof(string),
+            groupOverride: nameof(CapitalShip.Model),
+            parentOverride: model,
+            containerTypeOverride: typeof(ShipModel)
+        );
+    }
 
     /// <summary>
     /// Gets the ordered fighter images for an explicit detail level.
     /// </summary>
     /// <param name="level">The serialized detail level.</param>
     /// <returns>The editable list of sprite paths.</returns>
-    internal ContentPackEditorField GetShipSpritePaths(string level) =>
-        GetShipDetailField(
-            level,
-            nameof(ShipModelDetail.SpritePaths),
-            "Squadron sprites",
-            typeof(List<string>)
-        );
-
-    /// <summary>
-    /// Binds a ship detail field and creates its XML parents when a value is authored.
-    /// </summary>
-    /// <param name="level">The serialized detail level.</param>
-    /// <param name="member">The authored member within that level.</param>
-    /// <param name="caption">The field's editor caption.</param>
-    /// <param name="fieldType">The declared type of the authored value.</param>
-    /// <returns>The editable detail field.</returns>
-    private ContentPackEditorField GetShipDetailField(
-        string level,
-        string member,
-        string caption,
-        Type fieldType
-    )
+    internal ContentPackEditorField GetShipSpritePaths(string level)
     {
         XElement model =
             Element.Element(nameof(CapitalShip.Model)) ?? new XElement(nameof(CapitalShip.Model));
         XElement detail = model.Element(level) ?? new XElement(level);
-        XElement value = detail.Element(member) ?? new XElement(member);
+        XElement paths =
+            detail.Element(nameof(ShipModelDetail.SpritePaths))
+            ?? new XElement(nameof(ShipModelDetail.SpritePaths));
         return new ContentPackEditorField(
             this,
-            value,
-            caption,
+            paths,
+            "Squadron sprites",
             attach: () =>
             {
                 if (model.Parent == null)
                     Element.Add(model);
                 if (detail.Parent == null)
                     model.Add(detail);
-                if (value.Parent == null)
-                    detail.Add(value);
+                if (paths.Parent == null)
+                    detail.Add(paths);
             },
-            valueTypeOverride: fieldType,
-            itemNameOverride: member == nameof(ShipModelDetail.SpritePaths) ? "String" : null,
+            valueTypeOverride: typeof(List<string>),
+            itemNameOverride: "String",
             groupOverride: nameof(CapitalShip.Model),
             parentOverride: detail,
             containerTypeOverride: typeof(ShipModelDetail)
         );
+    }
+
+    /// <summary>
+    /// Reads the ship model settings used to preview the current record.
+    /// </summary>
+    /// <returns>The authored model, or null when the record has no artwork.</returns>
+    internal ShipModel ReadShipModel()
+    {
+        XElement model = Element.Element(nameof(CapitalShip.Model));
+        if (model == null)
+            return null;
+        using var reader = model.CreateReader();
+        return (ShipModel)
+            new GameSerializer(
+                typeof(ShipModel),
+                new GameSerializerSettings { RootName = nameof(CapitalShip.Model) }
+            ).Deserialize(reader);
     }
 
     /// <summary>

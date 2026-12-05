@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Xml.Linq;
+using Rebellion.Content;
 using Rebellion.Game;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
@@ -23,12 +24,6 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     private const string _defaultFactionArtworkCategory = "Planet sector";
     private const int _inspectorPadding = 16;
     private const int _previewMargin = 20;
-    private static readonly string[] _modelDetailLevels =
-    {
-        nameof(ShipModel.Near),
-        nameof(ShipModel.Middle),
-        nameof(ShipModel.Far),
-    };
     private int selectedModelDetail;
 
     [SerializeField]
@@ -593,7 +588,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     public IReadOnlyList<ContentPackEditorField> GetOverriddenFields()
     {
         if (section == ContentEditorContentSections.ModelSection)
-            return GetModelFields()
+            return new[] { GetShipModelField() }
                 .Concat(
                     fieldViews.Where(view => view.gameObject.activeSelf).Select(view => view.Field)
                 )
@@ -630,10 +625,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         {
             try
             {
-                foreach (
-                    ContentPackEditorField field in GetModelFields().Where(field => field.IsMedia)
-                )
-                    ValidateField(field);
+                if (GetShipModelField() is { IsMedia: true } model)
+                    ValidateField(model);
             }
             catch (ArgumentException exception)
             {
@@ -1686,13 +1679,13 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     }
 
     /// <summary>
-    /// Finds the selected capital ship's model fields.
+    /// Finds the model field for the selected ship.
     /// </summary>
-    /// <returns>The fields available to the model inspector.</returns>
-    private IReadOnlyList<ContentPackEditorField> GetModelFields() =>
+    /// <returns>The editable model path, when a ship is selected.</returns>
+    private ContentPackEditorField GetShipModelField() =>
         selectedRecord?.Kind is "CapitalShip" or "Starfighter"
-            ? _modelDetailLevels.Select(selectedRecord.GetShipModelPath).ToArray()
-            : Array.Empty<ContentPackEditorField>();
+            ? selectedRecord.GetShipModelPath()
+            : null;
 
     /// <summary>
     /// Sizes the model card and loads the selected file without moving its controls.
@@ -1701,8 +1694,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     private void RenderModelFields(bool resetScroll)
     {
         previewPane.SetActive(false);
-        IReadOnlyList<ContentPackEditorField> fields = GetModelFields();
-        if (fields.Count == 0)
+        ContentPackEditorField model = GetShipModelField();
+        if (model == null)
         {
             modelPreview?.Clear();
             HideModelControls();
@@ -1711,25 +1704,25 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         }
 
         modelPreview.ClearHardpoints();
-        ContentPackEditorField model = fields[selectedModelDetail];
         ContentPackEditorField sprites =
-            selectedRecord.Kind == nameof(Starfighter) && string.IsNullOrWhiteSpace(model.Value)
-                ? selectedRecord.GetShipSpritePaths(_modelDetailLevels[selectedModelDetail])
+            selectedRecord.Kind == nameof(Starfighter)
+                ? selectedRecord.GetShipSpritePaths(
+                    ShipModelArtwork.DetailNames[selectedModelDetail]
+                )
                 : null;
         int width = Mathf.FloorToInt(fieldScroll.ScrollArea.ViewportWidth);
         int height = Mathf.FloorToInt(fieldScroll.ScrollArea.ViewportHeight);
         int bottom = RenderModelCard(
             model,
             new RectInt(0, 6, width, height - 6),
-            editingHardpoints: false,
-            sprites
+            editingHardpoints: false
         );
 
         collectionDropdown.gameObject.SetActive(true);
         collectionDropdown.transform.SetAsLastSibling();
         collectionDropdown.ClearOptions();
         collectionDropdown.AddOptions(
-            new List<string> { "Near detail", "Middle detail", "Far detail" }
+            ShipModelArtwork.DetailNames.Select(name => name + " detail").ToList()
         );
         collectionDropdown.SetValueWithoutNotify(selectedModelDetail);
         collectionDropdown.RefreshShownValue();
@@ -1756,16 +1749,14 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <summary>
     /// Places the common viewer above the model or hardpoint controls.
     /// </summary>
-    /// <param name="model">The chosen model detail field.</param>
+    /// <param name="model">The editable model address.</param>
     /// <param name="bounds">The model card's position and dimensions.</param>
     /// <param name="editingHardpoints">Whether placement and arc controls are available.</param>
-    /// <param name="sprites">Optional sprite artwork for the selected fighter detail.</param>
     /// <returns>The position below the model card.</returns>
     private int RenderModelCard(
         ContentPackEditorField model,
         RectInt bounds,
-        bool editingHardpoints,
-        ContentPackEditorField sprites = null
+        bool editingHardpoints
     )
     {
         const int left = 4;
@@ -1787,48 +1778,51 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         string address = string.IsNullOrWhiteSpace(model?.Value)
             ? null
             : model.GetMediaAddress(model.Value);
-        string spriteAddress = sprites?.Values.FirstOrDefault(path =>
-            !string.IsNullOrWhiteSpace(path)
+        ShipModel artwork = model?.Record.ReadShipModel();
+        if (artwork != null)
+            artwork.ModelPath = address;
+        float? modelScale = editingHardpoints
+            ? artwork?.Scale is float scale && float.IsFinite(scale) && scale > 0
+                ? scale
+                : 1
+            : null;
+        modelPreview.Show(
+            assets,
+            artwork,
+            editingHardpoints ? 0 : selectedModelDetail,
+            model?.Record.Kind == nameof(Starfighter),
+            () =>
+            {
+                if (hardpointViewToRestore is { } view)
+                {
+                    hardpointViewToRestore = null;
+                    modelPreview.RestoreView(view);
+                }
+                RenderFields(false);
+            },
+            ShowModelPreviewError,
+            modelScale
         );
+
+        string spriteAddress = modelPreview.SpriteAddress;
         Texture2D fighterSprite = null;
         if (spriteAddress != null)
         {
             try
             {
-                fighterSprite = assets?.GetTexture(sprites.GetMediaAddress(spriteAddress));
+                fighterSprite = assets?.GetTexture(spriteAddress);
             }
             catch (ArgumentException)
             {
                 // Leave the asset controls available to repair the address.
             }
         }
-        string authoredScale = (string)
-            model
-                ?.Record.Element.Element(nameof(CapitalShip.Model))
-                ?.Element(nameof(ShipModel.Scale));
-        float? modelScale = editingHardpoints
-            ? float.TryParse(
-                authoredScale,
-                NumberStyles.Float,
-                CultureInfo.InvariantCulture,
-                out float scale
-            )
-            && float.IsFinite(scale)
-            && scale > 0
-                ? scale
-                : 1
-            : null;
         float width = Mathf.Max(2 * inset + 1, bounds.width - 2 * left);
         int previewWidth = (int)width - 2 * inset;
         int previewHeight =
-            address == null
-                ? fighterSprite == null
-                    ? 108
-                    : 180
-                : Mathf.Max(
-                    editingHardpoints ? 180 : 144,
-                    bounds.height - bottom - cardChromeHeight
-                );
+            fighterSprite != null ? 180
+            : address == null ? 108
+            : Mathf.Max(editingHardpoints ? 180 : 144, bounds.height - bottom - cardChromeHeight);
         modelCard.Begin(bounds.x + left, bounds.y, width);
         modelCard.Complete(cardChromeHeight + previewHeight);
         modelFileName.gameObject.SetActive(true);
@@ -1844,8 +1838,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             )
         );
         modelFileName.text =
-            address != null ? GetModelFileName(address)
-            : spriteAddress != null ? GetModelFileName(spriteAddress)
+            spriteAddress != null ? GetModelFileName(spriteAddress)
+            : address != null ? GetModelFileName(address)
             : "No model assigned";
         int previewTop = inset + headerHeight;
         modelCard.SetChildRect(
@@ -1853,22 +1847,6 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             new Rect(inset, previewTop, previewWidth, previewHeight)
         );
         modelPreview.ResizeViewport(previewWidth, previewHeight);
-        modelPreview.Show(
-            assets,
-            address,
-            () =>
-            {
-                if (hardpointViewToRestore is { } view)
-                {
-                    hardpointViewToRestore = null;
-                    modelPreview.RestoreView(view);
-                }
-                RenderFields(false);
-            },
-            ShowModelPreviewError,
-            modelScale
-        );
-
         Texture texture = modelPreview.Texture;
         bool ready = texture != null;
         modelImage.texture = texture ?? fighterSprite;
@@ -2002,12 +1980,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             modelPreview.ToggleHullPlacement();
             return;
         }
-        IReadOnlyList<ContentPackEditorField> fields = GetModelFields();
-        ContentPackEditorField model =
-            section == ContentEditorContentSections.ModelSection
-                ? fields.ElementAtOrDefault(selectedModelDetail)
-                : fields.FirstOrDefault();
-        if (model != null)
+        if (GetShipModelField() is { } model)
             RequestImport(model);
     }
 

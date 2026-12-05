@@ -654,8 +654,8 @@ internal static class ContentPackEditorFieldMetadata
     /// <returns>The supported media category.</returns>
     internal static bool IsShipModelPath(ContentPackEditorField field) =>
         field.Record.Kind is "CapitalShip" or "Starfighter"
-        && field.ContainerType == typeof(ShipModelDetail)
-        && field.MemberName == nameof(ShipModelDetail.ModelPath);
+        && field.ContainerType == typeof(ShipModel)
+        && field.MemberName == nameof(ShipModel.ModelPath);
 
     /// <summary>
     /// Identifies the asset picker appropriate for an authored value.
