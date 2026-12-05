@@ -28,9 +28,9 @@ public sealed class ContentPackEditorRecord
         ?? Element.Attribute("ID")?.Value
         ?? Element.Name.LocalName;
     public string Kind =>
-        Element.Name.LocalName == ContentPackageManifest.RootName
-            ? "ContentPack"
-            : Element.Name.LocalName;
+        Catalog?.Document.IsModManifest == true ? nameof(ContentModDefinition)
+        : Element.Name.LocalName == ContentPackageManifest.RootName ? "ContentPack"
+        : Element.Name.LocalName;
     public string Key =>
         Catalog.Document.Address
         + "#"
@@ -80,8 +80,10 @@ public sealed class ContentPackEditorRecord
         )
             return fields;
 
+        ContentPackEditorDocument document = Catalog?.Document;
         fields = Element
             .Attributes()
+            .Where(_ => document?.IsModManifest != true)
             .Select(attribute => new ContentPackEditorField(
                 this,
                 Element,
@@ -92,6 +94,14 @@ public sealed class ContentPackEditorRecord
                 Element
                     .Elements()
                     .Where(element => element.Name.LocalName != "Planets")
+                    .Where(element =>
+                        document?.IsModPackOverlay != true
+                        || !ContentPackLoader.IsModPackIdentityField(element.Name.LocalName)
+                    )
+                    .Where(element =>
+                        document?.IsModManifest != true
+                        || element.Name.LocalName is "DisplayName" or "Version"
+                    )
                     .SelectMany(element =>
                         CreateFields(element, string.Empty, Array.Empty<string>())
                     )
