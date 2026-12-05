@@ -343,18 +343,6 @@ namespace Rebellion.Game.Combat
         internal bool HasComponentDamage => Unit is CapitalShip || _fighterDamage != null;
 
         /// <summary>
-        /// Captures the campaign unit state used for the duration of one battle.
-        /// </summary>
-        /// <param name="sourceUnit">The strategic capital ship or starfighter.</param>
-        /// <returns>An independently mutable combat copy.</returns>
-        public static CombatUnit Create(BaseSceneNode sourceUnit)
-        {
-            CombatUnit unit = new();
-            unit.CaptureSource(sourceUnit);
-            return unit;
-        }
-
-        /// <summary>
         /// Gets whether the detached ship carries a weapon with its own aiming angles.
         /// </summary>
         internal bool HasCustomWeaponAim
@@ -370,6 +358,18 @@ namespace Rebellion.Game.Combat
         /// Creates a battle unit for deserialization.
         /// </summary>
         public CombatUnit() { }
+
+        /// <summary>
+        /// Captures the campaign unit state used for the duration of one battle.
+        /// </summary>
+        /// <param name="sourceUnit">The strategic capital ship or starfighter.</param>
+        /// <returns>An independently mutable combat copy.</returns>
+        public static CombatUnit Create(BaseSceneNode sourceUnit)
+        {
+            CombatUnit unit = new();
+            unit.CaptureSource(sourceUnit);
+            return unit;
+        }
 
         /// <summary>
         /// Reads the current shield charge in the incoming direction.
