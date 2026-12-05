@@ -207,20 +207,45 @@ public static class ContentPackEditorPrefabBuilder
         Stretch(explorer, 20, 54, 0, 60);
         explorer.anchorMax = Vector2.up;
         explorer.offsetMax = new Vector2(316, -54);
-        TextMeshProUGUI heading = Label("ContentHeading", explorer, "Content", 18);
-        Rect(heading.rectTransform, 0, 0, 140, 30);
-        const float explorerRightInset = 18;
+        const int explorerRightInset = 18;
+        TMP_Dropdown editingMode = Dropdown("EditingMode", explorer);
+        RectTransform modeRect = (RectTransform)editingMode.transform;
+        modeRect.anchorMin = Vector2.up;
+        modeRect.anchorMax = Vector2.one;
+        modeRect.offsetMin = new Vector2(0, -32);
+        modeRect.offsetMax = new Vector2(-explorerRightInset, 0);
+        editingMode.ClearOptions();
+        editingMode.AddOptions(new List<string> { "Simplified mode", "Full mode" });
+        editingMode
+            .gameObject.AddComponent<HelpTooltipView>()
+            .Configure(
+                "Simplified mode shows the core editing tools. Full mode shows every category and tab."
+            );
+        editingMode.gameObject.SetActive(false);
+        Assign(view, "editingMode", editingMode);
+
+        const int searchTop = 42;
+        const int searchHeight = 34;
+        const int addWidth = 64;
+        const int searchActionGap = 8;
         Button addUnit = Button("AddUnit", explorer, "Add...");
-        RectTransform addRect = (RectTransform)addUnit.transform;
-        Rect(addRect, 0, 0, 132, 32);
-        addRect.anchorMin = addRect.anchorMax = addRect.pivot = Vector2.one;
-        addRect.anchoredPosition = new Vector2(-explorerRightInset, 0);
+        UILayout.SetTopRightRect(
+            (RectTransform)addUnit.transform,
+            explorerRightInset,
+            searchTop,
+            addWidth,
+            searchHeight
+        );
         Assign(view, "addUnitButton", addUnit);
         TMP_InputField search = Input("Search", explorer, "Search content...");
-        Rect((RectTransform)search.transform, 0, 42, 278, 34);
-        ((RectTransform)search.transform).anchorMax = Vector2.one;
-        ((RectTransform)search.transform).offsetMax = new Vector2(-explorerRightInset, -42);
-        ((RectTransform)search.transform).offsetMin = new Vector2(0, -76);
+        RectTransform searchRect = (RectTransform)search.transform;
+        searchRect.anchorMin = Vector2.up;
+        searchRect.anchorMax = Vector2.one;
+        searchRect.offsetMin = new Vector2(0, -searchTop - searchHeight);
+        searchRect.offsetMax = new Vector2(
+            -explorerRightInset - addWidth - searchActionGap,
+            -searchTop
+        );
         ScrollAreaLayout list = Scroll("ContentTree", explorer);
         Stretch((RectTransform)list.transform, 0, 96, 0, 0);
         ContentEditorRecordRowView row = BuildRecordRow(list.ScrollArea.ContentRoot);
@@ -1906,13 +1931,12 @@ public static class ContentPackEditorPrefabBuilder
     private static void BuildNotification(Transform parent, ContentPackEditorView view)
     {
         Image notice = Surface("Notification", parent, ContentEditorColorRole.Panel);
-        Rect(notice.rectTransform, 0, 58, 620, 96);
+        Rect(notice.rectTransform, 0, 58, 620, 50);
         notice.rectTransform.anchorMin = notice.rectTransform.anchorMax = new Vector2(0.5f, 1);
         notice.rectTransform.pivot = new Vector2(0.5f, 1);
         notice.rectTransform.anchoredPosition = new Vector2(0, -58);
         TextMeshProUGUI text = Label("Text", notice.transform, string.Empty, 15);
-        Stretch(text.rectTransform, 20, 8, 152, 8);
-        text.alignment = TextAlignmentOptions.TopLeft;
+        Rect(text.rectTransform, 16, 10, 448, 30);
         text.overflowMode = TextOverflowModes.Overflow;
         text.textWrappingMode = TextWrappingModes.Normal;
         Image linkHitArea = Surface("OpenInvalidField", notice.transform, Color.clear);
@@ -1923,7 +1947,6 @@ public static class ContentPackEditorPrefabBuilder
         linkImage.texture =
             AssetDatabase.LoadAssetAtPath<Texture2D>(_locationLinkIconPath)
             ?? throw new FileNotFoundException("The location-link icon is missing.");
-        linkImage.color = Color.white;
         linkImage.raycastTarget = false;
         linkImage
             .gameObject.AddComponent<ContentTextureBinding>()
@@ -1931,13 +1954,7 @@ public static class ContentPackEditorPrefabBuilder
         Rect(linkImage.rectTransform, 7, 7, 16, 16);
         Button link = linkHitArea.gameObject.AddComponent<Button>();
         link.targetGraphic = linkImage;
-        ColorBlock linkColors = link.colors;
-        linkColors.normalColor = Color.white;
-        linkColors.highlightedColor = new Color(1f, 1f, 1f, 0.72f);
-        linkColors.selectedColor = linkColors.highlightedColor;
-        linkColors.pressedColor = new Color(1f, 1f, 1f, 0.55f);
-        linkColors.fadeDuration = 0.05f;
-        link.colors = linkColors;
+        BindColor(linkImage, ContentEditorColorRole.TextButton, link);
         link.gameObject.AddComponent<HelpTooltipView>()
             .Configure("Go to the field that needs attention.");
         RectTransform validationRoot = Layer("ValidationErrors", notice.transform);
@@ -1950,7 +1967,7 @@ public static class ContentPackEditorPrefabBuilder
         Rect(row, 0, 0, 572, 72);
         ContentEditorValidationIssueView issue =
             row.gameObject.AddComponent<ContentEditorValidationIssueView>();
-        Image rowSurface = Surface("ValidationIssueLink", row, ContentEditorColorRole.Button);
+        Image rowSurface = Surface("ValidationIssueLink", row, ContentEditorColorRole.Background);
         Stretch(rowSurface.rectTransform, 0, 2, 0, 2);
         rowSurface.raycastTarget = false;
         TextMeshProUGUI message = Label("Message", rowSurface.transform, string.Empty, 13);
@@ -1961,16 +1978,16 @@ public static class ContentPackEditorPrefabBuilder
         Image issueLinkHitArea = Surface("OpenValidationIssue", rowSurface.transform, Color.clear);
         issueLinkHitArea.raycastTarget = true;
         Rect(issueLinkHitArea.rectTransform, 0, 0, 36, 36);
+        Vector2 centerRight = new Vector2(1, 0.5f);
         issueLinkHitArea.rectTransform.anchorMin = issueLinkHitArea.rectTransform.anchorMax =
-            Vector2.right;
-        issueLinkHitArea.rectTransform.pivot = Vector2.right;
+            centerRight;
+        issueLinkHitArea.rectTransform.pivot = centerRight;
         issueLinkHitArea.rectTransform.anchoredPosition = new Vector2(-8, 0);
         RawImage issueLinkImage = Layer("Icon", issueLinkHitArea.transform)
             .gameObject.AddComponent<RawImage>();
         issueLinkImage.texture =
             AssetDatabase.LoadAssetAtPath<Texture2D>(_locationLinkIconPath)
             ?? throw new FileNotFoundException("The location-link icon is missing.");
-        issueLinkImage.color = Color.white;
         issueLinkImage.raycastTarget = false;
         issueLinkImage
             .gameObject.AddComponent<ContentTextureBinding>()
@@ -1978,13 +1995,7 @@ public static class ContentPackEditorPrefabBuilder
         Rect(issueLinkImage.rectTransform, 10, 10, 16, 16);
         Button open = issueLinkHitArea.gameObject.AddComponent<Button>();
         open.targetGraphic = issueLinkImage;
-        ColorBlock openColors = open.colors;
-        openColors.normalColor = new Color(0.78f, 0.78f, 0.78f, 1);
-        openColors.highlightedColor = Color.white;
-        openColors.selectedColor = Color.white;
-        openColors.pressedColor = new Color(0.58f, 0.58f, 0.58f, 1);
-        openColors.fadeDuration = 0.05f;
-        open.colors = openColors;
+        BindColor(issueLinkImage, ContentEditorColorRole.TextButton, open);
         open.gameObject.AddComponent<HelpTooltipView>()
             .Configure("Go to the field that needs attention.");
         Assign(issue, "openButton", open);
@@ -1993,12 +2004,12 @@ public static class ContentPackEditorPrefabBuilder
         Assign(validationList, "rowTemplate", issue);
         row.gameObject.SetActive(false);
         validationRoot.gameObject.SetActive(false);
-        Button validationToggle = Button("ToggleValidationErrors", notice.transform, "Hide");
+        Button validationToggle = PlainButton("ToggleValidationErrors", notice.transform, "Hide");
         Rect((RectTransform)validationToggle.transform, 464, 10, 72, 30);
         TextMeshProUGUI validationToggleText =
             validationToggle.GetComponentInChildren<TextMeshProUGUI>();
         validationToggle.gameObject.SetActive(false);
-        Button close = Button("Dismiss", notice.transform, "Close");
+        Button close = PlainButton("Dismiss", notice.transform, "Close");
         Rect((RectTransform)close.transform, 544, 10, 60, 30);
         Assign(view, "notice", notice.gameObject);
         Assign(view, "noticeText", text);

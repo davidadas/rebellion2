@@ -1043,6 +1043,86 @@ namespace Rebellion.Tests.AI.Planners
             }
         }
 
+        [TestCase(true, true, true)]
+        [TestCase(true, false, false)]
+        [TestCase(false, true, false)]
+        public void Plan_ColonizationFleetSeed_PrefersLargerTransportWhenAffordable(
+            bool largerTransportAvailable,
+            bool largerTransportAffordable,
+            bool expectLargerTransport
+        )
+        {
+            GameRoot game = AITestSceneBuilder.CreateGame(out Faction faction, out Faction _);
+            game.Config.AI.Selection.MaintenanceHeadroomReserve = 0;
+            PlanetSector sector = AITestSceneBuilder.AddSector(game, "sector");
+            Planet planet = AITestSceneBuilder.AddPlanet(
+                game,
+                sector,
+                "producer",
+                faction.InstanceID
+            );
+            AITestSceneBuilder.AddProductionFacility(
+                game,
+                planet,
+                "yard",
+                BuildingType.Shipyard,
+                ManufacturingType.Ship
+            );
+
+            CapitalShip smaller = AITestSceneBuilder.CreateCapitalShip(
+                "small-transport",
+                faction.InstanceID,
+                regimentCapacity: 1
+            );
+            smaller.Roles.Add(CapitalShipRole.Transport);
+            smaller.ConstructionCost = 2;
+            CapitalShip larger = AITestSceneBuilder.CreateCapitalShip(
+                "large-transport",
+                faction.InstanceID,
+                regimentCapacity: 2
+            );
+            larger.Roles.Add(CapitalShipRole.Transport);
+            larger.ConstructionCost = 4;
+            larger.MaintenanceCost = largerTransportAffordable ? 0 : 10000;
+            faction.ResearchQueue[ManufacturingType.Ship] = new List<Technology>
+            {
+                new Technology(smaller),
+            };
+            if (largerTransportAvailable)
+                faction.ResearchQueue[ManufacturingType.Ship].Add(new Technology(larger));
+
+            AITurnContext context = AITestSceneBuilder.CreateContext(game, faction);
+            context.SetProductionDemands(
+                new[]
+                {
+                    new AIProductionDemand(
+                        "colonization",
+                        AIProductionDemandKind.ColonizationFleetSeedCapitalShip,
+                        ManufacturingType.Ship,
+                        BuildingType.None,
+                        planet,
+                        1,
+                        capitalShipRole: AICapitalShipProductionRole.TroopTransport
+                    ),
+                }
+            );
+            foreach (AIProposal proposal in new AIProductionPlanner().Plan(context))
+            {
+                proposal.SetScore(100);
+                context.AddProposal(proposal);
+            }
+
+            AIManufactureProposal selected = new AISelectionPhase()
+                .Select(context)
+                .OfType<AIManufactureProposal>()
+                .Single();
+
+            Assert.AreSame(
+                expectLargerTransport ? larger : smaller,
+                selected.Product.GetReference()
+            );
+        }
+
         [Test]
         public void Plan_IndustrialHubNeedsDefenseSpace_ChoosesPlanetFittingFinishedLayout()
         {

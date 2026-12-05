@@ -12,6 +12,7 @@ using Rebellion.Game.Results;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.SceneGraph;
+using Rebellion.Util.Logging;
 using Rebellion.Util.Random;
 using Rebellion.Util.Serialization;
 
@@ -495,6 +496,37 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNull(_game.GetSceneNodeByInstanceID<Starfighter>(fighter.InstanceID, true));
             Assert.IsNull(fighter.GetParent());
             Assert.IsNull(fighter.Movement);
+        }
+
+        [Test]
+        public void HandleResults_StationedFighterCannotEvacuate_LogsLossBelowWarningLevel()
+        {
+            (Regiment garrison, Starfighter fighter) = BuildStationedFighterScene(false, 0);
+            string fighterName = fighter.GetDisplayName();
+            GameLogger.LogLevel previousLevel = GameLogger.MinimumLevel;
+            List<UnityEngine.LogType> evacuationLogs = new();
+            UnityEngine.Application.LogCallback capture = (message, _, type) =>
+            {
+                if (
+                    message.Contains(fighterName, StringComparison.Ordinal)
+                    && message.Contains("evacuat", StringComparison.Ordinal)
+                )
+                    evacuationLogs.Add(type);
+            };
+
+            GameLogger.SetMinimumLevel(GameLogger.LogLevel.Debug);
+            UnityEngine.Application.logMessageReceived += capture;
+            try
+            {
+                RemoveGarrisonAndReconcile(garrison);
+            }
+            finally
+            {
+                UnityEngine.Application.logMessageReceived -= capture;
+                GameLogger.SetMinimumLevel(previousLevel);
+            }
+
+            Assert.That(evacuationLogs, Is.EqualTo(new[] { UnityEngine.LogType.Log }));
         }
 
         [TestCase(false, 0)]

@@ -89,6 +89,31 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Finder
         }
 
         [Test]
+        public void Render_CopiedFinder_ContainsOnlyTheNewResultRows()
+        {
+            FinderWindowRenderData data = CreateRenderData(
+                FinderMode.Systems,
+                false,
+                CreateFrame(false, CreateDialogButtons(2)),
+                CreateTabs(3),
+                new[] { CreateRow("corellia", "Corellia", true, "1") }
+            );
+            _view.Render(data);
+            FinderWindowView copy = UnityEngine.Object.Instantiate(_view);
+            try
+            {
+                copy.Render(data);
+
+                FinderWindowRowView[] rows = copy.GetComponentsInChildren<FinderWindowRowView>();
+                Assert.That(rows.Select(row => row.RowId), Is.EqualTo(new[] { "corellia" }));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(copy.gameObject);
+            }
+        }
+
+        [Test]
         public void Render_UpperButtonLayout_HidesButtonStripAndUsesUpperSlots()
         {
             FinderWindowRenderData data = CreateRenderData(

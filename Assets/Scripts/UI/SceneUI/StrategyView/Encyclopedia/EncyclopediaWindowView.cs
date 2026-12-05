@@ -52,11 +52,11 @@ public sealed class EncyclopediaWindowView : MonoBehaviour
     /// <summary>
     /// Gets the index and article content regions for interface authoring.
     /// </summary>
-    public IReadOnlyDictionary<string, RectInt> LayoutRegions
+    public IReadOnlyDictionary<string, WindowLayoutRegion> LayoutRegions
     {
         get
         {
-            Dictionary<string, RectInt> regions = new(indexPanel.LayoutRegions);
+            Dictionary<string, WindowLayoutRegion> regions = new(indexPanel.LayoutRegions);
             foreach (var region in detailPanel.LayoutRegions)
                 regions.Add(region.Key, region.Value);
             return regions;

@@ -13,10 +13,9 @@ Bring back the ship equipment model from the older 3D combat branch and preserve
 
 ## Ship components and firing arcs
 
-- Reuse the `Game/ShipComponents` model from #335. Ships own their equipment, including `Engine`, `Hyperdrive`, `ShieldGenerator`, `StarfighterBay`, and `HardpointGroup`. Copy that equipment with the ship. Use the older model's explicit weapon and component data where it represents information the current battle needs. [3D combat foundations](https://github.com/davidadas/rebellion2/pull/335)
-- Add `Arc` to `HardpointGroup` using the existing `Forward`, `Starboard`, `Aft`, and `Port` values. A capital ship has one logical battery group per arc. All mounts in the group share battery charge. Fighters keep their forward battery and existing torpedo behavior.
-- `Hardpoint.FiringArcDegrees` describes an individual mount's aiming cone. Turret presentation can use it. Combat uses the group's ship-relative arc and the original sector boundaries.
-- Apply legacy tactical equipment defaults to catalog-owned copies of templates that need them. Equipment authored on the ship takes precedence, including an explicit zero backup-drive rating. Loading a pre-equipment save supplies missing capital-ship drive and geometry defaults from the selected catalog. The serializer reads old flat ratings, and the detached battle ship builds any missing components and hardpoint groups from those values.
+- Reuse the `Game/ShipComponents` model from #335. Ships own their equipment, including `SublightEngine`, `Hyperdrive`, `ShieldGenerator`, `StarfighterBay`, and `HardpointGroup`. Copy that equipment with the ship. Use the older model's explicit weapon and component data where it represents information the current battle needs. [3D combat foundations](https://github.com/davidadas/rebellion2/pull/335)
+- Mounts own their facing and `FiringArcs`. The authored group determines which mounts share firing readiness. The stock ships keep their original battery coverage, and fighter squadrons keep their forward battery and torpedoes.
+- Load the ship's installed equipment from its own XML. The campaign loader requires the current save version. Tactical snapshots and multiplayer recovery have their own format versions.
 - Derive each arc's laser, ion, and turbolaser totals from the authored mounts. Preserve the original ranges, shared recharge budget and queue order, system damage levels, target selection, and damage math. #532's independent per-gun targeting and cooldowns would change those rules. [Hardpoint follow-up](https://github.com/davidadas/rebellion2/pull/532)
 
 ### Hardpoint and projectile follow-up
@@ -26,14 +25,13 @@ Bring back the ship equipment model from the older 3D combat branch and preserve
 - Place `<Hardpoints>` under `<Components>`. Put standalone mounts directly in the list and grouped mounts in their `<HardpointGroup>`. Each mount is authored once.
 - Give the hardpoint an optional turret `ModelPath` and attach it at `ModelNodePath` in the ship model. Use fixed turret attachments in the first pass. Place named muzzle nodes at the barrel tips in the turret model and reference them from the hardpoint. Alternating cycles through those nodes one shot at a time using the hardpoint's existing burst and cooldown settings.
 - Store optional `YawPivot` and `PitchPivot` entries on the hardpoint. Each names a model node and gives its speed in degrees per second. Author travel limits relative to the rest pose when the pivot has mechanical stops. Keep the allowed targeting directions in `FiringArcs`.
-- Use the hardpoint's `Health` and `Targetable` settings to let combat aim at and damage that mount. A destroyed mount stops firing. The renderer hides the turret and plays the hardpoint's chosen destruction effect at the model's `ExplosionOrigin` node. Both players see the same result.
-- Change the ship damage model and battle results to carry individual mount damage into the campaign save. A destroyed turret stays disabled on the surviving ship until the campaign repair system restores it.
+- Reserve component health, targetability, destroyed model nodes, and destruction effects in the XML for individual component damage. The current simulator tracks damage by ship system.
 - Allow optional component-local `Bounds` in the serialized `ShipComponent` model for future hitboxes on turrets, engines, and shield generators. Using those bounds for hit detection is a separate follow-up.
 - Put custom shield and hull hit visuals on the projectile. Combat reports the hit outcome and the renderer plays the authored effect for that hit, using the current default when the projectile leaves it unspecified. The destroyed ship or mount owns its explosion.
-- Store per-axis turn times, linear movement limits, and damping in the ship's `Flight` settings. Separate turret targeting coverage and idle reset timing from its mechanical pivot travel.
+- Store movement settings directly on the ship. The current simulator reads yaw turn time and forward speed. Turret targeting coverage and idle reset timing are independent of mechanical pivot travel.
 - Store a projectile's lifetime, damage type, hit-location factors, and shockwave data with the projectile.
 - Keep one named `FlightPaths` list in each ship. Launch, recovery, and approach references select a route with `PathName` and can reverse it. A hangar owns the docking ports installed inside it. Standalone hull ports are ship components.
-- Give each fighter bay an optional `LaunchDelaySeconds` for a fixed wait between squadron launches.
+- Reserve optional `LaunchDelaySeconds` on each bay. The current carrier scheduler sets launch timing.
 
 ## Code ownership
 
@@ -56,7 +54,7 @@ Bring back the ship equipment model from the older 3D combat branch and preserve
   - Move the tactical XML types into the content system. Keep the ship equipment and presentation data their callers use.
 - Review and ship tactical snapshots and synchronization with the multiplayer driver in PR #735.
 - Put arrival animation, briefing playback, display cycling, and highlights in the tactical UI. Keep the rules for when orders are accepted and what orders do in Tactical Core.
-- Remove the old component repair timer from live battle state and battle results. Use the ship's existing repair schedule and preserve loading for older saves and content packs that carry the old fields.
+- Use the ship's existing repair schedule for combat damage committed to the campaign.
 - Put the backup hyperdrive rating on the ship's equipment. Remove the tactical definition binding pass over campaign ships and templates.
 - Settle destruction, withdrawal, and blockade reactions explicitly at battle completion before applying loyalty and support. Verify the current ordering before removing the dedicated result-bus phases and pending result source.
 - Apply the final fighter counts and ship damage once through the campaign result path. Bring PR #735 onto that path, then remove the extra `BattleResultReconciler` once the result-path tests cover those updates.
@@ -67,7 +65,7 @@ Bring back the ship equipment model from the older 3D combat branch and preserve
 - Reuse the battle roster when building reports. Capture the extra report fields needed for cargo and personnel without making a second full copy of every unit.
 - Record active and requested group membership once each. Derive reverse lookups when applying multiplayer snapshots.
 - Share the equipment and component-damage representation used to enter and leave automatic and manual combat. Preserve each mode's simulation rules. Track auto-resolve's missing component damage as a separate source-parity fix.
-- Complete battle resume through the normal save and load path. Rebuild the encounter, scheduler phase, clock, random stream, and queued work before accepting a mid-battle save. Restore the original paused-on-load behavior and compare the next commands and final result with an uninterrupted battle.
+- Restore the encounter, scheduler phase, clock, random stream, and queued work from the battle checkpoint. Verify paused-on-load behavior and compare resumed results with uninterrupted play. Manual campaign saves are disabled during an active battle.
 - Remove the unused `_torpedoStrength` field and the unused unit-level `TargetID` that only passes through snapshots. Keep the target fields used by actual orders and events.
 - Replace the seven ending flags in the completed network result with the information the receiving path uses. Preserve the separate local path that asks for an immediate result.
 
@@ -81,9 +79,5 @@ Reviewed the recovered source at `b3a8dc64`. Use the following checks when imple
 - **Campaign recovery and aftermath.** The original tries the primary drive before the backup and repairs hull before attempting one weighted component repair on the same campaign pulse. Preserve both. Apply the final fighter links and ship damage through one campaign result path. Preserve blockade, loss accounting, and support and loyalty event order. The original chooses the aftermath side from forces still at the planet, so verify that check before replacing the loss ledger or removing the special result-bus phases. Keep equivalent report coverage and before-and-after values when removing extra copies. [Hyperdrive](https://github.com/tjaworski/rebexe-source/blob/b3a8dc64/recovered/LargeShipCombatUnitBase.cpp#L613) · [Repair](https://github.com/tjaworski/rebexe-source/blob/b3a8dc64/recovered/LargeShipCombatUnitBase.cpp#L1217) · [Blockade](https://github.com/tjaworski/rebexe-source/blob/b3a8dc64/recovered/WorldLocationBase.cpp#L66) · [Aftermath](https://github.com/tjaworski/rebexe-source/blob/b3a8dc64/recovered/Galaxy.cpp#L5960)
 - **Abstract and played results.** Both original modes use the same battle-state builder and result applier, which read and write ship component damage. #840's auto-resolver starts its damage array at zero and reports hull only. Sharing the representation preserves the original handoff, but closing that existing gap changes our current auto-resolve outcomes and needs its own comparison. The played-battle immediate-result flag can start an abstract continuation. Keep that branch when shrinking the completed network outcome. [Mode setup](https://github.com/tjaworski/rebexe-source/blob/b3a8dc64/recovered/MainGameLoopStartupController.cpp#L1250) · [Mode completion](https://github.com/tjaworski/rebexe-source/blob/b3a8dc64/recovered/MainGameLoopStartupController.cpp#L1339) · [Result import](https://github.com/tjaworski/rebexe-source/blob/b3a8dc64/recovered/TacticalBattleResultApplier.cpp#L689)
 - **Replication and resume.** Keep requests distinct from applied orders and group membership. Derive reverse indexes from the appropriate membership list. Compare host and guest command order, final results, and presentation cues after moving replication. The original save includes the command manager's clock and dispatch phase, ordered object lists, and notification state. It sets pause on load. Resume tests must cover pending launches, shots, recovery, and the next random draws. [Original save](https://github.com/tjaworski/rebexe-source/blob/b3a8dc64/recovered/TacticalShipGroupCommandManagerBase.cpp#L4323) · [Original load](https://github.com/tjaworski/rebexe-source/blob/b3a8dc64/recovered/TacticalShipGroupCommandManagerBase.cpp#L4617)
-
-## Decisions still open
-
-- Define what the full resume checkpoint needs beyond unit state, including the clock, random stream, and pending launch, firing, and movement work. Verify resume by comparing an uninterrupted fight with a save and reload.
 
 Preserve source behavior by comparing seeded fights before and after the model change. Check firing arcs, shot timing, targets, recharge order, damage, and campaign outcomes.

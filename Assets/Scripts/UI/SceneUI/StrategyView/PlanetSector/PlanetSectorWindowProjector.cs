@@ -288,7 +288,7 @@ internal sealed class PlanetSectorWindowProjector
                     uiContext,
                     planet,
                     GalacticInformationFilterEvaluator.Evaluate(
-                        uiContext.Game,
+                        uiContext.GetFactionPresentations(),
                         planet,
                         playerFactionId,
                         filter
@@ -596,7 +596,7 @@ internal sealed class PlanetSectorWindowProjector
         if (string.IsNullOrEmpty(opposingFactionId))
         {
             opposingFactionId = uiContext
-                .Game.GetFactions()
+                .GetFactionPresentations()
                 .First(faction =>
                     !string.Equals(faction.InstanceID, playerFactionId, StringComparison.Ordinal)
                 )

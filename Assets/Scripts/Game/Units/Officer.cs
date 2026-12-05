@@ -1168,9 +1168,11 @@ namespace Rebellion.Game.Units
         /// <summary>
         /// Returns whether the officer can be ordered to move.
         /// </summary>
-        /// <returns>True if the officer has no active movement state and is not on an incomplete mission; otherwise, false.</returns>
+        /// <returns>True if the officer can receive a normal movement order.</returns>
         public bool IsMovable()
         {
+            if (GetParent() is OffMapLocation)
+                return false;
             if (GetParent() is Mission mission)
                 return mission.IsComplete() && Movement == null;
             return Movement == null;

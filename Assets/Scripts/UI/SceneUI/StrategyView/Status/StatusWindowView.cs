@@ -109,33 +109,33 @@ public sealed class StatusWindowView : MonoBehaviour, IContentInitializable
     /// <summary>
     /// Gets the named source rectangles that define the window's editable regions.
     /// </summary>
-    public IReadOnlyDictionary<string, RectInt> LayoutRegions =>
-        new Dictionary<string, RectInt>
+    public IReadOnlyDictionary<string, WindowLayoutRegion> LayoutRegions =>
+        new Dictionary<string, WindowLayoutRegion>
         {
-            [nameof(StatusWindowLayout.HeaderArea)] = UILayout.GetSourceRect(
+            [nameof(StatusWindowLayout.HeaderArea)] = UILayout.GetLayoutRegion(
                 headerTextField.rectTransform,
                 transform
             ),
-            [nameof(StatusWindowLayout.NameArea)] = UILayout.GetSourceRect(
+            [nameof(StatusWindowLayout.NameArea)] = UILayout.GetLayoutRegion(
                 !boundNameArea
                 && labelTextFields.Find(text => text.gameObject.activeSelf) is { } renderedName
                     ? renderedName.rectTransform
                     : labelTextTemplate.rectTransform,
                 transform
             ),
-            [nameof(StatusWindowLayout.ImageArea)] = UILayout.GetSourceRect(
+            [nameof(StatusWindowLayout.ImageArea)] = UILayout.GetLayoutRegion(
                 statusImageAreaTemplate,
                 transform
             ),
-            [nameof(StatusWindowLayout.TextArea)] = UILayout.GetSourceRect(
+            [nameof(StatusWindowLayout.TextArea)] = UILayout.GetLayoutRegion(
                 (RectTransform)rowsScrollArea.transform,
                 transform
             ),
-            [nameof(StatusWindowLayout.InfoButtonArea)] = UILayout.GetSourceRect(
+            [nameof(StatusWindowLayout.InfoButtonArea)] = UILayout.GetLayoutRegion(
                 infoButtonImage.rectTransform,
                 transform
             ),
-            [nameof(StatusWindowLayout.CloseButtonArea)] = UILayout.GetSourceRect(
+            [nameof(StatusWindowLayout.CloseButtonArea)] = UILayout.GetLayoutRegion(
                 closeButtonImage.rectTransform,
                 transform
             ),

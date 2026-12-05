@@ -320,6 +320,11 @@ internal static class ContentPackEditorFieldMetadata
     /// <returns>The help text, or an empty string for undocumented extensions.</returns>
     internal static string GetDescription(ContentPackEditorField field)
     {
+        if (
+            field.Container?.Name == nameof(FactionTheme.GalacticInformationDisplay)
+            && field.MemberName == nameof(GalacticInformationDisplayTheme.BackgroundImagePath)
+        )
+            return "Leave empty to use the background color.";
         if (IsAIDecisionInterval(field))
             return "Ticks between new AI assignments. Higher values slow decisions. Existing fleet orders continue every tick. Minimum: 1.";
 
@@ -412,6 +417,16 @@ internal static class ContentPackEditorFieldMetadata
             return field.MemberName == "PlanetIconPath" ? "Map image" : "Encyclopedia image";
         if (IsAIDecisionInterval(field))
             return "Decision interval (ticks)";
+        if (
+            field.Group == nameof(CapitalShip.MaximumVelocity)
+            && field.MemberName == nameof(System.Numerics.Vector3.Z)
+        )
+            return "Maximum forward speed";
+        if (
+            field.Group == nameof(CapitalShip.TurnTimeSeconds)
+            && field.MemberName == nameof(ShipTurnTime.Yaw)
+        )
+            return "Full turn time (s)";
 
         string caption = field.MemberName switch
         {

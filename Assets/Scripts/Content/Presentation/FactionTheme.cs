@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Xml;
 using System.Xml.Linq;
 using Rebellion.Game.Units;
 using Rebellion.Util.Serialization;
@@ -286,6 +287,50 @@ public sealed class FactionArtworkDefaults
 [PersistableObject]
 public sealed class FactionThemes : List<FactionTheme>
 {
+    /// <summary>
+    /// Reads resolved faction themes while discarding settings for retired presentation.
+    /// </summary>
+    /// <param name="xml">The effective theme XML.</param>
+    /// <returns>The configured faction themes.</returns>
+    internal static FactionThemes Read(string xml)
+    {
+        XElement root = XElement.Parse(xml);
+        RemoveRetiredSettings(root);
+        GameSerializerSettings settings = new() { RootName = nameof(FactionThemes) };
+        using XmlReader nodeReader = root.CreateReader();
+        using XmlReader reader = XmlReader.Create(nodeReader, settings.CreateReaderSettings());
+        return (FactionThemes)
+            new GameSerializer(typeof(FactionThemes), settings).Deserialize(reader);
+    }
+
+    /// <summary>
+    /// Removes retired legend settings from the effective themes used by the game and editor.
+    /// </summary>
+    /// <param name="root">The effective theme document root.</param>
+    public static void RemoveRetiredSettings(XElement root)
+    {
+        foreach (
+            XElement display in root.DescendantsAndSelf(nameof(FactionTheme))
+                .Elements(nameof(FactionTheme.GalacticInformationDisplay))
+        )
+        {
+            display
+                .Elements()
+                .Where(element =>
+                    element.Name.LocalName
+                        is "LegendSourcePosition"
+                            or "CloseSourceInset"
+                            or "CloseUpImagePath"
+                            or "ClosePressedImagePath"
+                )
+                .Remove();
+            display
+                .Descendants(nameof(GalacticInformationFilterTheme))
+                .Elements("LegendImagePath")
+                .Remove();
+        }
+    }
+
     /// <summary>
     /// Recognizes the default presentation used when there is no faction owner.
     /// </summary>

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Xml.Linq;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 
 /// <summary>
@@ -46,7 +47,7 @@ internal static class ContentEditorInspectorLayout
     {
         List<ContentPackEditorField> fields = record.GetFields().ToList();
         if (record.Kind is nameof(CapitalShip) or nameof(Starfighter))
-            fields.RemoveAll(field => !IsActiveShipField(record, field));
+            fields.RemoveAll(field => !IsUsedShipField(field) || !IsGeneralShipField(field));
         if (record.Kind == nameof(Officer))
         {
             fields.RemoveAll(field => field.Group == nameof(Officer.VoiceSet));
@@ -143,38 +144,138 @@ internal static class ContentEditorInspectorLayout
         return fields;
     }
 
-    // The dedicated views display the hull model and capital weapon controls.
-    // Unused equipment details remain available in the source XML.
     /// <summary>
-    /// Filters ship settings to values used by the current game and preview.
+    /// Keeps settings with a dedicated ship tab out of the General form.
     /// </summary>
-    /// <param name="ship">The ship being edited.</param>
-    /// <param name="field">The authoring field.</param>
-    /// <returns>Whether the field belongs in the ship inspector.</returns>
-    private static bool IsActiveShipField(
-        ContentPackEditorRecord ship,
-        ContentPackEditorField field
-    )
+    /// <param name="field">The authored ship field.</param>
+    /// <returns>Whether the General tab displays this field.</returns>
+    private static bool IsGeneralShipField(ContentPackEditorField field)
     {
-        XElement owner = field
-            .XmlElement.AncestorsAndSelf()
-            .FirstOrDefault(node =>
-                node.Parent?.Name == "Components" || node.Parent == ship.Element
-            );
-        if (owner == null || owner.Parent == ship.Element)
-            return owner?.Name.LocalName is not ("Model" or "FlightPaths" or "Bounds");
+        if (field.Group is nameof(CapitalShip.Model) or nameof(CapitalShip.Bounds))
+            return false;
 
-        return owner.Name.LocalName switch
+        bool isMountField =
+            field.Group == "Components"
+            && field
+                .XmlElement.AncestorsAndSelf()
+                .Any(node => node.Name == "Hardpoints" && node.Parent?.Name == "Components");
+        return !isMountField
+            || field.Record.Kind == nameof(Starfighter)
+                && field.MemberName
+                    is nameof(WeaponData.WeaponType)
+                        or nameof(WeaponData.Range)
+                        or nameof(ProjectileData.Damage)
+                        or nameof(WeaponData.ShotsPerVolley);
+    }
+
+    /// <summary>
+    /// Limits ship controls to settings consumed by the game and its presentation.
+    /// </summary>
+    /// <param name="field">The authored ship field.</param>
+    /// <returns>Whether to show the field in the inspector.</returns>
+    private static bool IsUsedShipField(ContentPackEditorField field) =>
+        field.Group switch
         {
-            "Hardpoints" => ship.Kind == nameof(Starfighter)
-                && field.MemberName is "WeaponType" or "Range" or "Damage" or "ShotsPerVolley",
-            "ShieldGenerator" => field.MemberName is "Capacity" or "RechargeRate" or "Facing",
-            "SublightEngine" => field.MemberName == "Thrust",
-            "Hyperdrive" => field.MemberName == "Rating",
-            "StarfighterBay" => field.MemberName is "Capacity" or "LaunchDelaySeconds",
-            "TractorBeam" => field.MemberName is "Power" or "Range",
+            nameof(CapitalShip.FlightPaths)
+            or nameof(CapitalShip.ReverseSpeed)
+            or nameof(CapitalShip.ForwardAccelerationTimeSeconds)
+            or nameof(CapitalShip.ForwardDecelerationTimeSeconds)
+            or nameof(CapitalShip.SlideAccelerationTimeSeconds)
+            or nameof(CapitalShip.SlideDecelerationTimeSeconds)
+            or nameof(CapitalShip.SideSlipDampingSeconds)
+            or nameof(CapitalShip.RotationDampingSeconds)
+            or nameof(CapitalShip.BankingConstant) => false,
+            nameof(CapitalShip.MaximumVelocity) => field.MemberName
+                == nameof(System.Numerics.Vector3.Z),
+            nameof(CapitalShip.TurnTimeSeconds) => field.MemberName == nameof(ShipTurnTime.Yaw),
+            nameof(CapitalShip.MovementCollision) => field.ContainerType
+                == typeof(MovementCollisionCylinder),
+            nameof(CapitalShip.Model) => field.MemberName
+                is not (nameof(ShipModel.BurningEffect) or nameof(ShipModel.BreakupModelPath)),
+            "Components" => IsUsedShipComponentField(field),
+            _ => true,
+        };
+
+    /// <summary>
+    /// Identifies controls backed by the installed equipment used in combat.
+    /// </summary>
+    /// <param name="field">A field beneath the ship's components.</param>
+    /// <returns>Whether combat uses the setting.</returns>
+    private static bool IsUsedShipComponentField(ContentPackEditorField field)
+    {
+        XElement component = field
+            .XmlElement.AncestorsAndSelf()
+            .FirstOrDefault(node => node.Parent?.Name == "Components");
+        return component?.Name.LocalName switch
+        {
+            nameof(ShieldGenerator) => field.MemberName
+                is nameof(ShieldGenerator.Capacity)
+                    or nameof(ShieldGenerator.RechargeRate)
+                    or nameof(ShieldArc.Facing),
+            nameof(SublightEngine) => field.MemberName == nameof(SublightEngine.Thrust),
+            nameof(Hyperdrive) => field.MemberName == nameof(Hyperdrive.Rating),
+            nameof(StarfighterBay) => field.MemberName == nameof(StarfighterBay.Capacity),
+            nameof(TractorBeam) => field.MemberName
+                is nameof(TractorBeam.Power)
+                    or nameof(TractorBeam.Range),
+            "Hardpoints" => IsUsedHardpointField(field),
             _ => false,
         };
+    }
+
+    /// <summary>
+    /// Identifies the supported mounting, aiming, and first-bank settings.
+    /// </summary>
+    /// <param name="field">An authored field in the hardpoint layout.</param>
+    /// <returns>Whether the setting contributes to an active mount.</returns>
+    private static bool IsUsedHardpointField(ContentPackEditorField field)
+    {
+        var ancestry = field.XmlElement.AncestorsAndSelf().ToArray();
+        XElement bank = ancestry.FirstOrDefault(node => node.Name == "Bank");
+        if (bank != null)
+        {
+            if (bank.ElementsBeforeSelf(bank.Name).Any())
+                return false;
+
+            XElement setting = ancestry.FirstOrDefault(node => node.Parent == bank);
+            if (setting?.Name == nameof(WeaponData.Projectile))
+                return ancestry.FirstOrDefault(node => node.Parent == setting)?.Name.LocalName
+                    is nameof(ProjectileData.Damage)
+                        or nameof(ProjectileData.DeliveryMode)
+                        or nameof(ProjectileData.Speed)
+                        or nameof(ProjectileData.LifetimeSeconds)
+                        or nameof(ProjectileData.Length)
+                        or nameof(ProjectileData.Width)
+                        or nameof(ProjectileData.EffectDurationSeconds)
+                        or nameof(ProjectileData.ColorHex)
+                        or nameof(ProjectileData.DamageMultiplierByTarget)
+                        or nameof(ProjectileData.ImpactSound)
+                        or nameof(ProjectileData.ShieldImpactEffect)
+                        or nameof(ProjectileData.HullImpactEffect);
+
+            return setting?.Name.LocalName
+                is nameof(WeaponData.WeaponType)
+                    or nameof(WeaponData.Range)
+                    or nameof(WeaponData.FiringSound)
+                    or nameof(WeaponData.ShotsPerVolley)
+                    or nameof(WeaponData.FireIntervalSeconds)
+                    or nameof(WeaponData.RandomCooldownSeconds)
+                    or nameof(WeaponData.Accuracy)
+                    or nameof(WeaponData.AccuracyByTarget);
+        }
+
+        return ancestry
+            .FirstOrDefault(node => node.Parent?.Name == nameof(Hardpoint))
+            ?.Name.LocalName
+            is nameof(Hardpoint.Position)
+                or nameof(Hardpoint.FacingDegrees)
+                or nameof(Hardpoint.FiringArcs)
+                or nameof(Hardpoint.ModelPath)
+                or nameof(Hardpoint.ModelNodePath)
+                or nameof(Hardpoint.YawPivot)
+                or nameof(Hardpoint.PitchPivot)
+                or nameof(Hardpoint.Targeting)
+                or nameof(Hardpoint.Muzzles);
     }
 
     /// <summary>

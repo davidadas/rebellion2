@@ -5,7 +5,7 @@ using UnityEngine;
 /// <summary>
 /// Produces immutable Finder presentation snapshots without mutating controller or view state.
 /// </summary>
-internal static class FinderWindowProjector
+public static class FinderWindowProjector
 {
     private static readonly FinderWindowCommand[] _defaultCommands =
     {
@@ -38,7 +38,7 @@ internal static class FinderWindowProjector
     /// <param name="session">The controller-owned Finder session.</param>
     /// <param name="tabs">The semantic tabs in display order.</param>
     /// <returns>The immutable Finder presentation snapshot.</returns>
-    public static FinderWindowRenderData CreateRenderData(
+    internal static FinderWindowRenderData CreateRenderData(
         UIContext uiContext,
         UIWindow window,
         bool useUpperButtonLayout,
@@ -80,7 +80,12 @@ internal static class FinderWindowProjector
                 ),
                 GetTexture(uiContext, playerTheme?.OverlayFrameImagePath),
                 GetButtonStripTexture(uiContext, playerTheme, session.Mode, useUpperButtonLayout),
-                CreateDialogButtons(uiContext, playerTheme, session.Mode, session.Panel)
+                CreateDialogButtons(
+                    path => GetTexture(uiContext, path),
+                    playerTheme,
+                    session.Mode,
+                    session.Panel
+                )
             ),
             CreateTabs(uiContext, playerTheme, tabs, session.ActiveTab),
             CreateRows(session.ProjectedRows, session.SelectedIndex)
@@ -93,7 +98,7 @@ internal static class FinderWindowProjector
     /// <param name="rows">The rows available under the active tab.</param>
     /// <param name="searchText">The case-insensitive name filter.</param>
     /// <returns>The rows whose names contain the filter.</returns>
-    public static List<FinderWindowRow> FilterRows(
+    internal static List<FinderWindowRow> FilterRows(
         IReadOnlyList<FinderWindowRow> rows,
         string searchText
     )
@@ -119,7 +124,7 @@ internal static class FinderWindowProjector
     /// <param name="rows">The projected domain rows.</param>
     /// <param name="selectedIndex">The selected projected row index.</param>
     /// <returns>The result-row presentation snapshots.</returns>
-    public static IReadOnlyList<FinderWindowRowRenderData> CreateRows(
+    internal static IReadOnlyList<FinderWindowRowRenderData> CreateRows(
         IReadOnlyList<FinderWindowRow> rows,
         int selectedIndex
     )
@@ -181,13 +186,13 @@ internal static class FinderWindowProjector
     /// <summary>
     /// Creates command-button presentation in authored slot order.
     /// </summary>
-    /// <param name="uiContext">The current presentation context.</param>
+    /// <param name="getTexture">Resolves an optional artwork address.</param>
     /// <param name="theme">The player Finder theme.</param>
     /// <param name="mode">The active Finder category.</param>
     /// <param name="panel">Whether the alternate results panel is active.</param>
     /// <returns>The resolved command-button presentation.</returns>
-    private static IReadOnlyList<FinderWindowDialogButtonRenderData> CreateDialogButtons(
-        UIContext uiContext,
+    public static IReadOnlyList<FinderWindowDialogButtonRenderData> CreateDialogButtons(
+        Func<string, Texture2D> getTexture,
         FinderWindowTheme theme,
         FinderMode mode,
         bool panel
@@ -204,8 +209,8 @@ internal static class FinderWindowProjector
             buttons.Add(
                 new FinderWindowDialogButtonRenderData(
                     command,
-                    GetTexture(uiContext, buttonTheme?.GetImagePath(active)),
-                    GetTexture(uiContext, buttonTheme?.GetImagePath(true)),
+                    getTexture(buttonTheme?.GetImagePath(active)),
+                    getTexture(buttonTheme?.GetImagePath(true)),
                     GetSourceRect(buttonTheme?.SourceLayout)
                 )
             );
@@ -341,7 +346,24 @@ internal static class FinderWindowProjector
             usesFactionUnitColumns && !string.IsNullOrEmpty(activeTab?.FactionInstanceId)
                 ? GetFinderTheme(uiContext, activeTab.FactionInstanceId)
                 : theme;
-        string path = mode switch
+        return GetTexture(uiContext, GetBackgroundPath(theme, activeTheme, mode, panel));
+    }
+
+    /// <summary>
+    /// Gets the authored background of the selected Finder result panel.
+    /// </summary>
+    /// <param name="theme">The viewing faction's Finder theme.</param>
+    /// <param name="activeTheme">The selected faction's Finder theme for unit columns.</param>
+    /// <param name="mode">The active Finder category.</param>
+    /// <param name="panel">Whether the alternate results panel is active.</param>
+    /// <returns>The configured background image address.</returns>
+    public static string GetBackgroundPath(
+        FinderWindowTheme theme,
+        FinderWindowTheme activeTheme,
+        FinderMode mode,
+        bool panel
+    ) =>
+        mode switch
         {
             FinderMode.Systems => theme?.SystemFinderBackgroundImagePath,
             FinderMode.Fleets => panel
@@ -353,8 +375,6 @@ internal static class FinderWindowProjector
                 : theme?.PersonnelFinderBackgroundImagePath,
             _ => null,
         };
-        return GetTexture(uiContext, path);
-    }
 
     /// <summary>
     /// Resolves the command-strip texture for the active layout.

@@ -14,6 +14,9 @@ activate it.
 Use **Export** to share a ZIP. Mods can add units, factions, or scenarios.
 **Open project** supports both mods and game packs.
 
+The editor starts in **Full mode**, showing every category and tab. Choose **Simplified mode**
+above the sidebar search for the core faction, galaxy, and unit tools. Your choice is remembered.
+
 ### 1. Find the Mods directory
 
 Run Rebellion 2 once so the installer or launcher can finish creating the game directories. Open
@@ -213,75 +216,12 @@ missing base packs, and duplicate IDs in the active inheritance chain are reject
 
 ### Setting inheritance
 
-Structured content XML can opt into setting inheritance by adding `Inherit="true"` to its root.
-The game loads the inherited document first and applies only the values present in the overlay.
-For example, a derived pack can change one Empire theme setting in
-`Factions/Empire/Strategy/UI/theme.xml`:
+For files that inherit settings, the editor shows inherited values and saves only your overrides.
+Use the tab's reset button, such as **Reset artwork**, to restore inherited values.
 
-```xml
-<FactionThemes Inherit="true">
-  <FactionTheme>
-    <FactionInstanceID>FNEMP1</FactionInstanceID>
-    <UseUpperButtonLayout>false</UseUpperButtonLayout>
-  </FactionTheme>
-</FactionThemes>
-```
-
-Every other Empire theme setting, including image paths, remains inherited. The file also retains
-other factions supplied by the inherited document. Explicit `0`, `false`, and empty string values
-are overrides; omitting a setting inherits it.
-
-Unit and sector records are matched by `TypeID`. Planets, factions, and events use `InstanceID`;
-themes use `FactionInstanceID`, officer traits use their `ID` attribute, and dictionary entries use
-`Key`. Omitted identified records remain inherited. Remove an identified record explicitly with
-`Remove="true"` on that record and its identifying member. An overlay can remove an optional
-member with `Remove="true"` on that member, or remove an attribute with
-`RemoveAttributes="AttributeName"` on its containing element. Resetting an override instead removes
-the local instruction and restores the inherited value.
-
-Ordered or unidentified collections, such as action lists, conditions, and rank lists, replace the
-inherited collection as a whole when supplied. An empty ordered collection clears the list. Do not
-expect individual actions to be matched by their position or by the variables they reference.
-Documents whose root is itself an ordered or unidentified collection use a complete replacement
-when edited, including when the last entry is removed.
-
-The content editor displays resolved inherited values while keeping their authored overrides
-separate. Editing an inherited document saves only the changed settings. Authored overrides use a
-distinct input color. The reset button names what it resets, for example **Reset artwork**.
-It clears the overrides shown in the active tab and uses the inherited or built-in defaults.
-Resetting the last override removes the unnecessary local file. Undo, redo, exports, and test
-snapshots retain the authored overrides rather than copying displayed defaults into the pack.
-
-Artwork edits count as unsaved changes. Save commits them, and Discard restores the last save.
-If an XML file changes on disk, **Load disk version** keeps other XML drafts and artwork already
-on disk, and clears undo history. **Overwrite with edits** saves the editor's version of the file.
-**Keep disk files** discards editor changes while keeping the files on disk.
-
-If a save fails partway through writing settings, the editor attempts to restore every written
-document. Blocked restores keep the pack marked as unsaved and retain the preceding files with
-a recovery manifest. After resolving the reported file conflict or permissions, retry Save or
-Discard to finish recovery.
-
-Artwork undo and redo belong to the open editing session. Temporary revisions are stored in a
-separate `.rebellion2-editor/History/<session>` directory for each open project and are removed
-when that project closes, is replaced, or the editor exits normally. Ordinary saves and refreshing
-the same project preserve its undo history. Cleanup preserves authored artwork, editable layer
-sources, conversion backups, and revisions owned by other open projects. Files left by older
-editor versions or interrupted sessions are not automatically deleted.
-
-Existing files without `Inherit="true"` keep their full-replacement behavior. Resetting a setting
-in an existing replacement retains its other authored values. The package manifest carries the
-complete identity and dependency information. Packs using setting overlays require game and editor
-builds that support this format; distribution metadata must require a compatible game version.
-
-Message definitions with stable `InstanceID` values inherit per report and per setting. Changing
-one report's picture keeps the other reports and its unedited text inherited. Keep an existing
-report's ID when changing its text or outcome; give a new report its own unique ID. Removing a
-report records an explicit removal so future base updates do not bring it back.
-
-Older anonymous message lists remain complete replacements, including their omissions. They are
-not automatically converted or rewritten. Explicitly reordering existing reports also retains a
-complete replacement because their lookup order affects which report is selected.
+When editing XML by hand, add `Inherit="true"` to the root and include only the settings you want
+to change. Keep existing record IDs. Leave a setting out to inherit it. Ordered lists are replaced
+in full.
 
 ### Main menu
 
@@ -295,6 +235,12 @@ Drag a selection frame by its visible outline to position it independently of it
 The **Advanced** tab lets you edit the layout XML. Zero offsets restore the generated positions.
 
 ### Shared interfaces
+
+Open the matching **Finder window** entry directly under **Interfaces**. Search and results
+placement apply to all six Finder modes for the selected faction.
+Use **Construction window** for the build dialog and **Facilities window** for planet inventory.
+Edit galaxy map filter artwork in **Galactic information display**.
+In **Messages window**, choose **Mission response** to place the Continue and Abort buttons.
 
 In **Interfaces > Planet sector window**, use **Shared layout** to place the Swap and Close
 buttons and set a solid color or background image. Use **Faction artwork** to edit the
@@ -395,7 +341,6 @@ through the ownership-verifying installer.
 ## Guides
 
 - [Creating game events](Scripting/Events/Index.md)
-- [Creating and modifying units](Units/Index.md)
 
 ## Compatibility
 

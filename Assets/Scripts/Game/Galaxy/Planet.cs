@@ -332,10 +332,13 @@ namespace Rebellion.Game.Galaxy
         /// <summary>
         /// Gets the remaining energy available for new facilities.
         /// </summary>
+        /// <param name="releasedBuildingCount">The number of buildings the order would remove from this planet.</param>
         /// <returns>Remaining energy units, or zero when the planet is destroyed.</returns>
-        public int GetAvailableEnergy()
+        public int GetAvailableEnergy(int releasedBuildingCount = 0)
         {
-            return IsDestroyed ? 0 : Math.Max(0, EnergyCapacity - GetEnergyUsed());
+            return IsDestroyed
+                ? 0
+                : Math.Max(0, EnergyCapacity - GetEnergyUsed() + releasedBuildingCount);
         }
 
         /// <summary>

@@ -5,6 +5,7 @@ using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.FogOfWar;
 using Rebellion.Game.Galaxy;
+using Rebellion.Game.GameEvents;
 using Rebellion.Game.Messages;
 using Rebellion.Game.Missions;
 using Rebellion.Game.Results;
@@ -24,9 +25,29 @@ namespace Rebellion.Gameplay.Scripting
         /// <param name="context">The current script activation.</param>
         public void Execute(GameAction action, GameActionContext context)
         {
+            // Results and deferred commands can be discarded. Direct changes must either
+            // register an undo step or prevent the activation from being replayed.
+            if (
+                action
+                is not (
+                    null
+                    or SetEventVariableAction
+                    or ReserveOfficersAction
+                    or RevealToFactionAction
+                    or SendMessageAction
+                    or CreateOffMapLocationAction
+                    or SendUnitsAction
+                    or EscortCaptivesAction
+                )
+            )
+                context.CommitEffects();
+
             switch (action)
             {
                 case SetEventVariableAction definition:
+                    Execute(definition, context);
+                    break;
+                case ReserveOfficersAction definition:
                     Execute(definition, context);
                     break;
                 case RevealToFactionAction definition:
@@ -104,6 +125,19 @@ namespace Rebellion.Gameplay.Scripting
                 case SendUnitsAction definition:
                     Execute(definition, context);
                     break;
+                case CreateOffMapLocationAction definition:
+                    OffMapLocation location = context.Game.CreateOffMapLocation(
+                        definition.InstanceID,
+                        definition.DisplayName
+                    );
+                    if (location != null)
+                        context.TrackPreparation(() =>
+                            context.Game.RemoveEmptyOffMapLocation(location)
+                        );
+                    break;
+                case EscortCaptivesAction definition:
+                    Execute(definition, context);
+                    break;
                 case SetNodeStateAction definition:
                     Execute(definition, context);
                     break;
@@ -115,6 +149,55 @@ namespace Rebellion.Gameplay.Scripting
                     );
             }
         }
+
+        /// <summary>
+        /// Prepares an AI-only officer reservation to commit with the event activation.
+        /// </summary>
+        /// <param name="action">The reservation's officers and release conditions.</param>
+        /// <param name="context">The current event activation.</param>
+        private static void Execute(ReserveOfficersAction action, GameActionContext context)
+        {
+            if (string.IsNullOrWhiteSpace(context.Evaluation?.SourceEventInstanceID))
+                throw new InvalidOperationException("ReserveOfficers requires a game event.");
+            if (action.Until.Count == 0 || !action.Until.All(IsReservationReleaseCondition))
+                throw new InvalidOperationException(
+                    "ReserveOfficers requires an Until condition that uses live game state without bindings or random rolls."
+                );
+
+            context.OfficerReservation = new EventOfficerReservation
+            {
+                OfficerInstanceIDs = ResolveOfficers(
+                        nameof(ReserveOfficersAction),
+                        null,
+                        action.Selectors,
+                        context
+                    )
+                    .ConvertAll(officer => officer.InstanceID),
+                Until = action.Until,
+            };
+        }
+
+        /// <summary>
+        /// Validates that a release condition can be evaluated independently of its activation.
+        /// </summary>
+        /// <param name="condition">The condition or group of conditions to validate.</param>
+        /// <returns>True when every check can read live game state without consuming randomness.</returns>
+        private static bool IsReservationReleaseCondition(GameConditional condition) =>
+            condition switch
+            {
+                AllConditional group => group.Conditionals.All(IsReservationReleaseCondition),
+                AnyConditional group => group.Conditionals.All(IsReservationReleaseCondition),
+                NotConditional group => group.Conditionals.All(IsReservationReleaseCondition),
+                XorConditional group => group.Conditionals.All(IsReservationReleaseCondition),
+                EvaluateBindingConditional
+                or BindingIncludesUnitConditional
+                or RollAgainstPopularSupportConditional
+                or null => false,
+                HasParentConditional value => string.IsNullOrEmpty(value.ParentBinding),
+                HasBuildingTypeConditional value => string.IsNullOrEmpty(value.PlanetBinding),
+                IsOwnedConditional value => string.IsNullOrEmpty(value.PlanetBinding),
+                _ => true,
+            };
 
         /// <summary>
         /// Applies the authored operation to one event-runtime variable.
@@ -131,7 +214,9 @@ namespace Rebellion.Gameplay.Scripting
                 "SetEventVariable",
                 "Operand"
             );
-            int previousValue = context.Game.EventRuntime.GetVariable(action.Key);
+            GameEventRuntimeState runtime = context.Game.EventRuntime;
+            int previousValue = runtime.GetVariable(action.Key);
+            bool existed = runtime.Variables.ContainsKey(action.Key);
             int currentValue = action.Operation switch
             {
                 EventVariableOperation.Set => operand,
@@ -142,7 +227,14 @@ namespace Rebellion.Gameplay.Scripting
                     $"Unsupported event variable operation '{action.Operation}'."
                 ),
             };
-            context.Game.EventRuntime.SetVariable(action.Key, currentValue);
+            runtime.SetVariable(action.Key, currentValue);
+            context.TrackPreparation(() =>
+            {
+                if (existed)
+                    runtime.SetVariable(action.Key, previousValue);
+                else
+                    runtime.Variables.Remove(action.Key);
+            });
             return;
         }
 
@@ -325,10 +417,73 @@ namespace Rebellion.Gameplay.Scripting
         /// <param name="context">The context.</param>
         private void Execute(SetCaptureStatusAction action, GameActionContext context)
         {
+            var (officers, captorFactionID, captorUnit, offMapCustody) = ResolveCapture(
+                action,
+                context
+            );
+            ApplyCaptureStatus(
+                officers,
+                action,
+                captorFactionID,
+                captorUnit,
+                offMapCustody,
+                context
+            );
+        }
+
+        /// <summary>
+        /// Resolves the officers and custodian involved in an authored captivity change.
+        /// </summary>
+        /// <param name="action">The authored captivity change.</param>
+        /// <param name="context">The current activation.</param>
+        /// <returns>The affected officers and the resolved custodian.</returns>
+        private static (
+            List<Officer> Officers,
+            string CaptorFactionID,
+            Officer CaptorUnit,
+            OffMapLocation OffMapCustody
+        ) ResolveCapture(SetCaptureStatusAction action, GameActionContext context)
+        {
             GameRoot game = context.Game;
-            if (action.IsCaptured && string.IsNullOrWhiteSpace(action.CaptorFactionInstanceID))
+            string captorFactionID = action.CaptorFactionInstanceID;
+            Officer captorUnit = null;
+            if (!string.IsNullOrWhiteSpace(action.CaptorUnitInstanceID))
+            {
+                captorUnit = game.GetSceneNodeByInstanceID<Officer>(action.CaptorUnitInstanceID);
+                if (
+                    !action.IsCaptured
+                    || captorUnit?.IsKilled != false
+                    || !string.IsNullOrWhiteSpace(captorFactionID)
+                    || !string.IsNullOrWhiteSpace(action.CaptorLocationInstanceID)
+                )
+                    throw new InvalidOperationException(
+                        "SetCaptureStatus requires a valid capturing officer as the sole captor."
+                    );
+                captorFactionID = captorUnit.GetOwnerInstanceID();
+            }
+            OffMapLocation offMapCustody = null;
+            if (!string.IsNullOrWhiteSpace(action.CaptorLocationInstanceID))
+            {
+                offMapCustody = game.GetSceneNodeByInstanceID<OffMapLocation>(
+                    action.CaptorLocationInstanceID
+                );
+                if (
+                    offMapCustody == null
+                    || !action.IsCaptured
+                    || action.CanEscape
+                    || !string.IsNullOrWhiteSpace(action.CaptorFactionInstanceID)
+                )
+                    throw new InvalidOperationException(
+                        "Off-map capture requires a valid location as the sole captor and CanEscape=false."
+                    );
+            }
+            if (
+                action.IsCaptured
+                && offMapCustody == null
+                && string.IsNullOrWhiteSpace(captorFactionID)
+            )
                 throw new InvalidOperationException(
-                    "SetCaptureStatus requires CaptorFactionInstanceID when capturing officers."
+                    "SetCaptureStatus requires a faction, unit, or location when capturing officers."
                 );
             if (!action.IsCaptured && !string.IsNullOrWhiteSpace(action.CaptorFactionInstanceID))
                 throw new InvalidOperationException(
@@ -358,16 +513,72 @@ namespace Rebellion.Gameplay.Scripting
                 throw new InvalidOperationException(
                     "SetCaptureStatus selectors may return only officers."
                 );
+            if (captorUnit != null && selected.Contains(captorUnit))
+                throw new InvalidOperationException("An officer cannot take themselves captive.");
+            if (
+                selected
+                    .OfType<Officer>()
+                    .Any(officer =>
+                        (offMapCustody != null || officer.GetParent() is OffMapLocation)
+                        && (
+                            offMapCustody == null
+                            || officer.GetParent() != offMapCustody
+                            || officer.Movement != null
+                        )
+                    )
+            )
+                throw new InvalidOperationException(
+                    "Off-map captures require every officer to have arrived at the holding location."
+                );
 
+            return (selected.Cast<Officer>().ToList(), captorFactionID, captorUnit, offMapCustody);
+        }
+
+        /// <summary>
+        /// Applies resolved captivity changes and records the resulting custody and mission changes.
+        /// </summary>
+        /// <param name="officers">The officers affected by the change.</param>
+        /// <param name="action">The desired custody and injury settings.</param>
+        /// <param name="captorFactionID">The faction taking custody.</param>
+        /// <param name="captorUnit">The officer taking custody, if specified.</param>
+        /// <param name="offMapCustody">The off-map custody location, if specified.</param>
+        /// <param name="context">The current activation.</param>
+        private void ApplyCaptureStatus(
+            IReadOnlyList<Officer> officers,
+            SetCaptureStatusAction action,
+            string captorFactionID,
+            Officer captorUnit,
+            OffMapLocation offMapCustody,
+            GameActionContext context
+        )
+        {
+            GameRoot game = context.Game;
             List<GameResult> results = new List<GameResult>();
             List<Officer> capturedOfficers = new List<Officer>();
-            foreach (Officer officer in selected.Cast<Officer>())
+            foreach (Officer officer in officers)
             {
                 if (action.IsCaptured)
                 {
+                    if (action.RollCaptureInjury && officer.IsKilled)
+                        continue;
+
+                    if (
+                        action.RollCaptureInjury
+                        && ((IMovable)officer).GetTransitMovement() == null
+                        && Mission.ApplyEvasionInjury(
+                            officer,
+                            captorUnit,
+                            officer.GetParentOfType<Planet>(),
+                            game,
+                            context.Random,
+                            results
+                        )
+                    )
+                        continue;
+
                     if (
                         !officer.TryCapture(
-                            action.CaptorFactionInstanceID,
+                            captorFactionID,
                             game.Config?.Captive?.EscapeAttemptInterval,
                             game.CurrentTick,
                             context.Random,
@@ -388,8 +599,11 @@ namespace Rebellion.Gameplay.Scripting
                     {
                         TargetOfficer = officer,
                         IsCaptured = action.IsCaptured,
+                        CaptorInstanceID = action.IsCaptured ? captorFactionID : null,
+                        CapturingUnit = captorUnit,
+                        AllowCustodyWithCapturingUnit = captorUnit != null,
                         ParentAtCapture = action.IsCaptured ? officer.GetParent() : null,
-                        Context = officer.GetParentOfType<Planet>(),
+                        Context = (IGameEntity)offMapCustody ?? officer.GetParentOfType<Planet>(),
                         Tick = game.CurrentTick,
                     }
                 );
@@ -397,6 +611,42 @@ namespace Rebellion.Gameplay.Scripting
             context.Record(results);
             if (capturedOfficers.Count > 0)
                 ReconcileMissionsForCapture(capturedOfficers, context);
+        }
+
+        /// <summary>
+        /// Sends a settled off-map escort and the people in custody to the selected destination.
+        /// </summary>
+        /// <param name="action">The authored escort and destination.</param>
+        /// <param name="context">The active event context.</param>
+        private void Execute(EscortCaptivesAction action, GameActionContext context)
+        {
+            (List<IMovable> units, List<ContainerNode> destinations) = Resolve(
+                action,
+                context,
+                "EscortCaptives"
+            );
+            MovementCommands movement =
+                _movementCommands
+                ?? throw new InvalidOperationException("Movement commands are not configured.");
+            List<GameResult> results = new();
+            if (
+                units.Count != 1
+                || units[0] is not Officer officer
+                || !movement.TryEscortOffMapCaptives(
+                    officer,
+                    destinations,
+                    action.Release,
+                    context.Evaluation?.SourceEventInstanceID,
+                    results
+                )
+            )
+            {
+                context.StopAfterRejectedTransfer();
+                return;
+            }
+
+            context.CommitEffects();
+            context.Record(results);
         }
 
         /// <summary>
@@ -1371,27 +1621,33 @@ namespace Rebellion.Gameplay.Scripting
         /// <param name="action">The authored action definition.</param>
         /// <param name="context">The context.</param>
         /// <param name="actionName">The action name.</param>
+        /// <param name="allowUnavailable">Whether a missing dynamic target can be retried.</param>
         /// <returns>The resolved value.</returns>
         private static (List<IMovable> Units, List<ContainerNode> Destinations) Resolve(
             UnitTransferAction action,
             GameActionContext context,
-            string actionName
-        ) =>
-            (
-                UnitActionTargets.ResolveUnits(
-                    action.UnitInstanceID,
-                    action.Units,
-                    context,
-                    actionName,
-                    includeDisabled: true
-                ),
-                UnitActionTargets.ResolveDestinations(
-                    action.DestinationInstanceID,
-                    action.Destination,
-                    context,
-                    actionName
-                )
+            string actionName,
+            bool allowUnavailable = false
+        )
+        {
+            List<IMovable> units = UnitActionTargets.ResolveUnits(
+                action.UnitInstanceID,
+                action.Units,
+                context,
+                actionName,
+                includeDisabled: true
             );
+            List<ContainerNode> destinations = UnitActionTargets.ResolveDestinations(
+                action.DestinationInstanceID,
+                action.Destination,
+                context,
+                actionName,
+                includeOffMap: true,
+                allowUnavailable: allowUnavailable
+                    || units.Any(unit => unit.GetParent() is OffMapLocation)
+            );
+            return (units, destinations);
+        }
 
         /// <summary>
         /// Requests immediate placement of the resolved units at the resolved destination.
@@ -1446,11 +1702,24 @@ namespace Rebellion.Gameplay.Scripting
         /// <param name="context">The context.</param>
         private void Execute(SendUnitsAction action, GameActionContext context)
         {
+            bool tracksParent = action.Destination.Any(selector => selector is SelectParent);
+            bool optionalEscape =
+                action.Destination.Count == 1
+                && action.Destination[0] is SelectFirst escape
+                && escape.Selectors.Count == 1
+                && escape.Selectors[0] is SelectEscapeDestinations;
             (List<IMovable> units, List<ContainerNode> destinations) = Resolve(
                 action,
                 context,
-                "SendUnits"
+                "SendUnits",
+                allowUnavailable: tracksParent || optionalEscape
             );
+            if (optionalEscape)
+            {
+                RemoveOfficerCasualties(units, context);
+                if (units.Count == 0 || destinations.Count == 0)
+                    return;
+            }
             if (
                 units.Any(unit =>
                     unit is not ISceneNode node || node.GetParent() == null || !node.IsActive()
@@ -1459,6 +1728,14 @@ namespace Rebellion.Gameplay.Scripting
                 throw new InvalidOperationException(
                     "SendUnits requires active units at a valid scene location."
                 );
+            if (
+                destinations.Any(destination => destination is OffMapLocation)
+                || units.Any(unit => unit.GetParent() is OffMapLocation)
+            )
+            {
+                SendViaOffMapLocation(units, destinations, context);
+                return;
+            }
             Planet scriptedDeparture = null;
             if (!string.IsNullOrWhiteSpace(action.DepartureUnitInstanceID))
             {
@@ -1470,6 +1747,37 @@ namespace Rebellion.Gameplay.Scripting
                     throw new InvalidOperationException(
                         "SendUnits DepartureUnitInstanceID requires a selected officer at a planet and an officer-only group."
                     );
+            }
+            if (tracksParent || optionalEscape)
+            {
+                MovementCommands movement =
+                    _movementCommands
+                    ?? throw new InvalidOperationException("Movement commands are not configured.");
+                ContainerNode destination = movement.FindAcceptedGroupDestination(
+                    units,
+                    destinations,
+                    scriptedDeparture
+                );
+                if (destination == null)
+                {
+                    if (tracksParent)
+                        context.StopAfterRejectedTransfer();
+                    return;
+                }
+                List<GameResult> results = new();
+                bool accepted = movement.TryRequestMove(
+                    units,
+                    new[] { destination },
+                    context.Evaluation?.SourceEventInstanceID,
+                    results,
+                    scriptedDeparture
+                );
+                if (accepted)
+                    context.CommitEffects();
+                else if (tracksParent)
+                    context.StopAfterRejectedTransfer();
+                context.Record(results);
+                return;
             }
             context.Defer(
                 nameof(SendUnitsAction),
@@ -1491,6 +1799,65 @@ namespace Rebellion.Gameplay.Scripting
                     return results;
                 }
             );
+        }
+
+        /// <summary>
+        /// Excludes officers killed by prior actions before their results are dispatched.
+        /// </summary>
+        /// <param name="units">The proposed movement group.</param>
+        /// <param name="context">The activation holding the pending casualty results.</param>
+        private static void RemoveOfficerCasualties(List<IMovable> units, GameActionContext context)
+        {
+            HashSet<Officer> killed = context
+                .Results.OfType<OfficerKilledResult>()
+                .Select(result => result.TargetOfficer)
+                .ToHashSet();
+            units.RemoveAll(unit => unit is Officer officer && killed.Contains(officer));
+        }
+
+        /// <summary>
+        /// Starts off-map travel and settles any missions departed along the way.
+        /// </summary>
+        /// <param name="units">The units requesting movement.</param>
+        /// <param name="destinations">The authored destinations in preference order.</param>
+        /// <param name="context">The active event context.</param>
+        private void SendViaOffMapLocation(
+            List<IMovable> units,
+            List<ContainerNode> destinations,
+            GameActionContext context
+        )
+        {
+            var departedMissions = units
+                .OfType<IMissionParticipant>()
+                .Where(participant => participant.GetParent() is Mission)
+                .GroupBy(participant => (Mission)participant.GetParent())
+                .ToList();
+            if (departedMissions.Count != 0 && _missionResolver == null)
+                throw new InvalidOperationException(
+                    "Mission lifecycle commands are not configured."
+                );
+
+            MovementCommands movement =
+                _movementCommands
+                ?? throw new InvalidOperationException("Movement commands are not configured.");
+            List<GameResult> results = new();
+            if (
+                !movement.TryRequestOffMapMove(
+                    units,
+                    destinations,
+                    context.Evaluation?.SourceEventInstanceID,
+                    results
+                )
+            )
+            {
+                context.StopAfterRejectedTransfer();
+                return;
+            }
+
+            context.CommitEffects();
+            foreach (var mission in departedMissions)
+                _missionResolver.ReconcileMissionDeparture(mission.Key, mission.ToList(), results);
+            context.Record(results);
         }
 
         /// <summary>
@@ -1969,12 +2336,16 @@ namespace Rebellion.Gameplay.Scripting
         /// <param name="selectors">The selectors.</param>
         /// <param name="context">The context.</param>
         /// <param name="actionName">The action name.</param>
+        /// <param name="includeOffMap">Whether off-map destinations can be selected.</param>
+        /// <param name="allowUnavailable">Whether an empty runtime selection is allowed.</param>
         /// <returns>The resolved destinations.</returns>
         internal static List<ContainerNode> ResolveDestinations(
             string destinationInstanceID,
             IEnumerable<GameSelector> selectors,
             GameActionContext context,
-            string actionName
+            string actionName,
+            bool includeOffMap = false,
+            bool allowUnavailable = false
         )
         {
             GameRoot game = context.Game;
@@ -2009,11 +2380,14 @@ namespace Rebellion.Gameplay.Scripting
                 .Where(node => node != null)
                 .Select(node => game.GetSceneNodeByInstanceID<ISceneNode>(node.InstanceID))
                 .OfType<ContainerNode>()
-                .Where(node => node.GetParent() != null)
+                .Where(node => node.GetParent() != null || includeOffMap && node is OffMapLocation)
                 .GroupBy(node => node.InstanceID, StringComparer.Ordinal)
                 .Select(group => group.First())
                 .ToList();
-            if (destinations.Count == 0 || (!selectFirstAccepted && destinations.Count != 1))
+            if (
+                destinations.Count == 0 && !allowUnavailable
+                || !selectFirstAccepted && destinations.Count > 1
+            )
                 throw new InvalidOperationException(
                     $"{actionName} requires exactly one destination or an explicit SelectFirst; resolved {destinations.Count}."
                 );

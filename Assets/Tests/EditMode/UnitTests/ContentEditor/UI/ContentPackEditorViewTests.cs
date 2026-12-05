@@ -75,6 +75,93 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public void RequestEditingMode_SimplifiedMode_HidesAdvancedTools()
+        {
+            TMP_Dropdown mode = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "EditingMode");
+
+            Assert.That(
+                mode.options.Select(option => option.text),
+                Is.EqualTo(new[] { "Simplified mode", "Full mode" })
+            );
+            mode.value = 0;
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "CollapseAll")
+                .onClick.Invoke();
+
+            Assert.That(
+                view.GetComponentsInChildren<ContentEditorRecordRowView>()
+                    .Select(row => row.Node.Caption),
+                Is.EqualTo(new[] { "Factions", "Galaxy", "Units" })
+            );
+            Assert.That(
+                view.GetComponentsInChildren<Button>().Any(button => button.name == "Tab3"),
+                Is.False
+            );
+        }
+
+        [Test]
+        public void RequestEditingMode_OnAnOfficer_PreservesTheSelectedRecord()
+        {
+            ContentPackEditorRecord officer = project
+                .GetCatalogs()
+                .First(catalog => catalog.Name == "Officers")
+                .Records.Last();
+            SelectRecord(officer);
+            TMP_Dropdown mode = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "EditingMode");
+
+            mode.value = 0;
+
+            TMP_Text title = view.GetComponentsInChildren<TMP_Text>()
+                .Single(label => label.name == "RecordName");
+            Assert.AreEqual(officer.Name, title.text);
+        }
+
+        [Test]
+        public void RequestEditingMode_PendingXml_KeepsTheDraftWhileAwaitingDiscard()
+        {
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "Tab3")
+                .onClick.Invoke();
+            TMP_InputField input = view.GetComponentsInChildren<TMP_InputField>()
+                .Single(field => field.name == "AdvancedXml");
+            string draft = input.text + "\n<!-- Pending edit -->";
+            input.text = draft;
+            TMP_Dropdown mode = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "EditingMode");
+
+            mode.value = 0;
+
+            Assert.That(mode.value, Is.EqualTo(1));
+            Assert.That(input.text, Is.EqualTo(draft));
+            Assert.That(view.GetComponentInChildren<ActionDialogView>(), Is.Not.Null);
+        }
+
+        [Test]
+        public void ShowValidationDocument_AdvancedTarget_OpensWithoutChangingSavedMode()
+        {
+            TMP_Dropdown mode = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "EditingMode");
+            mode.value = 0;
+            bool changedPreference = false;
+            view.EditingModeChanged += _ => changedPreference = true;
+            ContentPackEditorCatalog setup = project
+                .GetCatalogs()
+                .Single(catalog => catalog.Name == "Starting setup");
+
+            view.ShowValidationDocument(setup, "Galaxy");
+
+            Assert.That(mode.value, Is.EqualTo(1));
+            Assert.That(changedPreference, Is.False);
+            Assert.That(
+                view.GetComponentsInChildren<TMP_Dropdown>()
+                    .Any(control => control.name == "SetupTask"),
+                Is.True
+            );
+        }
+
+        [Test]
         public void RenderProject_NewOfficer_OffersTheAudioTabAndEveryVoiceResponse()
         {
             ContentPackEditorRecord officer = project.AddUnit(
@@ -583,6 +670,51 @@ namespace Rebellion.Tests.ContentEditor.UI
                         )
                 );
             }
+        }
+
+        [Test]
+        public void SelectPage_PackSettings_SelectsOnlyItsOwnRow()
+        {
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "CollapseAll")
+                .onClick.Invoke();
+            ContentEditorRecordRowView pack =
+                view.GetComponentsInChildren<ContentEditorRecordRowView>()
+                    .Single(row => row.Node.Caption == "Pack settings");
+
+            pack.OnPointerDown(
+                new PointerEventData(EventSystem.current)
+                {
+                    button = PointerEventData.InputButton.Left,
+                }
+            );
+
+            string[] selected = view.GetComponentsInChildren<ContentEditorRecordRowView>()
+                .Where(row => row.GetComponent<RawImage>().color.a > 0)
+                .Select(row => row.Node.Caption)
+                .ToArray();
+            Assert.That(selected, Is.EqualTo(new[] { "Pack settings" }));
+        }
+
+        [Test]
+        public void ShowField_PackDisplayName_OpensPackSettings()
+        {
+            ContentPackEditorRecord manifest = project
+                .GetCatalogs()
+                .Single(catalog => catalog.Name == "Pack settings")
+                .DocumentRecord;
+
+            view.ShowField(
+                manifest.GetField(nameof(ContentPackDefinition.DisplayName)),
+                "Enter a name."
+            );
+
+            Assert.That(
+                view.GetComponentsInChildren<TMP_Text>()
+                    .Single(label => label.name == "RecordName")
+                    .text,
+                Is.EqualTo("Pack settings")
+            );
         }
 
         [Test]
@@ -1131,6 +1263,11 @@ namespace Rebellion.Tests.ContentEditor.UI
                         rank,
                         "Choose a listed value."
                     ),
+                    new ContentEditorValidationIssue(
+                        new ArgumentException("Display name: Enter a name."),
+                        rank.Record.GetField("DisplayName"),
+                        "Enter a name."
+                    ),
                 }
             );
 
@@ -1165,13 +1302,18 @@ namespace Rebellion.Tests.ContentEditor.UI
                             rank,
                             "Choose a listed value."
                         ),
+                        new ContentEditorValidationIssue(
+                            new ArgumentException("Display name: Enter a name."),
+                            officer.GetField("DisplayName"),
+                            "Enter a name."
+                        ),
                     }
                 );
                 ContentEditorValidationIssueListView list =
                     view.GetComponentInChildren<ContentEditorValidationIssueListView>(true);
 
                 Button link = list.GetComponentsInChildren<Button>()
-                    .Single(button => button.name == "OpenValidationIssue");
+                    .First(button => button.name == "OpenValidationIssue");
                 Assert.AreEqual("Icon", link.targetGraphic.name);
                 Assert.AreNotEqual(link.colors.normalColor, link.colors.highlightedColor);
                 link.OnPointerClick(
@@ -1186,7 +1328,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                         .Single(item => item.Field?.MemberName == "CurrentRank");
                 Assert.IsTrue(list.transform.parent.gameObject.activeSelf);
                 Assert.IsTrue(list.gameObject.activeSelf);
-                Assert.AreEqual(130, ((RectTransform)list.transform.parent).rect.height);
+                Assert.AreEqual(202, ((RectTransform)list.transform.parent).rect.height);
                 Assert.IsTrue(field.HasError);
                 Assert.AreEqual(
                     "Choose a listed value.",
@@ -1216,8 +1358,11 @@ namespace Rebellion.Tests.ContentEditor.UI
             }
         }
 
-        [Test]
-        public void RenderValidationErrors_InvalidArtworkIssue_KeepsReportVisibleDuringNavigation()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void RenderValidationErrors_SingleArtworkIssue_ShowsLinkedMessageInOneNotice(
+            bool projectSaved
+        )
         {
             ContentPackEditorCatalog catalog = project
                 .GetCatalogs()
@@ -1234,29 +1379,35 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .First(item => item.Name == "Officers")
                 .Records.First()
                 .GetField("EncyclopediaImagePath");
-            view.RenderValidationErrors(
-                new[]
-                {
-                    new ContentEditorValidationIssue(
-                        new ArgumentException("Artwork: Use a content-relative path."),
-                        artwork,
-                        "Use a content-relative path."
-                    ),
-                }
+            ContentEditorValidationIssue issue = new ContentEditorValidationIssue(
+                new ArgumentException("Artwork: Use a content-relative path."),
+                artwork,
+                "Use a content-relative path."
             );
+
+            view.RenderValidationErrors(new[] { issue }, projectSaved);
+
             ContentEditorValidationIssueListView list =
                 view.GetComponentInChildren<ContentEditorValidationIssueListView>(true);
+            Transform notice = list.transform.parent;
+            Button link = notice
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.name == "OpenInvalidField");
 
-            list.GetComponentsInChildren<Button>()
-                .Single(button => button.name == "OpenValidationIssue")
-                .onClick.Invoke();
-
-            Assert.IsTrue(list.gameObject.activeSelf);
-            Assert.IsTrue(
-                view.GetComponentsInChildren<Button>(true)
-                    .Single(button => button.name == "ToggleValidationErrors")
-                    .gameObject.activeSelf
+            Assert.IsFalse(list.gameObject.activeSelf);
+            Assert.IsFalse(
+                notice
+                    .GetComponentsInChildren<Button>()
+                    .Any(button => button.name == "ToggleValidationErrors")
             );
+            Assert.AreEqual(
+                projectSaved ? $"Project saved.\n{issue.Message}" : issue.Message,
+                notice.Find("Text").GetComponent<TMP_Text>().text
+            );
+
+            link.onClick.Invoke();
+
+            Assert.IsTrue(notice.gameObject.activeSelf);
             ContentEditorFieldView field = view.GetComponentsInChildren<ContentEditorFieldView>()
                 .Single(item => item.Field?.MemberName == "EncyclopediaImagePath");
             Assert.IsTrue(field.HasError);

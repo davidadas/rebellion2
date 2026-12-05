@@ -64,6 +64,7 @@ public sealed class ContentPackEditorProject : IDisposable
         || documents.Any(document => document.IsDirty);
     public bool CanUndo => history.CanUndo;
     public bool CanRedo => history.CanRedo;
+    internal int EditRevision => history.Revision;
     public string UndoDescription => history.UndoDescription;
     public string RedoDescription => history.RedoDescription;
 
@@ -318,6 +319,8 @@ public sealed class ContentPackEditorProject : IDisposable
             else
                 field.SetValue(value);
             LinkRulesOverride(field.Document);
+            if (field.Container?.Name == nameof(WindowBackgroundArtwork))
+                RefreshDefinition();
         }
     }
 

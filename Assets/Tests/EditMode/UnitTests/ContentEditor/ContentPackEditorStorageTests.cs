@@ -1027,6 +1027,34 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
+        public void Save_ApprovedDraftWithMissingArtwork_PersistsItsWorkingXml()
+        {
+            const string missingArtwork = "Pack/Assets/missing-officer-image";
+            using ContentPackEditorProject project = CreateLoadableProject();
+            ContentPackEditorDocument officers = project
+                .GetCatalogs()
+                .First(catalog => catalog.Name == "Officers")
+                .Document;
+            XDocument xml = XDocument.Parse(officers.Text);
+            xml.Descendants("Officer").First().SetElementValue("DisplayImagePath", missingArtwork);
+            project.SetDocumentText(officers, xml.ToString());
+
+            ContentPackEditorStorage.Save(project, null, allowContentErrors: true);
+
+            using ContentPackEditorProject reopened = ContentPackEditorStorage.OpenFolder(
+                project.ContentRootPath,
+                project.ProjectRootPath
+            );
+            Assert.That(
+                reopened
+                    .GetCatalogs()
+                    .Single(catalog => catalog.Document.Address == officers.Address)
+                    .Document.Text,
+                Does.Contain(missingArtwork)
+            );
+        }
+
+        [Test]
         public void Save_MalformedXml_DoesNotReplaceTarget()
         {
             ContentPackEditorProject project = ContentPackEditorStorage.Create(
@@ -1071,6 +1099,27 @@ namespace Rebellion.Tests.ContentEditor
             Assert.IsFalse(File.Exists(units.TargetPath));
         }
 
+        [TestCase("CountBuggula_Mod")]
+        [TestCase("Old-Pack_Name")]
+        public void Create_MixedCaseIdentifier_PreservesItsSpelling(string packID)
+        {
+            using ContentPackEditorProject project = ContentPackEditorStorage.Create(
+                contentRoot,
+                "base-pack",
+                packID,
+                "Existing project",
+                "1.0.0"
+            );
+
+            ContentPackEditorStorage.Save(project);
+            using ContentPackEditorProject reopened = ContentPackEditorStorage.OpenFolder(
+                contentRoot,
+                project.ProjectRootPath
+            );
+
+            Assert.AreEqual(packID, reopened.ID);
+        }
+
         [Test]
         public void Create_InvalidIdentifier_DoesNotCreatePackDirectory()
         {
@@ -1094,6 +1143,10 @@ namespace Rebellion.Tests.ContentEditor
         [TestCase("starts-")]
         [TestCase("-ends")]
         [TestCase("two--hyphens")]
+        [TestCase("../outside")]
+        [TestCase("nested/pack")]
+        [TestCase("nested\\pack")]
+        [TestCase("bad.name")]
         public void Create_StructurallyInvalidIdentifier_DoesNotCreatePackDirectory(string packID)
         {
             Assert.Throws<ArgumentException>(() =>

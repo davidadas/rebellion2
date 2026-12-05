@@ -685,7 +685,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         interfaceThemeKey = null;
         interfaceElements = Array.Empty<ContentPackEditorField[]>();
         interfaceSharedControls = Array.Empty<(Graphic, ContentEditorArtworkPlacement)>();
-        interfaceRegions = Array.Empty<(string, string, RectInt, ContentPackEditorField[])>();
+        interfaceRegions = Array.Empty<(string, string, Graphic, ContentPackEditorField[])>();
         foreach (ContentEditorArtworkEditTarget target in interfaceRegionTargets)
         {
             target.Clear();
@@ -713,6 +713,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <returns>Whether the field has a visible control in the current form.</returns>
     public bool FocusField(ContentPackEditorField field, string validationError = null)
     {
+        if (selectedRecord?.Kind == nameof(GameGenerationConfig) && field.Container != null)
+            ShowGenerationField(field);
         if (selectedPage?.InterfaceCategory != null)
             SelectInterfaceArtwork(field);
         if (IsMissionReportSection)
@@ -747,8 +749,13 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         }
         ContentEditorFieldView row = fieldViews.SingleOrDefault(item =>
             item.gameObject.activeSelf
-            && item.Field.XmlElement == field.XmlElement
-            && item.Field.XmlAttributeName == field.XmlAttributeName
+            && (
+                SameField(item.Field, field)
+                || field.XmlElement.Parent == null
+                    && field.Container != null
+                    && item.Field?.Container == field.Container
+                    && item.Field.MemberName == field.MemberName
+            )
         );
         if (row == null)
             return false;
@@ -1969,13 +1976,15 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <param name="maximumHeight">The largest useful image height for this presentation.</param>
     /// <param name="top">The top of the preview in the form.</param>
     /// <param name="left">The left edge of the preview in the form.</param>
+    /// <param name="smooth">Whether the preview should use filtered artwork.</param>
     /// <returns>The vertical space occupied by the preview and its trailing margin.</returns>
     private int RenderPreview(
         string address,
         float width,
         float maximumHeight = 280,
         int top = 0,
-        int left = 4
+        int left = 4,
+        bool smooth = false
     )
     {
         ContentPackEditorField unitImage = selectedRecord
@@ -1993,7 +2002,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         try
         {
             if (!string.IsNullOrWhiteSpace(address))
-                texture = assets.GetTexture(address);
+                texture = smooth ? assets.GetSmoothTexture(address) : assets.GetTexture(address);
         }
         catch (ArgumentException)
         {
@@ -4985,7 +4994,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         bool showWindowControls = false
     )
     {
-        ContentPackEditorRecord sector = GetInterfacePreviewSector();
+        ContentPackEditorRecord sector = GetInterfacePreviewSector(catalogs);
         ContentPackEditorRecord theme = GetInterfaceTheme();
         if (sector == null || theme == null && !showWindowControls)
         {
@@ -5657,8 +5666,19 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// Forwards one composed-preview placement gesture to the project-owning workspace.
     /// </summary>
     /// <param name="changes">The authored source coordinates produced by the drag.</param>
-    private void MoveWindowArtwork(IReadOnlyList<ContentEditorArtworkPlacementChange> changes) =>
+    private void MoveWindowArtwork(IReadOnlyList<ContentEditorArtworkPlacementChange> changes)
+    {
+        if (selectedPage?.InterfaceCategory != null)
+        {
+            int index = Array.FindIndex(
+                interfaceElements,
+                fields => changes.Any(change => fields.Any(field => SameField(field, change.Field)))
+            );
+            if (index >= 0)
+                interfaceElementIndex = index;
+        }
         ArtworkPlacementSubmitted?.Invoke(changes);
+    }
 
     /// <summary>
     /// Displays the full default-scenario main menu and presents the editable settings for its slots.
@@ -6116,11 +6136,23 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             }
             if (factionIdentity && record.Kind == "Faction")
             {
+                float previewWidth = Mathf.Min(144, width - 2 * _inspectorPadding);
+                int previewHeight = Mathf.Max(
+                    0,
+                    RenderPreview(
+                        selectedPage.ImageAddress,
+                        previewWidth,
+                        112,
+                        y + _inspectorPadding,
+                        _inspectorPadding,
+                        smooth: true
+                    ) - _previewMargin
+                );
                 y = PlaceInspectorFields(
                     group,
                     width,
                     y,
-                    Vector2.zero,
+                    new Vector2(previewWidth, previewHeight),
                     ref fieldIndex,
                     ref headingIndex
                 );
@@ -6356,6 +6388,64 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 return "Pool " + id + ": " + usage;
             }
         );
+    }
+
+    /// <summary>
+    /// Opens the setup task and collection entries containing a requested field.
+    /// </summary>
+    /// <param name="field">The nested setting to reveal.</param>
+    private void ShowGenerationField(ContentPackEditorField field)
+    {
+        XElement[] path = field
+            .Container.AncestorsAndSelf()
+            .TakeWhile(element => element != selectedRecord.Element)
+            .Reverse()
+            .ToArray();
+        var groups = ContentEditorGenerationLayout.Groups(section);
+        int task = -1;
+        for (int i = 0; i < groups.Count; i++)
+        {
+            string[] groupPath = groups[i].Path;
+            if (
+                (task < 0 || groupPath.Length > groups[task].Path.Length)
+                && groupPath.SequenceEqual(
+                    path.Take(groupPath.Length).Select(element => element.Name.LocalName)
+                )
+            )
+                task = i;
+        }
+        if (task < 0)
+            return;
+
+        string[] selectedPath = groups[task].Path;
+        bool changedTask =
+            !setupTasks.TryGetValue(section, out int previousTask) || previousTask != task;
+        setupTasks[section] = task;
+        for (int i = selectedPath.Length - 1; i + 1 < path.Length; i++)
+        {
+            XElement container = path[i];
+            Type item = ContentPackEditorFieldSchema.GetItemType(
+                ContentPackEditorFieldSchema.GetValueType(selectedRecord.Element, container)
+            );
+            if (item == null || TypeHelper.IsScalar(item))
+                continue;
+
+            ContentPackEditorCollection collection =
+                i == selectedPath.Length - 1
+                    ? project.GetCollection(selectedRecord, selectedRecord.Element, selectedPath)
+                    : project.GetCollection(
+                        selectedRecord,
+                        container.Parent,
+                        container.Name.LocalName
+                    );
+            int entry = path[i + 1].ElementsBeforeSelf().Count();
+            changedTask |=
+                !setupEntries.TryGetValue(collection.Key, out int previousEntry)
+                || previousEntry != entry;
+            setupEntries[collection.Key] = entry;
+        }
+        if (changedTask)
+            RenderFields(true);
     }
 
     /// <summary>
