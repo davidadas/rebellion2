@@ -320,69 +320,6 @@ namespace Rebellion.Game.Units
             }
         }
 
-        [PersistableIgnore]
-        public int DetectionRating
-        {
-            get => _detectionRating;
-            set => _detectionRating = value;
-        }
-
-        // Owner Info.
-        public string InitialParentInstanceID { get; set; }
-
-        /// <summary>
-        /// Gets installed non-weapon equipment in its authored order.
-        /// </summary>
-        /// <returns>The ship's installed components.</returns>
-        public IReadOnlyList<ShipComponent> GetComponents() => _components;
-
-        /// <summary>
-        /// Finds the first installed component of the requested type.
-        /// </summary>
-        /// <typeparam name="T">The component type.</typeparam>
-        /// <returns>The matching component, when installed.</returns>
-        private T GetFirstComponent<T>()
-            where T : ShipComponent
-        {
-            foreach (ShipComponent component in _components)
-                if (component is T match)
-                    return match;
-            return null;
-        }
-
-        /// <summary>
-        /// Sets the first installed component of this type.
-        /// </summary>
-        /// <typeparam name="T">The component type.</typeparam>
-        /// <param name="replacement">The component to install, or null to remove this type.</param>
-        private void SetFirstComponent<T>(T replacement)
-            where T : ShipComponent
-        {
-            if (replacement == null)
-            {
-                _components.RemoveAll(component => component is T);
-                return;
-            }
-
-            int index = _components.FindIndex(component => component is T);
-            if (index >= 0)
-                _components[index] = replacement;
-            else
-                _components.Add(replacement);
-        }
-
-        /// <summary>
-        /// Reads fallback equipment when the ship has no authored component list.
-        /// </summary>
-        /// <typeparam name="T">The component type.</typeparam>
-        /// <param name="component">The component read from a separate rating.</param>
-        private void ReadLegacyComponent<T>(T component)
-            where T : ShipComponent
-        {
-            if (!_hasAuthoredComponents && component != null)
-                SetFirstComponent(component);
-        }
-
         private bool _hasNestedHardpoints;
         private List<Hardpoint> _hardpoints = new();
 
@@ -698,6 +635,69 @@ namespace Rebellion.Game.Units
                     GravityWellGenerator = null;
                 _hasGravityWell = value;
             }
+        }
+
+        [PersistableIgnore]
+        public int DetectionRating
+        {
+            get => _detectionRating;
+            set => _detectionRating = value;
+        }
+
+        // Owner Info.
+        public string InitialParentInstanceID { get; set; }
+
+        /// <summary>
+        /// Gets installed non-weapon equipment in its authored order.
+        /// </summary>
+        /// <returns>The ship's installed components.</returns>
+        public IReadOnlyList<ShipComponent> GetComponents() => _components;
+
+        /// <summary>
+        /// Finds the first installed component of the requested type.
+        /// </summary>
+        /// <typeparam name="T">The component type.</typeparam>
+        /// <returns>The matching component, when installed.</returns>
+        private T GetFirstComponent<T>()
+            where T : ShipComponent
+        {
+            foreach (ShipComponent component in _components)
+                if (component is T match)
+                    return match;
+            return null;
+        }
+
+        /// <summary>
+        /// Sets the first installed component of this type.
+        /// </summary>
+        /// <typeparam name="T">The component type.</typeparam>
+        /// <param name="replacement">The component to install, or null to remove this type.</param>
+        private void SetFirstComponent<T>(T replacement)
+            where T : ShipComponent
+        {
+            if (replacement == null)
+            {
+                _components.RemoveAll(component => component is T);
+                return;
+            }
+
+            int index = _components.FindIndex(component => component is T);
+            if (index >= 0)
+                _components[index] = replacement;
+            else
+                _components.Add(replacement);
+        }
+
+        /// <summary>
+        /// Reads fallback equipment when the ship has no authored component list.
+        /// </summary>
+        /// <typeparam name="T">The component type.</typeparam>
+        /// <param name="component">The component read from a separate rating.</param>
+        private void ReadLegacyComponent<T>(T component)
+            where T : ShipComponent
+        {
+            if (!_hasAuthoredComponents && component != null)
+                SetFirstComponent(component);
         }
 
         /// <summary>
