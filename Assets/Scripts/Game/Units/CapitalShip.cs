@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using System.Numerics;
 using Rebellion.Game.Encyclopedia;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.ShipComponents;
@@ -166,7 +167,16 @@ namespace Rebellion.Game.Units
 
         public CapitalShipSystemDamage SystemDamage { get; set; } = new CapitalShipSystemDamage();
         public CapitalShipGeometry PhysicalGeometry { get; set; }
-        public ShipFlight Flight { get; set; }
+        public Vector3? MaximumVelocity { get; set; }
+        public ShipTurnTime TurnTimeSeconds { get; set; }
+        public float? ReverseSpeed { get; set; }
+        public float? ForwardAccelerationTimeSeconds { get; set; }
+        public float? ForwardDecelerationTimeSeconds { get; set; }
+        public float? SlideAccelerationTimeSeconds { get; set; }
+        public float? SlideDecelerationTimeSeconds { get; set; }
+        public float? SideSlipDampingSeconds { get; set; }
+        public float? RotationDampingSeconds { get; set; }
+        public float? BankingConstant { get; set; }
 
         [PersistableMember(Name = "Components")]
         [SuppressMessage("Roslynator", "RCS1213", Justification = "Used by the game serializer.")]
@@ -948,7 +958,16 @@ namespace Rebellion.Game.Units
             copy.ShieldRechargeRate = ShieldRechargeRate;
             copy._hyperdriveCount = _hyperdriveCount;
             copy.PhysicalGeometry = PhysicalGeometry?.CreateCopy();
-            copy.Flight = Flight?.CreateCopy();
+            copy.MaximumVelocity = MaximumVelocity;
+            copy.TurnTimeSeconds = TurnTimeSeconds?.CreateCopy();
+            copy.ReverseSpeed = ReverseSpeed;
+            copy.ForwardAccelerationTimeSeconds = ForwardAccelerationTimeSeconds;
+            copy.ForwardDecelerationTimeSeconds = ForwardDecelerationTimeSeconds;
+            copy.SlideAccelerationTimeSeconds = SlideAccelerationTimeSeconds;
+            copy.SlideDecelerationTimeSeconds = SlideDecelerationTimeSeconds;
+            copy.SideSlipDampingSeconds = SideSlipDampingSeconds;
+            copy.RotationDampingSeconds = RotationDampingSeconds;
+            copy.BankingConstant = BankingConstant;
             copy.FlightPaths = FlightPaths?.ConvertAll(path => path.CreateCopy());
             copy.SystemDamage = SystemDamage?.CreateCopy() ?? new CapitalShipSystemDamage();
             copy.SublightSpeed = SublightSpeed;
