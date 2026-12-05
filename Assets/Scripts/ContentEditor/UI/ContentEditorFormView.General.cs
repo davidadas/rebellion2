@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Xml.Linq;
 using Rebellion.Content;
@@ -152,11 +151,7 @@ public sealed partial class ContentEditorFormView
                                 ?? HardpointWeaponType.None
                             ).ToString()
                         );
-                        int group = Array.IndexOf(groups, mount.Element.Parent);
-                        string label = $"{index + 1}. {name}";
-                        return group < 0
-                            ? $"{label} · Independent"
-                            : $"{label} · Group {group + 1}";
+                        return $"{index + 1}. {name}";
                     }
                 )
                 .ToArray(),

@@ -913,19 +913,19 @@ public static class ContentPackEditorPrefabBuilder
         ContentEditorFiringArc editor = panel.gameObject.AddComponent<ContentEditorFiringArc>();
         TextMeshProUGUI heading = Label("FiringArcHeading", panel, "Firing arcs", 17);
         heading.fontStyle = FontStyles.Bold;
-        Row(heading.rectTransform, 0, 28, right: 215);
+        Row(heading.rectTransform, 0, 28, right: 180);
 
         Button options = PlainButton("FiringArcOptions", panel, "Details");
         RectTransform optionsRect = (RectTransform)options.transform;
         optionsRect.anchorMin = optionsRect.anchorMax = optionsRect.pivot = Vector2.one;
         optionsRect.anchoredPosition = Vector2.zero;
-        optionsRect.sizeDelta = new Vector2(86, 28);
+        optionsRect.sizeDelta = new Vector2(92, 28);
 
         Button reset = PlainButton("ResetFiringArc", panel, "Reset arc");
         RectTransform resetRect = (RectTransform)reset.transform;
         resetRect.anchorMin = resetRect.anchorMax = resetRect.pivot = Vector2.one;
-        resetRect.anchoredPosition = new Vector2(-94, 0);
-        resetRect.sizeDelta = new Vector2(120, 28);
+        resetRect.anchoredPosition = new Vector2(-100, 0);
+        resetRect.sizeDelta = new Vector2(72, 28);
 
         TMP_Dropdown region = Dropdown("FiringArcRegion", panel);
         Row(region.GetComponent<RectTransform>(), 34, 32);

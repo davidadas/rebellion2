@@ -89,7 +89,7 @@ namespace Rebellion.Tests.ContentEditor.UI
 
             TMP_Dropdown groups = controls[1].GetComponentInChildren<TMP_Dropdown>();
             groups.value = groups.options.FindIndex(option => option.text == "New firing group");
-            Assert.That(picker.options[picker.value].text, Does.EndWith("Group 1"));
+            Assert.That(groups.options[groups.value].text, Is.EqualTo("Group 1"));
             Assert.AreEqual("HardpointGroup", added.Parent.Name.LocalName);
 
             mounts
