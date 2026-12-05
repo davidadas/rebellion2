@@ -72,6 +72,10 @@ namespace Rebellion.Game.ShipComponents
         public Vector3 Center { get; set; }
         public Vector3 Size { get; set; }
 
+        /// <summary>
+        /// Copies the component's local bounds.
+        /// </summary>
+        /// <returns>The independent copy.</returns>
         internal ComponentBounds CreateCopy() => (ComponentBounds)MemberwiseClone();
     }
 

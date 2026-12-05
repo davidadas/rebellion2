@@ -355,6 +355,18 @@ namespace Rebellion.Game.Combat
         }
 
         /// <summary>
+        /// Gets whether the detached ship carries a weapon with its own aiming angles.
+        /// </summary>
+        internal bool HasCustomWeaponAim
+        {
+            get
+            {
+                _batteries ??= CreateBatteries();
+                return _hasCustomWeaponAim;
+            }
+        }
+
+        /// <summary>
         /// Creates a battle unit for deserialization.
         /// </summary>
         public CombatUnit() { }
@@ -410,18 +422,6 @@ namespace Rebellion.Game.Combat
         /// <returns>The mounts that share that battery's recharge.</returns>
         internal IReadOnlyList<Hardpoint> GetBatteryHardpoints(TacticalWeaponArc arc) =>
             (uint)arc < 4 && GetBattery(arc) is { } mounts ? mounts : Array.Empty<Hardpoint>();
-
-        /// <summary>
-        /// Gets whether the detached ship carries a weapon with its own aiming angles.
-        /// </summary>
-        internal bool HasCustomWeaponAim
-        {
-            get
-            {
-                _batteries ??= CreateBatteries();
-                return _hasCustomWeaponAim;
-            }
-        }
 
         /// <summary>
         /// Gets the detached mounts indexed for one tactical recharge battery.
