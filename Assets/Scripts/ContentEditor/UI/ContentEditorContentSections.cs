@@ -255,12 +255,38 @@ internal static class ContentEditorContentSections
                 "0"
             );
         }
+        string[] impactSection = weaponSection.Append("Impact").ToArray();
         Add(
             projectile,
             typeof(ProjectileData),
-            nameof(ProjectileData.ImpactSound),
-            weaponSection,
-            ""
+            nameof(ProjectileData.ShieldImpactSound),
+            impactSection,
+            "",
+            "Shield sound"
+        );
+        Add(
+            projectile,
+            typeof(ProjectileData),
+            nameof(ProjectileData.HullImpactSound),
+            impactSection,
+            "",
+            "Hull sound"
+        );
+        Add(
+            projectile,
+            typeof(ProjectileData),
+            nameof(ProjectileData.ShieldImpactEffect),
+            impactSection,
+            "",
+            "Shield effect"
+        );
+        Add(
+            projectile,
+            typeof(ProjectileData),
+            nameof(ProjectileData.HullImpactEffect),
+            impactSection,
+            "",
+            "Hull effect"
         );
         return fields;
 

@@ -8,7 +8,6 @@ using System.Xml.Linq;
 using System.Xml.Schema;
 using Rebellion.Content;
 using Rebellion.Game;
-using Rebellion.Game.Galaxy;
 using Rebellion.Game.GameEvents;
 using Rebellion.Game.Messages;
 using Rebellion.Game.ShipComponents;
@@ -536,14 +535,6 @@ public sealed class ContentPackEditorProject : IDisposable
     }
 
     /// <summary>
-    /// Replaces the ship's primary model asset in one edit.
-    /// </summary>
-    /// <param name="ship">The ship being edited.</param>
-    /// <param name="address">The imported model address.</param>
-    internal void SetUnitModel(ContentPackEditorRecord ship, string address) =>
-        SetField(ship.GetShipModelPath(), address);
-
-    /// <summary>
     /// Applies a scalar-list edit as one reversible project operation.
     /// </summary>
     /// <param name="field">The project-owned collection.</param>
@@ -746,19 +737,29 @@ public sealed class ContentPackEditorProject : IDisposable
             return GetTraitOptions();
         if (field.IsIdentity)
             return null;
-        if (
-            field.Record.Kind == nameof(Planet)
-            && field.MemberName == nameof(Planet.BattleAppearance)
-        )
-            return GetBattleAppearanceOptions();
         if (field.Record.Kind == nameof(CapitalShip) && field.Group == "Hardpoints")
         {
             if (
                 field.MemberName
                 is nameof(WeaponData.FiringSound)
-                    or nameof(ProjectileData.ImpactSound)
+                    or nameof(ProjectileData.ShieldImpactSound)
+                    or nameof(ProjectileData.HullImpactSound)
             )
-                return GetCombatSoundOptions();
+                return GetCombatPresentationOptions(
+                    nameof(SpaceCombatTheme.SoundEffects),
+                    "Cue",
+                    nameof(TacticalCombatCue.Name)
+                );
+            if (
+                field.MemberName
+                is nameof(ProjectileData.ShieldImpactEffect)
+                    or nameof(ProjectileData.HullImpactEffect)
+            )
+                return GetCombatPresentationOptions(
+                    nameof(SpaceCombatTheme.Effects),
+                    "Effect",
+                    nameof(TacticalCombatEffectDefinition.EffectID)
+                );
             if (field.MemberName == nameof(ProjectileData.DeliveryMode))
                 return field
                     .Choices.Prepend(string.Empty)
@@ -884,59 +885,29 @@ public sealed class ContentPackEditorProject : IDisposable
     }
 
     /// <summary>
-    /// Lists the battle appearances defined by the working pack's Neutral theme.
+    /// Lists named sounds or visual effects in the effective Neutral theme.
     /// </summary>
-    /// <returns>Appearance keys and the labels shown in the planet editor.</returns>
-    private IReadOnlyDictionary<string, string> GetBattleAppearanceOptions()
+    /// <param name="collection">The theme collection holding the assets.</param>
+    /// <param name="item">The serialized element name of an entry.</param>
+    /// <param name="identity">The attribute identifying the asset.</param>
+    /// <returns>Asset names and display captions, including the automatic choice.</returns>
+    private IReadOnlyDictionary<string, string> GetCombatPresentationOptions(
+        string collection,
+        string item,
+        string identity
+    )
     {
-        XElement appearances = ContentEditorPresentation
+        XElement entries = ContentEditorPresentation
             .GetNeutralThemeRecord(GetCatalogs())
             ?.Element.Element(nameof(FactionTheme.SpaceCombat))
-            ?.Element(nameof(SpaceCombatTheme.PlanetAppearances));
-        Dictionary<string, string> options = new(StringComparer.Ordinal)
-        {
-            [string.Empty] = "Default starfield",
-        };
-        foreach (
-            string key in (appearances?.Elements("Entry") ?? Enumerable.Empty<XElement>())
-                .Select(entry => (string)entry.Element("Key"))
-                .Where(key => !string.IsNullOrWhiteSpace(key))
-                .OrderBy(key => key, StringComparer.Ordinal)
-        )
-            options.TryAdd(key, ContentPackEditorField.FormatName(key.Replace('-', ' ')));
-        return options;
-    }
-
-    /// <summary>
-    /// Returns the effective Neutral theme's combat cue names and stock aliases.
-    /// </summary>
-    /// <returns>Cue names paired with the labels shown in the hardpoint editor.</returns>
-    private IReadOnlyDictionary<string, string> GetCombatSoundOptions()
-    {
-        XElement cues = ContentEditorPresentation
-            .GetNeutralThemeRecord(GetCatalogs())
-            ?.Element.Element(nameof(FactionTheme.SpaceCombat))
-            ?.Element(nameof(SpaceCombatTheme.Cues));
+            ?.Element(collection);
         var names = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             [string.Empty] = "Automatic",
         };
         foreach (
-            string name in (cues?.Elements("Cue") ?? Enumerable.Empty<XElement>())
-                .SelectMany(cue =>
-                    new[]
-                    {
-                        (string)cue.Element(nameof(TacticalCombatCue.Name)),
-                        int.TryParse(
-                            (string)cue.Element(nameof(TacticalCombatCue.MessageID)),
-                            NumberStyles.Integer,
-                            CultureInfo.InvariantCulture,
-                            out int id
-                        )
-                            ? Enum.GetName(typeof(TacticalCombatSound), id)
-                            : null,
-                    }
-                )
+            string name in (entries?.Elements(item) ?? Enumerable.Empty<XElement>())
+                .Select(element => (string)element.Attribute(identity))
                 .Where(name => !string.IsNullOrWhiteSpace(name))
                 .Select(name => name.Trim())
                 .OrderBy(name => name, StringComparer.Ordinal)

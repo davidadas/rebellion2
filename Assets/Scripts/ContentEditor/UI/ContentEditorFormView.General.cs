@@ -111,7 +111,11 @@ public sealed partial class ContentEditorFormView
         }
         else
             ReturnModelViewerToForm();
-        int viewerBottom = RenderModelCard(GetModelFields(), modelBounds, editingHardpoints: true);
+        var modelFields = GetModelFields();
+        ContentPackEditorField model =
+            modelFields.FirstOrDefault(field => !string.IsNullOrWhiteSpace(field.Value))
+            ?? modelFields.FirstOrDefault();
+        int viewerBottom = RenderModelCard(model, modelBounds, editingHardpoints: true);
         string battlefieldBackground = ContentEditorPresentation
             .GetNeutralThemeRecord(catalogs)
             ?.Element.Element(nameof(FactionTheme.SpaceCombat))

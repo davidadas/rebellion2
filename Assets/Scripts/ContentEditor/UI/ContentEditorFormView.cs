@@ -23,6 +23,13 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     private const string _defaultFactionArtworkCategory = "Planet sector";
     private const int _inspectorPadding = 16;
     private const int _previewMargin = 20;
+    private static readonly string[] _modelDetailLevels =
+    {
+        nameof(ShipModel.Near),
+        nameof(ShipModel.Middle),
+        nameof(ShipModel.Far),
+    };
+    private int selectedModelDetail;
 
     [SerializeField]
     private GameObject previewPane;
@@ -539,6 +546,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             || sectionName != section
         )
             ContentEditorArtworkEditTarget.Select(null);
+        if (value != project || record?.Key != selectedRecord?.Key)
+            selectedModelDetail = 0;
         if (record != selectedRecord)
         {
             selectedHardpoint = null;
@@ -584,7 +593,12 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     public IReadOnlyList<ContentPackEditorField> GetOverriddenFields()
     {
         if (section == ContentEditorContentSections.ModelSection)
-            return GetModelFields().Where(field => field.CanResetToDefault).ToArray();
+            return GetModelFields()
+                .Concat(
+                    fieldViews.Where(view => view.gameObject.activeSelf).Select(view => view.Field)
+                )
+                .Where(field => field?.CanResetToDefault == true)
+                .ToArray();
 
         IEnumerable<ContentPackEditorField> fields = fieldViews
             .Where(view => view.gameObject.activeSelf && view.Field != null)
@@ -857,6 +871,17 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <param name="index">The entry selected in the standard dropdown.</param>
     private void SelectCollectionItem(int index)
     {
+        if (section == ContentEditorContentSections.ModelSection)
+        {
+            if (Commit())
+            {
+                selectedModelDetail = index;
+                RenderFields(false);
+            }
+            else
+                collectionDropdown.SetValueWithoutNotify(selectedModelDetail);
+            return;
+        }
         if (IsMissionReportSection)
         {
             IReadOnlyList<ContentEditorMissionReport> reports = ActiveMissionPage.MissionReports;
@@ -1666,7 +1691,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <returns>The fields available to the model inspector.</returns>
     private IReadOnlyList<ContentPackEditorField> GetModelFields() =>
         selectedRecord?.Kind is "CapitalShip" or "Starfighter"
-            ? new[] { selectedRecord.GetShipModelPath() }
+            ? _modelDetailLevels.Select(selectedRecord.GetShipModelPath).ToArray()
             : Array.Empty<ContentPackEditorField>();
 
     /// <summary>
@@ -1686,32 +1711,61 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         }
 
         modelPreview.ClearHardpoints();
-        fieldScroll.SetContentHeight(
-            RenderModelCard(
-                fields,
-                new RectInt(
-                    0,
-                    6,
-                    Mathf.FloorToInt(fieldScroll.ScrollArea.ViewportWidth),
-                    Mathf.FloorToInt(fieldScroll.ScrollArea.ViewportHeight) - 6
-                ),
-                editingHardpoints: false
-            ),
-            resetScroll
+        ContentPackEditorField model = fields[selectedModelDetail];
+        ContentPackEditorField sprites =
+            selectedRecord.Kind == nameof(Starfighter) && string.IsNullOrWhiteSpace(model.Value)
+                ? selectedRecord.GetShipSpritePaths(_modelDetailLevels[selectedModelDetail])
+                : null;
+        int width = Mathf.FloorToInt(fieldScroll.ScrollArea.ViewportWidth);
+        int height = Mathf.FloorToInt(fieldScroll.ScrollArea.ViewportHeight);
+        int bottom = RenderModelCard(
+            model,
+            new RectInt(0, 6, width, height - 6),
+            editingHardpoints: false,
+            sprites
         );
+
+        collectionDropdown.gameObject.SetActive(true);
+        collectionDropdown.transform.SetAsLastSibling();
+        collectionDropdown.ClearOptions();
+        collectionDropdown.AddOptions(
+            new List<string> { "Near detail", "Middle detail", "Far detail" }
+        );
+        collectionDropdown.SetValueWithoutNotify(selectedModelDetail);
+        collectionDropdown.RefreshShownValue();
+        int selectorWidth = Mathf.Min(128, Mathf.Max(1, (width - 32) / 2));
+        UILayout.SetSourceRect(
+            (RectTransform)collectionDropdown.transform,
+            width - 20 - selectorWidth,
+            20,
+            selectorWidth,
+            26
+        );
+
+        int fieldCount = 0;
+        if (sprites != null)
+        {
+            bottom += 6;
+            bottom += PlaceField(sprites, fieldCount++, 16, bottom, width - 32, 120) + 8;
+        }
+        foreach (ContentEditorFieldView field in fieldViews.Skip(fieldCount))
+            field.Clear();
+        fieldScroll.SetContentHeight(bottom, resetScroll);
     }
 
     /// <summary>
     /// Places the common viewer above the model or hardpoint controls.
     /// </summary>
-    /// <param name="fields">The editable fields to display.</param>
+    /// <param name="model">The chosen model detail field.</param>
     /// <param name="bounds">The model card's position and dimensions.</param>
     /// <param name="editingHardpoints">Whether placement and arc controls are available.</param>
+    /// <param name="sprites">Optional sprite artwork for the selected fighter detail.</param>
     /// <returns>The position below the model card.</returns>
     private int RenderModelCard(
-        IReadOnlyList<ContentPackEditorField> fields,
+        ContentPackEditorField model,
         RectInt bounds,
-        bool editingHardpoints
+        bool editingHardpoints,
+        ContentPackEditorField sprites = null
     )
     {
         const int left = 4;
@@ -1730,10 +1784,24 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         int drawHeight = stackDraw ? actionHeight + 6 : 0;
         int cardChromeHeight =
             2 * inset + headerHeight + gap + actionHeight + drawHeight + helpHeight;
-        ContentPackEditorField model = fields.FirstOrDefault();
         string address = string.IsNullOrWhiteSpace(model?.Value)
             ? null
             : model.GetMediaAddress(model.Value);
+        string spriteAddress = sprites?.Values.FirstOrDefault(path =>
+            !string.IsNullOrWhiteSpace(path)
+        );
+        Texture2D fighterSprite = null;
+        if (spriteAddress != null)
+        {
+            try
+            {
+                fighterSprite = assets?.GetTexture(sprites.GetMediaAddress(spriteAddress));
+            }
+            catch (ArgumentException)
+            {
+                // Leave the asset controls available to repair the address.
+            }
+        }
         string authoredScale = (string)
             model
                 ?.Record.Element.Element(nameof(CapitalShip.Model))
@@ -1754,7 +1822,9 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         int previewWidth = (int)width - 2 * inset;
         int previewHeight =
             address == null
-                ? 108
+                ? fighterSprite == null
+                    ? 108
+                    : 180
                 : Mathf.Max(
                     editingHardpoints ? 180 : 144,
                     bounds.height - bottom - cardChromeHeight
@@ -1764,9 +1834,19 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         modelFileName.gameObject.SetActive(true);
         modelCard.SetChildRect(
             modelFileName.rectTransform,
-            new Rect(inset, inset, previewWidth, titleHeight)
+            new Rect(
+                inset,
+                inset,
+                editingHardpoints
+                    ? previewWidth
+                    : Mathf.Max(1, previewWidth - Mathf.Min(138, previewWidth / 2 + 10)),
+                titleHeight
+            )
         );
-        modelFileName.text = address == null ? "No model assigned" : GetModelFileName(address);
+        modelFileName.text =
+            address != null ? GetModelFileName(address)
+            : spriteAddress != null ? GetModelFileName(spriteAddress)
+            : "No model assigned";
         int previewTop = inset + headerHeight;
         modelCard.SetChildRect(
             modelViewport,
@@ -1791,9 +1871,24 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
 
         Texture texture = modelPreview.Texture;
         bool ready = texture != null;
-        modelImage.texture = texture;
-        modelImage.enabled = ready;
-        modelStatus.gameObject.SetActive(!ready);
+        modelImage.texture = texture ?? fighterSprite;
+        modelImage.enabled = modelImage.texture != null;
+        modelImage.raycastTarget = ready;
+        RectTransform imageRect = modelImage.rectTransform;
+        bool showSprite = !ready && fighterSprite != null;
+        imageRect.anchorMin = showSprite ? Vector2.one * 0.5f : Vector2.zero;
+        imageRect.anchorMax = showSprite ? Vector2.one * 0.5f : Vector2.one;
+        imageRect.anchoredPosition = Vector2.zero;
+        float spriteScale = showSprite
+            ? Mathf.Min(
+                (float)previewWidth / fighterSprite.width,
+                (float)previewHeight / fighterSprite.height
+            ) * 0.85f
+            : 0;
+        imageRect.sizeDelta = showSprite
+            ? new Vector2(fighterSprite.width, fighterSprite.height) * spriteScale
+            : Vector2.zero;
+        modelStatus.gameObject.SetActive(!modelImage.enabled);
         modelStatus.text =
             address == null
                 ? editingHardpoints
@@ -1907,7 +2002,12 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             modelPreview.ToggleHullPlacement();
             return;
         }
-        if (GetModelFields().FirstOrDefault() is { } model)
+        IReadOnlyList<ContentPackEditorField> fields = GetModelFields();
+        ContentPackEditorField model =
+            section == ContentEditorContentSections.ModelSection
+                ? fields.ElementAtOrDefault(selectedModelDetail)
+                : fields.FirstOrDefault();
+        if (model != null)
             RequestImport(model);
     }
 

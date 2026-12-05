@@ -507,7 +507,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void Render_PlanetGeneral_ShowsOnlyTheMapImageSelectorBesideItsMapProperties()
+        public void Render_PlanetGeneral_ShowsMapAndCombatImageSelectorsBesideMapProperties()
         {
             ContentPackEditorRecord planet = project
                 .GetCatalogs()
@@ -520,17 +520,14 @@ namespace Rebellion.Tests.ContentEditor.UI
 
             ContentEditorFieldView[] fields =
                 view.GetComponentsInChildren<ContentEditorFieldView>();
-            Assert.IsTrue(fields.Any(field => field.Field.MemberName == "PlanetIconPath"));
+            Assert.IsTrue(fields.Any(field => field.Field.MemberName == "SpaceCombatImagePath"));
             Assert.IsFalse(fields.Any(field => field.Field.MemberName == "EncyclopediaImagePath"));
             Assert.IsTrue(fields.Any(field => field.Field.MemberName == "PositionX"));
             Assert.IsTrue(
                 fields
-                    .Where(field => ContentEditorPlanetArtwork.IsImageField(field.Field))
-                    .All(field =>
-                        field
-                            .GetComponentInChildren<TMP_Dropdown>()
-                            .options.Any(option => option.image != null)
-                    )
+                    .Single(field => field.Field.MemberName == "PlanetIconPath")
+                    .GetComponentInChildren<TMP_Dropdown>()
+                    .options.Any(option => option.image != null)
             );
             RenderSection("Encyclopedia");
             fields = view.GetComponentsInChildren<ContentEditorFieldView>();
@@ -2350,6 +2347,34 @@ namespace Rebellion.Tests.ContentEditor.UI
                 damage.textViewport.rect.width,
                 damage.textComponent.GetPreferredValues(damage.text).x
             );
+        }
+
+        [Test]
+        public void Render_ModelDetail_ImportsIntoTheSelectedLevel()
+        {
+            SelectRecord(
+                project
+                    .GetCatalogs()
+                    .First(catalog => catalog.Name == "Capital ships")
+                    .Records.First()
+            );
+            RenderSection(ContentEditorContentSections.ModelSection);
+            TMP_Dropdown detail = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(dropdown => dropdown.name == "CollectionSelection");
+            CollectionAssert.AreEqual(
+                new[] { "Near detail", "Middle detail", "Far detail" },
+                detail.options.Select(option => option.text)
+            );
+            detail.value = 2;
+            ContentPackEditorField requested = null;
+            view.ImportRequested += field => requested = field;
+
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "ChangeModel")
+                .onClick.Invoke();
+
+            Assert.AreEqual("Far", requested?.Container?.Name.LocalName);
+            Assert.AreEqual("ModelPath", requested?.MemberName);
         }
 
         [TestCase(1250, true)]

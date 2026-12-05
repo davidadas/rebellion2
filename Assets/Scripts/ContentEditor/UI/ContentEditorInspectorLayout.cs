@@ -55,11 +55,7 @@ internal static class ContentEditorInspectorLayout
             fields.AddRange(ContentEditorUnitAudio.GetFields(record));
         }
         if (record.Kind == nameof(Planet))
-            foreach (
-                string member in ContentEditorPlanetArtwork.Members.Append(
-                    nameof(Planet.BattleAppearance)
-                )
-            )
+            foreach (string member in ContentEditorPlanetArtwork.Members)
                 if (!fields.Any(field => field.MemberName == member))
                     fields.Add(record.GetField(member));
         if (record.Kind == "ContentPack")
@@ -254,7 +250,8 @@ internal static class ContentEditorInspectorLayout
                         or nameof(ProjectileData.EffectDurationSeconds)
                         or nameof(ProjectileData.ColorHex)
                         or nameof(ProjectileData.DamageMultiplierByTarget)
-                        or nameof(ProjectileData.ImpactSound)
+                        or nameof(ProjectileData.ShieldImpactSound)
+                        or nameof(ProjectileData.HullImpactSound)
                         or nameof(ProjectileData.ShieldImpactEffect)
                         or nameof(ProjectileData.HullImpactEffect);
 

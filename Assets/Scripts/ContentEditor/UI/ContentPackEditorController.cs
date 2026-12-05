@@ -779,7 +779,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
                     ContentPackEditorStorage.ReplaceAsset(project, source, field);
                 else
                     address = ContentPackEditorStorage.ImportAsset(project, source, field);
-                project.SetUnitModel(field.Record, address);
+                project.SetField(field, address);
             }
             OpenProject(project);
             return;

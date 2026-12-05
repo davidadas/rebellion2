@@ -414,7 +414,12 @@ internal static class ContentPackEditorFieldMetadata
     internal static string GetCaption(ContentPackEditorField field, string fallback)
     {
         if (ContentEditorPlanetArtwork.IsImageField(field))
-            return field.MemberName == "PlanetIconPath" ? "Map image" : "Encyclopedia image";
+            return field.MemberName switch
+            {
+                "PlanetIconPath" => "Map image",
+                "SpaceCombatImagePath" => "Space combat image",
+                _ => "Encyclopedia image",
+            };
         if (IsAIDecisionInterval(field))
             return "Decision interval (ticks)";
         if (
@@ -649,11 +654,8 @@ internal static class ContentPackEditorFieldMetadata
     /// <returns>The supported media category.</returns>
     internal static bool IsShipModelPath(ContentPackEditorField field) =>
         field.Record.Kind is "CapitalShip" or "Starfighter"
-        && (field.Group == "Model" || field.Container?.Name == "Model")
-        && (
-            field.MemberName == nameof(ShipModel.Paths)
-            || field.MemberName == "String" && field.Container?.Name == nameof(ShipModel.Paths)
-        );
+        && field.ContainerType == typeof(ShipModelDetail)
+        && field.MemberName == nameof(ShipModelDetail.ModelPath);
 
     /// <summary>
     /// Identifies the asset picker appropriate for an authored value.
@@ -664,7 +666,11 @@ internal static class ContentPackEditorFieldMetadata
     {
         if (IsShipModelPath(field))
             return ContentPackEditorMediaType.Model;
-        if (IsMapMarker(field))
+        if (
+            IsMapMarker(field)
+            || field.ContainerType == typeof(ShipModelDetail)
+                && field.MemberName == nameof(ShipModelDetail.SpritePaths)
+        )
             return ContentPackEditorMediaType.Image;
 
         string ancestry = string.Join(

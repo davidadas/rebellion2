@@ -86,14 +86,14 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .Records.Single()
                 .Element.Add(
                     XElement.Parse(
-                        "<Model><Paths><String>Pack/Assets/ship</String></Paths></Model>"
+                        "<Model><Near><ModelPath>Pack/Assets/ship</ModelPath></Near></Model>"
                     )
                 );
             fighters
                 .Records.Single()
                 .Element.Add(
                     XElement.Parse(
-                        "<Model><Paths><String>Pack/Assets/fighter</String></Paths></Model>"
+                        "<Model><Near><ModelPath>Pack/Assets/fighter</ModelPath></Near></Model>"
                     )
                 );
             ContentEditorNavigation navigation = new();

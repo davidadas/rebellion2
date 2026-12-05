@@ -2364,7 +2364,7 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
-        public void GetReferenceOptions_BattleAppearance_ShowsTheNeutralThemeChoices()
+        public void GetFields_SpaceCombatImage_UsesThePlanetImagePicker()
         {
             using ContentPackEditorProject project = CreateSpaceCombatProject();
             ContentPackEditorRecord planet = project
@@ -2375,20 +2375,28 @@ namespace Rebellion.Tests.ContentEditor
                 .First();
             ContentPackEditorField field = ContentEditorInspectorLayout
                 .GetFields(planet)
-                .Single(item => item.MemberName == nameof(Planet.BattleAppearance));
+                .Single(item => item.MemberName == nameof(Planet.SpaceCombatImagePath));
             string before = field.Document.Text;
 
-            var options = project.GetReferenceOptions(field);
+            var options = ContentEditorPlanetArtwork.GetChoices(project, field);
 
             Assert.That(field.Value, Is.Null.Or.Empty);
-            Assert.That(options["pearled"], Is.EqualTo("Pearled"));
-            Assert.That(options[string.Empty], Is.EqualTo("Default starfield"));
+            Assert.That(field.MediaType, Is.EqualTo(ContentPackEditorMediaType.Image));
+            Assert.That(field.Caption, Is.EqualTo("Space combat image"));
+            Assert.That(options[string.Empty], Is.EqualTo("No image"));
             Assert.That(field.Document.Text, Is.EqualTo(before));
             Assert.That(project.IsDirty, Is.False);
         }
 
-        [Test]
-        public void GetReferenceOptions_HardpointSounds_UsesNamedAndNumberedNeutralCues()
+        [TestCase(nameof(WeaponData.FiringSound), "broadside")]
+        [TestCase(nameof(ProjectileData.ShieldImpactSound), "IonHullHit")]
+        [TestCase(nameof(ProjectileData.HullImpactSound), "IonHullHit")]
+        [TestCase(nameof(ProjectileData.ShieldImpactEffect), "customImpact")]
+        [TestCase(nameof(ProjectileData.HullImpactEffect), "customImpact")]
+        public void GetReferenceOptions_HardpointPresentation_UsesNamedNeutralAssets(
+            string member,
+            string choice
+        )
         {
             using ContentPackEditorProject project = CreateSpaceCombatProject();
             ContentPackEditorRecord ship = project
@@ -2398,12 +2406,11 @@ namespace Rebellion.Tests.ContentEditor
             var mount = ContentEditorContentSections.ReadShipHardpoints(ship).First();
             ContentPackEditorField field = ContentEditorContentSections
                 .HardpointFields(ship, mount.Element, mount.Component)
-                .Single(item => item.MemberName == nameof(WeaponData.FiringSound));
+                .Single(item => item.MemberName == member);
 
             var options = project.GetReferenceOptions(field);
 
-            Assert.That(options.Keys, Does.Contain("broadside"));
-            Assert.That(options.Keys, Does.Contain("IonHullHit"));
+            Assert.That(options.Keys, Does.Contain(choice));
             Assert.That(options.Keys, Does.Contain(string.Empty));
             Assert.That(project.IsDirty, Is.False);
         }
@@ -2648,7 +2655,7 @@ namespace Rebellion.Tests.ContentEditor
             );
 
         /// <summary>
-        /// Opens an inherited fixture pack with battle appearances and sound cues on Neutral.
+        /// Opens an inherited fixture pack with named combat sounds and effects on Neutral.
         /// </summary>
         /// <returns>The editable working project.</returns>
         private ContentPackEditorProject CreateSpaceCombatProject()
@@ -2657,12 +2664,10 @@ namespace Rebellion.Tests.ContentEditor
             WriteFixtureFile(
                 "Shared/Strategy/UI/Neutral/theme.xml",
                 "<FactionThemes><FactionTheme><FactionInstanceID>DEFAULT</FactionInstanceID>"
-                    + "<SpaceCombat><PlanetAppearances>"
-                    + "<Entry><Key>pearled</Key><Value><PlanetBattleAppearance /></Value></Entry>"
-                    + "</PlanetAppearances><Cues>"
-                    + "<Cue><Name>broadside</Name><Variants><Clip>Application/Audio/tone</Clip></Variants></Cue>"
-                    + "<Cue><MessageID>19</MessageID><Variants><Clip>Application/Audio/tone</Clip></Variants></Cue>"
-                    + "</Cues></SpaceCombat></FactionTheme></FactionThemes>"
+                    + "<SpaceCombat><Effects><Effect EffectID=\"customImpact\" /></Effects><SoundEffects>"
+                    + "<Cue Name=\"broadside\"><Paths><Path>Application/Audio/tone</Path></Paths></Cue>"
+                    + "<Cue Name=\"IonHullHit\"><Paths><Path>Application/Audio/tone</Path></Paths></Cue>"
+                    + "</SoundEffects></SpaceCombat></FactionTheme></FactionThemes>"
             );
             return ContentPackEditorStorage.Create(
                 contentRoot,

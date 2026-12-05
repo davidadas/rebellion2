@@ -83,32 +83,63 @@ public sealed class ContentPackEditorRecord
         ?? Enumerable.Empty<XElement>();
 
     /// <summary>
-    /// Gets the first model path on the ship without changing its other detail levels.
+    /// Gets the GLB address for an explicit detail level.
     /// </summary>
-    /// <returns>The editable primary model address.</returns>
-    internal ContentPackEditorField GetShipModelPath()
+    /// <param name="level">The serialized detail level.</param>
+    /// <returns>The editable model path.</returns>
+    internal ContentPackEditorField GetShipModelPath(string level = nameof(ShipModel.Near)) =>
+        GetShipDetailField(level, nameof(ShipModelDetail.ModelPath), "Ship model", typeof(string));
+
+    /// <summary>
+    /// Gets the ordered fighter images for an explicit detail level.
+    /// </summary>
+    /// <param name="level">The serialized detail level.</param>
+    /// <returns>The editable list of sprite paths.</returns>
+    internal ContentPackEditorField GetShipSpritePaths(string level) =>
+        GetShipDetailField(
+            level,
+            nameof(ShipModelDetail.SpritePaths),
+            "Squadron sprites",
+            typeof(List<string>)
+        );
+
+    /// <summary>
+    /// Binds a ship detail field and creates its XML parents when a value is authored.
+    /// </summary>
+    /// <param name="level">The serialized detail level.</param>
+    /// <param name="member">The authored member within that level.</param>
+    /// <param name="caption">The field's editor caption.</param>
+    /// <param name="fieldType">The declared type of the authored value.</param>
+    /// <returns>The editable detail field.</returns>
+    private ContentPackEditorField GetShipDetailField(
+        string level,
+        string member,
+        string caption,
+        Type fieldType
+    )
     {
         XElement model =
             Element.Element(nameof(CapitalShip.Model)) ?? new XElement(nameof(CapitalShip.Model));
-        XElement paths =
-            model.Element(nameof(ShipModel.Paths)) ?? new XElement(nameof(ShipModel.Paths));
-        XElement path = paths.Elements("String").FirstOrDefault() ?? new XElement("String");
+        XElement detail = model.Element(level) ?? new XElement(level);
+        XElement value = detail.Element(member) ?? new XElement(member);
         return new ContentPackEditorField(
             this,
-            path,
-            "Ship model",
+            value,
+            caption,
             attach: () =>
             {
                 if (model.Parent == null)
                     Element.Add(model);
-                if (paths.Parent == null)
-                    model.Add(paths);
-                if (path.Parent == null)
-                    paths.AddFirst(path);
+                if (detail.Parent == null)
+                    model.Add(detail);
+                if (value.Parent == null)
+                    detail.Add(value);
             },
-            valueTypeOverride: typeof(string),
+            valueTypeOverride: fieldType,
+            itemNameOverride: member == nameof(ShipModelDetail.SpritePaths) ? "String" : null,
             groupOverride: nameof(CapitalShip.Model),
-            parentOverride: paths
+            parentOverride: detail,
+            containerTypeOverride: typeof(ShipModelDetail)
         );
     }
 
