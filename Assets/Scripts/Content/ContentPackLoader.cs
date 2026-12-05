@@ -1003,10 +1003,8 @@ public static class ContentPackLoader
             )
         )
             themes.AddRange(
-                DeserializeGameData<FactionThemes>(
-                    presentationResolver,
-                    path,
-                    nameof(FactionThemes)
+                FactionThemes.Read(
+                    ContentXmlOverrides.Load(presentationResolver, _packAddressPrefix + path)
                 )
             );
         if (themes.Count(theme => FactionThemes.IsNeutral(theme.FactionInstanceID)) != 1)

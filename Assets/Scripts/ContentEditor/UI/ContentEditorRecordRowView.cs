@@ -29,6 +29,7 @@ public sealed class ContentEditorRecordRowView : SelectableListRowView
     private Action<ContentEditorTreeNode> expandRequested;
     private ContentAssets thumbnailAssets;
     private string thumbnailAddress;
+    private bool smoothThumbnail;
     private float indent;
     private bool bound;
     public ContentEditorTreeNode Node { get; private set; }
@@ -110,6 +111,7 @@ public sealed class ContentEditorRecordRowView : SelectableListRowView
         ((RectTransform)disclosureButton.transform).anchoredPosition = new Vector2(indent, -3);
         disclosure.rectTransform.localRotation = Quaternion.Euler(0, 0, expanded ? -90 : 0);
         thumbnailSlot.anchoredPosition = new Vector2(indent + 22, -6);
+        thumbnailSlot.sizeDelta = new Vector2(32, 24);
         hitArea
             .GetComponent<ContentEditorColorBinding>()
             .SetRole(
@@ -118,16 +120,31 @@ public sealed class ContentEditorRecordRowView : SelectableListRowView
         ConfigureSelectableRow(index, hitArea);
         gameObject.SetActive(true);
         string address = node.ImageAddress;
-        if (thumbnailAssets == assets && thumbnailAddress == address)
+        bool smooth = node.Record?.Kind == "Faction";
+        if (thumbnailAssets == assets && thumbnailAddress == address && smoothThumbnail == smooth)
         {
             ApplyThumbnail(thumbnail.texture);
             return;
         }
         thumbnailAssets = assets;
         thumbnailAddress = address;
+        smoothThumbnail = smooth;
         ApplyThumbnail(null);
         if (assets != null && !string.IsNullOrEmpty(address))
-            LoadThumbnail(assets, address);
+            LoadThumbnail(assets, address, smooth);
+    }
+
+    /// <summary>
+    /// Displays a rendered interface in the same image slot used for record artwork.
+    /// </summary>
+    /// <param name="image">The optional captured window.</param>
+    internal void SetInterfaceThumbnail(Texture image)
+    {
+        thumbnailAssets = null;
+        thumbnailAddress = null;
+        thumbnailSlot.anchoredPosition = new Vector2(indent + 22, -4);
+        thumbnailSlot.sizeDelta = new Vector2(44, 28);
+        ApplyThumbnail(image);
     }
 
     /// <summary>
@@ -135,20 +152,31 @@ public sealed class ContentEditorRecordRowView : SelectableListRowView
     /// </summary>
     /// <param name="assets">The project owning the media.</param>
     /// <param name="address">The thumbnail's content address.</param>
-    private async void LoadThumbnail(ContentAssets assets, string address)
+    /// <param name="smooth">Whether the artwork uses smooth filtering.</param>
+    private async void LoadThumbnail(ContentAssets assets, string address, bool smooth)
     {
         Texture2D texture;
         try
         {
-            texture = Application.isPlaying
-                ? await assets.LoadTextureAsync(address)
-                : assets.GetTexture(address);
+            if (Application.isPlaying)
+                texture = await (
+                    smooth
+                        ? assets.LoadSmoothTextureAsync(address)
+                        : assets.LoadTextureAsync(address)
+                );
+            else
+                texture = smooth ? assets.GetSmoothTexture(address) : assets.GetTexture(address);
         }
         catch (Exception exception) when (exception is ArgumentException or InvalidDataException)
         {
             return;
         }
-        if (this != null && thumbnailAssets == assets && thumbnailAddress == address)
+        if (
+            this != null
+            && thumbnailAssets == assets
+            && thumbnailAddress == address
+            && smoothThumbnail == smooth
+        )
             ApplyThumbnail(texture);
     }
 
@@ -163,6 +191,7 @@ public sealed class ContentEditorRecordRowView : SelectableListRowView
         if (texture != null)
             thumbnail.GetComponent<AspectRatioFitter>().aspectRatio =
                 (float)texture.width / texture.height;
-        caption.rectTransform.offsetMin = new Vector2(indent + (thumbnail.enabled ? 62 : 24), 0);
+        float start = thumbnail.enabled ? thumbnailSlot.sizeDelta.x + 30 : 24;
+        caption.rectTransform.offsetMin = new Vector2(indent + start, 0);
     }
 }

@@ -11,6 +11,7 @@ using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.FogOfWar;
 using Rebellion.Game.Galaxy;
+using Rebellion.Game.GameEvents;
 using Rebellion.Game.Missions;
 using Rebellion.Game.Scripting;
 using Rebellion.Game.ShipComponents;
@@ -24,6 +25,28 @@ namespace Rebellion.Tests.AI
     [Category("RequiresMedia")]
     public class AIAssessmentTests
     {
+        [Test]
+        public void AvailableMissionParticipants_OfficerReservedByEvent_ExcludesOnlyFromAI()
+        {
+            GameRoot game = AITestSceneBuilder.CreateFleetPlanningGame(out Faction empire, out _);
+            PlanetSector sector = AITestSceneBuilder.AddSector(game, "sector");
+            Planet planet = AITestSceneBuilder.AddPlanet(game, sector, "planet", empire.InstanceID);
+            Officer reserved = EntityFactory.CreateOfficer("reserved", empire.InstanceID);
+            Officer available = EntityFactory.CreateOfficer("available", empire.InstanceID);
+            game.AttachNode(reserved, planet);
+            game.AttachNode(available, planet);
+            game.EventRuntime.ReserveOfficers(
+                "escort",
+                new EventOfficerReservation { OfficerInstanceIDs = new List<string> { "reserved" } }
+            );
+
+            AIAssessment assessment = AITestSceneBuilder.CreateContext(game, empire).Assessment;
+
+            CollectionAssert.AreEqual(new[] { available }, assessment.AvailableMissionParticipants);
+            Assert.IsFalse(assessment.CanAssignOfficerToPlanet(reserved, planet));
+            Assert.IsTrue(empire.IsAvailableMissionParticipant(reserved));
+        }
+
         [TestCase(nameof(AIAssessment.GetReadyFleetCombatValueAgainstCapitalShips))]
         [TestCase(nameof(AIAssessment.GetProjectedFleetCombatValueAgainstCapitalShips))]
         [TestCase(nameof(AIAssessment.GetReadyFleetRegimentCount))]

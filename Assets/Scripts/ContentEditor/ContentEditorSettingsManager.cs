@@ -62,6 +62,13 @@ public sealed class ContentEditorSettingsManager
         Update(settings => settings.ColorMode = mode);
 
     /// <summary>
+    /// Remembers which project editing tools the author chose to show.
+    /// </summary>
+    /// <param name="advanced">Whether to show the full editor.</param>
+    public void SaveEditingMode(bool advanced) =>
+        Update(settings => settings.AdvancedEditing = advanced);
+
+    /// <summary>
     /// Remembers content zoom and pane width for the application profile.
     /// </summary>
     /// <param name="zoom">The content scale.</param>
@@ -133,6 +140,7 @@ public sealed class ContentEditorSettingsManager
 public sealed class ContentEditorSettings
 {
     public ContentEditorColorMode ColorMode = ContentEditorColorMode.Dark;
+    public bool AdvancedEditing = true;
     public float Zoom = 1;
     public float Split = 0.205f;
     public bool AlphaNoticeAcknowledged;

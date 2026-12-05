@@ -58,8 +58,6 @@ public class GalacticInformationFilterTheme
 
     public string IconImagePath { get; set; }
 
-    public string LegendImagePath { get; set; }
-
     public SourceRectLayout RowSourceLayout { get; set; }
 
     public int LowThreshold { get; set; }
@@ -88,12 +86,14 @@ public class GalacticInformationCategoryTheme
 }
 
 /// <summary>
-/// Defines the galactic-information menu, submenu, legend, and frame presentation.
+/// Defines the galactic-information menu, submenu, and frame presentation.
 /// </summary>
 [PersistableObject]
 public class GalacticInformationDisplayTheme
 {
     public string BackgroundColorHex { get; set; }
+
+    public string BackgroundImagePath { get; set; }
 
     public string ActiveFilterLabelColorHex { get; set; }
 
@@ -102,10 +102,6 @@ public class GalacticInformationDisplayTheme
     public int ActiveFilterLabelFontSize { get; set; }
 
     public SourceRectLayout SelectorSourceLayout { get; set; }
-
-    public SourcePointLayout LegendSourcePosition { get; set; }
-
-    public SourcePointLayout CloseSourceInset { get; set; }
 
     public SourceRectLayout DisplayOffRowSourceLayout { get; set; }
 
@@ -120,10 +116,6 @@ public class GalacticInformationDisplayTheme
     public string SubmenuArrowInactiveImagePath { get; set; }
 
     public string SubmenuArrowActiveImagePath { get; set; }
-
-    public string CloseUpImagePath { get; set; }
-
-    public string ClosePressedImagePath { get; set; }
 
     public GalacticInformationFrameTheme Frame { get; set; }
 

@@ -36,7 +36,7 @@ namespace Rebellion.Gameplay
         private ITickProcessor _captive;
         private ITickProcessor _advisorAutomation;
         private FogOfWarObserver _fogOfWarObserver;
-        private ITickProcessor _gameEvents;
+        private GameEventTickProcessor _gameEvents;
         private GameRoot _game;
         private ITickProcessor _jedi;
         private ITickProcessor _maintenance;
@@ -287,6 +287,7 @@ namespace Rebellion.Gameplay
         {
             ProcessMissionPhase();
             ProcessResults(_gameEvents.ProcessTick(_game));
+            _gameEvents.ReleaseOfficerReservations();
             _naming.ProcessTick(_game);
             yield return null;
 

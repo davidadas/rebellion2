@@ -42,6 +42,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     private Button publishButton;
 
     [SerializeField]
+    private TMP_Dropdown editingMode;
+
+    [SerializeField]
     private Button libraryButton;
 
     [SerializeField]
@@ -71,6 +74,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     [SerializeField]
     private CanvasGroup projectInteraction;
     private bool editingProject;
+    private bool advancedEditing;
     private bool packageOperationActive;
 
     [SerializeField]
@@ -268,6 +272,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     private AudioSource previewAudio;
 
     private readonly ContentEditorNavigation navigation = new ContentEditorNavigation();
+    private readonly ContentEditorInterfaceThumbnails interfaceThumbnails = new();
+    private int interfaceThumbnailRevision;
+    private bool interfaceThumbnailsPending;
     private SelectableListView<ContentEditorRecordRowView, ContentEditorTreeNode> recordList;
     private IReadOnlyList<ContentPackEditorCatalog> catalogs =
         Array.Empty<ContentPackEditorCatalog>();
@@ -282,7 +289,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     private bool mapDragging;
     private Button menuAnchor;
     private TextInputHistory textRedoTarget;
-    private ContentEditorValidationIssue noticeIssue;
+    private Action noticeLinkAction;
     private bool navigatingValidationIssue;
     private GameSize previewSize = GameSize.Large;
     private GameDifficulty previewDifficulty = GameDifficulty.Medium;
@@ -329,6 +336,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     public event Action CloseRequested;
     public event Action ExitRequested;
     public event Action<ContentEditorColorMode> ColorModeChanged;
+    internal event Action<bool> EditingModeChanged;
     public event Action<float, float> LayoutChanged;
     public event Action<ContentEditorPlayOptions> PlayRequested;
     public event Action<ContentPackEditorField, string, Vector2Int?> PreviewRequested;
@@ -473,6 +481,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             || fileButton == null
             || projectsButton == null
             || publishButton == null
+            || editingMode == null
             || libraryButton == null
             || navigationIndicator == null
             || projectHub == null
@@ -560,6 +569,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         projectsButton.onClick.AddListener(ShowProjects);
         cancelPackageButton.onClick.AddListener(CancelPackageOperation);
         publishButton.onClick.AddListener(RequestPublishing);
+        editingMode.onValueChanged.AddListener(RequestEditingMode);
         thunderstoreConnectionButton.onClick.AddListener(RequestThunderstoreConnection);
         editButton.onClick.AddListener(ShowEditMenu);
         viewButton.onClick.AddListener(ShowViewMenu);
@@ -680,6 +690,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         StopAudioPreview();
         FinishMapEdit();
         recordList?.Clear();
+        interfaceThumbnails.Clear();
         if (initialized)
         {
             foreach (MenuBarHeadingView heading in menuHeadings)
@@ -721,6 +732,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             projectsButton.onClick.RemoveListener(ShowProjects);
             cancelPackageButton.onClick.RemoveListener(CancelPackageOperation);
             publishButton.onClick.RemoveListener(RequestPublishing);
+            editingMode.onValueChanged.RemoveListener(RequestEditingMode);
             thunderstoreConnectionButton.onClick.RemoveListener(RequestThunderstoreConnection);
             map.BackRequested -= ReturnToGalaxy;
             map.ArrangeRequested -= ArrangeMap;
@@ -751,6 +763,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// </summary>
     private void LateUpdate()
     {
+        RenderNextInterfaceThumbnail();
         if (!fieldLayoutDirty || selectedRecord == null)
             return;
         fieldLayoutDirty = false;
@@ -914,6 +927,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                 : null;
         string sectorKey = project == value ? mapSector?.Key : null;
         string restoredSection = project == value ? section : "General";
+        interfaceThumbnails.Clear();
         if (project != value)
         {
             previewScenario = value.Definition.DefaultScenarioID;
@@ -928,23 +942,16 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         selectedPage = null;
         textRedoTarget = null;
         project = value;
+        interfaceThumbnailRevision = value.EditRevision;
         assets = contentAssets;
         ContentBindings.Apply(gameObject, contentAssets);
         catalogs = value.GetCatalogs();
         map.Bind(value, contentAssets);
-        addUnitButton.gameObject.SetActive(
-            catalogs.Any(catalog =>
-                catalog.CanAddUnit
-                || catalog.CanAddEvent
-                || catalog.CanAddTrait
-                || catalog.CanAddFaction
-                || catalog.IsMap
-            )
-        );
         section = "General";
         mapSector = null;
         packDialog.Hide();
         navigation.Render(catalogs);
+        UpdateCreationActions();
         RefreshProjectState();
         ContentEditorTreeNode restoredPage = navigation.Find(pageKey);
         if (restoredPage?.Fields != null)
@@ -969,12 +976,26 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                         catalog.Records.Concat(catalog.Records.SelectMany(record => record.Planets))
                     )
                     .FirstOrDefault(record => record.Key == selectedKey);
-        selected ??=
-            catalogs.FirstOrDefault(catalog => catalog.Name == "Officers")?.Records.FirstOrDefault()
-            ?? catalogs.SelectMany(catalog => catalog.Records).FirstOrDefault();
+        selected ??= catalogs
+            .FirstOrDefault(catalog => catalog.Name == "Officers")
+            ?.Records.FirstOrDefault();
+        if (
+            !advancedEditing
+            && (selected == null || !ContentEditorNavigation.IsNormalSelection(selected, null))
+        )
+        {
+            ContentEditorTreeNode firstPage = navigation.FirstNormalPage();
+            selected = firstPage?.Record;
+            if (selected != null)
+            {
+                SelectRecord(selected, firstPage);
+                return;
+            }
+        }
+        else if (advancedEditing)
+            selected ??= catalogs.SelectMany(catalog => catalog.Records).FirstOrDefault();
         if (selected != null)
         {
-            navigation.Reveal(selected);
             ContentPackEditorRecord sector =
                 sectorKey == null
                     ? null
@@ -1088,9 +1109,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             publishing.ShowStatus(message, isError);
             return;
         }
-        noticeIssue = null;
         HideValidationIssues();
-        noticeLinkButton.gameObject.SetActive(false);
         if (isError && packDialog.IsOpen)
         {
             packDialog.ShowError(message);
@@ -1100,9 +1119,11 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         float height = noticeText
             .GetPreferredValues(message, noticeText.rectTransform.rect.width, 0)
             .y;
+        float textHeight = Mathf.Max(30, height);
+        noticeText.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, textHeight);
         ((RectTransform)notice.transform).SetSizeWithCurrentAnchors(
             RectTransform.Axis.Vertical,
-            Mathf.Max(80, height + 24)
+            textHeight + 20
         );
         noticeText
             .GetComponent<ContentEditorColorBinding>()
@@ -1153,12 +1174,28 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// Presents a pack-wide validation failure with a link to its authoring location.
     /// </summary>
     /// <param name="issue">The failure and its correction link.</param>
-    internal void RenderValidationIssue(ContentEditorValidationIssue issue)
+    /// <param name="projectSaved">Whether the project was saved with this error.</param>
+    /// <param name="keepOpen">Whether to keep the notice visible during navigation.</param>
+    internal void RenderValidationIssue(
+        ContentEditorValidationIssue issue,
+        bool projectSaved = false,
+        bool keepOpen = false
+    )
     {
-        RenderStatus(issue.Message, true);
-        if (packDialog.IsOpen || publishing.IsOpen || connection.IsOpen)
+        RenderStatus(projectSaved ? $"Project saved.\n{issue.Message}" : issue.Message, true);
+        if (
+            issue.DocumentAddress == null
+            || packDialog.IsOpen
+            || publishing.IsOpen
+            || connection.IsOpen
+        )
             return;
-        noticeIssue = issue;
+        noticeLinkAction = () =>
+        {
+            if (!keepOpen)
+                HideNotice();
+            ValidationIssueRequested?.Invoke(issue);
+        };
         noticeLinkButton
             .GetComponent<HelpTooltipView>()
             ?.Configure(
@@ -1172,22 +1209,13 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <summary>
     /// Forwards the issue currently attached to the validation link.
     /// </summary>
-    private void RequestValidationIssue()
-    {
-        ContentEditorValidationIssue issue = noticeIssue;
-        if (issue == null)
-            return;
-        HideNotice();
-        ValidationIssueRequested?.Invoke(issue);
-    }
+    private void RequestValidationIssue() => noticeLinkAction?.Invoke();
 
     /// <summary>
     /// Dismisses the operation notice and any validation rows it currently owns.
     /// </summary>
     private void HideNotice()
     {
-        noticeIssue = null;
-        noticeLinkButton.gameObject.SetActive(false);
         HideValidationIssues();
         notice.SetActive(false);
     }
@@ -1197,6 +1225,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// </summary>
     private void HideValidationIssues()
     {
+        noticeLinkAction = null;
+        noticeLinkButton.gameObject.SetActive(false);
         validationList.Hide();
         validationToggleButton.gameObject.SetActive(false);
     }
@@ -1379,6 +1409,21 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     }
 
     /// <summary>
+    /// Offers to save applied project changes when validation found errors or input was rejected.
+    /// </summary>
+    /// <param name="hasUnappliedInput">Whether a draft will remain open after saving.</param>
+    /// <param name="save">The approved save operation.</param>
+    internal void ConfirmSaveWithErrors(bool hasUnappliedInput, Action save) =>
+        confirmation.Show(
+            hasUnappliedInput
+                ? "Save the applied changes? The highlighted input will stay open."
+                : "Save changes with validation errors?",
+            "Save anyway",
+            save,
+            focusCancel: true
+        );
+
+    /// <summary>
     /// Allows a rejected draft to be discarded without requiring it to become valid first.
     /// </summary>
     /// <param name="discard">The operation that explicitly discards pending edits.</param>
@@ -1394,11 +1439,13 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <param name="reload">The action that accepts the version on disk.</param>
     /// <param name="overwrite">The action that writes the editor version, if allowed.</param>
     /// <param name="discarding">Whether the user has already chosen to discard editor edits.</param>
+    /// <param name="hasUnappliedInput">Whether loading disk would discard a pending editor input.</param>
     internal void ConfirmFileConflict(
         string file,
         Action reload,
         Action overwrite = null,
-        bool discarding = false
+        bool discarding = false,
+        bool hasUnappliedInput = false
     )
     {
         string message = $"The editor and disk have different versions of this file.\n\n{file}";
@@ -1411,6 +1458,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             overwrite == null ? null : "Overwrite with edits",
             overwrite,
             title: "File changed on disk",
+            noteText: hasUnappliedInput
+                ? "Loading the disk version discards the highlighted input."
+                : null,
             focusCancel: true
         );
     }
@@ -1503,6 +1553,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         publishButton.interactable = false;
         catalogs = Array.Empty<ContentPackEditorCatalog>();
         recordList.Clear();
+        interfaceThumbnails.Clear();
+        interfaceThumbnailsPending = false;
         navigation.Reset();
         form.Clear();
         form.HidePreview();
@@ -1611,7 +1663,12 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                 ? "Planet sector"
                 : categories.FirstOrDefault() ?? category;
         ContentEditorTreeNode page =
-            navigation.Find(ContentEditorContentSections.GetInterfacePageKey(category))
+            (
+                category == form.LastInterfaceCategory
+                    ? navigation.Find(form.LastInterfacePageKey)
+                    : null
+            )
+            ?? navigation.Find(ContentEditorContentSections.GetInterfacePageKey(category))
             ?? navigation
                 .Find("interfaces")
                 ?.Children.FirstOrDefault(node => node.InterfaceCategory != null);
@@ -1626,7 +1683,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     private void HandleSearchChanged(string text)
     {
         if (project != null)
-            RenderRecordRows(navigation.GetRows(text), revealSelection: false);
+            RenderRecordRows(navigation.GetRows(text, advancedEditing), revealSelection: false);
     }
 
     /// <summary>
@@ -1656,7 +1713,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     {
         if (project == null)
             return;
-        RenderRecordRows(navigation.GetRows(searchInput.text), revealSelection);
+        RenderRecordRows(navigation.GetRows(searchInput.text, advancedEditing), revealSelection);
     }
 
     /// <summary>
@@ -1683,6 +1740,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             false,
             36,
             (row, node, index) =>
+            {
                 row.Render(
                     node,
                     index,
@@ -1690,9 +1748,60 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                     hasText || navigation.IsExpanded(node),
                     assets,
                     allowDisclosure ? ToggleBranch : null
-                ),
+                );
+                if (ContentEditorInterfaceThumbnails.Supports(node))
+                {
+                    bool ready = interfaceThumbnails.TryGet(node, out Texture2D image);
+                    row.SetInterfaceThumbnail(image);
+                    interfaceThumbnailsPending |=
+                        !ready && ContentEditorInterfaceThumbnails.CanCapture;
+                }
+            },
             revealSelection ? (node, _) => IsSelected(node) : null
         );
+    }
+
+    /// <summary>
+    /// Refreshes thumbnails after project edits and captures at most one visible row each frame.
+    /// </summary>
+    private void RenderNextInterfaceThumbnail()
+    {
+        if (project == null || !projectWorkspace.activeInHierarchy)
+            return;
+
+        int revision = project.EditRevision;
+        if (interfaceThumbnailRevision != revision)
+        {
+            interfaceThumbnailRevision = revision;
+            interfaceThumbnails.Clear();
+            interfaceThumbnailsPending = ContentEditorInterfaceThumbnails.CanCapture;
+            foreach (ContentEditorRecordRowView row in recordList.Rows)
+                if (row.isActiveAndEnabled && ContentEditorInterfaceThumbnails.Supports(row.Node))
+                    row.SetInterfaceThumbnail(null);
+        }
+
+        if (!interfaceThumbnailsPending)
+            return;
+
+        foreach (ContentEditorRecordRowView row in recordList.Rows)
+        {
+            ContentEditorTreeNode page = row.Node;
+            if (
+                !row.isActiveAndEnabled
+                || !ContentEditorInterfaceThumbnails.Supports(page)
+                || interfaceThumbnails.TryGet(page, out _)
+            )
+                continue;
+
+            Texture2D image = interfaceThumbnails.Capture(
+                page,
+                parent => form.CreateInterfaceThumbnail(page, parent, project, assets)
+            );
+            if (row.isActiveAndEnabled && row.Node?.Key == page.Key)
+                row.SetInterfaceThumbnail(image);
+            return;
+        }
+        interfaceThumbnailsPending = false;
     }
 
     /// <summary>
@@ -1756,11 +1865,62 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     public void ApplySettings(ContentEditorSettings settings)
     {
         SetColorMode(settings.ColorMode);
+        SetEditingMode(settings.AdvancedEditing);
         workbenchLayout.SetZoom(settings.Zoom);
         workbenchLayout.SetSplit(settings.Split);
         modManager.SetContentZoom(workbenchLayout.Zoom);
         OnRectTransformDimensionsChange();
     }
+
+    /// <summary>
+    /// Switches tools after resolving any input left in the current editing context.
+    /// </summary>
+    /// <param name="option">The selected editing mode.</param>
+    private void RequestEditingMode(int option)
+    {
+        bool advanced = option == 1;
+        editingMode.SetValueWithoutNotify(advancedEditing ? 1 : 0);
+        if (
+            advancedEditing == advanced
+            || !ResolveXmlDraft(() => RequestEditingMode(option))
+            || !CommitFields()
+        )
+            return;
+
+        SetEditingMode(advanced);
+        if (!advanced && !ContentEditorNavigation.IsNormalSelection(selectedRecord, selectedPage))
+        {
+            searchInput.SetTextWithoutNotify(string.Empty);
+            ContentEditorTreeNode firstPage = navigation.FirstNormalPage();
+            SelectRecord(firstPage?.Record, firstPage);
+        }
+        else if (selectedRecord != null)
+            RenderFields(rebind: false);
+        if (navigation.GetRows(searchInput.text, advancedEditing).Count == 0)
+            searchInput.SetTextWithoutNotify(string.Empty);
+        RenderRecords(revealSelection: false);
+        EditingModeChanged?.Invoke(advanced);
+    }
+
+    /// <summary>
+    /// Updates the active authoring controls without writing the user's saved preference.
+    /// </summary>
+    /// <param name="advanced">Whether advanced tools should be visible.</param>
+    private void SetEditingMode(bool advanced)
+    {
+        advancedEditing = advanced;
+        editingMode.SetValueWithoutNotify(advanced ? 1 : 0);
+        if (project != null)
+            UpdateCreationActions();
+    }
+
+    /// <summary>
+    /// Enables the shared creation menu when the active mode offers an available destination.
+    /// </summary>
+    private void UpdateCreationActions() =>
+        addUnitButton.gameObject.SetActive(
+            navigation.GetCreationCatalogs(advancedEditing).Count > 0
+        );
 
     /// <summary>
     /// Publishes explicit layout edits without treating a window resize as a preference change.
@@ -1792,6 +1952,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         bool authoring = page == ContentEditorPage.Projects && editingProject;
         projectLabel.gameObject.SetActive(authoring);
         publishButton.gameObject.SetActive(authoring);
+        editingMode.gameObject.SetActive(authoring);
         editButton.interactable = authoring;
         testButton.interactable = authoring;
         foreach (
@@ -1965,14 +2126,22 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     }
 
     /// <summary>
-    /// Displays every rejected authored field from one completed structural validation pass.
+    /// Displays the validation issues and how to reach each affected setting.
     /// </summary>
     /// <param name="issues">The rejected fields and their contextual messages.</param>
-    internal void RenderValidationErrors(IReadOnlyList<ContentEditorValidationIssue> issues)
+    /// <param name="projectSaved">Whether the project was saved with these errors.</param>
+    internal void RenderValidationErrors(
+        IReadOnlyList<ContentEditorValidationIssue> issues,
+        bool projectSaved = false
+    )
     {
-        string count =
-            issues.Count == 1 ? "1 validation error." : $"{issues.Count} validation errors.";
-        RenderStatus(count, true);
+        if (issues.Count == 1)
+        {
+            RenderValidationIssue(issues[0], projectSaved, keepOpen: true);
+            return;
+        }
+        string count = $"{issues.Count} validation errors.";
+        RenderStatus(projectSaved ? "Project saved with " + count : count, true);
         validationList.Show(issues, issue => ValidationIssueRequested?.Invoke(issue));
         validationToggleButton.gameObject.SetActive(true);
         SetValidationIssuesExpanded(true);
@@ -2271,6 +2440,12 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         StopAudioPreview();
         if (!CommitFields())
             return;
+        page ??= navigation.FindDocumentPage(record);
+        if (
+            !advancedEditing
+            && (!ContentEditorNavigation.IsNormalSelection(record, page) || !IsNormalSection(tab))
+        )
+            SetEditingMode(advanced: true);
         SelectionRequested?.Invoke(record, page, sector, tab);
     }
 
@@ -2364,6 +2539,11 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             return;
         if (!CommitFields())
             return;
+        if (!advancedEditing && !IsNormalSection(name))
+        {
+            SetEditingMode(advanced: true);
+            RenderRecords(revealSelection: false);
+        }
         if (name != "Audio")
             StopAudioPreview();
         SectionRequested?.Invoke(name);
@@ -2641,6 +2821,10 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                 ContentEditorMissionReport.Section,
                 "Advanced",
             };
+        if (!advancedEditing)
+            for (int i = 0; i < tabs.Length; i++)
+                if (!IsNormalSection(names[i]))
+                    tabs[i].gameObject.SetActive(false);
         if (
             !Enumerable
                 .Range(0, tabs.Length)
@@ -2673,6 +2857,22 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         tabRoot.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, inspectorTop - 102);
         xml.SetHeaderOffset(inspectorTop);
     }
+
+    /// <summary>
+    /// Checks whether an inspector tab is part of ordinary record editing.
+    /// </summary>
+    /// <param name="name">The requested inspector section, or null for the default.</param>
+    /// <returns>Whether the section is available in Simplified mode.</returns>
+    private static bool IsNormalSection(string name) =>
+        name
+            is null
+                or "General"
+                or "Encyclopedia"
+                or "Artwork"
+                or "Audio"
+                or "Colors"
+                or "Ship names"
+                or "Messages";
 
     /// <summary>
     /// Refreshes inspector layout while keeping preview and form ownership separate.
@@ -2713,14 +2913,19 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     private void HandleFieldChanged()
     {
         RefreshProjectState();
-        bool selectionWasVisible = navigation.GetRows(searchInput.text).Any(IsSelected);
+        bool selectionWasVisible = navigation
+            .GetRows(searchInput.text, advancedEditing)
+            .Any(IsSelected);
         navigation.Render(catalogs);
-        IReadOnlyList<ContentEditorTreeNode> rows = navigation.GetRows(searchInput.text);
+        IReadOnlyList<ContentEditorTreeNode> rows = navigation.GetRows(
+            searchInput.text,
+            advancedEditing
+        );
         bool revealSelection = selectionWasVisible && !rows.Any(IsSelected);
         if (revealSelection)
         {
             navigation.Reveal(selectedRecord, selectedPage?.Key);
-            rows = navigation.GetRows(searchInput.text);
+            rows = navigation.GetRows(searchInput.text, advancedEditing);
         }
         RenderRecordRows(rows, revealSelection);
         UpdateResetSectionPresentation();
@@ -3232,7 +3437,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         ContentPackEditorRecord targetSector =
             selectedRecord?.Catalog.IsMap == true ? mapSector : null;
         List<ContentEditorMenuCommand> commands = new();
-        foreach (ContentPackEditorCatalog catalog in navigation.GetCreationCatalogs())
+        foreach (
+            ContentPackEditorCatalog catalog in navigation.GetCreationCatalogs(advancedEditing)
+        )
         {
             commands.Add(
                 new ContentEditorMenuCommand(

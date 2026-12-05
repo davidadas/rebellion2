@@ -107,52 +107,61 @@ public sealed class FacilityWindowView : MonoBehaviour, IPointerClickHandler, IC
     /// <summary>
     /// Gets the effective bounds of the window's editable controls.
     /// </summary>
-    public IReadOnlyDictionary<string, RectInt> LayoutRegions =>
-        new Dictionary<string, RectInt>
+    public IReadOnlyDictionary<string, WindowLayoutRegion> LayoutRegions =>
+        new Dictionary<string, WindowLayoutRegion>
         {
-            [nameof(FacilityWindowLayout.InventoryArea)] = UILayout.GetSourceRect(
+            [nameof(FacilityWindowLayout.InventoryArea)] = UILayout.GetLayoutRegion(
                 inventoryRoot,
                 transform
             ),
-            [nameof(FacilityWindowLayout.InventoryTitleArea)] = UILayout.GetSourceRect(
+            [nameof(FacilityWindowLayout.InventoryTitleArea)] = UILayout.GetLayoutRegion(
                 inventoryTitleTextField.rectTransform,
                 transform
             ),
-            [nameof(FacilityWindowLayout.ControlTabArea)] = UILayout.GetSourceRect(
+            [nameof(FacilityWindowLayout.ControlTabArea)] = UILayout.GetLayoutRegion(
                 tabImages[0].rectTransform,
                 transform
             ),
-            [nameof(FacilityWindowLayout.ShipyardTabArea)] = UILayout.GetSourceRect(
+            [nameof(FacilityWindowLayout.ShipyardTabArea)] = UILayout.GetLayoutRegion(
                 tabImages[1].rectTransform,
                 transform
             ),
-            [nameof(FacilityWindowLayout.TroopTabArea)] = UILayout.GetSourceRect(
+            [nameof(FacilityWindowLayout.TroopTabArea)] = UILayout.GetLayoutRegion(
                 tabImages[2].rectTransform,
                 transform
             ),
-            [nameof(FacilityWindowLayout.ConstructionTabArea)] = UILayout.GetSourceRect(
+            [nameof(FacilityWindowLayout.ConstructionTabArea)] = UILayout.GetLayoutRegion(
                 tabImages[3].rectTransform,
                 transform
             ),
-            [nameof(FacilityWindowLayout.RefineryTabArea)] = UILayout.GetSourceRect(
+            [nameof(FacilityWindowLayout.RefineryTabArea)] = UILayout.GetLayoutRegion(
                 tabImages[4].rectTransform,
                 transform
             ),
-            [nameof(FacilityWindowLayout.MineTabArea)] = UILayout.GetSourceRect(
+            [nameof(FacilityWindowLayout.MineTabArea)] = UILayout.GetLayoutRegion(
                 tabImages[5].rectTransform,
                 transform
             ),
-            [nameof(FacilityWindowLayout.ShipyardLaneArea)] = UILayout.GetSourceRect(
-                (RectTransform)manufacturingCardViews[0].transform,
-                transform
+            [nameof(FacilityWindowLayout.ShipyardLaneArea)] = new(
+                UILayout.GetSourceRect(
+                    (RectTransform)manufacturingCardViews[0].transform,
+                    transform
+                ),
+                manufacturingCardViews[0].EntityImage
             ),
-            [nameof(FacilityWindowLayout.TrainingLaneArea)] = UILayout.GetSourceRect(
-                (RectTransform)manufacturingCardViews[1].transform,
-                transform
+            [nameof(FacilityWindowLayout.TrainingLaneArea)] = new(
+                UILayout.GetSourceRect(
+                    (RectTransform)manufacturingCardViews[1].transform,
+                    transform
+                ),
+                manufacturingCardViews[1].EntityImage
             ),
-            [nameof(FacilityWindowLayout.ConstructionLaneArea)] = UILayout.GetSourceRect(
-                (RectTransform)manufacturingCardViews[2].transform,
-                transform
+            [nameof(FacilityWindowLayout.ConstructionLaneArea)] = new(
+                UILayout.GetSourceRect(
+                    (RectTransform)manufacturingCardViews[2].transform,
+                    transform
+                ),
+                manufacturingCardViews[2].EntityImage
             ),
         };
 
@@ -225,16 +234,31 @@ public sealed class FacilityWindowView : MonoBehaviour, IPointerClickHandler, IC
             or nameof(FacilityWindowLayout.InventoryTitleArea) => inventoryRoot
                 .gameObject
                 .activeSelf,
-            nameof(FacilityWindowLayout.ShipyardLaneArea) => manufacturingCardViews[0]
-                .gameObject
-                .activeSelf,
-            nameof(FacilityWindowLayout.TrainingLaneArea) => manufacturingCardViews[1]
-                .gameObject
-                .activeSelf,
-            nameof(FacilityWindowLayout.ConstructionLaneArea) => manufacturingCardViews[2]
-                .gameObject
-                .activeSelf,
-            _ => true,
+            _ => GetManufacturingLane(member)?.gameObject.activeSelf ?? true,
+        };
+
+    /// <summary>
+    /// Gets the visible card bounds for selecting a facility layout region.
+    /// </summary>
+    /// <param name="member">The layout member being selected.</param>
+    /// <returns>The interaction bounds in window source coordinates.</returns>
+    public RectInt GetRegionSelectionBounds(string member) =>
+        GetManufacturingLane(member) is { } lane
+            ? UILayout.GetSourceRect(lane.HitArea, transform)
+            : LayoutRegions[member].Bounds;
+
+    /// <summary>
+    /// Finds the manufacturing card for one layout member.
+    /// </summary>
+    /// <param name="member">The layout member being inspected.</param>
+    /// <returns>The matching card, or null for other regions.</returns>
+    private ManufacturingLaneCardView GetManufacturingLane(string member) =>
+        member switch
+        {
+            nameof(FacilityWindowLayout.ShipyardLaneArea) => manufacturingCardViews[0],
+            nameof(FacilityWindowLayout.TrainingLaneArea) => manufacturingCardViews[1],
+            nameof(FacilityWindowLayout.ConstructionLaneArea) => manufacturingCardViews[2],
+            _ => null,
         };
 
     /// <summary>

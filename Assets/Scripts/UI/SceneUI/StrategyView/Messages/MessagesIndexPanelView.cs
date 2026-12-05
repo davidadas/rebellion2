@@ -18,9 +18,6 @@ public sealed class MessagesIndexPanelView : MonoBehaviour, IContentInitializabl
     private RawImage backgroundImage;
 
     [SerializeField]
-    private Texture2D backgroundTexture;
-
-    [SerializeField]
     private RawImage[] tabImages = Array.Empty<RawImage>();
 
     [SerializeField]
@@ -147,10 +144,6 @@ public sealed class MessagesIndexPanelView : MonoBehaviour, IContentInitializabl
     /// <param name="contentAssets">The active content asset source.</param>
     public void InitializeContent(IContentAssetSource contentAssets)
     {
-        backgroundTexture = ContentBindings.RequireTexture(
-            contentAssets,
-            "Application/Strategy/UI/Windows/ui_strategyview_messages_window_background"
-        );
         selectAllButtonUpTexture = ContentBindings.RequireTexture(
             contentAssets,
             "Application/Strategy/UI/Windows/ui_strategyview_messages_window_select_all_button_up"
@@ -182,7 +175,6 @@ public sealed class MessagesIndexPanelView : MonoBehaviour, IContentInitializabl
             throw new ArgumentNullException(nameof(data));
 
         gameObject.SetActive(true);
-        SetImageAtAuthoredRect(backgroundImage, backgroundTexture);
         RenderTabs(data.Tabs);
         UILayout.SetTextContent(titleTextField, data.Title);
         RenderRows(data.ActiveTab, data.Rows);
@@ -413,16 +405,6 @@ public sealed class MessagesIndexPanelView : MonoBehaviour, IContentInitializabl
     }
 
     /// <summary>
-    /// Assigns a static texture without changing its authored bounds.
-    /// </summary>
-    /// <param name="image">The authored image.</param>
-    /// <param name="texture">The displayed texture.</param>
-    private static void SetImageAtAuthoredRect(RawImage image, Texture texture)
-    {
-        UILayout.SetImageTexture(image, texture);
-    }
-
-    /// <summary>
     /// Applies static normal and pressed textures to an authored button.
     /// </summary>
     /// <param name="image">The authored button image.</param>
@@ -449,7 +431,7 @@ public sealed class MessagesIndexPanelView : MonoBehaviour, IContentInitializabl
     /// <param name="verifyContent">Whether verify content.</param>
     private void VerifyReferences(bool verifyContent = true)
     {
-        if (backgroundImage == null || (verifyContent && backgroundTexture == null))
+        if (backgroundImage == null || (verifyContent && backgroundImage.texture == null))
             throw new MissingReferenceException($"{name}/BackgroundImage is missing.");
         if (tabImages == null || tabImages.Length != MessagesTabCatalog.Count)
             throw new MissingReferenceException(

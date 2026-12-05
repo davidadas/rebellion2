@@ -1580,9 +1580,7 @@ namespace Rebellion.AI
                         || string.IsNullOrEmpty(building.ProducerPlanetID)
                     )
                         return true;
-                    Planet producer = _game.GetSceneNodeByInstanceID<Planet>(
-                        building.ProducerPlanetID
-                    );
+                    Planet producer = _assessment.GetOwnedPlanet(building.ProducerPlanetID);
                     return !ReferenceEquals(
                         building,
                         _assessment.GetReplaceableManufacturingOrder(

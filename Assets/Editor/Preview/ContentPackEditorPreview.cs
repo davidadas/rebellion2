@@ -77,6 +77,7 @@ public static class ContentPackEditorPreview
             ContentPackEditorView view = root.GetComponent<ContentPackEditorView>();
             using ContentPackEditorWorkspaceController workspace =
                 new ContentPackEditorWorkspaceController(view);
+            view.ApplySettings(new ContentEditorSettings { AdvancedEditing = true });
             view.Initialize(new[] { project.Definition }, contentRoot);
             workspace.RenderProject(project, assets);
             if (arguments.Contains("-previewInterfaces"))
@@ -141,7 +142,8 @@ public static class ContentPackEditorPreview
             {
                 "Defense window",
                 "Encyclopedia",
-                "Facilities and construction",
+                ContentEditorContentSections.FacilitiesCategory,
+                ContentEditorContentSections.ConstructionCategory,
                 "Common controls",
                 "Planet sector",
                 "Status window",
@@ -181,7 +183,8 @@ public static class ContentPackEditorPreview
                 "Fleet window" => "Fleet list area",
                 "Combat" => "Header area",
                 "Encyclopedia" => "Search area",
-                "Facilities and construction" => "Shipyard tab area",
+                ContentEditorContentSections.FacilitiesCategory => "Shipyard tab area",
+                ContentEditorContentSections.ConstructionCategory => "Count input area",
                 "Strategy view" => "Galaxy background",
                 _ => null,
             };
@@ -243,22 +246,6 @@ public static class ContentPackEditorPreview
                     "_screenshots/ContentEditor/Interfaces-Shared-navigation.png"
                 );
             }
-            if (category == "Facilities and construction")
-            {
-                TMP_Dropdown panels = view.GetComponentsInChildren<TMP_Dropdown>()
-                    .Single(control => control.name == "InterfacePanel");
-                panels.value = panels.options.FindIndex(option => option.text == "Construction");
-                TMP_Dropdown regions = view.GetComponentsInChildren<TMP_Dropdown>()
-                    .Single(control => control.name == "InterfaceElement");
-                regions.value = regions.options.FindIndex(option =>
-                    option.text == "Count input area"
-                );
-                SavePreview(
-                    preview,
-                    root,
-                    "_screenshots/ContentEditor/Interfaces-Construction.png"
-                );
-            }
         }
     }
 
@@ -305,7 +292,12 @@ public static class ContentPackEditorPreview
                 "_screenshots/ContentEditor/Faction-messages-" + faction.Name + ".png"
             );
             view.ApplySettings(
-                new ContentEditorSettings { ColorMode = ContentEditorColorMode.Dark, Zoom = 1.5f }
+                new ContentEditorSettings
+                {
+                    AdvancedEditing = true,
+                    ColorMode = ContentEditorColorMode.Dark,
+                    Zoom = 1.5f,
+                }
             );
             Canvas.ForceUpdateCanvases();
             search.onValueChanged.Invoke(search.text);
@@ -316,7 +308,12 @@ public static class ContentPackEditorPreview
                 "_screenshots/ContentEditor/Faction-messages-" + faction.Name + "-zoom.png"
             );
             view.ApplySettings(
-                new ContentEditorSettings { ColorMode = ContentEditorColorMode.Dark, Zoom = 1 }
+                new ContentEditorSettings
+                {
+                    AdvancedEditing = true,
+                    ColorMode = ContentEditorColorMode.Dark,
+                    Zoom = 1,
+                }
             );
         }
     }

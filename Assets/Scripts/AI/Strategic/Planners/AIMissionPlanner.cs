@@ -53,6 +53,7 @@ namespace Rebellion.AI.Planners
         private List<Planet> _freshEnemyPlanets;
         private List<(Planet Planet, Officer TargetOfficer)> _officerTargetCandidates;
         private List<Planet> _recruitmentCandidates;
+        private List<(Planet Planet, Officer TargetOfficer)> _rescueCandidates;
         private List<Planet> _sabotageCandidates;
         private readonly List<IMissionParticipant> _sabotageParticipants = new();
         private readonly List<AIMissionProposal> _sabotageTeams = new();
@@ -127,6 +128,7 @@ namespace Rebellion.AI.Planners
             _freshEnemyPlanets = null;
             _officerTargetCandidates = null;
             _recruitmentCandidates = null;
+            _rescueCandidates = null;
             _sabotageCandidates = null;
             foreach (object step in CreateMissionProposals(context, proposals))
                 yield return step;
@@ -320,26 +322,26 @@ namespace Rebellion.AI.Planners
         )
         {
             List<IMissionParticipant> inbound = context
-                .Faction.GetOwnedUnitsByType<Officer>()
+                .Assessment.MissionParticipantOrigins.Keys.OfType<Officer>()
                 .Cast<IMissionParticipant>()
                 .Concat(context.Assessment.OwnedSpecialForces)
+                .Where(participant =>
+                    participant is not Officer officer
+                    || (
+                        !officer.IsCaptured
+                        && !officer.IsKilled
+                        && officer.InjuryPoints == 0
+                        && officer.CurrentRank == OfficerRank.None
+                        && officer.GetEffectiveRating(OfficerRating.Diplomacy)
+                            < context.Game.Config.AI.DiplomacyMinimumSkill
+                    )
+                )
                 .Where(participant =>
                     participant.GetParent() is Planet planet
                     && context.Assessment.IsOwnedPlanet(planet)
                     && participant.GetTransitMovement()?.TicksRemaining() > 0
                     && !participant.IsOnMission()
                     && participant.CanPerformMission(MissionTypeIDs.Sabotage)
-                    && (
-                        participant is not Officer officer
-                        || (
-                            !officer.IsCaptured
-                            && !officer.IsKilled
-                            && officer.InjuryPoints == 0
-                            && officer.CurrentRank == OfficerRank.None
-                            && officer.GetEffectiveRating(OfficerRating.Diplomacy)
-                                < context.Game.Config.AI.DiplomacyMinimumSkill
-                        )
-                    )
                     && (
                         participant is not SpecialForces unit
                         || unit.ManufacturingStatus == ManufacturingStatus.Complete
@@ -849,21 +851,7 @@ namespace Rebellion.AI.Planners
             )
                 return;
 
-            foreach (
-                (Planet planet, Officer target) in context
-                    .Faction.GetOwnedUnitsByType<Officer>()
-                    .Where(officer =>
-                        officer.IsCaptured
-                        && !officer.IsKilled
-                        && officer.Movement == null
-                        && !HasActiveOfficerTargetMission(officer.InstanceID)
-                    )
-                    .Select(officer => (planet: officer.GetParentOfType<Planet>(), officer))
-                    .Where(candidate => candidate.planet != null)
-                    .OrderByDescending(candidate => candidate.officer.IsMain)
-                    .ThenBy(candidate => candidate.planet.InstanceID)
-                    .ThenBy(candidate => candidate.officer.InstanceID)
-            )
+            foreach ((Planet planet, Officer target) in GetRescueCandidates(context))
             {
                 TryAddMissionProposal(
                     context,
@@ -875,6 +863,73 @@ namespace Rebellion.AI.Planners
                     targetOfficer: target
                 );
             }
+        }
+
+        /// <summary>
+        /// Returns captured friendly officers at locations known to the faction.
+        /// </summary>
+        /// <param name="context">The current AI turn context.</param>
+        /// <returns>Known rescue targets in priority order.</returns>
+        private IEnumerable<(Planet Planet, Officer TargetOfficer)> GetRescueCandidates(
+            AITurnContext context
+        )
+        {
+            return _rescueCandidates ??= (
+                context.FactionView?.GetChildren<Officer>(recursive: true)
+                ?? Enumerable.Empty<Officer>()
+            )
+                .Where(officer =>
+                    officer.GetOwnerInstanceID() == context.Faction.InstanceID
+                    && officer.IsCaptured
+                    && !officer.IsKilled
+                    && !HasActiveOfficerTargetMission(officer.InstanceID)
+                )
+                .Select(officer =>
+                {
+                    Officer target = ResolveKnownRescueTarget(context, officer);
+                    return (Planet: target?.GetParentOfType<Planet>(), TargetOfficer: target);
+                })
+                .Where(candidate => candidate.Planet != null)
+                .OrderByDescending(candidate => candidate.TargetOfficer.IsMain)
+                .ThenBy(candidate => candidate.Planet.InstanceID)
+                .ThenBy(candidate => candidate.TargetOfficer.InstanceID)
+                .ToList();
+        }
+
+        /// <summary>
+        /// Returns an officer projection when current or dated intelligence places the officer at
+        /// its projected planet.
+        /// </summary>
+        /// <param name="context">The current AI turn context.</param>
+        /// <param name="officer">The observed officer to inspect.</param>
+        /// <returns>The usable observation, an arrived projection, or null while still moving.</returns>
+        private static Officer ResolveKnownRescueTarget(AITurnContext context, Officer officer)
+        {
+            MovementState movement = ((IMovable)officer)?.GetTransitMovement();
+            if (movement == null)
+                return officer;
+            if (!movement.IsObservation || !movement.ObservedAtTick.HasValue)
+                return null;
+
+            int observationAge = Math.Max(
+                0,
+                context.Game.CurrentTick - movement.ObservedAtTick.Value
+            );
+            if (movement.TicksRemaining() > observationAge)
+                return null;
+
+            Officer arrived = officer.CreateCopy() as Officer;
+            if (arrived == null)
+                return null;
+            string destinationId = movement.NextLeg is MovementLeg continuation
+                ? continuation.DestinationPlanetInstanceID
+                : movement.DestinationPlanetInstanceID;
+            arrived.Movement = null;
+            arrived.SetParent(
+                context.Assessment.GetKnownPlanet(destinationId)
+                    ?? officer.GetParentOfType<Planet>()
+            );
+            return arrived;
         }
 
         /// <summary>

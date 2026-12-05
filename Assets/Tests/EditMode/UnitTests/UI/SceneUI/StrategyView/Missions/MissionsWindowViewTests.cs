@@ -93,11 +93,11 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Missions
             );
 
             Assert.That(
-                _view.LayoutRegions[nameof(MissionsWindowLayout.TargetImageArea)],
+                _view.LayoutRegions[nameof(MissionsWindowLayout.TargetImageArea)].Bounds,
                 Is.EqualTo(new RectInt(130, 40, 60, 30))
             );
             Assert.That(
-                _view.LayoutRegions[nameof(MissionsWindowLayout.DecoysTabArea)],
+                _view.LayoutRegions[nameof(MissionsWindowLayout.DecoysTabArea)].Bounds,
                 Is.EqualTo(new RectInt(165, 125, 50, 24))
             );
             ScrollAreaView list = FindComponent<ScrollAreaView>("MissionListScrollArea");

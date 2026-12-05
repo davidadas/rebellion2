@@ -6,6 +6,26 @@ using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 /// <summary>
+/// Describes an editable window region and the artwork it displays.
+/// </summary>
+public readonly struct WindowLayoutRegion
+{
+    public RectInt Bounds { get; }
+    public Graphic Artwork { get; }
+
+    /// <summary>
+    /// Associates a layout's source bounds with its rendered control.
+    /// </summary>
+    /// <param name="bounds">The region's source rectangle.</param>
+    /// <param name="artwork">The optional artwork graphic inside that region.</param>
+    public WindowLayoutRegion(RectInt bounds, Graphic artwork = null)
+    {
+        Bounds = bounds;
+        Artwork = artwork;
+    }
+}
+
+/// <summary>
 /// Applies source-coordinate layout and presentation data to authored UGUI controls.
 /// </summary>
 public static class UILayout
@@ -78,6 +98,21 @@ public static class UILayout
             area.position -= GetSourceRect((RectTransform)target.parent, relativeTo).position;
         SetSourceRect(target, area.x, area.y, area.width, area.height);
         return relativeTo == null ? area : GetSourceRect(target, relativeTo);
+    }
+
+    /// <summary>
+    /// Reads an editable control's bounds and its authored image from the same object.
+    /// </summary>
+    /// <param name="control">The authored control.</param>
+    /// <param name="window">The transform defining the layout's source coordinates.</param>
+    /// <returns>The control's region and optional artwork.</returns>
+    public static WindowLayoutRegion GetLayoutRegion(RectTransform control, Transform window)
+    {
+        Graphic graphic = control.GetComponent<Graphic>();
+        return new WindowLayoutRegion(
+            GetSourceRect(control, window),
+            graphic is RawImage or Image ? graphic : null
+        );
     }
 
     /// <summary>

@@ -11,7 +11,7 @@ using UnityEngine.UI;
 public sealed class GalacticInformationSubmenuView : MonoBehaviour
 {
     [SerializeField]
-    private Image backgroundImage;
+    private RawImage backgroundImage;
 
     [SerializeField]
     private GalacticInformationFrameView frameView;
@@ -103,7 +103,8 @@ public sealed class GalacticInformationSubmenuView : MonoBehaviour
             data.Bounds.width,
             data.Bounds.height
         );
-        backgroundImage.color = data.BackgroundColor;
+        backgroundImage.texture = data.BackgroundTexture;
+        backgroundImage.color = data.BackgroundTexture == null ? data.BackgroundColor : Color.white;
         backgroundImage.raycastTarget = true;
         frameView.Render(data.Frame);
 

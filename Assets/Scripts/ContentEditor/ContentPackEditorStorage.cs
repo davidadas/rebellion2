@@ -716,6 +716,7 @@ public static class ContentPackEditorStorage
             PlanetSectorWindowLayout = source.PlanetSectorWindowLayout,
             PlanetWindowHeaderLayout = source.PlanetWindowHeaderLayout,
             EncyclopediaWindowLayout = source.EncyclopediaWindowLayout,
+            WindowBackgrounds = source.WindowBackgrounds,
             ConfirmationMessageArea = source.ConfirmationMessageArea,
             ConfirmationWindowArtwork = source.ConfirmationWindowArtwork,
             GameConfigPath = source.GameConfigPath,
@@ -744,24 +745,11 @@ public static class ContentPackEditorStorage
     /// <param name="version">The proposed version.</param>
     private static void ValidateIdentity(string packID, string displayName, string version)
     {
-        if (string.IsNullOrWhiteSpace(packID))
-            throw new ArgumentException("A content-pack ID is required.", nameof(packID));
+        ContentPackageManifest.ValidateID(packID);
         if (string.IsNullOrWhiteSpace(displayName))
             throw new ArgumentException("A display name is required.", nameof(displayName));
         if (string.IsNullOrWhiteSpace(version))
             throw new ArgumentException("A version is required.", nameof(version));
-        if (
-            packID.Any(character =>
-                !(char.IsLower(character) || char.IsDigit(character) || character == '-')
-            )
-            || packID[0] == '-'
-            || packID[^1] == '-'
-            || packID.Contains("--", StringComparison.Ordinal)
-        )
-            throw new ArgumentException(
-                "Content-pack IDs must use lowercase letters or digits separated by single hyphens.",
-                nameof(packID)
-            );
     }
 
     /// <summary>
@@ -1425,9 +1413,13 @@ public static class ContentPackEditorStorage
     /// </summary>
     /// <param name="project">The working documents to persist.</param>
     /// <param name="overwrites">The specific local file revisions approved for replacement.</param>
+    /// <param name="allowContentErrors">Whether to save the author's draft without artwork or theme upgrades.</param>
+    /// <param name="allowBaseChange">Whether saving can replace the open document set.</param>
     internal static void Save(
         ContentPackEditorProject project,
-        IReadOnlyDictionary<ContentPackEditorDocument, ContentPackEditorFileConflict> overwrites
+        IReadOnlyDictionary<ContentPackEditorDocument, ContentPackEditorFileConflict> overwrites,
+        bool allowContentErrors = false,
+        bool allowBaseChange = true
     )
     {
         ContentEditorPaths.VerifyWritableLocation(project.ContentRootPath, project.PackRootPath);
@@ -1438,7 +1430,9 @@ public static class ContentPackEditorStorage
             document.Validate();
             document.VerifyUnchangedSources(overwrites?.GetValueOrDefault(document));
         }
-        project.ArtworkConversionReport = ContentEditorArtworkConversion.Convert(project);
+        project.ArtworkConversionReport = allowContentErrors
+            ? null
+            : ContentEditorArtworkConversion.Convert(project);
         ContentPackEditorDocument manifest = project.AllDocuments.Single(document =>
             document.Address == _packDefinitionAddress
         );
@@ -1451,13 +1445,18 @@ public static class ContentPackEditorStorage
             nextDefinition.BasePackID,
             StringComparison.Ordinal
         );
-        nextDefinition = NormalizeThemePaths(
-            project,
-            manifest,
-            nextDefinition,
-            nextResolver,
-            baseChanged
-        );
+        if (baseChanged && !allowBaseChange)
+            throw new InvalidOperationException(
+                "Apply or revert the highlighted input before saving a base pack change."
+            );
+        if (!allowContentErrors)
+            nextDefinition = NormalizeThemePaths(
+                project,
+                manifest,
+                nextDefinition,
+                nextResolver,
+                baseChanged
+            );
         if (project.Mod != null && manifest.IsDirty)
         {
             if (!project.Mod.ExtendsPack)
@@ -1587,6 +1586,6 @@ public static class ContentPackEditorStorage
     /// <returns>The owned asset store.</returns>
     public static ContentAssets CreateAssets(ContentPackEditorProject project)
     {
-        return new ContentAssets(project.CreateResolver());
+        return new ContentAssets(project.CreateResolver(), project.Definition);
     }
 }
