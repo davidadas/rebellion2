@@ -228,12 +228,19 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
     /// Adds an independent setup entry through project history.
     /// </summary>
     /// <param name="collection">The destination collection.</param>
+    /// <param name="entry">The new collection entry.</param>
     private void AddCollectionEntry(ContentPackEditorCollection collection, XElement entry)
     {
         Project.AddCollectionEntry(collection, entry);
         view.RefreshInspector();
     }
 
+    /// <summary>
+    /// Commits the authored hardpoint position through project history.
+    /// </summary>
+    /// <param name="record">The record being edited.</param>
+    /// <param name="mount">The hardpoint being edited.</param>
+    /// <param name="position">The mount's position in authored ship coordinates.</param>
     private void MoveHardpoint(
         ContentPackEditorRecord record,
         XElement mount,

@@ -1,10 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Xml;
 using System.Xml.Linq;
-using Rebellion.Content;
 using Rebellion.Game.Missions;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
@@ -112,6 +110,11 @@ internal static class ContentEditorContentSections
             ? Enumerable.Empty<ContentPackEditorField>()
             : _factionCutsceneMembers.Select(theme.GetField);
 
+    /// <summary>
+    /// Finds the capital-ship mount that owns a form field.
+    /// </summary>
+    /// <param name="field">The authoring field.</param>
+    /// <returns>The owning hardpoint, or null for other fields.</returns>
     internal static XElement GetHardpoint(ContentPackEditorField field)
     {
         if (
@@ -134,6 +137,8 @@ internal static class ContentEditorContentSections
     /// <summary>
     /// Reads the same hardpoint layout and group defaults used when the ship enters combat.
     /// </summary>
+    /// <param name="ship">The ship being edited.</param>
+    /// <returns>Each authored element paired with the combat model used in the preview.</returns>
     internal static (XElement Element, Hardpoint Component)[] ReadShipHardpoints(
         ContentPackEditorRecord ship
     )
@@ -155,6 +160,10 @@ internal static class ContentEditorContentSections
     /// <summary>
     /// Shows the selected mount's active settings and writes optional fields only when edited.
     /// </summary>
+    /// <param name="record">The record being edited.</param>
+    /// <param name="mount">The hardpoint being edited.</param>
+    /// <param name="data">The current mount settings resolved from XML.</param>
+    /// <returns>The editable settings for the selected hardpoint.</returns>
     internal static IReadOnlyList<ContentPackEditorField> HardpointFields(
         ContentPackEditorRecord record,
         XElement mount,

@@ -55,6 +55,8 @@ public sealed class ContentPackEditorRecord
             .Select(element => new ContentPackEditorRecord(Catalog, element))
             .ToArray();
 
+    internal XElement ShipHardpointLayout => Element.Element("Components")?.Element("Hardpoints");
+
     /// <summary>
     /// Wraps an existing record in its owning working catalog.
     /// </summary>
@@ -66,8 +68,10 @@ public sealed class ContentPackEditorRecord
         Element = element;
     }
 
-    internal XElement ShipHardpointLayout => Element.Element("Components")?.Element("Hardpoints");
-
+    /// <summary>
+    /// Reads the ship's mounts in the same order as the combat loader.
+    /// </summary>
+    /// <returns>The standalone and grouped hardpoints in authored order.</returns>
     internal IEnumerable<XElement> GetShipHardpoints() =>
         ShipHardpointLayout
             ?.Elements()
@@ -81,6 +85,7 @@ public sealed class ContentPackEditorRecord
     /// <summary>
     /// Gets the first model path on the ship without changing its other detail levels.
     /// </summary>
+    /// <returns>The editable primary model address.</returns>
     internal ContentPackEditorField GetShipModelPath()
     {
         XElement model =

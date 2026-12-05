@@ -54,7 +54,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void HasTextFocus_IgnoresDestroyedSelection()
+        public void HasTextFocus_DestroyedSelection_ReturnsFalse()
         {
             GameObject eventSystem = new("EventSystem");
             GameObject selection = new("Selected control");

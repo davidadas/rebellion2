@@ -21,12 +21,6 @@ namespace Rebellion.Gameplay
     /// </summary>
     public sealed class TacticalCombatFactory
     {
-        /// <summary>
-        /// Measures the battlefield from the deployment lines of the two sides.
-        /// </summary>
-        /// <param name="largestSide">The larger side's deployed unit count.</param>
-        public static float GetBattleDepth(int largestSide) => 100 + 3 * largestSide;
-
         private readonly GameRoot _game;
         private readonly SpaceCombatQueries _queries;
         private readonly Action<TacticalCombatSession> _attachAutomation;
@@ -34,6 +28,13 @@ namespace Rebellion.Gameplay
         private readonly Func<DateTimeOffset> _localClock;
         private readonly SpaceCombatAudio _audio;
         private readonly IReadOnlyList<Starfighter> _starfighterTypes;
+
+        /// <summary>
+        /// Measures the battlefield from the deployment lines of the two sides.
+        /// </summary>
+        /// <param name="largestSide">The larger side's deployed unit count.</param>
+        /// <returns>The distance across the battlefield in combat units.</returns>
+        public static float GetBattleDepth(int largestSide) => 100 + 3 * largestSide;
 
         /// <summary>
         /// Creates the battle-entry boundary for the active campaign and combat audio banks.

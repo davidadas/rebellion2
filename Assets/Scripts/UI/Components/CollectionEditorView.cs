@@ -66,6 +66,7 @@ public sealed class CollectionEditorView : MonoBehaviour
     /// <param name="names">The entry captions.</param>
     /// <param name="selected">The selected entry index.</param>
     /// <param name="addCaption">The creation action, or null for a selection-only control.</param>
+    /// <param name="compact">Whether to use the compact arrangement.</param>
     public void Render(
         string title,
         IReadOnlyList<string> names,

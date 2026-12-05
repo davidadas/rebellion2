@@ -18,9 +18,16 @@ public sealed partial class ContentEditorFormView
     private XElement firingArcMount;
     private bool refreshHardpointPreview;
 
+    internal (int Index, ContentEditorModelPreview.ViewState? View) HardpointSelection =>
+        (
+            selectedRecord?.GetShipHardpoints().ToList().IndexOf(selectedHardpoint) ?? -1,
+            hardpointViewToRestore ?? modelPreview?.CurrentView
+        );
+
     /// <summary>
     /// Measures the viewer from the window size before applying the editor's content zoom.
     /// </summary>
+    /// <returns>The viewer bounds and the corresponding settings inset.</returns>
     private (RectInt Bounds, Vector2 Inset) MeasureHardpointViewer()
     {
         var pane = (RectTransform)fieldScroll.transform;
@@ -71,6 +78,9 @@ public sealed partial class ContentEditorFormView
     private static int CompactHardpointViewerHeight(int width, int height) =>
         Mathf.Clamp(Mathf.RoundToInt(Mathf.Min(width * 0.47f, height * 0.62f)), 284, 426);
 
+    /// <summary>
+    /// Returns the viewer to the scrolling form and clears its fixed inset.
+    /// </summary>
     private void ReturnModelViewerToForm()
     {
         Transform content = fieldScroll.ScrollArea.ContentRoot;
@@ -82,6 +92,7 @@ public sealed partial class ContentEditorFormView
     /// <summary>
     /// Edits installed mounts by their actual firing battery or independent firing mode.
     /// </summary>
+    /// <param name="resetScroll">Whether to reset the settings scroll position.</param>
     private void RenderHardpoints(bool resetScroll)
     {
         var mounts = ContentEditorContentSections.ReadShipHardpoints(selectedRecord);
@@ -142,8 +153,8 @@ public sealed partial class ContentEditorFormView
                         int group = Array.IndexOf(groups, mount.Element.Parent);
                         string label = $"{index + 1}. {name}";
                         return group < 0
-                            ? $"{label} (Independent)"
-                            : $"{label} (Group {group + 1})";
+                            ? $"{label} · Independent"
+                            : $"{label} · Group {group + 1}";
                     }
                 )
                 .ToArray(),
@@ -303,15 +314,10 @@ public sealed partial class ContentEditorFormView
         }
     }
 
-    internal (int Index, ContentEditorModelPreview.ViewState? View) HardpointSelection =>
-        (
-            selectedRecord?.GetShipHardpoints().ToList().IndexOf(selectedHardpoint) ?? -1,
-            hardpointViewToRestore ?? modelPreview?.CurrentView
-        );
-
     /// <summary>
     /// Restores the selection from the corresponding mount in the rebuilt document.
     /// </summary>
+    /// <param name="selection">The mount index and preview view to restore.</param>
     internal void RestoreHardpointSelection(
         (int Index, ContentEditorModelPreview.ViewState? View) selection
     )
@@ -325,6 +331,14 @@ public sealed partial class ContentEditorFormView
     /// <summary>
     /// Lays out readable field pairs and gives lists and text areas the complete row.
     /// </summary>
+    /// <param name="fields">The editable fields to display.</param>
+    /// <param name="left">The left edge.</param>
+    /// <param name="y">The vertical position of the row or line.</param>
+    /// <param name="width">The available width.</param>
+    /// <param name="fieldIndex">The next reusable field control.</param>
+    /// <param name="labelIndex">The next reusable row label.</param>
+    /// <param name="sectionDepth">The number of enclosing headings already shown.</param>
+    /// <returns>The position below the last field row.</returns>
     private int PlaceInspectorRows(
         IEnumerable<ContentPackEditorField> fields,
         float left,

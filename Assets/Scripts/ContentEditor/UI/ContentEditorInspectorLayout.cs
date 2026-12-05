@@ -37,9 +37,6 @@ internal static class ContentEditorInspectorLayout
         "Properties",
     };
 
-    private static readonly int _productionOrder = Array.IndexOf(_groups, "Production");
-    private static readonly int _capacityOrder = Array.IndexOf(_groups, "Capacity");
-
     /// <summary>
     /// Includes optional unit authoring controls without adding XML until they are edited.
     /// </summary>
@@ -148,6 +145,12 @@ internal static class ContentEditorInspectorLayout
 
     // The dedicated views display the hull model and capital weapon controls.
     // Unused equipment details remain available in the source XML.
+    /// <summary>
+    /// Filters ship settings to values used by the current game and preview.
+    /// </summary>
+    /// <param name="ship">The ship being edited.</param>
+    /// <param name="field">The authoring field.</param>
+    /// <returns>Whether the field belongs in the ship inspector.</returns>
     private static bool IsActiveShipField(
         ContentPackEditorRecord ship,
         ContentPackEditorField field

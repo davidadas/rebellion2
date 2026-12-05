@@ -397,6 +397,11 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     public static IReadOnlyList<string> GenerationSections =>
         ContentEditorContentSections.GenerationSections;
 
+    private bool IsEditingHardpoints =>
+        selectedRecord?.Kind == nameof(CapitalShip)
+        && selectedPage?.Fields == null
+        && section == ContentEditorContentSections.HardpointsSection;
+
     public bool HasTextFocus => FocusedTextInput() != null;
     public bool CanUndoText => TextHistory()?.CanUndo == true;
     public bool CanRedoText => (TextHistory() ?? textRedoTarget)?.CanRedo == true;
@@ -2441,11 +2446,6 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         RenderFields();
     }
 
-    private bool IsEditingHardpoints =>
-        selectedRecord?.Kind == nameof(CapitalShip)
-        && selectedPage?.Fields == null
-        && section == ContentEditorContentSections.HardpointsSection;
-
     /// <summary>
     /// Binds the XML for the current page, including optional authored main-menu layout.
     /// </summary>
@@ -3965,9 +3965,16 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// Forwards explicit entry creation to the workspace owner.
     /// </summary>
     /// <param name="collection">The destination collection.</param>
+    /// <param name="entry">The new collection entry.</param>
     private void ForwardCollectionAdd(ContentPackEditorCollection collection, XElement entry) =>
         CollectionAddRequested?.Invoke(collection, entry);
 
+    /// <summary>
+    /// Forwards the selected mount's new position to the workspace.
+    /// </summary>
+    /// <param name="record">The record being edited.</param>
+    /// <param name="mount">The hardpoint being edited.</param>
+    /// <param name="position">The mount's position in authored ship coordinates.</param>
     private void SubmitHardpointMove(
         ContentPackEditorRecord record,
         XElement mount,

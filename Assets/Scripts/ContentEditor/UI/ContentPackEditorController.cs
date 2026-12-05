@@ -6,7 +6,6 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
-using Rebellion.Content;
 using Rebellion.Util.Logging;
 using UnityEngine;
 

@@ -4,7 +4,6 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Xml.Linq;
-using Rebellion.Content;
 using Rebellion.Game;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
@@ -1044,6 +1043,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <summary>
     /// Refreshes the hardpoint controls and preview after a committed field edit.
     /// </summary>
+    /// <param name="field">The authoring field.</param>
     private void HandleFieldChanged(ContentPackEditorField field)
     {
         if (
@@ -1683,6 +1683,10 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <summary>
     /// Places the common viewer above the model or hardpoint controls.
     /// </summary>
+    /// <param name="fields">The editable fields to display.</param>
+    /// <param name="bounds">The model card's position and dimensions.</param>
+    /// <param name="editingHardpoints">Whether placement and arc controls are available.</param>
+    /// <returns>The position below the model card.</returns>
     private int RenderModelCard(
         IReadOnlyList<ContentPackEditorField> fields,
         RectInt bounds,
@@ -1823,6 +1827,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <param name="top">The action row's top edge.</param>
     /// <param name="height">The shared control height.</param>
     /// <param name="ready">Whether the model supports rotation and zoom.</param>
+    /// <param name="showHelp">Whether to display the control guidance.</param>
+    /// <param name="placementActions">Whether the preview is showing hardpoint tools.</param>
     private void LayoutModelActions(
         int width,
         int top,
@@ -1884,6 +1890,9 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             RequestImport(model);
     }
 
+    /// <summary>
+    /// Refreshes placement controls and guidance from the current preview mode.
+    /// </summary>
     private void UpdateHardpointPlacementAction()
     {
         if (
@@ -1911,8 +1920,11 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             : "Click a hardpoint to select it.";
     }
 
-    internal bool TryCancelHardpointTool() =>
-        modelPreview != null && modelPreview.CancelHardpointTool();
+    /// <summary>
+    /// Cancels the current placement, drag, or arc edit.
+    /// </summary>
+    /// <returns>Whether the preview canceled an active gesture.</returns>
+    internal bool TryCancelHardpointTool() => modelPreview && modelPreview.CancelHardpointTool();
 
     /// <summary>
     /// Updates magnification while scrolling the preview.
@@ -2559,6 +2571,11 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <summary>
     /// Uses the authored artwork names consumed by the editor's preview export.
     /// </summary>
+    /// <param name="panelIndex">The next reusable artwork panel.</param>
+    /// <param name="name">The generated object's name.</param>
+    /// <param name="start">The starting position.</param>
+    /// <param name="width">The available width.</param>
+    /// <returns>The position where the panel's controls start.</returns>
     private int BeginArtworkPanel(ref int panelIndex, string name, int start, float width) =>
         BeginInspectorCard(ref panelIndex, artworkPanelTemplate.name + "-" + name, start, width);
 
@@ -6610,6 +6627,16 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <summary>
     /// Lays out a reusable collection picker and its optional editing actions.
     /// </summary>
+    /// <param name="slot">The reusable picker index.</param>
+    /// <param name="top">The control's top position.</param>
+    /// <param name="width">The available width.</param>
+    /// <param name="title">The picker's visible label.</param>
+    /// <param name="options">The selectable captions.</param>
+    /// <param name="selected">The active selection index, or minus one.</param>
+    /// <param name="addCaption">The action label, or null for a selection-only control.</param>
+    /// <param name="left">The left edge.</param>
+    /// <param name="compact">Whether to use the compact arrangement.</param>
+    /// <returns>The configured collection picker.</returns>
     private CollectionEditorView PlaceCollectionEditor(
         int slot,
         int top,

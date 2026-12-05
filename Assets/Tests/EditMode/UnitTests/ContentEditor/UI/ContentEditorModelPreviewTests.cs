@@ -171,7 +171,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public async Task HardpointPreview_FramesShipAndCombatMapInOneViewport()
+        public async Task SetCombatMapMode_HardpointPreview_FramesShipAndMapInOneViewport()
         {
             string folder = Path.Combine(Path.GetTempPath(), "model-range-" + Guid.NewGuid());
             Directory.CreateDirectory(folder);
@@ -903,6 +903,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         /// <param name="preview">The preview under test.</param>
         /// <param name="assets">The fixture's resolved content.</param>
         /// <param name="address">The model to load.</param>
+        /// <param name="scale">The optional model scale to preview.</param>
         /// <returns>A task that completes once the preview is ready.</returns>
         private static async Task ShowAsync(
             ContentEditorModelPreview preview,

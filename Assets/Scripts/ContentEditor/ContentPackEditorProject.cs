@@ -534,6 +534,8 @@ public sealed class ContentPackEditorProject : IDisposable
     /// <summary>
     /// Replaces the ship's primary model asset in one edit.
     /// </summary>
+    /// <param name="ship">The ship being edited.</param>
+    /// <param name="address">The imported model address.</param>
     internal void SetUnitModel(ContentPackEditorRecord ship, string address) =>
         SetField(ship.GetShipModelPath(), address);
 
@@ -875,6 +877,7 @@ public sealed class ContentPackEditorProject : IDisposable
     /// <summary>
     /// Returns names from the effective combat audio catalog, including typed sound aliases.
     /// </summary>
+    /// <returns>Sound names paired with their content addresses.</returns>
     private IReadOnlyDictionary<string, string> GetCombatSoundOptions()
     {
         XElement sounds = GetCatalogs()
@@ -953,6 +956,9 @@ public sealed class ContentPackEditorProject : IDisposable
     /// <summary>
     /// Stores one completed hardpoint move in the pack and its undo history.
     /// </summary>
+    /// <param name="record">The record being edited.</param>
+    /// <param name="mount">The hardpoint being edited.</param>
+    /// <param name="position">The mount's position in authored ship coordinates.</param>
     internal void MoveHardpoint(
         ContentPackEditorRecord record,
         XElement mount,
@@ -1024,6 +1030,14 @@ public sealed class ContentPackEditorProject : IDisposable
         }
     }
 
+    /// <summary>
+    /// Adds an installed mount to the ship as one undoable edit.
+    /// </summary>
+    /// <param name="ship">The ship being edited.</param>
+    /// <param name="group">The destination group, or null for a standalone mount.</param>
+    /// <param name="facing">The mount's ship-relative bearing in degrees.</param>
+    /// <param name="position">The mount's position in authored ship coordinates.</param>
+    /// <returns>The newly attached hardpoint.</returns>
     internal XElement AddHardpoint(
         ContentPackEditorRecord ship,
         XElement group,
@@ -1060,6 +1074,11 @@ public sealed class ContentPackEditorProject : IDisposable
         return mount;
     }
 
+    /// <summary>
+    /// Removes the selected mount and discards its group if it becomes empty.
+    /// </summary>
+    /// <param name="ship">The ship being edited.</param>
+    /// <param name="mount">The hardpoint being edited.</param>
     internal void RemoveHardpoint(ContentPackEditorRecord ship, XElement mount)
     {
         RequireHardpoint(ship, mount);
@@ -1070,6 +1089,13 @@ public sealed class ContentPackEditorProject : IDisposable
         }
     }
 
+    /// <summary>
+    /// Changes the selected mount's firing-group membership in one undoable edit.
+    /// </summary>
+    /// <param name="ship">The ship being edited.</param>
+    /// <param name="mount">The hardpoint being edited.</param>
+    /// <param name="group">The destination group, or null for a standalone mount.</param>
+    /// <param name="createGroup">Whether to create an empty group for this mount.</param>
     internal void SetHardpointGroup(
         ContentPackEditorRecord ship,
         XElement mount,
@@ -1096,6 +1122,11 @@ public sealed class ContentPackEditorProject : IDisposable
         }
     }
 
+    /// <summary>
+    /// Validates that the mount still belongs to the selected ship.
+    /// </summary>
+    /// <param name="ship">The ship being edited.</param>
+    /// <param name="mount">The hardpoint being edited.</param>
     private void RequireHardpoint(ContentPackEditorRecord ship, XElement mount)
     {
         RequireOwnedRecord(ship);
@@ -1103,6 +1134,11 @@ public sealed class ContentPackEditorProject : IDisposable
             throw new ArgumentException("Choose a hardpoint on this ship.", nameof(mount));
     }
 
+    /// <summary>
+    /// Validates that a selected group belongs to the ship's hardpoints.
+    /// </summary>
+    /// <param name="ship">The ship being edited.</param>
+    /// <param name="group">The destination group, or null for a standalone mount.</param>
     private static void ValidateHardpointGroup(ContentPackEditorRecord ship, XElement group)
     {
         if (
@@ -1112,6 +1148,11 @@ public sealed class ContentPackEditorProject : IDisposable
             throw new ArgumentException("Choose a firing group on this ship.", nameof(group));
     }
 
+    /// <summary>
+    /// Attaches a hardpoint list inside the ship's equipment.
+    /// </summary>
+    /// <param name="ship">The XML element for the capital ship.</param>
+    /// <returns>The attached hardpoint list.</returns>
     private static XElement CreateHardpointLayout(XElement ship)
     {
         XElement components = ship.Element("Components");
@@ -1125,6 +1166,10 @@ public sealed class ContentPackEditorProject : IDisposable
         return layout;
     }
 
+    /// <summary>
+    /// Detaches a mount and removes its enclosing group when empty.
+    /// </summary>
+    /// <param name="mount">The hardpoint being edited.</param>
     private static void RemoveFromHardpointLayout(XElement mount)
     {
         XElement parent = mount.Parent;

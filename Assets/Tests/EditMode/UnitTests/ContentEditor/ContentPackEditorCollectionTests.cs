@@ -44,7 +44,7 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
-        public void MoveHardpoint_StoresAllThreeCoordinatesAsOneUndoableEdit()
+        public void MoveHardpoint_PositionEdit_StoresAllCoordinatesAsOneUndoableEdit()
         {
             ContentPackEditorRecord ship = project
                 .GetCatalogs()
@@ -67,7 +67,7 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
-        public void EditHardpointCooldowns_WritesAndClearsCanonicalAttributes()
+        public void SetField_HardpointCooldowns_WritesAndClearsCanonicalAttributes()
         {
             ContentPackEditorRecord ship = project
                 .GetCatalogs()

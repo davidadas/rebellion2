@@ -64,6 +64,9 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
     internal int Height => SummaryTop + (showOptions ? 140 : 24);
     internal event Action LayoutChanged;
 
+    /// <summary>
+    /// Connects the firing-arc controls to the selected region.
+    /// </summary>
     private void Awake()
     {
         options?.onClick.AddListener(ToggleOptions);
@@ -85,6 +88,10 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
     /// <summary>
     /// Binds the selected gun and the existing undoable edit operation.
     /// </summary>
+    /// <param name="mount">The hardpoint being edited.</param>
+    /// <param name="newMount">Whether the selected mount has changed.</param>
+    /// <param name="apply">The action that commits an arc edit.</param>
+    /// <param name="show">The action that displays the regions and active selection.</param>
     internal void Bind(
         Hardpoint mount,
         bool newMount,
@@ -125,6 +132,9 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
         Show(arcs);
     }
 
+    /// <summary>
+    /// Shows or hides the numeric editing controls.
+    /// </summary>
     private void ToggleOptions()
     {
         Commit();
@@ -133,6 +143,9 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
         LayoutChanged?.Invoke();
     }
 
+    /// <summary>
+    /// Updates the form height to fit the visible arc controls.
+    /// </summary>
     private void FitOptions()
     {
         if (summary == null || details == null)
@@ -154,6 +167,8 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
     /// <summary>
     /// Updates the full coverage during a drag and writes a single edit on release.
     /// </summary>
+    /// <param name="coverage">The edited coverage for the selected region.</param>
+    /// <param name="complete">Whether to commit the gesture.</param>
     internal void EditFromModel(FiringArcSector coverage, bool complete)
     {
         if (arcs.Count == 0)
@@ -174,6 +189,11 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
             Show(edited);
     }
 
+    /// <summary>
+    /// Copies the arc list with the current region replaced.
+    /// </summary>
+    /// <param name="coverage">The edited coverage for the selected region.</param>
+    /// <returns>The edited list of regions.</returns>
     private List<FiringArcSector> ReplaceSelected(FiringArcSector coverage)
     {
         List<FiringArcSector> edited = new(arcs);
@@ -181,6 +201,10 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
         return edited;
     }
 
+    /// <summary>
+    /// Highlights one firing region and updates the controls.
+    /// </summary>
+    /// <param name="index">The zero-based selection index.</param>
     internal void SelectRegion(int index)
     {
         if ((uint)index >= (uint)arcs.Count)
@@ -189,15 +213,22 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
         Show(arcs);
     }
 
+    /// <summary>
+    /// Finishes an active angle-field edit before changing selection.
+    /// </summary>
     internal void Commit()
     {
         if (!isActiveAndEnabled)
             return;
         foreach (TMP_InputField input in AngleInputs())
-            if (input != null && input.isFocused)
+            if (input && input.isFocused)
                 input.DeactivateInputField();
     }
 
+    /// <summary>
+    /// Lists the numeric inputs for the selected region.
+    /// </summary>
+    /// <returns>The angle input controls.</returns>
     private IEnumerable<TMP_InputField> AngleInputs()
     {
         yield return bearing;
@@ -206,6 +237,11 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
         yield return top;
     }
 
+    /// <summary>
+    /// Updates the preview with a valid angle draft.
+    /// </summary>
+    /// <param name="input">The angle input being edited.</param>
+    /// <param name="value">The proposed numeric text.</param>
     private void PreviewAngle(TMP_InputField input, string value)
     {
         if (arcs.Count == 0)
@@ -214,6 +250,11 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
         preview?.Invoke(changed == null ? arcs : ReplaceSelected(changed), selected);
     }
 
+    /// <summary>
+    /// Commits a valid angle edit to the selected region.
+    /// </summary>
+    /// <param name="input">The angle input being edited.</param>
+    /// <param name="value">The proposed numeric text.</param>
     private void EditAngle(TMP_InputField input, string value)
     {
         if (arcs.Count == 0)
@@ -221,6 +262,12 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
         EditFromModel(ReadAngleEdit(input, value), complete: true);
     }
 
+    /// <summary>
+    /// Applies one numeric draft to a copy of the selected arc.
+    /// </summary>
+    /// <param name="input">The angle input being edited.</param>
+    /// <param name="value">The proposed numeric text.</param>
+    /// <returns>The changed region, or null for invalid input.</returns>
     private FiringArcSector ReadAngleEdit(TMP_InputField input, string value)
     {
         FiringArcSector current = arcs[selected];
@@ -270,6 +317,10 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
         return changed;
     }
 
+    /// <summary>
+    /// Adds a region of the selected mode to the mount.
+    /// </summary>
+    /// <param name="mode">The allowed activity in the new firing region.</param>
     private void AddArc(FiringArcMode mode)
     {
         FiringArcSector current = arcs[selected];
@@ -296,6 +347,9 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
         submit?.Invoke(edited);
     }
 
+    /// <summary>
+    /// Removes the selected region from the mount.
+    /// </summary>
     private void RemoveSelected()
     {
         List<FiringArcSector> edited = new(arcs);
@@ -304,12 +358,18 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
         submit?.Invoke(edited);
     }
 
+    /// <summary>
+    /// Restores the mount's standard coverage.
+    /// </summary>
     private void RestoreOriginal()
     {
         selected = 0;
         submit?.Invoke(new[] { original });
     }
 
+    /// <summary>
+    /// Extends the selected region to both vertical limits.
+    /// </summary>
     private void SetFullElevation()
     {
         FiringArcSector arc = arcs[selected];
@@ -324,6 +384,10 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
         );
     }
 
+    /// <summary>
+    /// Refreshes the selected region in the form and preview.
+    /// </summary>
+    /// <param name="regions">The mount's authored firing regions.</param>
     private void Show(IReadOnlyList<FiringArcSector> regions)
     {
         FiringArcSector arc = regions[selected];
@@ -359,9 +423,19 @@ internal sealed class ContentEditorFiringArc : MonoBehaviour
         preview?.Invoke(regions, selected);
     }
 
+    /// <summary>
+    /// Computes the midpoint of the region's horizontal coverage.
+    /// </summary>
+    /// <param name="arc">The region being displayed or edited.</param>
+    /// <returns>The midpoint bearing in degrees.</returns>
     private static float Center(FiringArcSector arc) =>
         Mathf.DeltaAngle(0, arc.StartDegrees + arc.SweepDegrees / 2);
 
+    /// <summary>
+    /// Formats a degree value for editing.
+    /// </summary>
+    /// <param name="value">The proposed numeric text.</param>
+    /// <returns>The culture-invariant angle text.</returns>
     private static string FormatAngle(float value) =>
         value.ToString("0.###", CultureInfo.InvariantCulture);
 }

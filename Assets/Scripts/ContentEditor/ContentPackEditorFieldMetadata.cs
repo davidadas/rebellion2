@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Xml.Linq;
-using Rebellion.Content;
 using Rebellion.Game;
 using Rebellion.Game.Missions;
 using Rebellion.Game.ShipComponents;
@@ -641,6 +640,11 @@ internal static class ContentPackEditorFieldMetadata
             || field.MemberName == "String" && field.Container?.Name == nameof(ShipModel.Paths)
         );
 
+    /// <summary>
+    /// Identifies the asset picker appropriate for an authored value.
+    /// </summary>
+    /// <param name="field">The authoring field.</param>
+    /// <returns>The editor media type, or None for ordinary values.</returns>
     internal static ContentPackEditorMediaType GetMediaType(ContentPackEditorField field)
     {
         if (IsShipModelPath(field))

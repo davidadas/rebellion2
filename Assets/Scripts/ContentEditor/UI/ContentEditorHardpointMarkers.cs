@@ -25,6 +25,14 @@ internal sealed class ContentEditorHardpointMarkers : MaskableGraphic
         internal readonly bool Restricted;
         internal readonly bool Selected;
 
+        /// <summary>
+        /// Stores the projected surfaces and edges of a firing region.
+        /// </summary>
+        /// <param name="vertices">The projected volume vertices.</param>
+        /// <param name="triangles">The vertex indices of the fill triangles.</param>
+        /// <param name="outline">The projected endpoints of the outline segments.</param>
+        /// <param name="restricted">Whether the region restricts firing.</param>
+        /// <param name="selected">Whether the region is selected.</param>
         internal ArcVolume(
             Vector3[] vertices,
             int[] triangles,
@@ -72,6 +80,14 @@ internal sealed class ContentEditorHardpointMarkers : MaskableGraphic
     /// <summary>
     /// Displays mounted guns, their angular coverage, and the current view's controls.
     /// </summary>
+    /// <param name="locations">The projected hardpoint positions.</param>
+    /// <param name="selection">The selected mount index.</param>
+    /// <param name="coverage">The projected firing regions to draw.</param>
+    /// <param name="handles">The projected grips for the selected region.</param>
+    /// <param name="guideOrigin">The origin of the active firing guide, if visible.</param>
+    /// <param name="smallShip">The ship position when a map-scale bracket is needed.</param>
+    /// <param name="boundary">The projected battlefield boundary.</param>
+    /// <param name="range">The range guide endpoints, when shown.</param>
     internal void Render(
         Vector3[] locations,
         int selection,
@@ -95,6 +111,10 @@ internal sealed class ContentEditorHardpointMarkers : MaskableGraphic
         SetVerticesDirty();
     }
 
+    /// <summary>
+    /// Shows the hull point that would receive the new mount.
+    /// </summary>
+    /// <param name="point">The projected landing point, or null to hide the preview.</param>
     internal void ShowPlacementPreview(Vector3? point)
     {
         if (placementPreview == point)
@@ -103,6 +123,11 @@ internal sealed class ContentEditorHardpointMarkers : MaskableGraphic
         SetVerticesDirty();
     }
 
+    /// <summary>
+    /// Checks whether the pointer reaches the visible range handle.
+    /// </summary>
+    /// <param name="viewPoint">The position in normalized viewport coordinates.</param>
+    /// <returns>Whether the pointer is within reach of the grip.</returns>
     internal bool PickRangeHandle(Vector2 viewPoint) =>
         rangeGuide is { } range
         && IsVisible(range.Grip)
@@ -138,6 +163,11 @@ internal sealed class ContentEditorHardpointMarkers : MaskableGraphic
         return found;
     }
 
+    /// <summary>
+    /// Finds the nearest selectable hardpoint marker.
+    /// </summary>
+    /// <param name="viewPoint">The position in normalized viewport coordinates.</param>
+    /// <returns>The marker index, or minus one if none is in reach.</returns>
     internal int Pick(Vector2 viewPoint)
     {
         Vector2 pointer = ToLocal(viewPoint);
@@ -160,6 +190,7 @@ internal sealed class ContentEditorHardpointMarkers : MaskableGraphic
     /// <summary>
     /// Highlights the control that would receive a click at this point.
     /// </summary>
+    /// <param name="viewPoint">The hovered position, or null to clear the highlight.</param>
     internal void Highlight(Vector2? viewPoint)
     {
         Vector2? next = null;
@@ -182,6 +213,10 @@ internal sealed class ContentEditorHardpointMarkers : MaskableGraphic
         SetVerticesDirty();
     }
 
+    /// <summary>
+    /// Draws the hardpoint markers, coverage, and range guides.
+    /// </summary>
+    /// <param name="mesh">The target drawing mesh.</param>
     protected override void OnPopulateMesh(VertexHelper mesh)
     {
         mesh.Clear();
@@ -271,10 +306,20 @@ internal sealed class ContentEditorHardpointMarkers : MaskableGraphic
         }
     }
 
+    /// <summary>
+    /// Checks whether a marker lies outside the navigation bracket area.
+    /// </summary>
+    /// <param name="point">The normalized pointer position.</param>
+    /// <returns>Whether the marker can be drawn clear of the ship bracket.</returns>
     private bool ClearsShipBrackets(Vector3 point) =>
         shipCenter is not { } ship
         || (ToLocal(point) - ToLocal(ship)).sqrMagnitude > _shipClearance * _shipClearance;
 
+    /// <summary>
+    /// Draws the visible fill and edges of one firing region.
+    /// </summary>
+    /// <param name="mesh">The target drawing mesh.</param>
+    /// <param name="volume">The projected region to draw.</param>
     private void DrawVolume(VertexHelper mesh, ArcVolume volume)
     {
         Color32 stroke = volume.Restricted ? _blockedArc : _fireArc;
@@ -326,6 +371,11 @@ internal sealed class ContentEditorHardpointMarkers : MaskableGraphic
         AddLine(mesh, from, to, color);
     }
 
+    /// <summary>
+    /// Draws a position marker around the ship at map scale.
+    /// </summary>
+    /// <param name="mesh">The target drawing mesh.</param>
+    /// <param name="center">The center of the marker.</param>
     private static void DrawShipBrackets(VertexHelper mesh, Vector2 center)
     {
         foreach (Vector2 direction in _bracketDirections)
@@ -336,6 +386,13 @@ internal sealed class ContentEditorHardpointMarkers : MaskableGraphic
         }
     }
 
+    /// <summary>
+    /// Adds a line between two overlay points.
+    /// </summary>
+    /// <param name="mesh">The target drawing mesh.</param>
+    /// <param name="from">The starting point of the line.</param>
+    /// <param name="to">The ending point of the line.</param>
+    /// <param name="color">The fill or line color.</param>
     private static void AddLine(VertexHelper mesh, Vector2 from, Vector2 to, Color32 color)
     {
         Vector2 direction = (to - from).normalized;
@@ -394,6 +451,11 @@ internal sealed class ContentEditorHardpointMarkers : MaskableGraphic
         }
     }
 
+    /// <summary>
+    /// Converts a normalized viewport point to overlay coordinates.
+    /// </summary>
+    /// <param name="viewPoint">The position in normalized viewport coordinates.</param>
+    /// <returns>The point in the overlay's local coordinates.</returns>
     private Vector2 ToLocal(Vector2 viewPoint)
     {
         Rect bounds = rectTransform.rect;
@@ -403,15 +465,36 @@ internal sealed class ContentEditorHardpointMarkers : MaskableGraphic
         );
     }
 
+    /// <summary>
+    /// Checks whether a projected point is in front of the camera and inside the viewport.
+    /// </summary>
+    /// <param name="point">The normalized pointer position.</param>
+    /// <returns>Whether the projection can be drawn.</returns>
     private static bool IsVisible(Vector3 point) =>
         point.z > 0f && point.x >= 0f && point.x <= 1f && point.y >= 0f && point.y <= 1f;
 
+    /// <summary>
+    /// Draws the filled marker and its outline.
+    /// </summary>
+    /// <param name="mesh">The target drawing mesh.</param>
+    /// <param name="center">The center of the marker.</param>
+    /// <param name="radius">The distance from the marker or arc origin.</param>
+    /// <param name="fill">The fill color.</param>
     private static void DrawPoint(VertexHelper mesh, Vector2 center, float radius, Color32 fill)
     {
         AddDisk(mesh, center, radius + 2f, _outline);
         AddDisk(mesh, center, radius, fill);
     }
 
+    /// <summary>
+    /// Adds a circular marker to the overlay mesh.
+    /// </summary>
+    /// <param name="mesh">The target drawing mesh.</param>
+    /// <param name="center">The center of the marker.</param>
+    /// <param name="radius">The distance from the marker or arc origin.</param>
+    /// <param name="color">The fill or line color.</param>
+    /// <param name="sides">The number of segments in the circle.</param>
+    /// <param name="rotation">The marker rotation in degrees.</param>
     private static void AddDisk(
         VertexHelper mesh,
         Vector2 center,

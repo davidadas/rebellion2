@@ -4,7 +4,6 @@ using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Rebellion.Content;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Gameplay;
 using TMPro;
@@ -119,6 +118,12 @@ public sealed class ContentEditorModelPreview
         internal readonly float Zoom;
         internal readonly bool CombatMap;
 
+        /// <summary>
+        /// Captures the camera framing so it can be restored after a tool change.
+        /// </summary>
+        /// <param name="angles">The preview camera orbit angles.</param>
+        /// <param name="zoom">The preview magnification.</param>
+        /// <param name="combatMap">Whether the preview is framed at battle scale.</param>
         internal ViewState(Vector2 angles, float zoom, bool combatMap)
         {
             Angles = angles;
@@ -235,6 +240,10 @@ public sealed class ContentEditorModelPreview
         RestoreShipView(new ViewState(_initialViewAngles, 1f, false));
     }
 
+    /// <summary>
+    /// Applies the saved camera angles, zoom, and map framing.
+    /// </summary>
+    /// <param name="view">The preview state to restore.</param>
     internal void RestoreView(ViewState view)
     {
         framingCombatMap = view.CombatMap;
@@ -270,6 +279,10 @@ public sealed class ContentEditorModelPreview
         }
     }
 
+    /// <summary>
+    /// Cancels the active drawing gesture and restores the previous view.
+    /// </summary>
+    /// <returns>Whether an arc-drawing gesture was canceled.</returns>
     internal bool CancelArcDrawing()
     {
         if (viewBeforeDrawing is not { } previous)
@@ -283,6 +296,10 @@ public sealed class ContentEditorModelPreview
         return true;
     }
 
+    /// <summary>
+    /// Extends one selected elevation edge to its vertical limit.
+    /// </summary>
+    /// <param name="handle">The boundary or aim grip being edited.</param>
     private void SetPlottedElevationLimit(ArcHandle handle)
     {
         if (
@@ -324,6 +341,10 @@ public sealed class ContentEditorModelPreview
         RestoreView(new ViewState(_mapViewAngles, 1f, true));
     }
 
+    /// <summary>
+    /// Returns from the map to the previous inspection view.
+    /// </summary>
+    /// <param name="view">The preview state to restore.</param>
     private void RestoreShipView(ViewState? view = null)
     {
         ViewState closeUp =
@@ -418,6 +439,8 @@ public sealed class ContentEditorModelPreview
     /// <summary>
     /// Releases the render target before changing the viewport or closing the preview.
     /// </summary>
+    /// <param name="owner">The camera holding the render target.</param>
+    /// <param name="target">The target position of the grip.</param>
     private static void ReleaseTexture(Camera owner, ref RenderTexture target)
     {
         if (owner != null)
@@ -580,6 +603,10 @@ public sealed class ContentEditorModelPreview
     /// <summary>
     /// Binds the installed components to the interactive model overlay.
     /// </summary>
+    /// <param name="installed">The components available for preview.</param>
+    /// <param name="selected">The active selection index, or minus one.</param>
+    /// <param name="select">The action that selects a component.</param>
+    /// <param name="move">The action that commits a component move.</param>
     internal void ShowComponents(
         IReadOnlyList<ShipComponent> installed,
         int selected,
@@ -615,6 +642,9 @@ public sealed class ContentEditorModelPreview
         UpdateMarkers();
     }
 
+    /// <summary>
+    /// Clears the selected model's hardpoint markers and placement state.
+    /// </summary>
     internal void ClearHardpoints()
     {
         ViewState? previous = viewBeforeDrawing;
@@ -658,6 +688,8 @@ public sealed class ContentEditorModelPreview
     /// <summary>
     /// Starts a placement gesture for a new or existing hardpoint. The callback receives a point only on a hull hit.
     /// </summary>
+    /// <param name="placeNew">The action that places a new mount, when requested.</param>
+    /// <returns>Whether the preview could start a surface placement.</returns>
     internal bool BeginHullPlacement(Action<ShipPosition> placeNew = null)
     {
         if (!HasPreviewHull || (placeNew == null && selectedHardpoint < 0))
@@ -673,6 +705,10 @@ public sealed class ContentEditorModelPreview
         return true;
     }
 
+    /// <summary>
+    /// Leaves hull placement and clears the pending action.
+    /// </summary>
+    /// <returns>Whether hull placement was active.</returns>
     internal bool CancelHullPlacement()
     {
         if (!PlacingOnHull)
@@ -684,6 +720,7 @@ public sealed class ContentEditorModelPreview
     /// <summary>
     /// Discards a pending placement or drag without writing to the project.
     /// </summary>
+    /// <returns>Whether an active preview tool was canceled.</returns>
     internal bool CancelHardpointTool()
     {
         bool dragging = HasHardpointDrag;
@@ -709,6 +746,10 @@ public sealed class ContentEditorModelPreview
         return true;
     }
 
+    /// <summary>
+    /// Cancels an unfinished gesture when the application loses focus.
+    /// </summary>
+    /// <param name="focused">Whether the application has focus.</param>
     private void OnApplicationFocus(bool focused)
     {
         if (!focused && HasHardpointDrag)
@@ -718,7 +759,8 @@ public sealed class ContentEditorModelPreview
     /// <summary>
     /// Highlights the chart's selected arc at the weapon mount.
     /// </summary>
-    /// <param name="arc">The highlighted arc, if selected.</param>
+    /// <param name="arcs">The regions to display at the selected mount.</param>
+    /// <param name="selection">The highlighted region index, or minus one.</param>
     internal void ShowFiringArcs(IReadOnlyList<FiringArcSector> arcs, int selection)
     {
         shownArcs = arcs;
@@ -726,6 +768,10 @@ public sealed class ContentEditorModelPreview
         UpdateMarkers();
     }
 
+    /// <summary>
+    /// Switches hull placement on or off and updates its controls.
+    /// </summary>
+    /// <param name="active">Whether hull placement is active.</param>
     private void SetHullPlacement(bool active)
     {
         if (PlacingOnHull == active)
@@ -738,6 +784,10 @@ public sealed class ContentEditorModelPreview
         PlacementChanged?.Invoke();
     }
 
+    /// <summary>
+    /// Tracks the hull cursor or the arc being edited.
+    /// </summary>
+    /// <param name="eventData">The input event for the preview.</param>
     public void OnPointerMove(PointerEventData eventData)
     {
         if (markers == null || !TryGetPreviewPoint(eventData, out Vector2 cursor))
@@ -752,6 +802,10 @@ public sealed class ContentEditorModelPreview
             markers.Highlight(cursor);
     }
 
+    /// <summary>
+    /// Clears the transient hover state when the pointer leaves.
+    /// </summary>
+    /// <param name="eventData">The input event for the preview.</param>
     public void OnPointerExit(PointerEventData eventData)
     {
         markers?.ShowPlacementPreview(null);
@@ -763,6 +817,7 @@ public sealed class ContentEditorModelPreview
     /// <summary>
     /// Grabs a visible marker while retaining its view depth and the pointer offset.
     /// </summary>
+    /// <param name="eventData">The input event for the preview.</param>
     public void OnPointerDown(PointerEventData eventData)
     {
         if (eventData.pointerId == cancelledPointer)
@@ -810,6 +865,7 @@ public sealed class ContentEditorModelPreview
     /// <summary>
     /// Commits one placement for the whole gesture or selects a clicked marker.
     /// </summary>
+    /// <param name="eventData">The input event for the preview.</param>
     public void OnPointerUp(PointerEventData eventData)
     {
         if (eventData.button != PointerEventData.InputButton.Left)
@@ -887,6 +943,12 @@ public sealed class ContentEditorModelPreview
         }
     }
 
+    /// <summary>
+    /// Maps the input event into the normalized model viewport.
+    /// </summary>
+    /// <param name="eventData">The input event for the preview.</param>
+    /// <param name="point">The normalized pointer position.</param>
+    /// <returns>Whether the event could be mapped to the preview.</returns>
     private bool TryGetPreviewPoint(PointerEventData eventData, out Vector2 point)
     {
         RectTransform image = (RectTransform)transform;
@@ -910,6 +972,11 @@ public sealed class ContentEditorModelPreview
         return true;
     }
 
+    /// <summary>
+    /// Resolves the model node for the selected mount.
+    /// </summary>
+    /// <param name="index">The selected component index.</param>
+    /// <returns>The component transform when the model contains it.</returns>
     private Transform ComponentNode(int index) =>
         (uint)index < (uint)components.Count
             ? ContentModelInstance.FindNode(instance?.ModelRoot, components[index].ModelNodePath)
@@ -941,6 +1008,12 @@ public sealed class ContentEditorModelPreview
             : modelMount.transform.TransformPoint(offset * (appliedModelScale ?? 1f));
     }
 
+    /// <summary>
+    /// Converts a preview point into the mount's authored coordinates.
+    /// </summary>
+    /// <param name="index">The zero-based selection index.</param>
+    /// <param name="worldPoint">The position in the preview scene.</param>
+    /// <returns>The point in ship or component coordinates.</returns>
     private ShipPosition FromPreviewWorld(int index, Vector3 worldPoint)
     {
         Transform node = ComponentNode(index);
@@ -952,6 +1025,12 @@ public sealed class ContentEditorModelPreview
         return ContentModelInstance.ToShipPosition(offset);
     }
 
+    /// <summary>
+    /// Finds the nearest model surface under the pointer.
+    /// </summary>
+    /// <param name="cursor">The pointer in normalized preview coordinates.</param>
+    /// <param name="position">The intersected point in preview-world coordinates.</param>
+    /// <returns>Whether the pointer intersects the preview hull.</returns>
     private bool TryGetHullPoint(Vector2 cursor, out Vector3 position)
     {
         position = default;
@@ -1061,6 +1140,10 @@ public sealed class ContentEditorModelPreview
         );
     }
 
+    /// <summary>
+    /// Sets the background shown in the battle-scale preview.
+    /// </summary>
+    /// <param name="background">The battlefield background texture.</param>
     internal void SetCombatMapBackground(Texture2D background)
     {
         if (combatMapBackground == null)
@@ -1069,6 +1152,10 @@ public sealed class ContentEditorModelPreview
         combatMapBackground.gameObject.SetActive(background != null);
     }
 
+    /// <summary>
+    /// Projects the battlefield boundary through the current preview camera.
+    /// </summary>
+    /// <returns>The visible perimeter points in viewport coordinates.</returns>
     private Vector3[] ProjectMapBoundary()
     {
         float half = 0.5f * _mapDepth;
@@ -1096,6 +1183,7 @@ public sealed class ContentEditorModelPreview
     /// <summary>
     /// Projects range horizontally from the ship at the current battlefield scale.
     /// </summary>
+    /// <returns>The projected origin and grip of the range guide.</returns>
     private (Vector3 Origin, Vector3 Grip) ProjectRangeGuide()
     {
         Vector3 origin = camera.WorldToViewportPoint(modelMount.transform.position);
@@ -1111,6 +1199,10 @@ public sealed class ContentEditorModelPreview
         return (origin, grip);
     }
 
+    /// <summary>
+    /// Updates weapon range using the current pointer position.
+    /// </summary>
+    /// <param name="cursorX">The pointer's horizontal coordinate in the viewport.</param>
     private void DragRangeHandle(float cursorX)
     {
         if (rangeDrag is not { } range)
@@ -1144,6 +1236,11 @@ public sealed class ContentEditorModelPreview
         return (muzzle, Mathf.Clamp(margin * 0.86f, 0, modelRadius));
     }
 
+    /// <summary>
+    /// Gets the selected mount's preview position, including its current drag.
+    /// </summary>
+    /// <param name="mount">The hardpoint being edited.</param>
+    /// <returns>The world-space origin of the firing overlay.</returns>
     private Vector3 MuzzlePosition(Hardpoint mount) =>
         GetComponentWorldPosition(
             selectedHardpoint,
@@ -1155,6 +1252,10 @@ public sealed class ContentEditorModelPreview
     /// <summary>
     /// Projects the outer surface and limits of each angular volume through the ship camera.
     /// </summary>
+    /// <param name="mount">The hardpoint being edited.</param>
+    /// <param name="origin">The world-space origin of the firing region.</param>
+    /// <param name="radius">The distance from the marker or arc origin.</param>
+    /// <returns>The projected regions in their authored order.</returns>
     private ArcVolume[] ProjectVolumes(Hardpoint mount, Vector3 origin, float radius)
     {
         var regions = shownArcs
@@ -1182,6 +1283,16 @@ public sealed class ContentEditorModelPreview
         return volumes;
     }
 
+    /// <summary>
+    /// Projects one region into a mesh and removes its blocked portions.
+    /// </summary>
+    /// <param name="origin">The world-space origin of the firing region.</param>
+    /// <param name="radius">The distance from the marker or arc origin.</param>
+    /// <param name="bounds">The angular bounds of the volume.</param>
+    /// <param name="blocked">The angular regions omitted from the fill.</param>
+    /// <param name="restricted">Whether the region restricts firing.</param>
+    /// <param name="selected">Whether the region is selected.</param>
+    /// <returns>The projected fill and edge data.</returns>
     private ArcVolume ProjectVolume(
         Vector3 origin,
         float radius,
@@ -1316,6 +1427,11 @@ public sealed class ContentEditorModelPreview
         }
     }
 
+    /// <summary>
+    /// Subdivides angular intervals for the firing-region mesh.
+    /// </summary>
+    /// <param name="cuts">The ordered angle boundaries to retain.</param>
+    /// <returns>The ordered angle samples, including the supplied boundaries.</returns>
     private static float[] SampleAngles(SortedSet<float> cuts)
     {
         List<float> points = new();
@@ -1333,6 +1449,14 @@ public sealed class ContentEditorModelPreview
         return points.ToArray();
     }
 
+    /// <summary>
+    /// Projects each editable boundary grip to the model viewport.
+    /// </summary>
+    /// <param name="mount">The hardpoint being edited.</param>
+    /// <param name="arc">The region being displayed or edited.</param>
+    /// <param name="origin">The world-space origin of the firing region.</param>
+    /// <param name="radius">The distance from the marker or arc origin.</param>
+    /// <returns>The projected positions indexed by grip.</returns>
     private Vector3[] ProjectLimits(
         Hardpoint mount,
         FiringArcSector arc,
@@ -1353,6 +1477,12 @@ public sealed class ContentEditorModelPreview
         return handles;
     }
 
+    /// <summary>
+    /// Finds the bearing and elevation of a grip on the region.
+    /// </summary>
+    /// <param name="handle">The boundary or aim grip being edited.</param>
+    /// <param name="bounds">The bounds of the region being edited.</param>
+    /// <returns>The grip's bearing and elevation.</returns>
     private static Vector2 GripAngles(ArcHandle handle, Rect bounds) =>
         handle switch
         {
@@ -1363,6 +1493,12 @@ public sealed class ContentEditorModelPreview
             _ => bounds.center,
         };
 
+    /// <summary>
+    /// Converts authored coverage to clamped ship-relative angular bounds.
+    /// </summary>
+    /// <param name="mount">The mount that supplies the facing.</param>
+    /// <param name="arc">The region being displayed or edited.</param>
+    /// <returns>The bearing and elevation bounds in degrees.</returns>
     private static Rect GetArcBounds(Hardpoint mount, FiringArcSector arc)
     {
         float left = Mathf.Repeat(mount.FacingDegrees + arc.StartDegrees, 360f);
@@ -1375,11 +1511,25 @@ public sealed class ContentEditorModelPreview
         );
     }
 
+    /// <summary>
+    /// Projects one direction at a given distance from the mount.
+    /// </summary>
+    /// <param name="origin">The world-space origin of the firing region.</param>
+    /// <param name="radius">The distance from the marker or arc origin.</param>
+    /// <param name="yaw">The bearing in degrees.</param>
+    /// <param name="pitch">The elevation in degrees.</param>
+    /// <returns>The projected point in viewport coordinates.</returns>
     private Vector3 ProjectArcDirection(Vector3 origin, float radius, float yaw, float pitch) =>
         camera.WorldToViewportPoint(
             origin + modelMount.transform.TransformDirection(ArcDirection(yaw, pitch)) * radius
         );
 
+    /// <summary>
+    /// Converts ship-relative bearing and elevation to a model direction.
+    /// </summary>
+    /// <param name="yaw">The bearing in degrees.</param>
+    /// <param name="pitch">The elevation in degrees.</param>
+    /// <returns>The direction vector in the preview model's coordinates.</returns>
     private static Vector3 ArcDirection(float yaw, float pitch)
     {
         float elevation = pitch * Mathf.Deg2Rad;
@@ -1427,6 +1577,10 @@ public sealed class ContentEditorModelPreview
         return true;
     }
 
+    /// <summary>
+    /// Updates the draft region from the pointer's drawing gesture.
+    /// </summary>
+    /// <param name="cursor">The pointer in normalized preview coordinates.</param>
     private void DraftArc(Vector2 cursor)
     {
         if (SelectedMount is not { } mount || arcDrawing is not { } gesture)
@@ -1477,9 +1631,24 @@ public sealed class ContentEditorModelPreview
         ArcDragged?.Invoke(drawnArc, false);
     }
 
+    /// <summary>
+    /// Converts movement in the model viewport to pixel distance.
+    /// </summary>
+    /// <param name="start">The starting position.</param>
+    /// <param name="end">The ending position.</param>
+    /// <returns>The pointer movement in preview pixels.</returns>
     private Vector2 PixelTravel(Vector2 start, Vector2 end) =>
         Vector2.Scale(end - start, ((RectTransform)transform).rect.size);
 
+    /// <summary>
+    /// Applies chart movement to an authored firing boundary.
+    /// </summary>
+    /// <param name="mount">The hardpoint being edited.</param>
+    /// <param name="arc">The region being displayed or edited.</param>
+    /// <param name="handle">The boundary or aim grip being edited.</param>
+    /// <param name="delta">The change in bearing and elevation during the gesture.</param>
+    /// <param name="pointerElevation">The current pointer elevation in the chart.</param>
+    /// <returns>The region with the selected boundary adjusted.</returns>
     private static FiringArcSector AdjustPlottedArc(
         Hardpoint mount,
         FiringArcSector arc,
@@ -1501,6 +1670,10 @@ public sealed class ContentEditorModelPreview
         return AdjustArc(arc, bounds, mount.FacingDegrees, handle, angles);
     }
 
+    /// <summary>
+    /// Updates the selected firing boundary from the pointer gesture.
+    /// </summary>
+    /// <param name="cursor">The pointer in normalized preview coordinates.</param>
     private void DragArcHandle(Vector2 cursor)
     {
         ArcDrag drag = arcDrag;
@@ -1517,6 +1690,15 @@ public sealed class ContentEditorModelPreview
         ArcDragged?.Invoke(drag.Coverage, false);
     }
 
+    /// <summary>
+    /// Moves a region boundary while keeping the region within the supported angle limits.
+    /// </summary>
+    /// <param name="original">The region at the start of the drag.</param>
+    /// <param name="bounds">The bounds of the region being edited.</param>
+    /// <param name="facing">The mount's ship-relative bearing in degrees.</param>
+    /// <param name="handle">The boundary or aim grip being edited.</param>
+    /// <param name="angles">The bearing and elevation values.</param>
+    /// <returns>The adjusted firing region.</returns>
     private static FiringArcSector AdjustArc(
         FiringArcSector original,
         Rect bounds,
@@ -1577,6 +1759,13 @@ public sealed class ContentEditorModelPreview
             };
     }
 
+    /// <summary>
+    /// Checks whether the pointer has reached a vertical limit during a drag.
+    /// </summary>
+    /// <param name="drag">The active grip gesture.</param>
+    /// <param name="target">The target position of the grip.</param>
+    /// <param name="elevation">The elevation limit in degrees.</param>
+    /// <returns>Whether the pointer should snap to the requested limit.</returns>
     private bool AtElevationStop(ArcDrag drag, Vector2 target, float elevation)
     {
         Vector2 pole = ProjectArcDirection(
@@ -1601,11 +1790,25 @@ public sealed class ContentEditorModelPreview
         return past > 0f && Mathf.Abs(pull.x * outward.y - pull.y * outward.x) <= 24f;
     }
 
+    /// <summary>
+    /// Maps the pointer to the plane through an arc's origin.
+    /// </summary>
+    /// <param name="cursor">The pointer in normalized preview coordinates.</param>
+    /// <param name="origin">The world-space origin of the firing region.</param>
+    /// <returns>The displacement from the origin in the camera plane.</returns>
     private Vector3 OffsetInView(Vector2 cursor, Vector3 origin) =>
         camera.ViewportToWorldPoint(
             new Vector3(cursor.x, cursor.y, camera.WorldToViewportPoint(origin).z)
         ) - origin;
 
+    /// <summary>
+    /// Finds the bearing and elevation at the pointer on the firing sphere.
+    /// </summary>
+    /// <param name="cursor">The pointer in normalized preview coordinates.</param>
+    /// <param name="origin">The world-space origin of the firing region.</param>
+    /// <param name="radius">The distance from the marker or arc origin.</param>
+    /// <param name="nearSide">Whether to use the near intersection with the firing sphere.</param>
+    /// <returns>The angles for the selected side of the sphere.</returns>
     private Vector2 AnglesAt(Vector2 cursor, Vector3 origin, float radius, bool nearSide)
     {
         Vector3 flat = Vector3.ClampMagnitude(OffsetInView(cursor, origin), radius);
@@ -1620,6 +1823,11 @@ public sealed class ContentEditorModelPreview
         );
     }
 
+    /// <summary>
+    /// Rounds an edited angle to the preview's supported precision.
+    /// </summary>
+    /// <param name="angle">The edited angle in degrees.</param>
+    /// <returns>The rounded angle in degrees.</returns>
     private static float RoundAngle(float angle) => Mathf.Round(angle * 10f) / 10f;
 
     private sealed class ArcDrag
@@ -1639,6 +1847,9 @@ public sealed class ContentEditorModelPreview
     /// <summary>
     /// Creates the graphic that draws the mount markers and firing arc.
     /// </summary>
+    /// <typeparam name="T">The graphic component used for the overlay.</typeparam>
+    /// <param name="parent">The transform that owns the overlay.</param>
+    /// <param name="name">The generated object's name.</param>
     /// <returns>The configured preview overlay.</returns>
     private static T CreateOverlay<T>(Transform parent, string name)
         where T : MaskableGraphic

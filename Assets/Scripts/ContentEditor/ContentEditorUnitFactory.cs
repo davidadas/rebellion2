@@ -244,6 +244,10 @@ internal static class ContentEditorUnitFactory
     /// <summary>
     /// Creates an editable weapon mount with one active bank.
     /// </summary>
+    /// <param name="componentID">The new ship-local component identity.</param>
+    /// <param name="facing">The mount's ship-relative bearing in degrees.</param>
+    /// <param name="position">The mount's position in authored ship coordinates.</param>
+    /// <returns>The serialized hardpoint with its initial laser bank.</returns>
     internal static XElement CreateHardpoint(
         string componentID,
         float facing,

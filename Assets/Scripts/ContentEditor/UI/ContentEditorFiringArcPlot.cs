@@ -56,6 +56,11 @@ internal sealed class ContentEditorFiringArcPlot : MaskableGraphic
         }
     }
 
+    /// <summary>
+    /// Builds the labels and elevation-limit controls for the chart.
+    /// </summary>
+    /// <param name="template">The label whose appearance is reused.</param>
+    /// <param name="setLimit">The action that extends the selected arc edge.</param>
     internal void InitializeLabels(TMP_Text template, Action<ArcHandle> setLimit)
     {
         if (template == null)
@@ -81,12 +86,20 @@ internal sealed class ContentEditorFiringArcPlot : MaskableGraphic
         readout.sizeDelta = new Vector2(320f, 24f);
     }
 
+    /// <summary>
+    /// Shows the chart and centers it on the starting bearing.
+    /// </summary>
+    /// <param name="centerBearing">The bearing at the center of the chart.</param>
     internal void Begin(float centerBearing)
     {
         gameObject.SetActive(true);
         CenterOn(centerBearing);
     }
 
+    /// <summary>
+    /// Recenters the chart without changing the authored regions.
+    /// </summary>
+    /// <param name="bearing">The ship-relative bearing in degrees.</param>
     internal void CenterOn(float bearing)
     {
         firstBearing = bearing - 180f;
@@ -95,6 +108,12 @@ internal sealed class ContentEditorFiringArcPlot : MaskableGraphic
         SetVerticesDirty();
     }
 
+    /// <summary>
+    /// Updates the chart from the current mount and arc selection.
+    /// </summary>
+    /// <param name="facing">The mount's ship-relative bearing in degrees.</param>
+    /// <param name="regions">The mount's authored firing regions.</param>
+    /// <param name="selected">The active selection index, or minus one.</param>
     internal void Show(float facing, IReadOnlyList<FiringArcSector> regions, int selected)
     {
         mountFacing = facing;
@@ -109,6 +128,11 @@ internal sealed class ContentEditorFiringArcPlot : MaskableGraphic
         SetVerticesDirty();
     }
 
+    /// <summary>
+    /// Checks whether a pointer can begin painting or resizing on the chart.
+    /// </summary>
+    /// <param name="point">The normalized pointer position.</param>
+    /// <returns>Whether the point is within the chart's interaction area.</returns>
     internal bool CanStart(Vector2 point)
     {
         Rect bounds = PlotBounds;
@@ -119,6 +143,11 @@ internal sealed class ContentEditorFiringArcPlot : MaskableGraphic
             && point.y <= bounds.yMax + 10f / size.y;
     }
 
+    /// <summary>
+    /// Finds an editable boundary within reach of the pointer.
+    /// </summary>
+    /// <param name="point">The pointer in normalized chart coordinates.</param>
+    /// <returns>The selected handle, or null if none is close enough.</returns>
     internal ArcHandle? PickHandle(Vector2 point)
     {
         Vector2 size = rectTransform.rect.size;
@@ -151,6 +180,11 @@ internal sealed class ContentEditorFiringArcPlot : MaskableGraphic
         return lower < upper ? ArcHandle.MinElevation : ArcHandle.MaxElevation;
     }
 
+    /// <summary>
+    /// Locates a selected region's boundary handle on the chart.
+    /// </summary>
+    /// <param name="handle">The boundary or aim grip being edited.</param>
+    /// <returns>The handle position, or null when the handle is absent.</returns>
     internal Vector2? HandlePosition(ArcHandle handle)
     {
         if ((uint)selection >= (uint)arcs.Count)
@@ -179,6 +213,11 @@ internal sealed class ContentEditorFiringArcPlot : MaskableGraphic
         };
     }
 
+    /// <summary>
+    /// Converts the pointer into snapped bearing and elevation values.
+    /// </summary>
+    /// <param name="point">The normalized pointer position.</param>
+    /// <returns>The bearing and elevation in degrees.</returns>
     internal Vector2 ReadAngles(Vector2 point)
     {
         Rect bounds = PlotBounds;
@@ -194,6 +233,7 @@ internal sealed class ContentEditorFiringArcPlot : MaskableGraphic
     /// <summary>
     /// Marks the exact direction under the pointer, including snapped limits.
     /// </summary>
+    /// <param name="point">The pointer within the chart, or null when it leaves.</param>
     internal void TrackPointer(Vector2? point)
     {
         Vector2? angles = point is { } position ? ReadAngles(position) : null;
@@ -209,6 +249,14 @@ internal sealed class ContentEditorFiringArcPlot : MaskableGraphic
         SetVerticesDirty();
     }
 
+    /// <summary>
+    /// Converts an axis fraction to an angle and snaps near angle guides.
+    /// </summary>
+    /// <param name="fraction">The normalized position on the axis.</param>
+    /// <param name="min">The lower end of the axis.</param>
+    /// <param name="span">The angular width of the axis.</param>
+    /// <param name="pixels">The displayed length of the axis in pixels.</param>
+    /// <returns>The angle in degrees.</returns>
     private static float ToDegrees(float fraction, float min, float span, float pixels)
     {
         float angle = min + fraction * span;
@@ -222,6 +270,14 @@ internal sealed class ContentEditorFiringArcPlot : MaskableGraphic
             : angle;
     }
 
+    /// <summary>
+    /// Reads a chart coordinate with snapping at the two limits.
+    /// </summary>
+    /// <param name="point">The pointer position along the axis.</param>
+    /// <param name="min">The lower end of the axis.</param>
+    /// <param name="max">The upper end of the axis.</param>
+    /// <param name="pixels">The displayed length of the axis in pixels.</param>
+    /// <returns>The normalized position between the limits.</returns>
     private static float ReadAxis(float point, float min, float max, float pixels)
     {
         float snap = Mathf.Min((max - min) * 0.05f, 7f / pixels);
@@ -232,6 +288,9 @@ internal sealed class ContentEditorFiringArcPlot : MaskableGraphic
         return Mathf.InverseLerp(min, max, point);
     }
 
+    /// <summary>
+    /// Repositions chart labels when the preview changes size.
+    /// </summary>
     protected override void OnRectTransformDimensionsChange()
     {
         base.OnRectTransformDimensionsChange();
@@ -239,6 +298,10 @@ internal sealed class ContentEditorFiringArcPlot : MaskableGraphic
             PositionLabels();
     }
 
+    /// <summary>
+    /// Draws the chart grid, arc regions, and interaction handles.
+    /// </summary>
+    /// <param name="mesh">The target drawing mesh.</param>
     protected override void OnPopulateMesh(VertexHelper mesh)
     {
         mesh.Clear();
@@ -290,6 +353,13 @@ internal sealed class ContentEditorFiringArcPlot : MaskableGraphic
         }
     }
 
+    /// <summary>
+    /// Draws one region using its coverage and selection state.
+    /// </summary>
+    /// <param name="mesh">The target drawing mesh.</param>
+    /// <param name="plot">The chart bounds in normalized coordinates.</param>
+    /// <param name="arc">The region being displayed or edited.</param>
+    /// <param name="selected">Whether the region is selected.</param>
     private void DrawRegion(VertexHelper mesh, Rect plot, FiringArcSector arc, bool selected)
     {
         float width = Mathf.Clamp01(arc.SweepDegrees / 360f) * plot.width;
@@ -333,12 +403,31 @@ internal sealed class ContentEditorFiringArcPlot : MaskableGraphic
         }
     }
 
+    /// <summary>
+    /// Projects a bearing onto the chart's horizontal axis.
+    /// </summary>
+    /// <param name="plot">The chart bounds in normalized coordinates.</param>
+    /// <param name="bearing">The ship-relative bearing in degrees.</param>
+    /// <returns>The normalized horizontal position.</returns>
     private float BearingPosition(Rect plot, float bearing) =>
         plot.xMin + plot.width * (Mathf.Repeat(bearing - firstBearing, 360f) / 360f);
 
+    /// <summary>
+    /// Projects elevation onto the chart's vertical axis.
+    /// </summary>
+    /// <param name="plot">The chart bounds in normalized coordinates.</param>
+    /// <param name="degrees">The elevation in degrees.</param>
+    /// <returns>The normalized vertical position.</returns>
     private static float ElevationPosition(Rect plot, float degrees) =>
         Mathf.Lerp(plot.yMin, plot.yMax, (degrees + 90f) / 180f);
 
+    /// <summary>
+    /// Creates a labeled button for extending an elevation boundary.
+    /// </summary>
+    /// <param name="label">The label used by the control.</param>
+    /// <param name="name">The generated object's name.</param>
+    /// <param name="setLimit">The action that extends the selected arc edge.</param>
+    /// <returns>The configured boundary button.</returns>
     private Button MakeLimitButton(TMP_Text label, string name, Action setLimit)
     {
         GameObject control = new(name, typeof(RectTransform), typeof(Image), typeof(Button));
@@ -362,6 +451,13 @@ internal sealed class ContentEditorFiringArcPlot : MaskableGraphic
         return button;
     }
 
+    /// <summary>
+    /// Creates text for a chart axis label or readout.
+    /// </summary>
+    /// <param name="template">The label whose appearance is reused.</param>
+    /// <param name="text">The displayed caption.</param>
+    /// <param name="fontSize">The label size in points.</param>
+    /// <returns>The configured chart label.</returns>
     private TMP_Text MakeLabel(TMP_Text template, string text, float fontSize)
     {
         TMP_Text label = Instantiate(template, transform);
@@ -376,6 +472,9 @@ internal sealed class ContentEditorFiringArcPlot : MaskableGraphic
         return label;
     }
 
+    /// <summary>
+    /// Aligns the chart labels and limit buttons with the current plot.
+    /// </summary>
     private void PositionLabels()
     {
         if (bearingLabels == null)
@@ -429,9 +528,25 @@ internal sealed class ContentEditorFiringArcPlot : MaskableGraphic
         }
     }
 
+    /// <summary>
+    /// Adds one vertical guide to the chart mesh.
+    /// </summary>
+    /// <param name="mesh">The target drawing mesh.</param>
+    /// <param name="x">The horizontal position of the line.</param>
+    /// <param name="low">The lower endpoint.</param>
+    /// <param name="high">The upper endpoint.</param>
+    /// <param name="color">The fill or line color.</param>
     private void AddVertical(VertexHelper mesh, float x, float low, float high, Color32 color) =>
         AddBox(mesh, new Rect(x, low, 1.5f / rectTransform.rect.width, high - low), color);
 
+    /// <summary>
+    /// Adds one horizontal guide to the chart mesh.
+    /// </summary>
+    /// <param name="mesh">The target drawing mesh.</param>
+    /// <param name="y">The vertical position of the row or line.</param>
+    /// <param name="left">The left edge.</param>
+    /// <param name="right">The right edge.</param>
+    /// <param name="color">The fill or line color.</param>
     private void AddHorizontal(
         VertexHelper mesh,
         float y,
@@ -440,6 +555,12 @@ internal sealed class ContentEditorFiringArcPlot : MaskableGraphic
         Color32 color
     ) => AddBox(mesh, new Rect(left, y, right - left, 1.5f / rectTransform.rect.height), color);
 
+    /// <summary>
+    /// Adds a filled rectangle to the chart mesh.
+    /// </summary>
+    /// <param name="mesh">The target drawing mesh.</param>
+    /// <param name="area">The rectangle to draw.</param>
+    /// <param name="color">The fill or line color.</param>
     private void AddBox(VertexHelper mesh, Rect area, Color32 color)
     {
         Rect local = rectTransform.rect;

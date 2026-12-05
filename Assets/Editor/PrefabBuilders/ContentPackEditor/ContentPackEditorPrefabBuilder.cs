@@ -880,6 +880,8 @@ public static class ContentPackEditorPrefabBuilder
     /// <summary>
     /// Builds the region picker and exact angles beside the ship preview.
     /// </summary>
+    /// <param name="form">The form receiving the arc editor.</param>
+    /// <param name="parent">The transform that owns the overlay.</param>
     private static void BuildFiringArcWorkspace(ContentEditorFormView form, Transform parent)
     {
         RectTransform panel = Layer("FiringArcPanel", parent);
