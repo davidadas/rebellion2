@@ -6,6 +6,15 @@ using Rebellion.SceneGraph;
 namespace Rebellion.Gameplay
 {
     /// <summary>
+    /// Identifies the part of a planetary system the personnel are crossing.
+    /// </summary>
+    internal enum PersonnelMovementEncounterLocation
+    {
+        Surface,
+        Orbit,
+    }
+
+    /// <summary>
     /// Describes every hostile detection attempt facing one personnel movement group.
     /// </summary>
     public sealed class PersonnelMovementEncounterOdds
