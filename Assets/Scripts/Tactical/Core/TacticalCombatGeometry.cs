@@ -12,12 +12,23 @@ namespace Rebellion.Tactical
     {
         private const float _quarterTurnComponent = 0.70710677f;
 
+        /// <summary>
+        /// Measures the angle above the horizontal ship plane.
+        /// </summary>
+        /// <param name="delta">The target's displacement in combat space.</param>
+        /// <returns>The elevation in degrees.</returns>
         internal static double GetElevation(Vector3 delta)
         {
             double horizontal = Math.Sqrt((double)delta.X * delta.X + (double)delta.Z * delta.Z);
             return Math.Atan2(delta.Y, horizontal) * (180 / Math.PI);
         }
 
+        /// <summary>
+        /// Checks the vertical extent of an authored firing sector.
+        /// </summary>
+        /// <param name="arc">The sector to check.</param>
+        /// <param name="elevation">The elevation in degrees.</param>
+        /// <returns>Whether the elevation is inside the sector boundaries.</returns>
         internal static bool CoversElevation(FiringArcSector arc, double elevation) =>
             arc != null
             && elevation >= arc.MinElevationDegrees
@@ -55,6 +66,15 @@ namespace Rebellion.Tactical
             return canFire;
         }
 
+        /// <summary>
+        /// Checks whether this mount can aim at the target.
+        /// </summary>
+        /// <param name="mount">The installed mount.</param>
+        /// <param name="heading">The firing ship's heading.</param>
+        /// <param name="delta">The target offset from the firing unit.</param>
+        /// <param name="standardArc">The bearing under standard battery rules.</param>
+        /// <param name="isFighter">Whether the firing unit is a squadron.</param>
+        /// <returns>Whether the mount's firing arc includes the target.</returns>
         internal static bool CanAimMount(
             Hardpoint mount,
             Vector3 heading,

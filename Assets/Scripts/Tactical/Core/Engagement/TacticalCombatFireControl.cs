@@ -387,6 +387,10 @@ namespace Rebellion.Tactical
         /// Selects the heading that exposes the most usable weapon damage when a mount has
         /// authored coverage. Weapon coverage stays constant between consecutive arc edges.
         /// </summary>
+        /// <param name="unit">The firing unit.</param>
+        /// <param name="target">The target unit.</param>
+        /// <param name="heading">The resulting heading.</param>
+        /// <returns>Whether a heading was determined from authored coverage.</returns>
         internal static bool TryGetAuthoredAttackHeading(
             CombatUnit unit,
             CombatUnit target,
