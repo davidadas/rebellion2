@@ -296,7 +296,7 @@ namespace Rebellion.Tests.Gameplay
                 commands.BeginTacticalCombat()
             );
 
-            StringAssert.Contains("support profile", error.Message);
+            StringAssert.Contains("battle support settings", error.Message);
             Assert.IsNull(commands.ActiveTacticalCombat);
             Assert.IsTrue(commands.HasPendingDecision);
             Assert.AreEqual(50, _firstOfficer.Loyalty);
