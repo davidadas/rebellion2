@@ -35,16 +35,16 @@ namespace Rebellion.Gameplay
         internal void ValidateBattle(TacticalCombatFactory.EncounterRoster roster)
         {
             if (
-                _game.Config.SupportShift.BattleSupport?.TryResolveProfile(
+                !_game.Config.SupportShift.BattleSupport.TryResolveWeights(
                     _game,
                     roster.Attacker.OwnerID,
                     roster.Defender.OwnerID,
                     out _,
                     out var factions
-                ) != true
+                )
             )
                 throw new InvalidOperationException(
-                    "The campaign has no complete battle support profile."
+                    "The campaign has incomplete battle support settings."
                 );
             PlanetSector sector = roster.Planet.GetParentOfType<PlanetSector>();
             if (sector == null)
@@ -73,17 +73,21 @@ namespace Rebellion.Gameplay
                 if (result.RemainingSide is not CombatSide remaining)
                     continue;
 
+                GameConfig.SpaceCombatSupportConfig supportConfig = _game
+                    .Config
+                    .SupportShift
+                    .BattleSupport;
                 if (
-                    _game.Config.SupportShift.BattleSupport?.TryResolveProfile(
+                    !supportConfig.TryResolveWeights(
                         _game,
                         result.GetOwner(CombatSide.Attacker),
                         result.GetOwner(CombatSide.Defender),
-                        out GameConfig.SpaceCombatSupportProfile profile,
+                        out var scales,
                         out var factions
-                    ) != true
+                    )
                 )
                     throw new InvalidOperationException(
-                        "The campaign has no complete battle support profile."
+                        "The campaign has incomplete battle support settings."
                     );
 
                 (Faction first, Faction second) = factions;
@@ -118,9 +122,8 @@ namespace Rebellion.Gameplay
                     firstLoss,
                     secondLoss,
                     survivingSide,
-                    profile.FirstSide,
-                    profile.SecondSide,
-                    profile.Divisor.Value,
+                    supportConfig,
+                    scales,
                     out SpaceCombatSupport.Adjustment adjustment
                 );
 

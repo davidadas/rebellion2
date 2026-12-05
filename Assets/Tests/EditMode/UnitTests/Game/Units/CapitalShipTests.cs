@@ -144,7 +144,7 @@ namespace Rebellion.Tests.Game.Units
             const string xml =
                 @"<CapitalShip><Components><Hardpoints><Hardpoint>
   <Muzzles><Muzzle>left</Muzzle><Muzzle>right</Muzzle></Muzzles>
-  <Banks><Bank><WeaponType>Turbolaser</WeaponType><FiringSequence>
+  <Banks><Bank BankID='main'><WeaponType>Turbolaser</WeaponType><FiringSequence>
     <Step><Muzzles><Muzzle>right</Muzzle></Muzzles></Step>
     <Step><Muzzles><Muzzle>left</Muzzle><Muzzle>right</Muzzle></Muzzles></Step>
   </FiringSequence></Bank></Banks>
@@ -894,10 +894,10 @@ namespace Rebellion.Tests.Game.Units
         public void Deserialize_PositionedHardpoints_ReadsStrengthByFacingAndPreservesRange()
         {
             CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(
-                "<CapitalShip><Components><Hardpoints><HardpointGroup>"
+                "<CapitalShip><Components><Hardpoints><HardpointGroup GroupID='battery'>"
                     + "<Hardpoint><Position X=\"-1\" Y=\"0.5\" Z=\"0\"/><FacingDegrees>270</FacingDegrees>"
                     + "<FiringArcs><Arc><StartDegrees>310</StartDegrees><SweepDegrees>100</SweepDegrees></Arc></FiringArcs>"
-                    + "<Banks><Bank><WeaponType>Turbolaser</WeaponType><Projectile><Damage>30</Damage></Projectile>"
+                    + "<Banks><Bank BankID='main'><WeaponType>Turbolaser</WeaponType><Projectile><Damage>30</Damage></Projectile>"
                     + "<Range>16777217</Range><RandomCooldownSeconds Min=\"6.4\" Max=\"9.6\" />"
                     + "</Bank></Banks></Hardpoint></HardpointGroup>"
                     + "</Hardpoints></Components></CapitalShip>"
@@ -945,7 +945,7 @@ namespace Rebellion.Tests.Game.Units
   <RotationDampingSeconds>1</RotationDampingSeconds>
   <Components>
     <Hardpoints>
-      <HardpointGroup>
+      <HardpointGroup GroupID='battery'>
         <Hardpoint>
           <Health>580.92</Health>
           <CurrentHealth>0</CurrentHealth>
@@ -955,7 +955,7 @@ namespace Rebellion.Tests.Game.Units
           <Targeting BaseFovDegrees=""90"" BarrelFovDegrees=""180"" IdleResetDelaySeconds=""5"" />
           <Muzzles><Muzzle>Barrel/Muzzle01</Muzzle><Muzzle>Barrel/Muzzle02</Muzzle></Muzzles>
           <Banks>
-            <Bank>
+            <Bank BankID='main'>
               <WeaponType>IonCannon</WeaponType><Range>6500</Range>
               <RandomCooldownSeconds Min=""6.4"" Max=""9.6"" />
               <Projectile>
@@ -968,7 +968,7 @@ namespace Rebellion.Tests.Game.Units
                 <Shockwave InnerRadius=""12"" OuterRadius=""60"" Speed=""250"" />
               </Projectile>
             </Bank>
-            <Bank>
+            <Bank BankID='alternate'>
               <WeaponType>IonCannon</WeaponType><Range>5000</Range>
               <RandomCooldownSeconds Min=""3.2"" Max=""4.8"" />
             </Bank>
@@ -1002,10 +1002,17 @@ namespace Rebellion.Tests.Game.Units
             var copy = (CapitalShip)ship.CreateCopy();
             Hardpoint turret = copy.GetHardpoints()[0];
             Assert.That(
-                copy.GetHardpoints().Select(mount => mount.GroupIndex),
-                Is.EqualTo(new int?[] { 0, 0, null })
+                copy.GetHardpoints().Select(mount => mount.GroupID),
+                Is.EqualTo(new[] { "battery", "battery", null })
             );
             Assert.That(turret.UsesTimedFire, Is.True);
+            Assert.That(
+                turret.Banks.Select(bank => bank.BankID),
+                Is.EqualTo(new[] { "main", "alternate" })
+            );
+            string serialized = SerializationHelper.Serialize(copy);
+            StringAssert.Contains("GroupID=\"battery\"", serialized);
+            StringAssert.Contains("BankID=\"alternate\"", serialized);
             Assert.That(
                 turret.Banks.Select(bank => bank.Range),
                 Is.EqualTo(new double[] { 6500, 5000 })

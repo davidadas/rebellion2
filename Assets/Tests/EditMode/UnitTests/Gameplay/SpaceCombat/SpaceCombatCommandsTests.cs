@@ -4801,7 +4801,7 @@ namespace Rebellion.Tests.Gameplay
                 .Add(
                     new Hardpoint
                     {
-                        GroupIndex = 0,
+                        GroupID = "forward",
                         Weapon = new WeaponData
                         {
                             WeaponType = HardpointWeaponType.Turbolaser,
@@ -6403,7 +6403,7 @@ namespace Rebellion.Tests.Gameplay
                         new Hardpoint
                         {
                             ComponentID = componentID,
-                            GroupIndex = 0,
+                            GroupID = "forward",
                             FiringArcs = new()
                             {
                                 new()
@@ -6566,7 +6566,7 @@ namespace Rebellion.Tests.Gameplay
                             @"<Hardpoint>
                             <Position X=""0"" Y=""1"" Z=""2"" />
                             <FacingDegrees>0</FacingDegrees>
-                            <Banks><Bank>
+                            <Banks><Bank BankID='missile'>
                               <WeaponType>MissileLauncher</WeaponType>
                               <Range>300</Range>
                               <ShotsPerVolley>3</ShotsPerVolley>

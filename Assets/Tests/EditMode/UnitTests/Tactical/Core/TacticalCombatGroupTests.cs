@@ -321,7 +321,7 @@ namespace Rebellion.Tests.Tactical
             CapitalShip ship = new() { InstanceID = "rear-weapon", MaxHullStrength = 1000 };
             Hardpoint hardpoint = new()
             {
-                GroupIndex = independentlyFired ? null : 0,
+                GroupID = independentlyFired ? null : "forward",
                 FiringArcs = new()
                 {
                     new() { StartDegrees = 135, SweepDegrees = 90 },

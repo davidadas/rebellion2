@@ -264,6 +264,7 @@ internal static class ContentEditorUnitFactory
                 {
                     new WeaponData
                     {
+                        BankID = "main",
                         WeaponType = HardpointWeaponType.LaserCannon,
                         Range = 1,
                         Projectile = new ProjectileData { Damage = 1 },

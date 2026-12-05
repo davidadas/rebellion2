@@ -1123,12 +1123,22 @@ public sealed class ContentPackEditorProject : IDisposable
 
         using (BeginEdit(createGroup ? "Create firing group" : "Move hardpoint"))
         {
-            RemoveFromHardpointLayout(mount);
             if (createGroup)
             {
-                group = new XElement("HardpointGroup");
+                var usedIDs = layout
+                    .Elements("HardpointGroup")
+                    .Select(item => (string)item.Attribute("GroupID"))
+                    .ToHashSet(StringComparer.Ordinal);
+                int number = 1;
+                while (usedIDs.Contains($"group-{number}"))
+                    number++;
+                group = new XElement(
+                    "HardpointGroup",
+                    new XAttribute("GroupID", $"group-{number}")
+                );
                 layout.Add(group);
             }
+            RemoveFromHardpointLayout(mount);
             (group ?? layout).Add(mount);
             ship.Catalog.Commit();
         }

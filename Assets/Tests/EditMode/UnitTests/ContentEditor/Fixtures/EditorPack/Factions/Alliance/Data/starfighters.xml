@@ -62,9 +62,9 @@
       <ShieldGenerator ComponentID="shield-generator-1"><Capacity>5</Capacity></ShieldGenerator>
       <Hyperdrive ComponentID="hyperdrive-1"><Rating>60</Rating></Hyperdrive>
       <Hardpoints>
-        <Hardpoint ComponentID="lasercannon"><Banks><Bank><WeaponType>LaserCannon</WeaponType><Range>12</Range><Projectile><Damage>5</Damage></Projectile></Bank></Banks></Hardpoint>
-        <Hardpoint ComponentID="ioncannon"><Banks><Bank><WeaponType>IonCannon</WeaponType><Range>12</Range><Projectile><Damage>3</Damage></Projectile></Bank></Banks></Hardpoint>
-        <Hardpoint ComponentID="torpedoes"><Banks><Bank><WeaponType>TorpedoLauncher</WeaponType><Range>7</Range><Projectile><Damage>8</Damage></Projectile></Bank></Banks></Hardpoint>
+        <Hardpoint ComponentID="lasercannon"><Banks><Bank BankID="bank-1"><WeaponType>LaserCannon</WeaponType><Range>12</Range><Projectile><Damage>5</Damage></Projectile></Bank></Banks></Hardpoint>
+        <Hardpoint ComponentID="ioncannon"><Banks><Bank BankID="bank-1"><WeaponType>IonCannon</WeaponType><Range>12</Range><Projectile><Damage>3</Damage></Projectile></Bank></Banks></Hardpoint>
+        <Hardpoint ComponentID="torpedoes"><Banks><Bank BankID="bank-1"><WeaponType>TorpedoLauncher</WeaponType><Range>7</Range><Projectile><Damage>8</Damage></Projectile></Bank></Banks></Hardpoint>
       </Hardpoints>
     </Components>
   </Starfighter>
@@ -130,8 +130,8 @@
       <ShieldGenerator ComponentID="shield-generator-1"><Capacity>5</Capacity></ShieldGenerator>
       <Hyperdrive ComponentID="hyperdrive-1"><Rating>60</Rating></Hyperdrive>
       <Hardpoints>
-        <Hardpoint ComponentID="lasercannon"><Banks><Bank><WeaponType>LaserCannon</WeaponType><Range>12</Range><Projectile><Damage>8</Damage></Projectile></Bank></Banks></Hardpoint>
-        <Hardpoint ComponentID="torpedoes"><Banks><Bank><WeaponType>TorpedoLauncher</WeaponType><Range>7</Range><Projectile><Damage>4</Damage></Projectile></Bank></Banks></Hardpoint>
+        <Hardpoint ComponentID="lasercannon"><Banks><Bank BankID="bank-1"><WeaponType>LaserCannon</WeaponType><Range>12</Range><Projectile><Damage>8</Damage></Projectile></Bank></Banks></Hardpoint>
+        <Hardpoint ComponentID="torpedoes"><Banks><Bank BankID="bank-1"><WeaponType>TorpedoLauncher</WeaponType><Range>7</Range><Projectile><Damage>4</Damage></Projectile></Bank></Banks></Hardpoint>
       </Hardpoints>
     </Components>
   </Starfighter>

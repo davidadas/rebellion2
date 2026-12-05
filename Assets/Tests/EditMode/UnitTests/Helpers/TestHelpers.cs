@@ -557,16 +557,16 @@ public static class TestGameData
             ?.Weapon;
         if (weaponData == null)
         {
-            weaponData = new WeaponData { WeaponType = weapon };
+            weaponData = new WeaponData { BankID = "bank", WeaponType = weapon };
             mounts.Add(
                 new Hardpoint
                 {
                     FacingDegrees = (int)arc * 90,
-                    GroupIndex = weapon
+                    GroupID = weapon
                         is HardpointWeaponType.TorpedoLauncher
                             or HardpointWeaponType.MissileLauncher
                         ? null
-                        : (int)arc,
+                        : $"facing-{arc}",
                     Weapon = weaponData,
                 }
             );

@@ -658,7 +658,7 @@ namespace Rebellion.Tests.Managers
                         new Hardpoint
                         {
                             ComponentID = "battery",
-                            GroupIndex = 0,
+                            GroupID = "forward",
                             Weapon = new() { WeaponType = HardpointWeaponType.LaserCannon },
                         },
                         new Hardpoint

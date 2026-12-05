@@ -101,7 +101,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 HardpointWeaponType.LaserCannon,
                 new Hardpoint
                 {
-                    GroupIndex = 0,
+                    GroupID = "forward",
                     Weapon = new()
                     {
                         WeaponType = HardpointWeaponType.LaserCannon,
@@ -119,7 +119,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 },
                 new Hardpoint
                 {
-                    GroupIndex = 0,
+                    GroupID = "forward",
                     Weapon = new()
                     {
                         WeaponType = HardpointWeaponType.LaserCannon,

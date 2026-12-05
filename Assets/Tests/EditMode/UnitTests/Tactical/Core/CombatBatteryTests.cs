@@ -469,7 +469,7 @@ namespace Rebellion.Tests.Tactical
                             new Hardpoint
                             {
                                 FacingDegrees = arc * 90,
-                                GroupIndex = arc,
+                                GroupID = $"facing-{arc}",
                                 Weapon = new WeaponData
                                 {
                                     WeaponType = weapons[weapon],

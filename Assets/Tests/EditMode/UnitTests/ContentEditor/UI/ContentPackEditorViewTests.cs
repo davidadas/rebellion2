@@ -91,6 +91,11 @@ namespace Rebellion.Tests.ContentEditor.UI
             groups.value = groups.options.FindIndex(option => option.text == "New firing group");
             Assert.That(groups.options[groups.value].text, Is.EqualTo("Group 1"));
             Assert.AreEqual("HardpointGroup", added.Parent.Name.LocalName);
+            Assert.AreEqual("group-1", (string)added.Parent.Attribute("GroupID"));
+            Assert.AreEqual(
+                "main",
+                (string)added.Element("Banks").Element("Bank").Attribute("BankID")
+            );
 
             mounts
                 .GetComponentsInChildren<Button>()
@@ -102,6 +107,10 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .GetCatalogs()
                 .First(catalog => catalog.Name == "Capital ships")
                 .Records.First();
+            Assert.AreEqual(
+                "group-1",
+                (string)restored.ShipHardpointLayout.Element("HardpointGroup").Attribute("GroupID")
+            );
             Assert.AreEqual(
                 "hardpoint-1",
                 (string)

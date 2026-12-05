@@ -718,7 +718,7 @@ namespace Rebellion.Tactical
         /// <param name="standardArc">The target bearing under standard battery rules.</param>
         /// <param name="distance">The distance to the target.</param>
         /// <param name="participating">An optional list for the indices of mounts able to fire.</param>
-        /// <param name="groupIndex">An optional restriction to one authored group.</param>
+        /// <param name="groupID">An optional restriction to one authored group.</param>
         /// <returns>The combined volley damage of eligible mounts.</returns>
         private static double GetAimedBatteryStrength(
             CombatUnit unit,
@@ -728,7 +728,7 @@ namespace Rebellion.Tactical
             TacticalWeaponArc standardArc,
             double distance,
             List<int> participating = null,
-            int? groupIndex = null
+            string groupID = null
         )
         {
             double strength = 0;
@@ -738,7 +738,7 @@ namespace Rebellion.Tactical
                 if (
                     mount is not { UsesTimedFire: false, Weapon: { VolleyDamage: not 0 } weapon }
                     || weapon.WeaponType != type
-                    || (groupIndex.HasValue && mount.GroupIndex != groupIndex)
+                    || (groupID != null && mount.GroupID != groupID)
                     || !(weapon.Range >= distance)
                     || !TacticalCombatGeometry.CanAimMount(
                         mount,
@@ -927,7 +927,7 @@ namespace Rebellion.Tactical
                     standardArc,
                     distance,
                     participating,
-                    mounts[0].GroupIndex
+                    mounts[0].GroupID
                 );
                 if (charge == 0)
                     continue;

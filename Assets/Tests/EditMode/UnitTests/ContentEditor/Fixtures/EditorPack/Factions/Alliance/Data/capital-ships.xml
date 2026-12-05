@@ -81,11 +81,11 @@
       <Hyperdrive ComponentID="hyperdrive-1"><Rating>80</Rating></Hyperdrive>
       <StarfighterBay ComponentID="starfighter-bay-1"><Capacity>1</Capacity></StarfighterBay>
       <Hardpoints>
-        <HardpointGroup>
+        <HardpointGroup GroupID="group-1">
           <Hardpoint>
             <FacingDegrees>0</FacingDegrees>
             <Banks>
-              <Bank>
+              <Bank BankID="bank-1">
                   <WeaponType>Turbolaser</WeaponType>
                   <Range>60</Range>
                   <Projectile>
@@ -97,7 +97,7 @@
           <Hardpoint>
             <FacingDegrees>0</FacingDegrees>
             <Banks>
-              <Bank>
+              <Bank BankID="bank-1">
                   <WeaponType>IonCannon</WeaponType>
                   <Range>0</Range>
                   <Projectile>
@@ -109,7 +109,7 @@
           <Hardpoint>
             <FacingDegrees>0</FacingDegrees>
             <Banks>
-              <Bank>
+              <Bank BankID="bank-1">
                   <WeaponType>LaserCannon</WeaponType>
                   <Range>0</Range>
                   <Projectile>
@@ -119,11 +119,11 @@
             </Banks>
           </Hardpoint>
         </HardpointGroup>
-        <HardpointGroup>
+        <HardpointGroup GroupID="group-2">
           <Hardpoint>
             <FacingDegrees>180</FacingDegrees>
             <Banks>
-              <Bank>
+              <Bank BankID="bank-1">
                   <WeaponType>Turbolaser</WeaponType>
                   <Range>60</Range>
                   <Projectile>
@@ -135,7 +135,7 @@
           <Hardpoint>
             <FacingDegrees>180</FacingDegrees>
             <Banks>
-              <Bank>
+              <Bank BankID="bank-1">
                   <WeaponType>IonCannon</WeaponType>
                   <Range>0</Range>
                   <Projectile>
@@ -147,7 +147,7 @@
           <Hardpoint>
             <FacingDegrees>180</FacingDegrees>
             <Banks>
-              <Bank>
+              <Bank BankID="bank-1">
                   <WeaponType>LaserCannon</WeaponType>
                   <Range>0</Range>
                   <Projectile>
@@ -157,11 +157,11 @@
             </Banks>
           </Hardpoint>
         </HardpointGroup>
-        <HardpointGroup>
+        <HardpointGroup GroupID="group-3">
           <Hardpoint>
             <FacingDegrees>270</FacingDegrees>
             <Banks>
-              <Bank>
+              <Bank BankID="bank-1">
                   <WeaponType>Turbolaser</WeaponType>
                   <Range>60</Range>
                   <Projectile>
@@ -173,7 +173,7 @@
           <Hardpoint>
             <FacingDegrees>270</FacingDegrees>
             <Banks>
-              <Bank>
+              <Bank BankID="bank-1">
                   <WeaponType>IonCannon</WeaponType>
                   <Range>0</Range>
                   <Projectile>
@@ -185,7 +185,7 @@
           <Hardpoint>
             <FacingDegrees>270</FacingDegrees>
             <Banks>
-              <Bank>
+              <Bank BankID="bank-1">
                   <WeaponType>LaserCannon</WeaponType>
                   <Range>0</Range>
                   <Projectile>
@@ -195,11 +195,11 @@
             </Banks>
           </Hardpoint>
         </HardpointGroup>
-        <HardpointGroup>
+        <HardpointGroup GroupID="group-4">
           <Hardpoint>
             <FacingDegrees>90</FacingDegrees>
             <Banks>
-              <Bank>
+              <Bank BankID="bank-1">
                   <WeaponType>Turbolaser</WeaponType>
                   <Range>60</Range>
                   <Projectile>
@@ -211,7 +211,7 @@
           <Hardpoint>
             <FacingDegrees>90</FacingDegrees>
             <Banks>
-              <Bank>
+              <Bank BankID="bank-1">
                   <WeaponType>IonCannon</WeaponType>
                   <Range>0</Range>
                   <Projectile>
@@ -223,7 +223,7 @@
           <Hardpoint>
             <FacingDegrees>90</FacingDegrees>
             <Banks>
-              <Bank>
+              <Bank BankID="bank-1">
                   <WeaponType>LaserCannon</WeaponType>
                   <Range>0</Range>
                   <Projectile>
@@ -326,11 +326,11 @@
         <Range>20</Range>
       </TractorBeam>
       <Hardpoints>
-        <HardpointGroup>
+        <HardpointGroup GroupID="group-1">
           <Hardpoint>
             <FacingDegrees>0</FacingDegrees>
             <Banks>
-              <Bank>
+              <Bank BankID="bank-1">
                   <WeaponType>Turbolaser</WeaponType>
                   <Range>35</Range>
                   <Projectile>
@@ -342,7 +342,7 @@
           <Hardpoint>
             <FacingDegrees>0</FacingDegrees>
             <Banks>
-              <Bank>
+              <Bank BankID="bank-1">
                   <WeaponType>IonCannon</WeaponType>
                   <Range>0</Range>
                   <Projectile>
@@ -354,7 +354,7 @@
           <Hardpoint>
             <FacingDegrees>0</FacingDegrees>
             <Banks>
-              <Bank>
+              <Bank BankID="bank-1">
                   <WeaponType>LaserCannon</WeaponType>
                   <Range>0</Range>
                   <Projectile>
@@ -364,11 +364,11 @@
             </Banks>
           </Hardpoint>
         </HardpointGroup>
-        <HardpointGroup>
+        <HardpointGroup GroupID="group-2">
           <Hardpoint>
             <FacingDegrees>180</FacingDegrees>
             <Banks>
-              <Bank>
+              <Bank BankID="bank-1">
                   <WeaponType>Turbolaser</WeaponType>
                   <Range>35</Range>
                   <Projectile>
@@ -380,7 +380,7 @@
           <Hardpoint>
             <FacingDegrees>180</FacingDegrees>
             <Banks>
-              <Bank>
+              <Bank BankID="bank-1">
                   <WeaponType>IonCannon</WeaponType>
                   <Range>0</Range>
                   <Projectile>
@@ -392,7 +392,7 @@
           <Hardpoint>
             <FacingDegrees>180</FacingDegrees>
             <Banks>
-              <Bank>
+              <Bank BankID="bank-1">
                   <WeaponType>LaserCannon</WeaponType>
                   <Range>0</Range>
                   <Projectile>
@@ -402,49 +402,11 @@
             </Banks>
           </Hardpoint>
         </HardpointGroup>
-        <HardpointGroup>
+        <HardpointGroup GroupID="group-3">
           <Hardpoint>
             <FacingDegrees>270</FacingDegrees>
             <Banks>
-              <Bank>
-                  <WeaponType>Turbolaser</WeaponType>
-                  <Range>35</Range>
-                  <Projectile>
-                    <Damage>30</Damage>
-                  </Projectile>
-              </Bank>
-            </Banks>
-          </Hardpoint>
-          <Hardpoint>
-            <FacingDegrees>270</FacingDegrees>
-            <Banks>
-              <Bank>
-                  <WeaponType>IonCannon</WeaponType>
-                  <Range>0</Range>
-                  <Projectile>
-                    <Damage>0</Damage>
-                  </Projectile>
-              </Bank>
-            </Banks>
-          </Hardpoint>
-          <Hardpoint>
-            <FacingDegrees>270</FacingDegrees>
-            <Banks>
-              <Bank>
-                  <WeaponType>LaserCannon</WeaponType>
-                  <Range>0</Range>
-                  <Projectile>
-                    <Damage>0</Damage>
-                  </Projectile>
-              </Bank>
-            </Banks>
-          </Hardpoint>
-        </HardpointGroup>
-        <HardpointGroup>
-          <Hardpoint>
-            <FacingDegrees>90</FacingDegrees>
-            <Banks>
-              <Bank>
+              <Bank BankID="bank-1">
                   <WeaponType>Turbolaser</WeaponType>
                   <Range>35</Range>
                   <Projectile>
@@ -454,9 +416,47 @@
             </Banks>
           </Hardpoint>
           <Hardpoint>
+            <FacingDegrees>270</FacingDegrees>
+            <Banks>
+              <Bank BankID="bank-1">
+                  <WeaponType>IonCannon</WeaponType>
+                  <Range>0</Range>
+                  <Projectile>
+                    <Damage>0</Damage>
+                  </Projectile>
+              </Bank>
+            </Banks>
+          </Hardpoint>
+          <Hardpoint>
+            <FacingDegrees>270</FacingDegrees>
+            <Banks>
+              <Bank BankID="bank-1">
+                  <WeaponType>LaserCannon</WeaponType>
+                  <Range>0</Range>
+                  <Projectile>
+                    <Damage>0</Damage>
+                  </Projectile>
+              </Bank>
+            </Banks>
+          </Hardpoint>
+        </HardpointGroup>
+        <HardpointGroup GroupID="group-4">
+          <Hardpoint>
             <FacingDegrees>90</FacingDegrees>
             <Banks>
-              <Bank>
+              <Bank BankID="bank-1">
+                  <WeaponType>Turbolaser</WeaponType>
+                  <Range>35</Range>
+                  <Projectile>
+                    <Damage>30</Damage>
+                  </Projectile>
+              </Bank>
+            </Banks>
+          </Hardpoint>
+          <Hardpoint>
+            <FacingDegrees>90</FacingDegrees>
+            <Banks>
+              <Bank BankID="bank-1">
                   <WeaponType>IonCannon</WeaponType>
                   <Range>0</Range>
                   <Projectile>
@@ -468,7 +468,7 @@
           <Hardpoint>
             <FacingDegrees>90</FacingDegrees>
             <Banks>
-              <Bank>
+              <Bank BankID="bank-1">
                   <WeaponType>LaserCannon</WeaponType>
                   <Range>0</Range>
                   <Projectile>

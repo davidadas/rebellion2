@@ -267,8 +267,13 @@ public sealed class GameDataCatalog
                         ValidateRoutes(componentName, port.ApproachPaths);
                         break;
                     case Hardpoint { Banks: { } banks } mount:
+                        var bankIDs = new HashSet<string>(StringComparer.Ordinal);
                         foreach (WeaponData bank in banks)
                         {
+                            if (string.IsNullOrWhiteSpace(bank.BankID) || !bankIDs.Add(bank.BankID))
+                                throw new InvalidDataException(
+                                    $"Ship '{typeID}' hardpoint '{componentName}' has an empty or repeated BankID '{bank.BankID}'."
+                                );
                             if (bank.FiringSequence is { } sequence)
                                 foreach (WeaponFireStep step in sequence)
                                     if (

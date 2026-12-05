@@ -28,6 +28,14 @@ namespace Rebellion.Tests.Content
             "<ShieldGenerator ComponentID='bow'><Capacity>10</Capacity><Arcs><Arc Facing='Forward'><Capacity>5</Capacity></Arc></Arcs></ShieldGenerator>",
             "distinct, nonnegative directional ratings"
         )]
+        [TestCase(
+            "<Hardpoints><Hardpoint ComponentID='bow'><Banks><Bank/></Banks></Hardpoint></Hardpoints>",
+            "empty or repeated BankID"
+        )]
+        [TestCase(
+            "<Hardpoints><Hardpoint ComponentID='bow'><Banks><Bank BankID='laser'/><Bank BankID='laser'/></Banks></Hardpoint></Hardpoints>",
+            "repeated BankID 'laser'"
+        )]
         public void Create_InvalidCombatEquipment_ReportsTheShipAndInvalidSetting(
             string equipment,
             string expected

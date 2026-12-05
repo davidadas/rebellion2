@@ -19,8 +19,8 @@ namespace Rebellion.Tests.Content
         {
             const string baseline =
                 "<CapitalShip><Components><Hardpoints>"
-                + "<HardpointGroup><Hardpoint ComponentID='bow'><FacingDegrees>0</FacingDegrees></Hardpoint></HardpointGroup>"
-                + "<HardpointGroup><Hardpoint ComponentID='stern'><FacingDegrees>180</FacingDegrees></Hardpoint></HardpointGroup>"
+                + "<HardpointGroup GroupID='forward'><Hardpoint ComponentID='bow'><FacingDegrees>0</FacingDegrees></Hardpoint></HardpointGroup>"
+                + "<HardpointGroup GroupID='aft'><Hardpoint ComponentID='stern'><FacingDegrees>180</FacingDegrees></Hardpoint></HardpointGroup>"
                 + "</Hardpoints></Components></CapitalShip>";
             const string overlay =
                 "<CapitalShip Inherit='true'><Components><Hardpoints>"
@@ -40,50 +40,98 @@ namespace Rebellion.Tests.Content
         }
 
         [Test]
-        public void Merge_SparseWeaponBankOverride_PreservesOtherBankSettings()
+        public void Merge_SparseWeaponBankOverride_MatchesTheGroupAndBankByID()
         {
             const string baseline =
-                "<CapitalShip><Components><Hardpoints><HardpointGroup><Hardpoint ComponentID='bow'>"
-                + "<Banks><Bank><WeaponType>Turbolaser</WeaponType><Range>20</Range>"
+                "<CapitalShip><Components><Hardpoints>"
+                + "<HardpointGroup GroupID='aft'><Hardpoint ComponentID='stern'/></HardpointGroup>"
+                + "<HardpointGroup GroupID='forward'><Hardpoint ComponentID='bow'>"
+                + "<Banks><Bank BankID='ion'><WeaponType>IonCannon</WeaponType><Range>25</Range></Bank>"
+                + "<Bank BankID='turbolaser'><WeaponType>Turbolaser</WeaponType><Range>20</Range>"
                 + "<Projectile><Damage>5</Damage></Projectile></Bank></Banks>"
                 + "</Hardpoint></HardpointGroup></Hardpoints></Components></CapitalShip>";
             const string overlay =
-                "<CapitalShip Inherit='true'><Components><Hardpoints><Hardpoint ComponentID='bow'>"
-                + "<Banks><Bank><Range>40</Range></Bank></Banks>"
-                + "</Hardpoint></Hardpoints></Components></CapitalShip>";
+                "<CapitalShip Inherit='true'><Components><Hardpoints>"
+                + "<HardpointGroup GroupID='forward'><Hardpoint ComponentID='bow'>"
+                + "<Banks><Bank BankID='turbolaser'><Range>40</Range></Bank></Banks>"
+                + "</Hardpoint></HardpointGroup></Hardpoints></Components></CapitalShip>";
 
             CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(
                 ContentXmlOverrides.Merge(baseline, overlay)
             );
-            WeaponData bank = ship.GetHardpoints().Single().Banks.Single();
+            Hardpoint mount = ship.GetHardpoints().Single(item => item.ComponentID == "bow");
+            WeaponData bank = mount.Banks.Single(item => item.BankID == "turbolaser");
 
+            Assert.That(
+                ship.GetHardpoints().Select(item => item.GroupID),
+                Is.EqualTo(new[] { "aft", "forward" })
+            );
+            Assert.That(
+                mount.Banks.Select(item => item.BankID),
+                Is.EqualTo(new[] { "ion", "turbolaser" })
+            );
+            Assert.AreEqual(25d, mount.Banks[0].Range);
             Assert.AreEqual(40d, bank.Range);
             Assert.AreEqual(HardpointWeaponType.Turbolaser, bank.WeaponType);
             Assert.AreEqual(5d, bank.Projectile.Damage);
         }
 
-        [TestCase(1, 1, false)]
-        [TestCase(1, 2, true)]
-        [TestCase(2, 1, true)]
-        [TestCase(1, 0, true)]
+        [Test]
+        public void Update_OneGroupedBankEdit_WritesOnlyItsChangedSetting()
+        {
+            const string baseline =
+                "<CapitalShip><Components><Hardpoints>"
+                + "<HardpointGroup GroupID='forward'><Hardpoint ComponentID='bow'>"
+                + "<Banks><Bank BankID='laser'><Range>20</Range><FiringSound>laser</FiringSound></Bank>"
+                + "<Bank BankID='ion'><Range>30</Range></Bank></Banks>"
+                + "</Hardpoint></HardpointGroup>"
+                + "<HardpointGroup GroupID='aft'><Hardpoint ComponentID='stern'/></HardpointGroup>"
+                + "</Hardpoints></Components></CapitalShip>";
+            string edited = baseline.Replace("<Range>20</Range>", "<Range>40</Range>");
+
+            string overlay = ContentXmlOverrides.Update(baseline, edited, null);
+            XElement change = XElement.Parse(overlay);
+            XElement group = change.Descendants("HardpointGroup").Single();
+            XElement bank = group.Descendants("Bank").Single();
+
+            Assert.AreEqual("forward", (string)group.Attribute("GroupID"));
+            Assert.AreEqual("laser", (string)bank.Attribute("BankID"));
+            Assert.AreEqual("Range", bank.Elements().Single().Name.LocalName);
+            Assert.That(
+                XNode.DeepEquals(
+                    XElement.Parse(edited),
+                    XElement.Parse(ContentXmlOverrides.Merge(baseline, overlay))
+                ),
+                Is.True
+            );
+        }
+
+        [TestCase(1, 1)]
+        [TestCase(1, 2)]
+        [TestCase(2, 1)]
+        [TestCase(1, 0)]
         public void Merge_WeaponBankListReplacement_UsesOnlyAuthoredBanks(
             int inheritedCount,
-            int authoredCount,
-            bool inherit
+            int authoredCount
         )
         {
-            const string inheritedBank =
-                "<Bank><Range>20</Range><FiringSound>laser</FiringSound></Bank>";
-            const string authoredBank = "<Bank><Range>40</Range></Bank>";
             string baseline =
                 "<Hardpoint><Banks>"
-                + string.Concat(Enumerable.Repeat(inheritedBank, inheritedCount))
+                + string.Concat(
+                    Enumerable
+                        .Range(1, inheritedCount)
+                        .Select(index =>
+                            $"<Bank BankID='laser-{index}'><Range>20</Range><FiringSound>laser</FiringSound></Bank>"
+                        )
+                )
                 + "</Banks></Hardpoint>";
             string overlay =
-                "<Hardpoint Inherit='true'><Banks Inherit='"
-                + (inherit ? "true" : "false")
-                + "'>"
-                + string.Concat(Enumerable.Repeat(authoredBank, authoredCount))
+                "<Hardpoint Inherit='true'><Banks Inherit='false'>"
+                + string.Concat(
+                    Enumerable
+                        .Range(1, authoredCount)
+                        .Select(index => $"<Bank BankID='laser-{index}'><Range>40</Range></Bank>")
+                )
                 + "</Banks></Hardpoint>";
 
             XElement banks = XElement
@@ -104,7 +152,7 @@ namespace Rebellion.Tests.Content
         public void Update_WeaponBankEdits_RoundTripMemberRemoval(bool replaceBanks)
         {
             const string baseline =
-                "<Hardpoint><Banks><Bank><Range>20</Range><FiringSound>laser</FiringSound>"
+                "<Hardpoint><Banks><Bank BankID='laser'><Range>20</Range><FiringSound>laser</FiringSound>"
                 + "<Projectile><Damage>5</Damage></Projectile></Bank></Banks></Hardpoint>";
             string effective = baseline
                 .Replace("<Range>20</Range>", "<Range>40</Range>")
@@ -144,7 +192,12 @@ namespace Rebellion.Tests.Content
                 "<Hardpoint ComponentID='bow'><FacingDegrees>0</FacingDegrees></Hardpoint>";
             const string suffix = "</Hardpoints></Components></CapitalShip>";
             string standalone = prefix + mount + suffix;
-            string battery = prefix + "<HardpointGroup>" + mount + "</HardpointGroup>" + suffix;
+            string battery =
+                prefix
+                + "<HardpointGroup GroupID='forward'>"
+                + mount
+                + "</HardpointGroup>"
+                + suffix;
             string baseline = grouped ? standalone : battery;
             string edited = grouped ? battery : standalone;
 
