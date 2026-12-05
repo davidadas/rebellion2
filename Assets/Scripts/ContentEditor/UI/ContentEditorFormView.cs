@@ -6624,8 +6624,6 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                     ref fieldIndex,
                     ref labelIndex
                 );
-            else if (group.Key == "Weapons" && selectedRecord.Kind == nameof(CapitalShip))
-                y = PlaceInspectorWeapons(group, x, y, innerWidth, ref fieldIndex, ref labelIndex);
             else
                 y = PlaceInspectorRows(
                     group,
@@ -6678,9 +6676,6 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             IReadOnlyList<string> sections = field.Group switch
             {
                 "Settings" or "Ratings" => Array.Empty<string>(),
-                nameof(CapitalShip.PrimaryWeapons) => field
-                    .SectionPath.Select(ContentPackEditorField.FormatName)
-                    .ToArray(),
                 _ => field.SectionPath,
             };
             bool stacked =
@@ -6733,86 +6728,6 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 column = 1;
         }
         return y + rowHeight;
-    }
-
-    /// <summary>
-    /// Lines up the existing weapon strengths by firing arc and keeps range with its weapon.
-    /// </summary>
-    /// <param name="fields">The selected ship's weapon settings.</param>
-    /// <param name="x">The left edge of the section content.</param>
-    /// <param name="y">The top of the section fields.</param>
-    /// <param name="width">The available width.</param>
-    /// <param name="fieldIndex">The next pooled field.</param>
-    /// <param name="labelIndex">The next pooled label.</param>
-    /// <returns>The position below all weapon settings.</returns>
-    private float PlaceInspectorWeapons(
-        IEnumerable<ContentPackEditorField> fields,
-        float x,
-        float y,
-        float width,
-        ref int fieldIndex,
-        ref int labelIndex
-    )
-    {
-        const int labelWidth = 136;
-        const int cellWidth = 96;
-        string[] columns = CapitalShip
-            .PrimaryWeaponArcs.Select(arc => arc.ToString())
-            .Append("Range")
-            .ToArray();
-        ContentPackEditorField[] banks = fields
-            .Where(field => field.Group == nameof(CapitalShip.PrimaryWeapons))
-            .ToArray();
-        if (
-            banks.Length == 0
-            || width < labelWidth + columns.Length * cellWidth
-            || banks.Any(field =>
-                !field.IsNumber || field.SectionPath.Count < 2 || !columns.Contains(field.Caption)
-            )
-        )
-            return PlaceInspectorRows(fields, x, y, width, ref fieldIndex, ref labelIndex);
-
-        for (int column = 0; column < columns.Length; column++)
-            PlaceLabel(
-                columns[column],
-                labelIndex++,
-                x + labelWidth + column * cellWidth + 4,
-                y,
-                cellWidth - 8,
-                false
-            );
-        y += 24;
-        foreach (var bank in banks.GroupBy(field => field.XmlElement.Parent))
-        {
-            string name = ContentPackEditorField.FormatName(bank.First().SectionPath[^1]);
-            int height = PlaceLabel(name, labelIndex++, x + 4, y + 12, labelWidth - 12, false) + 12;
-            foreach (ContentPackEditorField field in bank)
-            {
-                int column = Array.IndexOf(columns, field.Caption);
-                height = Mathf.Max(
-                    height,
-                    PlaceField(
-                        field,
-                        fieldIndex++,
-                        x + labelWidth + column * cellWidth,
-                        y,
-                        cellWidth,
-                        0,
-                        44,
-                        compact: true
-                    )
-                );
-            }
-            y += height;
-        }
-        return PlaceInspectorRows(
-            fields.Except(banks),
-            x,
-            y + 8,
-            width,
-            ref fieldIndex,
-            ref labelIndex
-        );
     }
 
     /// <summary>

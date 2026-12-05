@@ -183,9 +183,9 @@ namespace Rebellion.Tests.Game.Messages
                 PlanetName = "Test System",
                 RawResourceDamage = 2,
                 DefenseFireAbsorbedByShields = 75,
-                Winner = CombatSide.Attacker,
-                AttackerOutcome = SpaceCombatSideOutcome.Active,
-                DefenderOutcome = SpaceCombatSideOutcome.Destroyed,
+                Winner = SpaceCombatResult.BattleOutcome.Attacker,
+                AttackerOutcome = SpaceCombatResult.SideOutcome.Active,
+                DefenderOutcome = SpaceCombatResult.SideOutcome.Destroyed,
                 AttackingUnits =
                 {
                     new CombatReportUnit

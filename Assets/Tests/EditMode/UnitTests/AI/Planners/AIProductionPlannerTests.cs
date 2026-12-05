@@ -14,6 +14,7 @@ using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Missions;
 using Rebellion.Game.Research;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.Tests.AI.Helpers;
@@ -775,7 +776,11 @@ namespace Rebellion.Tests.AI.Planners
             AITurnContext context = CreateYardAllocationContext(out Planet _, out Planet small);
             CapitalShip smallHull = (CapitalShip)
                 context.Faction.ResearchQueue[ManufacturingType.Ship][1].GetReference();
-            smallHull.PrimaryWeapons[PrimaryWeaponType.Turbolaser][0] = 0;
+            smallHull.SetPrimaryWeaponStrength(
+                HardpointWeaponType.Turbolaser,
+                TacticalWeaponArc.Forward,
+                0
+            );
 
             AIManufactureProposal proposal = new AIProductionPlanner()
                 .Plan(context)
@@ -2332,8 +2337,16 @@ namespace Rebellion.Tests.AI.Planners
             weakShip.TypeID = "weak";
             weakShip.ConstructionCost = 30;
             weakShip.MaintenanceCost = 0;
-            weakShip.PrimaryWeapons[PrimaryWeaponType.Turbolaser][0] = 0;
-            weakShip.PrimaryWeapons[PrimaryWeaponType.LaserCannon][0] = 75;
+            weakShip.SetPrimaryWeaponStrength(
+                HardpointWeaponType.Turbolaser,
+                TacticalWeaponArc.Forward,
+                0
+            );
+            weakShip.SetPrimaryWeaponStrength(
+                HardpointWeaponType.LaserCannon,
+                TacticalWeaponArc.Forward,
+                75
+            );
             weakShip.WeaponRecharge = 10;
             CapitalShip battleShip = AITestSceneBuilder.CreateCapitalShip(
                 "battle-template",
@@ -2390,8 +2403,16 @@ namespace Rebellion.Tests.AI.Planners
             );
             laserShip.TypeID = "laser";
             laserShip.MaintenanceCost = 0;
-            laserShip.PrimaryWeapons[PrimaryWeaponType.Turbolaser][0] = 0;
-            laserShip.PrimaryWeapons[PrimaryWeaponType.LaserCannon][0] = 300;
+            laserShip.SetPrimaryWeaponStrength(
+                HardpointWeaponType.Turbolaser,
+                TacticalWeaponArc.Forward,
+                0
+            );
+            laserShip.SetPrimaryWeaponStrength(
+                HardpointWeaponType.LaserCannon,
+                TacticalWeaponArc.Forward,
+                300
+            );
             laserShip.WeaponRecharge = 20;
             CapitalShip turbolaserShip = AITestSceneBuilder.CreateCapitalShip(
                 "turbolaser-template",

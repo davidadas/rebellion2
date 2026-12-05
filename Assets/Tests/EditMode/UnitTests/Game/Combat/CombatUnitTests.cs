@@ -32,6 +32,16 @@ namespace Rebellion.Tests.Game.Combat
         }
 
         [Test]
+        public void Create_SourceWithoutAnAssignedID_UsesOneIdentityForBothCopies()
+        {
+            CapitalShip source = new();
+            CombatUnit combatant = CombatUnit.Create(source);
+
+            Assert.AreEqual(source.InstanceID, combatant.SourceUnitInstanceID);
+            Assert.AreEqual(source.InstanceID, combatant.Unit.InstanceID);
+        }
+
+        [Test]
         public void Create_Starfighter_CapturesCampaignCarrierIdentity()
         {
             CapitalShip carrier = new CapitalShip
@@ -46,34 +56,36 @@ namespace Rebellion.Tests.Game.Combat
             CombatUnit combatant = CombatUnit.Create(fighter);
 
             Assert.AreEqual("fighter", combatant.SourceUnitInstanceID);
-            Assert.AreEqual("carrier", combatant.CarrierSourceUnitInstanceID);
+            Assert.AreEqual("carrier", combatant.CarrierID);
             Assert.IsNull(combatant.Unit.ParentNode);
+        }
+
+        [TestCase(null)]
+        [TestCase("alternate-carrier")]
+        public void Deserialize_LegacyCampaignCarrier_PreservesCurrentAssignment(string carrierID)
+        {
+            CombatUnit combatant = CombatUnit.Create(new Starfighter { InstanceID = "fighter" });
+            combatant.CarrierID = carrierID;
+            string xml = SerializationHelper
+                .Serialize(combatant)
+                .Replace(
+                    "</CombatUnit>",
+                    "<CarrierSourceUnitInstanceID>campaign-carrier</CarrierSourceUnitInstanceID></CombatUnit>"
+                );
+
+            CombatUnit loaded = SerializationHelper.Deserialize<CombatUnit>(xml);
+
+            Assert.AreEqual(carrierID, loaded.CarrierID);
+            StringAssert.DoesNotContain(
+                "CarrierSourceUnitInstanceID",
+                SerializationHelper.Serialize(loaded)
+            );
         }
 
         [Test]
         public void Create_UnsupportedUnit_ThrowsArgumentException()
         {
             Assert.Throws<ArgumentException>(() => CombatUnit.Create(new Regiment()));
-        }
-
-        [Test]
-        public void ApplyCapitalShipState_Starfighter_ThrowsInvalidOperationException()
-        {
-            CombatUnit combatant = CombatUnit.Create(new Starfighter());
-
-            Assert.Throws<InvalidOperationException>(() =>
-                combatant.ApplyCapitalShipState(10, new CapitalShipSystemDamage())
-            );
-        }
-
-        [Test]
-        public void ApplyStarfighterState_CapitalShip_ThrowsInvalidOperationException()
-        {
-            CombatUnit combatant = CombatUnit.Create(new CapitalShip());
-
-            Assert.Throws<InvalidOperationException>(() =>
-                combatant.ApplyStarfighterState(1, "carrier")
-            );
         }
     }
 }

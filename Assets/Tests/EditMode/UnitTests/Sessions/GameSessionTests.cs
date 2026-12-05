@@ -16,6 +16,7 @@ using Rebellion.Game.Missions;
 using Rebellion.Game.Research;
 using Rebellion.Game.Results;
 using Rebellion.Game.Scripting;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.Gameplay.GameEvents;
@@ -1185,8 +1186,8 @@ namespace Rebellion.Tests.Gameplay
                 {
                     AttackerOwnerInstanceID = _faction.InstanceID,
                     DefenderOwnerInstanceID = opponent.InstanceID,
-                    AttackerOutcome = SpaceCombatSideOutcome.Active,
-                    DefenderOutcome = SpaceCombatSideOutcome.Destroyed,
+                    AttackerOutcome = SpaceCombatResult.SideOutcome.Active,
+                    DefenderOutcome = SpaceCombatResult.SideOutcome.Destroyed,
                     DefendingUnits = new List<CombatUnitSnapshot> { destroyedShip },
                 }
             );
@@ -4055,14 +4056,10 @@ namespace Rebellion.Tests.Gameplay
 
             if (weaponPower > 0)
             {
-                ship.PrimaryWeapons[PrimaryWeaponType.Turbolaser] = new int[]
-                {
-                    weaponPower,
-                    weaponPower,
-                    weaponPower,
-                    weaponPower,
-                    100,
-                };
+                ship.SetPrimaryWeapon(
+                    HardpointWeaponType.Turbolaser,
+                    new int[] { weaponPower, weaponPower, weaponPower, weaponPower, 100 }
+                );
             }
 
             game.AttachNode(fleet, planet);

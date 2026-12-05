@@ -1,9 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Xml.Linq;
 using NUnit.Framework;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
+using XmlDocument = global::System.Xml.XmlDocument;
+using XmlNode = global::System.Xml.XmlNode;
 
 namespace Rebellion.Tests.Game.Units
 {
@@ -40,6 +44,231 @@ namespace Rebellion.Tests.Game.Units
                 UprisingDefense = 19,
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
+        }
+
+        [Test]
+        public void Deserialize_SystemDamageWithLegacyTimer_PreservesDamageAndHullRepairSchedule()
+        {
+            _capitalShip.SystemDamage = new CapitalShipSystemDamage
+            {
+                Shields = 2,
+                Weapons = 3,
+                TractorBeam = 4,
+                Engines = 1,
+                HyperdriveDamage = new[] { 1, 1 },
+            };
+            _capitalShip.NextRepairTick = 120;
+            _capitalShip.RepairIntervalTicks = 30;
+            string xml = SerializationHelper.Serialize(_capitalShip);
+            StringAssert.DoesNotContain("<RepairDueTick>", xml);
+            string legacyXml = xml.Replace(
+                "</SystemDamage>",
+                "<RepairDueTick>99</RepairDueTick><RepairInterval>5</RepairInterval></SystemDamage>"
+            );
+            Assert.AreNotEqual(xml, legacyXml);
+            CapitalShip restored = SerializationHelper.Deserialize<CapitalShip>(legacyXml);
+            Assert.AreEqual(120, restored.NextRepairTick);
+            Assert.AreEqual(30, restored.RepairIntervalTicks);
+            Assert.AreEqual(12, restored.SystemDamage.Total);
+        }
+
+        [Test]
+        public void SerializeAndDeserialize_LegacyShipWithoutSystemDamage_LoadsUndamagedSystems()
+        {
+            string xml = SerializationHelper.Serialize(_capitalShip);
+            XmlDocument document = new();
+            document.LoadXml(xml);
+            XmlNode damage = document.DocumentElement.SelectSingleNode("SystemDamage");
+            Assert.IsNotNull(damage);
+            damage.ParentNode.RemoveChild(damage);
+            CapitalShip restored = SerializationHelper.Deserialize<CapitalShip>(document.OuterXml);
+            Assert.AreEqual(0, restored.SystemDamage.Total);
+        }
+
+        [Test]
+        public void CreateCopy_SystemDamage_OwnsIndependentDamageRecord()
+        {
+            _capitalShip.SystemDamage.Engines = 2;
+            CapitalShip copy = (CapitalShip)_capitalShip.CreateCopy();
+            copy.SystemDamage.Engines = 0;
+            Assert.AreEqual(2, _capitalShip.SystemDamage.Engines);
+        }
+
+        [Test]
+        public void GetOperationalHyperdrive_DamagedPrimary_UsesInstalledBackup()
+        {
+            CapitalShip ship = new()
+            {
+                Hyperdrives = new[]
+                {
+                    new Hyperdrive { Rating = 1 },
+                    new Hyperdrive { Rating = 2 },
+                },
+            };
+            ship.SystemDamage.SetHyperdriveDamage(0, 1);
+            Assert.AreEqual(2, ship.GetOperationalHyperdrive());
+        }
+
+        [Test]
+        public void GetOperationalHyperdrive_BothDrivesDamaged_ReturnsZero()
+        {
+            _capitalShip.Hyperdrive = 1;
+            _capitalShip.SystemDamage.SetHyperdriveDamage(0, 1);
+            _capitalShip.SystemDamage.SetHyperdriveDamage(1, 1);
+            Assert.AreEqual(0, _capitalShip.GetOperationalHyperdrive());
+        }
+
+        [TestCase("<BackupHyperdrive>6</BackupHyperdrive>")]
+        [TestCase("<BackupDrive><Rating>6</Rating></BackupDrive>")]
+        public void Deserialize_LegacyDriveFields_PreservesEquipmentOrderAndDamage(
+            string reserveDrive
+        )
+        {
+            string xml =
+                "<CapitalShip>"
+                + "<PrimaryDrive><Rating>4</Rating></PrimaryDrive>"
+                + "<Hyperdrive>9</Hyperdrive>"
+                + reserveDrive
+                + "<SystemDamage><PrimaryHyperdrive>1</PrimaryHyperdrive><BackupHyperdrive>0</BackupHyperdrive></SystemDamage>"
+                + "</CapitalShip>";
+
+            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(xml);
+
+            CollectionAssert.AreEqual(
+                new[] { 4, 6 },
+                ship.Hyperdrives.Select(drive => drive.Rating)
+            );
+            Assert.AreEqual(6, ship.GetOperationalHyperdrive());
+            string saved = SerializationHelper.Serialize(ship);
+            StringAssert.Contains("<Components>", saved);
+            StringAssert.DoesNotContain("<Hyperdrives>", saved);
+            StringAssert.Contains("<HyperdriveDamage>", saved);
+            StringAssert.DoesNotContain("<PrimaryDrive>", saved);
+            StringAssert.DoesNotContain("<BackupHyperdrive>", saved);
+            CapitalShip restored = SerializationHelper.Deserialize<CapitalShip>(saved);
+            Assert.AreEqual(6, restored.GetOperationalHyperdrive());
+        }
+
+        [Test]
+        public void Serialize_EmptyDriveSlot_PreservesTheLaterDriveAndItsDamage()
+        {
+            _capitalShip.Hyperdrives = new[]
+            {
+                new Hyperdrive { Rating = 4 },
+                null,
+                new Hyperdrive { Rating = 10 },
+            };
+            _capitalShip.SystemDamage.SetHyperdriveDamage(0, 1);
+
+            CapitalShip restored = SerializationHelper.Deserialize<CapitalShip>(
+                SerializationHelper.Serialize(_capitalShip)
+            );
+
+            Assert.AreEqual(3, restored.Hyperdrives.Count);
+            Assert.AreEqual(0, restored.GetHyperdriveRating(1));
+            Assert.AreEqual(10, restored.GetOperationalHyperdrive());
+        }
+
+        [Test]
+        public void GetOperationalHyperdriveCount_LegacyLimit_CountsWorkingBackup()
+        {
+            _capitalShip.HyperdriveCount = 1;
+            _capitalShip.Hyperdrives = new[]
+            {
+                new Hyperdrive { Rating = 4 },
+                new Hyperdrive { Rating = 8 },
+            };
+            _capitalShip.SystemDamage.SetHyperdriveDamage(0, 1);
+
+            Assert.AreEqual(8, _capitalShip.GetOperationalHyperdrive());
+            Assert.AreEqual(1, _capitalShip.GetOperationalHyperdriveCount());
+            _capitalShip.SystemDamage.SetHyperdriveDamage(1, 1);
+            Assert.AreEqual(0, _capitalShip.GetOperationalHyperdriveCount());
+        }
+
+        [Test]
+        public void GetOperationalHyperdrive_WithThreeDrives_UsesFirstWorkingDrive()
+        {
+            _capitalShip.Hyperdrives = new[]
+            {
+                new Hyperdrive { Rating = 4 },
+                new Hyperdrive { Rating = 8 },
+                new Hyperdrive { Rating = 2 },
+            };
+            _capitalShip.SystemDamage.HyperdriveDamage = new[] { 1, 1 };
+
+            Assert.AreEqual(2, _capitalShip.GetOperationalHyperdrive());
+
+            CapitalShip copy = (CapitalShip)_capitalShip.CreateCopy();
+            copy.SystemDamage.RepairComponent(1);
+            copy.Hyperdrives[2].Rating = 3;
+            Assert.AreEqual(8, copy.GetOperationalHyperdrive());
+            Assert.AreEqual(2, _capitalShip.GetOperationalHyperdrive());
+        }
+
+        [Test]
+        public void Deserialize_TypedEquipment_RewritesItAsTheComponentsList()
+        {
+            const string xml =
+                "<CapitalShip>"
+                + "<Engine><SublightSpeed>3</SublightSpeed></Engine>"
+                + "<ShieldGenerator><Capacity>270</Capacity><RechargeRate>11</RechargeRate></ShieldGenerator>"
+                + "<Hyperdrives><Hyperdrive><Rating>4</Rating></Hyperdrive></Hyperdrives>"
+                + "<StarfighterBay><Capacity>3</Capacity></StarfighterBay>"
+                + "<GravityWellGenerator />"
+                + "</CapitalShip>";
+
+            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(xml);
+            XElement saved = XElement.Parse(SerializationHelper.Serialize(ship));
+            XElement equipment = saved.Element("Components");
+            Assert.IsNotNull(equipment);
+            Assert.AreEqual(3, (int)equipment.Element("Engine").Element("SublightSpeed"));
+            Assert.AreEqual(270, ship.MaxShieldStrength);
+            Assert.AreEqual(11, ship.ShieldRechargeRate);
+            Assert.AreEqual(4, ship.GetHyperdriveRating(0));
+            Assert.AreEqual(3, ship.StarfighterCapacity);
+            Assert.IsTrue(ship.HasGravityWell);
+            Assert.IsNull(saved.Element("Engine"));
+            Assert.IsNull(saved.Element("Hyperdrives"));
+            Assert.IsNull(equipment.Element("Engine").Element("Position"));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void Deserialize_ComponentsList_PreservesPlacementsAndWinsOverOlderFields(
+            bool legacyFirst
+        )
+        {
+            const string legacy =
+                "<Engine><SublightSpeed>9</SublightSpeed></Engine>"
+                + "<Hyperdrives><Hyperdrive><Rating>9</Rating></Hyperdrive></Hyperdrives>";
+            const string components =
+                "<Components>"
+                + "<Engine><Position X=\"1\" Y=\"2\" Z=\"3\"/><SublightSpeed>3</SublightSpeed></Engine>"
+                + "<Hyperdrive><Rating>4</Rating></Hyperdrive>"
+                + "<Engine><ModelNodePath>Engines/Port</ModelNodePath><Position X=\"-1\" Y=\"2\" Z=\"3\"/></Engine>"
+                + "<Hyperdrive><Rating>2</Rating></Hyperdrive>"
+                + "</Components>";
+            string order = legacyFirst ? legacy + components : components + legacy;
+            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(
+                "<CapitalShip>" + order + "</CapitalShip>"
+            );
+
+            Assert.AreEqual(3, ship.SublightSpeed);
+            CollectionAssert.AreEqual(
+                new[] { 4, 2 },
+                ship.Hyperdrives.Select(drive => drive.Rating)
+            );
+            CapitalShip copy = (CapitalShip)ship.CreateCopy();
+            Assert.AreEqual(4, copy.GetComponents().Count);
+            Assert.AreNotSame(ship.GetComponents()[2], copy.GetComponents()[2]);
+            CapitalShip restored = SerializationHelper.Deserialize<CapitalShip>(
+                SerializationHelper.Serialize(copy)
+            );
+            Assert.AreEqual(new System.Numerics.Vector3(1, 2, 3), restored.Engine.Position);
+            Engine port = restored.GetComponents().OfType<Engine>().Last();
+            Assert.AreEqual("Engines/Port", port.ModelNodePath);
+            Assert.AreEqual(new System.Numerics.Vector3(-1, 2, 3), port.Position);
         }
 
         [Test]
@@ -555,50 +784,222 @@ namespace Rebellion.Tests.Game.Units
         }
 
         [Test]
-        public void PrimaryWeapons_DefaultCapitalShip_HasCorrectTypes()
+        public void Deserialize_PositionedHardpoints_ReadsStrengthByFacingAndPreservesRange()
         {
-            Assert.IsTrue(_capitalShip.PrimaryWeapons.ContainsKey(PrimaryWeaponType.Turbolaser));
-            Assert.IsTrue(_capitalShip.PrimaryWeapons.ContainsKey(PrimaryWeaponType.IonCannon));
-            Assert.IsTrue(_capitalShip.PrimaryWeapons.ContainsKey(PrimaryWeaponType.LaserCannon));
-        }
+            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(
+                "<CapitalShip><Hardpoints>"
+                    + "<Hardpoint><Position X=\"-1\" Y=\"0.5\" Z=\"0\"/><FacingDegrees>270</FacingDegrees>"
+                    + "<FiringArcs><Arc><StartDegrees>310</StartDegrees><SweepDegrees>100</SweepDegrees></Arc></FiringArcs>"
+                    + "<Weapon><WeaponType>Turbolaser</WeaponType><Projectile><Damage>30</Damage></Projectile>"
+                    + "<Range>16777217</Range><MinCooldownSeconds>6.4</MinCooldownSeconds>"
+                    + "<MaxCooldownSeconds>9.6</MaxCooldownSeconds></Weapon></Hardpoint>"
+                    + "</Hardpoints></CapitalShip>"
+            );
 
-        [Test]
-        public void PrimaryWeapons_DefaultCapitalShip_HasCorrectArraySizes()
-        {
-            Assert.AreEqual(5, _capitalShip.PrimaryWeapons[PrimaryWeaponType.Turbolaser].Length);
-            Assert.AreEqual(5, _capitalShip.PrimaryWeapons[PrimaryWeaponType.IonCannon].Length);
-            Assert.AreEqual(5, _capitalShip.PrimaryWeapons[PrimaryWeaponType.LaserCannon].Length);
-        }
-
-        [Test]
-        public void GetPrimaryWeaponStrength_WeaponRangeValues_IgnoresRange()
-        {
-            _capitalShip.PrimaryWeapons[PrimaryWeaponType.Turbolaser] = new int[]
-            {
-                10,
-                20,
+            Assert.AreEqual(
                 30,
-                40,
-                900,
-            };
-            _capitalShip.PrimaryWeapons[PrimaryWeaponType.IonCannon] = new int[]
-            {
-                1,
-                2,
-                3,
-                4,
-                900,
-            };
-            _capitalShip.PrimaryWeapons[PrimaryWeaponType.LaserCannon] = new int[]
-            {
-                5,
+                ship.GetWeaponStrength(HardpointWeaponType.Turbolaser, TacticalWeaponArc.Port)
+            );
+            Assert.AreEqual(
                 0,
-                0,
-                0,
-                900,
-            };
+                ship.GetWeaponStrength(HardpointWeaponType.Turbolaser, TacticalWeaponArc.Starboard)
+            );
+            Assert.AreEqual(16777217, ship.GetWeaponRange(HardpointWeaponType.Turbolaser));
+            string saved = SerializationHelper.Serialize(ship);
+            StringAssert.Contains("<FacingDegrees>270</FacingDegrees>", saved);
+            StringAssert.Contains("<FiringArcs>", saved);
+            StringAssert.Contains("<Arc>", saved);
+            Assert.AreEqual(100, ship.GetHardpoints()[0].FiringArcs[0].SweepDegrees);
+            XElement savedMount = XElement
+                .Parse(saved)
+                .Element("Components")
+                .Element("Hardpoints")
+                .Element("Hardpoint");
+            Assert.That(savedMount.Element("Weapon"), Is.Null);
+            XElement savedBank = savedMount.Element("Banks").Element("Bank");
+            Assert.That((double)savedBank.Element("Range"), Is.EqualTo(16777217));
+            XElement cooldown = savedBank.Element("RandomCooldownSeconds");
+            Assert.That((double)cooldown.Attribute("Min"), Is.EqualTo(6.4));
+            Assert.That((double)cooldown.Attribute("Max"), Is.EqualTo(9.6));
+            Assert.That(savedBank.Element("MinCooldownSeconds"), Is.Null);
+            Assert.That(savedBank.Element("MaxCooldownSeconds"), Is.Null);
+        }
 
-            int strength = _capitalShip.GetPrimaryWeaponStrength();
+        [Test]
+        public void SerializeAndCopy_AuthoredShipEquipment_PreservesGroupsBanksAndRoutes()
+        {
+            const string xml =
+                @"
+<CapitalShip>
+  <Flight>
+    <MaximumVelocity X=""0"" Y=""5"" Z=""100"" />
+    <TurnTimeSeconds Pitch=""163"" Yaw=""188"" Roll=""139"" />
+    <ForwardAccelerationTimeSeconds>20</ForwardAccelerationTimeSeconds>
+    <RotationDampingSeconds>1</RotationDampingSeconds>
+  </Flight>
+  <Components>
+    <Hardpoints>
+      <HardpointGroup>
+        <Hardpoint>
+          <Health>580.92</Health>
+          <CurrentHealth>0</CurrentHealth>
+          <ModelNodePath>detail0/TurretIon001</ModelNodePath>
+          <DestroyedModelNodePath>detail0/TurretIon001-destroyed</DestroyedModelNodePath>
+          <Bounds><Size X=""1"" Y=""2"" Z=""3"" /></Bounds>
+          <Targeting BaseFovDegrees=""90"" BarrelFovDegrees=""180"" IdleResetDelaySeconds=""5"" />
+          <Muzzles><Muzzle>Barrel/Muzzle01</Muzzle><Muzzle>Barrel/Muzzle02</Muzzle></Muzzles>
+          <Banks>
+            <Bank>
+              <WeaponType>IonCannon</WeaponType><Range>6500</Range>
+              <RandomCooldownSeconds Min=""6.4"" Max=""9.6"" />
+              <Projectile>
+                <Damage>900</Damage><Speed>8500</Speed><LifetimeSeconds>0.8</LifetimeSeconds>
+                <DamageType>Ion_Impact_Damage</DamageType>
+                <ShieldImpactEffect>IonShieldHit</ShieldImpactEffect>
+                <DamageFactors Hull=""0"" Shield=""1"" Subsystem=""1"" />
+                <Shockwave InnerRadius=""12"" OuterRadius=""60"" Speed=""250"" />
+              </Projectile>
+            </Bank>
+            <Bank>
+              <WeaponType>IonCannon</WeaponType><Range>5000</Range>
+              <RandomCooldownSeconds Min=""3.2"" Max=""4.8"" />
+            </Bank>
+          </Banks>
+        </Hardpoint>
+        <Hardpoint><ModelNodePath>detail0/TurretIon002</ModelNodePath></Hardpoint>
+      </HardpointGroup>
+      <Hardpoint><ModelNodePath>detail0/TurretAA001</ModelNodePath></Hardpoint>
+    </Hardpoints>
+    <StarfighterBay>
+      <LaunchDelaySeconds>9</LaunchDelaySeconds>
+      <LaunchPaths><LaunchPath PathName=""Bay01"" Reverse=""true"" /></LaunchPaths>
+      <RecoveryPaths><RecoveryPath PathName=""Bay01"" /></RecoveryPaths>
+      <DockingPorts>
+        <DockingPort Name=""Main Hangar Dock 1"">
+          <Slots><Slot ModelNodePath=""MainHangarDock01/Slot01"" /></Slots>
+          <ApproachPaths><ApproachPath PathName=""Bay01"" /></ApproachPaths>
+        </DockingPort>
+      </DockingPorts>
+    </StarfighterBay>
+    <DockingPort Name=""Hull Dock"">
+      <Slots><Slot ModelNodePath=""HullDock/Slot01"" /></Slots>
+      <ApproachPaths><ApproachPath PathName=""Bay01"" /></ApproachPaths>
+    </DockingPort>
+  </Components>
+  <FlightPaths>
+    <Path Name=""Bay01""><Waypoint X=""-150"" Y=""-200"" Z=""1400"" Radius=""50"" /></Path>
+  </FlightPaths>
+</CapitalShip>";
+            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(xml);
+            var copy = (CapitalShip)ship.CreateCopy();
+            Hardpoint turret = copy.GetHardpoints()[0];
+            Assert.That(
+                copy.GetHardpoints().Select(mount => mount.GroupIndex),
+                Is.EqualTo(new int?[] { 0, 0, null })
+            );
+            Assert.That(
+                turret.Banks.Select(bank => bank.Range),
+                Is.EqualTo(new double[] { 6500, 5000 })
+            );
+            Assert.That(turret.Health, Is.EqualTo(580.92));
+            Assert.That(turret.CurrentHealth, Is.EqualTo(0));
+
+            Assert.That(turret.Banks[0].MinCooldownSeconds, Is.EqualTo(6.4));
+            Assert.That(turret.Banks[1].MaxCooldownSeconds, Is.EqualTo(4.8));
+            turret.Banks[0].RandomCooldownSeconds.Min = 7;
+            Assert.That(
+                ship.GetHardpoints()[0].Banks[0].RandomCooldownSeconds.Min,
+                Is.EqualTo(6.4)
+            );
+            Assert.That(copy.StarfighterBay.LaunchDelaySeconds, Is.EqualTo(9));
+            copy.StarfighterBay.LaunchDelaySeconds = 9.25;
+            Assert.That(ship.StarfighterBay.LaunchDelaySeconds, Is.EqualTo(9));
+
+            turret.Banks[0].Projectile.Shockwave.OuterRadius = 75;
+            copy.FlightPaths[0].Waypoints[0].Radius = 40;
+            copy.StarfighterBay.DockingPorts[0].ApproachPaths[0].Reverse = true;
+            Assert.That(
+                ship.GetHardpoints()[0].Banks[0].Projectile.Shockwave.OuterRadius,
+                Is.EqualTo(60)
+            );
+            Assert.That(ship.FlightPaths[0].Waypoints[0].Radius, Is.EqualTo(50));
+            Assert.That(ship.StarfighterBay.DockingPorts[0].ApproachPaths[0].Reverse, Is.Null);
+
+            string saved = SerializationHelper.Serialize(copy);
+            XElement equipment = XElement.Parse(saved).Element("Components");
+            XElement group = equipment.Element("Hardpoints").Element("HardpointGroup");
+            Assert.That(group.Elements("Hardpoint").Count(), Is.EqualTo(2));
+            Assert.That(group.Descendants("Bank").Count(), Is.EqualTo(2));
+            Assert.That(group.Descendants("Weapon"), Is.Empty);
+            Assert.That(
+                (string)equipment.Descendants("LaunchPath").Single().Attribute("PathName"),
+                Is.EqualTo("Bay01")
+            );
+
+            CapitalShip restored = SerializationHelper.Deserialize<CapitalShip>(saved);
+            Assert.That(restored.Flight.TurnTimeSeconds.Yaw, Is.EqualTo(188));
+            Assert.That(
+                restored.GetHardpoints()[0].Banks[0].RandomCooldownSeconds.Min,
+                Is.EqualTo(7)
+            );
+            Assert.That(restored.StarfighterBay.LaunchDelaySeconds, Is.EqualTo(9.25));
+            Assert.That(
+                restored.GetHardpoints()[0].Banks[0].Projectile.Shockwave.OuterRadius,
+                Is.EqualTo(75)
+            );
+            Assert.That(restored.FlightPaths[0].Waypoints[0].Radius, Is.EqualTo(40));
+            Assert.That(restored.StarfighterBay.DockingPorts[0].ApproachPaths[0].Reverse, Is.True);
+            Assert.That(
+                restored.GetComponents().OfType<DockingPort>().Single().Name,
+                Is.EqualTo("Hull Dock")
+            );
+        }
+
+        [Test]
+        public void SerializeAndCopy_TurretPivots_PreservesAuthoredTravel()
+        {
+            const string mount = "<ModelNodePath>detail0/TurretIon001</ModelNodePath>";
+            const string yaw =
+                "<YawPivot><ModelNodePath>detail0/TurretIon001</ModelNodePath>"
+                + "<SpeedDegreesPerSecond>40</SpeedDegreesPerSecond></YawPivot>";
+            const string pitch =
+                "<PitchPivot><ModelNodePath>detail0/TurretIon001/TurretIon001-arm</ModelNodePath>"
+                + "<MinDegrees>-10</MinDegrees><MaxDegrees>80</MaxDegrees>"
+                + "<SpeedDegreesPerSecond>30</SpeedDegreesPerSecond></PitchPivot>";
+            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(
+                $"<CapitalShip><Hardpoints><Hardpoint>{mount}{yaw}{pitch}</Hardpoint></Hardpoints></CapitalShip>"
+            );
+            var copy = (CapitalShip)ship.CreateCopy();
+
+            Hardpoint original = ship.GetHardpoints().Single();
+            Hardpoint copied = copy.GetHardpoints().Single();
+            Assert.AreNotSame(original.YawPivot, copied.YawPivot);
+            Assert.AreNotSame(original.PitchPivot, copied.PitchPivot);
+
+            XElement saved = XElement
+                .Parse(SerializationHelper.Serialize(copy))
+                .Descendants("Hardpoint")
+                .Single();
+            Assert.That(XNode.DeepEquals(XElement.Parse(yaw), saved.Element("YawPivot")));
+            Assert.That(XNode.DeepEquals(XElement.Parse(pitch), saved.Element("PitchPivot")));
+            TestContext.WriteLine(
+                new XElement(
+                    "Hardpoint",
+                    saved.Element("ModelNodePath"),
+                    saved.Element("YawPivot"),
+                    saved.Element("PitchPivot")
+                )
+            );
+        }
+
+        [Test]
+        public void GetWeaponStrength_WeaponRangeValues_IgnoresRange()
+        {
+            _capitalShip.SetPrimaryWeapon(HardpointWeaponType.Turbolaser, 10, 20, 30, 40, 900);
+            _capitalShip.SetPrimaryWeapon(HardpointWeaponType.IonCannon, 1, 2, 3, 4, 900);
+            _capitalShip.SetPrimaryWeapon(HardpointWeaponType.LaserCannon, 5, 0, 0, 0, 900);
+
+            int strength = _capitalShip.GetWeaponStrength();
 
             Assert.AreEqual(115, strength);
         }
@@ -714,7 +1115,11 @@ namespace Rebellion.Tests.Game.Units
                 CurrentHullStrength = hullStrength,
                 MaxShieldStrength = shieldStrength,
             };
-            ship.PrimaryWeapons[PrimaryWeaponType.Turbolaser][0] = attackStrength;
+            ship.SetPrimaryWeaponStrength(
+                HardpointWeaponType.Turbolaser,
+                TacticalWeaponArc.Forward,
+                attackStrength
+            );
             return ship;
         }
     }

@@ -12,6 +12,7 @@ using Rebellion.Game.FogOfWar;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Missions;
 using Rebellion.Game.Research;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.SceneGraph;
@@ -581,7 +582,11 @@ namespace Rebellion.Tests.AI.Helpers
                 Maneuverability = 1,
                 WeaponRecharge = 1,
             };
-            ship.PrimaryWeapons[PrimaryWeaponType.Turbolaser][0] = combatStrength;
+            ship.SetPrimaryWeaponStrength(
+                HardpointWeaponType.Turbolaser,
+                TacticalWeaponArc.Forward,
+                combatStrength
+            );
             return ship;
         }
 

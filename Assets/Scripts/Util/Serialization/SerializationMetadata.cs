@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using System.Reflection;
 using System.Xml.Serialization;
 
@@ -69,12 +70,18 @@ namespace Rebellion.Util.Serialization
         /// <param name="type">The containing type.</param>
         /// <param name="attributeName">The serialized attribute name.</param>
         /// <returns>The declared value type, or null for an unknown attribute.</returns>
-        public static Type GetAttributeType(Type type, string attributeName) =>
-            ReflectionHelper
+        public static Type GetAttributeType(Type type, string attributeName)
+        {
+            if (type == typeof(Vector3) || type == typeof(Vector3?))
+                return attributeName is nameof(Vector3.X) or nameof(Vector3.Y) or nameof(Vector3.Z)
+                    ? typeof(float)
+                    : null;
+            return ReflectionHelper
                 .GetPersistableAttributeMap(type, ReflectionHelper.OperationType.Read)
                 .TryGetValue(attributeName, out MemberInfo member)
                 ? ReflectionHelper.GetMemberType(member)
                 : null;
+        }
 
         /// <summary>
         /// Gets an explicitly declared item name for a collection member.
