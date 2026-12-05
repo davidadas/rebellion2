@@ -278,7 +278,11 @@ internal static class ContentEditorContentSections
         ContentPackEditorField field,
         bool neutral = false
     ) =>
-        (IsFactionArtworkField(field, neutral) || IsWindowRegionField(field))
+        (
+            IsFactionArtworkField(field, neutral)
+            || IsWindowRegionField(field)
+            || IsPlanetaryResultPositionField(field)
+        )
         && field.Group != nameof(FactionTheme.ConfirmDialogTheme)
         && !IsFactionBackgroundField(field)
         && !IsUnusedUnitTileField(field)
@@ -735,6 +739,50 @@ internal static class ContentEditorContentSections
                 or nameof(BattleAlertWindowTheme.BombardmentNoLossesImagePath)
                 or nameof(BattleAlertWindowTheme.BombardmentAttackerLossesImagePath)
                 or nameof(BattleAlertWindowTheme.BombardmentTargetLossesImagePath);
+
+    /// <summary>
+    /// Finds the battle-result tab that owns a planetary layout or one of its values.
+    /// </summary>
+    /// <param name="field">The selected theme field.</param>
+    /// <returns>The corresponding result category when the field belongs to a planetary tab.</returns>
+    internal static BattleResultCategory? GetPlanetaryResultCategory(ContentPackEditorField field)
+    {
+        XElement owner = field?.Container;
+        string member =
+            owner?.Name.LocalName == nameof(StrategyWindowsTheme.BattleAlert)
+                ? field.MemberName
+                : owner
+                    ?.AncestorsAndSelf()
+                    .FirstOrDefault(element =>
+                        element.Parent?.Name.LocalName == nameof(StrategyWindowsTheme.BattleAlert)
+                    )
+                    ?.Name.LocalName;
+        return member switch
+        {
+            nameof(BattleAlertWindowTheme.PlanetaryResultCapitalShipsLayout) =>
+                BattleResultCategory.CapitalShips,
+            nameof(BattleAlertWindowTheme.PlanetaryResultStarfightersLayout) =>
+                BattleResultCategory.Starfighters,
+            nameof(BattleAlertWindowTheme.PlanetaryResultManufacturingLayout) =>
+                BattleResultCategory.Manufacturing,
+            nameof(BattleAlertWindowTheme.PlanetaryResultDefenseLayout) =>
+                BattleResultCategory.Defense,
+            nameof(BattleAlertWindowTheme.PlanetaryResultTroopsLayout) =>
+                BattleResultCategory.Troops,
+            nameof(BattleAlertWindowTheme.PlanetaryResultPersonnelLayout) =>
+                BattleResultCategory.Personnel,
+            _ => null,
+        };
+    }
+
+    /// <summary>
+    /// Identifies positions that can be edited on the planetary combat results preview.
+    /// </summary>
+    /// <param name="field">The theme field to inspect.</param>
+    /// <returns>Whether the field moves a planetary result tab.</returns>
+    internal static bool IsPlanetaryResultPositionField(ContentPackEditorField field) =>
+        field.MemberName is nameof(SourceRectLayout.X) or nameof(SourceRectLayout.Y)
+        && GetPlanetaryResultCategory(field).HasValue;
 
     /// <summary>
     /// Routes the historically shared planet-window containers to the concrete strategy window

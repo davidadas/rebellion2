@@ -3976,6 +3976,80 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
         }
 
+        [TestCase(
+            nameof(BattleAlertWindowTheme.PlanetaryResultCapitalShipsLayout),
+            BattleResultCategory.CapitalShips
+        )]
+        [TestCase(
+            nameof(BattleAlertWindowTheme.PlanetaryResultStarfightersLayout),
+            BattleResultCategory.Starfighters
+        )]
+        [TestCase(
+            nameof(BattleAlertWindowTheme.PlanetaryResultManufacturingLayout),
+            BattleResultCategory.Manufacturing
+        )]
+        [TestCase(
+            nameof(BattleAlertWindowTheme.PlanetaryResultDefenseLayout),
+            BattleResultCategory.Defense
+        )]
+        [TestCase(
+            nameof(BattleAlertWindowTheme.PlanetaryResultTroopsLayout),
+            BattleResultCategory.Troops
+        )]
+        [TestCase(
+            nameof(BattleAlertWindowTheme.PlanetaryResultPersonnelLayout),
+            BattleResultCategory.Personnel
+        )]
+        public void Render_PlanetaryResultTabLayoutSelected_UpdatesItsPositionInThePreview(
+            string layoutMember,
+            BattleResultCategory category
+        )
+        {
+            project = ContentPackEditorStorage.CreateInFolder(
+                TestContent.Pack.ContentRootPath,
+                TestContent.Pack.Definition.ID,
+                Path.Combine(folder, "planetary-result-tabs"),
+                "planetary-result-tabs",
+                "Planetary result tabs",
+                "1.0.0"
+            );
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(
+                navigation.Find(
+                    ContentEditorContentSections.GetInterfacePageKey(
+                        ContentEditorContentSections.CombatResultsCategory
+                    )
+                )
+            );
+            TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            int index = elements.options.FindIndex(option =>
+                option.text == ContentPackEditorField.FormatName(layoutMember)
+            );
+            Assert.That(index, Is.GreaterThanOrEqualTo(0));
+            elements.value = index;
+            BattleAlertWindowView battle = view.GetComponentInChildren<BattleAlertWindowView>();
+            Assert.That(battle.UsesPlanetaryResultLayout, Is.True);
+            RawImage tab = battle
+                .GetComponentsInChildren<RawImage>()
+                .Single(image => image.name == $"Result{category}ButtonImage");
+            ContentEditorArtworkEditTarget target =
+                tab.GetComponent<ContentEditorArtworkEditTarget>();
+            Assert.That(target.IsEditorSelected, Is.True);
+            int updatedX = UILayout.GetSourceRect(tab.rectTransform).x + 8;
+            ContentEditorFieldView x = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Single(field =>
+                    field.Field.Container.Name.LocalName == layoutMember
+                    && field.Field.MemberName == nameof(SourceRectLayout.X)
+                );
+
+            x.GetComponentInChildren<TMP_InputField>(true)
+                .onEndEdit.Invoke(updatedX.ToString(CultureInfo.InvariantCulture));
+
+            Assert.That(UILayout.GetSourceRect(tab.rectTransform).x, Is.EqualTo(updatedX));
+        }
+
         [Test]
         public void Render_FactionCombatResultsGallery_ShowsTheResultFrame()
         {

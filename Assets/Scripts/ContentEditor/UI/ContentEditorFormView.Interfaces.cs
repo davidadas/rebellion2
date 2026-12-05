@@ -767,6 +767,8 @@ public sealed partial class ContentEditorFormView
             return "Background";
         if (IsFinderFactionTab(fields[0]))
             return GetInterfaceScopeName(fields[0].Record) + " tab";
+        if (ContentEditorContentSections.IsPlanetaryResultPositionField(fields[0]))
+            return ContentPackEditorField.FormatName(element.Name.LocalName);
         if (
             fields[0].Group == nameof(FactionTheme.GalacticInformationDisplay)
             && fields[0].MemberName == nameof(GalacticInformationFilterTheme.IconImagePath)
@@ -973,6 +975,7 @@ public sealed partial class ContentEditorFormView
                 or "ImagePath"
                 or "SmallImagePath"
                 or "LargeImagePath"
+        || ContentEditorContentSections.IsPlanetaryResultPositionField(field)
             ? field.Container
             : field.XmlElement;
 
@@ -1168,10 +1171,7 @@ public sealed partial class ContentEditorFormView
                     (
                         !layoutSelected
                         || target.name.StartsWith("InterfaceRegion-", StringComparison.Ordinal)
-                    )
-                        && target.Fields.Any(field =>
-                            edited.Any(candidate => SameField(candidate, field))
-                        )
+                    ) && RepresentsInterfaceElement(target, edited)
                 );
             }
         }
@@ -1238,6 +1238,9 @@ public sealed partial class ContentEditorFormView
             );
             return;
         }
+        bool planetaryPosition = ContentEditorContentSections.IsPlanetaryResultPositionField(
+            element
+        );
         bool shared = fields[0].Record.Kind == "ContentPack";
         bool background = GetInterfaceBackgroundID(fields[0]) != null;
         bool sharedPosition = shared && !background;
@@ -1248,7 +1251,7 @@ public sealed partial class ContentEditorFormView
             .Fields;
         bool region = regionFields != null;
         y += PlaceLabel(
-            region ? "Layout"
+            region || planetaryPosition ? "Layout"
                 : sharedPosition ? "Shared navigation"
                 : "Artwork",
             labelIndex++,
@@ -1273,9 +1276,7 @@ public sealed partial class ContentEditorFormView
         ContentEditorArtworkEditTarget selectedTarget = artworkWindowPreview
             .GetComponentsInChildren<ContentEditorArtworkEditTarget>()
             .Concat(artworkSectorPreview.GetComponentsInChildren<ContentEditorArtworkEditTarget>())
-            .FirstOrDefault(target =>
-                target.Fields.Any(field => fields.Any(candidate => SameField(candidate, field)))
-            );
+            .FirstOrDefault(target => RepresentsInterfaceElement(target, fields));
         if (region)
         {
             for (int row = 0; row < regionFields.Length / 2; row++)
@@ -1312,10 +1313,17 @@ public sealed partial class ContentEditorFormView
                 false
             );
         }
-        else if (sharedPosition || selectedTarget?.Placements.Count == 1)
+        else if (sharedPosition || planetaryPosition || selectedTarget?.Placements.Count == 1)
         {
-            ContentEditorArtworkPlacement placement = sharedPosition
-                ? new ContentEditorArtworkPlacement(fields[0], fields[1])
+            ContentEditorArtworkPlacement placement =
+                sharedPosition ? new ContentEditorArtworkPlacement(fields[0], fields[1])
+                : planetaryPosition
+                    ? ContentEditorArtworkPlacement.CreateRectangle(
+                        element.Record,
+                        element.Container.Parent,
+                        element.Container.Name.LocalName,
+                        default
+                    )
                 : selectedTarget.Placements[0];
             y += PlaceLabel("Position", labelIndex++, 4, y, width - 8, true);
             int rowHeight = PlaceField(placement.XField, fieldIndex++, 0, y, width / 2, 20);
@@ -1336,7 +1344,7 @@ public sealed partial class ContentEditorFormView
                 width - 8,
                 false
             );
-        if ((shared || region) && !fields.Any(field => field.IsMedia))
+        if ((shared || region || planetaryPosition) && !fields.Any(field => field.IsMedia))
         {
             fieldScroll.SetContentHeight(y + 8, !reflowingFields);
             return;
@@ -1390,6 +1398,23 @@ public sealed partial class ContentEditorFormView
         }
         fieldScroll.SetContentHeight(y + 8, !reflowingFields);
     }
+
+    /// <summary>
+    /// Matches a rendered control to the element supplying its artwork or placement.
+    /// </summary>
+    /// <param name="target">The rendered control.</param>
+    /// <param name="fields">The fields listed for the selected element.</param>
+    /// <returns>Whether the rendered control uses any of the selected fields.</returns>
+    private static bool RepresentsInterfaceElement(
+        ContentEditorArtworkEditTarget target,
+        IReadOnlyList<ContentPackEditorField> fields
+    ) =>
+        target.Fields.Any(field => fields.Any(candidate => SameField(candidate, field)))
+        || target.Placements.Any(placement =>
+            fields.Any(field =>
+                SameField(field, placement.XField) || SameField(field, placement.YField)
+            )
+        );
 
     /// <summary>
     /// Selects a control without moving the preview out of view.

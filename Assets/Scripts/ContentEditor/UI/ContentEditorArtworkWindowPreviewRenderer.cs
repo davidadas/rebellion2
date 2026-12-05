@@ -1524,19 +1524,28 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
         BattleAlertWindowTheme artwork = theme.StrategyWindows?.BattleAlert;
         string member = field?.MemberName;
         string control = field?.Container?.Name.LocalName;
-        BattleResultCategory? selectedCategory = control switch
-        {
-            nameof(BattleAlertWindowTheme.ResultCapitalShipsButton) =>
-                BattleResultCategory.CapitalShips,
-            nameof(BattleAlertWindowTheme.ResultStarfightersButton) =>
-                BattleResultCategory.Starfighters,
-            nameof(BattleAlertWindowTheme.ResultManufacturingButton) =>
-                BattleResultCategory.Manufacturing,
-            nameof(BattleAlertWindowTheme.ResultDefenseButton) => BattleResultCategory.Defense,
-            nameof(BattleAlertWindowTheme.ResultTroopsButton) => BattleResultCategory.Troops,
-            nameof(BattleAlertWindowTheme.ResultPersonnelButton) => BattleResultCategory.Personnel,
-            _ => null,
-        };
+        BattleResultCategory? planetaryCategory =
+            ContentEditorContentSections.GetPlanetaryResultCategory(field);
+        BattleResultCategory? selectedCategory =
+            planetaryCategory
+            ?? (
+                control switch
+                {
+                    nameof(BattleAlertWindowTheme.ResultCapitalShipsButton) =>
+                        BattleResultCategory.CapitalShips,
+                    nameof(BattleAlertWindowTheme.ResultStarfightersButton) =>
+                        BattleResultCategory.Starfighters,
+                    nameof(BattleAlertWindowTheme.ResultManufacturingButton) =>
+                        BattleResultCategory.Manufacturing,
+                    nameof(BattleAlertWindowTheme.ResultDefenseButton) =>
+                        BattleResultCategory.Defense,
+                    nameof(BattleAlertWindowTheme.ResultTroopsButton) =>
+                        BattleResultCategory.Troops,
+                    nameof(BattleAlertWindowTheme.ResultPersonnelButton) =>
+                        BattleResultCategory.Personnel,
+                    _ => (BattleResultCategory?)null,
+                }
+            );
         BattleResultCategory category =
             selectedCategory
             ?? (
@@ -1545,7 +1554,8 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                     : BattleResultCategory.CapitalShips
             );
         bool planetary =
-            category is BattleResultCategory.Manufacturing or BattleResultCategory.Defense
+            planetaryCategory.HasValue
+            || category is BattleResultCategory.Manufacturing or BattleResultCategory.Defense
             || member
                 is nameof(BattleAlertWindowTheme.PlanetaryAssaultImagePath)
                     or nameof(BattleAlertWindowTheme.BombardmentNoLossesImagePath)
