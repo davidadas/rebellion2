@@ -2246,8 +2246,13 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .GetCatalogs()
                 .First(catalog => catalog.Name == "Capital ships")
                 .Records.First();
-            ship.Element.Elements("TurnTimeSeconds").Remove();
-            ship.Element.Add(XElement.Parse("<TurnTimeSeconds Yaw='4' />"));
+            XElement components = ship.Element.Element("Components");
+            components.Elements("ShieldGenerator").Remove();
+            components.Add(
+                XElement.Parse(
+                    "<ShieldGenerator><Capacity>100</Capacity><RechargeRate>2</RechargeRate></ShieldGenerator>"
+                )
+            );
             SelectRecord(ship);
             Canvas.ForceUpdateCanvases();
 
@@ -2268,9 +2273,13 @@ namespace Rebellion.Tests.ContentEditor.UI
                     && field.Field.Container?.Name == "Hyperdrive"
                 )
             );
+            ContentEditorFieldView[] shieldFields = fields
+                .Where(field => field.Field.Container?.Name == "ShieldGenerator")
+                .ToArray();
+            Assert.That(shieldFields, Has.Length.EqualTo(2));
             Assert.AreEqual(
                 twoColumns ? 2 : 1,
-                movement.Select(field => FieldRect(field).xMin).Distinct().Count()
+                shieldFields.Select(field => FieldRect(field).xMin).Distinct().Count()
             );
             Assert.That(
                 fields.Select(field => FieldRect(field).xMax),

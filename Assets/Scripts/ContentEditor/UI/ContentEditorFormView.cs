@@ -7286,6 +7286,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <param name="fieldIndex">The next pooled field.</param>
     /// <param name="labelIndex">The next pooled label.</param>
     /// <param name="labelWidth">The preferred width for inline captions.</param>
+    /// <param name="sectionDepth">The number of section headings already shown in the panel.</param>
     /// <returns>The position below the fields.</returns>
     private float PlaceInspectorRows(
         IEnumerable<ContentPackEditorField> fields,
@@ -7294,7 +7295,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         float width,
         ref int fieldIndex,
         ref int labelIndex,
-        float labelWidth = 200
+        float labelWidth = 200,
+        int sectionDepth = 0
     )
     {
         const float gap = 24;
@@ -7308,7 +7310,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             IReadOnlyList<string> sections = field.Group switch
             {
                 "Settings" or "Ratings" => Array.Empty<string>(),
-                _ => field.SectionPath,
+                _ when sectionDepth == 0 => field.SectionPath,
+                _ => field.SectionPath.Skip(sectionDepth).ToArray(),
             };
             bool stacked =
                 field.IsMultiline

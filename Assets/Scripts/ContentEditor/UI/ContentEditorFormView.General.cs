@@ -264,7 +264,7 @@ public sealed partial class ContentEditorFormView
         if (selectedHardpoint != null)
         {
             int labelIndex = 0;
-            int y = BeginInspectorCard(ref cardIndex, "HardpointCard", top, width);
+            float y = BeginInspectorCard(ref cardIndex, "HardpointCard", top, width);
             GetInspectorContentBounds(width, out float left, out float contentWidth);
             y = PlaceInspectorRows(
                 ContentEditorContentSections.HardpointFields(
@@ -277,9 +277,10 @@ public sealed partial class ContentEditorFormView
                 contentWidth,
                 ref fieldIndex,
                 ref labelIndex,
+                labelWidth: 136,
                 sectionDepth: 2
             );
-            top = CompleteInspectorCard(top, y);
+            top = CompleteInspectorCard(top, Mathf.CeilToInt(y));
         }
         foreach (ContentEditorFieldView field in fieldViews.Skip(fieldIndex))
             field.Clear();
@@ -326,89 +327,5 @@ public sealed partial class ContentEditorFormView
             return;
         selectedHardpoint = selectedRecord.GetShipHardpoints().ElementAtOrDefault(selection.Index);
         hardpointViewToRestore = selection.View;
-    }
-
-    /// <summary>
-    /// Lays out readable field pairs and gives lists and text areas the complete row.
-    /// </summary>
-    /// <param name="fields">The editable fields to display.</param>
-    /// <param name="left">The left edge.</param>
-    /// <param name="y">The vertical position of the row or line.</param>
-    /// <param name="width">The available width.</param>
-    /// <param name="fieldIndex">The next reusable field control.</param>
-    /// <param name="labelIndex">The next reusable row label.</param>
-    /// <param name="sectionDepth">The number of enclosing headings already shown.</param>
-    /// <returns>The position below the last field row.</returns>
-    private int PlaceInspectorRows(
-        IEnumerable<ContentPackEditorField> fields,
-        float left,
-        int y,
-        float width,
-        ref int fieldIndex,
-        ref int labelIndex,
-        int sectionDepth = 0
-    )
-    {
-        const int gap = 24;
-        int columns = width >= 760 ? 2 : 1;
-        float columnWidth = (width - gap * (columns - 1)) / columns;
-        IReadOnlyList<string> previousSections = Array.Empty<string>();
-        int column = 0;
-        int rowHeight = 0;
-        foreach (ContentPackEditorField field in fields)
-        {
-            IReadOnlyList<string> sections =
-                sectionDepth == 0
-                    ? field.SectionPath
-                    : field.SectionPath.Skip(sectionDepth).ToArray();
-            bool newSection = !sections.SequenceEqual(previousSections);
-            bool fullRow = field.IsList || field.IsMultiline;
-            if (newSection || fullRow)
-            {
-                y += rowHeight;
-                column = rowHeight = 0;
-            }
-            if (newSection)
-            {
-                y = Mathf.CeilToInt(
-                    PlaceSections(sections, previousSections, ref labelIndex, left, y, width)
-                );
-                previousSections = sections;
-            }
-
-            float fieldWidth = fullRow ? width : columnWidth;
-            float x = left + column * (columnWidth + gap);
-            bool stacked =
-                field.IsMultiline || fieldWidth < 270 || field.IsList && fieldWidth < 460;
-            int captionHeight = stacked
-                ? PlaceLabel(
-                    field.Caption,
-                    labelIndex++,
-                    x + 4,
-                    y,
-                    fieldWidth - 8,
-                    false,
-                    field.HelpText
-                )
-                : 0;
-            rowHeight = Mathf.Max(
-                rowHeight,
-                captionHeight
-                    + PlaceField(
-                        field,
-                        fieldIndex++,
-                        x,
-                        y + captionHeight,
-                        fieldWidth,
-                        stacked ? 0 : Mathf.Min(208, fieldWidth * 0.48f)
-                    )
-            );
-            if (++column == columns || fullRow)
-            {
-                y += rowHeight;
-                column = rowHeight = 0;
-            }
-        }
-        return y + rowHeight;
     }
 }
