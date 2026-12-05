@@ -84,6 +84,10 @@ namespace Rebellion.Tactical
             return true;
         }
 
+        /// <summary>
+        /// Captures the remaining terminal interval for a suspended battle.
+        /// </summary>
+        /// <returns>The remaining time, or null if the battle has yet to enter its ending interval.</returns>
         internal float? CaptureRemainingMilliseconds() =>
             _assessmentCaptured ? RemainingMilliseconds : null;
 

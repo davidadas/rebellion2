@@ -300,9 +300,16 @@ namespace Rebellion.Game.Units
         /// <summary>
         /// Finds the first installed component of the requested type.
         /// </summary>
+        /// <typeparam name="T">The installed component type.</typeparam>
+        /// <returns>The first matching component, or null when absent.</returns>
         private T GetComponent<T>()
             where T : ShipComponent => (T)_components.Find(component => component is T);
 
+        /// <summary>
+        /// Gets the first matching weapon or installs a mount for it.
+        /// </summary>
+        /// <param name="type">The weapon type to include.</param>
+        /// <returns>The bank that receives the requested rating.</returns>
         private WeaponData GetOrInstallWeapon(HardpointWeaponType type)
         {
             foreach (Hardpoint mount in _hardpoints)
@@ -314,6 +321,11 @@ namespace Rebellion.Game.Units
             return weapon;
         }
 
+        /// <summary>
+        /// Sets the combined per-craft volley rating through an installed weapon.
+        /// </summary>
+        /// <param name="type">The weapon type to include.</param>
+        /// <param name="strength">The new total volley damage per craft.</param>
         private void SetWeaponStrength(HardpointWeaponType type, int strength)
         {
             if (strength != 0 || GetWeaponStrength(type) != 0)
@@ -325,6 +337,11 @@ namespace Rebellion.Game.Units
             }
         }
 
+        /// <summary>
+        /// Stores the requested range on an installed weapon.
+        /// </summary>
+        /// <param name="type">The weapon type to include.</param>
+        /// <param name="range">The requested engagement range.</param>
         private void SetWeaponRange(HardpointWeaponType type, int range)
         {
             if (range != 0 || GetWeaponRange(type) != 0)

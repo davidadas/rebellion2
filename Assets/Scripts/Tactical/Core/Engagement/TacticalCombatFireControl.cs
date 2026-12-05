@@ -711,6 +711,15 @@ namespace Rebellion.Tactical
         /// <summary>
         /// Totals the guns that can engage this target, optionally recording their indices in a facing.
         /// </summary>
+        /// <param name="unit">The firing unit.</param>
+        /// <param name="mounts">The mounts to inspect.</param>
+        /// <param name="type">The weapon type to include.</param>
+        /// <param name="delta">The target offset from the firing unit.</param>
+        /// <param name="standardArc">The target bearing under standard battery rules.</param>
+        /// <param name="distance">The distance to the target.</param>
+        /// <param name="participating">An optional list for the indices of mounts able to fire.</param>
+        /// <param name="groupIndex">An optional restriction to one authored group.</param>
+        /// <returns>The combined volley damage of eligible mounts.</returns>
         private static double GetAimedBatteryStrength(
             CombatUnit unit,
             IReadOnlyList<Hardpoint> mounts,
@@ -760,6 +769,11 @@ namespace Rebellion.Tactical
         /// <summary>
         /// Retains a qualifying opportunity target for one battery lane.
         /// </summary>
+        /// <param name="unit">The firing unit.</param>
+        /// <param name="candidate">The possible opportunity target.</param>
+        /// <param name="battery">The charge-powered group's index.</param>
+        /// <param name="lane">The weapon lane within the battery.</param>
+        /// <param name="distance">The distance to the candidate.</param>
         private void ScoreOpportunity(
             CombatUnit unit,
             CombatUnit candidate,
@@ -816,6 +830,13 @@ namespace Rebellion.Tactical
             return 4;
         }
 
+        /// <summary>
+        /// Emits the selected shot and discharges the firing group.
+        /// </summary>
+        /// <param name="unit">The firing unit.</param>
+        /// <param name="battery">The charge-powered group's index.</param>
+        /// <param name="lane">The weapon lane within the battery.</param>
+        /// <param name="aimIndividually">Whether to record the mounts able to aim at the target.</param>
         private void FireLane(CombatUnit unit, int battery, int lane, bool aimIndividually)
         {
             CombatUnit target = _targets[battery, lane];
@@ -864,6 +885,11 @@ namespace Rebellion.Tactical
         /// <summary>
         /// Spends charge on the authored group and carries the exact firing mounts into each shot.
         /// </summary>
+        /// <param name="unit">The firing unit.</param>
+        /// <param name="target">The target selected for the weapon lane.</param>
+        /// <param name="battery">The charge-powered group's index.</param>
+        /// <param name="weapon">The weapon type to include.</param>
+        /// <param name="strength">The scored damage to distribute across the firing mounts.</param>
         private void FireAimedLane(
             CombatUnit unit,
             CombatUnit target,
@@ -1106,6 +1132,13 @@ namespace Rebellion.Tactical
             bool targetIsFighter
         ) => GetTargetDamage(unit.GetBatteryWeaponStrength(arc, weapon), weapon, targetIsFighter);
 
+        /// <summary>
+        /// Scales the weapon rating against the designated target class.
+        /// </summary>
+        /// <param name="strength">The combined volley damage.</param>
+        /// <param name="weapon">The weapon type to include.</param>
+        /// <param name="targetIsFighter">Whether the target is a fighter squadron.</param>
+        /// <returns>The damage to queue for a designated target.</returns>
         private static float GetTargetDamage(
             double strength,
             HardpointWeaponType weapon,
@@ -1152,6 +1185,12 @@ namespace Rebellion.Tactical
             HardpointWeaponType weapon
         ) => GetOpportunityDamage(unit.GetBatteryWeaponStrength(arc, weapon), weapon);
 
+        /// <summary>
+        /// Scales the weapon rating for an unassigned opportunity target.
+        /// </summary>
+        /// <param name="strength">The combined volley damage.</param>
+        /// <param name="weapon">The weapon type to include.</param>
+        /// <returns>The opportunity damage before the firing unit's hull modifier.</returns>
         private static double GetOpportunityDamage(double strength, HardpointWeaponType weapon) =>
             weapon == HardpointWeaponType.IonCannon
                 ? 0

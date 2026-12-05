@@ -45,7 +45,7 @@ namespace Rebellion.Tests.Game.Units
         }
 
         [Test]
-        public void SerializeAndDeserialize_PreservesDamageAndHullRepairSchedule()
+        public void SerializeAndDeserialize_DamagedCapitalShip_PreservesDamageAndHullRepairSchedule()
         {
             _capitalShip.Hyperdrives = new Hyperdrive[]
             {

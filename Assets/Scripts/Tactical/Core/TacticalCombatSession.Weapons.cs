@@ -47,6 +47,7 @@ namespace Rebellion.Tactical
         /// <summary>
         /// Binds each timed mount to its authored group, with standalone mounts treated as singletons.
         /// </summary>
+        /// <param name="unit">The combat unit entering the weapon schedule.</param>
         private void RegisterTimedWeapons(CombatUnit unit)
         {
             foreach (
@@ -64,6 +65,7 @@ namespace Rebellion.Tactical
         /// <summary>
         /// Applies due shots and starts ready groups at the current weapon timestamp.
         /// </summary>
+        /// <param name="time">The current weapon timestamp in milliseconds.</param>
         private void AdvanceTimedWeaponsAt(double time)
         {
             DispatchWeaponCommands(time);
@@ -117,6 +119,11 @@ namespace Rebellion.Tactical
             internal CombatUnit.WeaponTimer[] Timers { get; }
             internal CombatUnit[] Targets { get; }
 
+            /// <summary>
+            /// Creates the firing group and its target buffer.
+            /// </summary>
+            /// <param name="unit">The combat unit that owns the mounts.</param>
+            /// <param name="timers">Each member's cooldown and burst state.</param>
             public TimedWeaponGroup(CombatUnit unit, CombatUnit.WeaponTimer[] timers)
             {
                 Unit = unit;
