@@ -101,6 +101,7 @@ public sealed partial class ContentEditorFormView
             selection = 0;
         selectedHardpoint = selection < 0 ? null : mounts[selection].Element;
         Hardpoint selectedMount = selection < 0 ? null : mounts[selection].Component;
+        WeaponData selectedBank = selectedMount?.Banks?.FirstOrDefault();
 
         (RectInt modelBounds, Vector2 settingsInset) = MeasureHardpointViewer();
         bool docked = settingsInset != Vector2.zero;
@@ -147,7 +148,8 @@ public sealed partial class ContentEditorFormView
                     {
                         string name = ContentPackEditorField.FormatName(
                             (
-                                mount.Component.Weapon?.WeaponType ?? HardpointWeaponType.None
+                                mount.Component.Banks?.FirstOrDefault()?.WeaponType
+                                ?? HardpointWeaponType.None
                             ).ToString()
                         );
                         int group = Array.IndexOf(groups, mount.Element.Parent);
@@ -175,7 +177,7 @@ public sealed partial class ContentEditorFormView
         {
             if (selection < 0 || !Commit())
                 return;
-            project.RemoveHardpoint(record, mounts[selection].Element);
+            HardpointRemoveRequested?.Invoke(record, mounts[selection].Element);
             selectedHardpoint = null;
             Refresh();
             PresentationChanged?.Invoke();
@@ -213,7 +215,7 @@ public sealed partial class ContentEditorFormView
                 if (!Commit())
                     return;
                 bool newGroup = index == groupOptions.Length - 1;
-                project.SetHardpointGroup(
+                HardpointGroupSubmitted?.Invoke(
                     record,
                     arcMount,
                     groups.ElementAtOrDefault(index - 1),
@@ -225,10 +227,7 @@ public sealed partial class ContentEditorFormView
             pickerBottom += 42;
         }
         int top = CompleteInspectorCard(titleTop, pickerBottom);
-        if (
-            arcMount != null
-            && selectedMount.Weapon is { WeaponType: not HardpointWeaponType.None }
-        )
+        if (arcMount != null && selectedBank is { WeaponType: not HardpointWeaponType.None })
         {
             int arcTop = BeginInspectorCard(ref cardIndex, "FiringArcsCard", top, width);
             GetInspectorContentBounds(width, out float arcLeft, out float arcWidth);
@@ -294,7 +293,7 @@ public sealed partial class ContentEditorFormView
                 selectedHardpoint?.Parent is { } parent && parent.Name == "HardpointGroup"
                     ? parent
                     : null;
-            selectedHardpoint = project.AddHardpoint(
+            selectedHardpoint = HardpointAddRequested?.Invoke(
                 record,
                 group,
                 selectedMount?.FacingDegrees ?? 0,

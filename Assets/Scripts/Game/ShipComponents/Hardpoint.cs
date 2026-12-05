@@ -85,7 +85,11 @@ namespace Rebellion.Game.ShipComponents
 
         internal bool GroupUsesCooldowns { get; set; }
 
-        internal bool UsesTimedFire =>
+        /// <summary>
+        /// Gets whether the mounted weapon fires on its own timer within the authored layout.
+        /// </summary>
+        [PersistableIgnore]
+        public bool UsesTimedFire =>
             (GroupIndex == null || GroupUsesCooldowns)
             && Weapon?.WeaponType
                 is HardpointWeaponType.LaserCannon

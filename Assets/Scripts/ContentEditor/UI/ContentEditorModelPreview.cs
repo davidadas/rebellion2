@@ -141,7 +141,7 @@ public sealed class ContentEditorModelPreview
 
     private double AuthoredWeaponRange =>
         (uint)selectedHardpoint < (uint)components.Count
-        && components[selectedHardpoint] is Hardpoint { Weapon: { } weapon }
+        && (components[selectedHardpoint] as Hardpoint)?.Banks?.FirstOrDefault() is { } weapon
             ? Math.Max(0, weaponRangeDraft ?? weapon.Range)
             : 0;
 

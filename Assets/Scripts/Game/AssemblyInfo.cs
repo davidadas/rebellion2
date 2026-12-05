@@ -1,7 +1,6 @@
 using System.Runtime.CompilerServices;
 
 [assembly: InternalsVisibleTo("Rebellion.App")]
-[assembly: InternalsVisibleTo("ContentPackEditorAssembly")]
 [assembly: InternalsVisibleTo("Rebellion.Gameplay")]
 [assembly: InternalsVisibleTo("Rebellion.Tactical.Core")]
 [assembly: InternalsVisibleTo("Rebellion.AI")]

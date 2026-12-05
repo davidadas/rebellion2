@@ -265,6 +265,20 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
 
     internal event Action<ContentPackEditorCollection, XElement> CollectionAddRequested;
     internal event Action<ContentPackEditorCollection, int> CollectionRemoveRequested;
+    internal event Func<
+        ContentPackEditorRecord,
+        XElement,
+        float,
+        System.Numerics.Vector3?,
+        XElement
+    > HardpointAddRequested;
+    internal event Action<ContentPackEditorRecord, XElement> HardpointRemoveRequested;
+    internal event Action<
+        ContentPackEditorRecord,
+        XElement,
+        XElement,
+        bool
+    > HardpointGroupSubmitted;
     internal event Action<
         ContentPackEditorRecord,
         XElement,
@@ -647,6 +661,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         form.SelectionRequested += ShowFieldSelection;
         form.UnitSelectionRequested += ShowUnitSelection;
         form.CollectionAddRequested += ForwardCollectionAdd;
+        form.HardpointAddRequested += ForwardHardpointAdd;
+        form.HardpointRemoveRequested += ForwardHardpointRemove;
+        form.HardpointGroupSubmitted += SubmitHardpointGroup;
         form.HardpointMoved += SubmitHardpointMove;
         form.HardpointArcSubmitted += SubmitHardpointArc;
         form.CollectionRemoveRequested += ConfirmCollectionRemove;
@@ -742,6 +759,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             form.SelectionRequested -= ShowFieldSelection;
             form.UnitSelectionRequested -= ShowUnitSelection;
             form.CollectionAddRequested -= ForwardCollectionAdd;
+            form.HardpointAddRequested -= ForwardHardpointAdd;
+            form.HardpointRemoveRequested -= ForwardHardpointRemove;
+            form.HardpointGroupSubmitted -= SubmitHardpointGroup;
             form.HardpointMoved -= SubmitHardpointMove;
             form.HardpointArcSubmitted -= SubmitHardpointArc;
             form.CollectionRemoveRequested -= ConfirmCollectionRemove;
@@ -4175,6 +4195,43 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <param name="entry">The new collection entry.</param>
     private void ForwardCollectionAdd(ContentPackEditorCollection collection, XElement entry) =>
         CollectionAddRequested?.Invoke(collection, entry);
+
+    /// <summary>
+    /// Requests an installed mount and returns it for selection.
+    /// </summary>
+    /// <param name="record">The ship being edited.</param>
+    /// <param name="group">The destination group, when selected.</param>
+    /// <param name="facing">The mount's ship-relative bearing.</param>
+    /// <param name="position">The selected position on the hull, when available.</param>
+    /// <returns>The added mount.</returns>
+    private XElement ForwardHardpointAdd(
+        ContentPackEditorRecord record,
+        XElement group,
+        float facing,
+        System.Numerics.Vector3? position
+    ) => HardpointAddRequested?.Invoke(record, group, facing, position);
+
+    /// <summary>
+    /// Requests removal of the selected mount.
+    /// </summary>
+    /// <param name="record">The ship being edited.</param>
+    /// <param name="mount">The mount to remove.</param>
+    private void ForwardHardpointRemove(ContentPackEditorRecord record, XElement mount) =>
+        HardpointRemoveRequested?.Invoke(record, mount);
+
+    /// <summary>
+    /// Forwards the selected mount's new firing group.
+    /// </summary>
+    /// <param name="record">The ship being edited.</param>
+    /// <param name="mount">The mount being edited.</param>
+    /// <param name="group">The destination group, when selected.</param>
+    /// <param name="createGroup">Whether the mount needs a new group.</param>
+    private void SubmitHardpointGroup(
+        ContentPackEditorRecord record,
+        XElement mount,
+        XElement group,
+        bool createGroup
+    ) => HardpointGroupSubmitted?.Invoke(record, mount, group, createGroup);
 
     /// <summary>
     /// Forwards the selected mount's new position to the workspace.

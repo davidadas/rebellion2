@@ -149,17 +149,13 @@ internal static class ContentEditorContentSections
         ContentPackEditorRecord ship
     )
     {
-        if (ship.ShipHardpointLayout is not { } element)
+        if (ship.ShipHardpointLayout == null)
             return Array.Empty<(XElement, Hardpoint)>();
 
-        using XmlReader reader = element.CreateReader();
-        var layout = (HardpointLayout)
-            new GameSerializer(
-                typeof(HardpointLayout),
-                new GameSerializerSettings { RootName = HardpointsSection }
-            ).Deserialize(reader);
+        using XmlReader reader = ship.Element.CreateReader();
+        var model = (CapitalShip)new GameSerializer(typeof(CapitalShip)).Deserialize(reader);
         return ship.GetShipHardpoints()
-            .Zip(layout.ToMounts(), (node, mount) => (node, mount))
+            .Zip(model.GetHardpoints(), (node, mount) => (node, mount))
             .ToArray();
     }
 

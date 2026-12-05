@@ -253,6 +253,20 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     public event Action<ContentPackEditorCollection> UnitSelectionRequested;
     public event Action<ContentPackEditorCollection, XElement> CollectionAddRequested;
     public event Action<ContentPackEditorCollection, int> CollectionRemoveRequested;
+    internal event Func<
+        ContentPackEditorRecord,
+        XElement,
+        float,
+        System.Numerics.Vector3?,
+        XElement
+    > HardpointAddRequested;
+    internal event Action<ContentPackEditorRecord, XElement> HardpointRemoveRequested;
+    internal event Action<
+        ContentPackEditorRecord,
+        XElement,
+        XElement,
+        bool
+    > HardpointGroupSubmitted;
     internal event Action<
         ContentPackEditorRecord,
         XElement,

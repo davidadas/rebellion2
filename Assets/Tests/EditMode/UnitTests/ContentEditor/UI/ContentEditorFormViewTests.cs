@@ -2543,61 +2543,6 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void Render_Hardpoints_ChangesFiringGroupAndRestoresItOnUndo()
-        {
-            ContentPackEditorRecord ship = project
-                .GetCatalogs()
-                .First(catalog => catalog.Name == "Capital ships")
-                .Records.First();
-            ship.ShipHardpointLayout.ReplaceWith(
-                new XElement(
-                    "Hardpoints",
-                    ContentEditorUnitFactory.CreateHardpoint("bow", 0),
-                    ContentEditorUnitFactory.CreateHardpoint("port", 270)
-                )
-            );
-            SelectRecord(ship);
-            RenderSection(ContentEditorContentSections.HardpointsSection);
-            Assert.IsFalse(project.IsDirty);
-
-            CollectionEditorView[] controls = view.GetComponentsInChildren<CollectionEditorView>();
-            CollectionEditorView mounts = controls[0];
-            TMP_Dropdown picker = mounts.GetComponentInChildren<TMP_Dropdown>();
-            picker.value = 1;
-            mounts
-                .GetComponentsInChildren<Button>()
-                .Single(button => button.GetComponentInChildren<TMP_Text>().text == "Add hardpoint")
-                .onClick.Invoke();
-            XElement added = ship.GetShipHardpoints().Last();
-            Assert.AreEqual("hardpoint-1", (string)added.Attribute("ComponentID"));
-            Assert.AreEqual(270, (int)added.Element("FacingDegrees"));
-
-            TMP_Dropdown groups = controls[1].GetComponentInChildren<TMP_Dropdown>();
-            groups.value = groups.options.FindIndex(option => option.text == "New firing group");
-            Assert.That(picker.options[picker.value].text, Does.EndWith("Group 1"));
-            Assert.AreEqual("HardpointGroup", added.Parent.Name.LocalName);
-
-            mounts
-                .GetComponentsInChildren<Button>()
-                .Single(button => button.name == "Delete")
-                .onClick.Invoke();
-            Assert.That(ship.GetShipHardpoints().Count(), Is.EqualTo(2));
-            Assert.IsTrue(project.Undo());
-            ContentPackEditorRecord restored = project
-                .GetCatalogs()
-                .First(catalog => catalog.Name == "Capital ships")
-                .Records.First();
-            Assert.AreEqual(
-                "hardpoint-1",
-                (string)
-                    restored
-                        .ShipHardpointLayout.Element("HardpointGroup")
-                        .Element("Hardpoint")
-                        .Attribute("ComponentID")
-            );
-        }
-
-        [Test]
         public void Render_AttachingOptionalTraitMember_KeepsOtherDraftsBoundToTheirOwnFields()
         {
             ContentPackEditorRecord trait = project

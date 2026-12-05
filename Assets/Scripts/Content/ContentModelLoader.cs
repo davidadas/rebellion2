@@ -153,7 +153,7 @@ public sealed class ContentModelInstance : IDisposable
     /// </summary>
     /// <param name="point">The location in authored ship coordinates.</param>
     /// <returns>The converted model position.</returns>
-    internal static Vector3 ToModelPosition(System.Numerics.Vector3 point) =>
+    public static Vector3 ToModelPosition(System.Numerics.Vector3 point) =>
         new(-point.X, point.Y, -point.Z);
 
     /// <summary>
@@ -161,7 +161,7 @@ public sealed class ContentModelInstance : IDisposable
     /// </summary>
     /// <param name="point">The location along the model's axes.</param>
     /// <returns>The converted ship position.</returns>
-    internal static System.Numerics.Vector3 ToShipPosition(Vector3 point) =>
+    public static System.Numerics.Vector3 ToShipPosition(Vector3 point) =>
         new(-point.x, point.y, -point.z);
 
     /// <summary>
@@ -170,7 +170,7 @@ public sealed class ContentModelInstance : IDisposable
     /// <param name="root">The imported model root.</param>
     /// <param name="path">The model-relative node path.</param>
     /// <returns>The transform at the path, or null if the path is unresolved.</returns>
-    internal static Transform FindNode(Transform root, string path) =>
+    public static Transform FindNode(Transform root, string path) =>
         root == null || string.IsNullOrWhiteSpace(path) ? null
         : path == "." || path == root.name ? root
         : root.Find(path);

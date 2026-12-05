@@ -910,19 +910,19 @@ public static class ContentPackEditorPrefabBuilder
     private static void BuildFiringArcWorkspace(ContentEditorFormView form, Transform parent)
     {
         RectTransform panel = Layer("FiringArcPanel", parent);
-        var editor = panel.gameObject.AddComponent<ContentEditorFiringArc>();
+        ContentEditorFiringArc editor = panel.gameObject.AddComponent<ContentEditorFiringArc>();
         TextMeshProUGUI heading = Label("FiringArcHeading", panel, "Firing arcs", 17);
         heading.fontStyle = FontStyles.Bold;
         Row(heading.rectTransform, 0, 28, right: 215);
 
         Button options = PlainButton("FiringArcOptions", panel, "Details");
-        var optionsRect = (RectTransform)options.transform;
+        RectTransform optionsRect = (RectTransform)options.transform;
         optionsRect.anchorMin = optionsRect.anchorMax = optionsRect.pivot = Vector2.one;
         optionsRect.anchoredPosition = Vector2.zero;
         optionsRect.sizeDelta = new Vector2(86, 28);
 
         Button reset = PlainButton("ResetFiringArc", panel, "Reset arc");
-        var resetRect = (RectTransform)reset.transform;
+        RectTransform resetRect = (RectTransform)reset.transform;
         resetRect.anchorMin = resetRect.anchorMax = resetRect.pivot = Vector2.one;
         resetRect.anchoredPosition = new Vector2(-94, 0);
         resetRect.sizeDelta = new Vector2(120, 28);
@@ -937,7 +937,7 @@ public static class ContentPackEditorPrefabBuilder
         Row(summary.rectTransform, 33, 22);
 
         Button full = PlainButton("FullElevation", panel, "Full elevation");
-        var fullRect = (RectTransform)full.transform;
+        RectTransform fullRect = (RectTransform)full.transform;
         fullRect.anchorMin = fullRect.anchorMax = fullRect.pivot = Vector2.one;
         fullRect.anchoredPosition = new Vector2(0, -31);
         fullRect.sizeDelta = new Vector2(120, 27);
@@ -952,7 +952,7 @@ public static class ContentPackEditorPrefabBuilder
         AddAngle("top", "Top", 3);
 
         RectTransform actions = ActionRow(details, 62, 32);
-        var layout = actions.GetComponent<HorizontalLayoutGroup>();
+        HorizontalLayoutGroup layout = actions.GetComponent<HorizontalLayoutGroup>();
         layout.spacing = 8;
         layout.childControlWidth = layout.childForceExpandWidth = true;
         layout.childControlHeight = layout.childForceExpandHeight = true;

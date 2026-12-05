@@ -52,6 +52,9 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
         view.FieldValidationRequested += ValidateField;
         view.SectionInheritanceResetRequested += ResetSectionInheritance;
         view.CollectionAddRequested += AddCollectionEntry;
+        view.HardpointAddRequested += AddHardpoint;
+        view.HardpointRemoveRequested += RemoveHardpoint;
+        view.HardpointGroupSubmitted += SetHardpointGroup;
         view.HardpointMoved += MoveHardpoint;
         view.HardpointArcSubmitted += SetHardpointFiringArc;
         view.CollectionRemoveRequested += RemoveCollectionEntry;
@@ -235,6 +238,43 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
         Project.AddCollectionEntry(collection, entry);
         view.RefreshInspector();
     }
+
+    /// <summary>
+    /// Adds a mount through project history before the form selects it.
+    /// </summary>
+    /// <param name="record">The ship being edited.</param>
+    /// <param name="group">The destination group, when selected.</param>
+    /// <param name="facing">The mount's ship-relative bearing.</param>
+    /// <param name="position">The selected position on the hull, when available.</param>
+    /// <returns>The installed mount.</returns>
+    private XElement AddHardpoint(
+        ContentPackEditorRecord record,
+        XElement group,
+        float facing,
+        System.Numerics.Vector3? position
+    ) => Project.AddHardpoint(record, group, facing, position);
+
+    /// <summary>
+    /// Removes a mount through project history.
+    /// </summary>
+    /// <param name="record">The ship being edited.</param>
+    /// <param name="mount">The mount to remove.</param>
+    private void RemoveHardpoint(ContentPackEditorRecord record, XElement mount) =>
+        Project.RemoveHardpoint(record, mount);
+
+    /// <summary>
+    /// Changes a mount's firing group through project history.
+    /// </summary>
+    /// <param name="record">The ship being edited.</param>
+    /// <param name="mount">The mount being edited.</param>
+    /// <param name="group">The destination group, when selected.</param>
+    /// <param name="createGroup">Whether the mount needs a new group.</param>
+    private void SetHardpointGroup(
+        ContentPackEditorRecord record,
+        XElement mount,
+        XElement group,
+        bool createGroup
+    ) => Project.SetHardpointGroup(record, mount, group, createGroup);
 
     /// <summary>
     /// Commits the authored hardpoint position through project history.
@@ -623,6 +663,9 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
         view.FieldValidationRequested -= ValidateField;
         view.SectionInheritanceResetRequested -= ResetSectionInheritance;
         view.CollectionAddRequested -= AddCollectionEntry;
+        view.HardpointAddRequested -= AddHardpoint;
+        view.HardpointRemoveRequested -= RemoveHardpoint;
+        view.HardpointGroupSubmitted -= SetHardpointGroup;
         view.HardpointMoved -= MoveHardpoint;
         view.HardpointArcSubmitted -= SetHardpointFiringArc;
         view.CollectionRemoveRequested -= RemoveCollectionEntry;
