@@ -758,7 +758,7 @@ namespace Rebellion.Tactical
                             Weapon: { VolleyDamage: not 0 } weapon
                         }
                     || weapon.WeaponType != type
-                    || (firingMounts != null && !firingMounts.Contains(mount))
+                    || firingMounts?.Contains(mount) == false
                     || !(weapon.Range >= distance)
                     || !TacticalCombatGeometry.CanAimMount(
                         mount,
