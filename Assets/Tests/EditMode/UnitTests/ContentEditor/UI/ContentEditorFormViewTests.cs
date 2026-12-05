@@ -3977,6 +3977,79 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public void Render_FactionCombatResultsGallery_ShowsTheResultFrame()
+        {
+            const string resultFrame =
+                "Pack/Factions/Alliance/Strategy/UI/Combat/tactical-result-frame";
+            ConfigureInterfaceWindow(
+                ContentEditorContentSections.CombatResultsCategory,
+                new XElement(
+                    nameof(StrategyWindowsTheme.BattleAlert),
+                    new XElement(
+                        nameof(BattleAlertWindowTheme.FrameImagePath),
+                        "Pack/Factions/Alliance/Strategy/UI/Combat/tactical-begin-frame"
+                    ),
+                    new XElement(nameof(BattleAlertWindowTheme.ResultFrameImagePath), resultFrame)
+                )
+            );
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find("factions/Alliance"));
+            RenderSection("Interfaces");
+
+            SelectArtworkSurface(ContentEditorContentSections.CombatResultsCategory);
+
+            RawImage frame = view.GetComponentInChildren<BattleAlertWindowView>()
+                .GetComponentsInChildren<RawImage>()
+                .Single(image => image.name == "FrameImage");
+            Assert.That(frame.texture, Is.SameAs(assets.GetTexture(resultFrame)));
+        }
+
+        [Test]
+        public void CreateInterfaceThumbnail_EncyclopediaTabMoved_PreservesItsEditedPosition()
+        {
+            const string tabPath = "IndexPanel/Tabs/AllDatabasesTabButtonImage";
+            const string tabImage =
+                "Pack/Shared/Strategy/UI/Windows/Encyclopedia/encyclopedia-window-all-systems-button-pressed";
+            Vector2Int offset = new(13, 7);
+            ContentEditorTreeNode page = ConfigureInterfaceWindow(
+                "Encyclopedia",
+                new XElement(
+                    nameof(StrategyWindowsTheme.Encyclopedia),
+                    new XElement(
+                        nameof(EncyclopediaWindowTheme.AllDatabasesButton),
+                        new XElement(nameof(WindowButtonImageTheme.UpImagePath), tabImage),
+                        new XElement(nameof(WindowButtonImageTheme.DownImagePath), tabImage),
+                        new XElement(
+                            nameof(WindowButtonImageTheme.SourceLayout),
+                            new XElement(nameof(SourceRectLayout.X), offset.x),
+                            new XElement(nameof(SourceRectLayout.Y), offset.y)
+                        )
+                    )
+                )
+            );
+            ContentEditorArtworkWindowPreview preview =
+                view.GetComponentsInChildren<ContentEditorArtworkWindowPreview>(true)
+                    .Single(surface => surface.name == "ArtworkWindowPreview");
+            RectTransform tab = (RectTransform)
+                preview.transform.Find("EncyclopediaWindow/" + tabPath);
+            Vector2Int authored = UILayout.GetSourceRect(tab).position;
+            SelectPage(page);
+            Vector2Int edited = UILayout.GetSourceRect(tab).position;
+            Assert.That(edited, Is.EqualTo(authored + offset));
+
+            RectTransform thumbnail = view.CreateInterfaceThumbnail(
+                page,
+                canvas.transform,
+                project,
+                assets
+            );
+
+            RectTransform thumbnailTab = (RectTransform)thumbnail.Find(tabPath);
+            Assert.That(UILayout.GetSourceRect(thumbnailTab).position, Is.EqualTo(edited));
+        }
+
+        [Test]
         public void Render_GalacticInformationDisplayFilterSelected_OpensItsSubmenu()
         {
             string address = ConfigureGalacticInformationDisplay();

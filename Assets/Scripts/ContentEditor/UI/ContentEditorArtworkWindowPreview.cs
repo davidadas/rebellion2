@@ -488,11 +488,14 @@ public sealed class ContentEditorArtworkWindowPreview
         activeWindowName = GetPreviewWindowName(windowName);
         ContentEditorArtworkPreviewContent content = new(project, theme, assets);
         IReadOnlyList<RectTransform> windows = GetWindows(category);
+        IReadOnlyList<string> panels = GetWindowNames(category);
         gameObject.SetActive(windows.Count > 0);
         foreach (RectTransform window in windows)
             window.gameObject.SetActive(true);
         foreach (RectTransform window in windows)
         {
+            string panel =
+                windowName ?? panels.First(name => GetPreviewWindowName(name) == window.name);
             foreach (
                 ContentEditorArtworkEditTarget target in window.GetComponentsInChildren<ContentEditorArtworkEditTarget>(
                     true
@@ -506,18 +509,10 @@ public sealed class ContentEditorArtworkWindowPreview
                 assets,
                 project.Definition,
                 headerLayout,
-                windowName,
+                panel,
                 selectedField
             );
-            AttachEditCommands(
-                window,
-                themeFields,
-                surfaceFields,
-                assets,
-                state,
-                windowName,
-                content
-            );
+            AttachEditCommands(window, themeFields, surfaceFields, assets, state, panel, content);
             if (category == "Strategy view")
                 AttachHudCounterPlacement(window, themeRecord);
         }
