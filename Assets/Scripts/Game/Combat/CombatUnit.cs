@@ -815,7 +815,7 @@ namespace Rebellion.Game.Combat
             GetWeaponRange(arc, weapon, batteryOnly: false);
 
         /// <summary>
-        /// Totals the legacy battery mounts of one weapon type in the given direction.
+        /// Totals the strength of charge-powered mounts of one weapon type in the given direction.
         /// </summary>
         /// <param name="arc">Battery direction.</param>
         /// <param name="weapon">Weapon type to include.</param>
@@ -826,7 +826,7 @@ namespace Rebellion.Game.Combat
         ) => GetWeaponStrength(arc, weapon, batteryOnly: true);
 
         /// <summary>
-        /// Finds the longest range among legacy battery mounts of one weapon type.
+        /// Finds the longest range among charge-powered mounts of one weapon type.
         /// </summary>
         /// <param name="arc">Battery direction.</param>
         /// <param name="weapon">Weapon type to include.</param>
