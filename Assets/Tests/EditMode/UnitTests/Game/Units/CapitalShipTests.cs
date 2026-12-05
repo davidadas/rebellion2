@@ -1005,6 +1005,7 @@ namespace Rebellion.Tests.Game.Units
                 copy.GetHardpoints().Select(mount => mount.GroupIndex),
                 Is.EqualTo(new int?[] { 0, 0, null })
             );
+            Assert.That(turret.UsesTimedFire, Is.True);
             Assert.That(
                 turret.Banks.Select(bank => bank.Range),
                 Is.EqualTo(new double[] { 6500, 5000 })

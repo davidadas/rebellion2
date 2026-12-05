@@ -17,7 +17,7 @@ namespace Rebellion.Game.ShipComponents
         public HardpointLayout Hardpoints { get; set; }
 
         /// <summary>
-        /// Reads the drive slots and assigns stable identities when older equipment omitted them.
+        /// Gets the installed drives and assigns IDs to unnamed drives before recording slot damage.
         /// </summary>
         /// <param name="components">The ship's installed equipment.</param>
         /// <param name="mounts">The ship's installed hardpoints.</param>

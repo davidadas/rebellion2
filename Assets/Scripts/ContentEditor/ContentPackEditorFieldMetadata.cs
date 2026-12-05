@@ -4,6 +4,8 @@ using System.Linq;
 using System.Xml.Linq;
 using Rebellion.Game;
 using Rebellion.Game.Missions;
+using Rebellion.Game.ShipComponents;
+using Rebellion.Game.Units;
 using UnityEngine;
 
 /// <summary>
@@ -715,6 +717,24 @@ internal static class ContentPackEditorFieldMetadata
         if (field.IsMedia)
             return "Artwork";
         string member = field.Group;
+        if (field.Record.Kind is nameof(CapitalShip) or nameof(Starfighter))
+        {
+            Type owner = field.ContainerType;
+            if (
+                owner == typeof(Hyperdrive)
+                || owner == typeof(SublightEngine)
+                || member
+                    is nameof(CapitalShip.MaximumVelocity)
+                        or nameof(CapitalShip.TurnTimeSeconds)
+            )
+                return "Movement";
+            if (owner == typeof(ShieldGenerator) || owner == typeof(ShieldArc))
+                return "Durability";
+            if (owner == typeof(StarfighterBay))
+                return "Capacity";
+            if (owner == typeof(WeaponData) || owner == typeof(ProjectileData))
+                return "Weapons";
+        }
         if (field.Record.Kind == "Faction")
         {
             if (field.Container?.Name.LocalName == "Headquarters")

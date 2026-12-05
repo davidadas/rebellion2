@@ -178,6 +178,7 @@ namespace Rebellion.Game.ShipComponents
                 Muzzles = Muzzles == null ? null : new List<string>(Muzzles),
                 Banks = Banks?.ConvertAll(bank => bank.CreateCopy()),
                 GroupIndex = GroupIndex,
+                GroupUsesCooldowns = GroupUsesCooldowns,
             };
             CopyComponentStateTo(copy);
             return copy;
