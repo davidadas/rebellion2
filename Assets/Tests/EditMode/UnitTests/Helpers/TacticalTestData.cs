@@ -75,7 +75,7 @@ internal static class TacticalTestData
                 new Regiment { TypeID = "REAL001" },
                 new Regiment { TypeID = "REEM001" },
             },
-            spaceCombatAudio: CreateAudio()
+            factionThemes: CreateAudio()
         );
     }
 
@@ -165,17 +165,34 @@ internal static class TacticalTestData
     /// Defines the audio cues exercised by tactical campaign tests.
     /// </summary>
     /// <returns>The cue bank for the fixture's Empire player.</returns>
-    internal static SpaceCombatAudio CreateAudio() =>
-        new()
-        {
-            Notifications = new()
+    internal static FactionThemes CreateAudio() =>
+        CreateAudioTheme(
+            new SpaceCombatTheme
             {
-                new()
+                Cues = new()
                 {
-                    FactionInstanceID = "FNEMP1",
-                    MessageID = 260,
-                    Variants = new() { new() { Path = "test-personnel-loss" } },
+                    new()
+                    {
+                        MessageID = 260,
+                        Variants = new() { "test-personnel-loss" },
+                    },
                 },
             },
+            "FNEMP1"
+        );
+
+    /// <summary>
+    /// Supplies the cue data through the same faction theme used by an encounter.
+    /// </summary>
+    /// <param name="theme">The combat artwork and cues for the fixture.</param>
+    /// <param name="factionID">The faction that owns the fixture's cue data.</param>
+    /// <returns>The authored faction theme collection.</returns>
+    internal static FactionThemes CreateAudioTheme(
+        SpaceCombatTheme theme,
+        string factionID = "DEFAULT"
+    ) =>
+        new()
+        {
+            new() { FactionInstanceID = factionID, SpaceCombat = theme },
         };
 }

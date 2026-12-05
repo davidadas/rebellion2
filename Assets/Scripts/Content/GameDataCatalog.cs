@@ -49,9 +49,7 @@ public sealed class GameDataCatalog
 
     public FactionThemes FactionThemes { get; }
 
-    public SpaceCombatAudio SpaceCombatAudio { get; }
-
-    public SpaceCombatPresentation SpaceCombatPresentation { get; }
+    internal FactionThemes CombatAudioThemes { get; }
 
     /// <summary>
     /// Creates a complete typed game-data catalog.
@@ -71,8 +69,7 @@ public sealed class GameDataCatalog
     /// <param name="encyclopediaEntries">The authored encyclopedia entries.</param>
     /// <param name="factionThemes">The neutral and faction presentation themes.</param>
     /// <param name="officerTraits">The content-authored officer trait definitions.</param>
-    /// <param name="spaceCombatAudio">The space combat sound and voice banks.</param>
-    /// <param name="spaceCombatPresentation">The shared space combat scenery and effect art.</param>
+    /// <param name="combatAudioThemes">The authoritative themes used to schedule battle audio.</param>
     public GameDataCatalog(
         GameConfig gameConfig,
         GameGenerationConfig generationConfig,
@@ -89,8 +86,7 @@ public sealed class GameDataCatalog
         EncyclopediaEntries encyclopediaEntries,
         FactionThemes factionThemes,
         OfficerTraitDefinition[] officerTraits = null,
-        SpaceCombatAudio spaceCombatAudio = null,
-        SpaceCombatPresentation spaceCombatPresentation = null
+        FactionThemes combatAudioThemes = null
     )
     {
         GameConfig = gameConfig ?? throw new ArgumentNullException(nameof(gameConfig));
@@ -120,8 +116,7 @@ public sealed class GameDataCatalog
         EncyclopediaEntries =
             encyclopediaEntries ?? throw new ArgumentNullException(nameof(encyclopediaEntries));
         FactionThemes = factionThemes ?? throw new ArgumentNullException(nameof(factionThemes));
-        SpaceCombatAudio = spaceCombatAudio ?? new SpaceCombatAudio();
-        SpaceCombatPresentation = spaceCombatPresentation ?? new SpaceCombatPresentation();
+        CombatAudioThemes = combatAudioThemes ?? FactionThemes;
         ValidateSpaceCombatContent();
     }
 
@@ -131,7 +126,13 @@ public sealed class GameDataCatalog
     private void ValidateSpaceCombatContent()
     {
         HashSet<string> effectIDs = new(StringComparer.Ordinal);
-        foreach (TacticalCombatEffectDefinition effect in SpaceCombatPresentation.Effects)
+        SpaceCombatTheme neutral = FactionThemes
+            .Find(theme => FactionThemes.IsNeutral(theme.FactionInstanceID))
+            ?.SpaceCombat;
+        foreach (
+            TacticalCombatEffectDefinition effect in neutral?.Effects
+                ?? Enumerable.Empty<TacticalCombatEffectDefinition>()
+        )
         {
             if (string.IsNullOrWhiteSpace(effect.EffectID) || !effectIDs.Add(effect.EffectID))
                 throw new InvalidDataException(
@@ -320,6 +321,7 @@ public sealed class GameDataCatalog
                 continue;
 
             ship.Model ??= template.Model?.CreateCopy();
+            ship.HyperspaceStagger ??= template.HyperspaceStagger;
         }
     }
 
@@ -338,6 +340,7 @@ public sealed class GameDataCatalog
                 continue;
 
             fighter.Model ??= template.Model?.CreateCopy();
+            fighter.HyperspaceStagger ??= template.HyperspaceStagger;
             fighter.Sprites ??= template.Sprites?.CreateCopy();
         }
     }

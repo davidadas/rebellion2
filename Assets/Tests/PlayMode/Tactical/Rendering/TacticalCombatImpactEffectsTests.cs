@@ -26,7 +26,7 @@ namespace Rebellion.Tests.Tactical.Rendering
         private GameObject _root;
         private TacticalCombatImpactEffects _effects;
         private ContentAssets _assets;
-        private SpaceCombatPresentation _definition;
+        private SpaceCombatTheme _definition;
         private string _folder;
         private readonly Dictionary<CombatUnit, Vector3> _positions = new();
         private int? _closeUpPrimary;
@@ -39,7 +39,7 @@ namespace Rebellion.Tests.Tactical.Rendering
         {
             _folder = Path.Combine(Path.GetTempPath(), "tactical-impact-tests-" + Guid.NewGuid());
             Directory.CreateDirectory(_folder);
-            _definition = new SpaceCombatPresentation();
+            _definition = new SpaceCombatTheme();
             Texture2D source = new(2, 2);
             try
             {

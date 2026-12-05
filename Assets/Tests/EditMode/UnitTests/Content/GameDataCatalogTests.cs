@@ -349,6 +349,7 @@ namespace Rebellion.Tests.Content
         {
             Starfighter template = SerializationHelper.Deserialize<Starfighter>(
                 "<Starfighter><TypeID>fighter</TypeID><FormationOrder>2</FormationOrder>"
+                    + "<HyperspaceStagger>3</HyperspaceStagger>"
                     + "<Components><Hyperdrive><Rating>1</Rating></Hyperdrive>"
                     + "<Hyperdrive><Rating>3</Rating></Hyperdrive></Components>"
                     + "<Model><Paths><String>Pack/Models/fighter</String></Paths>"
@@ -367,24 +368,32 @@ namespace Rebellion.Tests.Content
             };
             GameDataCatalog catalog = TestGameData.Create(
                 starfighters: new[] { template },
-                spaceCombatPresentation: new SpaceCombatPresentation
-                {
-                    Effects = new()
+                factionThemes: TacticalTestData.CreateAudioTheme(
+                    new SpaceCombatTheme
                     {
-                        new() { EffectID = "FighterFire", ModelPath = "Pack/Models/fighter-fire" },
-                        new()
+                        Effects = new()
                         {
-                            EffectID = "FighterExplosion",
-                            FramePaths = new() { "Pack/Effects/fighter-explosion" },
+                            new()
+                            {
+                                EffectID = "FighterFire",
+                                ModelPath = "Pack/Models/fighter-fire",
+                            },
+                            new()
+                            {
+                                EffectID = "FighterExplosion",
+                                FramePaths = new() { "Pack/Effects/fighter-explosion" },
+                            },
                         },
-                    },
-                }
+                    }
+                )
             );
 
             catalog.BindStarfighterContent(new[] { loaded });
 
             Assert.AreEqual(1, loaded.FormationOrder);
             Assert.AreEqual(4, loaded.BackupHyperdrive);
+            Assert.AreEqual(3, loaded.HyperspaceStagger);
+            Assert.AreEqual(3, ((Starfighter)loaded.CreateCopy()).HyperspaceStagger);
             CollectionAssert.AreEqual(template.Model.Paths, loaded.Model.Paths);
             Assert.AreEqual("FighterFire", loaded.Model.BurningEffect);
             Assert.AreEqual("Pack/Models/fighter-breakup", loaded.Model.BreakupModelPath);
@@ -396,6 +405,7 @@ namespace Rebellion.Tests.Content
             StringAssert.Contains("<FormationOrder>1</FormationOrder>", saved);
             StringAssert.DoesNotContain("<Sprites>", saved);
             StringAssert.DoesNotContain("<Model>", saved);
+            StringAssert.DoesNotContain("<HyperspaceStagger>", saved);
         }
 
         /// <summary>

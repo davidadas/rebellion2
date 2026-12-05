@@ -38,6 +38,12 @@ namespace Rebellion.Game.Units
         [PersistableIgnore]
         public ShipModel Model { get; set; }
 
+        /// <summary>
+        /// Offsets which hyperspace animation variant plays for this design.
+        /// </summary>
+        [PersistableIgnore]
+        public int? HyperspaceStagger { get; set; }
+
         [PersistableIgnore]
         public StarfighterSprites Sprites { get; set; }
 
@@ -441,6 +447,7 @@ namespace Rebellion.Game.Units
             copy.BattleResultDamagedImagePath = BattleResultDamagedImagePath;
             copy.BackgroundImagePath = BackgroundImagePath;
             copy.Model = Model?.CreateCopy();
+            copy.HyperspaceStagger = HyperspaceStagger;
             copy.MaximumVelocity = MaximumVelocity;
             copy.TurnTimeSeconds = TurnTimeSeconds?.CreateCopy();
             copy.ReverseSpeed = ReverseSpeed;

@@ -45,8 +45,8 @@ namespace Rebellion.Tests.Tactical.Rendering
         private TacticalCombatView view;
         private ContentPack _pack;
         private FactionThemeLibrary _themes;
-        private SpaceCombatPresentation _presentation => _pack.GameData.SpaceCombatPresentation;
-        private string _planetIconPath => _presentation.Environments[1].PlanetIconPath;
+        private const string _battleAppearance = "white-clouded";
+        private SpaceCombatTheme _presentation => _themes.GetTheme(null).SpaceCombat;
         private ContentAssets assets;
         private ContentModelCache models;
         private readonly Dictionary<
@@ -587,8 +587,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 models,
                 assets,
                 _themes.GetTheme,
-                _presentation,
-                _planetIconPath
+                _battleAppearance
             );
             while (!preparation.IsCompleted)
                 yield return null;
@@ -613,10 +612,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                     .localPosition
             );
             Texture2D expectedPaletteTexture = assets.GetSmoothTexture(
-                _presentation
-                    .Environments[1]
-                    .TextureOverrides.Single(item => item.TextureName == "GUNSHIP.BMP")
-                    .ImagePath
+                _presentation.PlanetAppearances[_battleAppearance].TextureOverrides["GUNSHIP.BMP"]
             );
             Assert.IsNotNull(expectedPaletteTexture);
             Assert.That(expectedPaletteTexture.mipmapCount, Is.GreaterThan(1));
@@ -733,7 +729,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 yield return PrepareController(guest, driver);
                 string framePath = _themes
                     .GetTheme(null)
-                    .SpaceCombatHud.Concat(_themes.GetTheme("FNEMP1").SpaceCombatHud)
+                    .SpaceCombat.Hud.Concat(_themes.GetTheme("FNEMP1").SpaceCombat.Hud)
                     .Last(image => image.Key == "frame")
                     .Path;
                 RawImage frame = view.GetComponentsInChildren<RawImage>(true)
@@ -892,7 +888,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 CombatUnit unit = guest.GetUnit(departing.InstanceID);
                 TacticalCombatDeparturePose expected = TacticalCombatDeparturePose.Evaluate(
                     unit.Index,
-                    view.Renderer.GetHyperspaceStagger(unit),
+                    TacticalCombatRenderer.GetHyperspaceStagger(unit),
                     unit.Position,
                     guest.GetSide(unit.Side).Forward,
                     1100
@@ -992,7 +988,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 TacticalCombatDeparturePose expectedDeparture =
                     TacticalCombatDeparturePose.Evaluate(
                         leaving.Index,
-                        view.Renderer.GetHyperspaceStagger(leaving),
+                        TacticalCombatRenderer.GetHyperspaceStagger(leaving),
                         leaving.Position,
                         guest.GetSide(leaving.Side).Forward,
                         1200
@@ -1212,8 +1208,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 models,
                 assets,
                 _themes.GetTheme,
-                _presentation,
-                _planetIconPath
+                _battleAppearance
             );
             while (!preparation.IsCompleted)
                 yield return null;
@@ -1243,7 +1238,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 assets.GetSprite(
                     _themes
                         .GetTheme(null)
-                        .SpaceCombatHud.Single(item => item.Key == "pause-down")
+                        .SpaceCombat.Hud.Single(item => item.Key == "pause-down")
                         .Path
                 ),
                 pause.sprite
@@ -1725,7 +1720,7 @@ namespace Rebellion.Tests.Tactical.Rendering
             string imageKey = "unit-preview-" + details.PreviewTypeID;
             string imagePath = _themes
                 .GetTheme(null)
-                .SpaceCombatHud.Single(image => image.Key == imageKey)
+                .SpaceCombat.Hud.Single(image => image.Key == imageKey)
                 .Path;
             Assert.AreSame(assets.GetTexture(imagePath), preview.texture);
             Assert.AreEqual(
@@ -1771,12 +1766,15 @@ namespace Rebellion.Tests.Tactical.Rendering
                 _themes.GetTheme(null),
                 new FactionTheme
                 {
-                    SpaceCombatHud = new()
+                    SpaceCombat = new()
                     {
-                        new()
+                        Hud = new()
                         {
-                            Key = "unit-preview-" + details.PreviewTypeID,
-                            Path = ship.DisplayImagePath,
+                            new()
+                            {
+                                Key = "unit-preview-" + details.PreviewTypeID,
+                                Path = ship.DisplayImagePath,
+                            },
                         },
                     },
                 },
@@ -2155,7 +2153,7 @@ namespace Rebellion.Tests.Tactical.Rendering
             Vector3N position = unit.Position;
             TacticalCombatDeparturePose expected = TacticalCombatDeparturePose.Evaluate(
                 unit.Index,
-                view.Renderer.GetHyperspaceStagger(unit),
+                TacticalCombatRenderer.GetHyperspaceStagger(unit),
                 position,
                 encounter.GetSide(unit.Side).Forward,
                 unit.HyperspaceMilliseconds
@@ -3174,8 +3172,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 models,
                 assets,
                 _themes.GetTheme,
-                _presentation,
-                _planetIconPath
+                _battleAppearance
             );
             while (!preparation.IsCompleted)
                 yield return null;
@@ -3284,7 +3281,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 videoSettings,
                 GetReplicaPlayback(encounter),
                 _presentation,
-                _planetIconPath
+                _battleAppearance
             );
             while (!preparation.IsCompleted)
                 yield return null;
@@ -3347,7 +3344,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 100,
                 random,
                 TacticalCombatPlanner.Attach,
-                catalog.SpaceCombatAudio,
+                catalog.CombatAudioThemes,
                 new TacticalCombatSceneryRandom(random, () => 1)
             );
         }
@@ -3428,7 +3425,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 100,
                 random,
                 TacticalCombatPlanner.Attach,
-                catalog.SpaceCombatAudio,
+                catalog.CombatAudioThemes,
                 new TacticalCombatSceneryRandom(random, () => 1)
             );
         }

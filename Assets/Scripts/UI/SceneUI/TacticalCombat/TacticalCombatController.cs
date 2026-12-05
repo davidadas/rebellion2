@@ -117,15 +117,13 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         /// <param name="models">The application's shared model cache.</param>
         /// <param name="assets">The selected pack's media source.</param>
         /// <param name="getTheme">Resolves Neutral and faction themes by campaign identity.</param>
-        /// <param name="presentation">The shared space combat scenery and effect artwork.</param>
-        /// <param name="planetIconPath">The system's artwork key for selecting scenery.</param>
+        /// <param name="battleAppearance">The optional appearance selected by the battle planet.</param>
         /// <returns>The asynchronous preparation operation.</returns>
         public async Task PrepareAsync(
             ContentModelCache models,
             ContentAssets assets,
             Func<string, FactionTheme> getTheme,
-            SpaceCombatPresentation presentation,
-            string planetIconPath
+            string battleAppearance
         )
         {
             _lifetime.ThrowIfCancellationRequested();
@@ -136,7 +134,9 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                     _session.GetSide(CombatSide.Attacker).FactionIndex == 0
                         ? CombatSide.Attacker
                         : CombatSide.Defender;
-                FactionTheme attackRunTheme = getTheme(_session.GetFactionID(attackRunSide));
+                SpaceCombatTheme attackRunTheme = getTheme(
+                    _session.GetFactionID(attackRunSide)
+                ).SpaceCombat;
                 _cutscenes = new TacticalCombatCutsceneController(
                     _session,
                     attackRunTheme,
@@ -151,17 +151,18 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             }
             await Task.WhenAll(
                 _session
-                    .Audio.Clips.Select(clip => clip.Path)
-                    .Where(path => !string.IsNullOrWhiteSpace(path))
+                    .Audio.ClipPaths.Where(path => !string.IsNullOrWhiteSpace(path))
                     .Distinct(StringComparer.Ordinal)
                     .Select(assets.LoadAudioAsync)
             );
             _lifetime.ThrowIfCancellationRequested();
+            FactionTheme neutral = getTheme(null);
             _view.PrepareArtwork(
-                getTheme(null),
+                neutral,
                 getTheme(_session.GetFactionID(_session.PlayerSide)),
                 assets
             );
+            SpaceCombatTheme presentation = neutral.SpaceCombat;
             await _view.Renderer.PrepareAsync(
                 _session,
                 models,
@@ -170,7 +171,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                 _videoSettings,
                 _driver?.ReplicaPlayback,
                 presentation,
-                planetIconPath
+                battleAppearance
             );
             _lifetime.ThrowIfCancellationRequested();
             if (
@@ -183,7 +184,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                 : TacticalCombatArrival.CreateFor(
                     _session,
                     _view.Renderer,
-                    _view.Renderer.GetHyperspaceStagger
+                    TacticalCombatRenderer.GetHyperspaceStagger
                 );
             if (_driver != null)
                 _driver.Prepare(arrival);

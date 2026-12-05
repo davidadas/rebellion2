@@ -340,9 +340,9 @@ namespace Rebellion.Tests.Tactical.Audio
         /// <param name="clip">The selected clip.</param>
         /// <param name="loop">Whether the playback repeats.</param>
         /// <returns>The playback activity handle.</returns>
-        private ITacticalCombatNotificationPlayback Play(TacticalCombatSoundClip clip, bool loop)
+        private ITacticalCombatNotificationPlayback Play(string clip, bool loop)
         {
-            Playback playback = new(clip.Path, loop);
+            Playback playback = new(clip, loop);
             _played.Add(playback);
             return playback;
         }
@@ -354,15 +354,11 @@ namespace Rebellion.Tests.Tactical.Audio
         /// <param name="count">The number of variants.</param>
         /// <param name="missing">Whether the source bank contains no resource in those slots.</param>
         /// <returns>The addressed message bank.</returns>
-        private static TacticalCombatNotificationDefinition Message(
-            int id,
-            int count,
-            bool missing = false
-        )
+        private static TacticalCombatCue Message(int id, int count, bool missing = false)
         {
-            TacticalCombatNotificationDefinition result = new() { MessageID = id };
+            TacticalCombatCue result = new() { MessageID = id };
             for (int index = 0; index < count; index++)
-                result.Variants.Add(new() { Path = missing ? null : id + "-" + index });
+                result.Variants.Add(missing ? null : id + "-" + index);
             return result;
         }
 

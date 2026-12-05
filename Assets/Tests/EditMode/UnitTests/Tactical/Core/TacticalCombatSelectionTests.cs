@@ -893,16 +893,13 @@ namespace Rebellion.Tests.Tactical
                         new TacticalCombatGroup(1000300, new[] { SecondEnemy }, -Vector3.UnitZ)
                     );
                 }
-                SpaceCombatAudio definition = new();
+                SpaceCombatTheme theme = new();
                 for (int message = 21; message < 286; message++)
-                    definition.Notifications.Add(
-                        new TacticalCombatNotificationDefinition
+                    theme.Cues.Add(
+                        new TacticalCombatCue
                         {
                             MessageID = message,
-                            Variants = new List<TacticalCombatSoundClip>
-                            {
-                                new() { Path = message.ToString() },
-                            },
+                            Variants = new() { message.ToString() },
                         }
                     );
                 Session = new TacticalCombatSession(
@@ -914,12 +911,12 @@ namespace Rebellion.Tests.Tactical
                     100,
                     Random,
                     TacticalCombatPlanner.Attach,
-                    definition,
+                    TacticalTestData.CreateAudioTheme(theme),
                     presentationClock: () => 0
                 );
                 Session.Audio.Playback = (clip, loop) =>
                 {
-                    Playback playback = new(clip.Path, loop);
+                    Playback playback = new(clip, loop);
                     Playbacks.Add(playback);
                     return playback;
                 };

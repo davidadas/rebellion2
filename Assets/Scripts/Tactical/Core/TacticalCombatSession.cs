@@ -190,7 +190,7 @@ namespace Rebellion.Tactical
         /// <param name="battleDepth">The deployment span used by movement and withdrawal.</param>
         /// <param name="random">The encounter's random-number stream.</param>
         /// <param name="attachAutomation">Attaches the selected tactical AI after encounter initialization.</param>
-        /// <param name="audio">The shared sound and faction voice banks.</param>
+        /// <param name="audioThemes">The authoritative themes supplying the battle cues.</param>
         /// <param name="sceneryRandom">The encounter-owned scenery stream, when presentation is available.</param>
         /// <param name="battleClock">The host clock or controlled clock for the battle scheduler.</param>
         /// <param name="personnelHostInstanceIDs">The captured host identity for each available embarked officer.</param>
@@ -203,7 +203,7 @@ namespace Rebellion.Tactical
             float battleDepth,
             IRandomNumberProvider random,
             Action<TacticalCombatSession> attachAutomation,
-            SpaceCombatAudio audio = null,
+            FactionThemes audioThemes = null,
             ITacticalCombatSceneryRandom sceneryRandom = null,
             Func<uint> battleClock = null,
             IReadOnlyList<string> personnelHostInstanceIDs = null
@@ -219,7 +219,7 @@ namespace Rebellion.Tactical
                 battleDepth,
                 random,
                 attachAutomation,
-                audio,
+                audioThemes,
                 sceneryRandom,
                 personnelHostInstanceIDs: personnelHostInstanceIDs,
                 battle: battle
@@ -240,7 +240,7 @@ namespace Rebellion.Tactical
         /// <param name="battleDepth">The deployment span used by movement and withdrawal.</param>
         /// <param name="random">The encounter's random-number stream.</param>
         /// <param name="attachAutomation">Attaches the selected tactical AI after encounter initialization.</param>
-        /// <param name="audio">The shared sound and faction voice banks.</param>
+        /// <param name="audioThemes">The authoritative themes supplying the battle cues.</param>
         /// <param name="sceneryRandom">The encounter-owned scenery stream, when presentation is available.</param>
         /// <param name="presentationClock">An optional unscaled millisecond clock for encounter replay.</param>
         /// <param name="personnelHostInstanceIDs">The captured host identity for each available embarked officer.</param>
@@ -254,7 +254,7 @@ namespace Rebellion.Tactical
             float battleDepth,
             IRandomNumberProvider random,
             Action<TacticalCombatSession> attachAutomation,
-            SpaceCombatAudio audio = null,
+            FactionThemes audioThemes = null,
             ITacticalCombatSceneryRandom sceneryRandom = null,
             Func<uint> presentationClock = null,
             IReadOnlyList<string> personnelHostInstanceIDs = null,
@@ -286,7 +286,7 @@ namespace Rebellion.Tactical
             if (attachAutomation == null)
                 throw new ArgumentNullException(nameof(attachAutomation));
             Audio = TacticalCombatAudio.Create(
-                audio,
+                audioThemes,
                 random,
                 GetFactionID(playerSide),
                 () => IsPaused,

@@ -181,15 +181,14 @@ namespace Rebellion.Tests.Tactical
                 attacker.GetHardpoints().Add(mount);
             }
 
-            SpaceCombatAudio definition = SerializationHelper.Deserialize<SpaceCombatAudio>(
-                "<SpaceCombatAudio><Sounds><TacticalCombatSoundDefinition>"
-                    + "<Name>bow-gun</Name><Variants><TacticalCombatSoundClip>"
-                    + "<Path>test/bow-laser</Path></TacticalCombatSoundClip></Variants>"
-                    + "</TacticalCombatSoundDefinition><TacticalCombatSoundDefinition>"
-                    + "<Name>stern-gun</Name><Variants><TacticalCombatSoundClip>"
-                    + "<Path>test/stern-laser</Path></TacticalCombatSoundClip></Variants>"
-                    + "</TacticalCombatSoundDefinition></Sounds></SpaceCombatAudio>"
+            SpaceCombatTheme theme = SerializationHelper.Deserialize<SpaceCombatTheme>(
+                "<SpaceCombatTheme><Cues><Cue>"
+                    + "<Name>bow-gun</Name><Variants><Clip>test/bow-laser</Clip></Variants>"
+                    + "</Cue><Cue>"
+                    + "<Name>stern-gun</Name><Variants><Clip>test/stern-laser</Clip></Variants>"
+                    + "</Cue></Cues></SpaceCombatTheme>"
             );
+            FactionThemes definition = TacticalTestData.CreateAudioTheme(theme);
 
             TacticalCombatSession session = CreateSession(
                 attacker,
@@ -199,7 +198,7 @@ namespace Rebellion.Tests.Tactical
             List<string> played = new();
             session.Audio.Playback = (clip, _) =>
             {
-                played.Add(clip.Path);
+                played.Add(clip);
                 return null;
             };
 
@@ -1146,7 +1145,7 @@ namespace Rebellion.Tests.Tactical
             List<string> output = new();
             session.Audio.Playback = (clip, _) =>
             {
-                output.Add(clip.Path);
+                output.Add(clip);
                 return null;
             };
             session.ImpactApplied += (victim, weapon, impact, _) =>
@@ -1188,7 +1187,7 @@ namespace Rebellion.Tests.Tactical
             List<string> output = new();
             session.Audio.Playback = (clip, _) =>
             {
-                output.Add(clip.Path);
+                output.Add(clip);
                 return null;
             };
 
@@ -1227,7 +1226,7 @@ namespace Rebellion.Tests.Tactical
             List<string> output = new();
             session.Audio.Playback = (clip, _) =>
             {
-                output.Add(clip.Path);
+                output.Add(clip);
                 return null;
             };
 
@@ -1260,7 +1259,7 @@ namespace Rebellion.Tests.Tactical
             List<string> output = new();
             session.Audio.Playback = (clip, _) =>
             {
-                output.Add(clip.Path);
+                output.Add(clip);
                 return null;
             };
 
@@ -1296,7 +1295,7 @@ namespace Rebellion.Tests.Tactical
             List<string> output = new();
             session.Audio.Playback = (clip, _) =>
             {
-                output.Add(clip.Path);
+                output.Add(clip);
                 return null;
             };
 
@@ -1327,7 +1326,7 @@ namespace Rebellion.Tests.Tactical
             List<string> output = new();
             session.Audio.Playback = (clip, _) =>
             {
-                output.Add(clip.Path);
+                output.Add(clip);
                 return null;
             };
 
@@ -1356,7 +1355,7 @@ namespace Rebellion.Tests.Tactical
             List<string> output = new();
             session.Audio.Playback = (clip, _) =>
             {
-                output.Add(clip.Path);
+                output.Add(clip);
                 return null;
             };
 
@@ -2323,7 +2322,7 @@ namespace Rebellion.Tests.Tactical
             List<string> messages = new();
             session.Audio.Playback = (clip, _) =>
             {
-                messages.Add(clip.Path);
+                messages.Add(clip);
                 return null;
             };
             session.AttackRunMovieRequested += _ =>
@@ -2374,7 +2373,7 @@ namespace Rebellion.Tests.Tactical
             List<string> messages = new();
             session.Audio.Playback = (clip, _) =>
             {
-                messages.Add(clip.Path);
+                messages.Add(clip);
                 return null;
             };
 
@@ -2496,7 +2495,7 @@ namespace Rebellion.Tests.Tactical
             List<string> output = new();
             session.Audio.Playback = (clip, _) =>
             {
-                output.Add(clip.Path);
+                output.Add(clip);
                 return null;
             };
             session.SuperlaserFired += (_, _) => output.Add("visual");
@@ -2522,7 +2521,7 @@ namespace Rebellion.Tests.Tactical
             List<string> output = new();
             session.Audio.Playback = (clip, _) =>
             {
-                output.Add(clip.Path);
+                output.Add(clip);
                 return null;
             };
             session.SuperlaserFired += (_, _) => output.Add("visual");
@@ -2548,7 +2547,7 @@ namespace Rebellion.Tests.Tactical
             {
                 Assert.AreEqual(1000, target.Hull);
                 Assert.IsNotNull(session.GetGroup(target));
-                output.Add(clip.Path);
+                output.Add(clip);
                 return null;
             };
             session.DestructionEffectRequested += unit =>
@@ -2593,7 +2592,7 @@ namespace Rebellion.Tests.Tactical
             {
                 Assert.AreEqual(1000, target.Hull);
                 Assert.IsTrue(target.IsActiveDisplayObject);
-                output.Add(clip.Path);
+                output.Add(clip);
                 return null;
             };
             session.DestructionEffectRequested += unit =>
@@ -2756,7 +2755,7 @@ namespace Rebellion.Tests.Tactical
             List<string> output = new();
             session.Audio.Playback = (clip, _) =>
             {
-                output.Add(clip.Path);
+                output.Add(clip);
                 return null;
             };
             clock.Advance(16);
@@ -2781,7 +2780,7 @@ namespace Rebellion.Tests.Tactical
             List<string> output = new();
             session.Audio.Playback = (clip, _) =>
             {
-                output.Add(clip.Path);
+                output.Add(clip);
                 return null;
             };
 
@@ -2826,7 +2825,7 @@ namespace Rebellion.Tests.Tactical
             List<string> output = new();
             session.Audio.Playback = (clip, _) =>
             {
-                output.Add(clip.Path);
+                output.Add(clip);
                 return null;
             };
 
@@ -3228,7 +3227,7 @@ namespace Rebellion.Tests.Tactical
             List<string> output = new();
             session.Audio.Playback = (clip, _) =>
             {
-                output.Add(clip.Path);
+                output.Add(clip);
                 return null;
             };
 
@@ -3248,7 +3247,7 @@ namespace Rebellion.Tests.Tactical
             List<string> output = new();
             session.Audio.Playback = (clip, _) =>
             {
-                output.Add(clip.Path);
+                output.Add(clip);
                 return null;
             };
 
@@ -3286,7 +3285,7 @@ namespace Rebellion.Tests.Tactical
             List<string> output = new();
             session.Audio.Playback = (clip, _) =>
             {
-                output.Add(clip.Path);
+                output.Add(clip);
                 return null;
             };
 
@@ -3302,7 +3301,7 @@ namespace Rebellion.Tests.Tactical
             List<string> output = new();
             session.Audio.Playback = (clip, _) =>
             {
-                output.Add(clip.Path);
+                output.Add(clip);
                 return null;
             };
 
@@ -3323,7 +3322,7 @@ namespace Rebellion.Tests.Tactical
             List<string> output = new();
             session.Audio.Playback = (clip, _) =>
             {
-                output.Add(clip.Path);
+                output.Add(clip);
                 return null;
             };
 
@@ -3563,18 +3562,18 @@ namespace Rebellion.Tests.Tactical
         /// </summary>
         /// <param name="ids">The notification message IDs to author.</param>
         /// <returns>The addressed media bank.</returns>
-        private static SpaceCombatAudio NotificationBank(params int[] ids)
+        private static FactionThemes NotificationBank(params int[] ids)
         {
-            SpaceCombatAudio definition = new();
+            SpaceCombatTheme theme = new();
             foreach (int id in ids)
-                definition.Notifications.Add(
+                theme.Cues.Add(
                     new()
                     {
                         MessageID = id,
-                        Variants = new() { new() { Path = id.ToString() } },
+                        Variants = new() { id.ToString() },
                     }
                 );
-            return definition;
+            return TacticalTestData.CreateAudioTheme(theme);
         }
 
         /// <summary>
@@ -3873,7 +3872,7 @@ namespace Rebellion.Tests.Tactical
         private static TacticalCombatSession CreateSession(
             CapitalShip attacker,
             CapitalShip defender,
-            SpaceCombatAudio definition = null,
+            FactionThemes definition = null,
             CombatSide player = CombatSide.Attacker,
             IReadOnlyList<string> personnelHostInstanceIDs = null
         )
@@ -3907,7 +3906,7 @@ namespace Rebellion.Tests.Tactical
         private static TacticalCombatSession CreateEncounter(
             CombatUnit first,
             CombatUnit second,
-            SpaceCombatAudio definition,
+            FactionThemes definition,
             CombatSide player,
             IReadOnlyList<string> personnelHostInstanceIDs = null
         )
@@ -3967,7 +3966,7 @@ namespace Rebellion.Tests.Tactical
         /// <param name="enterAttackSequence">Whether to enter the two-minute sequence before returning.</param>
         /// <returns>The encounter used to observe membership command transitions.</returns>
         private static TacticalCombatSession CreateMembershipSession(
-            SpaceCombatAudio definition = null,
+            FactionThemes definition = null,
             bool fighterHyperdrive = false,
             int fighterCategory = 4,
             CombatSide player = CombatSide.Attacker
@@ -4145,7 +4144,7 @@ namespace Rebellion.Tests.Tactical
         private static TacticalCombatSession CreateAttackSession(
             bool reserveFighter = false,
             CombatSide player = CombatSide.Attacker,
-            SpaceCombatAudio definition = null,
+            FactionThemes definition = null,
             int fighterCategory = 4,
             bool enterAttackSequence = true
         )
