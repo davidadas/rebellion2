@@ -557,8 +557,19 @@ public static class TestGameData
             ?.Weapon;
         if (weaponData == null)
         {
-            weaponData = new WeaponData { WeaponType = weapon };
-            mounts.Add(new Hardpoint { FacingDegrees = (int)arc * 90, Weapon = weaponData });
+            weaponData = new WeaponData { BankID = "bank", WeaponType = weapon };
+            mounts.Add(
+                new Hardpoint
+                {
+                    FacingDegrees = (int)arc * 90,
+                    GroupID = weapon
+                        is HardpointWeaponType.TorpedoLauncher
+                            or HardpointWeaponType.MissileLauncher
+                        ? null
+                        : $"facing-{arc}",
+                    Weapon = weaponData,
+                }
+            );
         }
 
         return weaponData;
@@ -573,6 +584,9 @@ public static class TestGameData
     /// <param name="officers">The content-authored officer templates.</param>
     /// <param name="gameEvents">The fixture's authored event definitions.</param>
     /// <param name="capitalShips">The fixture's ship templates.</param>
+    /// <param name="starfighters">The fixture's fighter templates.</param>
+    /// <param name="regiments">The fixture's troop templates.</param>
+    /// <param name="factionThemes">The fixture's presentation, including combat sounds and artwork.</param>
     /// <returns>The created value.</returns>
     public static GameDataCatalog Create(
         GameConfig config = null,
@@ -580,7 +594,10 @@ public static class TestGameData
         OfficerTraitDefinition[] officerTraits = null,
         Officer[] officers = null,
         GameEvent[] gameEvents = null,
-        CapitalShip[] capitalShips = null
+        CapitalShip[] capitalShips = null,
+        Starfighter[] starfighters = null,
+        Regiment[] regiments = null,
+        FactionThemes factionThemes = null
     )
     {
         return new GameDataCatalog(
@@ -590,14 +607,14 @@ public static class TestGameData
             Array.Empty<PlanetSector>(),
             Array.Empty<Building>(),
             capitalShips ?? Array.Empty<CapitalShip>(),
-            Array.Empty<Starfighter>(),
-            Array.Empty<Regiment>(),
+            starfighters ?? Array.Empty<Starfighter>(),
+            regiments ?? Array.Empty<Regiment>(),
             Array.Empty<SpecialForces>(),
             officers ?? Array.Empty<Officer>(),
             gameEvents ?? Array.Empty<GameEvent>(),
             messageDefinitions ?? Array.Empty<MessageDefinition>(),
             new EncyclopediaEntries(),
-            new FactionThemes(),
+            factionThemes ?? new FactionThemes(),
             officerTraits
         );
     }
@@ -649,7 +666,8 @@ public static class TestGameData
             source.MessageDefinitions,
             source.EncyclopediaEntries,
             source.FactionThemes,
-            source.OfficerTraits
+            source.OfficerTraits,
+            source.CombatAudioThemes
         );
     }
 }

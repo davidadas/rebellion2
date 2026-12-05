@@ -24,6 +24,7 @@ namespace Rebellion.Game.ShipComponents
         public bool Targetable { get; set; }
 
         internal bool IsOperational => CurrentHealth is null or > 0;
+        internal bool NeedsRepair => CurrentHealth is { } currentHealth && currentHealth < Health;
 
         /// <summary>
         /// The optional model node to which the component is attached. An omitted path uses the hull.

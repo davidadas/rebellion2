@@ -56,7 +56,7 @@ namespace Rebellion.Tests.Game.Results
             TacticalCombatOutcome.ComponentDamage component = restored
                 .Ships.Single()
                 .ComponentDamage.Single();
-            Assert.AreEqual("turret-instance", component.ComponentInstanceID);
+            Assert.AreEqual("turret-instance", component.ComponentID);
             Assert.AreEqual(0.25, component.CurrentHealth);
         }
 
@@ -82,7 +82,7 @@ namespace Rebellion.Tests.Game.Results
                         {
                             new TacticalCombatOutcome.ComponentDamage
                             {
-                                ComponentInstanceID = "turret-instance",
+                                ComponentID = "turret-instance",
                                 CurrentHealth = 0.25,
                             },
                         },

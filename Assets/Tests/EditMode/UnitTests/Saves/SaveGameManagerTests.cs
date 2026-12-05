@@ -13,8 +13,10 @@ using Rebellion.Game.FogOfWar;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.GameEvents;
 using Rebellion.Game.Messages;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.UIState;
 using Rebellion.Game.Units;
+using Rebellion.Gameplay;
 using Rebellion.Util.Serialization;
 using Thread = global::System.Threading.Thread;
 
@@ -272,8 +274,9 @@ namespace Rebellion.Tests.Managers
         [Test]
         public void LoadGameData_StandardSummaryXml_RestoresSetupWithoutCustomSettings()
         {
-            const string xml =
-                @"<GameRoot>
+            string xml =
+                $@"<GameRoot>
+                    <Metadata><SaveVersion>{GameMetadata.CurrentSaveVersion}</SaveVersion></Metadata>
                     <Summary>
                         <GalaxySize>Small</GalaxySize>
                         <Difficulty>Hard</Difficulty>
@@ -451,18 +454,19 @@ namespace Rebellion.Tests.Managers
         }
 
         [Test]
-        public void LoadGameData_LegacyCampaign_DoesNotAssignIdentityOrRewriteSave()
+        public void LoadGameData_MissingCampaignIdentity_DoesNotAssignIdentityOrRewriteSave()
         {
-            const string legacyXml =
-                "<GameRoot><Metadata/><CurrentTick>100</CurrentTick></GameRoot>";
+            string xml =
+                $"<GameRoot><Metadata><SaveVersion>{GameMetadata.CurrentSaveVersion}</SaveVersion></Metadata>"
+                + "<CurrentTick>100</CurrentTick></GameRoot>";
             Directory.CreateDirectory(_saveDirectoryPath);
             string legacyPath = _saveGameManager.GetSaveFilePath(_saveFileName);
-            File.WriteAllText(legacyPath, legacyXml);
+            File.WriteAllText(legacyPath, xml);
 
             GameRoot loaded = _saveGameManager.LoadGameData(_saveFileName);
 
             Assert.IsNull(loaded.Metadata.CampaignID);
-            Assert.AreEqual(legacyXml, File.ReadAllText(legacyPath));
+            Assert.AreEqual(xml, File.ReadAllText(legacyPath));
         }
 
         [Test]
@@ -635,36 +639,79 @@ namespace Rebellion.Tests.Managers
             Assert.AreEqual(GameMetadata.CurrentSaveVersion, loadedGame.Metadata.SaveVersion);
         }
 
-        [TestCase("PrimaryWeapons")]
-        [TestCase("HardpointGroups")]
-        [TestCase("FiringArc")]
-        public void LoadGameData_ObsoleteWeaponFormat_RejectsTheCampaign(string member)
+        [Test]
+        public void LoadGameData_AuthoredHardpointLayout_PreservesFiringGroups()
         {
             GameRoot game = new GameRoot();
             PlanetSector sector = new PlanetSector { InstanceID = "sector" };
             Planet planet = new Planet { InstanceID = "planet" };
             Fleet fleet = new Fleet { InstanceID = "fleet" };
+            CapitalShip ship = new CapitalShip { InstanceID = "ship" };
             game.AttachNode(sector, game.Galaxy);
             game.AttachNode(planet, sector);
             game.AttachNode(fleet, planet);
-            game.AttachNode(new CapitalShip { InstanceID = "ship" }, fleet);
+            game.AttachNode(ship, fleet);
+            ship.GetHardpoints()
+                .AddRange(
+                    new[]
+                    {
+                        new Hardpoint
+                        {
+                            ComponentID = "battery",
+                            GroupID = "forward",
+                            Weapon = new() { WeaponType = HardpointWeaponType.LaserCannon },
+                        },
+                        new Hardpoint
+                        {
+                            ComponentID = "turret",
+                            Weapon = new() { WeaponType = HardpointWeaponType.LaserCannon },
+                        },
+                    }
+                );
             _saveGameManager.SaveGameData(game, _saveFileName);
             string path = _saveGameManager.GetSaveFilePath(_saveFileName);
-            XDocument xml = XDocument.Load(path);
-            XElement ship = xml.Descendants(nameof(CapitalShip)).Single();
-            if (member == "FiringArc")
-                ship.SetElementValue("Hardpoints", null);
-            ship.Add(
-                member == "FiringArc"
-                    ? new XElement("Hardpoints", new XElement("Hardpoint", new XElement(member)))
-                    : new XElement(member)
+            GameRoot restored = _saveGameManager.LoadGameData(_saveFileName);
+            using GameSession session = TestGameData.CreateSession(restored);
+            var mounts = restored
+                .GetRegisteredSceneNodesByType<CapitalShip>()
+                .Single()
+                .GetHardpoints();
+            Assert.That(
+                mounts.Single(mount => mount.ComponentID == "battery").GroupID,
+                Is.EqualTo("forward")
             );
+            Assert.That(mounts.Single(mount => mount.ComponentID == "turret").GroupID, Is.Null);
+
+            _saveGameManager.SaveGameData(restored, _saveFileName);
+            XElement layout = XDocument.Load(path).Descendants("Hardpoints").Single();
+            Assert.That(
+                (string)
+                    layout.Element("HardpointGroup").Element("Hardpoint").Attribute("ComponentID"),
+                Is.EqualTo("battery")
+            );
+            Assert.That(
+                (string)layout.Element("Hardpoint").Attribute("ComponentID"),
+                Is.EqualTo("turret")
+            );
+        }
+
+        [Test]
+        public void LoadGameData_PreviousSaveVersion_RejectsTheCampaign()
+        {
+            _saveGameManager.SaveGameData(new GameRoot(), _saveFileName);
+            string path = _saveGameManager.GetSaveFilePath(_saveFileName);
+            XDocument xml = XDocument.Load(path);
+            xml.Root.Element(nameof(GameRoot.Metadata))
+                .SetElementValue(
+                    nameof(GameMetadata.SaveVersion),
+                    GameMetadata.CurrentSaveVersion - 1
+                );
             xml.Save(path);
 
             InvalidDataException error = Assert.Throws<InvalidDataException>(() =>
                 _saveGameManager.LoadGameData(_saveFileName)
             );
-            StringAssert.Contains("previous ship weapon format", error.Message);
+            StringAssert.Contains("Start a new campaign", error.Message);
         }
 
         [Test]
@@ -1295,7 +1342,7 @@ namespace Rebellion.Tests.Managers
         }
 
         [Test]
-        public void LoadGameData_SaveVersionMissing_DefaultsVersionToZero()
+        public void LoadGameData_SaveVersionMissing_RejectsTheCampaign()
         {
             GameSummary summary = new GameSummary
             {
@@ -1318,9 +1365,7 @@ namespace Rebellion.Tests.Managers
             );
             File.WriteAllText(saveFilePath, stripped);
 
-            GameRoot loadedGame = _saveGameManager.LoadGameData(_saveFileName);
-
-            Assert.AreEqual(0, loadedGame.Metadata.SaveVersion);
+            Assert.Throws<InvalidDataException>(() => _saveGameManager.LoadGameData(_saveFileName));
         }
 
         [Test]
