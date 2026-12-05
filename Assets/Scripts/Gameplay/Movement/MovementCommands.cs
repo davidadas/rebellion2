@@ -1927,15 +1927,18 @@ namespace Rebellion.Gameplay
         /// <param name="participants">The personnel crossing together.</param>
         /// <param name="planet">The planetary system being crossed.</param>
         /// <param name="results">The collection receiving encounter results.</param>
+        /// <param name="location">The local area the personnel are crossing.</param>
         private void ResolvePersonnelEncounterGroup(
             IReadOnlyList<IMissionParticipant> participants,
             Planet planet,
-            ICollection<GameResult> results
+            ICollection<GameResult> results,
+            PersonnelMovementEncounterLocation location = PersonnelMovementEncounterLocation.Orbit
         )
         {
             PersonnelMovementEncounterOdds encounter = _queries.GetPersonnelEncounterOdds(
                 participants,
-                planet
+                planet,
+                location
             );
             bool detected = encounter.Detectors.Any(detector =>
                 RollMovementPercent(detector.DetectionProbability)
@@ -2771,6 +2774,96 @@ namespace Rebellion.Gameplay
                 noDestinationLogLevel
             );
             return false;
+        }
+
+        /// <summary>
+        /// Evacuates free officers from an occupied planet or resolves capture when they are stranded.
+        /// </summary>
+        /// <param name="officers">The displaced officers stationed together at the origin.</param>
+        /// <param name="origin">The planet under hostile control.</param>
+        /// <param name="occupier">The faction holding the planet.</param>
+        /// <param name="results">The collection receiving movement, injury, and custody results.</param>
+        internal void EvacuateOfficers(
+            IReadOnlyList<Officer> officers,
+            Planet origin,
+            Faction occupier,
+            List<GameResult> results
+        )
+        {
+            foreach (
+                IGrouping<string, Officer> party in officers.GroupBy(officer =>
+                    officer.GetOwnerInstanceID()
+                )
+            )
+            {
+                List<Officer> evacuees = party.ToList();
+                // Officers from the same faction at the same origin have the same available destinations.
+                Officer first = evacuees[0];
+                ContainerNode destination = _queries
+                    .FindSafeRelocationDestinations(first, origin, forceInterplanetaryTravel: true)
+                    .FirstOrDefault(candidate =>
+                        _queries.TryResolveAcceptedDestination(first, candidate, out _, out _)
+                    );
+                if (destination == null)
+                {
+                    foreach (Officer officer in evacuees)
+                        CaptureStrandedOfficer(officer, origin, occupier, results);
+                    continue;
+                }
+
+                ResolvePersonnelEncounterGroup(
+                    evacuees,
+                    origin,
+                    results,
+                    PersonnelMovementEncounterLocation.Surface
+                );
+                evacuees.RemoveAll(officer => officer.IsCaptured || officer.IsKilled);
+                ResolvePersonnelEncounterGroup(evacuees, origin, results);
+                evacuees.RemoveAll(officer => officer.IsCaptured || officer.IsKilled);
+                if (evacuees.Count == 0)
+                    continue;
+
+                int transitTicks = CalculateGroupTransitTicks(
+                    evacuees,
+                    Enumerable.Repeat(destination, evacuees.Count).ToArray()
+                );
+                string groupID = _game.GenerateRuntimeIdentifier();
+                foreach (Officer officer in evacuees)
+                    ExecuteReturnMove(officer, destination, results, groupID, transitTicks);
+            }
+        }
+
+        /// <summary>
+        /// Resolves the injury risk of a stranded officer before placing the survivor in custody.
+        /// </summary>
+        /// <param name="officer">The officer with no friendly retreat destination.</param>
+        /// <param name="planet">The planet where the officer was stranded.</param>
+        /// <param name="occupier">The faction holding the planet.</param>
+        /// <param name="results">The collection receiving injury and custody results.</param>
+        private void CaptureStrandedOfficer(
+            Officer officer,
+            Planet planet,
+            Faction occupier,
+            List<GameResult> results
+        )
+        {
+            if (Mission.ApplyEvasionInjury(officer, null, planet, _game, _movementRandom, results))
+            {
+                _personnelCommands.KillOfficer(officer);
+                return;
+            }
+
+            OfficerCaptureStateResult capture = CaptiveStateTransition.Capture(
+                officer,
+                occupier,
+                capturingUnit: null,
+                planet,
+                _game,
+                _movementRandom,
+                _game.CurrentTick
+            );
+            if (capture != null)
+                results.Add(capture);
         }
 
         /// <summary>

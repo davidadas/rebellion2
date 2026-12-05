@@ -452,27 +452,42 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
             Assert.AreNotSame(officer, result.AttackingUnits[0].Unit);
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void Project_CustomArtworkOrder_PreservesLiveAndSavedBattleSnapshots(bool saved)
+        [TestCase(false, false)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        [TestCase(true, true)]
+        public void Project_OfficerArtworkOrder_PreservesLiveAndSavedBattleSnapshots(
+            bool saved,
+            bool authored
+        )
         {
             UIContext context = CreateContext();
-            Officer officer = CreateOfficer("captured", _playerFactionId, "Captured Officer");
-            GameplayArtworkLayer[] order =
-            {
-                GameplayArtworkLayer.Entity,
-                GameplayArtworkLayer.Travel,
-                GameplayArtworkLayer.Captured,
-                GameplayArtworkLayer.Damage,
-            };
-            officer.ArtworkLayerOrder = new List<GameplayArtworkLayer>(order);
+            Officer officer = CreateOfficer("withdrawing", _playerFactionId, "Withdrawing officer");
+            officer.InTransitSmallImagePath = officer.SmallDisplayImagePath;
+            GameplayArtworkLayer[] order = authored
+                ? new[]
+                {
+                    GameplayArtworkLayer.Entity,
+                    GameplayArtworkLayer.Travel,
+                    GameplayArtworkLayer.Captured,
+                    GameplayArtworkLayer.Damage,
+                }
+                : new[]
+                {
+                    GameplayArtworkLayer.Travel,
+                    GameplayArtworkLayer.Entity,
+                    GameplayArtworkLayer.Damage,
+                    GameplayArtworkLayer.Captured,
+                };
+            if (authored)
+                officer.ArtworkLayerOrder = new List<GameplayArtworkLayer>(order);
             SpaceCombatResult result = new()
             {
                 AttackerOwnerInstanceID = _playerFactionId,
-                AttackerOutcome = SpaceCombatResult.SideOutcome.Active,
+                AttackerOutcome = SpaceCombatResult.SideOutcome.Withdrawn,
                 AttackingUnits = { Capture(officer) },
             };
-            officer.ArtworkLayerOrder.Reverse();
+            officer.ArtworkLayerOrder?.Reverse();
             BattleResultPresentation presentation = saved
                 ? BattleResultPresentation.Create(
                     SerializationHelper.Deserialize<CombatReport>(
@@ -490,7 +505,9 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
                 BattleResultCategory.Personnel
             );
 
-            CollectionAssert.AreEqual(order, table.Operational.Single().ArtworkLayerOrder);
+            BattleResultItemRenderData row = table.Operational.Single();
+            Assert.IsNotNull(row.WithdrawingOverlayTexture);
+            CollectionAssert.AreEqual(order, row.ArtworkLayerOrder);
         }
 
         [TestCase(false)]

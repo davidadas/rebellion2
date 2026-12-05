@@ -323,10 +323,15 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="planet">The planet to transfer.</param>
         /// <param name="newOwner">The faction receiving ownership.</param>
+        /// <param name="reason">The cause of the ownership change.</param>
         /// <returns>The ownership-change result, or null when the owner is unchanged or the planet is destroyed.</returns>
-        public PlanetOwnershipChangedResult TransferPlanet(Planet planet, Faction newOwner)
+        public PlanetOwnershipChangedResult TransferPlanet(
+            Planet planet,
+            Faction newOwner,
+            PlanetOwnershipChangeReason reason = PlanetOwnershipChangeReason.None
+        )
         {
-            return ApplyPlanetOwnershipChange(planet, newOwner);
+            return ApplyPlanetOwnershipChange(planet, newOwner, reason);
         }
 
         /// <summary>
@@ -393,10 +398,12 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="planet">The planet whose ownership is changing.</param>
         /// <param name="newOwner">The receiving faction, or null for neutral control.</param>
+        /// <param name="reason">The cause of the ownership change.</param>
         /// <returns>The completed ownership-change result, or null when ownership cannot change.</returns>
         private PlanetOwnershipChangedResult ApplyPlanetOwnershipChange(
             Planet planet,
-            Faction newOwner
+            Faction newOwner,
+            PlanetOwnershipChangeReason reason = PlanetOwnershipChangeReason.None
         )
         {
             if (planet.IsDestroyed)
@@ -435,6 +442,7 @@ namespace Rebellion.Gameplay
                     observers,
                     blockadedFactionInstanceIDs
                 );
+                result.Reason = reason;
                 OwnershipChanging?.Invoke(result);
 
                 planet.EndUprising();

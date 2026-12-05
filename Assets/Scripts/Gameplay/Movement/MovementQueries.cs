@@ -2168,6 +2168,24 @@ namespace Rebellion.Gameplay
         public PersonnelMovementEncounterOdds GetPersonnelEncounterOdds(
             IReadOnlyList<IMissionParticipant> participants,
             Planet planet
+        ) =>
+            GetPersonnelEncounterOdds(
+                participants,
+                planet,
+                PersonnelMovementEncounterLocation.Orbit
+            );
+
+        /// <summary>
+        /// Calculates the encounter odds at one checkpoint in a personnel movement route.
+        /// </summary>
+        /// <param name="participants">The active personnel crossing together for one faction.</param>
+        /// <param name="planet">The planetary system being crossed.</param>
+        /// <param name="location">The local area the personnel are crossing.</param>
+        /// <returns>The complete encounter odds in scene traversal order.</returns>
+        internal PersonnelMovementEncounterOdds GetPersonnelEncounterOdds(
+            IReadOnlyList<IMissionParticipant> participants,
+            Planet planet,
+            PersonnelMovementEncounterLocation location
         )
         {
             if (participants == null || participants.Count == 0 || planet == null)
@@ -2187,13 +2205,20 @@ namespace Rebellion.Gameplay
                     nameof(participants)
                 );
 
-            if (HasPersonnelDetectionBlocker(ownerInstanceId, planet))
-                return new PersonnelMovementEncounterOdds(
-                    Array.Empty<PersonnelMovementDetectorOdds>()
+            List<ISceneNode> detectors = new();
+            if (location == PersonnelMovementEncounterLocation.Surface)
+            {
+                AddEligiblePersonnelDetectors(
+                    ownerInstanceId,
+                    planet.GetChildren<Regiment>(),
+                    detectors
                 );
-
-            List<Fleet> hostileFleets = GetHostileStationaryFleets(ownerInstanceId, planet);
-            List<ISceneNode> detectors = GetPersonnelDetectors(ownerInstanceId, hostileFleets);
+            }
+            else if (!HasPersonnelDetectionBlocker(ownerInstanceId, planet))
+            {
+                List<Fleet> hostileFleets = GetHostileStationaryFleets(ownerInstanceId, planet);
+                detectors = GetPersonnelDetectors(ownerInstanceId, hostileFleets);
+            }
             List<PersonnelMovementDetectorOdds> odds = detectors.ConvertAll(detector =>
             {
                 Officer commander = FindDetectorCommander(detector, planet);

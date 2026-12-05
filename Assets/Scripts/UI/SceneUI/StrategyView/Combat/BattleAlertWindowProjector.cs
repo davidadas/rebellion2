@@ -85,6 +85,112 @@ internal sealed class BattleAlertWindowProjector
     }
 
     /// <summary>
+    /// Projects sample units using the completed battle window's presentation data.
+    /// </summary>
+    /// <param name="theme">The faction theme supplying the artwork and colors.</param>
+    /// <param name="panel">The selected result panel.</param>
+    /// <param name="category">The selected result category.</param>
+    /// <param name="planetary">Whether to use the planetary result layout.</param>
+    /// <param name="firstVictorious">Whether to show the first side as victorious.</param>
+    /// <param name="background">The resolved background for the selected panel.</param>
+    /// <param name="getTexture">Resolves the faction's artwork addresses.</param>
+    /// <param name="examples">The unit names and icons to show in the result table.</param>
+    /// <returns>The preview window's immutable presentation.</returns>
+    internal static BattleAlertWindowRenderData ProjectResultPreview(
+        FactionTheme theme,
+        BattleResultPanel panel,
+        BattleResultCategory category,
+        bool planetary,
+        bool firstVictorious,
+        Texture2D background,
+        Func<string, Texture2D> getTexture,
+        IEnumerable<(string Name, Texture2D Icon)> examples
+    )
+    {
+        BattleAlertWindowTheme artwork = theme.StrategyWindows?.BattleAlert;
+        WindowButtonImageTheme[] buttons =
+        {
+            artwork?.ResultSummaryButton,
+            firstVictorious
+                ? artwork?.FirstForcesResultVictoriousButton
+                : artwork?.FirstForcesResultDefeatedButton,
+            firstVictorious
+                ? artwork?.SecondForcesResultDefeatedButton
+                : artwork?.SecondForcesResultVictoriousButton,
+            artwork?.ResultDirectButton,
+        };
+        var items = examples
+            .Select(unit => new BattleResultItemRenderData(unit.Name, unit.Icon))
+            .ToArray();
+        IReadOnlyList<BattleResultCategory> categories = planetary
+            ? BattleResultCategoryCatalog.Ordered
+            : BattleResultCategoryCatalog.GetForResult(null);
+        Color titleColor = theme.GetPrimaryColor();
+        return new BattleAlertWindowRenderData(
+            BattleAlertWindowMode.Result,
+            0,
+            0,
+            background,
+            getTexture(artwork?.ResultFrameImagePath ?? artwork?.FrameImagePath),
+            titleColor,
+            buttons.Select(
+                (button, index) => CreatePreviewButton(button, getTexture, (int)panel == index)
+            ),
+            null,
+            new BattleAlertResultRenderData(
+                panel,
+                category,
+                "Battle results",
+                panel == BattleResultPanel.Direct
+                    ? "Choose a destination."
+                    : "The battle has ended.",
+                CreatePreviewButton(artwork?.ResultCloseButton, getTexture),
+                panel == BattleResultPanel.SecondForces ? "Defending forces" : "Attacking forces",
+                titleColor,
+                GetCategoryTitle(category),
+                GetColumnHeaders(category),
+                categories.Select(item => new BattleResultCategoryRenderData(
+                    item,
+                    CreatePreviewButton(
+                        GetCategoryButtonTheme(artwork, item),
+                        getTexture,
+                        item == category,
+                        planetary ? GetPlanetaryCategoryLayout(artwork, item) : null
+                    )
+                )),
+                planetary,
+                new[]
+                {
+                    CreatePreviewButton(artwork?.ResultDirectSectorButton, getTexture),
+                    CreatePreviewButton(artwork?.ResultDirectFleetButton, getTexture),
+                },
+                new BattleResultTableRenderData(items.Take(1), items.Skip(1))
+            )
+        );
+    }
+
+    /// <summary>
+    /// Resolves one button's preview artwork and source bounds.
+    /// </summary>
+    /// <param name="theme">The button artwork.</param>
+    /// <param name="getTexture">Resolves artwork addresses.</param>
+    /// <param name="selected">Whether the preview shows the button pressed.</param>
+    /// <param name="layout">The panel's alternative layout when configured.</param>
+    /// <returns>The preview button presentation.</returns>
+    private static BattleAlertButtonRenderData CreatePreviewButton(
+        WindowButtonImageTheme theme,
+        Func<string, Texture2D> getTexture,
+        bool selected = false,
+        SourceRectLayout layout = null
+    ) =>
+        new(
+            true,
+            getTexture(theme?.GetImagePath(selected)),
+            getTexture(theme?.DownImagePath),
+            GetSourceBounds(layout ?? theme?.SourceLayout)
+        );
+
+    /// <summary>
     /// Projects a pending encounter.
     /// </summary>
     /// <param name="panel">The controller-owned pending-combat panel.</param>

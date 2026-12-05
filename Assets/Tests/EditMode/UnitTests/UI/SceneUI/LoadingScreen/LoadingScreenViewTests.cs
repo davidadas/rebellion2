@@ -134,7 +134,7 @@ namespace Rebellion.Tests.UI.SceneUI.LoadingScreen
         [Test]
         public void PrepareEntrance_TransitionLayers_StartOverOutgoingScene()
         {
-            CreateMutedView();
+            CreateView();
             CanvasGroup presentation = _instance
                 .transform.Find("Canvas/Background")
                 .GetComponent<CanvasGroup>();
@@ -163,7 +163,7 @@ namespace Rebellion.Tests.UI.SceneUI.LoadingScreen
         [Test]
         public void ShowLoadFailure_ThenPrepareEntrance_RestoresLoadingStatus()
         {
-            CreateMutedView();
+            CreateView();
             TextMeshProUGUI status = _instance
                 .transform.Find("Canvas/Background/StatusTextField")
                 .GetComponent<TextMeshProUGUI>();
@@ -192,7 +192,7 @@ namespace Rebellion.Tests.UI.SceneUI.LoadingScreen
         [Test]
         public void ShowReady_LoadCompleted_ShowsContinuePrompt()
         {
-            CreateMutedView();
+            CreateView();
             Button continueButton = _instance
                 .transform.Find("Canvas/Background/ContinueButton")
                 .GetComponent<Button>();
@@ -229,7 +229,7 @@ namespace Rebellion.Tests.UI.SceneUI.LoadingScreen
         [Test]
         public void ShowTerminalFailure_UnrecoverableFailure_ShowsQuitAction()
         {
-            CreateMutedView();
+            CreateView();
             TextMeshProUGUI status = _instance
                 .transform.Find("Canvas/Background/StatusTextField")
                 .GetComponent<TextMeshProUGUI>();
@@ -255,7 +255,7 @@ namespace Rebellion.Tests.UI.SceneUI.LoadingScreen
         [Test]
         public void ShowReady_ContinueButtonClicked_RaisesContinueRequest()
         {
-            CreateMutedView();
+            CreateView();
             Button continueButton = _instance
                 .transform.Find("Canvas/Background/ContinueButton")
                 .GetComponent<Button>();
@@ -272,7 +272,7 @@ namespace Rebellion.Tests.UI.SceneUI.LoadingScreen
         [UnityTest]
         public IEnumerator ShowReady_ContinueButtonClicked_KeepsLoadingStatusHidden()
         {
-            CreateMutedView();
+            CreateView();
             Button continueButton = _instance
                 .transform.Find("Canvas/Background/ContinueButton")
                 .GetComponent<Button>();
@@ -290,7 +290,7 @@ namespace Rebellion.Tests.UI.SceneUI.LoadingScreen
         [UnityTest]
         public IEnumerator ContinueButton_PointerEntered_BrightensWithoutResizingControl()
         {
-            CreateMutedView();
+            CreateView();
             _instance.ShowReady();
             Transform continueTransform = _instance.transform.Find(
                 "Canvas/Background/ContinueButton"
@@ -311,7 +311,7 @@ namespace Rebellion.Tests.UI.SceneUI.LoadingScreen
         [UnityTest]
         public IEnumerator Initialize_ApplicationShuttleExists_LoadsRenderableModel()
         {
-            CreateMutedView();
+            CreateView();
             _instance.Initialize(Path.Combine(Application.dataPath, "Content"));
 
             Transform modelRoot = _instance.transform.Find("ShuttleRig/ModelRoot");
@@ -350,7 +350,7 @@ namespace Rebellion.Tests.UI.SceneUI.LoadingScreen
         [UnityTest]
         public IEnumerator Initialize_MainMenuPlanetCameraPresent_ExcludesShuttleAndExhaust()
         {
-            CreateMutedView();
+            CreateView();
             _instance.Initialize(Path.Combine(Application.dataPath, "Content"));
             Transform modelRoot = _instance.transform.Find("ShuttleRig/ModelRoot");
             float deadline = Time.realtimeSinceStartup + 10f;
@@ -392,7 +392,7 @@ namespace Rebellion.Tests.UI.SceneUI.LoadingScreen
         [UnityTest]
         public IEnumerator Initialize_ShippedReactorAudio_LoadsClip()
         {
-            CreateMutedView();
+            CreateView();
             _instance.Initialize(Path.Combine(Application.dataPath, "Content"));
 
             AudioSource flightAudio = _instance.GetComponent<AudioSource>();
@@ -405,13 +405,12 @@ namespace Rebellion.Tests.UI.SceneUI.LoadingScreen
         }
 
         /// <summary>
-        /// Creates the test view with its audio source muted.
+        /// Creates a loading screen from the generated test prefab.
         /// </summary>
-        private void CreateMutedView()
+        private void CreateView()
         {
             LoadingScreenView prefab = Resources.Load<LoadingScreenView>("UI/LoadingScreen");
             _instance = Object.Instantiate(prefab);
-            _instance.GetComponent<AudioSource>().mute = true;
         }
 
         /// <summary>
@@ -422,7 +421,7 @@ namespace Rebellion.Tests.UI.SceneUI.LoadingScreen
         /// <returns>The asynchronous framing verification sequence.</returns>
         private IEnumerator VerifyModelFraming(bool hidden, float canvasScale)
         {
-            CreateMutedView();
+            CreateView();
             CanvasScaler scaler = _instance.GetComponentInChildren<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ConstantPixelSize;
             scaler.scaleFactor = canvasScale;
