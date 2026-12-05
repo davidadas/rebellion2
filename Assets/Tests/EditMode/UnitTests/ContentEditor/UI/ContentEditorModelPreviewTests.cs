@@ -95,7 +95,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public async Task Show_SingleRootModels_TiltKeepsCameraFixedAcrossFileSwitches()
+        public async Task Show_SingleRootModels_TiltKeepsCameraFixedAcrossFileSwitchesAsync()
         {
             string folder = Path.Combine(Path.GetTempPath(), "model-preview-" + Guid.NewGuid());
             Directory.CreateDirectory(folder);
@@ -171,7 +171,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public async Task SetCombatMapMode_HardpointPreview_FramesShipAndMapInOneViewport()
+        public async Task SetCombatMapMode_HardpointPreview_FramesShipAndMapInOneViewportAsync()
         {
             string folder = Path.Combine(Path.GetTempPath(), "model-range-" + Guid.NewGuid());
             Directory.CreateDirectory(folder);
@@ -717,7 +717,7 @@ namespace Rebellion.Tests.ContentEditor.UI
 
         [TestCase(false)]
         [TestCase(true)]
-        public async Task MoveHardpoint_FromModelPreview_KeepsTheProjectedPointAndCommitsOnRelease(
+        public async Task MoveHardpoint_FromModelPreview_KeepsTheProjectedPointAndCommitsOnReleaseAsync(
             bool attached
         )
         {
