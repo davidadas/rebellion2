@@ -251,11 +251,10 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         || missionPresentationDropdown.IsExpanded
         || curveDropdown.IsExpanded
         || fieldViews.Any(view => view.gameObject.activeSelf && view.HasOpenChoice);
-    public TextInputHistory InvalidTextHistory =>
-        fieldViews
-            .FirstOrDefault(view => view.gameObject.activeSelf && view.HasRejectedDraft)
-            ?.GetComponentInChildren<TMP_InputField>()
-            ?.GetComponent<TextInputHistory>();
+    internal ContentEditorFieldView RejectedField =>
+        fieldViews.FirstOrDefault(view =>
+            view.gameObject.activeInHierarchy && view.HasRejectedDraft
+        );
 
     /// <summary>
     /// Connects the authored form controls before displaying any fields.

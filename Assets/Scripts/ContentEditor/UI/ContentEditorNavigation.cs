@@ -887,7 +887,7 @@ public sealed class ContentEditorNavigation
             return false;
         return record == null
             || page?.Key.StartsWith("factions/", StringComparison.Ordinal) == true
-            || record.Catalog.Name is "Factions" or "Galaxy map"
+            || record.Catalog.Name is "Factions" or "Galaxy map" or "Mod settings"
             || _unitCategories.Contains(record.Catalog.Name);
     }
 
@@ -905,7 +905,7 @@ public sealed class ContentEditorNavigation
     /// <returns>Whether the entry can appear under Factions, Galaxy, or Units.</returns>
     private static bool IsNormalNode(ContentEditorTreeNode node) =>
         node.Depth == 0
-            ? node.Key is "factions" or "galaxy" or "units"
+            ? node.Key is "factions" or "galaxy" or "units" or "category/Mod settings"
             : node.Key
                 is not (
                     ContentEditorContentSections.NeutralThemePageKey
@@ -1252,6 +1252,7 @@ public sealed class ContentEditorNavigation
             "Reference" => 8,
             "Starting setup" => 10,
             "Pack settings" => 11,
+            "Mod settings" => 12,
             _ => 9,
         };
     }
