@@ -135,7 +135,8 @@ namespace Rebellion.Tests.Content
                     ? Enumerable.Empty<string>()
                     : new[] { model.Near, model.Middle, model.Far }
                         .Where(detail => detail != null)
-                        .SelectMany(detail => detail.SpritePaths.Append(detail.ModelPath))
+                        .SelectMany(detail => detail.SpritePaths)
+                        .Append(model.ModelPath)
                         .Append(model.BillboardImagePath)
                         .Append(model.ConstructionBillboardImagePath);
         }
@@ -152,13 +153,19 @@ namespace Rebellion.Tests.Content
                 .ToArray();
             string[] tacticalTypeIDs = data
                 .CapitalShips.Where(ship =>
-                    ship.Model?.GetDetail(0, allowSprites: false) != null
+                    !string.IsNullOrWhiteSpace(ship.Model?.ModelPath)
                     || ship.Model?.BillboardImagePath != null
                 )
                 .Select(ship => ship.TypeID)
                 .Concat(
                     data.Starfighters.Where(fighter =>
-                            fighter.Model?.GetDetail(0, allowSprites: true) != null
+                            fighter.Model is { } artwork
+                            && (
+                                !string.IsNullOrWhiteSpace(artwork.ModelPath)
+                                || new[] { artwork.Near, artwork.Middle, artwork.Far }.Any(level =>
+                                    level?.SpritePaths is { Count: > 0 }
+                                )
+                            )
                         )
                         .Select(fighter => fighter.TypeID)
                 )

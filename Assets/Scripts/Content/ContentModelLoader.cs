@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using GLTFast;
@@ -67,6 +68,9 @@ internal sealed class ContentModelResource : IDisposable
     private GltfImport importer;
     private readonly string filePath;
 
+    internal IReadOnlyList<string> SceneNames { get; }
+    internal int? DefaultSceneIndex { get; }
+
     /// <summary>
     /// Takes ownership of one successfully parsed glTFast resource.
     /// </summary>
@@ -76,6 +80,11 @@ internal sealed class ContentModelResource : IDisposable
     {
         importer = gltfImporter ?? throw new ArgumentNullException(nameof(gltfImporter));
         filePath = loadedFilePath;
+        string[] names = new string[importer.SceneCount];
+        for (int index = 0; index < names.Length; index++)
+            names[index] = importer.GetSceneName(index);
+        SceneNames = Array.AsReadOnly(names);
+        DefaultSceneIndex = importer.DefaultSceneIndex;
     }
 
     /// <summary>
@@ -83,10 +92,12 @@ internal sealed class ContentModelResource : IDisposable
     /// </summary>
     /// <param name="parent">The parent.</param>
     /// <param name="cancellationToken">Cancels scene instantiation.</param>
+    /// <param name="sceneIndex">The GLB scene to instantiate, or null for its main scene.</param>
     /// <returns>A task representing the asynchronous operation.</returns>
     public async Task<ContentModelInstance> InstantiateAsync(
         Transform parent,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        int? sceneIndex = null
     )
     {
         if (importer == null)
@@ -99,10 +110,9 @@ internal sealed class ContentModelResource : IDisposable
         bool ownershipTransferred = false;
         try
         {
-            bool instantiated = await importer.InstantiateMainSceneAsync(
-                instantiator,
-                cancellationToken
-            );
+            bool instantiated = sceneIndex is int index
+                ? await importer.InstantiateSceneAsync(instantiator, index, cancellationToken)
+                : await importer.InstantiateMainSceneAsync(instantiator, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             if (!instantiated)
                 throw new InvalidOperationException($"glTFast could not instantiate: {filePath}");

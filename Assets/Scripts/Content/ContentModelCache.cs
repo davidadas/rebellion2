@@ -43,22 +43,41 @@ public sealed class ContentModelCache : IDisposable
     }
 
     /// <summary>
-    /// Instantiates a parsed model beneath an authored scene transform.
+    /// Returns the scene names in glTF index order and the file's default scene index.
     /// </summary>
-    /// <param name="address">The address.</param>
-    /// <param name="parent">The parent.</param>
-    /// <param name="cancellationToken">Cancels model instantiation.</param>
-    /// <returns>A task representing the asynchronous operation.</returns>
-    public async Task<ContentModelInstance> InstantiateAsync(
+    /// <param name="address">The model's content address.</param>
+    /// <param name="cancellationToken">Cancels access to the model.</param>
+    /// <returns>The parsed model's scene names and default scene index.</returns>
+    public async Task<(IReadOnlyList<string> Names, int? DefaultIndex)> GetScenesAsync(
         string address,
-        Transform parent,
         CancellationToken cancellationToken
     )
     {
         ThrowIfDisposed();
         ContentModelResource resource = await GetOrLoadAsync(address);
         cancellationToken.ThrowIfCancellationRequested();
-        return await resource.InstantiateAsync(parent, cancellationToken);
+        return (resource.SceneNames, resource.DefaultSceneIndex);
+    }
+
+    /// <summary>
+    /// Instantiates a parsed model beneath an authored scene transform.
+    /// </summary>
+    /// <param name="address">The address.</param>
+    /// <param name="parent">The parent.</param>
+    /// <param name="cancellationToken">Cancels model instantiation.</param>
+    /// <param name="sceneIndex">The GLB scene to instantiate, or null for its main scene.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    public async Task<ContentModelInstance> InstantiateAsync(
+        string address,
+        Transform parent,
+        CancellationToken cancellationToken,
+        int? sceneIndex = null
+    )
+    {
+        ThrowIfDisposed();
+        ContentModelResource resource = await GetOrLoadAsync(address);
+        cancellationToken.ThrowIfCancellationRequested();
+        return await resource.InstantiateAsync(parent, cancellationToken, sceneIndex);
     }
 
     /// <summary>
