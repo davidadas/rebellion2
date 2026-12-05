@@ -5700,6 +5700,7 @@ namespace Rebellion.Tests.Gameplay
         /// <param name="ownerID">The squadron's owner.</param>
         /// <param name="instanceID">The squadron identifier.</param>
         /// <param name="typeID">The authored fighter type.</param>
+        /// <param name="tacticalFormationSlot">The initial classic tactical group.</param>
         private static void CreateDeploymentFighter(
             GameRoot game,
             Planet planet,

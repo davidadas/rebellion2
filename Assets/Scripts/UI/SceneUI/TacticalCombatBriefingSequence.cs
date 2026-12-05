@@ -22,6 +22,8 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         private readonly int _playerFactionIndex;
         private readonly Action<int> _requestNotification;
         private BriefingStage _stage;
+        private float _remainingMilliseconds;
+        private bool _previousAdmission;
 
         /// <summary>
         /// Owns the briefing for this tactical screen and observes admitted presentation time.
@@ -51,9 +53,6 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                 session.CaptureBriefingState = null;
             };
         }
-        private float _remainingMilliseconds;
-        private bool _previousAdmission;
-
         /// <summary>
         /// Creates notification sequencing for the explicitly selected player faction.
         /// </summary>
