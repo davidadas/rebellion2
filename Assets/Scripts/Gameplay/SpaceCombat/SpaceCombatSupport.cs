@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
 
@@ -16,12 +15,16 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="config">The authored battle support configuration.</param>
         /// <param name="game">The campaign supplying persisted setup and active faction identity.</param>
+        /// <param name="attackerID">The attacking faction's instance ID.</param>
+        /// <param name="defenderID">The defending faction's instance ID.</param>
         /// <param name="profile">The selected complete profile, or null when resolution fails.</param>
-        /// <param name="factions">The campaign factions in authored tactical order.</param>
+        /// <param name="factions">The participants in campaign order.</param>
         /// <returns>True when the exact saved context has a complete profile.</returns>
         internal static bool TryResolveProfile(
             this GameConfig.SpaceCombatSupportConfig config,
             GameRoot game,
+            string attackerID,
+            string defenderID,
             out GameConfig.SpaceCombatSupportProfile profile,
             out (Faction First, Faction Second) factions
         )
@@ -31,24 +34,22 @@ namespace Rebellion.Gameplay
             if (
                 game?.Summary == null
                 || game.Metadata == null
-                || !TryResolveFactionIDs(
-                    game.Config?.Combat?.SpaceCombat?.ClassicFactionIDs,
-                    out string firstFactionID,
-                    out string secondFactionID
+                || !SpaceCombatQueries.TryResolveBattleFactions(
+                    game.GetFactions(),
+                    attackerID,
+                    defenderID,
+                    out var participants
                 )
             )
                 return false;
 
-            Faction first = game.GetFactions()
-                .Find(faction => faction.InstanceID == firstFactionID);
-            Faction second = game.GetFactions()
-                .Find(faction => faction.InstanceID == secondFactionID);
-            if (first == null || second == null)
-                return false;
-
             GameConfig.SpaceCombatSupportContext? context = game.Metadata.IsMultiplayer
                 ? GameConfig.SpaceCombatSupportContext.Multiplayer
-                : ResolveSinglePlayerContext(game.Summary, firstFactionID, secondFactionID);
+                : ResolveSinglePlayerContext(
+                    game.Summary,
+                    participants.First.InstanceID,
+                    participants.Second.InstanceID
+                );
             if (
                 !context.HasValue
                 || config?.Profiles == null
@@ -61,33 +62,8 @@ namespace Rebellion.Gameplay
                 return false;
 
             profile = selected;
-            factions = (first, second);
+            factions = participants;
             return true;
-        }
-
-        /// <summary>
-        /// Resolves the two distinct faction IDs used by classic support profiles.
-        /// </summary>
-        /// <param name="classicFactions">The factions in their classic registration order.</param>
-        /// <param name="firstFactionID">The first configured faction.</param>
-        /// <param name="secondFactionID">The second configured faction.</param>
-        /// <returns>Whether both distinct identities were supplied.</returns>
-        private static bool TryResolveFactionIDs(
-            IReadOnlyList<string> classicFactions,
-            out string firstFactionID,
-            out string secondFactionID
-        )
-        {
-            firstFactionID = null;
-            secondFactionID = null;
-            if (classicFactions?.Count != 2)
-                return false;
-
-            firstFactionID = classicFactions[0];
-            secondFactionID = classicFactions[1];
-            return !string.IsNullOrEmpty(firstFactionID)
-                && !string.IsNullOrEmpty(secondFactionID)
-                && firstFactionID != secondFactionID;
         }
 
         /// <summary>

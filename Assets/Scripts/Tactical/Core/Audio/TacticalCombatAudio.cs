@@ -36,7 +36,7 @@ namespace Rebellion.Tactical
         /// Selects the original discharge cue for a weapon without an authored sound.
         /// </summary>
         /// <param name="shot">The requested discharge.</param>
-        /// <param name="factionIndex">The firing side's authored faction index.</param>
+        /// <param name="factionIndex">The firing side's encounter index.</param>
         /// <returns>The cue requested when the discharge is applied.</returns>
         private static TacticalCombatSound GetDefaultFiringSound(
             TacticalCombatShot shot,
@@ -100,10 +100,10 @@ namespace Rebellion.Tactical
         /// Queues the sounds named by the installed mounts contributing to this discharge.
         /// </summary>
         /// <param name="shot">The discharged weapon lane and its battery.</param>
-        /// <param name="factionIndex">The firing faction used by legacy content.</param>
+        /// <param name="factionIndex">The firing faction used for a default sound.</param>
         internal void EnqueueFiringSound(TacticalCombatShot shot, int factionIndex)
         {
-            if (!EnqueueWeaponSounds(shot, impact: false))
+            if (!EnqueueWeaponSounds(shot, weapon => weapon.FiringSound))
                 Enqueue(GetDefaultFiringSound(shot, factionIndex));
         }
 
@@ -114,47 +114,78 @@ namespace Rebellion.Tactical
         /// <param name="cue">The default impact or destruction cue.</param>
         internal void EnqueueImpactSound(TacticalCombatShot shot, TacticalCombatSound cue)
         {
-            if (
-                cue is >= TacticalCombatSound.HeavyShieldHit and <= TacticalCombatSound.IonHullHit
-                && EnqueueWeaponSounds(shot, impact: true)
-            )
-                return;
-            Enqueue(cue);
+            Func<WeaponData, string> getSound = cue switch
+            {
+                TacticalCombatSound.HeavyShieldHit
+                or TacticalCombatSound.LaserShieldHit
+                or TacticalCombatSound.IonShieldHit => weapon =>
+                    weapon.Projectile?.ShieldImpactSound,
+                TacticalCombatSound.HeavyHullHit
+                or TacticalCombatSound.LaserHullHit
+                or TacticalCombatSound.IonHullHit => weapon => weapon.Projectile?.HullImpactSound,
+                _ => null,
+            };
+            if (getSound == null || !EnqueueWeaponSounds(shot, getSound, cue))
+                Enqueue(cue);
         }
 
         /// <summary>
         /// Queues the distinct sound names attached to the participating weapons or projectiles.
         /// </summary>
         /// <param name="shot">The attack identifying the battery and weapon type.</param>
-        /// <param name="impact">Whether to use the projectile's impact sound.</param>
+        /// <param name="getSound">Selects the sound attached to a participating weapon.</param>
+        /// <param name="defaultSound">The simulation's typed cue for this event, if any.</param>
         /// <returns>Whether any sound is explicitly authored.</returns>
-        private bool EnqueueWeaponSounds(TacticalCombatShot shot, bool impact)
+        private bool EnqueueWeaponSounds(
+            TacticalCombatShot shot,
+            Func<WeaponData, string> getSound,
+            TacticalCombatSound? defaultSound = null
+        )
         {
             if (shot.Mount is { UsesTimedFire: true, Weapon: { } installed })
             {
-                string name = impact ? installed.Projectile?.ImpactSound : installed.FiringSound;
+                string name = getSound(installed);
                 if (string.IsNullOrWhiteSpace(name))
                     return false;
-                EnqueueSound(name.Trim());
+                EnqueueWeaponSound(name.Trim(), defaultSound);
                 return true;
             }
-            HashSet<string> sounds = null;
+            string firstSound = null;
+            HashSet<string> additionalSounds = null;
             for (int index = 0; index < shot.BatteryHardpoints.Count; index++)
             {
                 WeaponData weapon = shot.GetParticipatingWeapon(index);
                 if (weapon == null)
                     continue;
 
-                string name = impact ? weapon.Projectile.ImpactSound : weapon.FiringSound;
+                string name = getSound(weapon);
                 if (string.IsNullOrWhiteSpace(name))
                     continue;
-                sounds ??= new(StringComparer.Ordinal);
                 name = name.Trim();
-                if (sounds.Add(name))
-                    EnqueueSound(name);
+                if (firstSound == null)
+                    firstSound = name;
+                else if (
+                    name == firstSound
+                    || !(additionalSounds ??= new(StringComparer.Ordinal)).Add(name)
+                )
+                    continue;
+                EnqueueWeaponSound(name, defaultSound);
             }
 
-            return sounds != null;
+            return firstSound != null;
+        }
+
+        /// <summary>
+        /// Queues a weapon's sound using its playback slot when it matches the event's default.
+        /// </summary>
+        /// <param name="name">The sound selected by the weapon or projectile.</param>
+        /// <param name="defaultSound">The typed cue for the event, when supplied.</param>
+        private void EnqueueWeaponSound(string name, TacticalCombatSound? defaultSound)
+        {
+            if (defaultSound.HasValue && name == defaultSound.Value.ToString())
+                Enqueue(defaultSound.Value);
+            else
+                EnqueueSound(name);
         }
 
         /// <summary>

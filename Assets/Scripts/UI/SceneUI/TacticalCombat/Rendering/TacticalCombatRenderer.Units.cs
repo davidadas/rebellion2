@@ -176,12 +176,10 @@ namespace Rebellion.Tactical.Rendering
             }
             ApplyTransform(visual);
             _impacts.SetLockPosition(unit, visual.Root.transform.localPosition);
-            if (visual.Billboard != null)
-            {
+            if (visual.FighterTextures != null)
+                UpdateFighterArt(visual);
+            else if (visual.Billboard != null)
                 visual.Billboard.rotation = _battleCamera.transform.rotation;
-                if (visual.FighterTextures != null)
-                    UpdateFighter(visual);
-            }
             else if (visual.ModelDetails != null)
                 UpdateModelDetail(visual);
         }
@@ -392,30 +390,48 @@ namespace Rebellion.Tactical.Rendering
             visual.DetailLevel = Mathf.Min(selected, visual.ModelDetails.Length - 1);
             if (previous != visual.DetailLevel)
                 _impacts.RestartLocks(visual.Unit);
-            for (int index = 0; index < visual.ModelDetails.Length; index++)
-                visual.ModelDetails[index].gameObject.SetActive(index == visual.DetailLevel);
+            SetModelDetail(visual.ModelDetails, visual.DetailLevel);
         }
 
         /// <summary>
-        /// Selects the fighter's depth-dependent sprite and faces its billboard toward the camera.
+        /// Shows the fighter artwork for the selected detail, facing sprite levels toward the camera.
         /// </summary>
         /// <param name="visual">The active fighter visual.</param>
-        private void UpdateFighter(Visual visual)
+        private void UpdateFighterArt(Visual visual)
         {
-            visual.Billboard.rotation = _battleCamera.transform.rotation;
             int lod = _detailProjection.SelectFighter(
                 GetDetailDistance(visual),
                 _highDetail,
                 visual.DetailLevel
             );
             visual.DetailLevel = lod;
+            SetModelDetail(visual.ModelDetails, lod);
             Texture2D texture = visual.FighterTextures[lod];
+            if (visual.Billboard != null)
+                visual.Billboard.gameObject.SetActive(texture != null);
+            if (texture == null)
+                return;
+
+            visual.Billboard.rotation = _battleCamera.transform.rotation;
             if (!_fighterMaterials.TryGetValue(texture, out Material material))
             {
                 material = new Material(_fighterShader) { mainTexture = texture };
                 _fighterMaterials.Add(texture, material);
             }
             visual.FighterRenderer.sharedMaterial = material;
+        }
+
+        /// <summary>
+        /// Shows the selected model, including when several levels use the same instance.
+        /// </summary>
+        /// <param name="models">The instantiated artwork for each level.</param>
+        /// <param name="level">The level selected by the camera.</param>
+        private static void SetModelDetail(Transform[] models, int level)
+        {
+            Transform active = models[level];
+            foreach (Transform model in models)
+                if (model != null)
+                    model.gameObject.SetActive(model == active);
         }
 
         /// <summary>

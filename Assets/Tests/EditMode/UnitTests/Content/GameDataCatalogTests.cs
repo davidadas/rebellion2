@@ -352,11 +352,11 @@ namespace Rebellion.Tests.Content
                     + "<HyperspaceStagger>3</HyperspaceStagger>"
                     + "<Components><Hyperdrive><Rating>1</Rating></Hyperdrive>"
                     + "<Hyperdrive><Rating>3</Rating></Hyperdrive></Components>"
-                    + "<Model><Paths><String>Pack/Models/fighter</String></Paths>"
+                    + "<Model><Near><ModelPath>Pack/Models/fighter</ModelPath></Near>"
                     + "<BurningEffect>FighterFire</BurningEffect>"
                     + "<BreakupModelPath>Pack/Models/fighter-breakup</BreakupModelPath>"
-                    + "<DestructionEffect>FighterExplosion</DestructionEffect></Model>"
-                    + "<Sprites><NearImages><String>Pack/Sprites/near</String></NearImages></Sprites>"
+                    + "<DestructionEffect>FighterExplosion</DestructionEffect>"
+                    + "<Far><SpritePaths><String>Pack/Sprites/far</String></SpritePaths></Far></Model>"
                     + "</Starfighter>"
             );
             Starfighter loaded = new()
@@ -394,16 +394,15 @@ namespace Rebellion.Tests.Content
             Assert.AreEqual(4, loaded.BackupHyperdrive);
             Assert.AreEqual(3, loaded.HyperspaceStagger);
             Assert.AreEqual(3, ((Starfighter)loaded.CreateCopy()).HyperspaceStagger);
-            CollectionAssert.AreEqual(template.Model.Paths, loaded.Model.Paths);
+            Assert.AreEqual(template.Model.Near.ModelPath, loaded.Model.Near.ModelPath);
             Assert.AreEqual("FighterFire", loaded.Model.BurningEffect);
             Assert.AreEqual("Pack/Models/fighter-breakup", loaded.Model.BreakupModelPath);
             Assert.AreEqual("FighterExplosion", loaded.Model.DestructionEffect);
-            CollectionAssert.AreEqual(template.Sprites.NearImages, loaded.Sprites.NearImages);
+            CollectionAssert.AreEqual(template.Model.Far.SpritePaths, loaded.Model.Far.SpritePaths);
             Assert.AreNotSame(template.Model, loaded.Model);
-            Assert.AreNotSame(template.Sprites, loaded.Sprites);
+            Assert.AreNotSame(template.Model.Far.SpritePaths, loaded.Model.Far.SpritePaths);
             string saved = SerializationHelper.Serialize(loaded);
             StringAssert.Contains("<FormationOrder>1</FormationOrder>", saved);
-            StringAssert.DoesNotContain("<Sprites>", saved);
             StringAssert.DoesNotContain("<Model>", saved);
             StringAssert.DoesNotContain("<HyperspaceStagger>", saved);
         }

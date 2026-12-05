@@ -31,12 +31,14 @@ namespace Rebellion.Gameplay
         /// <summary>
         /// Requires complete authored inputs before the campaign admits a manual encounter.
         /// </summary>
-        /// <param name="planet">The encounter's campaign location.</param>
-        internal void ValidateBattle(Planet planet)
+        /// <param name="roster">The encounter's validated system and participants.</param>
+        internal void ValidateBattle(TacticalCombatFactory.EncounterRoster roster)
         {
             if (
                 _game.Config.SupportShift.BattleSupport?.TryResolveProfile(
                     _game,
+                    roster.Attacker.OwnerID,
+                    roster.Defender.OwnerID,
                     out _,
                     out var factions
                 ) != true
@@ -44,7 +46,7 @@ namespace Rebellion.Gameplay
                 throw new InvalidOperationException(
                     "The campaign has no complete battle support profile."
                 );
-            PlanetSector sector = planet?.GetParentOfType<PlanetSector>();
+            PlanetSector sector = roster.Planet.GetParentOfType<PlanetSector>();
             if (sector == null)
                 throw new InvalidOperationException("The combat planet has no sector.");
             if (
@@ -74,6 +76,8 @@ namespace Rebellion.Gameplay
                 if (
                     _game.Config.SupportShift.BattleSupport?.TryResolveProfile(
                         _game,
+                        result.GetOwner(CombatSide.Attacker),
+                        result.GetOwner(CombatSide.Defender),
                         out GameConfig.SpaceCombatSupportProfile profile,
                         out var factions
                     ) != true

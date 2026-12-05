@@ -4435,7 +4435,7 @@ public sealed class StrategyController
                 bootstrap.GetContentModelCache(),
                 bootstrap.GetContentAssets(),
                 uiContext.GetTheme,
-                planet?.BattleAppearance
+                planet?.SpaceCombatImagePath
             );
         }
         catch

@@ -44,9 +44,6 @@ namespace Rebellion.Game.Units
         [PersistableIgnore]
         public int? HyperspaceStagger { get; set; }
 
-        [PersistableIgnore]
-        public StarfighterSprites Sprites { get; set; }
-
         // Construction Info.
         public int ConstructionCost { get; set; }
         public int MaintenanceCost { get; set; }
@@ -459,7 +456,6 @@ namespace Rebellion.Game.Units
             copy.RotationDampingSeconds = RotationDampingSeconds;
             copy.BankingConstant = BankingConstant;
             copy.Agility = Agility;
-            copy.Sprites = Sprites?.CreateCopy();
             copy.ConstructionCost = ConstructionCost;
             copy.MaintenanceCost = MaintenanceCost;
             copy.BaseBuildSpeed = BaseBuildSpeed;
@@ -596,28 +592,5 @@ namespace Rebellion.Game.Units
         {
             return Movement == null;
         }
-    }
-
-    /// <summary>
-    /// Provides the three fighter sprite detail levels, each ordered by friendly group and enemy.
-    /// </summary>
-    [PersistableObject]
-    public sealed class StarfighterSprites
-    {
-        public List<string> NearImages { get; set; } = new();
-        public List<string> MiddleImages { get; set; } = new();
-        public List<string> FarImages { get; set; } = new();
-
-        /// <summary>
-        /// Copies the ordered sprite addresses with the squadron.
-        /// </summary>
-        /// <returns>The squadron's independent sprite settings.</returns>
-        internal StarfighterSprites CreateCopy() =>
-            new()
-            {
-                NearImages = NearImages == null ? null : new(NearImages),
-                MiddleImages = MiddleImages == null ? null : new(MiddleImages),
-                FarImages = FarImages == null ? null : new(FarImages),
-            };
     }
 }

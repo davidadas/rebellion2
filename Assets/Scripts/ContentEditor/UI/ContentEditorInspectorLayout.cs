@@ -225,7 +225,8 @@ internal static class ContentEditorInspectorLayout
                         or nameof(ProjectileData.EffectDurationSeconds)
                         or nameof(ProjectileData.ColorHex)
                         or nameof(ProjectileData.DamageMultiplierByTarget)
-                        or nameof(ProjectileData.ImpactSound)
+                        or nameof(ProjectileData.ShieldImpactSound)
+                        or nameof(ProjectileData.HullImpactSound)
                         or nameof(ProjectileData.ShieldImpactEffect)
                         or nameof(ProjectileData.HullImpactEffect);
 

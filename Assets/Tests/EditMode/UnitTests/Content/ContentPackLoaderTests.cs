@@ -92,26 +92,10 @@ namespace Rebellion.Tests.Content
                 .FactionThemes.Select(theme => theme.SpaceCombat)
                 .Where(theme => theme != null)
                 .ToArray();
-            SpaceCombatTheme neutral = data
-                .FactionThemes.Single(theme => FactionThemes.IsNeutral(theme.FactionInstanceID))
-                .SpaceCombat;
-            foreach (
-                Planet planet in data.PlanetSectors.SelectMany(sector =>
-                    sector.GetChildren<Planet>()
-                )
-            )
-                Assert.That(
-                    neutral.PlanetAppearances.ContainsKey(planet.BattleAppearance),
-                    Is.True,
-                    planet.InstanceID
-                );
-
             string[] addresses = themes
                 .SelectMany(theme =>
                     theme
-                        .PlanetAppearances.Values.SelectMany(appearance =>
-                            appearance.TextureOverrides.Values.Append(appearance.PlanetImagePath)
-                        )
+                        .Hud.Select(image => image.Path)
                         .Append(theme.BackgroundImagePath)
                         .Concat(
                             theme.Effects.SelectMany(effect =>
@@ -120,20 +104,21 @@ namespace Rebellion.Tests.Content
                                 )
                             )
                         )
-                        .Concat(theme.Cues.SelectMany(cue => cue.Variants))
-                        .Concat(theme.Hud.Select(image => image.Path))
+                        .Concat(
+                            theme
+                                .SoundEffects.Concat(theme.VoiceSet)
+                                .SelectMany(cue => cue.Variants)
+                        )
                         .Append(theme.AttackRunSuccessMoviePath)
                         .Append(theme.AttackRunFailureMoviePath)
                 )
-                .Concat(data.CapitalShips.SelectMany(ship => ModelPaths(ship.Model)))
                 .Concat(
-                    data.Starfighters.SelectMany(fighter =>
-                        ModelPaths(fighter.Model)
-                            .Concat(fighter.Sprites?.NearImages ?? Enumerable.Empty<string>())
-                            .Concat(fighter.Sprites?.MiddleImages ?? Enumerable.Empty<string>())
-                            .Concat(fighter.Sprites?.FarImages ?? Enumerable.Empty<string>())
+                    data.PlanetSectors.SelectMany(sector =>
+                        sector.GetChildren<Planet>().Select(planet => planet.SpaceCombatImagePath)
                     )
                 )
+                .Concat(data.CapitalShips.SelectMany(ship => ModelPaths(ship.Model)))
+                .Concat(data.Starfighters.SelectMany(fighter => ModelPaths(fighter.Model)))
                 .Where(address => !string.IsNullOrWhiteSpace(address))
                 .Distinct(StringComparer.Ordinal)
                 .ToArray();
@@ -148,8 +133,10 @@ namespace Rebellion.Tests.Content
             static System.Collections.Generic.IEnumerable<string> ModelPaths(ShipModel model) =>
                 model == null
                     ? Enumerable.Empty<string>()
-                    : model
-                        .Paths.Append(model.BillboardImagePath)
+                    : new[] { model.Near, model.Middle, model.Far }
+                        .Where(detail => detail != null)
+                        .SelectMany(detail => detail.SpritePaths.Append(detail.ModelPath))
+                        .Append(model.BillboardImagePath)
                         .Append(model.ConstructionBillboardImagePath);
         }
 
@@ -165,12 +152,13 @@ namespace Rebellion.Tests.Content
                 .ToArray();
             string[] tacticalTypeIDs = data
                 .CapitalShips.Where(ship =>
-                    ship.Model?.Paths.Count > 0 || ship.Model?.BillboardImagePath != null
+                    ship.Model?.GetDetail(0, allowSprites: false) != null
+                    || ship.Model?.BillboardImagePath != null
                 )
                 .Select(ship => ship.TypeID)
                 .Concat(
                     data.Starfighters.Where(fighter =>
-                            fighter.Sprites != null || fighter.Model != null
+                            fighter.Model?.GetDetail(0, allowSprites: true) != null
                         )
                         .Select(fighter => fighter.TypeID)
                 )
@@ -222,7 +210,7 @@ namespace Rebellion.Tests.Content
         [TestCase("EMPEROR_PALPATINE", "FNEMP1")]
         [TestCase("DARTH_VADER", "FNEMP1")]
         [Category("RequiresMedia")]
-        public void OpenActive_ProtectedMainOfficer_RetainsFactionFlagsWithoutBecomingRecruitable(
+        public void OpenActive_ProtectedMainOfficer_IsAssignedAndCannotBetrayOrBeRecruited(
             string officerID,
             string factionID
         )
@@ -233,7 +221,8 @@ namespace Rebellion.Tests.Content
 
             Assert.IsFalse(officer.IsRecruitable);
             Assert.IsFalse(officer.CanBetray);
-            CollectionAssert.AreEqual(new[] { factionID }, officer.RecruitingFactionInstanceIDs);
+            Assert.AreEqual(factionID, officer.OwnerInstanceID);
+            Assert.IsEmpty(officer.RecruitingFactionInstanceIDs);
         }
 
         [Test]

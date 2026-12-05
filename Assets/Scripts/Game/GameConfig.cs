@@ -2196,8 +2196,6 @@ namespace Rebellion.Game
         [PersistableObject]
         public class SpaceCombatConfig
         {
-            public List<string> ClassicFactionIDs { get; set; } = new();
-
             public int WithdrawalDistancePercent { get; set; }
 
             public Dictionary<string, float> DefendedPlanetRetreatRatios { get; set; } =
@@ -2251,7 +2249,6 @@ namespace Rebellion.Game
             public SpaceCombatConfig CreateCopy() =>
                 new SpaceCombatConfig
                 {
-                    ClassicFactionIDs = new(ClassicFactionIDs),
                     WithdrawalDistancePercent = WithdrawalDistancePercent,
                     DefendedPlanetRetreatRatios = new(
                         DefendedPlanetRetreatRatios,

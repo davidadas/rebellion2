@@ -55,7 +55,7 @@ namespace Rebellion.Tests.Tactical
             FactionThemes definition = TacticalTestData.CreateAudioTheme(
                 new SpaceCombatTheme
                 {
-                    Cues = new()
+                    SoundEffects = new()
                     {
                         new()
                         {

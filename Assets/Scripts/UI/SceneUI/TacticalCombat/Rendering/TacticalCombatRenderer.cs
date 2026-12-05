@@ -47,10 +47,6 @@ namespace Rebellion.Tactical.Rendering
         private TacticalCombatImpactEffects _impacts;
         private TacticalCombatNavigationRenderer _navigation;
         private TacticalCombatHolocube _holocube;
-        private readonly Dictionary<Material, Material> _environmentMaterials = new();
-        private readonly Dictionary<string, Texture2D> _environmentTextures = new(
-            StringComparer.Ordinal
-        );
         private ITacticalCombatSceneryRandom _sceneryRandom;
         private TacticalCombatCameraState _cameraState;
         private float _field => _cameraState.Field;
@@ -87,7 +83,7 @@ namespace Rebellion.Tactical.Rendering
         /// <param name="videoSettings">The encounter's video settings, or null to use their authored defaults for isolated presentation.</param>
         /// <param name="replicaPlayback">The connection-owned replica timeline, or null for an authoritative encounter.</param>
         /// <param name="presentation">The shared space combat scenery and effect artwork.</param>
-        /// <param name="battleAppearance">The optional appearance selected by the battle planet.</param>
+        /// <param name="planetImagePath">The optional appearance selected by the battle planet.</param>
         /// <returns>The asynchronous presentation preparation.</returns>
         public Task PrepareAsync(
             TacticalCombatSession session,
@@ -97,7 +93,7 @@ namespace Rebellion.Tactical.Rendering
             UserVideoSettings videoSettings = null,
             ITacticalCombatPresentationTimeline replicaPlayback = null,
             SpaceCombatTheme presentation = null,
-            string battleAppearance = null
+            string planetImagePath = null
         ) =>
             PrepareAsync(
                 session,
@@ -107,7 +103,7 @@ namespace Rebellion.Tactical.Rendering
                 new TacticalCombatRenderSettings(videoSettings ?? new UserVideoSettings()),
                 replicaPlayback,
                 presentation,
-                battleAppearance
+                planetImagePath
             );
 
         /// <summary>
@@ -120,7 +116,7 @@ namespace Rebellion.Tactical.Rendering
         /// <param name="videoSettings">The encounter's captured video options.</param>
         /// <param name="replicaPlayback">The connection-owned replica timeline, or null for an authoritative encounter.</param>
         /// <param name="presentation">The shared space combat scenery and effect artwork.</param>
-        /// <param name="battleAppearance">The optional appearance selected by the battle planet.</param>
+        /// <param name="planetImagePath">The optional appearance selected by the battle planet.</param>
         /// <returns>The asynchronous presentation preparation.</returns>
         public async Task PrepareAsync(
             TacticalCombatSession session,
@@ -130,7 +126,7 @@ namespace Rebellion.Tactical.Rendering
             TacticalCombatRenderSettings videoSettings,
             ITacticalCombatPresentationTimeline replicaPlayback = null,
             SpaceCombatTheme presentation = null,
-            string battleAppearance = null
+            string planetImagePath = null
         )
         {
             if (_battleCamera == null || _modelRoot == null || _fighterShader == null)
@@ -192,10 +188,8 @@ namespace Rebellion.Tactical.Rendering
                 videoSettings.ShowHolocube
             );
             UpdateFieldOfView();
-            PlanetBattleAppearance environment = string.IsNullOrEmpty(battleAppearance)
-                ? null
-                : presentation?.PlanetAppearances.GetValueOrDefault(battleAppearance);
-            PrepareEnvironment(session, environment, assets, videoSettings.ShowPlanet);
+            if (videoSettings.ShowPlanet && !string.IsNullOrWhiteSpace(planetImagePath))
+                PreparePlanet(session, planetImagePath, assets);
             _battleCamera.nearClipPlane = 1;
             foreach (CombatUnit unit in session.Units)
             {
@@ -205,32 +199,17 @@ namespace Rebellion.Tactical.Rendering
                 Visual visual = new Visual(unit, root);
                 _visuals.Add(visual);
                 _visualsByIndex.Add(unit.Index, visual);
-                if (unit.IsFighter)
-                    CreateFighter(visual, assets, session);
-                else if (unit.IsBattleStation)
+                if (unit.IsBattleStation)
                     CreateStation(visual, assets, session.BattleDepth);
-                else if (unit.Unit is CapitalShip { Model.Paths.Count: > 0 } ship)
+                else if (
+                    !await TryCreateShipArtworkAsync(visual, models, assets, cancellationToken)
+                )
                 {
-                    IReadOnlyList<string> paths = ship.Model.Paths;
-                    visual.ModelDetails = new Transform[paths.Count];
-                    for (int index = 0; index < paths.Count; index++)
-                    {
-                        GameObject detail = new GameObject("Detail " + index);
-                        detail.transform.SetParent(root.transform, false);
-                        ContentModelInstance instance = await models.InstantiateAsync(
-                            paths[index],
-                            detail.transform,
-                            cancellationToken
-                        );
-                        _instances.Add(instance);
-                        ApplyEnvironmentTextures(instance.ModelRoot);
-                        instance.ModelRoot.localScale = Vector3.one * ship.Model.Scale;
-                        visual.ModelDetails[index] = detail.transform;
-                        BindTurrets(visual, index, instance.ModelRoot);
-                    }
+                    if (unit.IsFighter)
+                        CreatePlaceholderBillboard(visual, 0.3f);
+                    else
+                        CreateCapitalPlaceholder(visual);
                 }
-                else
-                    CreateCapitalPlaceholder(visual);
                 SetLayer(root.transform, PresentationLayers.TacticalCombat);
                 if (!unit.IsBattleStation && !unit.IsFighter)
                 {
@@ -271,10 +250,6 @@ namespace Rebellion.Tactical.Rendering
             foreach (Material material in _fighterMaterials.Values)
                 Destroy(material);
             _fighterMaterials.Clear();
-            foreach (Material material in _environmentMaterials.Values)
-                Destroy(material);
-            _environmentMaterials.Clear();
-            _environmentTextures.Clear();
             ReleaseTarget();
             if (_billboardMesh != null)
                 Destroy(_billboardMesh);

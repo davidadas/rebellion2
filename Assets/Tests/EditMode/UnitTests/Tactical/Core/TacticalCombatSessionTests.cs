@@ -182,11 +182,10 @@ namespace Rebellion.Tests.Tactical
             }
 
             SpaceCombatTheme theme = SerializationHelper.Deserialize<SpaceCombatTheme>(
-                "<SpaceCombatTheme><Cues><Cue>"
-                    + "<Name>bow-gun</Name><Variants><Clip>test/bow-laser</Clip></Variants>"
-                    + "</Cue><Cue>"
-                    + "<Name>stern-gun</Name><Variants><Clip>test/stern-laser</Clip></Variants>"
-                    + "</Cue></Cues></SpaceCombatTheme>"
+                "<SpaceCombatTheme><SoundEffects>"
+                    + "<Cue Name=\"bow-gun\"><Paths><Path>test/bow-laser</Path></Paths></Cue>"
+                    + "<Cue Name=\"stern-gun\"><Paths><Path>test/stern-laser</Path></Paths></Cue>"
+                    + "</SoundEffects></SpaceCombatTheme>"
             );
             FactionThemes definition = TacticalTestData.CreateAudioTheme(theme);
 
@@ -3566,7 +3565,7 @@ namespace Rebellion.Tests.Tactical
         {
             SpaceCombatTheme theme = new();
             foreach (int id in ids)
-                theme.Cues.Add(
+                theme.SoundEffects.Add(
                     new()
                     {
                         MessageID = id,

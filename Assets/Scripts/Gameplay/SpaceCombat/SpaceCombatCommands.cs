@@ -143,7 +143,7 @@ namespace Rebellion.Gameplay
                     "The saved battle's forces or tactical content are unavailable."
                 );
 
-            _aftermath?.ValidateBattle(roster.Planet);
+            _aftermath?.ValidateBattle(roster);
             TacticalCombatSession session = _tacticalFactory.Resume(battle);
             PublishTacticalEncounter(roster, battle, session);
             _pendingDecision = decision;
@@ -165,8 +165,7 @@ namespace Rebellion.Gameplay
                 throw new InvalidOperationException(
                     "Tactical deployment is unavailable for this encounter."
                 );
-            Planet planet = roster.Planet;
-            _aftermath?.ValidateBattle(planet);
+            _aftermath?.ValidateBattle(roster);
             (ActiveBattle battle, TacticalCombatSession session) = _tacticalFactory.Create(roster);
             PublishTacticalEncounter(roster, battle, session);
             return session;

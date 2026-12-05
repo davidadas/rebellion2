@@ -124,9 +124,10 @@ public sealed class GameDataCatalog
     /// Resolves shared sounds and the selected faction's voices from authoritative content.
     /// </summary>
     /// <param name="factionID">The faction whose voices are used in the encounter.</param>
+    /// <param name="factionIndex">The faction's encounter slot.</param>
     /// <returns>The cues for the encounter's audio scheduler.</returns>
-    internal IReadOnlyList<TacticalCombatCue> GetCombatCues(string factionID) =>
-        CombatAudioThemes.GetCombatCues(factionID);
+    internal IReadOnlyList<TacticalCombatCue> GetCombatCues(string factionID, int factionIndex) =>
+        CombatAudioThemes.GetCombatCues(factionID, factionIndex);
 
     /// <summary>
     /// Verifies component identities, ship-local routes, and effect IDs at the content boundary.
@@ -349,7 +350,6 @@ public sealed class GameDataCatalog
 
             fighter.Model ??= template.Model?.CreateCopy();
             fighter.HyperspaceStagger ??= template.HyperspaceStagger;
-            fighter.Sprites ??= template.Sprites?.CreateCopy();
         }
     }
 

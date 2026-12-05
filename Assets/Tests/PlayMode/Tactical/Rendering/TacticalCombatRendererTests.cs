@@ -41,7 +41,8 @@ namespace Rebellion.Tests.Tactical.Rendering
     [Category("RequiresMedia")]
     public sealed class TacticalCombatRendererTests
     {
-        private const string _battleAppearance = "white-clouded";
+        private const string _planetImagePath =
+            "Pack/Shared/Planets/tactical-background-white-clouded";
 
         private TacticalCombatController controller;
         private TacticalCombatView view;
@@ -588,7 +589,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 models,
                 assets,
                 _themes.GetTheme,
-                _battleAppearance
+                _planetImagePath
             );
             while (!preparation.IsCompleted)
                 yield return null;
@@ -612,16 +613,10 @@ namespace Rebellion.Tests.Tactical.Rendering
                     .Single(item => item.name == "CSEM015")
                     .localPosition
             );
-            Texture2D expectedPaletteTexture = assets.GetSmoothTexture(
-                _presentation.PlanetAppearances[_battleAppearance].TextureOverrides["GUNSHIP.BMP"]
-            );
-            Assert.IsNotNull(expectedPaletteTexture);
-            Assert.That(expectedPaletteTexture.mipmapCount, Is.GreaterThan(1));
-            Assert.IsTrue(
-                view.Renderer.GetComponentsInChildren<MeshRenderer>(true)
-                    .SelectMany(renderer => renderer.sharedMaterials)
-                    .Any(material => ReferenceEquals(material.mainTexture, expectedPaletteTexture))
-            );
+            MeshRenderer planet = view
+                .Renderer.GetComponentsInChildren<MeshRenderer>(true)
+                .Single(item => item.name == "Planet");
+            Assert.AreSame(assets.GetTexture(_planetImagePath), planet.sharedMaterial.mainTexture);
             foreach (
                 CombatUnit unit in encounter.Units.Where(item =>
                     !item.IsFighter && !item.IsBattleStation
@@ -1181,7 +1176,7 @@ namespace Rebellion.Tests.Tactical.Rendering
 
             Assert.AreSame(
                 assets.GetTexture(
-                    ((Starfighter)fighter.Unit).Sprites.MiddleImages[
+                    ((Starfighter)fighter.Unit).Model.Middle.SpritePaths[
                         encounter.GetRequestedGroup(fighter).FighterCategory
                     ]
                 ),
@@ -1209,7 +1204,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 models,
                 assets,
                 _themes.GetTheme,
-                _battleAppearance
+                _planetImagePath
             );
             while (!preparation.IsCompleted)
                 yield return null;
@@ -3173,7 +3168,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 models,
                 assets,
                 _themes.GetTheme,
-                _battleAppearance
+                _planetImagePath
             );
             while (!preparation.IsCompleted)
                 yield return null;
@@ -3282,7 +3277,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 videoSettings,
                 GetReplicaPlayback(encounter),
                 _presentation,
-                _battleAppearance
+                _planetImagePath
             );
             while (!preparation.IsCompleted)
                 yield return null;

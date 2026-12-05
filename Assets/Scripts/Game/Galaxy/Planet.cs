@@ -64,9 +64,9 @@ namespace Rebellion.Game.Galaxy
         public string PlanetIconPath { get; set; }
 
         /// <summary>
-        /// The shared appearance to use when rendering a space battle over this planet.
+        /// The image of this planet displayed in space combat.
         /// </summary>
-        public string BattleAppearance { get; set; }
+        public string SpaceCombatImagePath { get; set; }
         public string EncyclopediaImagePath { get; set; }
         public List<EncyclopediaEntryStat> EncyclopediaStats { get; set; } =
             new List<EncyclopediaEntryStat>();
@@ -186,7 +186,7 @@ namespace Rebellion.Game.Galaxy
             copy.PositionX = PositionX;
             copy.PositionY = PositionY;
             copy.PlanetIconPath = PlanetIconPath;
-            copy.BattleAppearance = BattleAppearance;
+            copy.SpaceCombatImagePath = SpaceCombatImagePath;
             ((IEncyclopediaSource)this).CopyEncyclopediaStateTo(copy);
             copy.IsUnexploredView = IsUnexploredView;
             copy.IsDestroyed = IsDestroyed;
