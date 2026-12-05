@@ -443,6 +443,8 @@ namespace Rebellion.Game.Combat
         /// <summary>
         /// Gets installed mounts in authored order within one facing.
         /// </summary>
+        /// <param name="arc">The ship-relative direction.</param>
+        /// <returns>The mounts facing that direction, in authored order.</returns>
         internal IReadOnlyList<Hardpoint> GetHardpointsFacing(TacticalWeaponArc arc)
         {
             EnsureWeaponLayout();
@@ -451,6 +453,9 @@ namespace Rebellion.Game.Combat
                 : Array.Empty<Hardpoint>();
         }
 
+        /// <summary>
+        /// Binds saved charge pools to the detached unit's current hardpoint groups.
+        /// </summary>
         private void EnsureWeaponLayout()
         {
             if (_hardpointsByArc != null)
@@ -552,6 +557,13 @@ namespace Rebellion.Game.Combat
             _hardpointsByArc = facings;
         }
 
+        /// <summary>
+        /// Builds a single battery mount for a squadron's combined weapon rating.
+        /// </summary>
+        /// <param name="type">The weapon type to include.</param>
+        /// <param name="damage">The total damage for a full squadron.</param>
+        /// <param name="range">The squadron's weapon range.</param>
+        /// <returns>The mount for the squadron battery.</returns>
         private static Hardpoint CreateSquadronMount(
             HardpointWeaponType type,
             int damage,
@@ -568,19 +580,42 @@ namespace Rebellion.Game.Combat
                 },
             };
 
+        /// <summary>
+        /// Gets the mounts powered by one charge pool.
+        /// </summary>
+        /// <param name="battery">The charge-powered group's index.</param>
+        /// <returns>The group's mounts in authored order.</returns>
         internal IReadOnlyList<Hardpoint> GetBatteryMounts(int battery) =>
             _batteries[battery].Mounts;
 
+        /// <summary>
+        /// Gets the direction used to score the group's battery.
+        /// </summary>
+        /// <param name="battery">The charge-powered group's index.</param>
+        /// <returns>The direction of the group's first mount or its empty facing.</returns>
         internal TacticalWeaponArc GetBatteryFacing(int battery) => _batteries[battery].Facing;
 
+        /// <summary>
+        /// Checks whether this direction participates in the group's charge pool.
+        /// </summary>
+        /// <param name="battery">The charge-powered group's index.</param>
+        /// <param name="arc">The ship-relative direction.</param>
+        /// <returns>Whether the group tracks charge for that direction.</returns>
         internal bool BatteryCoversFacing(int battery, TacticalWeaponArc arc) =>
             (_batteries[battery].FacingMask & (1 << (int)arc)) != 0;
 
+        /// <summary>
+        /// Checks whether the group can fire or has recovered from disruption.
+        /// </summary>
+        /// <param name="battery">The charge-powered group's index.</param>
+        /// <returns>Whether the group's charge pool is ready.</returns>
         internal bool IsBatteryReady(int battery) => _batteries[battery].Ready;
 
         /// <summary>
         /// Checks whether any group installed in this facing can fire.
         /// </summary>
+        /// <param name="arc">The ship-relative direction.</param>
+        /// <returns>Whether at least one group scored in this direction is ready.</returns>
         public bool IsBatteryReady(TacticalWeaponArc arc)
         {
             for (int index = 0; index < BatteryCount; index++)
@@ -671,21 +706,43 @@ namespace Rebellion.Game.Combat
             return _weaponTimers is { } timers ? timers : Array.Empty<WeaponTimer>();
         }
 
+        /// <summary>
+        /// Gets the next group at a given position in the recharge queue.
+        /// </summary>
+        /// <param name="index">The zero-based queue position.</param>
+        /// <returns>The group's battery index.</returns>
         internal int GetQueuedBattery(int index) => _batteryRechargeOrder[index];
 
+        /// <summary>
+        /// Updates the charge and readiness of one firing group.
+        /// </summary>
+        /// <param name="battery">The charge-powered group's index.</param>
+        /// <param name="charge">The group's remaining charge.</param>
+        /// <param name="ready">Whether the group can fire.</param>
         internal void SetBatteryCharge(int battery, float charge, bool ready = false)
         {
             _batteries[battery].Charge = charge;
             _batteries[battery].Ready = ready;
         }
 
+        /// <summary>
+        /// Removes a group from the recharge queue.
+        /// </summary>
+        /// <param name="index">The zero-based queue position.</param>
         internal void RemoveQueuedBattery(int index) => _batteryRechargeOrder.RemoveAt(index);
 
+        /// <summary>
+        /// Gets the charge stored by a single group.
+        /// </summary>
+        /// <param name="battery">The charge-powered group's index.</param>
+        /// <returns>The current charge.</returns>
         internal float GetBatteryCharge(int battery) => _batteries[battery].Charge;
 
         /// <summary>
         /// Gets the total charge stored by groups facing in this direction.
         /// </summary>
+        /// <param name="arc">The ship-relative direction.</param>
+        /// <returns>The sum of the matching charge pools.</returns>
         public float GetBatteryCharge(TacticalWeaponArc arc)
         {
             float total = 0;
@@ -695,6 +752,11 @@ namespace Rebellion.Game.Combat
             return total;
         }
 
+        /// <summary>
+        /// Computes a group's full charge from its weapon ratings.
+        /// </summary>
+        /// <param name="battery">The charge-powered group's index.</param>
+        /// <returns>The amount of charge the group can store.</returns>
         internal float GetBatteryCapacity(int battery) =>
             (float)(
                 GetBatteryWeaponStrength(battery, HardpointWeaponType.LaserCannon)
@@ -705,6 +767,8 @@ namespace Rebellion.Game.Combat
         /// <summary>
         /// Gets the combined recharge capacity of groups in this facing.
         /// </summary>
+        /// <param name="arc">The ship-relative direction.</param>
+        /// <returns>The sum of the matching groups' charge capacities.</returns>
         public float GetBatteryCapacity(TacticalWeaponArc arc)
         {
             float total = 0;
@@ -714,9 +778,21 @@ namespace Rebellion.Game.Combat
             return total;
         }
 
+        /// <summary>
+        /// Totals the volley ratings of one weapon type in the group.
+        /// </summary>
+        /// <param name="battery">The charge-powered group's index.</param>
+        /// <param name="type">The weapon type to include.</param>
+        /// <returns>The matching volley damage.</returns>
         internal double GetBatteryWeaponStrength(int battery, HardpointWeaponType type) =>
             SumWeaponStrength(GetBatteryMounts(battery), type, batteryOnly: true);
 
+        /// <summary>
+        /// Gets the longest range of one weapon type in the group.
+        /// </summary>
+        /// <param name="battery">The charge-powered group's index.</param>
+        /// <param name="type">The weapon type to include.</param>
+        /// <returns>The maximum range, or zero for an absent weapon.</returns>
         internal float GetBatteryWeaponRange(int battery, HardpointWeaponType type) =>
             MaxWeaponRange(GetBatteryMounts(battery), type, batteryOnly: true);
 
@@ -758,12 +834,26 @@ namespace Rebellion.Game.Combat
         internal float GetBatteryWeaponRange(TacticalWeaponArc arc, HardpointWeaponType weapon) =>
             GetWeaponRange(arc, weapon, batteryOnly: true);
 
+        /// <summary>
+        /// Totals weapon ratings across the mounts facing one direction.
+        /// </summary>
+        /// <param name="arc">The ship-relative direction.</param>
+        /// <param name="type">The weapon type to include.</param>
+        /// <param name="batteryOnly">Whether to include only charge-powered weapons.</param>
+        /// <returns>The combined volley damage of the matching mounts.</returns>
         private double GetWeaponStrength(
             TacticalWeaponArc arc,
             HardpointWeaponType type,
             bool batteryOnly
         ) => SumWeaponStrength(GetHardpointsFacing(arc), type, batteryOnly);
 
+        /// <summary>
+        /// Adds the volley damage of matching weapons.
+        /// </summary>
+        /// <param name="mounts">The mounts to inspect.</param>
+        /// <param name="type">The weapon type to include.</param>
+        /// <param name="batteryOnly">Whether to include only charge-powered weapons.</param>
+        /// <returns>The total damage before applying combat modifiers.</returns>
         private static double SumWeaponStrength(
             IReadOnlyList<Hardpoint> mounts,
             HardpointWeaponType type,
@@ -781,12 +871,26 @@ namespace Rebellion.Game.Combat
             return strength;
         }
 
+        /// <summary>
+        /// Gets the longest matching weapon range in one direction.
+        /// </summary>
+        /// <param name="arc">The ship-relative direction.</param>
+        /// <param name="type">The weapon type to include.</param>
+        /// <param name="batteryOnly">Whether to include only charge-powered weapons.</param>
+        /// <returns>The maximum range, or zero for an absent weapon.</returns>
         private float GetWeaponRange(
             TacticalWeaponArc arc,
             HardpointWeaponType type,
             bool batteryOnly
         ) => MaxWeaponRange(GetHardpointsFacing(arc), type, batteryOnly);
 
+        /// <summary>
+        /// Finds the longest range of the matching mounts.
+        /// </summary>
+        /// <param name="mounts">The mounts to inspect.</param>
+        /// <param name="type">The weapon type to include.</param>
+        /// <param name="batteryOnly">Whether to include only charge-powered weapons.</param>
+        /// <returns>The maximum range, or zero for an absent weapon.</returns>
         private static float MaxWeaponRange(
             IReadOnlyList<Hardpoint> mounts,
             HardpointWeaponType type,
@@ -807,6 +911,8 @@ namespace Rebellion.Game.Combat
         /// <summary>
         /// Discharges the matching weapon lane on groups in the specified facing.
         /// </summary>
+        /// <param name="arc">The ship-relative direction.</param>
+        /// <param name="weapon">The weapon type to include.</param>
         public void DischargeBattery(TacticalWeaponArc arc, HardpointWeaponType weapon)
         {
             for (int index = 0; index < BatteryCount; index++)
@@ -814,6 +920,11 @@ namespace Rebellion.Game.Combat
                     DischargeBattery(index, GetBatteryWeaponStrength(index, weapon));
         }
 
+        /// <summary>
+        /// Spends charge for the current volley and queues the group to recharge.
+        /// </summary>
+        /// <param name="battery">The charge-powered group's index.</param>
+        /// <param name="strength">The volley rating to deduct from the charge pool.</param>
         internal void DischargeBattery(int battery, double strength)
         {
             SetBatteryCharge(battery, (float)((double)GetBatteryCharge(battery) - strength));
@@ -823,6 +934,7 @@ namespace Rebellion.Game.Combat
         /// <summary>
         /// Clears groups in the selected facing after a weapon-system disruption.
         /// </summary>
+        /// <param name="arc">The ship-relative direction.</param>
         public void ClearBattery(TacticalWeaponArc arc)
         {
             for (int index = 0; index < BatteryCount; index++)
@@ -830,12 +942,20 @@ namespace Rebellion.Game.Combat
                     ClearBattery(index);
         }
 
+        /// <summary>
+        /// Disrupts a group's charge and queues it to recover.
+        /// </summary>
+        /// <param name="battery">The charge-powered group's index.</param>
         internal void ClearBattery(int battery)
         {
             SetBatteryCharge(battery, 0);
             QueueRecharge(battery);
         }
 
+        /// <summary>
+        /// Adds a charge pool to the end of the recharge queue if needed.
+        /// </summary>
+        /// <param name="battery">The charge-powered group's index.</param>
         private void QueueRecharge(int battery)
         {
             if (!_batteryRechargeOrder.Contains(battery))
@@ -1055,6 +1175,8 @@ namespace Rebellion.Game.Combat
         /// <summary>
         /// Restores component damage and the exact damage to each installed drive.
         /// </summary>
+        /// <param name="damage">Damage indexed by ship system.</param>
+        /// <param name="driveDamage">Damage indexed by installed hyperdrive slot.</param>
         internal void RestoreComponentDamage(uint[] damage, int[] driveDamage)
         {
             ComponentDamage.HyperdriveDamage = driveDamage;

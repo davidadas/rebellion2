@@ -7,7 +7,7 @@ namespace Rebellion.Tests.Tactical
     public sealed class TacticalCombatEndingTests
     {
         [Test]
-        public void RestoreRemainingMilliseconds_ResumesTheEndingWithoutRecapturingTheForces()
+        public void RestoreRemainingMilliseconds_SavedEnding_ResumesWithoutRecapturingForces()
         {
             TacticalCombatEnding first = new();
             Assert.IsTrue(first.TryBegin(Force(1), Force(0), false, false));
