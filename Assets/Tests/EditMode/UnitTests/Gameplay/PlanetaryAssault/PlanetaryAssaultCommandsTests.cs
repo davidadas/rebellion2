@@ -390,6 +390,74 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void TryExecute_DetectedByLandedTroops_CapturesOfficerWithViableRetreat()
+        {
+            GameRoot game = CreateGame();
+            (Planet planet, _) = CreatePlanet(game, "target", "alliance");
+            CreatePlanet(game, "refuge", "alliance");
+            Officer officer = AddDefendingOfficer(game, planet);
+            Fleet fleet = AddAssaultFleet(game, planet, "empire", regimentCount: 1);
+            ConfigureOfficerEncounter(game, evasionProbability: 0);
+
+            List<GameResult> results = ExecuteAssaultWithOwnershipReactions(game, fleet, planet);
+
+            Regiment landedTroop = planet.GetChildren<Regiment>().Single();
+            OfficerCaptureStateResult capture = results
+                .OfType<OfficerCaptureStateResult>()
+                .Single();
+            Assert.AreSame(officer, capture.TargetOfficer);
+            Assert.AreSame(landedTroop, capture.CapturingUnit);
+            Assert.IsTrue(officer.IsCaptured);
+            Assert.AreSame(planet, officer.GetParent());
+            Assert.IsNull(officer.Movement);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void TryExecute_EvadesInterception_OnlyMinorOfficerCanDieFromInjury(bool isMain)
+        {
+            GameRoot game = CreateGame();
+            (Planet planet, _) = CreatePlanet(game, "target", "alliance");
+            (Planet refuge, _) = CreatePlanet(game, "refuge", "alliance");
+            refuge.PositionX = 1000;
+            Officer officer = AddDefendingOfficer(game, planet);
+            officer.IsMain = isMain;
+            Fleet fleet = AddAssaultFleet(game, planet, "empire", regimentCount: 1);
+            ConfigureOfficerEncounter(game, evasionProbability: 100);
+            game.Config.Assassination.KillProbability = 100;
+
+            List<GameResult> results = ExecuteAssaultWithOwnershipReactions(game, fleet, planet);
+
+            Assert.IsTrue(
+                results.OfType<OfficerInjuredResult>().Any(result => result.Officer == officer)
+            );
+            Assert.AreEqual(!isMain, officer.IsKilled);
+            Assert.IsFalse(officer.IsCaptured);
+            Assert.AreSame(isMain ? refuge : planet, officer.GetParent());
+        }
+
+        [Test]
+        public void TryExecute_OfficerHasNoRetreat_RollsInjuryBeforeCapture()
+        {
+            GameRoot game = CreateGame();
+            (Planet planet, _) = CreatePlanet(game, "target", "alliance");
+            Officer officer = AddDefendingOfficer(game, planet);
+            Fleet fleet = AddAssaultFleet(game, planet, "empire", regimentCount: 1);
+            ConfigureOfficerEncounter(game, evasionProbability: 100);
+
+            List<GameResult> results = ExecuteAssaultWithOwnershipReactions(game, fleet, planet);
+
+            OfficerInjuredResult injury = results.OfType<OfficerInjuredResult>().Single();
+            OfficerCaptureStateResult capture = results
+                .OfType<OfficerCaptureStateResult>()
+                .Single();
+            Assert.AreSame(officer, injury.Officer);
+            Assert.AreSame(officer, capture.TargetOfficer);
+            Assert.Less(results.IndexOf(injury), results.IndexOf(capture));
+            Assert.IsTrue(officer.IsCaptured);
+        }
+
+        [Test]
         public void TryExecute_AttackersDestroyed_DoesNotCapturePlanet()
         {
             GameRoot game = CreateGame();
@@ -465,6 +533,60 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreSame(result, publishedResults[0]);
             Assert.IsTrue(publishedResults.OfType<PlanetGarrisonChangedResult>().Any());
             Assert.Contains(result.OwnershipChange, publishedResults.ToList());
+        }
+
+        /// <summary>
+        /// Stations an active defending officer at the target planet.
+        /// </summary>
+        /// <param name="game">The game receiving the officer.</param>
+        /// <param name="planet">The planet where the officer is stationed.</param>
+        /// <returns>The stationed officer.</returns>
+        private static Officer AddDefendingOfficer(GameRoot game, Planet planet)
+        {
+            Officer officer = EntityFactory.CreateOfficer("defending-officer", "alliance");
+            officer.IsMain = true;
+            game.AttachNode(officer, planet);
+            return officer;
+        }
+
+        /// <summary>
+        /// Configures guaranteed detection and injury with a controlled evasion chance.
+        /// </summary>
+        /// <param name="game">The game whose encounter rules are configured.</param>
+        /// <param name="evasionProbability">The chance to evade a detector.</param>
+        private static void ConfigureOfficerEncounter(GameRoot game, int evasionProbability)
+        {
+            game.Config.ProbabilityTables.Mission.Foil = new Dictionary<int, int>
+            {
+                { -1000, 100 },
+            };
+            game.Config.ProbabilityTables.Mission.Evasion = new Dictionary<int, int>
+            {
+                { -1000, evasionProbability },
+            };
+            game.Config.DuelResolution.MinimumInjuryChance = 100;
+            game.Config.Assassination.KillProbability = 0;
+        }
+
+        /// <summary>
+        /// Executes an assault and delivers the resulting ownership change to its observers.
+        /// </summary>
+        /// <param name="game">The game containing the battle.</param>
+        /// <param name="fleet">The fleet performing the assault.</param>
+        /// <param name="planet">The assault target.</param>
+        /// <returns>The assault results and their reactions.</returns>
+        private List<GameResult> ExecuteAssaultWithOwnershipReactions(
+            GameRoot game,
+            Fleet fleet,
+            Planet planet
+        )
+        {
+            GameResultBus bus = new();
+            PlanetaryAssaultCommands commands = MakePlanetaryAssault(game, new SequenceRNG(), bus);
+            List<GameResult> settledResults = null;
+            commands.ResultsProduced += batch => settledResults = bus.Publish(batch);
+            Assert.IsTrue(commands.TryExecute(new[] { fleet }, planet).Success);
+            return settledResults;
         }
 
         /// <summary>

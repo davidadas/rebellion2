@@ -238,11 +238,13 @@ public static class FinderWindowProjector
         List<FinderWindowTabRenderData> result = new List<FinderWindowTabRenderData>(source.Count);
         for (int i = 0; i < source.Count; i++)
         {
-            FinderWindowTab tab = source[i];
             result.Add(
-                new FinderWindowTabRenderData(
-                    GetTabTexture(uiContext, playerTheme, tab, i == activeTab),
-                    GetTabTexture(uiContext, playerTheme, tab, true)
+                CreateTab(
+                    playerTheme,
+                    source[i],
+                    i == activeTab,
+                    id => GetFinderTheme(uiContext, id),
+                    path => GetTexture(uiContext, path)
                 )
             );
         }
@@ -401,39 +403,35 @@ public static class FinderWindowProjector
     }
 
     /// <summary>
-    /// Resolves one Finder tab texture for a requested state.
+    /// Projects a Finder tab's artwork and position relative to its mode-specific slot.
     /// </summary>
-    /// <param name="uiContext">The current presentation context.</param>
     /// <param name="playerTheme">The player Finder theme.</param>
     /// <param name="tab">The represented Finder tab.</param>
-    /// <param name="active">Whether the active or pressed texture is requested.</param>
-    /// <returns>The resolved tab texture, or null.</returns>
-    private static Texture GetTabTexture(
-        UIContext uiContext,
+    /// <param name="active">Whether the tab is selected.</param>
+    /// <param name="getTheme">Resolves the Finder theme for a faction.</param>
+    /// <param name="getTexture">Resolves artwork addresses.</param>
+    /// <returns>The tab's immutable presentation.</returns>
+    public static FinderWindowTabRenderData CreateTab(
         FinderWindowTheme playerTheme,
         FinderWindowTab tab,
-        bool active
+        bool active,
+        Func<string, FinderWindowTheme> getTheme,
+        Func<string, Texture2D> getTexture
     )
     {
-        if (tab?.IsNeutral == true)
-            return GetTexture(uiContext, playerTheme?.NeutralSystemsButton?.GetImagePath(active));
-
-        if (tab?.IsUnexplored == true)
-            return GetTexture(
-                uiContext,
-                playerTheme?.UnexploredSystemsButton?.GetImagePath(active)
-            );
-
-        if (!string.IsNullOrEmpty(tab?.FactionInstanceId))
+        WindowButtonImageTheme button = tab switch
         {
-            FinderWindowTheme factionTheme = GetFinderTheme(uiContext, tab.FactionInstanceId);
-            return GetTexture(
-                uiContext,
-                (factionTheme?.SystemsButton ?? playerTheme?.SystemsButton)?.GetImagePath(active)
-            );
-        }
-
-        return GetTexture(uiContext, playerTheme?.AllSystemsButton?.GetImagePath(active));
+            { IsNeutral: true } => playerTheme?.NeutralSystemsButton,
+            { IsUnexplored: true } => playerTheme?.UnexploredSystemsButton,
+            { FactionInstanceId: { Length: > 0 } faction } => getTheme(faction)?.SystemsButton
+                ?? playerTheme?.SystemsButton,
+            _ => playerTheme?.AllSystemsButton,
+        };
+        return new FinderWindowTabRenderData(
+            getTexture(button?.GetImagePath(active)),
+            getTexture(button?.DownImagePath),
+            GetSourceRect(button?.SourceLayout)?.position ?? Vector2Int.zero
+        );
     }
 
     /// <summary>

@@ -59,6 +59,7 @@ namespace Rebellion.Game.Results
         None,
         PopularSupport,
         GarrisonRemoved,
+        Assault,
     }
 
     #endregion

@@ -16,7 +16,12 @@ internal static class GameplayArtworkLayout
     internal static IReadOnlyList<GameplayArtworkLayer> GetUnitOrder(IGameEntity unit) =>
         GameplayArtworkOrder.Resolve(
             unit?.ArtworkLayerOrder,
-            unit is CapitalShip or Starfighter ? GameplayArtworkOrder.ShipDefault : null
+            unit switch
+            {
+                Officer => GameplayArtworkOrder.OfficerDefault,
+                CapitalShip or Starfighter => GameplayArtworkOrder.ShipDefault,
+                _ => null,
+            }
         );
 
     /// <summary>

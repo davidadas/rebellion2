@@ -22,6 +22,9 @@ public sealed class EncyclopediaIndexPanelView : MonoBehaviour
     [SerializeField]
     private RawImage[] tabImageSlots = Array.Empty<RawImage>();
 
+    [SerializeField, HideInInspector]
+    private Vector2Int[] authoredTabPositions = Array.Empty<Vector2Int>();
+
     [SerializeField]
     private Button[] tabButtons = Array.Empty<Button>();
 
@@ -288,7 +291,7 @@ public sealed class EncyclopediaIndexPanelView : MonoBehaviour
     }
 
     /// <summary>
-    /// Renders faction-resolved artwork for each database tab.
+    /// Renders faction-resolved artwork relative to the authored tab positions retained by window copies.
     /// </summary>
     /// <param name="data">The index-panel presentation to render.</param>
     private void RenderTabs(EncyclopediaWindowIndexRenderData data)
@@ -300,10 +303,18 @@ public sealed class EncyclopediaIndexPanelView : MonoBehaviour
             );
         }
 
+        if (authoredTabPositions?.Length != tabImageSlots.Length)
+            authoredTabPositions = Array.ConvertAll(
+                tabImageSlots,
+                image => UILayout.GetSourceRect(image.rectTransform).position
+            );
+
         for (int i = 0; i < data.Tabs.Count; i++)
         {
             RawImage image = tabImageSlots[i];
             EncyclopediaTabRenderData tab = data.Tabs[i];
+            Vector2Int position = authoredTabPositions[i] + tab.Offset;
+            UILayout.SetSourcePosition(image.rectTransform, position.x, position.y);
             Texture texture = tab.Texture;
             UILayout.SetImageTexture(image, texture);
             image.raycastTarget = texture != null;

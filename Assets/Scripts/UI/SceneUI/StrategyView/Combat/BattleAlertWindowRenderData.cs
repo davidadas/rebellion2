@@ -39,7 +39,7 @@ internal enum BattleResultPanel
 /// <summary>
 /// Identifies a unit category available in a completed battle result.
 /// </summary>
-internal enum BattleResultCategory
+public enum BattleResultCategory
 {
     CapitalShips,
     Starfighters,

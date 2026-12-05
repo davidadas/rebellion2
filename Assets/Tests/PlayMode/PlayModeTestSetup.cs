@@ -4,30 +4,30 @@ using UnityEngine;
 namespace Rebellion.Tests
 {
     /// <summary>
-    /// Requires the runtime loop and shares the existing test logging policy with Play Mode tests.
+    /// Applies the shared test output settings to Play Mode tests.
     /// </summary>
     [SetUpFixture]
     public sealed class PlayModeTestSetup
     {
-        private readonly QuietGameLoggerSetup _logging = new();
+        private readonly QuietTestOutputSetup _output = new();
 
         /// <summary>
-        /// Verifies runtime test execution before suppressing routine gameplay logs.
+        /// Verifies runtime test execution before suppressing test output.
         /// </summary>
         [OneTimeSetUp]
         public void SetUp()
         {
             Assert.IsTrue(Application.isPlaying, "Runtime interaction tests require Play Mode.");
-            _logging.SuppressRoutineGameLogging();
+            _output.SuppressOutput();
         }
 
         /// <summary>
-        /// Restores the logging level after every runtime fixture completes.
+        /// Restores audio output and logging after the runtime fixtures complete.
         /// </summary>
         [OneTimeTearDown]
         public void TearDown()
         {
-            _logging.RestoreGameLogging();
+            _output.RestoreOutput();
         }
     }
 }
