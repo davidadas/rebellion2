@@ -53,6 +53,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                 session.CaptureBriefingState = null;
             };
         }
+
         /// <summary>
         /// Creates notification sequencing for the explicitly selected player faction.
         /// </summary>

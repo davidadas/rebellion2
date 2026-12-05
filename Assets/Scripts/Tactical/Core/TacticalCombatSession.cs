@@ -78,7 +78,10 @@ namespace Rebellion.Tactical
         public float BattleDepth { get; }
         public TacticalCombatNavigation Navigation { get; }
         public TacticalCombatAudio Audio { get; }
-        internal event Action<float, TacticalCombatBattleStation.AttackReadiness> BriefingFrameAdvanced;
+        internal event Action<
+            float,
+            TacticalCombatBattleStation.AttackReadiness
+        > BriefingFrameAdvanced;
         internal Func<ActiveBattle.BriefingState> CaptureBriefingState { private get; set; }
         internal ActiveBattle.BriefingState RestoredBriefing => _battle?.Resume?.Briefing;
         public TacticalCombatSelection Selection { get; }

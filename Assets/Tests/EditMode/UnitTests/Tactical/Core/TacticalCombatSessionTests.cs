@@ -11,9 +11,9 @@ using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.Tactical;
 using Rebellion.UI;
+using Rebellion.UI.SceneUI.TacticalCombat;
 using Rebellion.Util.Random;
 using TacticalCombatPlanner = global::Rebellion.AI.Tactical.TacticalCombatPlanner;
-using Rebellion.UI.SceneUI.TacticalCombat;
 
 namespace Rebellion.Tests.Tactical
 {
