@@ -22,6 +22,7 @@ namespace Rebellion.Tests.Tactical
             };
             Hardpoint mount = new()
             {
+                GroupIndex = 0,
                 Weapon = new()
                 {
                     WeaponType = HardpointWeaponType.Turbolaser,
@@ -34,7 +35,7 @@ namespace Rebellion.Tests.Tactical
 
             first.ApplyHullLoss(20);
             TacticalCombatDamage.ApplyComponentEvent(first, TacticalShipSystem.Engines, false);
-            first.GetBatteryHardpoints(TacticalWeaponArc.Forward)[0].Weapon.Projectile.Damage = 5;
+            first.GetHardpointsFacing(TacticalWeaponArc.Forward)[0].Weapon.Projectile.Damage = 5;
 
             Assert.AreEqual(100, second.Hull);
             Assert.AreEqual(0, second.GetDamage(TacticalShipSystem.Engines));
@@ -42,7 +43,7 @@ namespace Rebellion.Tests.Tactical
             Assert.AreEqual(40, mount.Weapon.Projectile.Damage);
             Assert.AreEqual(
                 40,
-                second.GetBatteryHardpoints(TacticalWeaponArc.Forward)[0].Weapon.Projectile.Damage
+                second.GetHardpointsFacing(TacticalWeaponArc.Forward)[0].Weapon.Projectile.Damage
             );
         }
 
@@ -75,20 +76,16 @@ namespace Rebellion.Tests.Tactical
             Assert.AreEqual(expected, unit.HasHyperdrive);
         }
 
-        [TestCase("custom-ship", 0, null, 3.60000014f)]
-        [TestCase("custom-ship", 21, null, 3.60000014f)]
-        [TestCase("CSEM014", 21, 38f, 19f)]
-        [TestCase("CSEM014", 37, 38f, 19f)]
+        [TestCase("custom-ship", null, 3.60000014f)]
+        [TestCase("CSEM014", 38f, 19f)]
         public void InitializeUnit_ShipMovementCollision_UsesAuthoredOrDefaultCylinder(
             string typeID,
-            int presentationIndex,
             float? diameter,
             float expectedRadius
         )
         {
             CapitalShip ship = CreateShip();
             ship.TypeID = typeID;
-            ship.Model = new() { PresentationIndex = presentationIndex };
             ship.Bounds = new() { Size = new Vector3(40, 50, 60) };
             if (diameter.HasValue)
                 ship.MovementCollision = new() { Cylinder = new() { Diameter = diameter.Value } };
@@ -118,7 +115,7 @@ namespace Rebellion.Tests.Tactical
         {
             CapitalShip ship = CreateShip();
             ship.TypeID = "CSEM014";
-            ship.ApplyLegacyTurnRate(0.0523598827f);
+            ship.TurnTimeSeconds = new() { Yaw = 2 * System.Math.PI / 0.0523598827f };
             CombatUnit unit = TacticalCombatDeployment.CreateUnit(ship, CombatSide.Attacker, 1);
 
             Assert.AreEqual(0.0523598827f, unit.MaximumTurnRate);

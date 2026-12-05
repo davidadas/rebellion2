@@ -29,11 +29,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                 && _session.Selection.Group != null
             )
                 _view.SetFighterInspection(
-                    _inspection.ReadFighters(
-                        _session.Selection.Group,
-                        _session.Selection.Category,
-                        _session.GetSide(_session.PlayerSide).FactionIndex
-                    )
+                    _inspection.ReadFighters(_session.Selection.Group, _session.Selection.Category)
                 );
             _view.SetDiagram(_hud.DiagramKey);
             _view.SetStationCharge(_stationControlsVisible, _session.BattleStation?.Charge ?? 0);

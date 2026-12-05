@@ -165,7 +165,7 @@ namespace Rebellion.Tactical
                 && PendingAttackRunMovie == null
                 && _scheduler.Progress >= ActiveBattle.ClockState.InitialSystemTime
             )
-                AdvanceIndependentWeapons(elapsedMilliseconds);
+                AdvanceTimedWeapons(elapsedMilliseconds);
         }
 
         /// <summary>

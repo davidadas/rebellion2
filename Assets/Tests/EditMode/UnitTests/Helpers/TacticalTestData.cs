@@ -130,13 +130,13 @@ internal static class TacticalTestData
         CapitalShip ship = CreateCapital(typeID);
         ship.Bounds = new ComponentBounds { Size = Vector3.Zero };
         ship.MovementCollision = new();
-        ship.Model = new ShipModel
-        {
-            Scale = 0,
-            PresentationIndex = typeID == StationTypeID ? 21 : 0,
-        };
+        ship.Model = new ShipModel { Scale = 0 };
         if (typeID != StationTypeID)
-            ship.ApplyLegacyDriveRating(2);
+            ship.Hyperdrives = new Hyperdrive[]
+            {
+                new() { Rating = 1 },
+                new() { Rating = 2 },
+            };
         return ship;
     }
 
@@ -149,7 +149,7 @@ internal static class TacticalTestData
         new()
         {
             TypeID = typeID,
-            TacticalFormationSlot = typeID == "SFEM02" ? 2 : 0,
+            FormationOrder = typeID == "SFEM02" ? 2 : 0,
             BackupHyperdrive = 0,
             MaxSquadronSize = 6,
             CurrentSquadronSize = 6,

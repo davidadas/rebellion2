@@ -84,367 +84,111 @@ namespace Rebellion.Game.Units
         [PersistableMember(Name = nameof(DamageControl))]
         private int _damageControl;
 
-        private int _maxShieldStrength;
-
-        [PersistableMember(Name = nameof(MaxShieldStrength))]
-        [SuppressMessage("Roslynator", "RCS1213", Justification = "Used by the game serializer.")]
-        private int? LegacyMaxShieldStrength
-        {
-            get => ShieldGenerator == null ? _maxShieldStrength : null;
-            set => _maxShieldStrength = value.GetValueOrDefault();
-        }
-
-        private int _shieldRechargeRate;
-
-        [PersistableMember(Name = nameof(ShieldRechargeRate))]
-        [SuppressMessage("Roslynator", "RCS1213", Justification = "Used by the game serializer.")]
-        private int? LegacyShieldRechargeRate
-        {
-            get => ShieldGenerator == null ? _shieldRechargeRate : null;
-            set => _shieldRechargeRate = value.GetValueOrDefault();
-        }
-
-        // Installed equipment.
         private List<ShipComponent> _components = new();
-        private bool _hasAuthoredComponents;
-        private bool _hasAuthoredHyperdrives;
-        private int _legacyDriveComponents;
+        private CapitalShipSystemDamage _systemDamage = new();
+        private Hyperdrive[] _driveSlots;
 
-        [PersistableMember(Name = nameof(Hyperdrive))]
-        [PersistableIgnore]
-        [SuppressMessage(
-            "Roslynator",
-            "RCS1213",
-            Justification = "Reads older ship content and saves."
-        )]
-        private int? LegacyHyperdrive
+        public CapitalShipSystemDamage SystemDamage
         {
-            get => null;
-            set => ReadLegacyDriveRating(0, value);
+            get
+            {
+                _systemDamage?.BindDrives(GetDriveSlots());
+                return _systemDamage;
+            }
+            set => _systemDamage = value;
         }
-
-        [PersistableMember(Name = "BackupHyperdrive")]
-        [PersistableIgnore]
-        [SuppressMessage(
-            "Roslynator",
-            "RCS1213",
-            Justification = "Reads older ship content and saves."
-        )]
-        private int? LegacyBackupHyperdrive
-        {
-            get => null;
-            set => ReadLegacyDriveRating(1, value);
-        }
-
-        [PersistableMember(Name = "PrimaryDrive")]
-        [PersistableIgnore]
-        [SuppressMessage(
-            "Roslynator",
-            "RCS1213",
-            Justification = "Reads older ship content and saves."
-        )]
-        private Hyperdrive LegacyPrimaryDrive
-        {
-            get => null;
-            set => ReadLegacyDriveComponent(0, value);
-        }
-
-        [PersistableMember(Name = "BackupDrive")]
-        [PersistableIgnore]
-        [SuppressMessage(
-            "Roslynator",
-            "RCS1213",
-            Justification = "Reads older ship content and saves."
-        )]
-        private Hyperdrive LegacyBackupDrive
-        {
-            get => null;
-            set => ReadLegacyDriveComponent(1, value);
-        }
-
-        [PersistableMember(Name = nameof(HyperdriveCount))]
-        private int? _hyperdriveCount;
-
-        public CapitalShipSystemDamage SystemDamage { get; set; } = new CapitalShipSystemDamage();
 
         [PersistableIgnore]
         public ShipModel Model { get; set; }
 
         public ComponentBounds Bounds { get; set; }
 
-        [PersistableReadAlias("Collision")]
         public MovementCollision MovementCollision { get; set; }
 
-        private float? _legacyMaximumTurnRate;
+        public Vector3? MaximumVelocity { get; set; }
 
-        [PersistableMember(Name = "PhysicalGeometry")]
-        [PersistableIgnore]
-        [SuppressMessage("Roslynator", "RCS1213", Justification = "Reads older ship geometry.")]
-        private CapitalShipGeometry LegacyPhysicalGeometry
-        {
-            get => null;
-            set
-            {
-                if (value == null)
-                    return;
+        public ShipTurnTime TurnTimeSeconds { get; set; }
 
-                Bounds ??= new ComponentBounds
-                {
-                    Size = new Vector3(value.HullWidth, value.HullHeight, value.HullDepth),
-                };
-                MovementCollision ??= new MovementCollision
-                {
-                    Cylinder = new()
-                    {
-                        Diameter = value.CollisionRadius * 2,
-                        Height = value.HalfHeight * 2,
-                    },
-                };
-                ApplyLegacyTurnRate(value.MaximumTurnRate);
-            }
-        }
-        public ShipFlight Flight { get; set; }
+        public float? ReverseSpeed { get; set; }
+        public float? ForwardAccelerationTimeSeconds { get; set; }
+        public float? ForwardDecelerationTimeSeconds { get; set; }
+        public float? SlideAccelerationTimeSeconds { get; set; }
+        public float? SlideDecelerationTimeSeconds { get; set; }
+        public float? SideSlipDampingSeconds { get; set; }
+        public float? RotationDampingSeconds { get; set; }
+        public float? BankingConstant { get; set; }
 
         [PersistableMember(Name = "Components")]
         [SuppressMessage("Roslynator", "RCS1213", Justification = "Used by the game serializer.")]
         private ShipEquipment SavedComponents
         {
-            get =>
-                new()
+            get
+            {
+                GetDriveSlots();
+                return new()
                 {
                     Items = _components,
                     Hardpoints =
                         _hardpoints.Count == 0 ? null : HardpointLayout.FromMounts(_hardpoints),
                 };
+            }
             set
             {
                 _components = value?.Items ?? new List<ShipComponent>();
-                if (value?.Hardpoints is { } hardpoints)
-                {
-                    _hardpoints = hardpoints.ToMounts();
-                    _hasNestedHardpoints = true;
-                }
-                _hasAuthoredComponents = true;
-                _hasAuthoredHyperdrives = true;
+                _driveSlots = null;
+                _hardpoints = value?.Hardpoints?.ToMounts() ?? new();
             }
         }
 
         [PersistableCollectionItem(Name = "Path")]
         public List<FlightPath> FlightPaths { get; set; }
 
-        [PersistableMember(Name = nameof(Hyperdrives))]
-        [PersistableIgnore]
-        [SuppressMessage(
-            "Roslynator",
-            "RCS1213",
-            Justification = "Reads older ship content and saves."
-        )]
-        private Hyperdrive[] LegacyHyperdrives
-        {
-            get => null;
-            set
-            {
-                if (!_hasAuthoredComponents)
-                    Hyperdrives = value;
-            }
-        }
-
-        [PersistableMember(Name = "Engine")]
-        [PersistableIgnore]
-        [SuppressMessage(
-            "Roslynator",
-            "RCS1213",
-            Justification = "Reads older ship content and saves."
-        )]
-        private SublightEngine LegacyEngine
-        {
-            get => null;
-            set => ReadLegacyComponent(value);
-        }
-
-        [PersistableMember(Name = nameof(ShieldGenerator))]
-        [PersistableIgnore]
-        [SuppressMessage(
-            "Roslynator",
-            "RCS1213",
-            Justification = "Reads older ship content and saves."
-        )]
-        private ShieldGenerator LegacyShieldGenerator
-        {
-            get => null;
-            set => ReadLegacyComponent(value);
-        }
-
-        [PersistableMember(Name = nameof(StarfighterBay))]
-        [PersistableIgnore]
-        [SuppressMessage(
-            "Roslynator",
-            "RCS1213",
-            Justification = "Reads older ship content and saves."
-        )]
-        private StarfighterBay LegacyStarfighterBay
-        {
-            get => null;
-            set => ReadLegacyComponent(value);
-        }
-
-        [PersistableMember(Name = nameof(GravityWellGenerator))]
-        [PersistableIgnore]
-        [SuppressMessage(
-            "Roslynator",
-            "RCS1213",
-            Justification = "Reads older ship content and saves."
-        )]
-        private GravityWellGenerator LegacyGravityWellGenerator
-        {
-            get => null;
-            set => ReadLegacyComponent(value);
-        }
-
-        [PersistableIgnore]
-        public SublightEngine SublightEngine
+        internal SublightEngine SublightEngine
         {
             get => GetFirstComponent<SublightEngine>();
             set => SetFirstComponent(value);
         }
 
-        [PersistableIgnore]
-        public ShieldGenerator ShieldGenerator
+        internal ShieldGenerator ShieldGenerator
         {
             get => GetFirstComponent<ShieldGenerator>();
             set => SetFirstComponent(value);
         }
 
-        [PersistableIgnore]
-        public StarfighterBay StarfighterBay
+        internal StarfighterBay StarfighterBay
         {
             get => GetFirstComponent<StarfighterBay>();
             set => SetFirstComponent(value);
         }
 
-        [PersistableIgnore]
-        public GravityWellGenerator GravityWellGenerator
+        internal GravityWellGenerator GravityWellGenerator
         {
             get => GetFirstComponent<GravityWellGenerator>();
             set => SetFirstComponent(value);
         }
 
-        [PersistableIgnore]
-        public IReadOnlyList<Hyperdrive> Hyperdrives
+        internal IReadOnlyList<Hyperdrive> Hyperdrives
         {
-            get => _components.OfType<Hyperdrive>().ToArray();
+            get => Array.AsReadOnly(GetDriveSlots());
             set
             {
+                Hyperdrive[] drives = value?.ToArray();
+                _ = SystemDamage;
                 _components.RemoveAll(component => component is Hyperdrive);
-                if (value != null)
-                    foreach (Hyperdrive drive in value)
+                if (drives != null)
+                    foreach (Hyperdrive drive in drives)
                         _components.Add(drive ?? new Hyperdrive());
-                _hasAuthoredHyperdrives = true;
+                _driveSlots = null;
             }
         }
 
-        internal bool HasAuthoredHyperdrives => _hasAuthoredHyperdrives || HyperdriveSlotCount > 1;
+        internal int HyperdriveSlotCount => GetDriveSlots().Length;
 
-        internal int HyperdriveSlotCount
-        {
-            get
-            {
-                int count = 0;
-                foreach (ShipComponent component in _components)
-                    if (component is Hyperdrive)
-                        count++;
-                return count;
-            }
-        }
-
-        /// <summary>
-        /// Gets installed non-weapon equipment in its authored order.
-        /// </summary>
-        public IReadOnlyList<ShipComponent> GetComponents() => _components;
-
-        private T GetFirstComponent<T>()
-            where T : ShipComponent
-        {
-            foreach (ShipComponent component in _components)
-                if (component is T match)
-                    return match;
-            return null;
-        }
-
-        private void SetFirstComponent<T>(T replacement)
-            where T : ShipComponent
-        {
-            if (replacement == null)
-            {
-                _components.RemoveAll(component => component is T);
-                return;
-            }
-
-            int index = _components.FindIndex(component => component is T);
-            if (index >= 0)
-                _components[index] = replacement;
-            else
-                _components.Add(replacement);
-        }
-
-        private void ReadLegacyComponent<T>(T component)
-            where T : ShipComponent
-        {
-            if (!_hasAuthoredComponents && component != null)
-                SetFirstComponent(component);
-        }
-
-        private bool _hasNestedHardpoints;
         private List<Hardpoint> _hardpoints = new();
 
-        [PersistableMember(Name = "Hardpoints")]
-        [PersistableIgnore]
-        [SuppressMessage(
-            "Roslynator",
-            "RCS1213",
-            Justification = "Reads older ship content and saves."
-        )]
-        private List<Hardpoint> LegacyHardpoints
-        {
-            get => null;
-            set
-            {
-                if (!_hasNestedHardpoints)
-                    _hardpoints = value ?? new List<Hardpoint>();
-            }
-        }
-
-        private int _sublightSpeed;
-
-        [PersistableMember(Name = nameof(SublightSpeed))]
-        [SuppressMessage("Roslynator", "RCS1213", Justification = "Used by the game serializer.")]
-        private int? LegacySublightSpeed
-        {
-            get => SublightEngine == null ? _sublightSpeed : null;
-            set => _sublightSpeed = value.GetValueOrDefault();
-        }
-
-        private int _maneuverability;
-
-        [PersistableMember(Name = nameof(Maneuverability))]
-        [SuppressMessage("Roslynator", "RCS1213", Justification = "Used by the game serializer.")]
-        private int? LegacyManeuverability
-        {
-            get => SublightEngine == null ? _maneuverability : null;
-            set => _maneuverability = value.GetValueOrDefault();
-        }
+        private int? _maneuverability;
 
         // Capacity Info.
-        private int _starfighterCapacity;
-
-        [PersistableMember(Name = nameof(StarfighterCapacity))]
-        [SuppressMessage("Roslynator", "RCS1213", Justification = "Used by the game serializer.")]
-        private int? LegacyStarfighterCapacity
-        {
-            get => StarfighterBay == null ? _starfighterCapacity : null;
-            set => _starfighterCapacity = value.GetValueOrDefault();
-        }
-
         [PersistableMember(Name = nameof(RegimentCapacity))]
         private int _regimentCapacity;
 
@@ -496,22 +240,6 @@ namespace Rebellion.Game.Units
         private MovementState _movement;
 
         // Misc Info.
-        [PersistableMember(Name = nameof(TractorBeamPower))]
-        private int _tractorBeamPower;
-
-        [PersistableMember(Name = nameof(TractorBeamnRange))]
-        private int _tractorBeamRange;
-
-        private bool _hasGravityWell;
-
-        [PersistableMember(Name = nameof(HasGravityWell))]
-        [SuppressMessage("Roslynator", "RCS1213", Justification = "Used by the game serializer.")]
-        private bool? LegacyHasGravityWell
-        {
-            get => GravityWellGenerator == null ? _hasGravityWell : null;
-            set => _hasGravityWell = value.GetValueOrDefault();
-        }
-
         private int? _sectorSuppression;
         private PlanetSector _suppressionSector;
 
@@ -571,31 +299,46 @@ namespace Rebellion.Game.Units
             set => _damageControl = value;
         }
 
-        [PersistableIgnore]
+        [PersistableIgnore(OnRead = true)]
         public int MaxShieldStrength
         {
-            get => ShieldGenerator?.TotalCapacity ?? _maxShieldStrength;
+            get =>
+                _components
+                    .OfType<ShieldGenerator>()
+                    .Where(generator => generator.IsOperational)
+                    .Sum(generator => generator.TotalCapacity);
             set
             {
                 if (ShieldGenerator is { } generator)
                     generator.Capacity = value;
-                _maxShieldStrength = value;
+                else if (value != 0)
+                    ShieldGenerator = new ShieldGenerator { Capacity = value };
             }
         }
 
-        [PersistableIgnore]
+        [PersistableIgnore(OnRead = true)]
         public int ShieldRechargeRate
         {
-            get => ShieldGenerator?.TotalRechargeRate ?? _shieldRechargeRate;
+            get =>
+                _components
+                    .OfType<ShieldGenerator>()
+                    .Where(generator => generator.IsOperational)
+                    .Sum(generator => generator.TotalRechargeRate);
             set
             {
                 if (ShieldGenerator is { } generator)
                     generator.RechargeRate = value;
-                _shieldRechargeRate = value;
+                else if (value != 0)
+                    ShieldGenerator = new ShieldGenerator { RechargeRate = value };
             }
         }
 
-        [PersistableIgnore]
+        internal bool HasDirectionalShields =>
+            _components.Any(component =>
+                component is ShieldGenerator { IsOperational: true, HasDirectionalCoverage: true }
+            );
+
+        [PersistableIgnore(OnRead = true)]
         public int Hyperdrive
         {
             get => GetHyperdriveRating(0);
@@ -608,52 +351,41 @@ namespace Rebellion.Game.Units
             }
         }
 
-        /// <summary>
-        /// Gets or sets the number of hyperdrive systems that can be disabled in combat.
-        /// An omitted legacy count uses the installed drives.
-        /// </summary>
-        [PersistableIgnore]
-        public int HyperdriveCount
-        {
-            get =>
-                _hyperdriveCount
-                ?? _components.Count(component => component is Hyperdrive { Rating: > 0 });
-            set => _hyperdriveCount = value;
-        }
+        internal float EffectiveSublightSpeed =>
+            ShipEquipment.GetSublightSpeed(MaximumVelocity?.Z ?? 0, _components);
 
-        [PersistableIgnore]
+        [PersistableIgnore(OnRead = true)]
         public int SublightSpeed
         {
-            get => SublightEngine?.SublightSpeed ?? _sublightSpeed;
-            set
-            {
-                if (SublightEngine is { } engine)
-                    engine.SublightSpeed = value;
-                _sublightSpeed = value;
-            }
+            get => (int)EffectiveSublightSpeed;
+            set =>
+                MaximumVelocity = new Vector3(
+                    MaximumVelocity?.X ?? 0,
+                    MaximumVelocity?.Y ?? 0,
+                    value
+                );
         }
 
-        [PersistableIgnore]
         public int Maneuverability
         {
-            get => SublightEngine?.Maneuverability ?? _maneuverability;
-            set
-            {
-                if (SublightEngine is { } engine)
-                    engine.Maneuverability = value;
-                _maneuverability = value;
-            }
+            get => _maneuverability ?? 0;
+            set => _maneuverability = value;
         }
 
-        [PersistableIgnore]
+        [PersistableIgnore(OnRead = true)]
         public int StarfighterCapacity
         {
-            get => StarfighterBay?.Capacity ?? _starfighterCapacity;
+            get =>
+                _components
+                    .OfType<StarfighterBay>()
+                    .Where(bay => bay.IsOperational)
+                    .Sum(bay => bay.Capacity);
             set
             {
                 if (StarfighterBay is { } bay)
                     bay.Capacity = value;
-                _starfighterCapacity = value;
+                else if (value != 0)
+                    StarfighterBay = new StarfighterBay { Capacity = value };
             }
         }
 
@@ -685,29 +417,16 @@ namespace Rebellion.Game.Units
             set => _bombardment = value;
         }
 
-        [PersistableIgnore]
-        public int TractorBeamPower
-        {
-            get => _tractorBeamPower;
-            set => _tractorBeamPower = value;
-        }
-
-        [PersistableIgnore]
-        public int TractorBeamnRange
-        {
-            get => _tractorBeamRange;
-            set => _tractorBeamRange = value;
-        }
-
-        [PersistableIgnore]
+        [PersistableIgnore(OnRead = true)]
         public bool HasGravityWell
         {
-            get => GravityWellGenerator != null || _hasGravityWell;
+            get => GravityWellGenerator != null;
             set
             {
                 if (!value)
                     GravityWellGenerator = null;
-                _hasGravityWell = value;
+                else if (GravityWellGenerator == null)
+                    GravityWellGenerator = new GravityWellGenerator();
             }
         }
 
@@ -722,54 +441,89 @@ namespace Rebellion.Game.Units
         public string InitialParentInstanceID { get; set; }
 
         /// <summary>
-        /// Adds the legacy catalog drive when older ship data omitted its rating.
-        /// </summary>
-        /// <param name="rating">The fallback rating from the legacy tactical catalog.</param>
-        internal void ApplyLegacyDriveRating(int rating)
-        {
-            if (!HasAuthoredHyperdrives && rating != 0)
-                SetHyperdrive(1, new Hyperdrive { Rating = rating });
-        }
-
-        /// <summary>
         /// Reads a drive rating in ship order.
         /// </summary>
         /// <param name="index">The drive index.</param>
         /// <returns>The rating, or zero when the slot is empty.</returns>
         internal int GetHyperdriveRating(int index)
         {
+            Hyperdrive[] drives = GetDriveSlots();
+            return (uint)index < (uint)drives.Length ? drives[index].Rating : 0;
+        }
+
+        /// <summary>
+        /// Reads the installed drive slots in their saved equipment order.
+        /// </summary>
+        /// <returns>The stable drive slots for this ship.</returns>
+        internal Hyperdrive[] GetDriveSlots() =>
+            _driveSlots ??= ShipEquipment.GetDriveSlots(_components, _hardpoints);
+
+        /// <summary>
+        /// Gets installed non-weapon equipment in its authored order.
+        /// </summary>
+        /// <returns>The installed non-weapon components.</returns>
+        public IReadOnlyList<ShipComponent> GetComponents() => _components;
+
+        /// <summary>
+        /// Finds the first installed component of a given type.
+        /// </summary>
+        /// <typeparam name="T">The requested component type.</typeparam>
+        /// <returns>The first matching component, when present.</returns>
+        private T GetFirstComponent<T>()
+            where T : ShipComponent
+        {
             foreach (ShipComponent component in _components)
-                if (component is Hyperdrive drive && index-- == 0)
-                    return drive.Rating;
-            return 0;
+                if (component is T match)
+                    return match;
+            return null;
         }
 
         /// <summary>
-        /// Reads a rating from the legacy flat ship XML.
+        /// Replaces the first installed component without changing its position.
         /// </summary>
-        /// <param name="index">The legacy drive index.</param>
-        /// <param name="rating">The serialized rating, when supplied.</param>
-        private void ReadLegacyDriveRating(int index, int? rating)
+        /// <typeparam name="T">The updated component type.</typeparam>
+        /// <param name="replacement">The replacement component, or null to clear that component type.</param>
+        private void SetFirstComponent<T>(T replacement)
+            where T : ShipComponent
         {
-            if (
-                !_hasAuthoredHyperdrives
-                && (_legacyDriveComponents & (1 << index)) == 0
-                && rating.HasValue
-            )
-                SetHyperdrive(index, new Hyperdrive { Rating = rating.Value });
-        }
-
-        /// <summary>
-        /// Reads a component from older ship XML with separate drive elements.
-        /// </summary>
-        /// <param name="index">The legacy drive index.</param>
-        /// <param name="drive">The serialized drive.</param>
-        private void ReadLegacyDriveComponent(int index, Hyperdrive drive)
-        {
-            if (_hasAuthoredHyperdrives || drive == null)
+            if (replacement == null)
+            {
+                _components.RemoveAll(component => component is T);
                 return;
-            _legacyDriveComponents |= 1 << index;
-            SetHyperdrive(index, drive);
+            }
+
+            int index = _components.FindIndex(component => component is T);
+            if (index >= 0)
+                _components[index] = replacement;
+            else
+                _components.Add(replacement);
+        }
+
+        /// <summary>
+        /// Totals working generators supplying one facing, or the shared shield when no facing is supplied.
+        /// </summary>
+        /// <param name="facing">The incoming direction, or null for the shared shield.</param>
+        /// <returns>The combined capacity and recharge for that pool.</returns>
+        internal (int Capacity, int RechargeRate) GetShieldPool(TacticalWeaponArc? facing)
+        {
+            int capacity = 0;
+            int recharge = 0;
+            foreach (ShipComponent component in _components)
+            {
+                if (component is not ShieldGenerator { IsOperational: true } generator)
+                    continue;
+                if (facing is not { } arc)
+                {
+                    capacity += generator.Capacity.GetValueOrDefault();
+                    recharge += generator.RechargeRate.GetValueOrDefault();
+                }
+                else if (generator.Arcs?.Find(shield => shield.Facing == arc) is { } shield)
+                {
+                    capacity += shield.Capacity;
+                    recharge += shield.RechargeRate;
+                }
+            }
+            return (capacity, recharge);
         }
 
         /// <summary>
@@ -779,6 +533,7 @@ namespace Rebellion.Game.Units
         /// <param name="drive">The installed drive.</param>
         private void SetHyperdrive(int index, Hyperdrive drive)
         {
+            _driveSlots = null;
             int slot = 0;
             for (int componentIndex = 0; componentIndex < _components.Count; componentIndex++)
                 if (_components[componentIndex] is Hyperdrive && slot++ == index)
@@ -790,38 +545,6 @@ namespace Rebellion.Game.Units
             for (; slot < index; slot++)
                 _components.Add(new Hyperdrive());
             _components.Add(drive);
-        }
-
-        /// <summary>
-        /// Restores a turn cap from older ship content when the engine supplies no cap.
-        /// </summary>
-        /// <param name="rate">The legacy maximum turn rate.</param>
-        internal void ApplyLegacyTurnRate(float? rate)
-        {
-            _legacyMaximumTurnRate ??= rate;
-            if (SublightEngine != null)
-                SublightEngine.MaximumTurnRate ??= _legacyMaximumTurnRate;
-        }
-
-        /// <summary>
-        /// Installs any missing equipment from legacy flat ship ratings.
-        /// </summary>
-        internal void InstallLegacyEquipment()
-        {
-            SublightEngine ??= new SublightEngine
-            {
-                SublightSpeed = _sublightSpeed,
-                Maneuverability = _maneuverability,
-            };
-            SublightEngine.MaximumTurnRate ??= _legacyMaximumTurnRate;
-            ShieldGenerator ??= new ShieldGenerator
-            {
-                Capacity = _maxShieldStrength,
-                RechargeRate = _shieldRechargeRate,
-            };
-            StarfighterBay ??= new StarfighterBay { Capacity = _starfighterCapacity };
-            if (_hasGravityWell)
-                GravityWellGenerator ??= new GravityWellGenerator();
         }
 
         /// <summary>
@@ -875,30 +598,22 @@ namespace Rebellion.Game.Units
         /// Counts the drives that can still support automatic combat withdrawal.
         /// </summary>
         /// <param name="damage">The damage to check when evaluating detached battle state.</param>
-        /// <returns>The number of functioning drives up to the legacy auto-resolve limit.</returns>
+        /// <returns>The number of functioning installed drives.</returns>
         internal int GetOperationalHyperdriveCount(CapitalShipSystemDamage damage = null)
         {
             damage ??= SystemDamage;
-            int installed = 0;
             int working = 0;
             int index = 0;
             foreach (ShipComponent component in _components)
             {
                 if (component is not Hyperdrive drive)
                     continue;
-                if (drive.Rating > 0)
-                {
-                    installed++;
-                    if ((damage?.GetHyperdriveDamage(index) ?? 0) == 0)
-                        working++;
-                }
+                if (drive.Rating > 0 && (damage?.GetHyperdriveDamage(index) ?? 0) == 0)
+                    working++;
                 index++;
             }
 
-            // Older auto-resolve data can specify systems without individual drive ratings.
-            int legacyLimit = Math.Max(_hyperdriveCount ?? installed, 0);
-            int unrated = Math.Max(legacyLimit - installed, 0);
-            return Math.Min(legacyLimit, working + unrated);
+            return working;
         }
 
         /// <summary>
@@ -977,19 +692,22 @@ namespace Rebellion.Game.Units
             copy.NextRepairTick = NextRepairTick;
             copy.RepairIntervalTicks = RepairIntervalTicks;
             copy.DamageControl = DamageControl;
-            copy.MaxShieldStrength = MaxShieldStrength;
-            copy.ShieldRechargeRate = ShieldRechargeRate;
-            copy._hyperdriveCount = _hyperdriveCount;
             copy.Model = Model?.CreateCopy();
             copy.Bounds = Bounds?.CreateCopy();
             copy.MovementCollision = MovementCollision?.CreateCopy();
-            copy._legacyMaximumTurnRate = _legacyMaximumTurnRate;
-            copy.Flight = Flight?.CreateCopy();
+            copy.MaximumVelocity = MaximumVelocity;
+            copy.TurnTimeSeconds = TurnTimeSeconds?.CreateCopy();
+            copy.ReverseSpeed = ReverseSpeed;
+            copy.ForwardAccelerationTimeSeconds = ForwardAccelerationTimeSeconds;
+            copy.ForwardDecelerationTimeSeconds = ForwardDecelerationTimeSeconds;
+            copy.SlideAccelerationTimeSeconds = SlideAccelerationTimeSeconds;
+            copy.SlideDecelerationTimeSeconds = SlideDecelerationTimeSeconds;
+            copy.SideSlipDampingSeconds = SideSlipDampingSeconds;
+            copy.RotationDampingSeconds = RotationDampingSeconds;
+            copy.BankingConstant = BankingConstant;
             copy.FlightPaths = FlightPaths?.ConvertAll(path => path.CreateCopy());
             copy.SystemDamage = SystemDamage?.CreateCopy() ?? new CapitalShipSystemDamage();
-            copy.SublightSpeed = SublightSpeed;
             copy.Maneuverability = Maneuverability;
-            copy.StarfighterCapacity = StarfighterCapacity;
             copy.RegimentCapacity = RegimentCapacity;
             copy.Roles = new List<CapitalShipRole>(Roles);
             copy.WeaponRecharge = WeaponRecharge;
@@ -1002,15 +720,10 @@ namespace Rebellion.Game.Units
             copy.KdyPool = KdyPool;
             copy.LnrPool = LnrPool;
             copy.Movement = Movement?.CreateCopy();
-            copy.TractorBeamPower = TractorBeamPower;
-            copy.TractorBeamnRange = TractorBeamnRange;
-            copy.HasGravityWell = HasGravityWell;
             copy.CanDestroyPlanets = CanDestroyPlanets;
             copy.SectorSuppression = SectorSuppression;
             copy.DetectionRating = DetectionRating;
             copy._components = _components.ConvertAll(component => component.CreateCopy());
-            copy._hasAuthoredComponents = _hasAuthoredComponents;
-            copy._hasAuthoredHyperdrives = _hasAuthoredHyperdrives;
             copy._hardpoints = _hardpoints.ConvertAll(mount => (Hardpoint)mount.CreateCopy());
             copy.InitialParentInstanceID = InitialParentInstanceID;
         }

@@ -1,5 +1,3 @@
-using Rebellion.Game.Combat;
-
 namespace Rebellion.Tactical
 {
     /// <summary>
@@ -86,34 +84,17 @@ namespace Rebellion.Tactical
             return true;
         }
 
-        /// <summary>
-        /// Captures the admitted terminal interval, if the battle is ending.
-        /// </summary>
-        /// <returns>The ending state, or null while the forces are still fighting.</returns>
-        internal ActiveBattle.EndingState CaptureState() =>
-            _assessmentCaptured
-                ? new()
-                {
-                    AllianceWithdrew = _allianceWithdrew,
-                    EmpireWithdrew = _empireWithdrew,
-                    AllianceOutlastedEmpire = _allianceOutlastedEmpire,
-                    EmpireOutlastedAlliance = _empireOutlastedAlliance,
-                    RemainingMilliseconds = RemainingMilliseconds,
-                }
-                : null;
+        internal float? CaptureRemainingMilliseconds() =>
+            _assessmentCaptured ? RemainingMilliseconds : null;
 
         /// <summary>
         /// Continues the terminal interval without assessing the forces again.
         /// </summary>
-        /// <param name="state">The saved terminal interval.</param>
-        internal void RestoreState(ActiveBattle.EndingState state)
+        /// <param name="remainingMilliseconds">The saved time before the result is ready.</param>
+        internal void RestoreRemainingMilliseconds(float remainingMilliseconds)
         {
             _assessmentCaptured = true;
-            _allianceWithdrew = state.AllianceWithdrew;
-            _empireWithdrew = state.EmpireWithdrew;
-            _allianceOutlastedEmpire = state.AllianceOutlastedEmpire;
-            _empireOutlastedAlliance = state.EmpireOutlastedAlliance;
-            RemainingMilliseconds = state.RemainingMilliseconds;
+            RemainingMilliseconds = remainingMilliseconds;
         }
 
         /// <summary>

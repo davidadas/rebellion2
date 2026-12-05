@@ -61,8 +61,8 @@ namespace Rebellion.Tests.ContentEditor
             Assert.IsNotNull(components?.Element(nameof(ShieldGenerator)));
             Assert.IsNotNull(components?.Element(nameof(Hyperdrive)));
             Assert.IsNull(definition.Element(nameof(Starfighter.Hyperdrive)));
-            Assert.IsNull(definition.Element(nameof(Starfighter.HyperdriveCount)));
-            Assert.AreEqual(0, unit.HyperdriveCount);
+            Assert.IsNull(definition.Element("HyperdriveCount"));
+            Assert.AreEqual(0, unit.Hyperdrive);
             Assert.IsNotNull(definition.Element(nameof(Starfighter.ConstructionCost)));
             Assert.IsNull(definition.Element("Roles"));
             Assert.IsNull(unit.Role);
@@ -85,8 +85,10 @@ namespace Rebellion.Tests.ContentEditor
                 Assert.AreEqual(0, unit.GetWeaponRange(weapon));
             }
             Assert.AreEqual(unit.MaxHullStrength, unit.CurrentHullStrength);
-            Assert.IsNotNull(definition.Element(nameof(CapitalShip.HyperdriveCount)));
-            Assert.AreEqual(0, unit.HyperdriveCount);
+            Assert.IsNull(definition.Element("HyperdriveCount"));
+            Assert.IsNull(definition.Element("TractorBeamnRange"));
+            Assert.IsNull(definition.Element("TractorBeamPower"));
+            Assert.AreEqual(0, unit.Hyperdrive);
             Assert.IsNull(definition.Element("Officers"));
             Assert.IsNull(definition.Element("Starfighters"));
             Assert.IsFalse(unit.HasGravityWell);

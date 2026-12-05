@@ -72,11 +72,6 @@ internal static class ContentEditorInspectorLayout
         foreach (string member in ContentEditorUnitArtworkLayout.GetMembers(record.Kind))
             if (!fields.Any(field => field.MemberName == member))
                 fields.Add(record.GetField(member));
-        if (
-            record.Kind == "CapitalShip"
-            && !fields.Any(field => field.MemberName == nameof(CapitalShip.HyperdriveCount))
-        )
-            fields.Add(record.GetField(nameof(CapitalShip.HyperdriveCount)));
         if (record.Kind == "Faction")
         {
             string[] members =
@@ -89,8 +84,7 @@ internal static class ContentEditorInspectorLayout
         }
         if (record.Kind == "Starfighter")
         {
-            fields.RemoveAll(field => field.MemberName == "Roles");
-            foreach (string member in new[] { "Role", "FormationPriority" })
+            foreach (string member in new[] { "Role", nameof(Starfighter.FormationOrder) })
             {
                 fields.RemoveAll(field => field.MemberName == member);
                 fields.Add(record.GetField(member));

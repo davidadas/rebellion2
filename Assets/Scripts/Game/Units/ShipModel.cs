@@ -11,7 +11,7 @@ namespace Rebellion.Game.Units
     {
         public List<string> Paths { get; set; } = new();
         public float Scale { get; set; } = 1;
-        public int PresentationIndex { get; set; }
+
         public string BillboardImagePath { get; set; }
         public string ConstructionBillboardImagePath { get; set; }
         public bool SplitTurbolaserBeams { get; set; }

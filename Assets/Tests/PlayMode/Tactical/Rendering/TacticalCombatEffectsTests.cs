@@ -101,6 +101,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 HardpointWeaponType.LaserCannon,
                 new Hardpoint
                 {
+                    GroupIndex = 0,
                     Weapon = new()
                     {
                         WeaponType = HardpointWeaponType.LaserCannon,
@@ -118,6 +119,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 },
                 new Hardpoint
                 {
+                    GroupIndex = 0,
                     Weapon = new()
                     {
                         WeaponType = HardpointWeaponType.LaserCannon,
@@ -169,7 +171,6 @@ namespace Rebellion.Tests.Tactical.Rendering
                     {
                         WeaponType = HardpointWeaponType.LaserCannon,
                         MinCooldownSeconds = 1,
-                        FireIndependently = true,
                         ShotsPerVolley = 3,
                         FireIntervalSeconds = 0.25f,
                     },

@@ -612,12 +612,14 @@ namespace Rebellion.Tests.Tactical.Rendering
                     .Single(item => item.name == "CSEM015")
                     .localPosition
             );
-            Texture2D expectedPaletteTexture = assets.GetTexture(
+            Texture2D expectedPaletteTexture = assets.GetSmoothTexture(
                 _presentation
                     .Environments[1]
                     .TextureOverrides.Single(item => item.TextureName == "GUNSHIP.BMP")
                     .ImagePath
             );
+            Assert.IsNotNull(expectedPaletteTexture);
+            Assert.That(expectedPaletteTexture.mipmapCount, Is.GreaterThan(1));
             Assert.IsTrue(
                 view.Renderer.GetComponentsInChildren<MeshRenderer>(true)
                     .SelectMany(renderer => renderer.sharedMaterials)
@@ -890,7 +892,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 CombatUnit unit = guest.GetUnit(departing.InstanceID);
                 TacticalCombatDeparturePose expected = TacticalCombatDeparturePose.Evaluate(
                     unit.Index,
-                    TacticalCombatInspection.GetPresentationIndex(unit),
+                    view.Renderer.GetHyperspaceStagger(unit),
                     unit.Position,
                     guest.GetSide(unit.Side).Forward,
                     1100
@@ -990,7 +992,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 TacticalCombatDeparturePose expectedDeparture =
                     TacticalCombatDeparturePose.Evaluate(
                         leaving.Index,
-                        TacticalCombatInspection.GetPresentationIndex(leaving),
+                        view.Renderer.GetHyperspaceStagger(leaving),
                         leaving.Position,
                         guest.GetSide(leaving.Side).Forward,
                         1200
@@ -1308,7 +1310,7 @@ namespace Rebellion.Tests.Tactical.Rendering
             CombatUnit source = encounter.GetUnit("CSEM006");
             CombatUnit target = encounter.GetUnit("ALCS008");
             source.Heading = Vector3N.UnitX;
-            Hardpoint mount = source.GetBatteryHardpoints(TacticalWeaponArc.Forward)[0];
+            Hardpoint mount = source.GetHardpointsFacing(TacticalWeaponArc.Forward)[0];
             mount.Position = new Vector3N(1, 2, 4);
 
             view.Renderer.ShowShot(
@@ -1720,7 +1722,7 @@ namespace Rebellion.Tests.Tactical.Rendering
 
             Transform panel = view.transform.Find("Canvas/Frame/Right panel");
             RawImage preview = panel.Find("Object preview").GetComponent<RawImage>();
-            string imageKey = "unit-preview-" + details.PreviewIndex.Value;
+            string imageKey = "unit-preview-" + details.PreviewTypeID;
             string imagePath = _themes
                 .GetTheme(null)
                 .SpaceCombatHud.Single(image => image.Key == imageKey)
@@ -1773,7 +1775,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                     {
                         new()
                         {
-                            Key = "unit-preview-" + details.PreviewIndex.Value,
+                            Key = "unit-preview-" + details.PreviewTypeID,
                             Path = ship.DisplayImagePath,
                         },
                     },
@@ -2153,7 +2155,7 @@ namespace Rebellion.Tests.Tactical.Rendering
             Vector3N position = unit.Position;
             TacticalCombatDeparturePose expected = TacticalCombatDeparturePose.Evaluate(
                 unit.Index,
-                TacticalCombatInspection.GetPresentationIndex(unit),
+                view.Renderer.GetHyperspaceStagger(unit),
                 position,
                 encounter.GetSide(unit.Side).Forward,
                 unit.HyperspaceMilliseconds

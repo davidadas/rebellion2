@@ -32,7 +32,7 @@ namespace Rebellion.Tactical.Rendering
             foreach (TacticalCombatTextureOverride replacement in environment.TextureOverrides)
                 _environmentTextures.Add(
                     replacement.TextureName,
-                    assets.GetTexture(replacement.ImagePath)
+                    assets.GetSmoothTexture(replacement.ImagePath)
                         ?? throw new InvalidOperationException(
                             "A tactical environment texture is missing: " + replacement.ImagePath
                         )

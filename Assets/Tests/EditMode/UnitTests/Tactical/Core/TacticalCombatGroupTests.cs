@@ -321,6 +321,7 @@ namespace Rebellion.Tests.Tactical
             CapitalShip ship = new() { InstanceID = "rear-weapon", MaxHullStrength = 1000 };
             Hardpoint hardpoint = new()
             {
+                GroupIndex = independentlyFired ? null : 0,
                 FiringArcs = new()
                 {
                     new() { StartDegrees = 135, SweepDegrees = 90 },
@@ -329,7 +330,6 @@ namespace Rebellion.Tests.Tactical
                 {
                     WeaponType = HardpointWeaponType.Turbolaser,
                     Range = 100,
-                    FireIndependently = independentlyFired,
                     Projectile = new() { Damage = 100 },
                 },
             };

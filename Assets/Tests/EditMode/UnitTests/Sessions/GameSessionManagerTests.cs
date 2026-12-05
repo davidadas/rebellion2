@@ -1026,7 +1026,7 @@ namespace Rebellion.Tests.Managers
 
         [TestCase(false)]
         [TestCase(true)]
-        public async Task TacticalEncounter_RejectsNewSavesAndResumesExistingSavesAsync(
+        public async Task TacticalEncounter_DuringBattle_RejectsNewSavesAndResumesExistingSavesAsync(
             bool replaceSession
         )
         {

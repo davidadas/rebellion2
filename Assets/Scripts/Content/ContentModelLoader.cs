@@ -28,7 +28,11 @@ public static class ContentModelLoader
         GltfImport gltf = new GltfImport(deferAgent: deferAgent);
         try
         {
-            bool loaded = await gltf.LoadFile(filePath, null, null, cancellationToken);
+            bool loaded = await gltf.LoadFile(
+                filePath,
+                importSettings: new ImportSettings { GenerateMipMaps = true },
+                cancellationToken: cancellationToken
+            );
             cancellationToken.ThrowIfCancellationRequested();
             if (!loaded)
                 throw new InvalidOperationException($"glTFast rejected the GLB file: {filePath}");

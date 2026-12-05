@@ -80,7 +80,7 @@ namespace Rebellion.Tactical.Rendering
             WeaponData weapon = shot.MountedWeapon;
             ShowProjectile(shot, weapon?.Projectile, factionIndex, split);
             if (
-                !shot.IsIndependentFire
+                !shot.IsTimedFire
                 && weapon is { ShotsPerVolley: > 1, FireIntervalSeconds: > 0 }
                 && float.IsFinite(weapon.FireIntervalSeconds)
             )
@@ -279,6 +279,7 @@ namespace Rebellion.Tactical.Rendering
         /// <summary>
         /// Creates a tapered bolt with a unit diameter and length.
         /// </summary>
+        /// <returns>The unit-sized projectile mesh.</returns>
         private static Mesh CreateBoltMesh()
         {
             Vector3[] vertices =

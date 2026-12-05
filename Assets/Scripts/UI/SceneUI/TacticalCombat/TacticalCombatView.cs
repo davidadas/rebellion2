@@ -180,7 +180,9 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
 
         [SerializeField]
         private PanelBinding[] _panels;
-        private readonly Dictionary<string, string> _imagePaths = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, TacticalCombatHudImage> _images = new(
+            StringComparer.Ordinal
+        );
         private ContentAssets _assets;
         private HoverTooltip _tooltip;
 
@@ -452,6 +454,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         public void PrepareArtwork(FactionTheme neutral, FactionTheme faction, ContentAssets assets)
         {
             _assets = assets ?? throw new ArgumentNullException(nameof(assets));
+            _images.Clear();
             AddImages(neutral.SpaceCombatHud);
             AddImages(faction.SpaceCombatHud);
             _frameImage.texture = Texture("frame");
@@ -596,7 +599,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             }
             if (_assets != null)
             {
-                SetObjectPreview(Texture("unit-preview-" + data.PreviewIndex.Value));
+                SetObjectPreview(PreviewTexture("unit-preview-", data.PreviewTypeID));
                 SetSystemIcon(0, "shield", data.Shields);
                 SetSystemIcon(1, "weapon", data.Weapons);
                 SetSystemIcon(2, "tractor", data.Tractor);
@@ -614,6 +617,8 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         private void SetObjectPreview(Texture2D image)
         {
             UILayout.SetImageTexture(_objectPreview, image);
+            if (image == null)
+                return;
             RectInt slot = TacticalCombatHudLayout.ObjectPreview;
             float scale = Mathf.Min(
                 slot.width / (float)image.width,
@@ -655,11 +660,11 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             _tactics.text = data.Tactics;
             if (data.FighterCounts != null)
                 _fighterCounts.text = data.FighterCounts;
-            if (data.PreviewIndex.HasValue && _assets != null)
+            if (data.PreviewTypeID != null && _assets != null)
             {
-                _fighterPreview.enabled = true;
-                _fighterPreview.gameObject.SetActive(true);
-                _fighterPreview.texture = Texture("fighter-preview-" + data.PreviewIndex.Value);
+                _fighterPreview.texture = PreviewTexture("fighter-preview-", data.PreviewTypeID);
+                _fighterPreview.enabled = _fighterPreview.texture != null;
+                _fighterPreview.gameObject.SetActive(_fighterPreview.enabled);
             }
         }
 
@@ -748,7 +753,32 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         private void AddImages(IEnumerable<TacticalCombatHudImage> images)
         {
             foreach (TacticalCombatHudImage image in images)
-                _imagePaths[image.Key] = image.Path;
+                _images[image.Key] = image;
+        }
+
+        /// <summary>
+        /// Looks up the fighter count label in the HUD artwork.
+        /// </summary>
+        /// <param name="typeID">The fighter type being displayed.</param>
+        /// <returns>The authored label, when present.</returns>
+        internal string GetFighterLabel(string typeID) =>
+            _images.TryGetValue("fighter-preview-" + typeID, out TacticalCombatHudImage image)
+                ? image.Label
+                : null;
+
+        /// <summary>
+        /// Loads the portrait for the selected unit type or the HUD fallback.
+        /// </summary>
+        /// <param name="prefix">The panel-specific artwork key prefix.</param>
+        /// <param name="typeID">The selected unit type.</param>
+        /// <returns>The selected preview texture, when available.</returns>
+        private Texture2D PreviewTexture(string prefix, string typeID)
+        {
+            if (_images.TryGetValue(prefix + typeID, out TacticalCombatHudImage image))
+                return _assets.GetTexture(image.Path);
+            return _images.TryGetValue(prefix + "default", out image)
+                ? _assets.GetTexture(image.Path)
+                : null;
         }
 
         /// <summary>
@@ -757,8 +787,8 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         /// <param name="key">The semantic image key.</param>
         /// <returns>The required content address.</returns>
         private string ImagePath(string key) =>
-            _imagePaths.TryGetValue(key, out string path)
-                ? path
+            _images.TryGetValue(key, out TacticalCombatHudImage image)
+                ? image.Path
                 : throw new InvalidDataException(
                     $"Tactical combat HUD image '{key}' is not configured."
                 );

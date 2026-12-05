@@ -4,6 +4,7 @@ using System.Linq;
 using System.Xml.Linq;
 using NUnit.Framework;
 using Rebellion.Content;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 
 namespace Rebellion.Tests.Content
@@ -14,26 +15,167 @@ namespace Rebellion.Tests.Content
         private string folder;
 
         [Test]
-        public void Merge_LegacyFighterOverrides_ChangesInstalledEquipmentAcrossLayers()
+        public void Merge_SparseMountOverride_KeepsInheritedBatteryMembership()
         {
             const string baseline =
-                "<Starfighter><Components>"
-                + "<SublightEngine ComponentID=\"engine\"><SublightSpeed>8</SublightSpeed>"
-                + "<Maneuverability>5</Maneuverability></SublightEngine>"
+                "<CapitalShip><Components><Hardpoints>"
+                + "<HardpointGroup><Hardpoint ComponentID='bow'><FacingDegrees>0</FacingDegrees></Hardpoint></HardpointGroup>"
+                + "<HardpointGroup><Hardpoint ComponentID='stern'><FacingDegrees>180</FacingDegrees></Hardpoint></HardpointGroup>"
+                + "</Hardpoints></Components></CapitalShip>";
+            const string overlay =
+                "<CapitalShip Inherit='true'><Components><Hardpoints>"
+                + "<Hardpoint ComponentID='bow'><FacingDegrees>10</FacingDegrees></Hardpoint>"
+                + "</Hardpoints></Components></CapitalShip>";
+
+            XElement layout = XElement
+                .Parse(ContentXmlOverrides.Merge(baseline, overlay))
+                .Element("Components")
+                .Element("Hardpoints");
+
+            Assert.That(layout.Elements("Hardpoint"), Is.Empty);
+            Assert.That(
+                layout.Descendants("FacingDegrees").Select(element => (int)element),
+                Is.EqualTo(new[] { 10, 180 })
+            );
+        }
+
+        [Test]
+        public void Merge_SparseWeaponBankOverride_PreservesOtherBankSettings()
+        {
+            const string baseline =
+                "<CapitalShip><Components><Hardpoints><HardpointGroup><Hardpoint ComponentID='bow'>"
+                + "<Banks><Bank><WeaponType>Turbolaser</WeaponType><Range>20</Range>"
+                + "<Projectile><Damage>5</Damage></Projectile></Bank></Banks>"
+                + "</Hardpoint></HardpointGroup></Hardpoints></Components></CapitalShip>";
+            const string overlay =
+                "<CapitalShip Inherit='true'><Components><Hardpoints><Hardpoint ComponentID='bow'>"
+                + "<Banks><Bank><Range>40</Range></Bank></Banks>"
+                + "</Hardpoint></Hardpoints></Components></CapitalShip>";
+
+            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(
+                ContentXmlOverrides.Merge(baseline, overlay)
+            );
+            WeaponData bank = ship.GetHardpoints().Single().Banks.Single();
+
+            Assert.AreEqual(40d, bank.Range);
+            Assert.AreEqual(HardpointWeaponType.Turbolaser, bank.WeaponType);
+            Assert.AreEqual(5d, bank.Projectile.Damage);
+        }
+
+        [TestCase(1, 1, false)]
+        [TestCase(1, 2, true)]
+        [TestCase(2, 1, true)]
+        [TestCase(1, 0, true)]
+        public void Merge_WeaponBankListReplacement_UsesOnlyAuthoredBanks(
+            int inheritedCount,
+            int authoredCount,
+            bool inherit
+        )
+        {
+            const string inheritedBank =
+                "<Bank><Range>20</Range><FiringSound>laser</FiringSound></Bank>";
+            const string authoredBank = "<Bank><Range>40</Range></Bank>";
+            string baseline =
+                "<Hardpoint><Banks>"
+                + string.Concat(Enumerable.Repeat(inheritedBank, inheritedCount))
+                + "</Banks></Hardpoint>";
+            string overlay =
+                "<Hardpoint Inherit='true'><Banks Inherit='"
+                + (inherit ? "true" : "false")
+                + "'>"
+                + string.Concat(Enumerable.Repeat(authoredBank, authoredCount))
+                + "</Banks></Hardpoint>";
+
+            XElement banks = XElement
+                .Parse(ContentXmlOverrides.Merge(baseline, overlay))
+                .Element("Banks");
+
+            Assert.AreEqual(authoredCount, banks.Elements("Bank").Count());
+            Assert.IsNull(banks.Attribute("Inherit"));
+            Assert.That(
+                banks.Elements("Bank").Select(bank => (int)bank.Element("Range")),
+                Is.All.EqualTo(40)
+            );
+            Assert.IsEmpty(banks.Descendants("FiringSound"));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Update_WeaponBankEdits_RoundTripMemberRemoval(bool replaceBanks)
+        {
+            const string baseline =
+                "<Hardpoint><Banks><Bank><Range>20</Range><FiringSound>laser</FiringSound>"
+                + "<Projectile><Damage>5</Damage></Projectile></Bank></Banks></Hardpoint>";
+            string effective = baseline
+                .Replace("<Range>20</Range>", "<Range>40</Range>")
+                .Replace("<FiringSound>laser</FiringSound>", string.Empty);
+            string previous = replaceBanks
+                ? baseline
+                    .Replace("<Hardpoint>", "<Hardpoint Inherit='true'>")
+                    .Replace("<Banks>", "<Banks Inherit='false'>")
+                : null;
+
+            string overlay = ContentXmlOverrides.Update(baseline, effective, previous);
+            XElement banks = XElement.Parse(overlay).Element("Banks");
+            XElement bank = banks.Element("Bank");
+
+            if (replaceBanks)
+            {
+                Assert.AreEqual(false, (bool?)banks.Attribute("Inherit"));
+                Assert.IsNotNull(bank.Element("Projectile"));
+            }
+            else
+            {
+                Assert.IsNull(banks.Attribute("Inherit"));
+                Assert.IsNull(bank.Element("Projectile"));
+                Assert.AreEqual(true, (bool?)bank.Element("FiringSound").Attribute("Remove"));
+            }
+            Assert.AreEqual(40, (int)bank.Element("Range"));
+            XElement merged = XElement.Parse(ContentXmlOverrides.Merge(baseline, overlay));
+            Assert.That(XNode.DeepEquals(XElement.Parse(effective), merged), Is.True);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void Update_MoveMountIntoOrOutOfGroup_RoundTripsMembership(bool grouped)
+        {
+            const string prefix = "<CapitalShip><Components><Hardpoints>";
+            const string mount =
+                "<Hardpoint ComponentID='bow'><FacingDegrees>0</FacingDegrees></Hardpoint>";
+            const string suffix = "</Hardpoints></Components></CapitalShip>";
+            string standalone = prefix + mount + suffix;
+            string battery = prefix + "<HardpointGroup>" + mount + "</HardpointGroup>" + suffix;
+            string baseline = grouped ? standalone : battery;
+            string edited = grouped ? battery : standalone;
+
+            string overlay = ContentXmlOverrides.Update(baseline, edited, null);
+            string merged = ContentXmlOverrides.Merge(baseline, overlay);
+
+            Assert.That(XNode.DeepEquals(XElement.Parse(merged), XElement.Parse(edited)), Is.True);
+        }
+
+        [Test]
+        public void Merge_FighterEquipmentOverrides_ChangesInstalledEquipmentAcrossLayers()
+        {
+            const string baseline =
+                "<Starfighter><MaximumVelocity X=\"0\" Y=\"0\" Z=\"8\" />"
+                + "<Agility>5</Agility><Components><SublightEngine ComponentID=\"engine\" />"
                 + "<ShieldGenerator ComponentID=\"shield\"><Capacity>4</Capacity></ShieldGenerator>"
                 + "<Hyperdrive ComponentID=\"drive\"><Rating>60</Rating></Hyperdrive>"
                 + "<Hardpoints><Hardpoint ComponentID=\"laser\" /></Hardpoints>"
                 + "</Components></Starfighter>";
-            const string legacy =
-                "<Starfighter Inherit=\"true\"><SublightSpeed>10</SublightSpeed>"
-                + "<ShieldStrength>6</ShieldStrength><Hyperdrive>70</Hyperdrive>"
-                + "<BackupHyperdrive>140</BackupHyperdrive></Starfighter>";
+            const string equipment =
+                "<Starfighter Inherit=\"true\"><MaximumVelocity Z=\"10\" /><Components>"
+                + "<ShieldGenerator ComponentID=\"shield\"><Capacity>6</Capacity></ShieldGenerator>"
+                + "<Hyperdrive ComponentID=\"drive\"><Rating>70</Rating></Hyperdrive>"
+                + "</Components></Starfighter>";
             const string later =
-                "<Starfighter Inherit=\"true\"><Components><SublightEngine ComponentID=\"engine\">"
-                + "<Maneuverability>7</Maneuverability></SublightEngine></Components></Starfighter>";
+                "<Starfighter Inherit=\"true\"><Agility>7</Agility><Components>"
+                + "<Hyperdrive ComponentID=\"backup\"><Rating>140</Rating></Hyperdrive>"
+                + "</Components></Starfighter>";
 
             string merged = ContentXmlOverrides.Merge(
-                ContentXmlOverrides.Merge(baseline, legacy),
+                ContentXmlOverrides.Merge(baseline, equipment),
                 later
             );
             Starfighter fighter = SerializationHelper.Deserialize<Starfighter>(merged);
@@ -46,13 +188,14 @@ namespace Rebellion.Tests.Content
         }
 
         [Test]
-        public void Merge_LegacyCollisionOverride_KeepsTheInheritedCylinderHeight()
+        public void Merge_CylinderDiameterOverride_KeepsTheInheritedHeight()
         {
             const string baseline =
                 "<CapitalShip><MovementCollision><Cylinder><Diameter>8</Diameter>"
                 + "<Height>3</Height></Cylinder></MovementCollision></CapitalShip>";
             const string overlay =
-                "<CapitalShip Inherit=\"true\"><Collision><Radius>7</Radius></Collision></CapitalShip>";
+                "<CapitalShip Inherit=\"true\"><MovementCollision><Cylinder><Diameter>14</Diameter>"
+                + "</Cylinder></MovementCollision></CapitalShip>";
 
             CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(
                 ContentXmlOverrides.Merge(baseline, overlay)
@@ -65,8 +208,8 @@ namespace Rebellion.Tests.Content
         public void Merge_ExplicitBox_ReplacesTheInheritedCollisionShape()
         {
             const string baseline =
-                "<CapitalShip><MovementCollision><Diameter>16</Diameter>"
-                + "<Height>2</Height></MovementCollision></CapitalShip>";
+                "<CapitalShip><MovementCollision><Cylinder><Diameter>16</Diameter>"
+                + "<Height>2</Height></Cylinder></MovementCollision></CapitalShip>";
             const string overlay =
                 "<CapitalShip Inherit=\"true\"><MovementCollision><Box>"
                 + "<Center X=\"1\" Y=\"0\" Z=\"-2\" /><Size X=\"6\" Y=\"2\" Z=\"14\" />"
@@ -85,12 +228,11 @@ namespace Rebellion.Tests.Content
         }
 
         [Test]
-        public void Merge_NamedCombatEffects_UpdatesOneEffectAndReadsLegacyEntries()
+        public void Merge_NamedCombatEffects_UpdatesOneEffect()
         {
             const string baseline =
                 "<SpaceCombatPresentation><Effects>"
-                + "<TacticalCombatEffectDefinition><Kind>ShieldHit</Kind><Size>2</Size>"
-                + "</TacticalCombatEffectDefinition>"
+                + "<Effect EffectID=\"ShieldHit\"><Size>2</Size></Effect>"
                 + "<Effect EffectID=\"BlueExhaust\"><Size>1</Size></Effect>"
                 + "</Effects></SpaceCombatPresentation>";
             const string overlay =

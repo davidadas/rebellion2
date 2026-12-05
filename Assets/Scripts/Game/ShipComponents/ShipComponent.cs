@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
-using Rebellion.SceneGraph;
 using Rebellion.Util.Serialization;
 
 namespace Rebellion.Game.ShipComponents
@@ -10,7 +9,7 @@ namespace Rebellion.Game.ShipComponents
     /// Base state shared by physical components installed on a ship.
     /// </summary>
     [PersistableObject]
-    public abstract class ShipComponent : BaseGameEntity
+    public abstract class ShipComponent
     {
         [PersistableAttribute]
         public string ComponentID { get; set; }
@@ -23,6 +22,8 @@ namespace Rebellion.Game.ShipComponents
         public double? CurrentHealth { get; set; }
 
         public bool Targetable { get; set; }
+
+        internal bool IsOperational => CurrentHealth is null or > 0;
 
         /// <summary>
         /// The optional model node to which the component is attached. An omitted path uses the hull.
@@ -57,7 +58,6 @@ namespace Rebellion.Game.ShipComponents
             copy.ExplosionOriginNodePath = ExplosionOriginNodePath;
             copy.Bounds = Bounds?.CreateCopy();
             copy.Position = Position;
-            CopyStateTo(copy);
         }
 
         /// <summary>
@@ -76,6 +76,10 @@ namespace Rebellion.Game.ShipComponents
         public Vector3 Center { get; set; }
         public Vector3 Size { get; set; }
 
+        /// <summary>
+        /// Copies the component bounds.
+        /// </summary>
+        /// <returns>The independent copy.</returns>
         internal ComponentBounds CreateCopy() => (ComponentBounds)MemberwiseClone();
     }
 
@@ -83,12 +87,12 @@ namespace Rebellion.Game.ShipComponents
     /// Provides sublight movement and maneuvering.
     /// </summary>
     [PersistableObject]
-    [PersistableReadAlias("Engine")]
     public sealed class SublightEngine : ShipComponent
     {
-        public int SublightSpeed { get; set; }
-        public int Maneuverability { get; set; }
-        public float? MaximumTurnRate { get; set; }
+        /// <summary>
+        /// This engine's contribution in sublight speed units, limited by the ship's maximum velocity.
+        /// </summary>
+        public float? Thrust { get; set; }
 
         [PersistableCollectionItem(Name = "Nozzle")]
         public List<ExhaustNozzle> ExhaustNozzles { get; set; }
@@ -101,9 +105,7 @@ namespace Rebellion.Game.ShipComponents
         {
             SublightEngine copy = new SublightEngine
             {
-                SublightSpeed = SublightSpeed,
-                Maneuverability = Maneuverability,
-                MaximumTurnRate = MaximumTurnRate,
+                Thrust = Thrust,
                 ExhaustNozzles = ExhaustNozzles?.ConvertAll(nozzle => nozzle.CreateCopy()),
             };
             CopyComponentStateTo(copy);
@@ -133,6 +135,10 @@ namespace Rebellion.Game.ShipComponents
         [PersistableAttribute]
         public string Effect { get; set; }
 
+        /// <summary>
+        /// Copies the exhaust nozzle.
+        /// </summary>
+        /// <returns>The independent copy.</returns>
         internal ExhaustNozzle CreateCopy() => (ExhaustNozzle)MemberwiseClone();
     }
 
@@ -162,13 +168,32 @@ namespace Rebellion.Game.ShipComponents
     [PersistableObject]
     public sealed class ShieldGenerator : ShipComponent
     {
-        public int Capacity { get; set; }
-        public int RechargeRate { get; set; }
+        private int? _capacity;
+        private int? _rechargeRate;
+
+        public int? Capacity
+        {
+            get => HasDirectionalCoverage ? null : _capacity;
+            set => _capacity = value;
+        }
+
+        public int? RechargeRate
+        {
+            get => HasDirectionalCoverage ? null : _rechargeRate;
+            set => _rechargeRate = value;
+        }
+
+        [PersistableCollectionItem(Name = "Arc")]
         public List<ShieldArc> Arcs { get; set; }
 
-        internal int TotalCapacity => Arcs?.Count > 0 ? Arcs.Sum(arc => arc.Capacity) : Capacity;
+        internal bool HasDirectionalCoverage => Arcs is { Count: > 0 };
+        internal bool HasSharedRatings => _capacity.HasValue || _rechargeRate.HasValue;
+        internal int TotalCapacity =>
+            HasDirectionalCoverage ? Arcs.Sum(arc => arc.Capacity) : _capacity.GetValueOrDefault();
         internal int TotalRechargeRate =>
-            Arcs?.Count > 0 ? Arcs.Sum(arc => arc.RechargeRate) : RechargeRate;
+            HasDirectionalCoverage
+                ? Arcs.Sum(arc => arc.RechargeRate)
+                : _rechargeRate.GetValueOrDefault();
 
         /// <summary>
         /// Creates an independent copy of this shield generator.
@@ -193,7 +218,9 @@ namespace Rebellion.Game.ShipComponents
     [PersistableObject]
     public sealed class ShieldArc
     {
-        public TacticalWeaponArc Arc { get; set; }
+        [PersistableAttribute]
+        public TacticalWeaponArc Facing { get; set; }
+
         public int Capacity { get; set; }
         public int RechargeRate { get; set; }
 
@@ -235,6 +262,27 @@ namespace Rebellion.Game.ShipComponents
                 RecoveryPaths = RecoveryPaths?.ConvertAll(path => path.CreateCopy()),
                 DockingPorts = DockingPorts?.ConvertAll(port => (DockingPort)port.CreateCopy()),
             };
+            CopyComponentStateTo(copy);
+            return copy;
+        }
+    }
+
+    /// <summary>
+    /// Restrains nearby ships with a tractor beam.
+    /// </summary>
+    [PersistableObject]
+    public sealed class TractorBeam : ShipComponent
+    {
+        public int Power { get; set; }
+        public int Range { get; set; }
+
+        /// <summary>
+        /// Creates an independent copy of this tractor beam.
+        /// </summary>
+        /// <returns>The copied tractor beam.</returns>
+        public override ShipComponent CreateCopy()
+        {
+            TractorBeam copy = new TractorBeam { Power = Power, Range = Range };
             CopyComponentStateTo(copy);
             return copy;
         }

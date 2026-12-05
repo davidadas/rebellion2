@@ -17,12 +17,22 @@ namespace Rebellion.Tactical.Rendering
         private float _idleSeconds;
         private int _nextMuzzle;
 
+        /// <summary>
+        /// Creates the turret pose owner for one hardpoint.
+        /// </summary>
+        /// <param name="mount">The installed hardpoint.</param>
+        /// <param name="detailCount">The number of ship detail levels.</param>
         internal TacticalCombatTurret(Hardpoint mount, int detailCount)
         {
             _mount = mount;
             _models = new Model[detailCount];
         }
 
+        /// <summary>
+        /// Resolves the mount nodes in one model detail level.
+        /// </summary>
+        /// <param name="detail">The model detail level.</param>
+        /// <param name="modelRoot">The root of the loaded model.</param>
         internal void BindModel(int detail, Transform modelRoot)
         {
             Transform mount = string.IsNullOrWhiteSpace(_mount.ModelNodePath)
@@ -44,6 +54,12 @@ namespace Rebellion.Tactical.Rendering
                 _referenceModel = model;
         }
 
+        /// <summary>
+        /// Moves the turret toward its target or idle pose.
+        /// </summary>
+        /// <param name="detail">The active model detail level.</param>
+        /// <param name="target">The world-space aim point, when available.</param>
+        /// <param name="elapsedSeconds">The elapsed frame time.</param>
         internal void Advance(int detail, Vector3? target, float elapsedSeconds)
         {
             Model model = _models[detail] ?? _referenceModel;
@@ -91,6 +107,12 @@ namespace Rebellion.Tactical.Rendering
                 detailModel?.ApplyPose(_yaw, _pitch);
         }
 
+        /// <summary>
+        /// Advances to the next muzzle on the active model.
+        /// </summary>
+        /// <param name="detail">The active detail level.</param>
+        /// <param name="position">The muzzle world position.</param>
+        /// <returns>Whether a muzzle position was resolved.</returns>
         internal bool TryTakeMuzzle(int detail, out Vector3 position)
         {
             Model model = _models[detail];
@@ -113,6 +135,12 @@ namespace Rebellion.Tactical.Rendering
             return true;
         }
 
+        /// <summary>
+        /// Measures the needed barrel elevation in the pivot rest frame.
+        /// </summary>
+        /// <param name="model">The turret model containing the pitch pivot.</param>
+        /// <param name="target">The world-space aim point.</param>
+        /// <returns>The next pitch target in degrees.</returns>
         private float GetPitch(Model model, Vector3 target)
         {
             Vector3 direction = target - model.Pitch.position;
@@ -142,6 +170,15 @@ namespace Rebellion.Tactical.Rendering
                 : _pitch;
         }
 
+        /// <summary>
+        /// Moves a pivot toward its target within the allowed travel.
+        /// </summary>
+        /// <param name="current">The current angle in degrees.</param>
+        /// <param name="target">The desired angle in degrees.</param>
+        /// <param name="pivot">The authored pivot settings.</param>
+        /// <param name="halfFov">The allowed half angle in degrees.</param>
+        /// <param name="elapsed">The elapsed time in seconds.</param>
+        /// <returns>The updated pivot angle.</returns>
         private static float StepAngle(
             float current,
             float target,
@@ -162,12 +199,25 @@ namespace Rebellion.Tactical.Rendering
                 : Mathf.MoveTowards(current, Mathf.Clamp(target, minimum, maximum), step);
         }
 
+        /// <summary>
+        /// Transforms a world direction into the pivot rest frame.
+        /// </summary>
+        /// <param name="pivot">The pivot transform.</param>
+        /// <param name="rest">The authored rest rotation.</param>
+        /// <param name="direction">The world-space direction.</param>
+        /// <returns>The direction expressed in the rest frame.</returns>
         private static Vector3 InRestFrame(Transform pivot, Quaternion rest, Vector3 direction)
         {
             Quaternion parent = pivot.parent != null ? pivot.parent.rotation : Quaternion.identity;
             return Quaternion.Inverse(parent * rest) * direction;
         }
 
+        /// <summary>
+        /// Resolves a model node from its authored relative path.
+        /// </summary>
+        /// <param name="root">The model hierarchy to search.</param>
+        /// <param name="path">The path relative to the root.</param>
+        /// <returns>The resolved transform, when present.</returns>
         private static Transform Find(Transform root, string path) =>
             root != null && !string.IsNullOrWhiteSpace(path) ? root.Find(path) : null;
 
@@ -180,6 +230,12 @@ namespace Rebellion.Tactical.Rendering
             internal Vector3 RestBore { get; }
             internal Transform[] Muzzles { get; }
 
+            /// <summary>
+            /// Captures the original pivot rotations and the muzzle nodes.
+            /// </summary>
+            /// <param name="yaw">The yaw pivot, when present.</param>
+            /// <param name="pitch">The pitch pivot, when present.</param>
+            /// <param name="muzzles">The loaded muzzle transforms.</param>
             internal Model(Transform yaw, Transform pitch, Transform[] muzzles)
             {
                 Yaw = yaw;
@@ -194,12 +250,21 @@ namespace Rebellion.Tactical.Rendering
                 Muzzles = muzzles;
             }
 
+            /// <summary>
+            /// Applies yaw relative to the rest rotation.
+            /// </summary>
+            /// <param name="angle">The yaw angle in degrees.</param>
             internal void ApplyYaw(float angle)
             {
                 if (Yaw != null)
                     Yaw.localRotation = RestYaw * Quaternion.AngleAxis(angle, Vector3.up);
             }
 
+            /// <summary>
+            /// Applies the current yaw and pitch relative to the rest rotations.
+            /// </summary>
+            /// <param name="yaw">The yaw angle in degrees.</param>
+            /// <param name="pitch">The pitch angle in degrees.</param>
             internal void ApplyPose(float yaw, float pitch)
             {
                 ApplyYaw(yaw);

@@ -5,9 +5,6 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Xml;
 using Rebellion.Game;
-using Rebellion.Game.Combat;
-using Rebellion.Game.ShipComponents;
-using Rebellion.Game.Units;
 using Rebellion.Util.IO;
 using Rebellion.Util.Logging;
 using Rebellion.Util.Serialization;
@@ -895,23 +892,16 @@ public class SaveGameManager
         Action<Type, string> unknownElementSkipped = null
     )
     {
-        Action<Type, string> reportSkipped = unknownElementSkipped ?? LogUnknownSaveElement;
         GameSerializer serializer = CreateSaveDeserializer(
             typeof(GameRoot),
-            unknownElementSkipped: (type, name) =>
-            {
-                if (
-                    type == typeof(CapitalShip) && name is "PrimaryWeapons" or "HardpointGroups"
-                    || type == typeof(CombatUnit) && name == "Weapons"
-                    || type == typeof(Hardpoint) && name == "FiringArc"
-                )
-                    throw new InvalidDataException(
-                        "This save uses the previous ship weapon format. Start a new campaign."
-                    );
-                reportSkipped(type, name);
-            }
+            unknownElementSkipped: unknownElementSkipped ?? LogUnknownSaveElement
         );
-        return (GameRoot)serializer.Deserialize(stream);
+        var game = (GameRoot)serializer.Deserialize(stream);
+        if (game.Metadata == null || game.Metadata.SaveVersion < GameMetadata.CurrentSaveVersion)
+            throw new InvalidDataException(
+                "This save predates the current combat format. Start a new campaign."
+            );
+        return game;
     }
 
     /// <summary>

@@ -482,9 +482,15 @@ namespace Rebellion.Gameplay
             )
                 return false;
 
-            for (int index = 0; index < damage.HyperdriveDamage.Length; index++)
+            if (unit.Unit is CapitalShip ship)
+                damage.BindDrives(ship.GetDriveSlots());
+            if (!damage.HasValidDriveIDs())
+                return false;
+
+            int[] drives = damage.HyperdriveDamage;
+            for (int index = 0; index < drives.Length; index++)
             {
-                int level = damage.HyperdriveDamage[index];
+                int level = drives[index];
                 if (level != 0 && (level != 1 || !unit.HasHyperdriveAt(index)))
                     return false;
             }

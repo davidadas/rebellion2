@@ -22,6 +22,7 @@ namespace Rebellion.Tactical.Synchronization
         public bool HasRecipient;
         public CombatSide Recipient;
         public string SoundName;
+        public string EffectID;
         public TacticalWeaponArc? FiringArc;
         public int? HardpointIndex;
     }

@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
+using System.Numerics;
 using Rebellion.Game.Encyclopedia;
 using Rebellion.Game.ShipComponents;
 using Rebellion.SceneGraph;
@@ -39,12 +41,6 @@ namespace Rebellion.Game.Units
         [PersistableIgnore]
         public StarfighterSprites Sprites { get; set; }
 
-        /// <summary>
-        /// Gets or sets the initial slot in the classic four-group deployment.
-        /// </summary>
-        [PersistableIgnore]
-        public int? TacticalFormationSlot { get; set; }
-
         // Construction Info.
         public int ConstructionCost { get; set; }
         public int MaintenanceCost { get; set; }
@@ -74,18 +70,13 @@ namespace Rebellion.Game.Units
         private int _bombardment;
 
         private StarfighterRole? _role;
-        private bool _hasRole;
-        private List<string> _legacyRoles = new List<string>();
-
-        [PersistableMember(Name = nameof(FormationPriority))]
-        private int? _formationPriority;
 
         /// <summary>
         /// Gets or sets the single combat role assigned to this design.
         /// </summary>
         public StarfighterRole? Role
         {
-            get => _hasRole ? _role : ReadLegacyRole(_legacyRoles);
+            get => _role;
             set
             {
                 if (value.HasValue && !Enum.IsDefined(typeof(StarfighterRole), value.Value))
@@ -95,50 +86,17 @@ namespace Rebellion.Game.Units
                         "Choose a listed starfighter role."
                     );
                 _role = value;
-                _hasRole = true;
             }
         }
 
         /// <summary>
-        /// Accepts deprecated role lists without writing them to new content or saved games.
+        /// Gets or sets this design's order in its faction's combat formation.
         /// </summary>
-        [Obsolete("Use Role instead.")]
-        [PersistableMember(Name = nameof(Roles))]
-        [PersistableIgnore]
-        private List<string> Roles
-        {
-            get => _legacyRoles;
-            set
-            {
-                List<string> roles = value ?? new List<string>();
-                _ = ReadLegacyRole(roles);
-                _legacyRoles = roles;
-            }
-        }
-
-        /// <summary>
-        /// Gets or sets a fixed design slot in its faction's formation order, or null to order
-        /// the design by its role when present in battle.
-        /// </summary>
-        [PersistableIgnore]
-        public int? FormationPriority
-        {
-            get => _formationPriority;
-            set => _formationPriority = value;
-        }
-
-        [PersistableMember(Name = nameof(HyperdriveCount))]
-        private int? _hyperdriveCount;
+        public int? FormationOrder { get; set; }
 
         private List<ShipComponent> _components = new();
-        private HashSet<Type> _authoredComponentTypes;
-        private List<Hardpoint> _hardpoints;
-        private int _laserCannon;
-        private int _ionCannon;
-        private int _torpedoes;
-        private int _laserRange;
-        private int _ionRange;
-        private int _torpedoRange;
+        private Hyperdrive[] _driveSlots;
+        private List<Hardpoint> _hardpoints = new();
 
         [PersistableMember(Name = "Components")]
         [SuppressMessage(
@@ -148,115 +106,37 @@ namespace Rebellion.Game.Units
         )]
         private ShipEquipment SavedComponents
         {
-            get =>
-                _hardpoints == null && _components.Count == 0
-                    ? null
-                    : new ShipEquipment
-                    {
-                        Items = _components,
-                        Hardpoints =
-                            _hardpoints == null ? null : HardpointLayout.FromMounts(_hardpoints),
-                    };
+            get
+            {
+                if (_hardpoints.Count == 0 && _components.Count == 0)
+                    return null;
+                GetDriveSlots();
+                return new ShipEquipment
+                {
+                    Items = _components,
+                    Hardpoints =
+                        _hardpoints.Count == 0 ? null : HardpointLayout.FromMounts(_hardpoints),
+                };
+            }
             set
             {
-                List<ShipComponent> authored = value?.Items ?? new();
-                _authoredComponentTypes = new();
-                foreach (ShipComponent component in authored)
-                    _authoredComponentTypes.Add(component.GetType());
-
-                // Legacy flat values can appear before or after the equipment block.
-                foreach (ShipComponent component in _components)
-                    if (!_authoredComponentTypes.Contains(component.GetType()))
-                        authored.Add(component);
-                _components = authored;
-                _hardpoints = value?.Hardpoints?.ToMounts();
+                _components = value?.Items ?? new();
+                _hardpoints = value?.Hardpoints?.ToMounts() ?? new();
+                _driveSlots = null;
             }
         }
 
-        [PersistableMember(Name = nameof(ShieldStrength))]
-        [PersistableIgnore]
-        [SuppressMessage(
-            "Roslynator",
-            "RCS1213",
-            Justification = "Reads legacy fighter equipment."
-        )]
-        private int LegacyShieldStrength
-        {
-            get => ShieldStrength;
-            set
-            {
-                if (!HasAuthoredComponent<ShieldGenerator>())
-                    ShieldStrength = value;
-            }
-        }
+        public Vector3? MaximumVelocity { get; set; }
 
-        [PersistableMember(Name = nameof(Hyperdrive))]
-        [PersistableIgnore]
-        [SuppressMessage(
-            "Roslynator",
-            "RCS1213",
-            Justification = "Reads legacy fighter equipment."
-        )]
-        private int LegacyHyperdrive
-        {
-            get => Hyperdrive;
-            set
-            {
-                if (!HasAuthoredComponent<Hyperdrive>())
-                    Hyperdrive = value;
-            }
-        }
-
-        [PersistableMember(Name = nameof(BackupHyperdrive))]
-        [PersistableIgnore]
-        [SuppressMessage(
-            "Roslynator",
-            "RCS1213",
-            Justification = "Reads legacy fighter equipment."
-        )]
-        private int LegacyBackupHyperdrive
-        {
-            get => BackupHyperdrive;
-            set
-            {
-                if (!HasAuthoredComponent<Hyperdrive>())
-                    BackupHyperdrive = value;
-            }
-        }
-
-        [PersistableMember(Name = nameof(SublightSpeed))]
-        [PersistableIgnore]
-        [SuppressMessage(
-            "Roslynator",
-            "RCS1213",
-            Justification = "Reads legacy fighter equipment."
-        )]
-        private int LegacySublightSpeed
-        {
-            get => SublightSpeed;
-            set
-            {
-                if (!HasAuthoredComponent<SublightEngine>())
-                    SublightSpeed = value;
-            }
-        }
-
-        [PersistableMember(Name = nameof(Agility))]
-        [PersistableIgnore]
-        [SuppressMessage(
-            "Roslynator",
-            "RCS1213",
-            Justification = "Reads legacy fighter equipment."
-        )]
-        private int LegacyAgility
-        {
-            get => Agility;
-            set
-            {
-                if (!HasAuthoredComponent<SublightEngine>())
-                    Agility = value;
-            }
-        }
+        public ShipTurnTime TurnTimeSeconds { get; set; }
+        public float? ReverseSpeed { get; set; }
+        public float? ForwardAccelerationTimeSeconds { get; set; }
+        public float? ForwardDecelerationTimeSeconds { get; set; }
+        public float? SlideAccelerationTimeSeconds { get; set; }
+        public float? SlideDecelerationTimeSeconds { get; set; }
+        public float? SideSlipDampingSeconds { get; set; }
+        public float? RotationDampingSeconds { get; set; }
+        public float? BankingConstant { get; set; }
 
         [PersistableIgnore]
         public int MaxSquadronSize
@@ -300,151 +180,99 @@ namespace Rebellion.Game.Units
             set => _bombardment = value;
         }
 
-        [PersistableIgnore]
+        [PersistableIgnore(OnRead = true)]
         public int ShieldStrength
         {
-            get => GetComponent<ShieldGenerator>()?.TotalCapacity ?? 0;
-            set => GetOrAddComponent<ShieldGenerator>().Capacity = value;
+            get =>
+                _components
+                    .OfType<ShieldGenerator>()
+                    .Where(generator => generator.IsOperational)
+                    .Sum(generator => generator.TotalCapacity);
+            set
+            {
+                if (GetComponent<ShieldGenerator>() is { } generator)
+                    generator.Capacity = value;
+                else if (value != 0)
+                    _components.Add(new ShieldGenerator { Capacity = value });
+            }
         }
 
-        [PersistableIgnore]
+        [PersistableIgnore(OnRead = true)]
         public int Hyperdrive
         {
             get => GetHyperdrive(0)?.Rating ?? 0;
-            set => SetHyperdriveRating(0, value);
+            set
+            {
+                if (value != 0 || HyperdriveSlotCount > 0)
+                    SetHyperdriveRating(0, value);
+            }
         }
 
-        [PersistableIgnore]
-        public int BackupHyperdrive
+        internal int BackupHyperdrive
         {
             get => GetHyperdrive(1)?.Rating ?? 0;
             set => SetHyperdriveRating(1, value);
         }
 
-        /// <summary>
-        /// Gets or sets the number of hyperdrive systems that can be disabled in combat.
-        /// An omitted count provides one system when the travel rating is positive.
-        /// </summary>
-        [PersistableIgnore]
-        public int HyperdriveCount
-        {
-            get => _hyperdriveCount ?? (Hyperdrive > 0 ? 1 : 0);
-            set => _hyperdriveCount = value;
-        }
+        internal int HyperdriveSlotCount => GetDriveSlots().Length;
 
-        [PersistableIgnore]
+        internal float EffectiveSublightSpeed =>
+            ShipEquipment.GetSublightSpeed(MaximumVelocity?.Z ?? 0, _components);
+
+        [PersistableIgnore(OnRead = true)]
         public int SublightSpeed
         {
-            get => GetComponent<SublightEngine>()?.SublightSpeed ?? 0;
-            set => GetOrAddComponent<SublightEngine>().SublightSpeed = value;
+            get => (int)EffectiveSublightSpeed;
+            set =>
+                MaximumVelocity = new Vector3(
+                    MaximumVelocity?.X ?? 0,
+                    MaximumVelocity?.Y ?? 0,
+                    value
+                );
         }
 
-        [PersistableIgnore]
-        public int Agility
-        {
-            get => GetComponent<SublightEngine>()?.Maneuverability ?? 0;
-            set => GetOrAddComponent<SublightEngine>().Maneuverability = value;
-        }
+        public int Agility { get; set; }
 
-        [PersistableIgnore]
+        [PersistableIgnore(OnRead = true)]
         public int LaserCannon
         {
-            get =>
-                _hardpoints == null
-                    ? _laserCannon
-                    : GetWeaponStrength(HardpointWeaponType.LaserCannon);
-            set => _laserCannon = value;
+            get => GetWeaponStrength(HardpointWeaponType.LaserCannon);
+            set => SetWeaponStrength(HardpointWeaponType.LaserCannon, value);
         }
 
-        [PersistableMember(Name = nameof(LaserCannon))]
-        [SuppressMessage("Roslynator", "RCS1213", Justification = "Reads legacy fighter ratings.")]
-        private int? LegacyLaserCannon
-        {
-            get => _hardpoints == null ? _laserCannon : null;
-            set => _laserCannon = value.GetValueOrDefault();
-        }
-
-        [PersistableIgnore]
+        [PersistableIgnore(OnRead = true)]
         public int IonCannon
         {
-            get =>
-                _hardpoints == null ? _ionCannon : GetWeaponStrength(HardpointWeaponType.IonCannon);
-            set => _ionCannon = value;
+            get => GetWeaponStrength(HardpointWeaponType.IonCannon);
+            set => SetWeaponStrength(HardpointWeaponType.IonCannon, value);
         }
 
-        [PersistableMember(Name = nameof(IonCannon))]
-        [SuppressMessage("Roslynator", "RCS1213", Justification = "Reads legacy fighter ratings.")]
-        private int? LegacyIonCannon
-        {
-            get => _hardpoints == null ? _ionCannon : null;
-            set => _ionCannon = value.GetValueOrDefault();
-        }
-
-        [PersistableIgnore]
+        [PersistableIgnore(OnRead = true)]
         public int Torpedoes
         {
-            get =>
-                _hardpoints == null
-                    ? _torpedoes
-                    : GetWeaponStrength(HardpointWeaponType.TorpedoLauncher);
-            set => _torpedoes = value;
+            get => GetWeaponStrength(HardpointWeaponType.TorpedoLauncher);
+            set => SetWeaponStrength(HardpointWeaponType.TorpedoLauncher, value);
         }
 
-        [PersistableMember(Name = nameof(Torpedoes))]
-        [SuppressMessage("Roslynator", "RCS1213", Justification = "Reads legacy fighter ratings.")]
-        private int? LegacyTorpedoes
-        {
-            get => _hardpoints == null ? _torpedoes : null;
-            set => _torpedoes = value.GetValueOrDefault();
-        }
-
-        [PersistableIgnore]
+        [PersistableIgnore(OnRead = true)]
         public int LaserRange
         {
-            get =>
-                _hardpoints == null ? _laserRange : GetWeaponRange(HardpointWeaponType.LaserCannon);
-            set => _laserRange = value;
+            get => GetWeaponRange(HardpointWeaponType.LaserCannon);
+            set => SetWeaponRange(HardpointWeaponType.LaserCannon, value);
         }
 
-        [PersistableMember(Name = nameof(LaserRange))]
-        [SuppressMessage("Roslynator", "RCS1213", Justification = "Reads legacy fighter ratings.")]
-        private int? LegacyLaserRange
-        {
-            get => _hardpoints == null ? _laserRange : null;
-            set => _laserRange = value.GetValueOrDefault();
-        }
-
-        [PersistableIgnore]
+        [PersistableIgnore(OnRead = true)]
         public int IonRange
         {
-            get => _hardpoints == null ? _ionRange : GetWeaponRange(HardpointWeaponType.IonCannon);
-            set => _ionRange = value;
+            get => GetWeaponRange(HardpointWeaponType.IonCannon);
+            set => SetWeaponRange(HardpointWeaponType.IonCannon, value);
         }
 
-        [PersistableMember(Name = nameof(IonRange))]
-        [SuppressMessage("Roslynator", "RCS1213", Justification = "Reads legacy fighter ratings.")]
-        private int? LegacyIonRange
-        {
-            get => _hardpoints == null ? _ionRange : null;
-            set => _ionRange = value.GetValueOrDefault();
-        }
-
-        [PersistableIgnore]
+        [PersistableIgnore(OnRead = true)]
         public int TorpedoRange
         {
-            get =>
-                _hardpoints == null
-                    ? _torpedoRange
-                    : GetWeaponRange(HardpointWeaponType.TorpedoLauncher);
-            set => _torpedoRange = value;
-        }
-
-        [PersistableMember(Name = nameof(TorpedoRange))]
-        [SuppressMessage("Roslynator", "RCS1213", Justification = "Reads legacy fighter ratings.")]
-        private int? LegacyTorpedoRange
-        {
-            get => _hardpoints == null ? _torpedoRange : null;
-            set => _torpedoRange = value.GetValueOrDefault();
+            get => GetWeaponRange(HardpointWeaponType.TorpedoLauncher);
+            set => SetWeaponRange(HardpointWeaponType.TorpedoLauncher, value);
         }
 
         // Manufacturing Info.
@@ -458,16 +286,6 @@ namespace Rebellion.Game.Units
         public MovementState Movement { get; set; }
 
         /// <summary>
-        /// Supplies a fighter's backup travel rating when an older record omitted it.
-        /// </summary>
-        /// <param name="rating">The fallback rating from the unit template.</param>
-        internal void MigrateBackupHyperdrive(int rating)
-        {
-            if (rating != 0 && !HasAuthoredComponent<Hyperdrive>() && GetHyperdrive(1) == null)
-                BackupHyperdrive = rating;
-        }
-
-        /// <summary>
         /// Returns the authored weapon mounts for one craft of the squadron.
         /// </summary>
         /// <returns>The per-craft loadout, when the design declares one.</returns>
@@ -479,32 +297,63 @@ namespace Rebellion.Game.Units
         /// <returns>The installed components in their authored order.</returns>
         internal IReadOnlyList<ShipComponent> GetComponents() => _components;
 
-        private bool HasAuthoredComponent<T>() =>
-            _authoredComponentTypes?.Contains(typeof(T)) == true;
-
+        /// <summary>
+        /// Finds the first installed component of the requested type.
+        /// </summary>
         private T GetComponent<T>()
             where T : ShipComponent => (T)_components.Find(component => component is T);
 
-        private T GetOrAddComponent<T>()
-            where T : ShipComponent, new()
+        private WeaponData GetOrInstallWeapon(HardpointWeaponType type)
         {
-            T component = GetComponent<T>();
-            if (component == null)
+            foreach (Hardpoint mount in _hardpoints)
+                if (mount.Weapon?.WeaponType == type)
+                    return mount.Weapon;
+
+            var weapon = new WeaponData { WeaponType = type };
+            _hardpoints.Add(new Hardpoint { Weapon = weapon });
+            return weapon;
+        }
+
+        private void SetWeaponStrength(HardpointWeaponType type, int strength)
+        {
+            if (strength != 0 || GetWeaponStrength(type) != 0)
             {
-                component = new T();
-                _components.Add(component);
+                WeaponData weapon = GetOrInstallWeapon(type);
+                weapon.Projectile ??= new ProjectileData();
+                weapon.Projectile.Damage +=
+                    (strength - GetWeaponStrength(type)) / (double)weapon.VolleyShots;
             }
-            return component;
         }
 
-        private Hyperdrive GetHyperdrive(int slot)
+        private void SetWeaponRange(HardpointWeaponType type, int range)
         {
-            foreach (ShipComponent component in _components)
-                if (component is Hyperdrive drive && slot-- == 0)
-                    return drive;
-            return null;
+            if (range != 0 || GetWeaponRange(type) != 0)
+                GetOrInstallWeapon(type).Range = range;
         }
 
+        /// <summary>
+        /// Reads one installed hyperdrive in equipment order.
+        /// </summary>
+        /// <param name="slot">The zero-based hyperdrive slot.</param>
+        /// <returns>The drive in the requested slot, when present.</returns>
+        internal Hyperdrive GetHyperdrive(int slot)
+        {
+            Hyperdrive[] drives = GetDriveSlots();
+            return (uint)slot < (uint)drives.Length ? drives[slot] : null;
+        }
+
+        /// <summary>
+        /// Reads the fighter's drive slots in their saved equipment order.
+        /// </summary>
+        /// <returns>The stable drive slots for this fighter.</returns>
+        internal Hyperdrive[] GetDriveSlots() =>
+            _driveSlots ??= ShipEquipment.GetDriveSlots(_components, _hardpoints);
+
+        /// <summary>
+        /// Assigns the rating of one installed hyperdrive.
+        /// </summary>
+        /// <param name="slot">The zero-based hyperdrive slot.</param>
+        /// <param name="rating">The drive rating.</param>
         private void SetHyperdriveRating(int slot, int rating)
         {
             foreach (ShipComponent component in _components)
@@ -519,6 +368,7 @@ namespace Rebellion.Game.Units
             while (slot-- > 0)
                 _components.Add(new Hyperdrive());
             _components.Add(new Hyperdrive { Rating = rating });
+            _driveSlots = null;
         }
 
         /// <summary>
@@ -574,8 +424,18 @@ namespace Rebellion.Game.Units
             copy.BattleResultDamagedImagePath = BattleResultDamagedImagePath;
             copy.BackgroundImagePath = BackgroundImagePath;
             copy.Model = Model?.CreateCopy();
+            copy.MaximumVelocity = MaximumVelocity;
+            copy.TurnTimeSeconds = TurnTimeSeconds?.CreateCopy();
+            copy.ReverseSpeed = ReverseSpeed;
+            copy.ForwardAccelerationTimeSeconds = ForwardAccelerationTimeSeconds;
+            copy.ForwardDecelerationTimeSeconds = ForwardDecelerationTimeSeconds;
+            copy.SlideAccelerationTimeSeconds = SlideAccelerationTimeSeconds;
+            copy.SlideDecelerationTimeSeconds = SlideDecelerationTimeSeconds;
+            copy.SideSlipDampingSeconds = SideSlipDampingSeconds;
+            copy.RotationDampingSeconds = RotationDampingSeconds;
+            copy.BankingConstant = BankingConstant;
+            copy.Agility = Agility;
             copy.Sprites = Sprites?.CreateCopy();
-            copy.TacticalFormationSlot = TacticalFormationSlot;
             copy.ConstructionCost = ConstructionCost;
             copy.MaintenanceCost = MaintenanceCost;
             copy.BaseBuildSpeed = BaseBuildSpeed;
@@ -587,24 +447,15 @@ namespace Rebellion.Game.Units
             copy.ResearchDifficulty = ResearchDifficulty;
             copy.UprisingDefense = UprisingDefense;
             copy.Role = Role;
-            copy.FormationPriority = FormationPriority;
+            copy.FormationOrder = FormationOrder;
             copy.MaxSquadronSize = MaxSquadronSize;
             copy.CurrentSquadronSize = CurrentSquadronSize;
             copy.NextReplacementTick = NextReplacementTick;
             copy.ReplacementIntervalTicks = ReplacementIntervalTicks;
             copy.DetectionRating = DetectionRating;
             copy.Bombardment = Bombardment;
-            copy._hyperdriveCount = _hyperdriveCount;
-            copy._hardpoints = _hardpoints?.ConvertAll(mount => (Hardpoint)mount.CreateCopy());
+            copy._hardpoints = _hardpoints.ConvertAll(mount => (Hardpoint)mount.CreateCopy());
             copy._components = _components.ConvertAll(component => component.CreateCopy());
-            copy._authoredComponentTypes =
-                _authoredComponentTypes == null ? null : new(_authoredComponentTypes);
-            copy._laserCannon = _laserCannon;
-            copy._ionCannon = _ionCannon;
-            copy._torpedoes = _torpedoes;
-            copy._laserRange = _laserRange;
-            copy._ionRange = _ionRange;
-            copy._torpedoRange = _torpedoRange;
             copy.ProducerOwnerID = ProducerOwnerID;
             copy.ProducerPlanetID = ProducerPlanetID;
             copy.ManufacturingQueueSequence = ManufacturingQueueSequence;
@@ -620,43 +471,11 @@ namespace Rebellion.Game.Units
         public bool HasLosses() => CurrentSquadronSize < MaxSquadronSize;
 
         /// <summary>
-        /// Reads deprecated role lists using their established ordering, combining generic
-        /// fighters with multirole designs.
+        /// Reads the design's formation order, defaulting to its assigned role.
         /// </summary>
-        /// <param name="roles">The role names or numeric values from an older definition.</param>
-        /// <returns>The highest-priority role, or null for an empty list.</returns>
-        public static StarfighterRole? ReadLegacyRole(IEnumerable<string> roles)
-        {
-            int priority = int.MaxValue;
-            foreach (string role in roles)
-            {
-                int candidate = role?.Trim() switch
-                {
-                    "Fighter" or "0" => 0,
-                    "Interceptor" or "1" => 1,
-                    "Multirole" or "2" => 2,
-                    "Bomber" or "3" => 3,
-                    "HeavyAssault" or "4" => 4,
-                    _ => throw new ArgumentException($"Unknown starfighter role '{role}'."),
-                };
-                priority = Math.Min(priority, candidate);
-            }
-            return priority == int.MaxValue ? null
-                : priority == 0 ? StarfighterRole.Multirole
-                : (StarfighterRole)priority;
-        }
-
-        /// <summary>
-        /// Orders the design by an explicit priority or its assigned combat role.
-        /// </summary>
-        /// <returns>The formation priority, with unclassified designs ordered last.</returns>
-        public int GetFormationPriority()
-        {
-            if (FormationPriority.HasValue)
-                return FormationPriority.Value;
-            StarfighterRole? role = Role;
-            return role.HasValue ? (int)role.Value : int.MaxValue;
-        }
+        /// <returns>The formation order, with unclassified designs ordered last.</returns>
+        internal int GetFormationOrder() =>
+            FormationOrder ?? (Role is { } role ? (int)role : int.MaxValue);
 
         /// <summary>
         /// Replaces lost fighters by the specified amount, capped at MaxSquadronSize.
@@ -761,7 +580,6 @@ namespace Rebellion.Game.Units
     [PersistableObject]
     public sealed class StarfighterSprites
     {
-        public int PresentationIndex { get; set; }
         public List<string> NearImages { get; set; } = new();
         public List<string> MiddleImages { get; set; } = new();
         public List<string> FarImages { get; set; } = new();
@@ -773,7 +591,6 @@ namespace Rebellion.Game.Units
         internal StarfighterSprites CreateCopy() =>
             new()
             {
-                PresentationIndex = PresentationIndex,
                 NearImages = NearImages == null ? null : new(NearImages),
                 MiddleImages = MiddleImages == null ? null : new(MiddleImages),
                 FarImages = FarImages == null ? null : new(FarImages),

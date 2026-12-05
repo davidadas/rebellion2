@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Units;
 using Rebellion.UI;
-using Rebellion.UI.SceneUI.TacticalCombat;
 using UnityEngine;
 using Vector3N = System.Numerics.Vector3;
 
@@ -43,6 +42,7 @@ namespace Rebellion.Tactical.Rendering
         /// <summary>
         /// Applies current battle positions and presentation visibility.
         /// </summary>
+        /// <param name="elapsedSeconds">The frame time available to advance turret poses.</param>
         public void RenderUnits(float elapsedSeconds = 0)
         {
             UpdateCamera();
@@ -186,6 +186,11 @@ namespace Rebellion.Tactical.Rendering
                 UpdateModelDetail(visual);
         }
 
+        /// <summary>
+        /// Advances the installed turret poses for the current presentation frame.
+        /// </summary>
+        /// <param name="visual">The ship visual owning the turrets.</param>
+        /// <param name="elapsedSeconds">The elapsed presentation time.</param>
         private void AdvanceTurrets(Visual visual, float elapsedSeconds)
         {
             foreach (var (mount, turret) in visual.Turrets)
@@ -228,7 +233,7 @@ namespace Rebellion.Tactical.Rendering
             {
                 TacticalCombatDeparturePose departure = TacticalCombatDeparturePose.Evaluate(
                     visual.Unit.Index,
-                    TacticalCombatInspection.GetPresentationIndex(visual.Unit),
+                    GetHyperspaceStagger(visual.Unit),
                     position,
                     _session.GetSide(visual.Unit.Side).Forward,
                     hyperspaceMilliseconds

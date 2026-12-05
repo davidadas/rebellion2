@@ -9,14 +9,20 @@ namespace Rebellion.Tests.Tactical.Rendering
     {
         private GameObject _root;
 
+        /// <summary>
+        /// Creates the test hierarchy for turret motion and muzzle positions.
+        /// </summary>
         [SetUp]
         public void SetUp() => _root = new GameObject("Ship");
 
+        /// <summary>
+        /// Releases the test model hierarchy.
+        /// </summary>
         [TearDown]
         public void TearDown() => Object.DestroyImmediate(_root);
 
         [Test]
-        public void Advance_UsesBothPivotRatesAndFiresFromTheMovingBarrels()
+        public void Advance_TrackingATarget_TurnsBothPivotsAndUsesMovingMuzzles()
         {
             Transform yaw = Child(_root.transform, "Mount", Vector3.zero);
             Transform pitch = Child(yaw, "Barrel", Vector3.zero);
@@ -49,7 +55,7 @@ namespace Rebellion.Tests.Tactical.Rendering
         }
 
         [Test]
-        public void Advance_RespectsFiringCoverageAndReturnsToRestAfterTheAuthoredWait()
+        public void Advance_TargetLost_RespectsCoverageAndReturnsToRestAfterTheAuthoredWait()
         {
             Transform yaw = Child(_root.transform, "Mount", Vector3.zero);
             Child(yaw, "Barrel", Vector3.zero);
@@ -77,6 +83,10 @@ namespace Rebellion.Tests.Tactical.Rendering
             );
         }
 
+        /// <summary>
+        /// Creates the authored turret used by the rendering tests.
+        /// </summary>
+        /// <returns>The test hardpoint.</returns>
         private static Hardpoint CreateMount() =>
             new()
             {
@@ -90,6 +100,13 @@ namespace Rebellion.Tests.Tactical.Rendering
                 Muzzles = new() { "Barrel/Left", "Barrel/Right" },
             };
 
+        /// <summary>
+        /// Adds a named node to the test model.
+        /// </summary>
+        /// <param name="parent">The test node parent.</param>
+        /// <param name="name">The authored node name.</param>
+        /// <param name="position">The local position.</param>
+        /// <returns>The new transform.</returns>
         private static Transform Child(Transform parent, string name, Vector3 position)
         {
             Transform child = new GameObject(name).transform;

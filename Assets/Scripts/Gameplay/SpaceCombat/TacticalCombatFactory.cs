@@ -27,6 +27,7 @@ namespace Rebellion.Gameplay
         private readonly Func<LinearCongruentialRandomProvider> _createRandom;
         private readonly Func<DateTimeOffset> _localClock;
         private readonly SpaceCombatAudio _audio;
+        private readonly IReadOnlyList<Starfighter> _starfighterTypes;
 
         /// <summary>
         /// Creates the battle-entry boundary for the active campaign and combat audio banks.
@@ -37,13 +38,15 @@ namespace Rebellion.Gameplay
         /// <param name="attachAutomation">Attaches the configured tactical AI after the encounter is constructed.</param>
         /// <param name="createRandom">An optional replay stream factory; live battles capture the entry clock.</param>
         /// <param name="localClock">The platform's local clock, acquired only when scenery first needs a random position.</param>
+        /// <param name="starfighterTypes">The campaign's fighter roster, including undeployed designs.</param>
         public TacticalCombatFactory(
             GameRoot game,
             SpaceCombatAudio audio,
             SpaceCombatQueries queries,
             Action<TacticalCombatSession> attachAutomation,
             Func<LinearCongruentialRandomProvider> createRandom = null,
-            Func<DateTimeOffset> localClock = null
+            Func<DateTimeOffset> localClock = null,
+            IReadOnlyList<Starfighter> starfighterTypes = null
         )
         {
             this._game = game ?? throw new ArgumentNullException(nameof(game));
@@ -58,6 +61,7 @@ namespace Rebellion.Gameplay
             _localClock = localClock ?? (() => DateTimeOffset.Now);
             this._queries = queries ?? throw new ArgumentNullException(nameof(queries));
             _audio = audio ?? throw new ArgumentNullException(nameof(audio));
+            _starfighterTypes = starfighterTypes;
         }
 
         internal sealed class EncounterRoster
@@ -476,7 +480,21 @@ namespace Rebellion.Gameplay
                 foreach (CombatUnit unit in sideUnits)
                     unit.CommandBudget = sides[side].GetCommandBudget(unit.IsFighter);
                 int groupIndex = entry.LastRegistrationIndex;
-                TacticalCombatDeployment.CreateGroups(sideUnits, groups, forward, groupIndex);
+                List<string> fighterOrder =
+                    _starfighterTypes == null
+                        ? null
+                        : SpaceCombatQueries.GetFighterTypeOrder(
+                            _starfighterTypes,
+                            sideUnits.Select(unit => unit.Unit).OfType<Starfighter>(),
+                            entry.OwnerID
+                        );
+                TacticalCombatDeployment.CreateGroups(
+                    sideUnits,
+                    groups,
+                    forward,
+                    groupIndex,
+                    fighterOrder
+                );
             }
             groups.Sort(CompareGroupRegistration);
             LinearCongruentialRandomProvider random = seed.HasValue

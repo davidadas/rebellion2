@@ -328,4 +328,5 @@ public sealed class TacticalCombatHudImage
 {
     public string Key { get; set; }
     public string Path { get; set; }
+    public string Label { get; set; }
 }

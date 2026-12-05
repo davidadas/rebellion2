@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using Rebellion.Game;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 
 /// <summary>
@@ -41,8 +42,8 @@ internal static class ContentEditorValueValidator
             )
             || (owner == typeof(Building) && member == "ProcessRate")
             || (
-                (owner == typeof(CapitalShip) || owner == typeof(Starfighter))
-                && member == nameof(CapitalShip.HyperdriveCount)
+                owner == typeof(TractorBeam)
+                && member is nameof(TractorBeam.Power) or nameof(TractorBeam.Range)
             )
             || (
                 owner == typeof(CapitalShip)

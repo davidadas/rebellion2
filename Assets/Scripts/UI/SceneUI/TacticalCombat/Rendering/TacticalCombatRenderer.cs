@@ -60,8 +60,25 @@ namespace Rebellion.Tactical.Rendering
         private TacticalCombatDetailProjection _detailProjection;
         public Camera Camera => _battleCamera;
         public RenderTexture Target => _renderTarget;
+        private IReadOnlyDictionary<string, int> _hyperspaceStaggers;
+
         public bool IsPresentingArrival { get; private set; }
         public event Action<bool> ArrivalPresentationChanged;
+
+        /// <summary>
+        /// Resolves the presentation stagger for a unit type.
+        /// </summary>
+        /// <param name="unit">The unit being presented.</param>
+        /// <returns>The stagger used to select a hyperspace motion variant.</returns>
+        internal int GetHyperspaceStagger(CombatUnit unit)
+        {
+            if (
+                unit.TypeID != null
+                && _hyperspaceStaggers?.TryGetValue(unit.TypeID, out int stagger) == true
+            )
+                return stagger;
+            return 0;
+        }
 
         /// <summary>
         /// Loads required content into an isolated scene without advancing battle time.
@@ -132,6 +149,7 @@ namespace Rebellion.Tactical.Rendering
                     nameof(replicaPlayback)
                 );
             _session = session;
+            _hyperspaceStaggers = presentation?.HyperspaceStaggers;
             _replicaPlayback = replicaPlayback;
             _showPyro = videoSettings.ShowPyro;
             _highDetail = videoSettings.HighDetail;
@@ -163,6 +181,7 @@ namespace Rebellion.Tactical.Rendering
                 GetPresentationPosition,
                 GetCloseUpPrimary
             );
+            await _impacts.PrepareModelsAsync(models, cancellationToken);
             _session.TractorSourcesChanged += HandleTractorSourcesChanged;
             _session.GravityWellPresentationRequested += HandleGravityWell;
             _navigation = new TacticalCombatNavigationRenderer(
@@ -300,6 +319,12 @@ namespace Rebellion.Tactical.Rendering
                 SetLayer(child, layer);
         }
 
+        /// <summary>
+        /// Binds turret pivots and muzzle nodes for an installed model.
+        /// </summary>
+        /// <param name="visual">The ship visual owning the hardpoint renderers.</param>
+        /// <param name="detail">The loaded detail level.</param>
+        /// <param name="modelRoot">The loaded model root.</param>
         private static void BindTurrets(Visual visual, int detail, Transform modelRoot)
         {
             if (visual.Unit.Unit is not CapitalShip ship)

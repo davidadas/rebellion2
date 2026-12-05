@@ -55,17 +55,17 @@ namespace Rebellion.Tests.Game.Units
             Starfighter source = new Starfighter
             {
                 Role = StarfighterRole.Bomber,
-                FormationPriority = 7,
+                FormationOrder = 7,
             };
 
             Starfighter copy = (Starfighter)source.CreateCopy();
 
             Assert.AreEqual(source.Role, copy.Role);
-            Assert.AreEqual(7, copy.FormationPriority);
+            Assert.AreEqual(7, copy.FormationOrder);
             copy.Role = StarfighterRole.Interceptor;
-            copy.FormationPriority = null;
+            copy.FormationOrder = null;
             Assert.AreEqual(StarfighterRole.Bomber, source.Role);
-            Assert.AreEqual(7, source.FormationPriority);
+            Assert.AreEqual(7, source.FormationOrder);
         }
 
         [Test]
@@ -88,7 +88,7 @@ namespace Rebellion.Tests.Game.Units
             Starfighter source = new Starfighter
             {
                 Role = StarfighterRole.Multirole,
-                FormationPriority = priority,
+                FormationOrder = priority,
             };
 
             Starfighter loaded = SerializationHelper.Deserialize<Starfighter>(
@@ -96,7 +96,7 @@ namespace Rebellion.Tests.Game.Units
             );
 
             Assert.AreEqual(source.Role, loaded.Role);
-            Assert.AreEqual(priority, loaded.FormationPriority);
+            Assert.AreEqual(priority, loaded.FormationOrder);
         }
 
         [Test]
@@ -105,13 +105,13 @@ namespace Rebellion.Tests.Game.Units
             Starfighter fighter = SerializationHelper.Deserialize<Starfighter>("<Starfighter/>");
 
             Assert.IsNull(fighter.Role);
-            Assert.IsNull(fighter.FormationPriority);
-            Assert.AreEqual(int.MaxValue, fighter.GetFormationPriority());
+            Assert.IsNull(fighter.FormationOrder);
+            Assert.AreEqual(int.MaxValue, fighter.GetFormationOrder());
         }
 
         [TestCase(null, 1)]
         [TestCase(8, 8)]
-        public void GetFormationPriority_SingleRole_HonorsAnExplicitOverride(
+        public void GetFormationOrder_SingleRole_HonorsAnExplicitOverride(
             int? priority,
             int expected
         )
@@ -119,10 +119,10 @@ namespace Rebellion.Tests.Game.Units
             Starfighter fighter = new Starfighter
             {
                 Role = StarfighterRole.Interceptor,
-                FormationPriority = priority,
+                FormationOrder = priority,
             };
 
-            Assert.AreEqual(expected, fighter.GetFormationPriority());
+            Assert.AreEqual(expected, fighter.GetFormationOrder());
         }
 
         [Test]
@@ -132,122 +132,6 @@ namespace Rebellion.Tests.Game.Units
                 new[] { "Interceptor", "Multirole", "Bomber", "HeavyAssault" },
                 Enum.GetNames(typeof(StarfighterRole))
             );
-        }
-
-        [TestCase("Fighter", StarfighterRole.Multirole)]
-        [TestCase("Interceptor", StarfighterRole.Interceptor)]
-        [TestCase("Multirole", StarfighterRole.Multirole)]
-        [TestCase("Bomber", StarfighterRole.Bomber)]
-        [TestCase("  Bomber  ", StarfighterRole.Bomber)]
-        [TestCase("HeavyAssault", StarfighterRole.HeavyAssault)]
-        [TestCase("0", StarfighterRole.Multirole)]
-        [TestCase("1", StarfighterRole.Interceptor)]
-        [TestCase("2", StarfighterRole.Multirole)]
-        [TestCase("3", StarfighterRole.Bomber)]
-        [TestCase("4", StarfighterRole.HeavyAssault)]
-        public void Deserialize_DeprecatedRoleList_ReadsTheSingleRole(
-            string legacyRole,
-            StarfighterRole expected
-        )
-        {
-            Starfighter fighter = SerializationHelper.Deserialize<Starfighter>(
-                "<Starfighter><Roles><StarfighterRole>"
-                    + legacyRole
-                    + "</StarfighterRole></Roles></Starfighter>"
-            );
-
-            Assert.AreEqual(expected, fighter.Role);
-        }
-
-        [TestCase("HeavyAssault", "Interceptor", StarfighterRole.Interceptor)]
-        [TestCase("Interceptor", "HeavyAssault", StarfighterRole.Interceptor)]
-        [TestCase("Bomber", "Multirole", StarfighterRole.Multirole)]
-        [TestCase("Fighter", "Interceptor", StarfighterRole.Multirole)]
-        public void Deserialize_MultipleDeprecatedRoles_UsesTheirEstablishedPriority(
-            string first,
-            string second,
-            StarfighterRole expected
-        )
-        {
-            Starfighter fighter = SerializationHelper.Deserialize<Starfighter>(
-                "<Starfighter><Roles><StarfighterRole>"
-                    + first
-                    + "</StarfighterRole><StarfighterRole>"
-                    + second
-                    + "</StarfighterRole></Roles></Starfighter>"
-            );
-
-            Assert.AreEqual(expected, fighter.Role);
-        }
-
-        [Test]
-        public void Serialize_DeprecatedRoleList_WritesOnlyTheSingleRole()
-        {
-            Starfighter fighter = SerializationHelper.Deserialize<Starfighter>(
-                "<Starfighter><Roles><StarfighterRole>Bomber</StarfighterRole>"
-                    + "<StarfighterRole>HeavyAssault</StarfighterRole></Roles>"
-                    + "<FormationPriority>0</FormationPriority></Starfighter>"
-            );
-
-            XElement saved = XElement.Parse(SerializationHelper.Serialize(fighter));
-            Starfighter loaded = SerializationHelper.Deserialize<Starfighter>(saved.ToString());
-
-            Assert.AreEqual("Bomber", saved.Element("Role")?.Value);
-            Assert.IsNull(saved.Element("Roles"));
-            Assert.AreEqual(0, loaded.GetFormationPriority());
-        }
-
-        [TestCase(true)]
-        [TestCase(false)]
-        public void Deserialize_ExplicitRoleAndDeprecatedList_PrefersTheExplicitRole(bool roleFirst)
-        {
-            const string role = "<Role>HeavyAssault</Role>";
-            const string legacy = "<Roles><StarfighterRole>Interceptor</StarfighterRole></Roles>";
-
-            Starfighter fighter = SerializationHelper.Deserialize<Starfighter>(
-                "<Starfighter>" + (roleFirst ? role + legacy : legacy + role) + "</Starfighter>"
-            );
-
-            Assert.AreEqual(StarfighterRole.HeavyAssault, fighter.Role);
-        }
-
-        [Test]
-        public void Role_ClearedAfterReadingDeprecatedList_DoesNotRestoreTheLegacyRole()
-        {
-            Starfighter fighter = SerializationHelper.Deserialize<Starfighter>(
-                "<Starfighter><Roles><StarfighterRole>Bomber</StarfighterRole></Roles></Starfighter>"
-            );
-
-            fighter.Role = null;
-            Starfighter loaded = SerializationHelper.Deserialize<Starfighter>(
-                SerializationHelper.Serialize(fighter)
-            );
-
-            Assert.IsNull(loaded.Role);
-            Assert.AreEqual(int.MaxValue, loaded.GetFormationPriority());
-        }
-
-        [Test]
-        public void Deserialize_EmptyDeprecatedList_LeavesTheRoleUnset()
-        {
-            Starfighter fighter = SerializationHelper.Deserialize<Starfighter>(
-                "<Starfighter><Roles/></Starfighter>"
-            );
-
-            Assert.IsNull(fighter.Role);
-        }
-
-        [Test]
-        public void Deserialize_UnknownDeprecatedRole_RejectsTheDefinitionImmediately()
-        {
-            Exception error = Assert.Catch<Exception>(() =>
-                SerializationHelper.Deserialize<Starfighter>(
-                    "<Starfighter><Roles><StarfighterRole>Unknown</StarfighterRole></Roles>"
-                        + "<FormationPriority>0</FormationPriority></Starfighter>"
-                )
-            );
-
-            StringAssert.Contains("Unknown starfighter role", error.GetBaseException().Message);
         }
 
         [TestCase(0)]
@@ -267,25 +151,18 @@ namespace Rebellion.Tests.Game.Units
             Assert.AreEqual(ManufacturingType.Ship, type, "Starfighter should be of type Ship");
         }
 
-        [TestCase(true)]
-        [TestCase(false)]
-        public void Deserialize_FighterComponents_OwnTheirStatsInEitherOrder(bool legacyFirst)
+        [Test]
+        public void Deserialize_FighterEquipment_CopiesAndRoundTrips()
         {
-            const string legacy =
-                "<SublightSpeed>9</SublightSpeed><Agility>1</Agility>"
-                + "<ShieldStrength>2</ShieldStrength><Hyperdrive>80</Hyperdrive>"
-                + "<BackupHyperdrive>130</BackupHyperdrive>";
             const string components =
-                "<Components>"
-                + "<SublightEngine ComponentID=\"sublight-engine-1\"><SublightSpeed>8</SublightSpeed>"
-                + "<Maneuverability>5</Maneuverability></SublightEngine>"
+                "<MaximumVelocity X=\"0\" Y=\"0\" Z=\"8\" /><Agility>5</Agility><Components>"
+                + "<SublightEngine ComponentID=\"sublight-engine-1\" />"
                 + "<ShieldGenerator ComponentID=\"shield-generator-1\"><Capacity>20</Capacity>"
                 + "</ShieldGenerator>"
                 + "<Hyperdrive ComponentID=\"hyperdrive-1\"><Rating>60</Rating></Hyperdrive>"
                 + "</Components>";
-            string body = legacyFirst ? legacy + components : components + legacy;
             Starfighter fighter = SerializationHelper.Deserialize<Starfighter>(
-                $"<Starfighter>{body}</Starfighter>"
+                $"<Starfighter>{components}</Starfighter>"
             );
             Starfighter copy = (Starfighter)fighter.CreateCopy();
             copy.SublightSpeed = 11;
@@ -294,7 +171,8 @@ namespace Rebellion.Tests.Game.Units
             string saved = SerializationHelper.Serialize(copy);
             XElement record = XElement.Parse(saved);
             Assert.IsNull(record.Element(nameof(Starfighter.SublightSpeed)));
-            Assert.IsNull(record.Element(nameof(Starfighter.Agility)));
+            Assert.AreEqual(5, (int)record.Element(nameof(Starfighter.Agility)));
+            Assert.AreEqual(11, (int)record.Element("MaximumVelocity").Attribute("Z"));
             Assert.IsNull(record.Element(nameof(Starfighter.ShieldStrength)));
             Assert.IsNull(record.Element(nameof(Starfighter.Hyperdrive)));
             Assert.IsNull(record.Element(nameof(Starfighter.BackupHyperdrive)));
@@ -307,73 +185,16 @@ namespace Rebellion.Tests.Game.Units
         }
 
         [Test]
-        public void Serialize_LegacyFighterRatings_MigratesThemIntoComponents()
+        public void Serialize_FighterWeaponRatings_UseTheInstalledBanks()
         {
-            Starfighter fighter = SerializationHelper.Deserialize<Starfighter>(
-                "<Starfighter><Components><Hardpoints /></Components>"
-                    + "<SublightSpeed>8</SublightSpeed><Agility>5</Agility>"
-                    + "<ShieldStrength>20</ShieldStrength><Hyperdrive>60</Hyperdrive>"
-                    + "<BackupHyperdrive>130</BackupHyperdrive></Starfighter>"
-            );
-            string saved = SerializationHelper.Serialize(fighter);
-            XElement record = XElement.Parse(saved);
-            XElement equipment = record.Element("Components");
-            Assert.AreEqual(8, (int)equipment.Element("SublightEngine").Element("SublightSpeed"));
-            Assert.AreEqual(20, (int)equipment.Element("ShieldGenerator").Element("Capacity"));
-            Assert.IsNull(record.Element(nameof(Starfighter.BackupHyperdrive)));
-            Starfighter restored = SerializationHelper.Deserialize<Starfighter>(saved);
-            Assert.AreEqual(60, restored.Hyperdrive);
-            Assert.AreEqual(130, restored.BackupHyperdrive);
-            Assert.AreEqual(5, restored.Agility);
-        }
+            XElement record = XElement.Parse(SerializationHelper.Serialize(_starfighter));
+            Assert.IsNull(record.Element(nameof(Starfighter.LaserCannon)));
+            Assert.IsNull(record.Element(nameof(Starfighter.IonCannon)));
+            Assert.IsNull(record.Element(nameof(Starfighter.Torpedoes)));
+            Assert.IsNotNull(record.Element("Components").Element("Hardpoints"));
 
-        [TestCase(0, 0)]
-        [TestCase(-1, 0)]
-        [TestCase(60, 1)]
-        public void HyperdriveCount_Omitted_UsesTravelCapability(int rating, int expected)
-        {
-            Starfighter fighter = SerializationHelper.Deserialize<Starfighter>(
-                $"<Starfighter><Hyperdrive>{rating}</Hyperdrive></Starfighter>"
-            );
-
-            Assert.AreEqual(expected, fighter.HyperdriveCount);
-        }
-
-        [TestCase(0)]
-        [TestCase(2)]
-        [TestCase(3)]
-        public void Serialize_HyperdriveCount_PreservesValue(int count)
-        {
-            Starfighter fighter = new Starfighter { Hyperdrive = 60, HyperdriveCount = count };
-
-            Starfighter loaded = SerializationHelper.Deserialize<Starfighter>(
-                SerializationHelper.Serialize(fighter)
-            );
-
-            Assert.AreEqual(count, loaded.HyperdriveCount);
-            Assert.AreEqual(60, loaded.Hyperdrive);
-        }
-
-        [Test]
-        public void CreateCopy_HyperdriveCount_PreservesValue()
-        {
-            Starfighter fighter = new Starfighter { Hyperdrive = 60, HyperdriveCount = 3 };
-
-            Starfighter copy = (Starfighter)fighter.CreateCopy();
-
-            Assert.AreEqual(3, copy.HyperdriveCount);
-        }
-
-        [Test]
-        public void CreateCopy_OmittedHyperdriveCount_PreservesTravelFallback()
-        {
-            Starfighter fighter = new Starfighter { Hyperdrive = 60 };
-
-            Starfighter copy = (Starfighter)fighter.CreateCopy();
-            copy.Hyperdrive = 0;
-
-            Assert.AreEqual(0, copy.HyperdriveCount);
-            Assert.AreEqual(1, fighter.HyperdriveCount);
+            Starfighter restored = SerializationHelper.Deserialize<Starfighter>(record.ToString());
+            Assert.AreEqual(_starfighter.GetWeaponStrength(), restored.GetWeaponStrength());
         }
 
         [Test]

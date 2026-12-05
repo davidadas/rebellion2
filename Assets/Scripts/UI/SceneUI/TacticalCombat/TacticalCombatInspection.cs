@@ -12,30 +12,21 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
     public sealed class TacticalCombatInspection
     {
         private readonly TacticalCombatSession _session;
+        private readonly Func<string, string> _getFighterLabel;
 
         /// <summary>
         /// Retains the encounter that owns group membership and live movement support.
         /// </summary>
         /// <param name="session">The encounter whose right panel is being displayed.</param>
-        public TacticalCombatInspection(TacticalCombatSession session)
+        /// <param name="getFighterLabel">The HUD label keyed by unit type.</param>
+        public TacticalCombatInspection(
+            TacticalCombatSession session,
+            Func<string, string> getFighterLabel = null
+        )
         {
             _session = session ?? throw new ArgumentNullException(nameof(session));
+            _getFighterLabel = getFighterLabel;
         }
-
-        /// <summary>
-        /// Reads the model ordinal used by the inspection display.
-        /// </summary>
-        /// <param name="unit">The inspected participant.</param>
-        /// <returns>The ordinal from the unit type's content entry.</returns>
-        internal static int GetPresentationIndex(CombatUnit unit) =>
-            unit.Unit switch
-            {
-                CapitalShip ship => ship.Model?.PresentationIndex ?? 0,
-                Starfighter fighter => fighter.Sprites?.PresentationIndex
-                    ?? fighter.Model?.PresentationIndex
-                    ?? 0,
-                _ => 0,
-            };
 
         /// <summary>
         /// Reads one participant without substituting applied ownership for its requested assignment.
@@ -95,7 +86,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                 orders,
                 tactics,
                 null,
-                GetPresentationIndex(unit),
+                unit.TypeID,
                 shields,
                 weapons,
                 tractor,
@@ -109,13 +100,8 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         /// </summary>
         /// <param name="group">The inspected fighter category.</param>
         /// <param name="category">The fixed zero-based category.</param>
-        /// <param name="factionIndex">The player's authored faction index.</param>
         /// <returns>The category's details, retaining absent preview and count updates as null.</returns>
-        public TacticalCombatInspectionData ReadFighters(
-            TacticalCombatGroup group,
-            int category,
-            int factionIndex
-        )
+        public TacticalCombatInspectionData ReadFighters(TacticalCombatGroup group, int category)
         {
             string title = category switch
             {
@@ -134,22 +120,27 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                     orders = "Attacking";
                 orders += " " + group.RequestedTargets[0].DisplayName;
             }
-            int first = 29 + factionIndex * 4;
-            int selected = first + 4;
+            CombatUnit selected = null;
+            int selectedSlot = int.MaxValue;
             foreach (CombatUnit member in group.RequestedMembers)
             {
-                int presentationIndex = GetPresentationIndex(member);
-                if (presentationIndex >= first && presentationIndex < selected)
-                    selected = presentationIndex;
+                if (member.Unit is not Starfighter fighter)
+                    continue;
+                int slot = fighter.FormationOrder ?? int.MaxValue;
+                if (selected == null || slot < selectedSlot)
+                {
+                    selected = member;
+                    selectedSlot = slot;
+                }
             }
             string counts = null;
-            if (selected < first + 4)
+            if (selected != null)
             {
                 uint matching = 0;
                 uint current = 0;
                 uint maximum = 0;
                 foreach (CombatUnit member in group.RequestedMembers)
-                    if (GetPresentationIndex(member) == selected)
+                    if (member.TypeID == selected.TypeID)
                         matching++;
                 foreach (CombatUnit member in group.Members)
                 {
@@ -163,7 +154,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                     );
                 }
                 counts = string.Concat(
-                    FighterLabel(selected),
+                    _getFighterLabel?.Invoke(selected.TypeID) ?? (selected.DisplayName + ":"),
                     " ",
                     matching.ToString(CultureInfo.InvariantCulture),
                     " ",
@@ -178,7 +169,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                 orders,
                 DescribeTactics(group.RequestedFormation),
                 counts,
-                selected < first + 4 ? selected : null,
+                selected?.TypeID,
                 0,
                 0,
                 0,
@@ -245,25 +236,6 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             + (formation == TacticalCombatFormationKind.Surround ? "Surround" : "Stand Off");
 
         /// <summary>
-        /// Resolves the chosen fighter type's authored count label.
-        /// </summary>
-        /// <param name="index">The authored presentation index from 29 through 36.</param>
-        /// <returns>The type-specific count prefix.</returns>
-        private static string FighterLabel(int index) =>
-            index switch
-            {
-                29 => "X-wings:",
-                30 => "Y-wings:",
-                31 => "A-wings:",
-                32 => "B-wings:",
-                33 => "Fighters:",
-                34 => "Intrcpts:",
-                35 => "Bombers:",
-                36 => "Defenders:",
-                _ => string.Empty,
-            };
-
-        /// <summary>
         /// Converts a truncated signed 64-bit result to its low unsigned word, including the invalid result.
         /// </summary>
         /// <param name="value">The retained arithmetic result.</param>
@@ -284,7 +256,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         public string Orders { get; }
         public string Tactics { get; }
         public string FighterCounts { get; }
-        public int? PreviewIndex { get; }
+        public string PreviewTypeID { get; }
         public int Shields { get; }
         public int Weapons { get; }
         public int Tractor { get; }
@@ -299,7 +271,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         /// <param name="orders">The order and optional first target label.</param>
         /// <param name="tactics">The tactics row, when updated.</param>
         /// <param name="fighterCounts">The fighter type and counts, when updated.</param>
-        /// <param name="previewIndex">The addressed type image, when updated.</param>
+        /// <param name="previewTypeID">The addressed type image, when updated.</param>
         /// <param name="shields">The shield-recharge image level.</param>
         /// <param name="weapons">The weapon-recharge image level.</param>
         /// <param name="tractor">The tractor-power image level.</param>
@@ -311,7 +283,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             string orders,
             string tactics,
             string fighterCounts,
-            int? previewIndex,
+            string previewTypeID,
             int shields,
             int weapons,
             int tractor,
@@ -324,7 +296,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             Orders = orders;
             Tactics = tactics;
             FighterCounts = fighterCounts;
-            PreviewIndex = previewIndex;
+            PreviewTypeID = previewTypeID;
             Shields = shields;
             Weapons = weapons;
             Tractor = tractor;

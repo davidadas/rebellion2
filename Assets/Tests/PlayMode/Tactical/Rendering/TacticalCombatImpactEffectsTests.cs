@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using NUnit.Framework;
 using Rebellion.Content;
 using Rebellion.Game.Combat;
@@ -52,6 +53,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                     TacticalCombatEffectDefinition effect = new()
                     {
                         EffectID = kind.ToString(),
+                        FramePaths = new(),
                         Size = 1,
                         OriginX = 0.5f,
                         OriginY = 0.5f,
@@ -112,6 +114,89 @@ namespace Rebellion.Tests.Tactical.Rendering
             Object.Destroy(_root);
             yield return null;
             _assets?.Dispose();
+        }
+
+        [UnityTest]
+        public IEnumerator ShowImpact_NamedModelEffect_ReleasesItsInstanceAfterTheDuration()
+        {
+            const string description =
+                "{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"name\":\"impact-origin\"}]}";
+            byte[] json = Encoding.UTF8.GetBytes(
+                description.PadRight((description.Length + 3) & ~3)
+            );
+            using (BinaryWriter writer = new(File.Create(Path.Combine(_folder, "hull-flash.glb"))))
+            {
+                writer.Write(0x46546c67);
+                writer.Write(2);
+                writer.Write(20 + json.Length);
+                writer.Write(json.Length);
+                writer.Write(0x4e4f534a);
+                writer.Write(json);
+            }
+
+            TacticalCombatEffectDefinition custom = new()
+            {
+                EffectID = "CustomHullFlash",
+                ModelPath = "Pack/hull-flash",
+                DurationSeconds = 0.25f,
+            };
+            _effects.Dispose();
+            _effects = new TacticalCombatImpactEffects(
+                _root.transform,
+                _root.GetComponentInChildren<Camera>(),
+                Shader.Find("Rebellion/Tactical fighter"),
+                _definition.Effects.Append(custom).ToArray(),
+                _assets,
+                GetPresentationPosition,
+                () => null
+            );
+
+            using ContentModelCache models = new(_assets);
+            try
+            {
+                var preparing = _effects.PrepareModelsAsync(models, default);
+                while (!preparing.IsCompleted)
+                    yield return null;
+                preparing.GetAwaiter().GetResult();
+
+                CombatUnit unit = TacticalCombatDeployment.CreateUnit(
+                    new CapitalShip
+                    {
+                        InstanceID = "model-target",
+                        MaxHullStrength = 100,
+                        CurrentHullStrength = 100,
+                    },
+                    CombatSide.Defender,
+                    1
+                );
+                _positions[unit] = new Vector3(4, 5, 6);
+                _effects.ShowImpact(
+                    unit,
+                    HardpointWeaponType.LaserCannon,
+                    TacticalCombatImpactKind.Hull,
+                    custom.EffectID
+                );
+                _effects.Advance(0.1f);
+
+                Transform active = _root
+                    .GetComponentsInChildren<Transform>()
+                    .Single(node => node.name == "impact-origin");
+                Assert.AreEqual(PresentationLayers.TacticalCombat, active.gameObject.layer);
+                Assert.AreEqual(_positions[unit], active.position);
+
+                _effects.Advance(0.25f);
+                yield return null;
+                Assert.IsFalse(
+                    _root
+                        .GetComponentsInChildren<Transform>()
+                        .Any(node => node.name == "impact-origin")
+                );
+            }
+            finally
+            {
+                _effects.Dispose();
+                _effects = null;
+            }
         }
 
         /// <summary>

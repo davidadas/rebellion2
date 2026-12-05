@@ -115,10 +115,10 @@ namespace Rebellion.Tests.Tactical
                         {
                             FacingDegrees = 90,
                             FiringArcs = arc,
+                            GroupIndex = independent ? null : 0,
                             Weapon = new()
                             {
                                 WeaponType = HardpointWeaponType.Turbolaser,
-                                FireIndependently = independent,
                                 Range = 150,
                                 MinCooldownSeconds = 30,
                                 Projectile = new()
@@ -171,16 +171,14 @@ namespace Rebellion.Tests.Tactical
             attacker.GetHardpoints().Clear();
             foreach ((int facing, string sound) in new[] { (0, "bow-gun"), (180, "stern-gun") })
             {
-                attacker
-                    .GetHardpoints()
-                    .Add(
-                        SerializationHelper.Deserialize<Hardpoint>(
-                            $"<Hardpoint><FacingDegrees>{facing}</FacingDegrees>"
-                                + $"<Weapon><FiringSound>{sound}</FiringSound>"
-                                + "<WeaponType>LaserCannon</WeaponType><Projectile><Damage>10</Damage></Projectile><Range>100</Range>"
-                                + "</Weapon></Hardpoint>"
-                        )
-                    );
+                Hardpoint mount = SerializationHelper.Deserialize<Hardpoint>(
+                    $"<Hardpoint><FacingDegrees>{facing}</FacingDegrees>"
+                        + $"<Banks><Bank><FiringSound>{sound}</FiringSound>"
+                        + "<WeaponType>LaserCannon</WeaponType><Projectile><Damage>10</Damage></Projectile><Range>100</Range>"
+                        + "</Bank></Banks></Hardpoint>"
+                );
+                mount.GroupIndex = facing / 90;
+                attacker.GetHardpoints().Add(mount);
             }
 
             SpaceCombatAudio definition = SerializationHelper.Deserialize<SpaceCombatAudio>(
@@ -220,6 +218,7 @@ namespace Rebellion.Tests.Tactical
                 .Add(
                     new()
                     {
+                        GroupIndex = 0,
                         Weapon = new()
                         {
                             WeaponType = HardpointWeaponType.Turbolaser,
@@ -236,6 +235,7 @@ namespace Rebellion.Tests.Tactical
                 .Add(
                     new()
                     {
+                        GroupIndex = 0,
                         Weapon = new()
                         {
                             WeaponType = HardpointWeaponType.Turbolaser,
@@ -260,6 +260,90 @@ namespace Rebellion.Tests.Tactical
         }
 
         [Test]
+        public void Advance_TimedHardpointGroups_WaitForTheirOwnSlowestMount()
+        {
+            CapitalShip source = CreateShip("a", 1000, 0);
+            CapitalShip target = CreateShip("b", 1000, 0);
+            source.SublightSpeed = target.SublightSpeed = 0;
+            source.GetHardpoints().Clear();
+            foreach ((int group, double cooldown) in new[] { (0, 1.0345), (0, 1.5), (1, 1.25) })
+                source
+                    .GetHardpoints()
+                    .Add(
+                        new Hardpoint
+                        {
+                            GroupIndex = group,
+                            Weapon = new WeaponData
+                            {
+                                WeaponType = HardpointWeaponType.Turbolaser,
+                                Range = 100,
+                                RandomCooldownSeconds = new CooldownRange { Min = cooldown },
+                                ShotsPerVolley = 2,
+                                FireIntervalSeconds = 0.125f,
+                                Projectile = new ProjectileData
+                                {
+                                    Damage = 2,
+                                    DeliveryMode = WeaponDeliveryMode.Hitscan,
+                                },
+                            },
+                        }
+                    );
+
+            TacticalCombatSession session = CreateSession(source, target);
+            List<int>[] shots = { new(), new(), new() };
+            int elapsed = 0;
+            session.ShotFired += shot => shots[shot.HardpointIndex.Value].Add(elapsed);
+            for (elapsed = 5; elapsed <= 6000; elapsed += 5)
+                session.Advance(5);
+
+            CollectionAssert.AreEqual(shots[0], shots[1]);
+            Assert.That(shots[0].Count, Is.GreaterThanOrEqualTo(4));
+            Assert.That(shots[2].Count, Is.GreaterThanOrEqualTo(4));
+            Assert.AreEqual(1500, shots[0][2] - shots[0][1]);
+            Assert.AreEqual(1250, shots[2][2] - shots[2][1]);
+            Assert.AreEqual(1000 - 2 * shots.Sum(mount => mount.Count), session.GetUnit("b").Hull);
+        }
+
+        [Test]
+        public void Advance_PoweredGroupsSharingAFacing_DischargeTheirOwnMounts()
+        {
+            CapitalShip source = CreateShip("a", 1000, 0);
+            CapitalShip target = CreateShip("b", 1000, 0);
+            source.SublightSpeed = target.SublightSpeed = 0;
+            source.WeaponRecharge = 0;
+            source.GetHardpoints().Clear();
+            foreach ((int group, int strength) in new[] { (0, 8), (1, 5) })
+                source
+                    .GetHardpoints()
+                    .Add(
+                        new Hardpoint
+                        {
+                            GroupIndex = group,
+                            Weapon = new WeaponData
+                            {
+                                WeaponType = HardpointWeaponType.Turbolaser,
+                                Range = 100,
+                                Projectile = new ProjectileData { Damage = strength },
+                            },
+                        }
+                    );
+
+            TacticalCombatSession session = CreateSession(source, target);
+            CombatUnit shooter = session.GetUnit("a");
+            Assert.AreEqual(2, shooter.BatteryCount);
+            Assert.AreEqual(8, shooter.GetBatteryCharge(0));
+            Assert.AreEqual(5, shooter.GetBatteryCharge(1));
+
+            var mountsFired = new List<int?>();
+            session.ShotFired += shot => mountsFired.Add(shot.HardpointIndex);
+            AdvanceSeconds(session, 12);
+
+            CollectionAssert.AreEqual(new int?[] { 0, 1 }, mountsFired);
+            Assert.AreEqual(0, shooter.GetBatteryCharge(0));
+            Assert.AreEqual(0, shooter.GetBatteryCharge(1));
+        }
+
+        [Test]
         public void Advance_IndependentlyTimedWeapons_UseTheCooldownAfterTheirOwnLastShot()
         {
             CapitalShip source = CreateShip("a", 1000, 0);
@@ -275,7 +359,6 @@ namespace Rebellion.Tests.Tactical
                             Weapon = new()
                             {
                                 WeaponType = HardpointWeaponType.LaserCannon,
-                                FireIndependently = true,
                                 Range = 100,
                                 MinCooldownSeconds = cooldown,
                                 ShotsPerVolley = 2,
@@ -737,7 +820,7 @@ namespace Rebellion.Tests.Tactical
                 shots++;
                 target.RestorePools(entryHull, 37);
             };
-            session.ImpactApplied += (_, _, _) => effects++;
+            session.ImpactApplied += (_, _, _, _) => effects++;
             session.UnitDestroyed += _ => deaths++;
 
             AdvanceSeconds(session, 20);
@@ -908,9 +991,7 @@ namespace Rebellion.Tests.Tactical
         [Test]
         public void Advance_QueuedTractorRepairWithZeroHull_RetainsItsLock()
         {
-            CapitalShip source = CreateShip("a", 1000, 1);
-            source.TractorBeamPower = 10;
-            source.TractorBeamnRange = 1000;
+            CapitalShip source = CreateShip("a", 1000, 1, tractorBeam: true);
             source.DamageControl = 100;
             TacticalCombatSession session = CreateSession(source, CreateShip("b", 1000000, 0));
             CombatUnit unit = session.GetUnit("a");
@@ -929,9 +1010,7 @@ namespace Rebellion.Tests.Tactical
         [Test]
         public void Advance_RejectedTractorLock_KeepsTheSourcePending()
         {
-            CapitalShip source = CreateShip("a", 1000, 1);
-            source.TractorBeamPower = 10;
-            source.TractorBeamnRange = 1000;
+            CapitalShip source = CreateShip("a", 1000, 1, tractorBeam: true);
             TacticalCombatSession session = CreateSession(source, CreateShip("b", 1000000, 0));
             CombatUnit contributor = session.GetUnit("a");
             CombatUnit target = session.GetUnit("b");
@@ -957,9 +1036,7 @@ namespace Rebellion.Tests.Tactical
         [Test]
         public void Advance_FirstTractorSource_AnnouncesRetainedMembershipOnce()
         {
-            CapitalShip source = CreateShip("a", 1000, 1);
-            source.TractorBeamPower = 10;
-            source.TractorBeamnRange = 1000;
+            CapitalShip source = CreateShip("a", 1000, 1, tractorBeam: true);
             TacticalCombatSession session = CreateSession(source, CreateShip("b", 1000000, 0));
             CombatUnit target = session.GetUnit("b");
             List<bool> transitions = new();
@@ -979,9 +1056,7 @@ namespace Rebellion.Tests.Tactical
         [Test]
         public void Advance_ZeroHullTractorContributor_RetainsMembershipWithZeroRestraint()
         {
-            CapitalShip source = CreateShip("a", 1000, 1);
-            source.TractorBeamPower = 10;
-            source.TractorBeamnRange = 1000;
+            CapitalShip source = CreateShip("a", 1000, 1, tractorBeam: true);
             TacticalCombatSession session = CreateSession(source, CreateShip("b", 1000000, 0));
             CombatUnit target = session.GetUnit("b");
             List<bool> transitions = new();
@@ -1004,9 +1079,7 @@ namespace Rebellion.Tests.Tactical
         [Test]
         public void Advance_LastTractorSourceUnlocks_AnnouncesEmptyMembership()
         {
-            CapitalShip source = CreateShip("a", 1000, 1);
-            source.TractorBeamPower = 10;
-            source.TractorBeamnRange = 1000;
+            CapitalShip source = CreateShip("a", 1000, 1, tractorBeam: true);
             TacticalCombatSession session = CreateSession(source, CreateShip("b", 1000000, 0));
             CombatUnit contributor = session.GetUnit("a");
             CombatUnit target = session.GetUnit("b");
@@ -1071,7 +1144,7 @@ namespace Rebellion.Tests.Tactical
                 output.Add(clip.Path);
                 return null;
             };
-            session.ImpactApplied += (victim, weapon, impact) =>
+            session.ImpactApplied += (victim, weapon, impact, _) =>
             {
                 Assert.AreSame(session.GetUnit("b"), victim);
                 Assert.AreEqual(HardpointWeaponType.Turbolaser, weapon);
@@ -2489,7 +2562,7 @@ namespace Rebellion.Tests.Tactical
                 Assert.IsNull(session.GetGroup(unit));
                 output.Add("destroyed");
             };
-            session.ImpactApplied += (_, _, _) =>
+            session.ImpactApplied += (_, _, _, _) =>
                 Assert.Fail("A direct command does not apply a weapon impact.");
 
             Assert.IsTrue(session.FireSuperlaser(target));
@@ -3181,10 +3254,8 @@ namespace Rebellion.Tests.Tactical
         [Test]
         public void Advance_DestroyedTractorContributor_RetainsLinkUntilQueuedUnlock()
         {
-            CapitalShip source = CreateShip("a", 100, 1);
+            CapitalShip source = CreateShip("a", 100, 1, tractorBeam: true);
             source.MaxShieldStrength = 10000;
-            source.TractorBeamPower = 10;
-            source.TractorBeamnRange = 1000;
             TacticalCombatSession session = CreateSession(source, CreateShip("b", 1000, 1000));
             string targetAtDestruction = null;
             session.UnitDestroyed += unit =>
@@ -3756,20 +3827,28 @@ namespace Rebellion.Tests.Tactical
         /// <param name="id">The campaign instance identifier.</param>
         /// <param name="hull">The initial hull strength.</param>
         /// <param name="strength">The forward turbolaser strength.</param>
+        /// <param name="tractorBeam">Whether to install a tractor beam.</param>
         /// <returns>The campaign ship.</returns>
-        private static CapitalShip CreateShip(string id, int hull, int strength)
+        private static CapitalShip CreateShip(
+            string id,
+            int hull,
+            int strength,
+            bool tractorBeam = false
+        )
         {
-            CapitalShip ship = new()
-            {
-                InstanceID = id,
-                MaxHullStrength = hull,
-                CurrentHullStrength = hull,
-                ManufacturingStatus = ManufacturingStatus.Complete,
-                Hyperdrive = 1,
-                SublightSpeed = 4,
-                Maneuverability = 1,
-                WeaponRecharge = strength,
-            };
+            CapitalShip ship = tractorBeam
+                ? SerializationHelper.Deserialize<CapitalShip>(
+                    "<CapitalShip><Components><TractorBeam><Power>10</Power><Range>1000</Range></TractorBeam></Components></CapitalShip>"
+                )
+                : new CapitalShip();
+            ship.InstanceID = id;
+            ship.MaxHullStrength = hull;
+            ship.CurrentHullStrength = hull;
+            ship.ManufacturingStatus = ManufacturingStatus.Complete;
+            ship.Hyperdrive = 1;
+            ship.SublightSpeed = 4;
+            ship.Maneuverability = 1;
+            ship.WeaponRecharge = strength;
             ship.SetPrimaryWeapon(
                 HardpointWeaponType.Turbolaser,
                 new[] { strength, strength, strength, strength, 100 }

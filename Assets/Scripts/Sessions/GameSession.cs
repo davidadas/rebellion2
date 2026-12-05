@@ -415,10 +415,7 @@ namespace Rebellion.Gameplay
                     battle.Combatants.Select(unit => unit.Unit).OfType<Starfighter>()
                 );
             }
-            _gameData.BindCapitalShipContent(
-                ships,
-                Game.Metadata.SaveVersion < GameMetadata.ShipEquipmentSaveVersion
-            );
+            _gameData.BindCapitalShipContent(ships);
 
             _gameData.BindStarfighterContent(fighters);
 

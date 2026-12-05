@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using Rebellion.Game.Combat;
+using Rebellion.Game.ShipComponents;
+using Rebellion.Game.Units;
 
 namespace Rebellion.Tactical
 {
@@ -142,16 +144,38 @@ namespace Rebellion.Tactical
         /// <summary>
         /// Retains the hull-scaled tractor contribution until it is added to the target's ordered accumulator.
         /// </summary>
-        /// <param name="unit">The affected battle unit.</param>
+        /// <param name="unit">The unit supplying tractor power.</param>
+        /// <param name="target">The target whose distance limits which emitters contribute.</param>
+        /// <param name="retained">Whether a retained lock waits for the queued unlock.</param>
         /// <returns>The nonnegative contribution after hull and tractor-system damage.</returns>
-        internal static double GetTractorContribution(CombatUnit unit)
+        internal static double GetTractorContribution(
+            CombatUnit unit,
+            CombatUnit target = null,
+            bool retained = false
+        )
         {
-            float scaled = unit.ScaleByHull(unit.TractorPower);
+            float power = unit.TractorPower;
+            if (target != null && unit.Unit is CapitalShip ship)
+            {
+                IReadOnlyList<ShipComponent> components = ship.GetComponents();
+                float distance = TacticalCombatGeometry.GetTractorDistance(
+                    unit.Position,
+                    target.Position
+                );
+                power = 0;
+                foreach (ShipComponent component in components)
+                    if (
+                        component is TractorBeam { IsOperational: true } beam
+                        && distance <= beam.Range
+                    )
+                        power += beam.Power;
+                // Keep the native restraint until the queued release is applied.
+                if (retained && power == 0)
+                    power = ShipEquipment.GetTractorPower(components);
+            }
+            float scaled = unit.ScaleByHull(power);
             double remaining =
-                scaled
-                - (double)unit.TractorPower
-                    * 0.25f
-                    * unit.GetDamage(TacticalShipSystem.TractorBeam);
+                scaled - (double)power * 0.25f * unit.GetDamage(TacticalShipSystem.TractorBeam);
             return remaining < 0 || double.IsNaN(remaining) ? 0 : remaining;
         }
 

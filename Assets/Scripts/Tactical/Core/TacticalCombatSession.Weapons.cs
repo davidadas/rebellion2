@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using Rebellion.Game.Combat;
 using Rebellion.Game.ShipComponents;
@@ -9,18 +10,18 @@ namespace Rebellion.Tactical
 {
     public sealed partial class TacticalCombatSession
     {
-        private readonly List<CombatUnit> _independentlyArmedUnits = new();
+        private readonly List<TimedWeaponGroup> _timedWeaponGroups = new();
         private readonly SortedDictionary<double, Queue<Command>> _weaponCommands = new();
         private double? _weaponTimeMilliseconds;
 
         /// <summary>
-        /// Processes independent weapons at each admitted millisecond of battle time.
+        /// Processes timed weapons at each admitted millisecond of battle time.
         /// </summary>
         /// <param name="elapsedMilliseconds">Elapsed active battle time in milliseconds.</param>
-        private void AdvanceIndependentWeapons(float elapsedMilliseconds)
+        private void AdvanceTimedWeapons(float elapsedMilliseconds)
         {
             if (
-                _independentlyArmedUnits.Count == 0
+                _timedWeaponGroups.Count == 0
                 || !(elapsedMilliseconds > 0)
                 || !float.IsFinite(elapsedMilliseconds)
             )
@@ -33,46 +34,69 @@ namespace Rebellion.Tactical
                     elapsedMilliseconds,
                     _scheduler.MillisecondsIntoPeriod
                 );
-                AdvanceIndependentWeaponsAt(0);
+                AdvanceTimedWeaponsAt(0);
             }
             double end =
                 previous
                 + Math.Min(elapsedMilliseconds, TacticalCombatScheduler.PeriodMilliseconds);
             for (double tick = Math.Floor(previous) + 1; tick <= end; tick++)
-                AdvanceIndependentWeaponsAt(tick);
+                AdvanceTimedWeaponsAt(tick);
             _weaponTimeMilliseconds = end;
         }
 
         /// <summary>
-        /// Applies due shots and starts ready bursts at an admitted battle timestamp.
+        /// Binds each timed mount to its authored group, with standalone mounts treated as singletons.
         /// </summary>
-        /// <param name="time">The active weapon clock in milliseconds.</param>
-        private void AdvanceIndependentWeaponsAt(double time)
+        private void RegisterTimedWeapons(CombatUnit unit)
+        {
+            foreach (
+                var timers in unit.GetWeaponTimers()
+                    .GroupBy(timer =>
+                        (
+                            timer.Mount.GroupIndex,
+                            Single: timer.Mount.GroupIndex == null ? timer : null
+                        )
+                    )
+            )
+                _timedWeaponGroups.Add(new TimedWeaponGroup(unit, timers.ToArray()));
+        }
+
+        /// <summary>
+        /// Applies due shots and starts ready groups at the current weapon timestamp.
+        /// </summary>
+        private void AdvanceTimedWeaponsAt(double time)
         {
             DispatchWeaponCommands(time);
-            foreach (CombatUnit unit in _independentlyArmedUnits)
+            foreach (TimedWeaponGroup weapons in _timedWeaponGroups)
             {
-                if (
-                    !CanFireIndependentWeapon(unit)
-                    || GetGroup(unit) is not TacticalCombatGroup group
-                )
+                CombatUnit unit = weapons.Unit;
+                if (!CanFireTimedWeapon(unit) || GetGroup(unit) is not TacticalCombatGroup group)
                     continue;
-                foreach (CombatUnit.WeaponTimer timer in unit.GetWeaponTimers())
-                {
-                    if (timer.FiringBurst || timer.ReadyAtMilliseconds > time)
-                        continue;
-                    Hardpoint mount = TacticalCombatShot.ResolveHardpoint(
-                        unit,
-                        timer.Arc,
-                        timer.HardpointIndex
-                    );
-                    if (mount?.Weapon is not { FiresIndependently: true } weapon)
-                        continue;
 
-                    CombatUnit target = SelectWeaponTarget(unit, group, mount);
-                    if (target == null)
+                double readyAt = 0;
+                foreach (CombatUnit.WeaponTimer timer in weapons.Timers)
+                    readyAt = timer.FiringBurst
+                        ? double.PositiveInfinity
+                        : Math.Max(readyAt, timer.ReadyAtMilliseconds);
+                if (readyAt > time)
+                    continue;
+
+                // Admit gun targets together before the first hitscan shot changes the battlefield.
+                for (int index = 0; index < weapons.Timers.Length; index++)
+                {
+                    CombatUnit.WeaponTimer timer = weapons.Timers[index];
+                    CombatUnit target = SelectWeaponTarget(unit, group, timer.Mount);
+                    weapons.Targets[index] = target;
+                    timer.FiringBurst = target != null;
+                }
+
+                double fireTime = readyAt > time - 1 ? readyAt : time;
+                for (int index = 0; index < weapons.Timers.Length; index++)
+                {
+                    if (weapons.Targets[index] is not { } target)
                         continue;
-                    timer.FiringBurst = true;
+                    CombatUnit.WeaponTimer timer = weapons.Timers[index];
+                    WeaponData weapon = timer.Mount.Weapon;
                     TacticalCombatShot shot = new(
                         unit,
                         target,
@@ -81,20 +105,32 @@ namespace Rebellion.Tactical
                         timer.Arc,
                         timer.HardpointIndex
                     );
-                    double fireTime =
-                        timer.ReadyAtMilliseconds > time - 1 ? timer.ReadyAtMilliseconds : time;
-                    FireInstalledWeapon(shot, weapon.VolleyShots, fireTime);
+                    FireInstalledWeapon(shot, weapon.VolleyShots, fireTime, timer);
                 }
             }
             DispatchWeaponCommands(time);
+        }
+
+        private sealed class TimedWeaponGroup
+        {
+            internal CombatUnit Unit { get; }
+            internal CombatUnit.WeaponTimer[] Timers { get; }
+            internal CombatUnit[] Targets { get; }
+
+            public TimedWeaponGroup(CombatUnit unit, CombatUnit.WeaponTimer[] timers)
+            {
+                Unit = unit;
+                Timers = timers;
+                Targets = new CombatUnit[timers.Length];
+            }
         }
 
         /// <summary>
         /// Checks the unit and its current orders for fire restrictions.
         /// </summary>
         /// <param name="unit">Unit preparing to fire.</param>
-        /// <returns>Whether the unit may fire an independent weapon.</returns>
-        private bool CanFireIndependentWeapon(CombatUnit unit) =>
+        /// <returns>Whether the unit may fire a timed weapon.</returns>
+        private bool CanFireTimedWeapon(CombatUnit unit) =>
             unit.IsTargetable
             && unit.Status != CombatUnitStatus.PreparingHyperspace
             && unit.GetDamage(TacticalShipSystem.Weapons) < 4
@@ -104,6 +140,9 @@ namespace Rebellion.Tactical
         /// <summary>
         /// Reads the real firing target. A turret can track an eligible target as it comes into range.
         /// </summary>
+        /// <param name="source">The firing participant.</param>
+        /// <param name="mount">The mount seeking a target.</param>
+        /// <returns>The target to track, when available.</returns>
         internal CombatUnit GetTurretTarget(CombatUnit source, Hardpoint mount)
         {
             if (
@@ -184,33 +223,38 @@ namespace Rebellion.Tactical
         /// <param name="shot">The firing mount and its locked target.</param>
         /// <param name="remaining">Number of shots left in the burst including this shot.</param>
         /// <param name="now">Scheduled time of this shot in milliseconds.</param>
-        private void FireInstalledWeapon(TacticalCombatShot shot, int remaining, double now)
+        /// <param name="admittedTimer">The mount already admitted at the start of a group volley.</param>
+        private void FireInstalledWeapon(
+            TacticalCombatShot shot,
+            int remaining,
+            double now,
+            CombatUnit.WeaponTimer admittedTimer = null
+        )
         {
             CombatUnit unit = shot.Source;
-            TacticalWeaponArc arc = shot.Arc.Value;
-            int hardpointIndex = shot.HardpointIndex.Value;
-            CombatUnit.WeaponTimer timer = null;
-            foreach (CombatUnit.WeaponTimer candidate in unit.GetWeaponTimers())
-                if (candidate.Arc == arc && candidate.HardpointIndex == hardpointIndex)
-                {
-                    timer = candidate;
-                    break;
-                }
+            CombatUnit.WeaponTimer timer = admittedTimer;
             if (timer == null)
-                return;
-
-            Hardpoint mount = TacticalCombatShot.ResolveHardpoint(unit, arc, hardpointIndex);
-            if (
-                mount?.Weapon is not { FiresIndependently: true } weapon
-                || !CanFireIndependentWeapon(unit)
-                || !CanAimAt(unit, shot.Target, mount)
-            )
             {
-                timer.FiringBurst = false;
-                if (mount?.Weapon is { FiresIndependently: true } interrupted)
-                    SetWeaponCooldown(timer, interrupted, now);
-                return;
+                foreach (CombatUnit.WeaponTimer candidate in unit.GetWeaponTimers())
+                    if (
+                        candidate.Arc == shot.Arc
+                        && candidate.HardpointIndex == shot.HardpointIndex
+                    )
+                    {
+                        timer = candidate;
+                        break;
+                    }
+                if (timer == null)
+                    return;
+
+                if (!CanFireTimedWeapon(unit) || !CanAimAt(unit, shot.Target, timer.Mount))
+                {
+                    timer.FiringBurst = false;
+                    SetWeaponCooldown(timer, timer.Mount.Weapon, now);
+                    return;
+                }
             }
+            WeaponData weapon = timer.Mount.Weapon;
 
             Audio.EnqueueFiringSound(shot, GetSide(unit.Side).FactionIndex);
             ShotFired?.Invoke(shot);
@@ -270,7 +314,7 @@ namespace Rebellion.Tactical
         }
 
         /// <summary>
-        /// Enqueues a shot or impact on the independent weapon clock.
+        /// Enqueues a shot or impact on the weapon clock.
         /// </summary>
         /// <param name="time">Due time in milliseconds.</param>
         /// <param name="command">Weapon command to enqueue.</param>

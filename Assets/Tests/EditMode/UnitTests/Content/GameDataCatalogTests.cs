@@ -5,12 +5,47 @@ using System.Linq;
 using NUnit.Framework;
 using Rebellion.Content;
 using Rebellion.Game.Units;
+using Rebellion.Util.Serialization;
 
 namespace Rebellion.Tests.Content
 {
     [TestFixture]
     public sealed class GameDataCatalogTests
     {
+        [TestCase(
+            "<Hardpoints><Hardpoint><Targetable>true</Targetable></Hardpoint></Hardpoints>",
+            "ComponentID"
+        )]
+        [TestCase(
+            "<StarfighterBay ComponentID='ventral'><LaunchPaths><LaunchPath PathName='missing'/></LaunchPaths></StarfighterBay>",
+            "unknown flight path 'missing'"
+        )]
+        [TestCase(
+            "<SublightEngine ComponentID='left'><DestructionEffect>MissingEffect</DestructionEffect></SublightEngine>",
+            "unknown effect 'MissingEffect'"
+        )]
+        [TestCase(
+            "<ShieldGenerator ComponentID='bow'><Capacity>10</Capacity><Arcs><Arc Facing='Forward'><Capacity>5</Capacity></Arc></Arcs></ShieldGenerator>",
+            "distinct, nonnegative directional ratings"
+        )]
+        public void Create_InvalidCombatEquipment_ReportsTheShipAndInvalidSetting(
+            string equipment,
+            string expected
+        )
+        {
+            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(
+                "<CapitalShip><TypeID>authored-ship</TypeID><Components>"
+                    + equipment
+                    + "</Components></CapitalShip>"
+            );
+
+            InvalidDataException error = Assert.Throws<InvalidDataException>(() =>
+                TestGameData.Create(capitalShips: new[] { ship })
+            );
+            StringAssert.Contains("authored-ship", error.Message);
+            StringAssert.Contains(expected, error.Message);
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void BindOfficerDefinitions_MatchingTemplate_RestoresAuthoredProtection(
@@ -310,11 +345,12 @@ namespace Rebellion.Tests.Content
         }
 
         [Test]
-        public void BindStarfighterContent_LoadedSquadron_RebindsArtworkAndLegacyDrive()
+        public void BindStarfighterContent_LoadedSquadron_RebindsArtworkAndKeepsSavedEquipment()
         {
             Starfighter template = SerializationHelper.Deserialize<Starfighter>(
-                "<Starfighter><TypeID>fighter</TypeID><TacticalFormationSlot>2</TacticalFormationSlot>"
-                    + "<BackupHyperdrive>3</BackupHyperdrive>"
+                "<Starfighter><TypeID>fighter</TypeID><FormationOrder>2</FormationOrder>"
+                    + "<Components><Hyperdrive><Rating>1</Rating></Hyperdrive>"
+                    + "<Hyperdrive><Rating>3</Rating></Hyperdrive></Components>"
                     + "<Model><Paths><String>Pack/Models/fighter</String></Paths>"
                     + "<BurningEffect>FighterFire</BurningEffect>"
                     + "<BreakupModelPath>Pack/Models/fighter-breakup</BreakupModelPath>"
@@ -322,13 +358,33 @@ namespace Rebellion.Tests.Content
                     + "<Sprites><NearImages><String>Pack/Sprites/near</String></NearImages></Sprites>"
                     + "</Starfighter>"
             );
-            Starfighter loaded = new() { TypeID = template.TypeID };
-            GameDataCatalog catalog = TestGameData.Create(starfighters: new[] { template });
+            Starfighter loaded = new()
+            {
+                TypeID = template.TypeID,
+                FormationOrder = 1,
+                Hyperdrive = 2,
+                BackupHyperdrive = 4,
+            };
+            GameDataCatalog catalog = TestGameData.Create(
+                starfighters: new[] { template },
+                spaceCombatPresentation: new SpaceCombatPresentation
+                {
+                    Effects = new()
+                    {
+                        new() { EffectID = "FighterFire", ModelPath = "Pack/Models/fighter-fire" },
+                        new()
+                        {
+                            EffectID = "FighterExplosion",
+                            FramePaths = new() { "Pack/Effects/fighter-explosion" },
+                        },
+                    },
+                }
+            );
 
             catalog.BindStarfighterContent(new[] { loaded });
 
-            Assert.AreEqual(2, loaded.TacticalFormationSlot);
-            Assert.AreEqual(3, loaded.BackupHyperdrive);
+            Assert.AreEqual(1, loaded.FormationOrder);
+            Assert.AreEqual(4, loaded.BackupHyperdrive);
             CollectionAssert.AreEqual(template.Model.Paths, loaded.Model.Paths);
             Assert.AreEqual("FighterFire", loaded.Model.BurningEffect);
             Assert.AreEqual("Pack/Models/fighter-breakup", loaded.Model.BreakupModelPath);
@@ -337,7 +393,7 @@ namespace Rebellion.Tests.Content
             Assert.AreNotSame(template.Model, loaded.Model);
             Assert.AreNotSame(template.Sprites, loaded.Sprites);
             string saved = SerializationHelper.Serialize(loaded);
-            StringAssert.DoesNotContain("<TacticalFormationSlot>", saved);
+            StringAssert.Contains("<FormationOrder>1</FormationOrder>", saved);
             StringAssert.DoesNotContain("<Sprites>", saved);
             StringAssert.DoesNotContain("<Model>", saved);
         }

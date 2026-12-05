@@ -76,7 +76,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             _driver = driver;
             _tacticalInput = inputManager?.Asset.FindActionMap("Tactical", true);
             _inputSettings = inputSettings ?? new UserInputSettings();
-            _inspection = new TacticalCombatInspection(session);
+            _inspection = new TacticalCombatInspection(session, view.GetFighterLabel);
             _videoSettings = new TacticalCombatRenderSettings(
                 videoSettings ?? new UserVideoSettings()
             );
@@ -180,7 +180,11 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                 _view.SetBackgroundTexture(assets.GetTexture(presentation.BackgroundImagePath));
             TacticalCombatArrival arrival = _session.WasRestored
                 ? null
-                : TacticalCombatArrival.CreateFor(_session, _view.Renderer);
+                : TacticalCombatArrival.CreateFor(
+                    _session,
+                    _view.Renderer,
+                    _view.Renderer.GetHyperspaceStagger
+                );
             if (_driver != null)
                 _driver.Prepare(arrival);
             else

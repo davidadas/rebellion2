@@ -35,7 +35,7 @@ namespace Rebellion.Tests.ContentEditor
                 "<Starfighters><Starfighter><TypeID>FIGHTER</TypeID>"
                     + "<Roles><StarfighterRole>Bomber</StarfighterRole>"
                     + "<StarfighterRole>HeavyAssault</StarfighterRole></Roles>"
-                    + "<FormationPriority>2</FormationPriority></Starfighter></Starfighters>"
+                    + "<FormationOrder>2</FormationOrder></Starfighter></Starfighters>"
             );
             UpdateBaseFactionDefinition(faction =>
                 faction.StarfightersPath = "Data/starfighters.xml"
@@ -65,7 +65,7 @@ namespace Rebellion.Tests.ContentEditor
                 .Records.Single();
             Assert.AreEqual("Interceptor", record.Element.Element("Role")?.Value);
             Assert.IsNull(record.Element.Element("Roles"));
-            Assert.AreEqual("2", record.Element.Element("FormationPriority").Value);
+            Assert.AreEqual("2", record.Element.Element("FormationOrder").Value);
         }
 
         [Test]
@@ -111,7 +111,7 @@ namespace Rebellion.Tests.ContentEditor
                             ? "<Roles><StarfighterRole>HeavyAssault</StarfighterRole></Roles>"
                             : ""
                     )
-                    + "<FormationPriority>2</FormationPriority></Starfighter></Starfighters>"
+                    + "<FormationOrder>2</FormationOrder></Starfighter></Starfighters>"
             );
             UpdateBaseFactionDefinition(faction =>
                 faction.StarfightersPath = "Data/starfighters.xml"
@@ -143,10 +143,7 @@ namespace Rebellion.Tests.ContentEditor
             field = GetStarfighterRecord(reopened).GetField("Role");
             Assert.AreEqual("Bomber", field.Value);
             Assert.IsTrue(field.IsInherited);
-            Assert.AreEqual(
-                "2",
-                GetStarfighterRecord(reopened).GetField("FormationPriority").Value
-            );
+            Assert.AreEqual("2", GetStarfighterRecord(reopened).GetField("FormationOrder").Value);
         }
 
         [TestCase(true)]

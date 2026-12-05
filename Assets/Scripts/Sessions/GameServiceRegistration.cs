@@ -149,7 +149,8 @@ namespace Rebellion.Gameplay
                 locator.GetService<GameRoot>(),
                 locator.GetService<GameDataCatalog>().SpaceCombatAudio,
                 locator.GetService<SpaceCombatQueries>(),
-                TacticalCombatPlanner.Attach
+                TacticalCombatPlanner.Attach,
+                starfighterTypes: locator.GetService<GameDataCatalog>().Starfighters
             ));
             services.AddSingleton<SpaceCombatAftermath>(locator => new SpaceCombatAftermath(
                 locator.GetService<GameRoot>(),

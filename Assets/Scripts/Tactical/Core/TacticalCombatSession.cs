@@ -124,7 +124,8 @@ namespace Rebellion.Tactical
         public event Action<
             CombatUnit,
             HardpointWeaponType,
-            TacticalCombatImpactKind
+            TacticalCombatImpactKind,
+            string
         > ImpactApplied;
 
         /// <summary>
@@ -293,8 +294,8 @@ namespace Rebellion.Tactical
             );
             Damage.SystemChangeRequested += QueueSystemChange;
             Damage.LethalHit += ReportDestruction;
-            Damage.ImpactApplied += (unit, weapon, impact) =>
-                ImpactApplied?.Invoke(unit, weapon, impact);
+            Damage.ImpactApplied += (unit, weapon, impact, shot) =>
+                ImpactApplied?.Invoke(unit, weapon, impact, shot.GetImpactEffect(impact));
             Units = this._units.AsReadOnly();
             Groups = this._groups.AsReadOnly();
             if (personnelHostInstanceIDs != null)
@@ -306,8 +307,8 @@ namespace Rebellion.Tactical
             foreach (CombatUnit unit in this._units)
             {
                 _unitsByID.Add(unit.InstanceID, unit);
-                if (!unit.IsBattleStation && unit.GetWeaponTimers().Count != 0)
-                    _independentlyArmedUnits.Add(unit);
+                if (!unit.IsBattleStation)
+                    RegisterTimedWeapons(unit);
                 if (!unit.IsBattleStation)
                     _registeredMobileUnits.Add(unit);
                 if (unit.IsBattleStation)

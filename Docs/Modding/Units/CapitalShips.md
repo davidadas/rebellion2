@@ -27,39 +27,47 @@ root. Runtime ships can contain officers, regiments, special forces, and starfig
     <MaxHullStrength>900</MaxHullStrength>
     <CurrentHullStrength>900</CurrentHullStrength>
     <DamageControl>8</DamageControl>
-    <MaxShieldStrength>200</MaxShieldStrength>
-    <ShieldRechargeRate>10</ShieldRechargeRate>
-    <Hyperdrive>80</Hyperdrive>
-    <SublightSpeed>4</SublightSpeed>
+    <MaximumVelocity X="0" Y="0" Z="4" />
     <Maneuverability>2</Maneuverability>
-    <StarfighterCapacity>1</StarfighterCapacity>
+    <Components>
+      <SublightEngine ComponentID="engine-main"><Thrust>4</Thrust></SublightEngine>
+      <Hyperdrive ComponentID="hyperdrive-1">
+        <Rating>80</Rating>
+      </Hyperdrive>
+      <ShieldGenerator ComponentID="shield-generator-1">
+        <Capacity>200</Capacity>
+        <RechargeRate>10</RechargeRate>
+      </ShieldGenerator>
+      <StarfighterBay ComponentID="starfighter-bay-1">
+        <Capacity>1</Capacity>
+      </StarfighterBay>
+      <TractorBeam ComponentID="tractor-beam-1">
+        <Power>1</Power>
+        <Range>20</Range>
+      </TractorBeam>
+      <Hardpoints>
+        <HardpointGroup>
+          <Hardpoint ComponentID="bow-turbolaser">
+            <FacingDegrees>0</FacingDegrees>
+            <Banks>
+              <Bank>
+                <WeaponType>Turbolaser</WeaponType>
+                <Range>20</Range>
+                <Projectile><Damage>20</Damage></Projectile>
+              </Bank>
+            </Banks>
+          </Hardpoint>
+        </HardpointGroup>
+      </Hardpoints>
+    </Components>
     <RegimentCapacity>2</RegimentCapacity>
-    <PrimaryWeapons>
-      <Entry>
-        <Key><PrimaryWeaponType>Turbolaser</PrimaryWeaponType></Key>
-        <Value><ArrayOfInt><int>20</int><int>10</int><int>30</int><int>30</int><int>20</int></ArrayOfInt></Value>
-      </Entry>
-      <Entry>
-        <Key><PrimaryWeaponType>IonCannon</PrimaryWeaponType></Key>
-        <Value><ArrayOfInt><int>0</int><int>0</int><int>0</int><int>0</int><int>0</int></ArrayOfInt></Value>
-      </Entry>
-      <Entry>
-        <Key><PrimaryWeaponType>LaserCannon</PrimaryWeaponType></Key>
-        <Value><ArrayOfInt><int>5</int><int>5</int><int>5</int><int>5</int><int>5</int></ArrayOfInt></Value>
-      </Entry>
-    </PrimaryWeapons>
     <WeaponRecharge>6</WeaponRecharge>
     <Bombardment>1</Bombardment>
-    <TractorBeamPower>1</TractorBeamPower>
-    <TractorBeamnRange>20</TractorBeamnRange>
-    <HasGravityWell>false</HasGravityWell>
     <CanDestroyPlanets>false</CanDestroyPlanets>
     <DetectionRating>10</DetectionRating>
   </CapitalShip>
 </CapitalShips>
 ```
-
-`TractorBeamnRange` preserves the current serialized spelling, including the extra `n`.
 
 ## Roles and naming
 
@@ -94,18 +102,18 @@ Name pools are authored in the faction data selected by `FactionDataPath`:
 | `MaxHullStrength` | Maximum hull points. |
 | `CurrentHullStrength` | Starting hull points copied from the definition; normally equal to the maximum. |
 | `DamageControl` | Hull repair capability. |
-| `MaxShieldStrength` | Maximum shield points. |
-| `ShieldRechargeRate` | Shield recovery rate. |
+| `ShieldGenerator` | Maximum shield points and recovery rate. |
 | `UprisingDefense` | Value contributed when the complete ship is destroyed in the global officer-loyalty battle calculation. |
-| `Hyperdrive` | Strategic travel rating. |
-| `SublightSpeed` | Tactical sublight speed. |
+| `Hyperdrive` | One installed drive and its hyperspace travel rating. |
+| `MaximumVelocity` | Ship-local speed limits. Positive Z points forward. |
 | `Maneuverability` | Tactical maneuver rating. |
-| `StarfighterCapacity` | Number of starfighter squadrons the ship can carry. |
+| `StarfighterBay` | Capacity for starfighter squadrons. |
+| `TractorBeam` | The emitter's holding power and range. |
 | `RegimentCapacity` | Number of regiments the ship can carry. |
-| `PrimaryWeapons` | Five authored values for each of `Turbolaser`, `IonCannon`, and `LaserCannon`. |
-| `WeaponRecharge` | Weapon recharge rating. |
+| `Hardpoints` | Weapon mounts and firing groups. Each mount carries its weapon bank and projectile settings. |
+| `WeaponRecharge` | Recharge budget for groups powered by the ship. |
 | `Bombardment` | Planetary bombardment strength. |
-| `HasGravityWell` | Enables gravity-well behavior. |
+| `GravityWellGenerator` | Installed component that enables gravity-well behavior. |
 | `CanDestroyPlanets` | Enables planet-destroying behavior. |
 | `DetectionRating` | Detection strength. |
 

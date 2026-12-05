@@ -2203,13 +2203,6 @@ namespace Rebellion.Game
             public Dictionary<string, float> DefendedPlanetRetreatRatios { get; set; } =
                 new(StringComparer.Ordinal);
 
-            /// <summary>
-            /// Accepts obsolete unit hardware metadata without applying or writing it.
-            /// </summary>
-            [PersistableMember(Name = nameof(HyperdriveSystemCounts))]
-            [PersistableIgnore]
-            private Dictionary<string, int> HyperdriveSystemCounts { get; set; }
-
             public int AdmiralLeadershipDivisor { get; set; }
 
             public int CommanderCombatDivisor { get; set; }
@@ -2217,13 +2210,6 @@ namespace Rebellion.Game
             public double LaserCannonCapitalDamageMultiplier { get; set; }
 
             public double TurbolaserFighterDamageMultiplier { get; set; }
-
-            /// <summary>
-            /// Accepts an obsolete volley setting without applying or writing it.
-            /// </summary>
-            [PersistableMember(Name = nameof(FighterIonCannonFighterDamageMultiplier))]
-            [PersistableIgnore]
-            private double FighterIonCannonFighterDamageMultiplier { get; set; }
 
             public double AutoResolveWeaponDamagePerStrength { get; set; }
 
@@ -2240,74 +2226,11 @@ namespace Rebellion.Game
 
             public double AutoResolveFighterHullPerCraft { get; set; }
 
-            /// <summary>
-            /// Accepts the former combat step limit without applying or writing it.
-            /// </summary>
-            [PersistableMember(Name = nameof(AutoResolveMaximumIterations))]
-            [PersistableIgnore]
-            private int AutoResolveMaximumIterations { get; set; }
-
             public int AutoResolveStagnationIterations { get; set; }
 
             public double AutoResolveRetreatStrengthRatio { get; set; }
 
             public double AutoResolveMinimumManeuverRatio { get; set; }
-
-            /// <summary>
-            /// Accepts an obsolete volley setting without applying or writing it.
-            /// </summary>
-            [PersistableMember(Name = nameof(AutoResolveTargetScanDivisor))]
-            [PersistableIgnore]
-            private int AutoResolveTargetScanDivisor { get; set; }
-
-            /// <summary>
-            /// Accepts an obsolete volley setting without applying or writing it.
-            /// </summary>
-            [PersistableMember(Name = nameof(AutoResolveStartingDistance))]
-            [PersistableIgnore]
-            private double AutoResolveStartingDistance { get; set; }
-
-            /// <summary>
-            /// Accepts the former retreat-distance setting without applying or writing it.
-            /// </summary>
-            [PersistableMember(Name = nameof(AutoResolveWithdrawalDistance))]
-            [PersistableIgnore]
-            private double AutoResolveWithdrawalDistance { get; set; }
-
-            /// <summary>
-            /// Accepts an obsolete volley setting without applying or writing it.
-            /// </summary>
-            [PersistableMember(Name = nameof(AutoResolveComponentDamageInterval))]
-            [PersistableIgnore]
-            private double AutoResolveComponentDamageInterval { get; set; }
-
-            /// <summary>
-            /// Accepts an obsolete volley setting without applying or writing it.
-            /// </summary>
-            [PersistableMember(Name = nameof(AutoResolveComponentDamageRollMaximum))]
-            [PersistableIgnore]
-            private int AutoResolveComponentDamageRollMaximum { get; set; }
-
-            /// <summary>
-            /// Accepts an obsolete volley setting without applying or writing it.
-            /// </summary>
-            [PersistableMember(Name = nameof(AutoResolveComponentDelayMinimum))]
-            [PersistableIgnore]
-            private int AutoResolveComponentDelayMinimum { get; set; }
-
-            /// <summary>
-            /// Accepts an obsolete volley setting without applying or writing it.
-            /// </summary>
-            [PersistableMember(Name = nameof(AutoResolveComponentDelayMaximum))]
-            [PersistableIgnore]
-            private int AutoResolveComponentDelayMaximum { get; set; }
-
-            /// <summary>
-            /// Accepts an obsolete volley setting without applying or writing it.
-            /// </summary>
-            [PersistableMember(Name = nameof(AutoResolveComponentDelayRecovery))]
-            [PersistableIgnore]
-            private int AutoResolveComponentDelayRecovery { get; set; }
 
             public int AttackRunSelectionMaximumEvaluations { get; set; }
 
@@ -2366,18 +2289,9 @@ namespace Rebellion.Game
         [PersistableObject]
         public class BlockadeConfig
         {
-            [PersistableReadAlias("CapitalShipProductionPenaltyPercent")]
             public int CapitalShipWithdrawalPenaltyPercent { get; set; }
 
-            [PersistableReadAlias("FighterProductionPenaltyPercent")]
             public int FighterWithdrawalPenaltyPercent { get; set; }
-
-            /// <summary>
-            /// Accepts the retired fixed loss setting without applying or writing it.
-            /// </summary>
-            [PersistableMember(Name = nameof(EvacuationLossPercent))]
-            [PersistableIgnore]
-            private int EvacuationLossPercent { get; set; }
 
             /// <summary>
             /// Creates an independent snapshot of these settings.
@@ -2584,20 +2498,6 @@ namespace Rebellion.Game
             public int FastRepairIntervalTicks { get; set; }
 
             public int NormalRepairIntervalTicks { get; set; }
-
-            /// <summary>
-            /// Accepts the former fast repair amount element during content migration.
-            /// </summary>
-            [PersistableMember(Name = nameof(FastRepairAmount))]
-            [PersistableIgnore]
-            private int FastRepairAmount { get; set; }
-
-            /// <summary>
-            /// Accepts the former normal repair amount element during content migration.
-            /// </summary>
-            [PersistableMember(Name = nameof(NormalRepairAmount))]
-            [PersistableIgnore]
-            private int NormalRepairAmount { get; set; }
 
             public int FastReplacementIntervalTicks { get; set; }
 

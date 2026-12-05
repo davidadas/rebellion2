@@ -57,7 +57,7 @@ namespace Rebellion.Tests.Tactical
             SystemRandomProvider random = new(42);
             List<string> events = new();
             _damage.LethalHit += (_, _) => events.Add("report");
-            _damage.ImpactApplied += (_, _, _) => events.Add("impact");
+            _damage.ImpactApplied += (_, _, _, _) => events.Add("impact");
             _damage.SystemChangeRequested += (_, _) => events.Add("component");
 
             TacticalCombatImpactKind impact = _damage.ApplyHit(
@@ -79,6 +79,30 @@ namespace Rebellion.Tests.Tactical
         }
 
         [Test]
+        public void ApplyHit_OverlappingGenerators_UsesFacingThenSharedCharge()
+        {
+            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(
+                "<CapitalShip><MaxHullStrength>100</MaxHullStrength><CurrentHullStrength>100</CurrentHullStrength><Components>"
+                    + "<ShieldGenerator ComponentID='bow-1'><Arcs><Arc Facing='Forward'><Capacity>10</Capacity><RechargeRate>2</RechargeRate></Arc></Arcs></ShieldGenerator>"
+                    + "<ShieldGenerator ComponentID='bow-2'><Arcs><Arc Facing='Forward'><Capacity>5</Capacity><RechargeRate>3</RechargeRate></Arc></Arcs></ShieldGenerator>"
+                    + "<ShieldGenerator ComponentID='shared'><Capacity>20</Capacity><RechargeRate>4</RechargeRate></ShieldGenerator>"
+                    + "</Components></CapitalShip>"
+            );
+            CombatUnit unit = TacticalCombatDeployment.CreateUnit(ship, CombatSide.Defender, 1);
+            SystemRandomProvider random = new(42);
+
+            Assert.AreEqual(35, unit.Shields);
+            _damage.ApplyHit(unit, HardpointWeaponType.LaserCannon, 18, 1, 1, random, "a");
+            Assert.AreEqual(0, unit.GetDirectionalShieldCharge(TacticalWeaponArc.Forward));
+            Assert.AreEqual(17, unit.GetShieldCharge(TacticalWeaponArc.Aft));
+            _damage.AdvanceSystems(unit, 1000, random);
+            Assert.AreEqual(5, unit.GetDirectionalShieldCharge(TacticalWeaponArc.Forward));
+            Assert.AreEqual(20, unit.SharedShieldCharge);
+            Assert.AreEqual(25, unit.Shields);
+            Assert.AreEqual(100, unit.Hull);
+        }
+
+        [Test]
         public void ApplyHit_DirectionalShields_DrainsAndRechargesOnlyTheImpactArc()
         {
             CapitalShip ship = new()
@@ -91,13 +115,13 @@ namespace Rebellion.Tests.Tactical
                     {
                         new()
                         {
-                            Arc = TacticalWeaponArc.Forward,
+                            Facing = TacticalWeaponArc.Forward,
                             Capacity = 25,
                             RechargeRate = 4,
                         },
                         new()
                         {
-                            Arc = TacticalWeaponArc.Aft,
+                            Facing = TacticalWeaponArc.Aft,
                             Capacity = 40,
                             RechargeRate = 6,
                         },
@@ -222,7 +246,7 @@ namespace Rebellion.Tests.Tactical
                 Assert.AreEqual(reportedHull, systems.Hull);
                 events.Add("report");
             };
-            _damage.ImpactApplied += (_, weapon, impact) =>
+            _damage.ImpactApplied += (_, weapon, impact, _) =>
             {
                 Assert.AreEqual(HardpointWeaponType.Turbolaser, weapon);
                 Assert.AreEqual(TacticalCombatImpactKind.Destroyed, impact);
@@ -1052,7 +1076,7 @@ namespace Rebellion.Tests.Tactical
         {
             CombatUnit systems = CreateUnitWithPools(false, 100, 100, 0, 0, 0, 0, 0, 0, 1, 0);
             List<string> events = new();
-            _damage.ImpactApplied += (_, kind, impact) =>
+            _damage.ImpactApplied += (_, kind, impact, _) =>
             {
                 Assert.AreEqual(weapon, kind);
                 Assert.AreEqual(TacticalCombatImpactKind.Hull, impact);
@@ -1083,7 +1107,7 @@ namespace Rebellion.Tests.Tactical
             CombatUnit systems = CreateSystems();
             List<string> events = new();
             _damage.SystemChangeRequested += (_, _) => events.Add("component");
-            _damage.ImpactApplied += (_, kind, impact) =>
+            _damage.ImpactApplied += (_, kind, impact, _) =>
             {
                 Assert.AreEqual(weapon, kind);
                 Assert.AreEqual(TacticalCombatImpactKind.Shield, impact);
@@ -1111,7 +1135,7 @@ namespace Rebellion.Tests.Tactical
             CombatUnit systems = CreateUnitWithPools(false, 100, hull, 0, 0, 0, 0, 0, 0, 1, 0);
             List<string> events = new();
             _damage.LethalHit += (_, _) => events.Add("report");
-            _damage.ImpactApplied += (_, _, _) => events.Add("effect");
+            _damage.ImpactApplied += (_, _, _, _) => events.Add("effect");
 
             TacticalCombatImpactKind impact = _damage.ApplyHit(
                 systems,
@@ -1222,7 +1246,6 @@ namespace Rebellion.Tests.Tactical
                     : (float)((double)sublightSpeed * 0.4f * 0.6f),
                 maneuverability,
                 tractorPower,
-                hyperdrives,
                 damageControlRating
             );
             if (initialDamage != null && !isFighter)

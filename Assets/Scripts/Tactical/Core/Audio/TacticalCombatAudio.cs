@@ -223,7 +223,7 @@ namespace Rebellion.Tactical
         /// <returns>Whether any sound is explicitly authored.</returns>
         private bool EnqueueWeaponSounds(TacticalCombatShot shot, bool impact)
         {
-            if (shot.MountedWeapon is { FiresIndependently: true } installed)
+            if (shot.Mount is { UsesTimedFire: true, Weapon: { } installed })
             {
                 string name = impact ? installed.Projectile?.ImpactSound : installed.FiringSound;
                 if (string.IsNullOrWhiteSpace(name))

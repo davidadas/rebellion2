@@ -4801,6 +4801,7 @@ namespace Rebellion.Tests.Gameplay
                 .Add(
                     new Hardpoint
                     {
+                        GroupIndex = 0,
                         Weapon = new WeaponData
                         {
                             WeaponType = HardpointWeaponType.Turbolaser,
@@ -4822,7 +4823,7 @@ namespace Rebellion.Tests.Gameplay
                 weaponStrength,
                 unit.GetWeaponStrength(TacticalWeaponArc.Forward, HardpointWeaponType.Turbolaser)
             );
-            Assert.AreEqual(2, unit.GetBatteryHardpoints(TacticalWeaponArc.Forward).Count);
+            Assert.AreEqual(2, unit.GetHardpointsFacing(TacticalWeaponArc.Forward).Count);
         }
 
         [Test]
@@ -5688,8 +5689,7 @@ namespace Rebellion.Tests.Gameplay
                 {
                     InstanceID = instanceID,
                     TypeID = typeID,
-                    FormationPriority = 40,
-                    TacticalFormationSlot = tacticalFormationSlot,
+                    FormationOrder = tacticalFormationSlot,
                     OwnerInstanceID = ownerID,
                     ManufacturingStatus = ManufacturingStatus.Complete,
                     MaxSquadronSize = 12,
@@ -6384,6 +6384,101 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNull(game.ActiveBattle.Resume);
         }
 
+        [Test]
+        public void RestoreTacticalCombat_ReorderedBattery_KeepsTheQueuedMounts()
+        {
+            (GameRoot game, SpaceCombatCommands commands, CapitalShip attacker) =
+                CreateTacticalEncounter();
+            attacker.GetHardpoints().Clear();
+            foreach (
+                string componentID in new[]
+                {
+                    "outer-turbolaser",
+                    "blocked-turbolaser",
+                    "inner-turbolaser",
+                }
+            )
+                attacker
+                    .GetHardpoints()
+                    .Add(
+                        new Hardpoint
+                        {
+                            ComponentID = componentID,
+                            GroupIndex = 0,
+                            FiringArcs = new()
+                            {
+                                new()
+                                {
+                                    Mode =
+                                        componentID == "blocked-turbolaser"
+                                            ? FiringArcMode.Blocked
+                                            : FiringArcMode.Fire,
+                                },
+                            },
+                            Weapon = new()
+                            {
+                                WeaponType = HardpointWeaponType.Turbolaser,
+                                Range = 300,
+                                Projectile = new() { Damage = 5 },
+                            },
+                        }
+                    );
+
+            TacticalCombatSession battle = commands.BeginTacticalCombat();
+            CombatUnit source = battle.GetUnit(attacker.InstanceID);
+            battle.SetTarget(
+                battle.GetGroup(source),
+                battle.Units.Single(unit => unit.Side != source.Side)
+            );
+
+            ActiveBattle.CommandState queuedShot = null;
+            for (int frame = 0; frame < 500 && queuedShot == null; frame++)
+            {
+                if (battle.CanCaptureForSave)
+                {
+                    commands.CaptureTacticalCombat();
+                    queuedShot = FindQueuedBatteryHit();
+                    if (queuedShot != null)
+                        break;
+                }
+                battle.Advance(50);
+            }
+
+            Assert.IsNotNull(queuedShot, "The checkpoint must include an aimed battery hit.");
+            CollectionAssert.AreEqual(
+                new[] { "outer-turbolaser", "inner-turbolaser" },
+                queuedShot.BatteryComponentIDs
+            );
+            List<Hardpoint> mounts = ((CapitalShip)source.Unit).GetHardpoints();
+            Hardpoint innerMount = mounts[2];
+            mounts.RemoveAt(2);
+            mounts.Insert(0, innerMount);
+
+            string xml = SerializationHelper.Serialize(game.ActiveBattle);
+            StringAssert.DoesNotContain("<BatteryMountIndices>", xml);
+            StringAssert.Contains("<BatteryComponentIDs>", xml);
+            game.ActiveBattle = SerializationHelper.Deserialize<ActiveBattle>(xml);
+            commands = CreateTacticalCommands(game);
+            Assert.IsTrue(commands.RestoreSavedTacticalCombat());
+            commands.CaptureTacticalCombat();
+
+            ActiveBattle.CommandState restoredShot = FindQueuedBatteryHit();
+            Assert.IsNotNull(restoredShot);
+            CollectionAssert.AreEqual(
+                new[] { "inner-turbolaser", "outer-turbolaser" },
+                restoredShot.BatteryComponentIDs
+            );
+            Assert.AreEqual(queuedShot.Iteration, restoredShot.Iteration);
+            Assert.AreEqual(queuedShot.Strength, restoredShot.Strength);
+
+            ActiveBattle.CommandState FindQueuedBatteryHit() =>
+                game.ActiveBattle.Resume.Commands.Find(command =>
+                    command.Kind == ActiveBattle.CommandKind.Hit
+                    && command.SourceID == attacker.InstanceID
+                    && command.BatteryComponentIDs is { Length: > 0 }
+                );
+        }
+
         [TestCase("gunnery")]
         [TestCase("carrier")]
         [TestCase("withdrawal")]
@@ -6472,13 +6567,12 @@ namespace Rebellion.Tests.Gameplay
                             @"<Hardpoint>
                             <Position X=""0"" Y=""1"" Z=""2"" />
                             <FacingDegrees>0</FacingDegrees>
-                            <Weapon>
+                            <Banks><Bank>
                               <WeaponType>MissileLauncher</WeaponType>
                               <Range>300</Range>
                               <ShotsPerVolley>3</ShotsPerVolley>
                               <FireIntervalSeconds>0.125</FireIntervalSeconds>
-                              <MinCooldownSeconds>1.0345</MinCooldownSeconds>
-                              <MaxCooldownSeconds>1.4</MaxCooldownSeconds>
+                              <RandomCooldownSeconds Min=""1.0345"" Max=""1.4"" />
                               <Accuracy>0.9</Accuracy>
                               <AccuracyByTarget>
                                 <Entry><Key>CapitalShip</Key><Value>1</Value></Entry>
@@ -6490,18 +6584,19 @@ namespace Rebellion.Tests.Gameplay
                                   <Entry><Key>CapitalShip</Key><Value>2</Value></Entry>
                                 </DamageMultiplierByTarget>
                               </Projectile>
-                            </Weapon>
+                            </Bank></Banks>
                           </Hardpoint>"
                         )
                     );
+                attacker.GetHardpoints().Add(new Hardpoint { ComponentID = "hardpoint-1" });
                 CapitalShip defender = planet
                     .GetChildren<CapitalShip>(recursive: true)
                     .Single(ship => ship != attacker);
                 defender.ShieldGenerator = SerializationHelper.Deserialize<ShieldGenerator>(
                     @"<ShieldGenerator>
                         <Arcs>
-                          <ShieldArc><Arc>Forward</Arc><Capacity>50</Capacity><RechargeRate>2</RechargeRate></ShieldArc>
-                          <ShieldArc><Arc>Aft</Arc><Capacity>25</Capacity><RechargeRate>1</RechargeRate></ShieldArc>
+                          <ShieldArc Facing=""Forward""><Capacity>50</Capacity><RechargeRate>2</RechargeRate></ShieldArc>
+                          <ShieldArc Facing=""Aft""><Capacity>25</Capacity><RechargeRate>1</RechargeRate></ShieldArc>
                         </Arcs>
                       </ShieldGenerator>"
                 );
@@ -6570,12 +6665,20 @@ namespace Rebellion.Tests.Gameplay
                     battle.Audio.NotificationRequested += (messageID, loop) =>
                         cues.Add($"cue {frame} {battle.SystemTime} {messageID} {loop}");
                     battle.ShotFired += shot =>
+                    {
+                        if (
+                            scenario == "installed-weapons"
+                            && shot.Weapon == HardpointWeaponType.MissileLauncher
+                            && shot.Source.InstanceID == attacker.InstanceID
+                        )
+                            Assert.AreEqual("hardpoint-2", shot.Mount?.ComponentID);
                         trace.Add(
                             FormattableString.Invariant(
                                 $"shot {frame} {battle.SystemTime} {shot.Source.InstanceID} {shot.Target.InstanceID} {GetTraceWeapon(shot.Weapon)} {shot.Strength:R} {shot.ImpactDelay}"
                             )
                         );
-                    battle.ImpactApplied += (unit, weapon, kind) =>
+                    };
+                    battle.ImpactApplied += (unit, weapon, kind, _) =>
                         trace.Add(
                             $"impact {frame} {battle.SystemTime} {unit.InstanceID} {GetTraceWeapon(weapon)} {kind}"
                         );
@@ -6651,12 +6754,17 @@ namespace Rebellion.Tests.Gameplay
                                     carrier.Recoveries.Any(recovery => recovery.HoldsReservation)
                                 )
                             );
+                        CombatUnit.WeaponTimer savedTimer = null;
                         if (scenario == "installed-weapons")
                         {
+                            CombatUnit shooter = battle.GetUnit(attacker.InstanceID);
+                            savedTimer = shooter.GetWeaponTimers().Single();
+                            Assert.AreEqual("hardpoint-2", savedTimer.ComponentID);
+                            Assert.IsNull(attacker.GetHardpoints()[0].ComponentID);
                             Assert.IsTrue(
                                 game.ActiveBattle.Resume.Commands.Any(command =>
                                     command.Kind == ActiveBattle.CommandKind.FireWeapon
-                                    && command.HardpointIndex == 0
+                                    && command.ComponentID == savedTimer.ComponentID
                                     && command.DueMilliseconds.HasValue
                                 ),
                                 "The checkpoint must include an in-progress burst."
@@ -6665,17 +6773,34 @@ namespace Rebellion.Tests.Gameplay
                                 game.ActiveBattle.Resume.Commands.Any(command =>
                                     command.Kind == ActiveBattle.CommandKind.Hit
                                     && command.Weapon == HardpointWeaponType.MissileLauncher
+                                    && command.ComponentID == savedTimer.ComponentID
                                     && command.DueMilliseconds.HasValue
                                 ),
                                 "The checkpoint must include a missile still in flight."
                             );
+                            ((CapitalShip)shooter.Unit).GetHardpoints().Reverse();
                         }
                         string xml = SerializationHelper.Serialize(game.ActiveBattle);
+                        StringAssert.DoesNotContain("<HardpointIndex>", xml);
                         game.ActiveBattle = SerializationHelper.Deserialize<ActiveBattle>(xml);
                         commands = CreateTacticalCommands(game);
                         Assert.IsTrue(commands.RestoreSavedTacticalCombat());
                         battle = commands.ActiveTacticalCombat;
                         Assert.IsTrue(battle.IsPaused);
+                        if (savedTimer != null)
+                        {
+                            CombatUnit.WeaponTimer restoredTimer = battle
+                                .GetUnit(attacker.InstanceID)
+                                .GetWeaponTimers()
+                                .Single();
+                            Assert.AreEqual(savedTimer.ComponentID, restoredTimer.ComponentID);
+                            Assert.AreEqual(
+                                savedTimer.ReadyAtMilliseconds,
+                                restoredTimer.ReadyAtMilliseconds
+                            );
+                            Assert.AreEqual(savedTimer.FiringBurst, restoredTimer.FiringBurst);
+                            Assert.AreEqual(1, restoredTimer.HardpointIndex);
+                        }
                         battle.IsPaused = false;
                         if (repairShip != null)
                             repairShip = battle.GetUnit(attacker.InstanceID);

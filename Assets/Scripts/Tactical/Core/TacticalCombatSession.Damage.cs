@@ -128,7 +128,11 @@ namespace Rebellion.Tactical
                     !change.IsRepair
                     && change.System == TacticalShipSystem.TractorBeam
                     && source.TractorTargetID != null
-                    && TacticalCombatMotion.GetTractorContribution(source) == 0
+                    && TacticalCombatMotion.GetTractorContribution(
+                        source,
+                        GetUnit(source.TractorTargetID),
+                        retained: true
+                    ) == 0
                 )
                     RequestTractorUnlock(source);
             }
@@ -206,10 +210,7 @@ namespace Rebellion.Tactical
             )
                 return;
             bool inRange =
-                target != null
-                && TacticalCombatMotion.GetTractorContribution(unit) > 0
-                && TacticalCombatGeometry.GetTractorDistance(unit.Position, target.Position)
-                    <= unit.TractorRange;
+                target != null && TacticalCombatMotion.GetTractorContribution(unit, target) > 0;
             if (unit.TractorTargetID != null)
             {
                 if (
@@ -318,7 +319,12 @@ namespace Rebellion.Tactical
             if (_tractorSources.TryGetValue(target, out SortedDictionary<uint, CombatUnit> sources))
                 foreach (CombatUnit source in sources.Values)
                     restraint = (float)(
-                        (double)restraint + TacticalCombatMotion.GetTractorContribution(source)
+                        (double)restraint
+                        + TacticalCombatMotion.GetTractorContribution(
+                            source,
+                            target,
+                            retained: true
+                        )
                     );
             return restraint;
         }

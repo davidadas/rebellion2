@@ -15,6 +15,10 @@ namespace Rebellion.Game.ShipComponents
         [PersistableInlineCollection]
         public List<FlightWaypoint> Waypoints { get; set; } = new();
 
+        /// <summary>
+        /// Copies the route and its waypoints.
+        /// </summary>
+        /// <returns>The independent copy.</returns>
         internal FlightPath CreateCopy() =>
             new() { Name = Name, Waypoints = Waypoints.ConvertAll(point => point.CreateCopy()) };
     }
@@ -37,6 +41,10 @@ namespace Rebellion.Game.ShipComponents
         [PersistableAttribute]
         public float Radius { get; set; }
 
+        /// <summary>
+        /// Copies the waypoint.
+        /// </summary>
+        /// <returns>The independent copy.</returns>
         internal FlightWaypoint CreateCopy() => (FlightWaypoint)MemberwiseClone();
     }
 
@@ -52,6 +60,10 @@ namespace Rebellion.Game.ShipComponents
         [PersistableAttribute]
         public bool? Reverse { get; set; }
 
+        /// <summary>
+        /// Copies the route reference.
+        /// </summary>
+        /// <returns>The independent copy.</returns>
         internal FlightPathReference CreateCopy() => (FlightPathReference)MemberwiseClone();
     }
 
@@ -61,20 +73,20 @@ namespace Rebellion.Game.ShipComponents
     [PersistableObject]
     public sealed class DockingPort : ShipComponent
     {
-        [PersistableAttribute]
-        public string Name { get; set; }
-
         [PersistableCollectionItem(Name = "Slot")]
         public List<DockingSlot> Slots { get; set; }
 
         [PersistableCollectionItem(Name = "ApproachPath")]
         public List<FlightPathReference> ApproachPaths { get; set; }
 
+        /// <summary>
+        /// Copies the docking port and its routes.
+        /// </summary>
+        /// <returns>The independent copy.</returns>
         public override ShipComponent CreateCopy()
         {
             var copy = new DockingPort
             {
-                Name = Name,
                 Slots = Slots?.ConvertAll(slot => slot.CreateCopy()),
                 ApproachPaths = ApproachPaths?.ConvertAll(path => path.CreateCopy()),
             };
@@ -92,6 +104,10 @@ namespace Rebellion.Game.ShipComponents
         [PersistableAttribute]
         public string ModelNodePath { get; set; }
 
+        /// <summary>
+        /// Copies the docking slot.
+        /// </summary>
+        /// <returns>The independent copy.</returns>
         internal DockingSlot CreateCopy() => (DockingSlot)MemberwiseClone();
     }
 }
