@@ -50,16 +50,10 @@ namespace Rebellion.Tests.ContentEditor
                 .GetCatalogs()
                 .SelectMany(catalog => catalog.Records)
                 .First(record => record.Kind == "CapitalShip");
-            ContentPackEditorCollection collection = project.GetCollection(
-                ship,
-                ship.Element,
-                "Hardpoints"
-            );
-            project.AddCollectionEntry(collection);
-            project.AddCollectionEntry(collection);
-            XElement mount = collection.Entries[0];
+            XElement mount = project.AddHardpoint(ship, null, 0, null);
+            XElement other = project.AddHardpoint(ship, null, 0, null);
             string before = ship.Catalog.Document.Text;
-            XElement sibling = new XElement(collection.Entries[1]);
+            XElement sibling = new XElement(other);
 
             project.MoveHardpoint(ship, mount, new System.Numerics.Vector3(-1.2f, 0.4f, 2.6f));
 
@@ -67,9 +61,47 @@ namespace Rebellion.Tests.ContentEditor
             Assert.AreEqual(-1.2f, (float)position.Attribute("X"));
             Assert.AreEqual(0.4f, (float)position.Attribute("Y"));
             Assert.AreEqual(2.6f, (float)position.Attribute("Z"));
-            Assert.IsTrue(XNode.DeepEquals(sibling, collection.Entries[1]));
+            Assert.IsTrue(XNode.DeepEquals(sibling, other));
             Assert.IsTrue(project.Undo());
             Assert.AreEqual(before, ship.Catalog.Document.Text);
+        }
+
+        [Test]
+        public void EditHardpointCooldowns_WritesAndClearsCanonicalAttributes()
+        {
+            ContentPackEditorRecord ship = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.Kind == "CapitalShip");
+            XElement mount = project.AddHardpoint(ship, null, 0, null);
+            XElement bank = mount.Element("Banks").Element("Bank");
+            ContentPackEditorField FindCooldown(string name)
+            {
+                var data = ContentEditorContentSections
+                    .ReadShipHardpoints(ship)
+                    .Single(entry => entry.Element == mount)
+                    .Component;
+                return ContentEditorContentSections
+                    .HardpointFields(ship, mount, data)
+                    .Single(field => field.MemberName == name);
+            }
+
+            project.SetField(FindCooldown(nameof(CooldownRange.Min)), "1.25");
+            project.SetField(FindCooldown(nameof(CooldownRange.Max)), "2.5");
+
+            XElement cooldown = bank.Element(nameof(WeaponData.RandomCooldownSeconds));
+            Assert.That((double)cooldown.Attribute("Min"), Is.EqualTo(1.25));
+            Assert.That((double)cooldown.Attribute("Max"), Is.EqualTo(2.5));
+            Assert.That(cooldown.HasElements, Is.False);
+
+            ContentPackEditorField minimum = FindCooldown(nameof(CooldownRange.Min));
+            Assert.That(minimum.Value, Is.EqualTo("1.25"));
+            project.SetField(minimum, string.Empty);
+            Assert.That(cooldown.Attribute("Min"), Is.Null);
+            Assert.That((double)cooldown.Attribute("Max"), Is.EqualTo(2.5));
+
+            project.SetField(FindCooldown(nameof(CooldownRange.Max)), string.Empty);
+            Assert.That(bank.Element(nameof(WeaponData.RandomCooldownSeconds)), Is.Null);
         }
 
         [Test]
@@ -79,13 +111,7 @@ namespace Rebellion.Tests.ContentEditor
                 .GetCatalogs()
                 .SelectMany(catalog => catalog.Records)
                 .First(record => record.Kind == "CapitalShip");
-            ContentPackEditorCollection mounts = project.GetCollection(
-                ship,
-                ship.Element,
-                "Hardpoints"
-            );
-            project.AddCollectionEntry(mounts);
-            XElement mount = mounts.Entries[0];
+            XElement mount = project.AddHardpoint(ship, null, 0, null);
             string before = ship.Catalog.Document.Text;
             List<FiringArcSector> sectors = new()
             {

@@ -3,6 +3,7 @@ using System.Linq;
 using NUnit.Framework;
 using Rebellion.Game.Encyclopedia;
 using Rebellion.Game.Galaxy;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 
 namespace Rebellion.Tests.Game.Encyclopedia
@@ -47,6 +48,40 @@ namespace Rebellion.Tests.Game.Encyclopedia
             Assert.AreEqual("Maintenance Cost", entry.Stats[0].Label);
             Assert.AreEqual("4", entry.Stats[0].Value);
             Assert.AreEqual("Encyclopedia description.", entry.Description);
+        }
+
+        [Test]
+        public void Build_WithDerivedWeaponStat_UsesTheFourAuthoredFacingsInDisplayOrder()
+        {
+            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(
+                "<CapitalShip><TypeID>SHIP1</TypeID><Components><Hardpoints>"
+                    + Mount(0, 40)
+                    + Mount(90, 20)
+                    + Mount(270, 70)
+                    + Mount(180, 60)
+                    + "</Hardpoints></Components></CapitalShip>"
+            );
+            ship.EncyclopediaStats.Add(
+                new EncyclopediaEntryStat
+                {
+                    Label = "Turbolaser",
+                    WeaponType = HardpointWeaponType.Turbolaser,
+                }
+            );
+
+            EncyclopediaEntry entry = BuildCatalog(
+                    new EncyclopediaEntries(),
+                    capitalShips: new[] { ship }
+                )
+                .FindEntry("SHIP1", null);
+
+            Assert.AreEqual("40\t\t60\t\t70\t\t20", entry.Stats.Single().Value);
+
+            static string Mount(int facing, int strength) =>
+                $"<Hardpoint><FacingDegrees>{facing}</FacingDegrees><Banks><Bank>"
+                + "<WeaponType>Turbolaser</WeaponType>"
+                + $"<Projectile><Damage>{strength}</Damage></Projectile>"
+                + "</Bank></Banks></Hardpoint>";
         }
 
         [Test]

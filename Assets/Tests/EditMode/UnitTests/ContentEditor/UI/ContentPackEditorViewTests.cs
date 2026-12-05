@@ -530,9 +530,14 @@ namespace Rebellion.Tests.ContentEditor.UI
                 fields[0].SetValue(controller, project);
                 fields[1].SetValue(controller, workspace);
                 fields[2].SetValue(controller, assets);
-                Assert.Throws<InvalidDataException>(() =>
-                    UIComponentTestHelper.InvokeLifecycle(controller, "DiscardCurrentProject")
+                MethodInfo method = typeof(ContentPackEditorController).GetMethod(
+                    "DiscardCurrentProject",
+                    BindingFlags.Instance | BindingFlags.NonPublic
                 );
+                var discard =
+                    (Action<Action, bool>)
+                        method.CreateDelegate(typeof(Action<Action, bool>), controller);
+                Assert.Throws<InvalidDataException>(() => discard(() => { }, false));
                 view.GetComponentsInChildren<Button>()
                     .Single(button => button.name == "HardpointsTab")
                     .onClick.Invoke();
@@ -563,7 +568,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .GetCatalogs()
                 .SelectMany(catalog => catalog.Records)
                 .First(record => record.Kind == kind);
-            unit.Element.Element("Hardpoints")?.Remove();
+            unit.ShipHardpointLayout?.Remove();
             SelectRecord(unit);
             Button tab = view.GetComponentsInChildren<Button>(true)
                 .Single(button => button.name == "HardpointsTab");

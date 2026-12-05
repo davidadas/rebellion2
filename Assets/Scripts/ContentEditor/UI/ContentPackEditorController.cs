@@ -761,9 +761,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
     {
         if (project == null)
             return;
-        bool shipModel =
-            field.Record.Kind == nameof(TacticalCombatUnitDefinition)
-            && field.MemberName == nameof(TacticalCombatUnitDefinition.ModelPath);
+        bool shipModel = ContentPackEditorFieldMetadata.IsShipModelPath(field);
         if (shipModel)
         {
             using (project.BeginEdit("Change ship model"))
@@ -1142,14 +1140,24 @@ public sealed class ContentPackEditorController : MonoBehaviour
         await RunOperationAsync(async cancellationToken =>
         {
             view.RenderStatus("Preparing card artwork. Press Escape to cancel.", false);
-            changed = await ContentEditorShipArtworkVariants.ApplyAsync(
-                project,
-                record,
-                templates,
-                ResolveArtworkFile,
-                view.GetShipEffectBackground,
-                cancellationToken
-            );
+            IReadOnlyList<ContentPackEditorCatalog> catalogs = project.GetCatalogs();
+            try
+            {
+                changed = await ContentEditorShipArtworkVariants.ApplyAsync(
+                    project,
+                    record,
+                    templates,
+                    ResolveArtworkFile,
+                    view.GetShipEffectBackground,
+                    cancellationToken
+                );
+            }
+            catch
+            {
+                if (this != null && project.GetCatalogs() != catalogs)
+                    OpenProject(project);
+                throw;
+            }
         });
         if (changed is not int count || this == null)
             return;
@@ -2244,26 +2252,21 @@ public sealed class ContentPackEditorController : MonoBehaviour
         IReadOnlyDictionary<string, byte[]> layerSources = null
     )
     {
-        using (project.BeginEdit(description))
+        IReadOnlyList<ContentPackEditorCatalog> catalogs = project.GetCatalogs();
+        try
         {
-            if (layerSources != null)
-                foreach (var source in layerSources)
-                    ContentPackEditorStorage.StoreArtworkLayerSource(
-                        project,
-                        source.Key,
-                        source.Value
-                    );
-            foreach (var image in images)
-            {
-                string value = ContentPackEditorStorage.WriteGeneratedPng(
-                    project,
-                    image.Field,
-                    image.Png,
-                    preservePrevious: true,
-                    layerRecipe: image.Layers
-                );
-                project.SetField(image.Field, value);
-            }
+            ContentPackEditorStorage.ApplyGeneratedArtwork(
+                project,
+                description,
+                images,
+                layerSources
+            );
+        }
+        catch
+        {
+            if (project.GetCatalogs() != catalogs)
+                OpenProject(project);
+            throw;
         }
         if (persist)
             ContentPackEditorStorage.Save(project);
@@ -2417,27 +2420,16 @@ public sealed class ContentPackEditorController : MonoBehaviour
     }
 
     /// <summary>
-    /// Saves the current project before validating with the production loader.
+    /// Validates the current edits with the production loader using a temporary snapshot.
     /// </summary>
-    private void ValidatePack()
+    private async void ValidatePack()
     {
-        RunOperation(() =>
+        await RunOperationAsync(async cancellationToken =>
         {
             if (project == null)
                 return;
             if (!view.CommitFields())
                 throw new ArgumentException("Fix the highlighted fields before validating.");
-            PersistCurrentProject(ValidateSavedPack);
-        });
-    }
-
-    /// <summary>
-    /// Checks the successfully saved project with the production loader.
-    /// </summary>
-    private async void ValidateSavedPack()
-    {
-        await RunOperationAsync(async cancellationToken =>
-        {
             IReadOnlyList<ContentEditorValidationIssue> fieldErrors =
                 ContentEditorPackValidator.GetFieldErrors(project);
             if (fieldErrors.Count > 0)
@@ -2446,11 +2438,12 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 return;
             }
             view.RenderStatus("Validating project. Press Escape to cancel.", false);
-            IReadOnlyList<string> warnings = await ContentEditorPackValidator.ValidateAsync(
-                project,
-                ReportValidationProgress,
-                cancellationToken
-            );
+            IReadOnlyList<string> warnings =
+                await ContentPackEditorExporter.ValidateWorkingCopyAsync(
+                    project,
+                    ReportValidationProgress,
+                    cancellationToken
+                );
             view.RenderValidationResult("Project validated successfully.", warnings);
         });
     }
@@ -3281,23 +3274,23 @@ public sealed class ContentPackEditorController : MonoBehaviour
             ResolveSaveConflict(conflict, null, null);
             return;
         }
-        ContentPackEditorField field = ContentEditorPackValidator.GetValidationField(exception);
-        if (field == null && exception.InnerException != null)
+        ContentEditorValidationIssue issue = ContentEditorValidationIssue.FromException(exception);
+        if (issue?.Field == null && exception.InnerException != null)
             GameLogger.Warning(exception.ToString());
         if (
-            field == null
+            issue?.Field == null
             && exception is not ArgumentException
             && exception is not IOException
             && exception is not XmlException
             && exception is not UnauthorizedAccessException
         )
             GameLogger.LogException(exception);
-        if (message == null && field != null)
-            view.RenderFieldError(
-                exception.Message,
-                field,
-                (exception.InnerException?.Message ?? exception.Message).Split('\n')[0]
-            );
+        if (message == null && issue != null)
+        {
+            if (view.Publishing.IsOpen)
+                ClosePublishing();
+            view.RenderValidationIssue(issue);
+        }
         else
             view.RenderStatus(message ?? exception.Message, true);
     }

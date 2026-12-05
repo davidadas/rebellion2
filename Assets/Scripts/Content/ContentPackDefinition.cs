@@ -99,9 +99,6 @@ public sealed class ContentPackDefinition
     [XmlElement]
     public string OfficerTraitsPath { get; set; }
 
-    [XmlElement("TacticalCombatDefinitionsPath")]
-    public string TacticalCombatPath { get; set; }
-
     [XmlElement]
     public string GameEventsPath { get; set; }
 
@@ -144,6 +141,7 @@ public sealed class ContentPackDefinition
 public sealed class PlanetSectorWindowLayout
 {
     public string BackgroundColorHex { get; set; }
+    public string BackgroundImagePath { get; set; }
     public SourcePointLayout SwapButton { get; set; }
     public SourcePointLayout CloseButton { get; set; }
 }
@@ -322,6 +320,9 @@ public sealed class ContentFactionDefinition
 
     [XmlElement]
     public string DisplayName { get; set; }
+
+    [XmlElement]
+    public string EditorIconImagePath { get; set; }
 
     [XmlElement]
     public string FactionDataPath { get; set; }

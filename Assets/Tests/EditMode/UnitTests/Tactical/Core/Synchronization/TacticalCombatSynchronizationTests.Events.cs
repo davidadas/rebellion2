@@ -39,7 +39,7 @@ namespace Rebellion.Tests.Tactical
             );
             WeaponData weapon = replica
                 .GetUnit("empire")
-                .GetBatteryHardpoints(TacticalWeaponArc.Forward)[0]
+                .GetHardpointsFacing(TacticalWeaponArc.Forward)[0]
                 .Weapon;
             Assert.AreSame(weapon, shots.Single().MountedWeapon);
             Assert.AreEqual(
@@ -52,7 +52,7 @@ namespace Rebellion.Tests.Tactical
         [Test]
         public void ApplyCapturedProjection_FiringSound_PlaysTheHardpointSoundForTheOtherPlayer()
         {
-            TacticalCombatDefinition definition = new();
+            SpaceCombatAudio definition = new();
             definition.Sounds.Add(
                 new TacticalCombatSoundDefinition
                 {
@@ -73,7 +73,7 @@ namespace Rebellion.Tests.Tactical
             authority.ConfigureSynchronizedAuthority();
             replica.ConfigureSynchronizedReplica();
             CombatUnit source = authority.GetUnit("empire");
-            source.GetBatteryHardpoints(TacticalWeaponArc.Forward)[0].Weapon.FiringSound =
+            source.GetHardpointsFacing(TacticalWeaponArc.Forward)[0].Weapon.FiringSound =
                 "bow-laser";
             List<string> played = new();
             replica.Audio.Playback = (clip, _) =>

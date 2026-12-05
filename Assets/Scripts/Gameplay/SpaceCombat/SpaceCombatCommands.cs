@@ -144,7 +144,7 @@ namespace Rebellion.Gameplay
                 );
 
             _aftermath?.ValidateBattle(roster.Planet);
-            TacticalCombatSession session = _tacticalFactory.Resume(battle, roster.Planet);
+            TacticalCombatSession session = _tacticalFactory.Resume(battle);
             PublishTacticalEncounter(roster, battle, session);
             _pendingDecision = decision;
             return true;
@@ -482,9 +482,15 @@ namespace Rebellion.Gameplay
             )
                 return false;
 
-            for (int index = 0; index < damage.HyperdriveDamage.Length; index++)
+            if (unit.Unit is CapitalShip ship)
+                damage.BindDrives(ship.GetDriveSlots());
+            if (!damage.HasValidDriveIDs())
+                return false;
+
+            int[] drives = damage.HyperdriveDamage;
+            for (int index = 0; index < drives.Length; index++)
             {
-                int level = damage.HyperdriveDamage[index];
+                int level = drives[index];
                 if (level != 0 && (level != 1 || !unit.HasHyperdriveAt(index)))
                     return false;
             }

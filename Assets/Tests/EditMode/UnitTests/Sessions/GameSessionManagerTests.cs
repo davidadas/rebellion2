@@ -1026,7 +1026,7 @@ namespace Rebellion.Tests.Managers
 
         [TestCase(false)]
         [TestCase(true)]
-        public async Task TacticalEncounter_RejectsNewSavesAndResumesExistingSavesAsync(
+        public async Task TacticalEncounter_DuringBattle_RejectsNewSavesAndResumesExistingSavesAsync(
             bool replaceSession
         )
         {
@@ -1205,7 +1205,7 @@ namespace Rebellion.Tests.Managers
                     data.EncyclopediaEntries,
                     data.FactionThemes,
                     data.OfficerTraits,
-                    tactical.TacticalCombat
+                    tactical.SpaceCombatAudio
                 ),
                 new Dictionary<string, ContentPreloadManifest>()
             );

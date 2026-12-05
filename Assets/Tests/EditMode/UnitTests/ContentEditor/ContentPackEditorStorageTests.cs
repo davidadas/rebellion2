@@ -871,79 +871,50 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
-        public void SetUnitModel_InheritedDetailModels_ReplacesTheShipWithOneGlb()
+        public void SetUnitModel_InheritedShip_PreservesTheOtherDetailLevels()
         {
-            UpdateBasePackDefinition(definition =>
-                definition.TacticalCombatPath = "Data/tactical-combat.xml"
-            );
             UpdateBaseFactionDefinition(definition =>
                 definition.CapitalShipsPath = "Factions/Fixture/Data/capital-ships.xml"
             );
-            WriteFixtureFile(
-                "Factions/Fixture/Data/capital-ships.xml",
-                "<CapitalShips><CapitalShip><TypeID>ship</TypeID></CapitalShip><CapitalShip><TypeID>other</TypeID></CapitalShip></CapitalShips>"
-            );
             const string definition =
-                "<TacticalCombatDefinition><Units><TacticalCombatUnitDefinition><UnitTypeID>ship</UnitTypeID>"
-                + "<ModelPath>Pack/Data/high</ModelPath><ModelDetailPaths><String>Pack/Data/high</String>"
-                + "<String>Pack/Data/low</String></ModelDetailPaths></TacticalCombatUnitDefinition></Units></TacticalCombatDefinition>";
-            WriteFixtureFile("Data/tactical-combat.xml", definition);
+                "<CapitalShips><CapitalShip><TypeID>ship</TypeID><Model><Paths>"
+                + "<String>Pack/Data/high</String><String>Pack/Data/low</String>"
+                + "</Paths><Scale>3</Scale></Model></CapitalShip></CapitalShips>";
+            WriteFixtureFile("Factions/Fixture/Data/capital-ships.xml", definition);
             WriteFixtureFile("Data/high.glb", "High model fixture");
             WriteFixtureFile("Data/low.glb", "Low model fixture");
             WriteFixtureFile("Data/test-model.glb", "Model fixture");
             ContentPackEditorProject project = CreateWorkingProject();
-            var catalogs = project.GetCatalogs();
-            ContentPackEditorRecord ship = catalogs
+            ContentPackEditorRecord ship = project
+                .GetCatalogs()
                 .SelectMany(catalog => catalog.Records)
                 .Single(record => record.Kind == "CapitalShip" && record.ID == "ship");
-            ContentPackEditorRecord other = catalogs
-                .SelectMany(catalog => catalog.Records)
-                .Single(record => record.Kind == "CapitalShip" && record.ID == "other");
-            ContentPackEditorRecord model = ContentEditorContentSections.FindCapitalShipModel(
-                ship,
-                catalogs
-            );
-            Assert.IsNull(ContentEditorContentSections.FindCapitalShipModel(other, catalogs));
-            ContentPackEditorField field = ContentEditorContentSections.ModelFields(model).First();
+            ContentPackEditorField field = ship.GetShipModelPath();
             Assert.AreEqual(ContentPackEditorMediaType.Model, field.MediaType);
             Assert.AreEqual("Pack/Data/high", field.Value);
-            ContentPackEditorDocument document = model.Catalog.Document;
+            ContentPackEditorDocument document = ship.Catalog.Document;
             Assert.IsFalse(document.IsDirty);
 
             string address;
             using (project.BeginEdit("Change ship model"))
             {
-                address = ContentPackEditorStorage.ImportAsset(
-                    project,
-                    Path.Combine(Path.GetDirectoryName(document.SourcePath), "test-model.glb"),
-                    field
+                string fixture = Path.Combine(
+                    contentRoot,
+                    "Packs",
+                    "BasePack",
+                    "Data",
+                    "test-model.glb"
                 );
-                project.SetUnitModel(model, address);
+                address = ContentPackEditorStorage.ImportAsset(project, fixture, field);
+                project.SetUnitModel(ship, address);
             }
             string imported = Path.Combine(project.PackRootPath, address[5..]);
             Assert.IsTrue(File.Exists(imported));
-            Assert.AreEqual(
-                address,
-                XElement.Parse(document.Text).Descendants("ModelPath").Single().Value
-            );
-            Assert.IsEmpty(
-                XElement.Parse(document.Text).Descendants("ModelDetailPaths").Elements()
-            );
+            AssertModel(document, address);
 
             Assert.IsTrue(project.Undo());
             Assert.IsFalse(File.Exists(imported));
-            Assert.AreEqual(
-                "Pack/Data/high",
-                XElement.Parse(document.Text).Descendants("ModelPath").Single().Value
-            );
-            CollectionAssert.AreEqual(
-                new[] { "Pack/Data/high", "Pack/Data/low" },
-                XElement
-                    .Parse(document.Text)
-                    .Descendants("ModelDetailPaths")
-                    .Elements()
-                    .Select(item => item.Value)
-            );
+            AssertModel(document, "Pack/Data/high");
             Assert.IsTrue(project.Redo());
             Assert.IsTrue(File.Exists(imported));
             ContentPackEditorStorage.Save(project);
@@ -952,17 +923,21 @@ namespace Rebellion.Tests.ContentEditor
                 contentRoot,
                 project.PackRootPath
             );
-            ContentPackEditorDocument savedModel = reopened.Documents.Single(candidate =>
-                candidate.Address == model.Catalog.Document.Address
-            );
-            Assert.AreEqual(
-                address,
-                XElement.Parse(savedModel.Text).Descendants("ModelPath").Single().Value
-            );
-            Assert.IsEmpty(
-                XElement.Parse(savedModel.Text).Descendants("ModelDetailPaths").Elements()
+            AssertModel(
+                reopened.Documents.Single(candidate => candidate.Address == document.Address),
+                address
             );
             Assert.AreEqual(definition, File.ReadAllText(document.SourcePath));
+
+            static void AssertModel(ContentPackEditorDocument document, string primary)
+            {
+                XElement model = XElement.Parse(document.Text).Descendants("Model").Single();
+                CollectionAssert.AreEqual(
+                    new[] { primary, "Pack/Data/low" },
+                    model.Element("Paths").Elements().Select(item => item.Value)
+                );
+                Assert.AreEqual("3", model.Element("Scale").Value);
+            }
         }
 
         [Test]

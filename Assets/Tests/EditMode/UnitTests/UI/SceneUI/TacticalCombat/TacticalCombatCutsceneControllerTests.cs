@@ -18,6 +18,12 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
     [TestFixture]
     public sealed class TacticalCombatCutsceneControllerTests
     {
+        private static readonly FactionTheme _attackRunTheme = new()
+        {
+            AttackRunSuccessMoviePath = "Pack/Videos/success",
+            AttackRunFailureMoviePath = "Pack/Videos/failure",
+        };
+
         [Test]
         public void TacticalCombatCutsceneController_SuccessfulAttack_PlaysAuthoredSuccessMovie()
         {
@@ -25,6 +31,7 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
             string selected = null;
             using TacticalCombatCutsceneController controller = new(
                 session,
+                _attackRunTheme,
                 (path, _) =>
                 {
                     selected = path;
@@ -47,6 +54,7 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
             string selected = null;
             using TacticalCombatCutsceneController controller = new(
                 session,
+                _attackRunTheme,
                 (path, _) =>
                 {
                     selected = path;
@@ -69,6 +77,7 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
             Playback playback = new();
             TacticalCombatCutsceneController controller = new(
                 session,
+                _attackRunTheme,
                 (_, _) => playback,
                 _ => { },
                 _ => Assert.Fail("Playback should not fail."),
@@ -90,6 +99,7 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
             List<bool> visibility = new();
             using TacticalCombatCutsceneController controller = new(
                 session,
+                _attackRunTheme,
                 (_, callback) =>
                 {
                     complete = callback;
@@ -114,6 +124,7 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
             Playback playback = new();
             using TacticalCombatCutsceneController controller = new(
                 session,
+                _attackRunTheme,
                 (_, callback) =>
                 {
                     callback();
@@ -139,6 +150,7 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
             Queue<Action> posted = new();
             using TacticalCombatCutsceneController controller = new(
                 session,
+                _attackRunTheme,
                 (_, _) => throw failure,
                 _ => { },
                 exception => reported = exception,
@@ -160,6 +172,7 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
             List<Action> completions = new();
             using TacticalCombatCutsceneController controller = new(
                 session,
+                _attackRunTheme,
                 (_, callback) =>
                 {
                     completions.Add(callback);
@@ -208,6 +221,7 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
             Playback playback = new();
             TacticalCombatCutsceneController controller = new(
                 session,
+                _attackRunTheme,
                 (_, _) => playback,
                 presentation.SetActive,
                 _ => Assert.Fail("Playback should not fail."),
@@ -237,6 +251,7 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
             Exception reported = null;
             using TacticalCombatCutsceneController controller = new(
                 session,
+                _attackRunTheme,
                 (_, _) => throw new InvalidOperationException("Decoder unavailable."),
                 presentation.SetActive,
                 failure => reported = failure,
@@ -268,6 +283,7 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
             Action completed = null;
             using TacticalCombatCutsceneController controller = new(
                 session,
+                _attackRunTheme,
                 (_, callback) =>
                 {
                     completed = callback;
@@ -300,6 +316,7 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
             Exception reported = null;
             TacticalCombatCutsceneController controller = new(
                 session,
+                _attackRunTheme,
                 (_, _) => throw new InvalidOperationException("Decoder unavailable."),
                 presentation.SetActive,
                 failure => reported = failure,
@@ -355,6 +372,7 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
             Queue<Action> posted = new();
             using TacticalCombatCutsceneController controller = new(
                 session,
+                _attackRunTheme,
                 (_, done) =>
                 {
                     if (releasePath == "failed")
@@ -402,6 +420,7 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
             Playback playback = new();
             using TacticalCombatCutsceneController controller = new(
                 session,
+                _attackRunTheme,
                 (_, done) =>
                 {
                     if (releasePath == "failed")
@@ -531,12 +550,7 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
                 CombatSide.Attacker,
                 100,
                 new SystemRandomProvider(42),
-                TacticalCombatPlanner.Attach,
-                new TacticalCombatDefinition
-                {
-                    AttackRunSuccessMoviePath = "Pack/Videos/success",
-                    AttackRunFailureMoviePath = "Pack/Videos/failure",
-                }
+                TacticalCombatPlanner.Attach
             );
             session.SetOrder(group, TacticalCombatOrder.AttackBattleStation);
             for (int index = 0; index < 100 && session.ActiveAttackRun == null; index++)

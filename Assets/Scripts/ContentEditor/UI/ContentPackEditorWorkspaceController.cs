@@ -60,7 +60,7 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
         view.MapEditEnded += session.EndMapEdit;
         view.SelectionRequested += SelectRecord;
         view.SectionRequested += SelectSection;
-        view.ErrorFieldRequested += ShowField;
+        view.ValidationIssueRequested += ShowValidationIssue;
     }
 
     /// <summary>
@@ -292,16 +292,22 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
     private void ValidateField(ContentPackEditorField field) => Project.ValidateField(field);
 
     /// <summary>
-    /// Resolves a validation field against the current workspace before revealing it.
+    /// Resolves a validation target against the current project, including for staged copies.
     /// </summary>
-    /// <param name="source">The field reported by validation.</param>
-    /// <param name="validationError">The concise validation failure.</param>
-    private void ShowField(ContentPackEditorField source, string validationError)
+    /// <param name="issue">The failure and its authoring location.</param>
+    private void ShowValidationIssue(ContentEditorValidationIssue issue)
     {
-        ContentPackEditorField field = Project
+        ContentPackEditorCatalog catalog = Project
             ?.GetCatalogs()
-            .SelectMany(catalog => catalog.Records)
-            .SelectMany(record => new[] { record }.Concat(record.Planets))
+            .FirstOrDefault(item => item.Document.Address == issue.DocumentAddress);
+        ContentPackEditorField source = issue.Field;
+        if (catalog != null && source == null)
+        {
+            view.ShowValidationDocument(catalog, issue.Section);
+            return;
+        }
+        ContentPackEditorField field = catalog
+            ?.Records.SelectMany(record => new[] { record }.Concat(record.Planets))
             .Where(record => record.Key == source.Record.Key)
             .SelectMany(record => record.GetFields())
             .FirstOrDefault(candidate =>
@@ -313,12 +319,12 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
         if (field == null)
         {
             view.RenderStatus(
-                "That field changed after validation. Validate the pack again.",
+                "That content changed after validation. Validate the pack again.",
                 true
             );
             return;
         }
-        view.ShowField(field, validationError);
+        view.ShowField(field, issue.FieldError);
     }
 
     /// <summary>
@@ -327,10 +333,12 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
     /// <param name="record">The requested definition.</param>
     /// <param name="page">Its logical navigation page.</param>
     /// <param name="sector">The requested map context.</param>
+    /// <param name="tab">The requested tab, or null to use the ordinary selection rules.</param>
     private void SelectRecord(
         ContentPackEditorRecord record,
         ContentEditorTreeNode page,
-        ContentPackEditorRecord sector
+        ContentPackEditorRecord sector,
+        string tab
     )
     {
         string typeID =
@@ -344,11 +352,13 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
             }
             catch (InvalidDataException exception)
             {
-                view.RenderStatus(exception.Message, true);
+                view.RenderValidationIssue(ContentEditorValidationIssue.FromException(exception));
                 return;
             }
         }
         session.Select(record, page, sector);
+        if (tab != null)
+            session.SelectSection(tab);
         view.RenderSelection(session.Selection);
     }
 
@@ -369,7 +379,7 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
     /// <param name="text">The replacement XML.</param>
     /// <param name="scopeIndex">The visible scope to retain.</param>
     private void ApplyXml(ContentEditorXmlScope scope, string text, int scopeIndex) =>
-        view.ShowAppliedXml(Project.SetXml(scope, text), scopeIndex);
+        view.ShowAppliedXml(Project.SetXml(scope, text), scopeIndex, scope.IsAuthoredDocument);
 
     /// <summary>
     /// Creates an independent copy through the project identity and history rules.
@@ -576,7 +586,7 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
         view.MapEditEnded -= session.EndMapEdit;
         view.SelectionRequested -= SelectRecord;
         view.SectionRequested -= SelectSection;
-        view.ErrorFieldRequested -= ShowField;
+        view.ValidationIssueRequested -= ShowValidationIssue;
         session.Dispose();
         assets = null;
     }

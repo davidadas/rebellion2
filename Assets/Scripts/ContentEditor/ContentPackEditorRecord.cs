@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Xml.Linq;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Util.Serialization;
 
@@ -15,6 +16,8 @@ public sealed class ContentPackEditorRecord
         string,
         ContentPackEditorField
     >(StringComparer.Ordinal);
+    private IReadOnlyList<ContentPackEditorField> fields;
+    private int fieldRevision;
     internal XElement Element { get; }
     public ContentPackEditorCatalog Catalog { get; }
     public string Name =>
@@ -63,13 +66,63 @@ public sealed class ContentPackEditorRecord
         Element = element;
     }
 
+    internal XElement ShipHardpointLayout => Element.Element("Components")?.Element("Hardpoints");
+
+    internal IEnumerable<XElement> GetShipHardpoints() =>
+        ShipHardpointLayout
+            ?.Elements()
+            .SelectMany(entry =>
+                entry.Name == "HardpointGroup" ? entry.Elements(nameof(Hardpoint))
+                : entry.Name == nameof(Hardpoint) ? new[] { entry }
+                : Enumerable.Empty<XElement>()
+            )
+        ?? Enumerable.Empty<XElement>();
+
+    /// <summary>
+    /// Gets the first model path on the ship without changing its other detail levels.
+    /// </summary>
+    internal ContentPackEditorField GetShipModelPath()
+    {
+        XElement model =
+            Element.Element(nameof(CapitalShip.Model)) ?? new XElement(nameof(CapitalShip.Model));
+        XElement paths =
+            model.Element(nameof(ShipModel.Paths)) ?? new XElement(nameof(ShipModel.Paths));
+        XElement path = paths.Elements("String").FirstOrDefault() ?? new XElement("String");
+        return new ContentPackEditorField(
+            this,
+            path,
+            "Ship model",
+            attach: () =>
+            {
+                if (model.Parent == null)
+                    Element.Add(model);
+                if (paths.Parent == null)
+                    model.Add(paths);
+                if (path.Parent == null)
+                    paths.AddFirst(path);
+            },
+            valueTypeOverride: typeof(string),
+            groupOverride: nameof(CapitalShip.Model),
+            parentOverride: paths
+        );
+    }
+
     /// <summary>
     /// Projects editable members into grouped fields while retaining their XML nodes.
     /// </summary>
     /// <returns>The editable field collection.</returns>
     public IReadOnlyList<ContentPackEditorField> GetFields()
     {
-        return Element
+        int revision = Catalog?.Revision ?? 0;
+        if (
+            fields != null
+            && Catalog != null
+            && fieldRevision == revision
+            && Element.Document != null
+        )
+            return fields;
+
+        fields = Element
             .Attributes()
             .Select(attribute => new ContentPackEditorField(
                 this,
@@ -86,6 +139,8 @@ public sealed class ContentPackEditorRecord
                     )
             )
             .ToArray();
+        fieldRevision = revision;
+        return fields;
     }
 
     /// <summary>
@@ -247,8 +302,6 @@ public sealed class ContentPackEditorRecord
     /// <returns>The editable member, which is attached only when its value changes.</returns>
     public ContentPackEditorField GetField(string memberName)
     {
-        if (Kind == nameof(Starfighter) && memberName == nameof(Starfighter.Role))
-            return GetStarfighterRoleField();
         XElement element = Element.Element(memberName);
         Type type = ContentPackEditorFieldSchema.GetValueType(
             Element,
@@ -279,43 +332,8 @@ public sealed class ContentPackEditorRecord
             this,
             element,
             ContentPackEditorField.FormatName(memberName),
-            detach: optional ? () => element.Remove() : null
-        );
-    }
-
-    /// <summary>
-    /// Shows a deprecated role list as one optional choice and replaces it only after an edit.
-    /// </summary>
-    /// <returns>The single-role field with reversible legacy-list removal.</returns>
-    private ContentPackEditorField GetStarfighterRoleField()
-    {
-        XElement element = Element.Element(nameof(Starfighter.Role));
-        if (element == null)
-        {
-            StarfighterRole? role = Starfighter.ReadLegacyRole(
-                Element.Elements("Roles").Elements().Select(item => item.Value)
-            );
-            element = new XElement(nameof(Starfighter.Role), role?.ToString() ?? string.Empty);
-        }
-        return new ContentPackEditorField(
-            this,
-            element,
-            "Role",
-            parentOverride: Element,
-            valueTypeOverride: typeof(StarfighterRole),
-            legacyMemberName: "Roles",
-            attach: () =>
-            {
-                Element.Elements("Roles").Remove();
-                if (element.Parent == null)
-                    Element.Add(element);
-            },
-            detach: () =>
-            {
-                if (element.Parent != null)
-                    element.Remove();
-                Element.Elements("Roles").Remove();
-            }
+            detach: optional ? () => element.Remove() : null,
+            parentOverride: Element
         );
     }
 

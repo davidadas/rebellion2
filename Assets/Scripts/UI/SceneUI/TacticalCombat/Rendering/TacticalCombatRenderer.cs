@@ -1,10 +1,11 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Rebellion.Content;
 using Rebellion.Game.Combat;
+using Rebellion.Game.ShipComponents;
+using Rebellion.Game.Units;
 using Rebellion.UI;
 using UnityEngine;
 using TacticalCombatEffectDefinition = global::Rebellion.Content.TacticalCombatEffectDefinition;
@@ -34,7 +35,6 @@ namespace Rebellion.Tactical.Rendering
         private readonly HashSet<CombatUnit> _whiteBoxes = new();
         private readonly bool[] _factionHighlight = new bool[2];
         private TacticalCombatSession _session;
-        private Dictionary<string, TacticalCombatUnitDefinition> _unitDefinitions;
         private ITacticalCombatPresentationTimeline _replicaPlayback;
         private readonly TacticalCombatMeshPicker _picker = new();
         private readonly List<ContentModelInstance> _instances = new();
@@ -60,8 +60,25 @@ namespace Rebellion.Tactical.Rendering
         private TacticalCombatDetailProjection _detailProjection;
         public Camera Camera => _battleCamera;
         public RenderTexture Target => _renderTarget;
+        private IReadOnlyDictionary<string, int> _hyperspaceStaggers;
+
         public bool IsPresentingArrival { get; private set; }
         public event Action<bool> ArrivalPresentationChanged;
+
+        /// <summary>
+        /// Resolves the presentation stagger for a unit type.
+        /// </summary>
+        /// <param name="unit">The unit being presented.</param>
+        /// <returns>The stagger used to select a hyperspace motion variant.</returns>
+        internal int GetHyperspaceStagger(CombatUnit unit)
+        {
+            if (
+                unit.TypeID != null
+                && _hyperspaceStaggers?.TryGetValue(unit.TypeID, out int stagger) == true
+            )
+                return stagger;
+            return 0;
+        }
 
         /// <summary>
         /// Loads required content into an isolated scene without advancing battle time.
@@ -72,6 +89,8 @@ namespace Rebellion.Tactical.Rendering
         /// <param name="cancellationToken">The owning screen's cancellation token.</param>
         /// <param name="videoSettings">The encounter's video settings, or null to use their authored defaults for isolated presentation.</param>
         /// <param name="replicaPlayback">The connection-owned replica timeline, or null for an authoritative encounter.</param>
+        /// <param name="presentation">The shared space combat scenery and effect artwork.</param>
+        /// <param name="planetIconPath">The system's artwork key for selecting scenery.</param>
         /// <returns>The asynchronous presentation preparation.</returns>
         public Task PrepareAsync(
             TacticalCombatSession session,
@@ -79,7 +98,9 @@ namespace Rebellion.Tactical.Rendering
             ContentAssets assets,
             CancellationToken cancellationToken,
             UserVideoSettings videoSettings = null,
-            ITacticalCombatPresentationTimeline replicaPlayback = null
+            ITacticalCombatPresentationTimeline replicaPlayback = null,
+            SpaceCombatPresentation presentation = null,
+            string planetIconPath = null
         ) =>
             PrepareAsync(
                 session,
@@ -87,7 +108,9 @@ namespace Rebellion.Tactical.Rendering
                 assets,
                 cancellationToken,
                 new TacticalCombatRenderSettings(videoSettings ?? new UserVideoSettings()),
-                replicaPlayback
+                replicaPlayback,
+                presentation,
+                planetIconPath
             );
 
         /// <summary>
@@ -99,6 +122,8 @@ namespace Rebellion.Tactical.Rendering
         /// <param name="cancellationToken">The owning screen's cancellation token.</param>
         /// <param name="videoSettings">The encounter's captured video options.</param>
         /// <param name="replicaPlayback">The connection-owned replica timeline, or null for an authoritative encounter.</param>
+        /// <param name="presentation">The shared space combat scenery and effect artwork.</param>
+        /// <param name="planetIconPath">The system's artwork key for selecting scenery.</param>
         /// <returns>The asynchronous presentation preparation.</returns>
         public async Task PrepareAsync(
             TacticalCombatSession session,
@@ -106,7 +131,9 @@ namespace Rebellion.Tactical.Rendering
             ContentAssets assets,
             CancellationToken cancellationToken,
             TacticalCombatRenderSettings videoSettings,
-            ITacticalCombatPresentationTimeline replicaPlayback = null
+            ITacticalCombatPresentationTimeline replicaPlayback = null,
+            SpaceCombatPresentation presentation = null,
+            string planetIconPath = null
         )
         {
             if (_battleCamera == null || _modelRoot == null || _fighterShader == null)
@@ -122,10 +149,7 @@ namespace Rebellion.Tactical.Rendering
                     nameof(replicaPlayback)
                 );
             _session = session;
-            _unitDefinitions = session.Definition.Units.ToDictionary(
-                unit => unit.UnitTypeID,
-                StringComparer.Ordinal
-            );
+            _hyperspaceStaggers = presentation?.HyperspaceStaggers;
             _replicaPlayback = replicaPlayback;
             _showPyro = videoSettings.ShowPyro;
             _highDetail = videoSettings.HighDetail;
@@ -150,13 +174,14 @@ namespace Rebellion.Tactical.Rendering
                 _modelRoot,
                 _battleCamera,
                 _fighterShader,
-                _showPyro
-                    ? session.Definition.Effects
+                _showPyro && presentation != null
+                    ? presentation.Effects
                     : Array.Empty<TacticalCombatEffectDefinition>(),
                 assets,
                 GetPresentationPosition,
                 GetCloseUpPrimary
             );
+            await _impacts.PrepareModelsAsync(models, cancellationToken);
             _session.TractorSourcesChanged += HandleTractorSourcesChanged;
             _session.GravityWellPresentationRequested += HandleGravityWell;
             _navigation = new TacticalCombatNavigationRenderer(
@@ -171,7 +196,10 @@ namespace Rebellion.Tactical.Rendering
                 videoSettings.ShowHolocube
             );
             UpdateFieldOfView();
-            PrepareEnvironment(session, assets, videoSettings.ShowPlanet);
+            TacticalCombatEnvironmentDefinition environment = presentation?.Environments.Find(
+                candidate => candidate.PlanetIconPath == planetIconPath
+            );
+            PrepareEnvironment(session, environment, assets, videoSettings.ShowPlanet);
             _battleCamera.nearClipPlane = 1;
             foreach (CombatUnit unit in session.Units)
             {
@@ -185,15 +213,9 @@ namespace Rebellion.Tactical.Rendering
                     CreateFighter(visual, assets, session);
                 else if (unit.IsBattleStation)
                     CreateStation(visual, assets, session.BattleDepth);
-                else if (
-                    GetUnitDefinition(unit) is { } definition
-                    && !string.IsNullOrWhiteSpace(definition.ModelPath)
-                )
+                else if (unit.Unit is CapitalShip { Model.Paths.Count: > 0 } ship)
                 {
-                    IReadOnlyList<string> paths =
-                        definition.ModelDetailPaths.Count > 0
-                            ? definition.ModelDetailPaths
-                            : new[] { definition.ModelPath };
+                    IReadOnlyList<string> paths = ship.Model.Paths;
                     visual.ModelDetails = new Transform[paths.Count];
                     for (int index = 0; index < paths.Count; index++)
                     {
@@ -206,10 +228,9 @@ namespace Rebellion.Tactical.Rendering
                         );
                         _instances.Add(instance);
                         ApplyEnvironmentTextures(instance.ModelRoot);
-                        instance.ModelRoot.localScale = Vector3.one * definition.ModelScale;
-                        if (index == 0)
-                            visual.ComponentModelRoot = instance.ModelRoot;
+                        instance.ModelRoot.localScale = Vector3.one * ship.Model.Scale;
                         visual.ModelDetails[index] = detail.transform;
+                        BindTurrets(visual, index, instance.ModelRoot);
                     }
                 }
                 else
@@ -231,14 +252,6 @@ namespace Rebellion.Tactical.Rendering
             UpdateCamera();
             RenderUnits();
         }
-
-        /// <summary>
-        /// Finds the authored presentation definition for a participant.
-        /// </summary>
-        /// <param name="unit">The participant being rendered.</param>
-        /// <returns>The matching definition, or null when the type has no definition.</returns>
-        private TacticalCombatUnitDefinition GetUnitDefinition(CombatUnit unit) =>
-            _unitDefinitions.GetValueOrDefault(unit.TypeID ?? string.Empty);
 
         /// <summary>
         /// Releases screen-owned models, materials, and GPU memory.
@@ -306,6 +319,35 @@ namespace Rebellion.Tactical.Rendering
                 SetLayer(child, layer);
         }
 
+        /// <summary>
+        /// Binds turret pivots and muzzle nodes for an installed model.
+        /// </summary>
+        /// <param name="visual">The ship visual owning the hardpoint renderers.</param>
+        /// <param name="detail">The loaded detail level.</param>
+        /// <param name="modelRoot">The loaded model root.</param>
+        private static void BindTurrets(Visual visual, int detail, Transform modelRoot)
+        {
+            if (visual.Unit.Unit is not CapitalShip ship)
+                return;
+
+            foreach (Hardpoint mount in ship.GetHardpoints())
+            {
+                if (
+                    mount.YawPivot == null
+                    && mount.PitchPivot == null
+                    && mount.Muzzles is not { Count: > 0 }
+                )
+                    continue;
+                visual.Turrets ??= new();
+                if (!visual.Turrets.TryGetValue(mount, out TacticalCombatTurret turret))
+                {
+                    turret = new TacticalCombatTurret(mount, visual.ModelDetails.Length);
+                    visual.Turrets.Add(mount, turret);
+                }
+                turret.BindModel(detail, modelRoot);
+            }
+        }
+
         private sealed class Visual
         {
             public CombatUnit Unit { get; }
@@ -314,7 +356,7 @@ namespace Rebellion.Tactical.Rendering
             public MeshRenderer FighterRenderer { get; set; }
             public Texture2D[] FighterTextures { get; set; }
             public Transform[] ModelDetails { get; set; }
-            public Transform ComponentModelRoot { get; set; }
+            public Dictionary<Hardpoint, TacticalCombatTurret> Turrets { get; set; }
             public int DetailLevel { get; set; } = 1;
             public TacticalCombatSelectionBox SelectionBox { get; set; }
             public Vector3? StationPosition { get; set; }

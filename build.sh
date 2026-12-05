@@ -322,7 +322,7 @@ do_coverage() {
         -debugCodeOptimization \
         -enableCodeCoverage \
         -coverageResultsPath "$coverage_dir" \
-        -coverageOptions "generateHtmlReport;assemblyFilters:+Rebellion.AI,+Rebellion.Analytics,+Rebellion.App,+Rebellion.Content,+Rebellion.Game,+Rebellion.Gameplay,+Rebellion.Generation,+Rebellion.Multiplayer,+Rebellion.Networking.Transport,+Rebellion.Saves,+Rebellion.SceneGraph,+Rebellion.Sessions,+Rebellion.Tactical.Core,+Rebellion.UserSettings,+Rebellion.Util"
+        -coverageOptions "generateHtmlReport;assemblyFilters:+GameAssembly,+Rebellion.*,-Rebellion.InputActions,-Rebellion.Build.Editor"
     echo "Coverage report written to $coverage_dir/Report/index.html"
 
     # Keep thresholds in sync with .github/workflows/unity-tests.yml

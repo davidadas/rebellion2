@@ -980,7 +980,7 @@ namespace Rebellion.Tests.Tactical
             IRandomNumberProvider random,
             bool additionalDefender = false,
             int defenderDamageControl = 0,
-            TacticalCombatDefinition definition = null
+            SpaceCombatAudio definition = null
         )
         {
             CombatUnit empire = CreateUnit("empire", CombatSide.Attacker, 1000001, -Vector3.UnitZ);
@@ -1044,7 +1044,7 @@ namespace Rebellion.Tests.Tactical
                 100,
                 random,
                 TacticalCombatPlanner.Attach,
-                definition: definition
+                audio: definition
             );
         }
 

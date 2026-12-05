@@ -1,5 +1,6 @@
 using Rebellion.Game.Combat;
 using Rebellion.Game.ShipComponents;
+using Rebellion.Game.Units;
 using Rebellion.UI;
 using UnityEngine;
 using TacticalCombatEffectKind = global::Rebellion.Content.TacticalCombatEffectKind;
@@ -40,7 +41,7 @@ namespace Rebellion.Tactical.Rendering
             _effects.ShowShot(
                 shot,
                 factionIndex,
-                GetUnitDefinition(shot.Target)?.SplitTurbolaserBeams == true
+                shot.Target.Unit is CapitalShip { Model.SplitTurbolaserBeams: true }
             );
 
         /// <summary>
@@ -59,14 +60,16 @@ namespace Rebellion.Tactical.Rendering
         /// <param name="unit">The impacted encounter participant.</param>
         /// <param name="weapon">The impacting weapon.</param>
         /// <param name="impact">The affected surface or destruction transition.</param>
+        /// <param name="effectID">The projectile's authored impact effect.</param>
         public void ShowImpact(
             CombatUnit unit,
             HardpointWeaponType weapon,
-            TacticalCombatImpactKind impact
+            TacticalCombatImpactKind impact,
+            string effectID = null
         )
         {
             if (_showPyro)
-                _impacts.ShowImpact(unit, weapon, impact);
+                _impacts.ShowImpact(unit, weapon, impact, effectID);
         }
 
         /// <summary>

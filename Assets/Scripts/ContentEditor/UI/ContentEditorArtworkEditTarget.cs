@@ -51,6 +51,7 @@ public sealed class ContentEditorArtworkEditTarget
     private bool requiresPress;
     private bool selectionOnly;
     private bool editorSelected;
+    private bool guidesVisible = true;
 
     private bool moving;
     private Vector2 movementOrigin;
@@ -102,6 +103,18 @@ public sealed class ContentEditorArtworkEditTarget
     internal void SetEditorSelection(bool selected)
     {
         editorSelected = selected;
+        SetHovered(hovered);
+    }
+
+    /// <summary>
+    /// Shows or hides the placement frame and its resize grip.
+    /// </summary>
+    /// <param name="visible">Whether to draw the target's guides.</param>
+    internal void SetGuidesVisible(bool visible)
+    {
+        if (guidesVisible == visible)
+            return;
+        guidesVisible = visible;
         SetHovered(hovered);
     }
 
@@ -542,12 +555,12 @@ public sealed class ContentEditorArtworkEditTarget
     internal static void Select(ContentEditorArtworkEditTarget target)
     {
         EventSystem events = EventSystem.current;
+        GameObject focused = events?.currentSelectedGameObject;
         if (
             events != null
             && (
                 target != null
-                || events.currentSelectedGameObject?.GetComponent<ContentEditorArtworkEditTarget>()
-                    != null
+                || focused && focused.TryGetComponent<ContentEditorArtworkEditTarget>(out _)
             )
         )
             events.SetSelectedGameObject(target == null ? null : target.gameObject);
@@ -609,7 +622,8 @@ public sealed class ContentEditorArtworkEditTarget
         if (hoverTexture != null && GetComponent<Graphic>() is RawImage image)
             image.texture = hovered ? hoverTexture : releasedTexture;
         bool showFrame =
-            (hovered || editorSelected || (selected ?? IsSelected))
+            guidesVisible
+            && (hovered || editorSelected || (selected ?? IsSelected))
             && (placementText == null || hasTextInk);
         if (showFrame)
         {

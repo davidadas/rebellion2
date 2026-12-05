@@ -147,13 +147,13 @@ namespace Rebellion.Gameplay
             services.AddSingleton<SpaceCombatQueries>();
             services.AddSingleton<TacticalCombatFactory>(locator => new TacticalCombatFactory(
                 locator.GetService<GameRoot>(),
-                locator.GetService<GameDataCatalog>().TacticalCombat,
+                locator.GetService<GameDataCatalog>().SpaceCombatAudio,
                 locator.GetService<SpaceCombatQueries>(),
-                TacticalCombatPlanner.Attach
+                TacticalCombatPlanner.Attach,
+                starfighterTypes: locator.GetService<GameDataCatalog>().Starfighters
             ));
             services.AddSingleton<SpaceCombatAftermath>(locator => new SpaceCombatAftermath(
                 locator.GetService<GameRoot>(),
-                locator.GetService<GameDataCatalog>().TacticalCombat,
                 locator.GetService<PersonnelCommands>()
             ));
             services.AddSingleton<SpaceCombatCommands>(locator => new SpaceCombatCommands(

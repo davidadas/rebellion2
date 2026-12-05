@@ -54,6 +54,11 @@ namespace Rebellion.Tests.Game.Results
             Assert.AreEqual(57, restored.Ships.Single().Hull);
             Assert.AreEqual(7, restored.Fighters.Single().SquadronSize);
             Assert.AreEqual(4, restored.Ships.Single().SystemDamage.Engines);
+            TacticalCombatOutcome.ComponentDamage component = restored
+                .Ships.Single()
+                .ComponentDamage.Single();
+            Assert.AreEqual("turret-instance", component.ComponentID);
+            Assert.AreEqual(0.25, component.CurrentHealth);
         }
 
         /// <summary>
@@ -74,6 +79,14 @@ namespace Rebellion.Tests.Game.Results
                         UnitID = "capital",
                         Hull = 57,
                         Withdrawn = true,
+                        ComponentDamage = new[]
+                        {
+                            new TacticalCombatOutcome.ComponentDamage
+                            {
+                                ComponentID = "turret-instance",
+                                CurrentHealth = 0.25,
+                            },
+                        },
                         SystemDamage = new CapitalShipSystemDamage
                         {
                             Shields = 1,

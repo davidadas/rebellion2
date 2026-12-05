@@ -208,13 +208,11 @@ namespace Rebellion.Tests.ContentEditor.UI
                 Transform ship = rig.transform.Find("Preview model");
 
                 var position = new ShipPosition(0.4f, 0, 0);
-                Hardpoint mount = ContentEditorContentSections.ReadHardpoint(
-                    new XElement(
-                        "Hardpoint",
-                        new XElement("Position", new XAttribute("X", position.X)),
-                        new XElement("Weapon", new XElement("Range", 60))
-                    )
-                );
+                Hardpoint mount = new()
+                {
+                    Position = position,
+                    Weapon = new WeaponData { Range = 60 },
+                };
                 preview.ShowComponents(new[] { mount }, 0, null, null);
                 FiringArcSector coverageDraft = null;
                 FiringArcSector appliedArc = null;
@@ -655,7 +653,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 {
                     Vector2 grip = GripCenter(color, gripVertices);
                     Vector3 origin = ship.TransformPoint(
-                        TacticalCombatUnitDefinition.ToModelPosition(position) * 3
+                        ContentModelInstance.ToModelPosition(position) * 3
                     );
                     Vector2 originScreen = ScreenPoint(camera, image.rectTransform, origin);
                     float distance =
@@ -867,14 +865,14 @@ namespace Rebellion.Tests.ContentEditor.UI
                 preview.OnPointerUp(pointer);
                 Assert.That(additions, Has.Count.EqualTo(1));
                 Vector3 added = mount.TransformPoint(
-                    TacticalCombatUnitDefinition.ToModelPosition(additions[0]) * scale
+                    ContentModelInstance.ToModelPosition(additions[0]) * scale
                 );
                 Assert.That(Vector3.Distance(added, hull), Is.LessThan(0.0001f));
                 Assert.IsFalse(preview.PlacingNewHardpoint);
 
                 Vector3 ToWorld(ShipPosition point)
                 {
-                    Vector3 offset = TacticalCombatUnitDefinition.ToModelPosition(point);
+                    Vector3 offset = ContentModelInstance.ToModelPosition(point);
                     return attached
                         ? modelNode.TransformPoint(offset)
                         : mount.TransformPoint(offset * scale);

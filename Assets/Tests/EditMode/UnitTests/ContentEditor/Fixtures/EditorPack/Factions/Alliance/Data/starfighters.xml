@@ -54,19 +54,19 @@
     <CurrentSquadronSize>12</CurrentSquadronSize>
     <DetectionRating>12</DetectionRating>
     <Bombardment>2</Bombardment>
-    <ShieldStrength>5</ShieldStrength>
-    <Hyperdrive>60</Hyperdrive>
-    <HyperdriveCount>1</HyperdriveCount>
-    <SublightSpeed>8</SublightSpeed>
+    <MaximumVelocity X="0" Y="0" Z="8" />
     <Agility>4</Agility>
-    <LaserCannon>5</LaserCannon>
-    <IonCannon>3</IonCannon>
-    <Torpedoes>8</Torpedoes>
-    <LaserRange>12</LaserRange>
-    <IonRange>12</IonRange>
-    <TorpedoRange>7</TorpedoRange>
     <ResearchOrder>0</ResearchOrder>
     <ResearchDifficulty>0</ResearchDifficulty>
+    <Components>
+      <ShieldGenerator ComponentID="shield-generator-1"><Capacity>5</Capacity></ShieldGenerator>
+      <Hyperdrive ComponentID="hyperdrive-1"><Rating>60</Rating></Hyperdrive>
+      <Hardpoints>
+        <Hardpoint ComponentID="lasercannon"><Banks><Bank><WeaponType>LaserCannon</WeaponType><Range>12</Range><Projectile><Damage>5</Damage></Projectile></Bank></Banks></Hardpoint>
+        <Hardpoint ComponentID="ioncannon"><Banks><Bank><WeaponType>IonCannon</WeaponType><Range>12</Range><Projectile><Damage>3</Damage></Projectile></Bank></Banks></Hardpoint>
+        <Hardpoint ComponentID="torpedoes"><Banks><Bank><WeaponType>TorpedoLauncher</WeaponType><Range>7</Range><Projectile><Damage>8</Damage></Projectile></Bank></Banks></Hardpoint>
+      </Hardpoints>
+    </Components>
   </Starfighter>
   <Starfighter>
     <TypeID>SFAL02</TypeID>
@@ -122,18 +122,17 @@
     <CurrentSquadronSize>12</CurrentSquadronSize>
     <DetectionRating>15</DetectionRating>
     <Bombardment>1</Bombardment>
-    <ShieldStrength>5</ShieldStrength>
-    <Hyperdrive>60</Hyperdrive>
-    <HyperdriveCount>1</HyperdriveCount>
-    <SublightSpeed>8</SublightSpeed>
+    <MaximumVelocity X="0" Y="0" Z="8" />
     <Agility>5</Agility>
-    <LaserCannon>8</LaserCannon>
-    <IonCannon>0</IonCannon>
-    <Torpedoes>4</Torpedoes>
-    <LaserRange>12</LaserRange>
-    <IonRange>0</IonRange>
-    <TorpedoRange>7</TorpedoRange>
     <ResearchOrder>0</ResearchOrder>
     <ResearchDifficulty>0</ResearchDifficulty>
+    <Components>
+      <ShieldGenerator ComponentID="shield-generator-1"><Capacity>5</Capacity></ShieldGenerator>
+      <Hyperdrive ComponentID="hyperdrive-1"><Rating>60</Rating></Hyperdrive>
+      <Hardpoints>
+        <Hardpoint ComponentID="lasercannon"><Banks><Bank><WeaponType>LaserCannon</WeaponType><Range>12</Range><Projectile><Damage>8</Damage></Projectile></Bank></Banks></Hardpoint>
+        <Hardpoint ComponentID="torpedoes"><Banks><Bank><WeaponType>TorpedoLauncher</WeaponType><Range>7</Range><Projectile><Damage>4</Damage></Projectile></Bank></Banks></Hardpoint>
+      </Hardpoints>
+    </Components>
   </Starfighter>
 </Starfighters>

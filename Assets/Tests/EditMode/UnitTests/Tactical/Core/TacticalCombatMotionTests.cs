@@ -1,6 +1,5 @@
 using System.Numerics;
 using NUnit.Framework;
-using Rebellion.Content;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Results;
 using Rebellion.Game.Units;
@@ -144,12 +143,7 @@ namespace Rebellion.Tests.Tactical
                     Agility = 5,
                 }
             );
-            TacticalCombatDeployment.InitializeUnit(
-                unit,
-                new TacticalCombatUnitDefinition(),
-                CombatSide.Attacker,
-                1
-            );
+            TacticalCombatDeployment.InitializeUnit(unit, CombatSide.Attacker, 1);
             return unit;
         }
     }

@@ -177,7 +177,7 @@ public static class EosTacticalIntegrationPlayerBuild
             );
         VerifyAssemblyFreshness(game);
         VerifyAssemblyFreshness(typeof(CombatSide).Assembly);
-        VerifyAssemblyFreshness(typeof(TacticalCombatDefinition).Assembly);
+        VerifyAssemblyFreshness(typeof(SpaceCombatAudio).Assembly);
         VerifyAssemblyFreshness(typeof(TacticalCombatSession).Assembly);
         VerifyAssemblyFreshness(typeof(TacticalCombatAudio).Assembly);
         VerifyAssemblyFreshness(typeof(IRandomNumberProvider).Assembly);

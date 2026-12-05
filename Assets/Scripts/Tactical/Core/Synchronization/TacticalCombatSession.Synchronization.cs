@@ -50,7 +50,7 @@ namespace Rebellion.Tactical
                         HardpointIndex = shot.HardpointIndex,
                     }
                 );
-            ImpactApplied += (unit, weapon, impact) =>
+            ImpactApplied += (unit, weapon, impact, effectID) =>
                 RecordSynchronizedEvent(
                     new()
                     {
@@ -58,6 +58,7 @@ namespace Rebellion.Tactical
                         TargetID = unit.InstanceID,
                         Weapon = weapon,
                         Impact = impact,
+                        EffectID = effectID,
                     }
                 );
             DestructionEffectRequested += unit =>
@@ -469,6 +470,7 @@ namespace Rebellion.Tactical
                 CarrierID = unit.CarrierID,
                 Hull = unit.Hull,
                 Shields = unit.Shields,
+                DirectionalShieldCharge = unit.CaptureDirectionalShieldCharge(),
                 ShieldLimit = unit.MaximumShields,
                 AttackDelay = unit.AttackDelay,
                 MovementDelay = unit.MovementDelay,
@@ -478,12 +480,12 @@ namespace Rebellion.Tactical
                     .ToArray(),
                 HyperdriveDamage = unit.CaptureDriveDamage(),
                 Charge = Enumerable
-                    .Range(0, 4)
-                    .Select(index => unit.GetBatteryCharge((TacticalWeaponArc)index))
+                    .Range(0, unit.BatteryCount)
+                    .Select(unit.GetBatteryCharge)
                     .ToArray(),
                 Ready = Enumerable
-                    .Range(0, 4)
-                    .Select(index => unit.IsBatteryReady((TacticalWeaponArc)index))
+                    .Range(0, unit.BatteryCount)
+                    .Select(unit.IsBatteryReady)
                     .ToArray(),
                 HyperspaceMilliseconds = unit.HyperspaceMilliseconds,
                 TractorRestraint = unit.TractorRestraint,

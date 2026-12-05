@@ -17,7 +17,8 @@ namespace Rebellion.Tactical
         internal event Action<
             CombatUnit,
             HardpointWeaponType,
-            TacticalCombatImpactKind
+            TacticalCombatImpactKind,
+            TacticalCombatShot
         > ImpactApplied;
 
         /// <summary>
@@ -136,16 +137,32 @@ namespace Rebellion.Tactical
             }
             if (unit.HasDirectionalShields && unit.Unit is Rebellion.Game.Units.CapitalShip ship)
             {
-                foreach (ShieldArc arc in ship.ShieldGenerator.Arcs)
+                for (int index = 0; index < 4; index++)
                 {
-                    float current = unit.GetShieldCharge(arc.Arc);
-                    if (current < arc.Capacity)
-                    {
-                        double charged =
-                            current + GetCapitalShieldRecharge(unit, arc.RechargeRate) * seconds;
-                        unit.SetShieldCharge(arc.Arc, (float)Math.Min(charged, arc.Capacity));
-                    }
+                    var arc = (TacticalWeaponArc)index;
+                    float charge = unit.GetDirectionalShieldCharge(arc);
+                    (int capacity, int rate) = ship.GetShieldPool(arc);
+                    if (charge < capacity)
+                        unit.SetDirectionalShieldCharge(
+                            arc,
+                            (float)
+                                Math.Min(
+                                    charge + GetCapitalShieldRecharge(unit, rate) * seconds,
+                                    capacity
+                                )
+                        );
                 }
+
+                float shared = unit.SharedShieldCharge;
+                (int sharedCapacity, int sharedRate) = ship.GetShieldPool(null);
+                if (shared < sharedCapacity)
+                    unit.SetSharedShieldCharge(
+                        (float)
+                            Math.Min(
+                                shared + GetCapitalShieldRecharge(unit, sharedRate) * seconds,
+                                sharedCapacity
+                            )
+                    );
             }
             else
             {
@@ -200,6 +217,7 @@ namespace Rebellion.Tactical
         /// <param name="playSound">The encounter audio callback, when playback is available.</param>
         /// <param name="impactArc">Direction of the incoming shot for directional shields.</param>
         /// <param name="useAuthoredDamage">Whether to apply the projectile's damage directly.</param>
+        /// <param name="shot">The discharge supplying presentation data.</param>
         /// <returns>The affected surface, destruction, or no impact for an inactive target.</returns>
         internal TacticalCombatImpactKind ApplyHit(
             CombatUnit unit,
@@ -211,7 +229,8 @@ namespace Rebellion.Tactical
             string attackerInstanceID,
             Action<TacticalCombatSound> playSound = null,
             TacticalWeaponArc impactArc = TacticalWeaponArc.Forward,
-            bool useAuthoredDamage = false
+            bool useAuthoredDamage = false,
+            TacticalCombatShot shot = default
         )
         {
             if (!unit.IsAlive)
@@ -236,7 +255,7 @@ namespace Rebellion.Tactical
             bool absorbed = remainingShields >= 0;
             float shieldCharge = absorbed ? (float)remainingShields : 0;
             if (unit.HasDirectionalShields)
-                unit.SetShieldCharge(impactArc, shieldCharge);
+                unit.SetShieldChargeAfterHit(impactArc, shieldCharge);
             else
                 unit.Shields = shieldCharge;
             if (!absorbed)
@@ -244,7 +263,7 @@ namespace Rebellion.Tactical
                 if (weapon == HardpointWeaponType.IonCannon)
                 {
                     playSound?.Invoke(TacticalCombatAudio.GetImpactSound(weapon, true));
-                    ImpactApplied?.Invoke(unit, weapon, TacticalCombatImpactKind.Hull);
+                    ImpactApplied?.Invoke(unit, weapon, TacticalCombatImpactKind.Hull, shot);
                     if (!unit.IsFighter)
                         RequestIonDisruption(unit, (float)-remainingShields, random);
                     return TacticalCombatImpactKind.Hull;
@@ -257,12 +276,12 @@ namespace Rebellion.Tactical
                 {
                     LethalHit?.Invoke(unit, attackerInstanceID);
                     unit.Hull = 0;
-                    ImpactApplied?.Invoke(unit, weapon, TacticalCombatImpactKind.Destroyed);
+                    ImpactApplied?.Invoke(unit, weapon, TacticalCombatImpactKind.Destroyed, shot);
                     playSound?.Invoke(TacticalCombatAudio.GetExplosionSound(unit));
                     return TacticalCombatImpactKind.Destroyed;
                 }
 
-                ImpactApplied?.Invoke(unit, weapon, TacticalCombatImpactKind.Hull);
+                ImpactApplied?.Invoke(unit, weapon, TacticalCombatImpactKind.Hull, shot);
                 if (!unit.IsFighter)
                     RequestHullHitEvent(unit, previousHull, random);
                 return TacticalCombatImpactKind.Hull;
@@ -280,7 +299,7 @@ namespace Rebellion.Tactical
                         new TacticalSystemEvent(TacticalShipSystem.Shields, false)
                     );
             }
-            ImpactApplied?.Invoke(unit, weapon, TacticalCombatImpactKind.Shield);
+            ImpactApplied?.Invoke(unit, weapon, TacticalCombatImpactKind.Shield, shot);
             return TacticalCombatImpactKind.Shield;
         }
 

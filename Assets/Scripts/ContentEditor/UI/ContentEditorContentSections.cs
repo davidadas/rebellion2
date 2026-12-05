@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Xml;
 using System.Xml.Linq;
 using Rebellion.Content;
 using Rebellion.Game.Missions;
@@ -67,6 +68,7 @@ internal static class ContentEditorContentSections
         "Advisor",
         "Combat",
         "Common controls",
+        MissionCreateCategory,
         "Defense window",
         "Encyclopedia",
         "Facilities and construction",
@@ -80,6 +82,8 @@ internal static class ContentEditorContentSections
     };
 
     internal const string NeutralThemePageKey = "factions/neutral-theme";
+    internal const string MapMarkersPageKey = "galaxy/map-icons";
+    internal const string MissionCreateCategory = "Create mission";
     internal const string PlanetSectorCategory = "Planet sector";
     internal const string PlanetSectorWindowPageKey = "interfaces/window-controls";
     internal const string PlanetWindowHeaderPageKey = "interfaces/planet-window-header";
@@ -108,260 +112,146 @@ internal static class ContentEditorContentSections
             ? Enumerable.Empty<ContentPackEditorField>()
             : _factionCutsceneMembers.Select(theme.GetField);
 
-    /// <summary>
-    /// Finds the installed mount containing a capital ship field.
-    /// </summary>
-    /// <param name="field">The field to route to its inspector tab.</param>
-    /// <returns>The owning hardpoint, if any.</returns>
     internal static XElement GetHardpoint(ContentPackEditorField field)
     {
-        if (field.Record.Kind != nameof(CapitalShip) || field.Group != "Hardpoints")
+        if (
+            field.Record.Kind != nameof(CapitalShip)
+            || field.Record.ShipHardpointLayout is not { } layout
+        )
             return null;
+
         return field
             .XmlElement.AncestorsAndSelf()
             .FirstOrDefault(element =>
-                element.Name.LocalName == nameof(Hardpoint)
-                && element.Parent?.Name.LocalName == "Hardpoints"
-                && element.Parent.Parent == field.Record.Element
+                element.Name == nameof(Hardpoint)
+                && (
+                    element.Parent == layout
+                    || element.Parent?.Name == "HardpointGroup" && element.Parent.Parent == layout
+                )
             );
     }
 
     /// <summary>
-    /// Reads the mount properties that determine how it participates in combat.
+    /// Reads the same hardpoint layout and group defaults used when the ship enters combat.
     /// </summary>
-    internal static Hardpoint ReadHardpoint(XElement mount)
+    internal static (XElement Element, Hardpoint Component)[] ReadShipHardpoints(
+        ContentPackEditorRecord ship
+    )
     {
-        XElement weapon = mount.Element(nameof(Hardpoint.Weapon));
-        float.TryParse(
-            (string)mount.Element(nameof(Hardpoint.FacingDegrees)),
-            NumberStyles.Float,
-            CultureInfo.InvariantCulture,
-            out float facing
-        );
-        Enum.TryParse(
-            (string)weapon?.Element(nameof(WeaponData.WeaponType)),
-            out HardpointWeaponType type
-        );
-        bool independent =
-            bool.TryParse(
-                (string)weapon?.Element(nameof(WeaponData.FireIndependently)),
-                out bool value
-            ) && value;
-        double.TryParse(
-            (string)weapon?.Element(nameof(WeaponData.Range)),
-            NumberStyles.Float,
-            CultureInfo.InvariantCulture,
-            out double range
-        );
-        XElement position = mount.Element(nameof(Hardpoint.Position));
-        return new Hardpoint
-        {
-            FacingDegrees = facing,
-            FiringArcDegrees = ReadAngle(mount.Element(nameof(Hardpoint.FiringArcDegrees)), 0),
-            FiringArcs = mount
-                .Element(nameof(Hardpoint.FiringArcs))
-                ?.Elements("Arc")
-                .Select(sector => new FiringArcSector
-                {
-                    StartDegrees = ReadAngle(
-                        sector.Element(nameof(FiringArcSector.StartDegrees)),
-                        0
-                    ),
-                    SweepDegrees = Mathf.Clamp(
-                        ReadAngle(sector.Element(nameof(FiringArcSector.SweepDegrees)), 360),
-                        0,
-                        360
-                    ),
-                    MinElevationDegrees = ReadAngle(
-                        sector.Element(nameof(FiringArcSector.MinElevationDegrees)),
-                        -90
-                    ),
-                    MaxElevationDegrees = ReadAngle(
-                        sector.Element(nameof(FiringArcSector.MaxElevationDegrees)),
-                        90
-                    ),
-                    Mode = Enum.TryParse(
-                        (string)sector.Element(nameof(FiringArcSector.Mode)),
-                        out FiringArcMode mode
-                    )
-                        ? mode
-                        : FiringArcMode.Fire,
-                })
-                .ToList(),
-            ModelNodePath = (string)mount.Element(nameof(ShipComponent.ModelNodePath)),
-            Position =
-                position == null
-                    ? null
-                    : new System.Numerics.Vector3(
-                        ReadCoordinate(position.Attribute("X")),
-                        ReadCoordinate(position.Attribute("Y")),
-                        ReadCoordinate(position.Attribute("Z"))
-                    ),
-            Weapon = new WeaponData
-            {
-                WeaponType = type,
-                FireIndependently = independent,
-                Range = double.IsFinite(range) ? range : 0,
-            },
-        };
+        if (ship.ShipHardpointLayout is not { } element)
+            return Array.Empty<(XElement, Hardpoint)>();
 
-        static float ReadAngle(XElement element, float fallback) =>
-            float.TryParse(
-                (string)element,
-                NumberStyles.Float,
-                CultureInfo.InvariantCulture,
-                out float value
-            ) && float.IsFinite(value)
-                ? value
-                : fallback;
-
-        static float ReadCoordinate(XAttribute coordinate) =>
-            float.TryParse(
-                (string)coordinate,
-                NumberStyles.Float,
-                CultureInfo.InvariantCulture,
-                out float value
-            ) && float.IsFinite(value)
-                ? value
-                : 0f;
+        using XmlReader reader = element.CreateReader();
+        var layout = (HardpointLayout)
+            new GameSerializer(
+                typeof(HardpointLayout),
+                new GameSerializerSettings { RootName = HardpointsSection }
+            ).Deserialize(reader);
+        return ship.GetShipHardpoints()
+            .Zip(layout.ToMounts(), (node, mount) => (node, mount))
+            .ToArray();
     }
 
     /// <summary>
-    /// Projects the selected mount's typed controls without writing optional settings on open.
+    /// Shows the selected mount's active settings and writes optional fields only when edited.
     /// </summary>
     internal static IReadOnlyList<ContentPackEditorField> HardpointFields(
         ContentPackEditorRecord record,
         XElement mount,
-        WeaponData data
+        Hardpoint data
     )
     {
-        XElement position =
-            mount.Element(nameof(Hardpoint.Position)) ?? new XElement(nameof(Hardpoint.Position));
-        XElement weapon =
-            mount.Element(nameof(Hardpoint.Weapon)) ?? new XElement(nameof(Hardpoint.Weapon));
+        XElement banks =
+            mount.Element(nameof(Hardpoint.Banks)) ?? new XElement(nameof(Hardpoint.Banks));
+        XElement bank = banks.Element("Bank") ?? new XElement("Bank");
         XElement projectile =
-            weapon.Element(nameof(WeaponData.Projectile))
+            bank.Element(nameof(WeaponData.Projectile))
             ?? new XElement(nameof(WeaponData.Projectile));
-        List<ContentPackEditorField> fields = record
-            .GetFields(mount)
-            .Where(field =>
-                field.XmlElement != mount
-                && field.XmlElement != position
-                && field.XmlElement != weapon
-                && field.XmlElement != projectile
-                && !field
-                    .XmlElement.AncestorsAndSelf()
-                    .Any(element =>
-                        element.Parent == mount
-                        && element.Name.LocalName
-                            is nameof(Hardpoint.FiringArcs)
-                                or nameof(Hardpoint.FiringArcDegrees)
-                    )
-            )
-            .ToList();
-        string[] mountSection = { HardpointsSection, nameof(Hardpoint) };
-        string[] weaponSection = mountSection.Append("Weapon").ToArray();
-        string[] projectileSection = weaponSection.Append("Projectile").ToArray();
-        string[] orientationSection = mountSection.Append("Orientation").ToArray();
+        XElement cooldown =
+            bank.Element(nameof(WeaponData.RandomCooldownSeconds))
+            ?? new XElement(nameof(WeaponData.RandomCooldownSeconds));
+        var fields = new List<ContentPackEditorField>();
+        string[] weaponSection = { HardpointsSection, nameof(Hardpoint) };
+        string[] timingSection = weaponSection.Append("Firing").ToArray();
+
         Add(
             mount,
             typeof(Hardpoint),
             nameof(Hardpoint.FacingDegrees),
-            orientationSection,
+            weaponSection,
             "0",
             "Facing (degrees)"
         );
         Add(
-            weapon,
+            bank,
             typeof(WeaponData),
             nameof(WeaponData.WeaponType),
             weaponSection,
-            nameof(HardpointWeaponType.None)
+            nameof(HardpointWeaponType.None),
+            "Weapon type"
         );
-        Add(weapon, typeof(WeaponData), nameof(WeaponData.Range), weaponSection, "0");
-        Add(weapon, typeof(WeaponData), nameof(WeaponData.FiringSound), weaponSection, "");
-        if (
-            data.WeaponType
-            is HardpointWeaponType.LaserCannon
-                or HardpointWeaponType.IonCannon
-                or HardpointWeaponType.Turbolaser
-        )
-            Add(
-                weapon,
-                typeof(WeaponData),
-                nameof(WeaponData.FireIndependently),
-                weaponSection,
-                "",
-                "Firing mode"
-            );
-        else
-            fields.RemoveAll(field =>
-                field.Container == weapon
-                && field.MemberName == nameof(WeaponData.FireIndependently)
-            );
-        if (data.FiresIndependently)
-        {
-            Add(
-                weapon,
-                typeof(WeaponData),
-                nameof(WeaponData.FireIntervalSeconds),
-                weaponSection,
-                "0"
-            );
-            Add(weapon, typeof(WeaponData), nameof(WeaponData.ShotsPerVolley), weaponSection, "1");
-            Add(
-                weapon,
-                typeof(WeaponData),
-                nameof(WeaponData.MinCooldownSeconds),
-                weaponSection,
-                ""
-            );
-            Add(
-                weapon,
-                typeof(WeaponData),
-                nameof(WeaponData.MaxCooldownSeconds),
-                weaponSection,
-                ""
-            );
-            Add(weapon, typeof(WeaponData), nameof(WeaponData.Accuracy), weaponSection, "");
-        }
-        Add(projectile, typeof(ProjectileData), nameof(ProjectileData.Damage), weaponSection, "0");
+        Add(bank, typeof(WeaponData), nameof(WeaponData.Range), weaponSection, "0");
         Add(
             projectile,
             typeof(ProjectileData),
-            nameof(ProjectileData.DeliveryMode),
-            projectileSection,
-            ""
+            nameof(ProjectileData.Damage),
+            weaponSection,
+            "0",
+            "Damage per shot"
         );
+        Add(bank, typeof(WeaponData), nameof(WeaponData.FiringSound), weaponSection, "");
+        Add(bank, typeof(WeaponData), nameof(WeaponData.ShotsPerVolley), timingSection, "1");
+        Add(
+            cooldown,
+            typeof(CooldownRange),
+            nameof(CooldownRange.Min),
+            timingSection,
+            "",
+            "Min cooldown (s)"
+        );
+        Add(
+            cooldown,
+            typeof(CooldownRange),
+            nameof(CooldownRange.Max),
+            timingSection,
+            "",
+            "Max cooldown (s)"
+        );
+        if (data.UsesTimedFire)
+        {
+            Add(
+                bank,
+                typeof(WeaponData),
+                nameof(WeaponData.FireIntervalSeconds),
+                timingSection,
+                "0",
+                "Time between shots (s)"
+            );
+            Add(bank, typeof(WeaponData), nameof(WeaponData.Accuracy), timingSection, "");
+            string[] projectileSection = weaponSection.Append("Projectile").ToArray();
+            Add(
+                projectile,
+                typeof(ProjectileData),
+                nameof(ProjectileData.DeliveryMode),
+                projectileSection,
+                ""
+            );
+            Add(
+                projectile,
+                typeof(ProjectileData),
+                nameof(ProjectileData.Speed),
+                projectileSection,
+                "0"
+            );
+        }
         Add(
             projectile,
             typeof(ProjectileData),
             nameof(ProjectileData.ImpactSound),
-            projectileSection,
+            weaponSection,
             ""
         );
-
-        return fields
-            .OrderBy(field =>
-                field.SectionPath.ElementAtOrDefault(2) switch
-                {
-                    "Weapon" => 0,
-                    "Orientation" => 1,
-                    _ => 2,
-                }
-            )
-            .ThenBy(field => string.Join("/", field.SectionPath.Skip(2)), StringComparer.Ordinal)
-            .ThenBy(field =>
-                field.MemberName switch
-                {
-                    nameof(WeaponData.WeaponType) => 0,
-                    nameof(WeaponData.Range) => 1,
-                    nameof(ProjectileData.Damage) => 2,
-                    nameof(WeaponData.FireIndependently) => 3,
-                    _ => 4,
-                }
-            )
-            .ToArray();
+        return fields;
 
         void Add(
             XElement owner,
@@ -372,37 +262,60 @@ internal static class ContentEditorContentSections
             string caption = null
         )
         {
-            XElement element = owner.Element(member) ?? new XElement(member, defaultValue);
-            int index = fields.FindIndex(field => field.XmlElement == element);
-            var row = new ContentPackEditorField(
-                record,
-                element,
-                string.Join(" / ", section.Append(member)),
-                attach: () =>
-                {
-                    if (owner == weapon || owner == projectile)
-                        Attach(mount, weapon);
-                    if (owner == projectile)
-                        Attach(weapon, projectile);
-                    Attach(owner, element);
-                },
-                valueTypeOverride: SerializationMetadata.GetElementType(type, member),
-                groupOverride: HardpointsSection,
-                caption: caption ?? ContentPackEditorField.FormatName(member),
-                sectionPath: section,
-                detach: defaultValue.Length != 0
+            Type attributeType = SerializationMetadata.GetAttributeType(type, member);
+            XAttribute attribute =
+                attributeType == null
                     ? null
-                    : () =>
+                    : owner.Attribute(member) ?? new XAttribute(member, defaultValue);
+            XElement element =
+                attribute != null
+                    ? owner
+                    : owner.Element(member) ?? new XElement(member, defaultValue);
+            fields.Add(
+                new ContentPackEditorField(
+                    record,
+                    element,
+                    string.Join(" / ", section.Append(member)),
+                    attribute: attribute,
+                    attach: () =>
                     {
-                        if (element.Parent != null)
-                            element.Remove();
+                        if (owner != mount)
+                        {
+                            Attach(mount, banks);
+                            Attach(banks, bank);
+                        }
+                        if (owner == projectile || owner == cooldown)
+                            Attach(bank, owner);
+                        if (attribute == null)
+                            Attach(owner, element);
+                        else if (attribute.Parent == null)
+                            owner.Add(attribute);
                     },
-                parentOverride: owner
+                    valueTypeOverride: attributeType
+                        ?? SerializationMetadata.GetElementType(type, member),
+                    groupOverride: HardpointsSection,
+                    caption: caption ?? ContentPackEditorField.FormatName(member),
+                    sectionPath: section,
+                    detach: defaultValue.Length == 0 ? RemoveOptionalMember : null,
+                    parentOverride: attribute == null ? owner : owner.Parent ?? bank,
+                    containerTypeOverride: type
+                )
             );
-            if (index < 0)
-                fields.Add(row);
-            else
-                fields[index] = row;
+
+            void RemoveOptionalMember()
+            {
+                if (attribute == null)
+                {
+                    if (element.Parent != null)
+                        element.Remove();
+                }
+                else if (attribute.Parent != null)
+                {
+                    attribute.Remove();
+                    if (!owner.HasAttributes && !owner.Nodes().Any())
+                        owner.Remove();
+                }
+            }
         }
 
         static void Attach(XElement owner, XElement member)
@@ -411,56 +324,6 @@ internal static class ContentEditorContentSections
                 owner.Add(member);
         }
     }
-
-    /// <summary>
-    /// Finds the authored tactical entry for the selected capital ship.
-    /// </summary>
-    /// <param name="unit">The selected unit record.</param>
-    /// <param name="catalogs">The pack's editable documents.</param>
-    /// <returns>The unit's tactical entry, if the pack defines one.</returns>
-    internal static ContentPackEditorRecord FindCapitalShipModel(
-        ContentPackEditorRecord unit,
-        IReadOnlyList<ContentPackEditorCatalog> catalogs
-    )
-    {
-        if (unit?.Kind != nameof(CapitalShip))
-            return null;
-
-        foreach (ContentPackEditorCatalog catalog in catalogs)
-        {
-            ContentPackEditorRecord root = catalog.DocumentRecord;
-            if (root.Kind != nameof(TacticalCombatDefinition))
-                continue;
-
-            XElement element = root
-                .Element.Element(nameof(TacticalCombatDefinition.Units))
-                ?.Elements(nameof(TacticalCombatUnitDefinition))
-                .FirstOrDefault(entry =>
-                    (string)entry.Element(nameof(TacticalCombatUnitDefinition.UnitTypeID))
-                    == unit.ID
-                );
-            if (element != null)
-                return new ContentPackEditorRecord(catalog, element);
-        }
-
-        return null;
-    }
-
-    /// <summary>
-    /// Gets the model path and legacy detail paths used for validation and reset.
-    /// </summary>
-    /// <param name="model">The unit's authored tactical entry.</param>
-    /// <returns>The model media fields.</returns>
-    internal static IReadOnlyList<ContentPackEditorField> ModelFields(
-        ContentPackEditorRecord model
-    ) =>
-        model == null
-            ? Array.Empty<ContentPackEditorField>()
-            : new[]
-            {
-                model.GetField(nameof(TacticalCombatUnitDefinition.ModelPath)),
-                model.GetField(nameof(TacticalCombatUnitDefinition.ModelDetailPaths)),
-            };
 
     /// <summary>
     /// Separates faction authoring tasks while retaining their existing XML documents.
@@ -484,11 +347,11 @@ internal static class ContentEditorContentSections
                 : "Advanced"
         : IsFactionArtworkField(field) ? "Interfaces"
         : field.IsMediaDirectory ? "Advanced"
-        : field.Record.Element.Element("FactionDataPath") != null ? "Advanced"
-        : field.MemberName == "DisallowedMissionTypeIDs" ? "Rules"
+        : field.Record.Element.Element(nameof(ContentFactionDefinition.FactionDataPath)) != null
+            ? field.MemberName == nameof(ContentFactionDefinition.EditorIconImagePath) ? "General"
+                : "Advanced"
         : field.Group switch
         {
-            "Settings" => "Rules",
             "ShipNamePools" => "Ship names",
             "Messages" => "Messages",
             _ => "General",
@@ -634,7 +497,7 @@ internal static class ContentEditorContentSections
         && !IsUnusedUnitTileField(field)
         && !IsRemovedMixedPlanetMarker(field)
         && field.Group != nameof(FactionTheme.MissionIcons)
-        && FactionArtworkCategory(field, neutral) is not (null or "Galaxy map icons")
+        && FactionArtworkCategory(field) is not (null or "Galaxy map icons")
         && (!neutral || IsNeutralInterfaceArtwork(field));
 
     /// <summary>
@@ -673,10 +536,10 @@ internal static class ContentEditorContentSections
     /// <param name="field">A neutral-theme image field.</param>
     /// <returns>Whether the field belongs to a neutral interface surface.</returns>
     private static bool IsNeutralInterfaceArtwork(ContentPackEditorField field) =>
-        FactionArtworkCategory(field, neutral: true) switch
+        FactionArtworkCategory(field) switch
         {
             "Strategy view" or "Advisor" => false,
-            "Missions" or "Messages" => false,
+            "Missions" or MissionCreateCategory or "Messages" => false,
             "Planet sector" => field.Group == nameof(FactionTheme.StrategyBookmarkIcons)
                 || (
                     field.XmlElement.Parent?.Parent?.Name.LocalName
@@ -806,6 +669,74 @@ internal static class ContentEditorContentSections
     }
 
     /// <summary>
+    /// Offers the galaxy markers for a theme, attaching missing artwork settings on the first edit.
+    /// </summary>
+    /// <param name="theme">The faction or neutral theme that owns the markers.</param>
+    /// <returns>The regular stars, unexplored planet, and faction headquarters images.</returns>
+    internal static IEnumerable<ContentPackEditorField> MapMarkerFields(
+        ContentPackEditorRecord theme
+    )
+    {
+        XElement background =
+            theme.Element.Element(nameof(FactionTheme.GalaxyBackground))
+            ?? new XElement(nameof(FactionTheme.GalaxyBackground));
+        XElement icons =
+            background.Element(nameof(GalaxyBackground.PlanetIcons))
+            ?? new XElement(nameof(GalaxyBackground.PlanetIcons));
+        foreach (
+            string member in new[]
+            {
+                nameof(PlanetIcons.Small),
+                nameof(PlanetIcons.Medium),
+                nameof(PlanetIcons.Large),
+                nameof(PlanetIcons.XL),
+            }
+        )
+            yield return ContentPackEditorField.CreateOptional(
+                theme,
+                icons,
+                member,
+                typeof(string),
+                member == nameof(PlanetIcons.XL) ? "Extra large" : member,
+                attachOwner: () =>
+                {
+                    if (background.Parent == null)
+                        theme.Element.Add(background);
+                    if (icons.Parent == null)
+                        background.Add(icons);
+                },
+                containerTypeOverride: typeof(PlanetIcons)
+            );
+
+        yield return ContentPackEditorField.CreateOptional(
+            theme,
+            background,
+            nameof(GalaxyBackground.UnexploredPlanetIconPath),
+            typeof(string),
+            "Unexplored",
+            containerTypeOverride: typeof(GalaxyBackground)
+        );
+        if (
+            FactionThemes.IsNeutral(
+                theme.Element.Element(nameof(FactionTheme.FactionInstanceID))?.Value
+            )
+        )
+            yield break;
+
+        XElement overlays =
+            theme.Element.Element(nameof(FactionTheme.PlanetOverlayTheme))
+            ?? new XElement(nameof(FactionTheme.PlanetOverlayTheme));
+        yield return ContentPackEditorField.CreateOptional(
+            theme,
+            overlays,
+            nameof(PlanetOverlayTheme.GalaxyHeadquartersImagePath),
+            typeof(string),
+            "Headquarters",
+            containerTypeOverride: typeof(PlanetOverlayTheme)
+        );
+    }
+
+    /// <summary>
     /// Projects colors and their optional primary-color links from a common editable scheme.
     /// </summary>
     /// <param name="theme">The theme owning the scheme.</param>
@@ -913,15 +844,13 @@ internal static class ContentEditorContentSections
     /// Assigns faction artwork to the game surface where the image is displayed.
     /// </summary>
     /// <param name="field">A faction-theme image field.</param>
-    /// <param name="neutral">Whether to group shared artwork independently of the player's strategy view.</param>
     /// <returns>The artwork browser category.</returns>
-    internal static string FactionArtworkCategory(
-        ContentPackEditorField field,
-        bool neutral = false
-    )
+    internal static string FactionArtworkCategory(ContentPackEditorField field)
     {
         if (field.Group == nameof(FactionTheme.ArtworkDefaults))
             return "Default backgrounds";
+        if (ContentPackEditorFieldMetadata.IsMapMarker(field))
+            return "Galaxy map icons";
         XElement top = field
             .XmlElement.AncestorsAndSelf()
             .FirstOrDefault(element => element.Parent == field.Record.Element);
@@ -936,16 +865,11 @@ internal static class ContentEditorContentSections
                     ?.Name.LocalName
                 : null;
         if (root == nameof(FactionTheme.GalaxyBackground))
-            return neutral
-                && field.XmlElement.Parent?.Name.LocalName == nameof(GalaxyBackground.PlanetIcons)
-                    ? "Galaxy map icons"
-                : field.MemberName == nameof(GalaxyBackground.DestroyedPlanetIconPath)
-                    ? "Planet sector"
+            return field.MemberName == nameof(GalaxyBackground.DestroyedPlanetIconPath)
+                ? "Planet sector"
                 : "Strategy view";
         if (root == nameof(FactionTheme.PlanetOverlayTheme))
         {
-            if (field.MemberName == nameof(PlanetOverlayTheme.GalaxyHeadquartersImagePath))
-                return "Strategy view";
             if (
                 field
                     .XmlElement.Ancestors()
@@ -980,7 +904,8 @@ internal static class ContentEditorContentSections
             {
                 "Defense" => "Defense window",
                 "Fleet" => "Fleet window",
-                "Missions" or "MissionCreate" => "Missions",
+                nameof(StrategyWindowsTheme.Missions) => "Missions",
+                nameof(StrategyWindowsTheme.MissionCreate) => MissionCreateCategory,
                 "Facility" => "Facilities and construction",
                 "Status" => "Status window",
                 "Messages" => "Messages",
@@ -1200,15 +1125,15 @@ internal static class ContentEditorContentSections
         {
             "Planet sector" =>
                 "Destroyed planets, the composed planet-sector window, map overlays, and bookmarks.",
-            "Galaxy map icons" => "Star markers for neutral planets on the galaxy map.",
+            "Galaxy map icons" => "Planet and headquarters markers on the galaxy map.",
             "Strategy view" =>
                 "The complete strategy interface, including its frame, controls, speed indicators, message notifications, and context menus.",
             "Defense window" =>
                 "Personnel, regiment, fighter, shield, and battery tab states plus card backgrounds and selection artwork.",
             "Fleet window" =>
                 "Fleet details, banners, unit tabs, construction states, badges, and selection artwork.",
-            "Missions" =>
-                "Mission map states, mission-window controls, participant tabs, and the large and small mission icon library.",
+            "Missions" => "Artwork and layout for the active missions list.",
+            MissionCreateCategory => "Title, tabs, and personnel headers for setting up a mission.",
             "Facilities and construction" =>
                 "Facility-window controls, selection artwork, resource nodes, and construction presentation.",
             "Status window" => "Status backgrounds, fleet states, and shipyard presentation.",

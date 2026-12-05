@@ -111,10 +111,12 @@ namespace Rebellion.UI
         /// </summary>
         /// <param name="session">The deployed battle supplying unit positions and notification cues.</param>
         /// <param name="presentation">The renderer that owns the arrival effects.</param>
+        /// <param name="getHyperspaceStagger">Selects the unit type's animation variant.</param>
         /// <returns>The local arrival sequence for the battle's entry gate.</returns>
         public static TacticalCombatArrival CreateFor(
             TacticalCombatSession session,
-            ITacticalCombatArrivalPresentation presentation
+            ITacticalCombatArrivalPresentation presentation,
+            Func<CombatUnit, int> getHyperspaceStagger = null
         )
         {
             if (session == null)
@@ -130,7 +132,7 @@ namespace Rebellion.UI
                     members.Add(
                         new TacticalCombatArrivalMember(
                             unit.Index,
-                            session.Definition?.FindUnit(unit.TypeID)?.PresentationIndex ?? 0,
+                            getHyperspaceStagger?.Invoke(unit) ?? 0,
                             unit.Side,
                             unit.IsFighter,
                             unit.Status == CombatUnitStatus.Docked,

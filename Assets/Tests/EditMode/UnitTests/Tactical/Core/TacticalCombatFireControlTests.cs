@@ -89,6 +89,7 @@ namespace Rebellion.Tests.Tactical
             };
             Hardpoint shortRange = new()
             {
+                GroupIndex = 0,
                 Weapon = new()
                 {
                     WeaponType = HardpointWeaponType.LaserCannon,
@@ -98,6 +99,7 @@ namespace Rebellion.Tests.Tactical
             };
             Hardpoint longRange = new()
             {
+                GroupIndex = 0,
                 Weapon = new()
                 {
                     WeaponType = HardpointWeaponType.LaserCannon,

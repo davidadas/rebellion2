@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using NUnit.Framework;
 using Rebellion.Content;
 using Rebellion.Game.Combat;
@@ -25,7 +26,7 @@ namespace Rebellion.Tests.Tactical.Rendering
         private GameObject _root;
         private TacticalCombatImpactEffects _effects;
         private ContentAssets _assets;
-        private TacticalCombatDefinition _definition;
+        private SpaceCombatPresentation _definition;
         private string _folder;
         private readonly Dictionary<CombatUnit, Vector3> _positions = new();
         private int? _closeUpPrimary;
@@ -38,7 +39,7 @@ namespace Rebellion.Tests.Tactical.Rendering
         {
             _folder = Path.Combine(Path.GetTempPath(), "tactical-impact-tests-" + Guid.NewGuid());
             Directory.CreateDirectory(_folder);
-            _definition = new TacticalCombatDefinition();
+            _definition = new SpaceCombatPresentation();
             Texture2D source = new(2, 2);
             try
             {
@@ -51,7 +52,8 @@ namespace Rebellion.Tests.Tactical.Rendering
                 {
                     TacticalCombatEffectDefinition effect = new()
                     {
-                        Kind = kind,
+                        EffectID = kind.ToString(),
+                        FramePaths = new(),
                         Size = 1,
                         OriginX = 0.5f,
                         OriginY = 0.5f,
@@ -114,6 +116,89 @@ namespace Rebellion.Tests.Tactical.Rendering
             _assets?.Dispose();
         }
 
+        [UnityTest]
+        public IEnumerator ShowImpact_NamedModelEffect_ReleasesItsInstanceAfterTheDuration()
+        {
+            const string description =
+                "{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"name\":\"impact-origin\"}]}";
+            byte[] json = Encoding.UTF8.GetBytes(
+                description.PadRight((description.Length + 3) & ~3)
+            );
+            using (BinaryWriter writer = new(File.Create(Path.Combine(_folder, "hull-flash.glb"))))
+            {
+                writer.Write(0x46546c67);
+                writer.Write(2);
+                writer.Write(20 + json.Length);
+                writer.Write(json.Length);
+                writer.Write(0x4e4f534a);
+                writer.Write(json);
+            }
+
+            TacticalCombatEffectDefinition custom = new()
+            {
+                EffectID = "CustomHullFlash",
+                ModelPath = "Pack/hull-flash",
+                DurationSeconds = 0.25f,
+            };
+            _effects.Dispose();
+            _effects = new TacticalCombatImpactEffects(
+                _root.transform,
+                _root.GetComponentInChildren<Camera>(),
+                Shader.Find("Rebellion/Tactical fighter"),
+                _definition.Effects.Append(custom).ToArray(),
+                _assets,
+                GetPresentationPosition,
+                () => null
+            );
+
+            using ContentModelCache models = new(_assets);
+            try
+            {
+                var preparing = _effects.PrepareModelsAsync(models, default);
+                while (!preparing.IsCompleted)
+                    yield return null;
+                preparing.GetAwaiter().GetResult();
+
+                CombatUnit unit = TacticalCombatDeployment.CreateUnit(
+                    new CapitalShip
+                    {
+                        InstanceID = "model-target",
+                        MaxHullStrength = 100,
+                        CurrentHullStrength = 100,
+                    },
+                    CombatSide.Defender,
+                    1
+                );
+                _positions[unit] = new Vector3(4, 5, 6);
+                _effects.ShowImpact(
+                    unit,
+                    HardpointWeaponType.LaserCannon,
+                    TacticalCombatImpactKind.Hull,
+                    custom.EffectID
+                );
+                _effects.Advance(0.1f);
+
+                Transform active = _root
+                    .GetComponentsInChildren<Transform>()
+                    .Single(node => node.name == "impact-origin");
+                Assert.AreEqual(PresentationLayers.TacticalCombat, active.gameObject.layer);
+                Assert.AreEqual(_positions[unit], active.position);
+
+                _effects.Advance(0.25f);
+                yield return null;
+                Assert.IsFalse(
+                    _root
+                        .GetComponentsInChildren<Transform>()
+                        .Any(node => node.name == "impact-origin")
+                );
+            }
+            finally
+            {
+                _effects.Dispose();
+                _effects = null;
+            }
+        }
+
         /// <summary>
         /// Removes test-owned animation frames after the textures have been released.
         /// </summary>
@@ -163,7 +248,7 @@ namespace Rebellion.Tests.Tactical.Rendering
             TacticalCombatShot shot = CreateShot(weapon);
             _effects.ShowImpact(shot.Target, shot.Weapon, impact);
             TacticalCombatEffectDefinition definition = _definition.Effects.Single(item =>
-                item.Kind == expected
+                item.EffectID == expected.ToString()
             );
             Assert.AreSame(
                 _assets.GetTexture(definition.FramePaths[0]),
@@ -204,7 +289,7 @@ namespace Rebellion.Tests.Tactical.Rendering
             TacticalCombatShot shot = CreateShot(HardpointWeaponType.LaserCannon);
             _effects.ShowImpact(shot.Target, shot.Weapon, TacticalCombatImpactKind.Shield);
             int count = _definition
-                .Effects.Single(item => item.Kind == TacticalCombatEffectKind.ShieldHit)
+                .Effects.Single(item => item.EffectID == nameof(TacticalCombatEffectKind.ShieldHit))
                 .FramePaths.Count;
             for (int frame = 0; frame <= count; frame++)
                 _effects.Advance(1f / 60);
@@ -493,7 +578,9 @@ namespace Rebellion.Tests.Tactical.Rendering
         /// <returns>The cached frame texture.</returns>
         private Texture2D GetLockFrame(TacticalCombatEffectKind kind, int frame) =>
             _assets.GetTexture(
-                _definition.Effects.Single(definition => definition.Kind == kind).FramePaths[frame]
+                _definition
+                    .Effects.Single(definition => definition.EffectID == kind.ToString())
+                    .FramePaths[frame]
             );
 
         /// <summary>

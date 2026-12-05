@@ -17,7 +17,7 @@ namespace Rebellion.Tests.ContentEditor
             ).Records[0];
             var fields = ContentEditorInspectorLayout.GetFields(record);
             var role = fields.Single(field => field.MemberName == "Role");
-            var priority = fields.Single(field => field.MemberName == "FormationPriority");
+            var priority = fields.Single(field => field.MemberName == "FormationOrder");
 
             Assert.IsFalse(role.IsList);
             CollectionAssert.AreEqual(
@@ -27,78 +27,28 @@ namespace Rebellion.Tests.ContentEditor
             Assert.AreEqual(string.Empty, role.Value);
             Assert.IsTrue(priority.IsNumber);
             Assert.AreEqual(string.Empty, priority.Value);
-            Assert.IsNull(record.Element.Element("FormationPriority"));
+            Assert.IsNull(record.Element.Element("FormationOrder"));
             Assert.IsNull(record.Element.Element("Roles"));
             Assert.IsNull(record.Element.Element("Role"));
             Assert.IsFalse(record.Catalog.Document.IsDirty);
-        }
-
-        [Test]
-        public void GetFields_DeprecatedStarfighterRoles_ShowsOneChoiceWithoutChangingTheDocument()
-        {
-            var record = Create(
-                "<Starfighters><Starfighter><TypeID>TEST</TypeID><Roles>"
-                    + "<StarfighterRole>HeavyAssault</StarfighterRole>"
-                    + "<StarfighterRole>Bomber</StarfighterRole></Roles></Starfighter></Starfighters>"
-            ).Records[0];
-
-            var fields = ContentEditorInspectorLayout.GetFields(record);
-
-            Assert.IsFalse(fields.Any(field => field.MemberName == "Roles"));
-            Assert.AreEqual("Bomber", fields.Single(field => field.MemberName == "Role").Value);
-            Assert.IsNull(record.Element.Element("Role"));
-            Assert.IsFalse(record.Catalog.Document.IsDirty);
-        }
-
-        [Test]
-        public void GetField_DeprecatedStarfighterRoleEdit_ReplacesTheListWithOneRole()
-        {
-            var record = Create(
-                "<Starfighters><Starfighter><TypeID>TEST</TypeID>"
-                    + "<Roles><StarfighterRole>Fighter</StarfighterRole></Roles>"
-                    + "<FormationPriority>0</FormationPriority></Starfighter></Starfighters>"
-            ).Records[0];
-            var field = record.GetField("Role");
-
-            Assert.AreEqual("Multirole", field.Value);
-            field.SetValue("Interceptor");
-
-            Assert.AreEqual("Interceptor", record.Element.Element("Role")?.Value);
-            Assert.IsNull(record.Element.Element("Roles"));
-            Assert.AreEqual("0", record.Element.Element("FormationPriority").Value);
-        }
-
-        [Test]
-        public void GetField_ClearingStarfighterRole_RemovesTheDeprecatedList()
-        {
-            var record = Create(
-                "<Starfighters><Starfighter><TypeID>TEST</TypeID>"
-                    + "<Roles><StarfighterRole>Bomber</StarfighterRole></Roles>"
-                    + "</Starfighter></Starfighters>"
-            ).Records[0];
-
-            record.GetField("Role").SetValue(string.Empty);
-
-            Assert.IsNull(record.Element.Element("Role"));
-            Assert.IsNull(record.Element.Element("Roles"));
         }
 
         [TestCase(false)]
         [TestCase(true)]
-        public void GetField_OptionalFormationPriority_CanReturnToAutomatic(bool authored)
+        public void GetField_OptionalFormationOrder_CanReturnToAutomatic(bool authored)
         {
             var record = Create(
                 "<Starfighters><Starfighter><TypeID>TEST</TypeID>"
-                    + (authored ? "<FormationPriority>2</FormationPriority>" : string.Empty)
+                    + (authored ? "<FormationOrder>2</FormationOrder>" : string.Empty)
                     + "</Starfighter></Starfighters>"
             ).Records[0];
-            var field = record.GetField("FormationPriority");
+            var field = record.GetField("FormationOrder");
 
             field.SetValue("7");
-            Assert.AreEqual("7", record.Element.Element("FormationPriority").Value);
+            Assert.AreEqual("7", record.Element.Element("FormationOrder").Value);
             field.SetValue(string.Empty);
 
-            Assert.IsNull(record.Element.Element("FormationPriority"));
+            Assert.IsNull(record.Element.Element("FormationOrder"));
             Assert.AreEqual(string.Empty, field.Value);
         }
 
@@ -248,7 +198,7 @@ namespace Rebellion.Tests.ContentEditor
                 "<Factions><Faction><InstanceID>TEST</InstanceID><HQInstanceID>HOME</HQInstanceID><DisallowedMissionTypeIDs><string>Diplomacy</string></DisallowedMissionTypeIDs></Faction></Factions>"
             );
             ContentPackEditorField headquarters = catalog.Records[0].GetField("HQInstanceID");
-            Assert.AreEqual("HQ Instance ID", headquarters.Caption);
+            Assert.AreEqual("Headquarters planet", headquarters.Caption);
             StringAssert.Contains("headquarters", headquarters.HelpText);
             ContentPackEditorField missions = catalog
                 .Records[0]

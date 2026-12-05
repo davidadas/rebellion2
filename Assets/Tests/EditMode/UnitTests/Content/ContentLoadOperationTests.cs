@@ -216,7 +216,7 @@ namespace Rebellion.Tests.Content
                 WriteModText(
                     shields,
                     shipCatalog,
-                    $"<CapitalShips Inherit='true'><CapitalShip><TypeID>CSAL001</TypeID><MaxShieldStrength>{240 + variant}</MaxShieldStrength></CapitalShip></CapitalShips>"
+                    $"<CapitalShips Inherit='true'><CapitalShip><TypeID>CSAL001</TypeID><Components><ShieldGenerator ComponentID='shield-generator-1'><Capacity>{240 + variant}</Capacity></ShieldGenerator></Components></CapitalShip></CapitalShips>"
                 );
                 WriteModText(
                     names,

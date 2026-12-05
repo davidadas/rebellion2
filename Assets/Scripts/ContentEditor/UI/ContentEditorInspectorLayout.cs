@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Xml.Linq;
 using Rebellion.Game.Units;
 
 /// <summary>
@@ -11,15 +12,24 @@ internal static class ContentEditorInspectorLayout
     private static readonly string[] _groups =
     {
         "Identity",
+        "Headquarters",
+        "Garrison, support and loyalty",
+        "Economy",
+        "Victory conditions",
+        "Mission availability",
+        "Rules",
         "Skills",
         "Command and missions",
+        "Roster",
         "Loyalty",
         "Force",
-        "Production",
-        "Movement",
-        "Durability",
+        "Combat",
         "Weapons",
+        "Durability",
+        "Movement",
         "Capacity",
+        "Fleet assignment",
+        "Production",
         "Coordinates",
         "Description",
         "Artwork",
@@ -38,6 +48,8 @@ internal static class ContentEditorInspectorLayout
     internal static IReadOnlyList<ContentPackEditorField> GetFields(ContentPackEditorRecord record)
     {
         List<ContentPackEditorField> fields = record.GetFields().ToList();
+        if (record.Kind is nameof(CapitalShip) or nameof(Starfighter))
+            fields.RemoveAll(field => !IsActiveShipField(record, field));
         if (record.Kind == nameof(Officer))
         {
             fields.RemoveAll(field => field.Group == nameof(Officer.VoiceSet));
@@ -66,19 +78,19 @@ internal static class ContentEditorInspectorLayout
         foreach (string member in ContentEditorUnitArtworkLayout.GetMembers(record.Kind))
             if (!fields.Any(field => field.MemberName == member))
                 fields.Add(record.GetField(member));
-        if (
-            record.Kind is "CapitalShip" or "Starfighter"
-            && !fields.Any(field => field.MemberName == nameof(CapitalShip.HyperdriveCount))
-        )
-            fields.Add(record.GetField(nameof(CapitalShip.HyperdriveCount)));
-        if (record.Kind == "Faction" && record.Element.Element("FactionDataPath") == null)
-            foreach (string member in new[] { "HQInstanceID", "DisallowedMissionTypeIDs" })
+        if (record.Kind == "Faction")
+        {
+            string[] members =
+                record.Element.Element(nameof(ContentFactionDefinition.FactionDataPath)) == null
+                    ? new[] { "HQInstanceID", "DisallowedMissionTypeIDs" }
+                    : new[] { nameof(ContentFactionDefinition.EditorIconImagePath) };
+            foreach (string member in members)
                 if (!fields.Any(field => field.MemberName == member))
                     fields.Add(record.GetField(member));
+        }
         if (record.Kind == "Starfighter")
         {
-            fields.RemoveAll(field => field.MemberName == "Roles");
-            foreach (string member in new[] { "Role", "FormationPriority" })
+            foreach (string member in new[] { "Role", nameof(Starfighter.FormationOrder) })
             {
                 fields.RemoveAll(field => field.MemberName == member);
                 fields.Add(record.GetField(member));
@@ -134,6 +146,34 @@ internal static class ContentEditorInspectorLayout
         return fields;
     }
 
+    // The dedicated views display the hull model and capital weapon controls.
+    // Unused equipment details remain available in the source XML.
+    private static bool IsActiveShipField(
+        ContentPackEditorRecord ship,
+        ContentPackEditorField field
+    )
+    {
+        XElement owner = field
+            .XmlElement.AncestorsAndSelf()
+            .FirstOrDefault(node =>
+                node.Parent?.Name == "Components" || node.Parent == ship.Element
+            );
+        if (owner == null || owner.Parent == ship.Element)
+            return owner?.Name.LocalName is not ("Model" or "FlightPaths" or "Bounds");
+
+        return owner.Name.LocalName switch
+        {
+            "Hardpoints" => ship.Kind == nameof(Starfighter)
+                && field.MemberName is "WeaponType" or "Range" or "Damage" or "ShotsPerVolley",
+            "ShieldGenerator" => field.MemberName is "Capacity" or "RechargeRate" or "Facing",
+            "SublightEngine" => field.MemberName == "Thrust",
+            "Hyperdrive" => field.MemberName == "Rating",
+            "StarfighterBay" => field.MemberName is "Capacity" or "LaunchDelaySeconds",
+            "TractorBeam" => field.MemberName is "Power" or "Range",
+            _ => false,
+        };
+    }
+
     /// <summary>
     /// Gets a stable section order without reordering fields inside their authored group.
     /// </summary>
@@ -141,11 +181,31 @@ internal static class ContentEditorInspectorLayout
     /// <returns>The section order.</returns>
     internal static int GetOrder(ContentPackEditorField field)
     {
-        int order = Array.IndexOf(_groups, ContentPackEditorFieldMetadata.GetInspectorGroup(field));
-        if (field.Record.Kind != nameof(CapitalShip))
-            return order;
-        if (order == _productionOrder)
-            return _capacityOrder;
-        return order > _productionOrder && order <= _capacityOrder ? order - 1 : order;
+        string group = ContentPackEditorFieldMetadata.GetInspectorGroup(field);
+        if (group == "Identity")
+            return 0;
+        if (field.Record.Kind == "Building" && group == "Production")
+            return 1;
+        return Array.IndexOf(_groups, group) + 2;
     }
+
+    /// <summary>
+    /// Keeps related controls together within each inspector section.
+    /// </summary>
+    /// <param name="field">The field within a section.</param>
+    /// <returns>The field's position relative to fields in the same section.</returns>
+    internal static int GetFieldOrder(ContentPackEditorField field) =>
+        field.MemberName switch
+        {
+            "DisplayName" => 0,
+            "TypeID" or "InstanceID" => 1,
+            nameof(ContentFactionDefinition.EditorIconImagePath) => 2,
+            "GarrisonTroopTypeID" => 0,
+            "UprisingResistance" => 1,
+            "CivilianBombardmentCoreSupportPenalty" => 2,
+            "CivilianBombardmentOuterRimSupportPenalty" => 3,
+            "SupportResistance" => 4,
+            "BattleLossLoyaltyDivisor" => 5,
+            _ => 8,
+        };
 }

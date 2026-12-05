@@ -43,11 +43,12 @@ env:
   LOG_LEVEL: None
   UNITY_VERSION: 6000.4.12f1
   UNITY_IMAGE_VERSION: 3
+  UNITY_TEST_CLI_VERSION: v0.1.76
 
 jobs:
   test:
     name: Test
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
     environment: production
 
     steps:
@@ -272,9 +273,9 @@ jobs:
           dockerMemoryLimit: 8g
           customImage: rebellion2-unity-test:vulkan
           customParameters: ${{ inputs.media_sha != '' && '-force-vulkan -debugCodeOptimization -executeMethod UIBuilderMenu.BuildAll' || '-force-vulkan -debugCodeOptimization -testCategory !^RequiresMedia$' }}
-          coverageOptions: "generateHtmlReport;assemblyFilters:+Rebellion.AI,+Rebellion.Analytics,+Rebellion.App,+Rebellion.Content,+Rebellion.Game,+Rebellion.Gameplay,+Rebellion.Generation,+Rebellion.Multiplayer,+Rebellion.Networking.Transport,+Rebellion.Saves,+Rebellion.SceneGraph,+Rebellion.Sessions,+Rebellion.Tactical.Core,+Rebellion.UserSettings,+Rebellion.Util"
+          coverageOptions: "assemblyFilters:+GameAssembly,+Rebellion.*,-Rebellion.InputActions,-Rebellion.Build.Editor"
           checkName: ${{ inputs.media_sha != '' && 'Test results' || 'Core Unity test results' }}
-          cliVersion: v0.1.76
+          cliVersion: ${{ env.UNITY_TEST_CLI_VERSION }}
 
       - name: Verify test results
         run: |
@@ -384,6 +385,33 @@ jobs:
           done
           dotnet test Tools/Rebellion.Architecture.Tests/Rebellion.Architecture.Tests.csproj \
             --no-build --logger "console;verbosity=normal"
+
+      - name: Generate coverage report
+        if: inputs.media_sha != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          GAME_CI_COVERAGE_ENABLED: 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          coverage_cli_dir="$(mktemp -d "$RUNNER_TEMP/game-ci-coverage.XXXXXX")"
+          gh release download "$UNITY_TEST_CLI_VERSION" \
+            --repo game-ci/cli \
+            --pattern game-ci-linux-x64.tar.gz \
+            --dir "$coverage_cli_dir"
+          tar -xzf "$coverage_cli_dir/game-ci-linux-x64.tar.gz" -C "$coverage_cli_dir"
+          "$coverage_cli_dir/game-ci" test --docker --engine=unity . \
+            --engineVersion="$UNITY_VERSION" \
+            --customImage=rebellion2-unity-test:vulkan \
+            --dockerMemoryLimit=8g \
+            --dockerShmSize=1025m \
+            --testPlatforms=COMBINE_RESULTS \
+            --customParameters="-force-vulkan -debugCodeOptimization" \
+            --coverageOptions="generateHtmlReport;assemblyFilters:+GameAssembly,+Rebellion.*,-Rebellion.InputActions,-Rebellion.Build.Editor" \
+            --artifactsPath=artifacts
+          test -s CodeCoverage/Report/Summary.xml
 
       - name: Check coverage threshold
         if: inputs.media_sha != ''

@@ -559,7 +559,18 @@ public static class TestGameData
         if (weaponData == null)
         {
             weaponData = new WeaponData { WeaponType = weapon };
-            mounts.Add(new Hardpoint { FacingDegrees = (int)arc * 90, Weapon = weaponData });
+            mounts.Add(
+                new Hardpoint
+                {
+                    FacingDegrees = (int)arc * 90,
+                    GroupIndex = weapon
+                        is HardpointWeaponType.TorpedoLauncher
+                            or HardpointWeaponType.MissileLauncher
+                        ? null
+                        : (int)arc,
+                    Weapon = weaponData,
+                }
+            );
         }
 
         return weaponData;
@@ -576,8 +587,9 @@ public static class TestGameData
     /// <param name="capitalShips">The fixture's ship templates.</param>
     /// <param name="starfighters">The fixture's fighter templates.</param>
     /// <param name="regiments">The fixture's troop templates.</param>
-    /// <param name="tacticalCombat">The fixture's tactical definitions.</param>
+    /// <param name="spaceCombatAudio">The fixture's combat sounds and voices.</param>
     /// <returns>The created value.</returns>
+    /// <param name="spaceCombatPresentation">The effect and scenery definitions.</param>
     public static GameDataCatalog Create(
         GameConfig config = null,
         MessageDefinition[] messageDefinitions = null,
@@ -587,7 +599,8 @@ public static class TestGameData
         CapitalShip[] capitalShips = null,
         Starfighter[] starfighters = null,
         Regiment[] regiments = null,
-        TacticalCombatDefinition tacticalCombat = null
+        SpaceCombatAudio spaceCombatAudio = null,
+        SpaceCombatPresentation spaceCombatPresentation = null
     )
     {
         return new GameDataCatalog(
@@ -606,7 +619,8 @@ public static class TestGameData
             new EncyclopediaEntries(),
             new FactionThemes(),
             officerTraits,
-            tacticalCombat
+            spaceCombatAudio,
+            spaceCombatPresentation
         );
     }
 
@@ -658,7 +672,8 @@ public static class TestGameData
             source.EncyclopediaEntries,
             source.FactionThemes,
             source.OfficerTraits,
-            source.TacticalCombat
+            source.SpaceCombatAudio,
+            source.SpaceCombatPresentation
         );
     }
 }

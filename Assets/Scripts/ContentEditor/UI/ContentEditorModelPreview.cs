@@ -912,10 +912,7 @@ public sealed class ContentEditorModelPreview
 
     private Transform ComponentNode(int index) =>
         (uint)index < (uint)components.Count
-            ? TacticalCombatUnitDefinition.FindComponentNode(
-                instance?.ModelRoot,
-                components[index].ModelNodePath
-            )
+            ? ContentModelInstance.FindNode(instance?.ModelRoot, components[index].ModelNodePath)
             : null;
 
     /// <summary>
@@ -937,7 +934,7 @@ public sealed class ContentEditorModelPreview
     /// <returns>The point in preview world coordinates.</returns>
     private Vector3 GetComponentWorldPosition(int index, ShipPosition position)
     {
-        Vector3 offset = TacticalCombatUnitDefinition.ToModelPosition(position);
+        Vector3 offset = ContentModelInstance.ToModelPosition(position);
         Transform node = ComponentNode(index);
         return node != null
             ? node.TransformPoint(offset)
@@ -952,7 +949,7 @@ public sealed class ContentEditorModelPreview
                 ? node.InverseTransformPoint(worldPoint)
                 : modelMount.transform.InverseTransformPoint(worldPoint)
                     / (appliedModelScale ?? 1f);
-        return TacticalCombatUnitDefinition.ToShipPosition(offset);
+        return ContentModelInstance.ToShipPosition(offset);
     }
 
     private bool TryGetHullPoint(Vector2 cursor, out Vector3 position)

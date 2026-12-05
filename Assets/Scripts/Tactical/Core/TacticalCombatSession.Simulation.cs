@@ -701,7 +701,8 @@ namespace Rebellion.Tactical
                                     command.Position - target.Position
                                 )
                                 : TacticalWeaponArc.Forward,
-                            useAuthoredDamage: command.Shot.IsIndependentFire
+                            useAuthoredDamage: command.Shot.IsTimedFire,
+                            shot: command.Shot
                         );
                         RefreshTractorContribution(target);
                         if (impact == TacticalCombatImpactKind.Destroyed)

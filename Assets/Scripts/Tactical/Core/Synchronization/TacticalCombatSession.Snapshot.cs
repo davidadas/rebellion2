@@ -199,14 +199,15 @@ namespace Rebellion.Tactical
             unit.CarrierID = string.IsNullOrEmpty(state.CarrierID) ? null : state.CarrierID;
             unit.Hull = state.Hull;
             unit.Shields = state.Shields;
+            unit.RestoreDirectionalShieldCharge(state.DirectionalShieldCharge);
             unit.ShieldLimit = state.ShieldLimit;
             unit.AttackDelay = state.AttackDelay;
             unit.MovementDelay = state.MovementDelay;
             unit.WeaponRechargeSample = state.WeaponRechargeSample;
             unit.ShieldRechargeSample = state.ShieldRechargeSample;
             unit.RestoreComponentDamage(state.ComponentDamage, state.HyperdriveDamage);
-            for (int arc = 0; arc < 4; arc++)
-                unit.SetBatteryCharge((TacticalWeaponArc)arc, state.Charge[arc], state.Ready[arc]);
+            for (int index = 0; index < unit.BatteryCount; index++)
+                unit.SetBatteryCharge(index, state.Charge[index], state.Ready[index]);
             unit.HyperspaceMilliseconds = state.HyperspaceMilliseconds;
             unit.TractorRestraint = state.TractorRestraint;
             unit.HasTractorSources = state.HasTractorSources;
@@ -238,7 +239,7 @@ namespace Rebellion.Tactical
                     );
                     break;
                 case TacticalCombatEventKind.Impact:
-                    ImpactApplied?.Invoke(target, effect.Weapon, effect.Impact);
+                    ImpactApplied?.Invoke(target, effect.Weapon, effect.Impact, effect.EffectID);
                     break;
                 case TacticalCombatEventKind.Destruction:
                     DestructionEffectRequested?.Invoke(target);
@@ -366,16 +367,18 @@ namespace Rebellion.Tactical
                 if (
                     state == null
                     || !participants.Add(state.UnitID)
-                    || GetUnit(state.UnitID) == null
+                    || GetUnit(state.UnitID) is not { } unit
                     || state.ComponentDamage?.Length != 5
-                    || state.HyperdriveDamage != null
+                    || state.HyperdriveDamage?.Any(damage => damage < 0) != false
+                    || state.HyperdriveDamage.Sum(damage => (long)damage)
+                        != state.ComponentDamage[(int)TacticalShipSystem.Hyperdrive]
+                    || state.DirectionalShieldCharge is { } shieldCharge
                         && (
-                            state.HyperdriveDamage.Any(damage => damage < 0)
-                            || state.HyperdriveDamage.Sum(damage => (long)damage)
-                                != state.ComponentDamage[(int)TacticalShipSystem.Hyperdrive]
+                            shieldCharge.Length != 4
+                            || shieldCharge.Any(charge => !float.IsFinite(charge) || charge < 0)
                         )
-                    || state.Charge?.Length != 4
-                    || state.Ready?.Length != 4
+                    || state.Charge?.Length != unit.BatteryCount
+                    || state.Ready?.Length != unit.BatteryCount
                     || !Enum.IsDefined(typeof(CombatUnitStatus), state.Status)
                 )
                     throw new ArgumentException(

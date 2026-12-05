@@ -80,23 +80,23 @@ namespace Rebellion.Tactical
         /// <summary>
         /// Composes notification scheduling from the battle's explicitly supplied stream and live clocks.
         /// </summary>
-        /// <param name="definition">The authored sound and notification banks.</param>
+        /// <param name="audio">The authored sound and notification banks.</param>
         /// <param name="random">The shared encounter stream.</param>
         /// <param name="factionInstanceID">The selected spoken notification faction.</param>
         /// <param name="isPaused">The live encounter pause state.</param>
         /// <param name="clock">The optional controlled presentation clock.</param>
         /// <returns>The owned notification service.</returns>
         internal static TacticalCombatAudio Create(
-            TacticalCombatDefinition definition,
+            SpaceCombatAudio audio,
             IRandomNumberProvider random,
             string factionInstanceID,
             Func<bool> isPaused,
             Func<uint> clock
         ) =>
             new TacticalCombatAudio(
-                definition?.Sounds ?? new List<TacticalCombatSoundDefinition>(),
+                audio?.Sounds ?? new List<TacticalCombatSoundDefinition>(),
                 random,
-                definition?.Notifications,
+                audio?.Notifications,
                 factionInstanceID,
                 isPaused,
                 clock
@@ -223,7 +223,7 @@ namespace Rebellion.Tactical
         /// <returns>Whether any sound is explicitly authored.</returns>
         private bool EnqueueWeaponSounds(TacticalCombatShot shot, bool impact)
         {
-            if (shot.MountedWeapon is { FiresIndependently: true } installed)
+            if (shot.Mount is { UsesTimedFire: true, Weapon: { } installed })
             {
                 string name = impact ? installed.Projectile?.ImpactSound : installed.FiringSound;
                 if (string.IsNullOrWhiteSpace(name))

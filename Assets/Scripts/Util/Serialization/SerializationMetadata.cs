@@ -57,12 +57,29 @@ namespace Rebellion.Util.Serialization
         /// <param name="type">The containing type.</param>
         /// <param name="elementName">The serialized child name.</param>
         /// <returns>The declared value type, or null for an unknown member.</returns>
-        public static Type GetElementType(Type type, string elementName) =>
-            ReflectionHelper
-                .GetElementMemberLookup(type)
-                .TryGetValue(elementName, out MemberInfo member)
-                ? ReflectionHelper.GetMemberType(member)
+        public static Type GetElementType(Type type, string elementName)
+        {
+            MemberInfo inline = ReflectionHelper.GetInlineCollectionMember(
+                type,
+                ReflectionHelper.OperationType.Read
+            );
+            if (
+                ReflectionHelper
+                    .GetElementMemberLookup(type)
+                    .TryGetValue(elementName, out MemberInfo member)
+            )
+                return member == inline ? null : ReflectionHelper.GetMemberType(member);
+            if (inline == null)
+                return null;
+
+            Type item = GetCollectionItemType(ReflectionHelper.GetMemberType(inline));
+            if (!item.IsAbstract && !item.IsInterface)
+                return ReflectionHelper.MatchesPersistableName(item, elementName) ? item : null;
+
+            return ReflectionHelper.GetPersistableTypes(elementName).Any(item.IsAssignableFrom)
+                ? XmlDeserializer.ResolveActualType(item, elementName, default)
                 : null;
+        }
 
         /// <summary>
         /// Gets the value type read from one named attribute.

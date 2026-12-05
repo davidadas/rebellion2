@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.IO;
+using System.Linq;
 using System.Numerics;
 using Rebellion.Game.Results;
 using Rebellion.Game.ShipComponents;
@@ -55,29 +57,26 @@ namespace Rebellion.Game.Combat
         private BaseSceneNode SavedUnit
         {
             get => _unit;
-            set
-            {
-                _unit = value;
-                if (value is CapitalShip ship && _fighterDamage != null)
-                {
-                    // A legacy damage element can precede the enclosed ship.
-                    ship.SystemDamage = _fighterDamage;
-                    _fighterDamage = null;
-                }
-            }
+            set => _unit = value;
         }
 
-        [PersistableMember(Name = "BatteryCharge")]
-        private float[] _batteryCharge = new float[4];
-
-        [PersistableMember(Name = "BatteryReady")]
-        private uint[] _batteryReady = new uint[4];
+        [PersistableMember(Name = "Batteries")]
+        [PersistableCollectionItem(Name = "Battery")]
+        private List<Battery> _batteries;
 
         [PersistableMember(Name = "BatteryRechargeOrder")]
-        private int[] _batteryRechargeOrder = new int[4];
+        [PersistableCollectionItem(Name = "Index")]
+        private List<int> _batteryRechargeOrder = new();
 
-        [PersistableMember(Name = "BatteryRechargeCount")]
-        private int _batteryRechargeCount;
+        [PersistableObject]
+        private sealed class Battery
+        {
+            internal IReadOnlyList<Hardpoint> Mounts { get; set; }
+            internal TacticalWeaponArc Facing { get; set; }
+            internal int FacingMask { get; set; }
+            public float Charge { get; set; }
+            public bool Ready { get; set; }
+        }
 
         [PersistableMember(Name = "WeaponTimers")]
         private List<WeaponTimer> _weaponTimers;
@@ -86,8 +85,12 @@ namespace Rebellion.Game.Combat
         [PersistableObject]
         internal sealed class WeaponTimer
         {
-            public TacticalWeaponArc Arc { get; set; }
-            public int HardpointIndex { get; set; }
+            [PersistableAttribute]
+            public string ComponentID { get; set; }
+
+            internal TacticalWeaponArc Arc { get; set; }
+            internal int HardpointIndex { get; set; }
+            internal Hardpoint Mount { get; set; }
             public double ReadyAtMilliseconds { get; set; }
             public bool FiringBurst { get; set; }
         }
@@ -95,77 +98,13 @@ namespace Rebellion.Game.Combat
         [PersistableMember(Name = "ShieldChargeByArc")]
         private float[] _shieldChargeByArc;
 
-        private List<Hardpoint>[] _batteries;
+        private List<Hardpoint>[] _hardpointsByArc;
         private bool _hasCustomWeaponAim;
-
-        [PersistableMember(Name = "Systems")]
-        [PersistableIgnore]
-        [SuppressMessage("Roslynator", "RCS1213", Justification = "Used by the game serializer.")]
-        private LegacyBattleSystems LegacySystems
-        {
-            get => null;
-            set
-            {
-                if (value == null)
-                    return;
-                if (value.ComponentDamage != null)
-                    RestoreComponentDamage(value.ComponentDamage);
-                _weaponRecharge = value.WeaponRecharge;
-                _shieldRecharge = value.ShieldRecharge;
-                _movementBudget = value.MovementBudget;
-                _tractorBudget = value.TractorBudget;
-                _turnBonus = value.TurnBonus;
-                _hyperdriveCount = value.HyperdriveCount;
-                _damageControl = value.DamageControl;
-                _damageEventCount = value.DamageEventCount;
-                _repairMilliseconds = value.RepairMilliseconds;
-                _shieldLimit = value.ShieldLimit;
-                MaximumHull = value.MaximumHull;
-                Hull = value.Hull;
-                Shields = value.Shields;
-                AttackDelay = value.AttackDelay;
-                MovementDelay = value.MovementDelay;
-            }
-        }
-
-        [PersistableObject]
-        private sealed class LegacyBattleSystems
-        {
-            public uint[] ComponentDamage { get; set; }
-            public float WeaponRecharge { get; set; }
-            public float ShieldRecharge { get; set; }
-            public float MovementBudget { get; set; }
-            public float TractorBudget { get; set; }
-            public float TurnBonus { get; set; }
-            public uint HyperdriveCount { get; set; }
-            public float DamageControl { get; set; }
-            public int CampaignRepairDueTick { get; set; }
-            public int CampaignRepairInterval { get; set; }
-            public uint DamageEventCount { get; set; }
-            public float RepairMilliseconds { get; set; }
-            public float ShieldLimit { get; set; }
-            public bool IsFighter { get; set; }
-            public float MaximumHull { get; set; }
-            public float Hull { get; set; }
-            public float Shields { get; set; }
-            public float AttackDelay { get; set; }
-            public float MovementDelay { get; set; }
-        }
 
         public string SourceUnitInstanceID { get; set; }
         public bool HasPlanetaryProtection { get; internal set; }
         public int PayloadCount { get; internal set; }
         public int FighterCapacity { get; internal set; }
-
-        // Older active battles also wrote the campaign carrier at entry.
-        [PersistableMember(Name = "CarrierSourceUnitInstanceID")]
-        [PersistableIgnore]
-        [SuppressMessage("Roslynator", "RCS1213", Justification = "Used by the game serializer.")]
-        private string LegacyCarrierSourceUnitInstanceID
-        {
-            get => null;
-            set { }
-        }
 
         [PersistableIgnore]
         public BaseSceneNode Unit => _unit;
@@ -176,7 +115,13 @@ namespace Rebellion.Game.Combat
 
         public CombatSide Side { get; internal set; }
         public bool IsFighter => Unit is Starfighter;
-        internal int DriveSlotCount => Unit is CapitalShip ship ? ship.HyperdriveSlotCount : 2;
+        internal int DriveSlotCount =>
+            Unit switch
+            {
+                CapitalShip ship => ship.HyperdriveSlotCount,
+                Starfighter fighter => fighter.HyperdriveSlotCount,
+                _ => 2, // Older positional damage can be read before the unit.
+            };
         public bool IsBattleStation => Unit is CapitalShip { CanDestroyPlanets: true };
         public int InitialSquadronSize => (Unit as Starfighter)?.CurrentSquadronSize ?? 0;
         public float InitialHull =>
@@ -184,7 +129,6 @@ namespace Rebellion.Game.Combat
                 ? fighter.CurrentSquadronSize * 8
                 : (Unit as CapitalShip)?.CurrentHullStrength ?? 0;
         public float TorpedoRange => (Unit as Starfighter)?.TorpedoRange ?? 0;
-        public float TractorRange => (Unit as CapitalShip)?.TractorBeamnRange ?? 0;
         public bool HasGravityWell => Unit is CapitalShip { HasGravityWell: true };
         public float CollisionRadius { get; internal set; }
         public float HalfHeight { get; internal set; }
@@ -237,27 +181,30 @@ namespace Rebellion.Game.Combat
                     or CombatUnitStatus.AttackingBattleStation;
         public int SquadronSize => IsAlive ? Math.Max((int)(Hull / 8), 1) : 0;
 
-        // Older saves also used this element for the capital ship's current battle damage.
         [PersistableMember(Name = "ComponentDamage")]
         [SuppressMessage("Roslynator", "RCS1213", Justification = "Used by the game serializer.")]
         private CapitalShipSystemDamage SavedFighterDamage
         {
-            get => _unit is CapitalShip ? null : _fighterDamage;
-            set
-            {
-                if (value == null)
-                    return;
-                if (_unit is CapitalShip ship)
-                    ship.SystemDamage = value;
-                else
-                    _fighterDamage = value;
-            }
+            get => _unit is CapitalShip || _fighterDamage == null ? null : ComponentDamage;
+            set => _fighterDamage = value;
         }
 
-        private CapitalShipSystemDamage ComponentDamage =>
-            _unit is CapitalShip ship
-                ? ship.SystemDamage ??= new CapitalShipSystemDamage()
-                : _fighterDamage ??= new CapitalShipSystemDamage();
+        private CapitalShipSystemDamage ComponentDamage
+        {
+            get
+            {
+                if (_unit is CapitalShip ship)
+                {
+                    ship.SystemDamage ??= new CapitalShipSystemDamage();
+                    return ship.SystemDamage;
+                }
+
+                _fighterDamage ??= new CapitalShipSystemDamage();
+                if (_unit is Starfighter fighter)
+                    _fighterDamage.BindDrives(fighter.GetDriveSlots());
+                return _fighterDamage;
+            }
+        }
 
         [PersistableMember(Name = "WeaponRecharge")]
         private float _weaponRecharge;
@@ -273,9 +220,6 @@ namespace Rebellion.Game.Combat
 
         [PersistableMember(Name = "TurnBonus")]
         private float _turnBonus;
-
-        [PersistableMember(Name = "HyperdriveCount")]
-        private uint _hyperdriveCount;
 
         [PersistableMember(Name = "DamageControl")]
         private float _damageControl;
@@ -299,7 +243,8 @@ namespace Rebellion.Game.Combat
         public float MovementDelay { get; internal set; }
         public bool IsAlive => Hull > 0;
 
-        public bool HasHyperdrive => GetDamage(TacticalShipSystem.Hyperdrive) < _hyperdriveCount;
+        public bool HasHyperdrive =>
+            GetDamage(TacticalShipSystem.Hyperdrive) < CountInstalledHyperdrives();
         public double HullFraction => (double)Hull / MaximumHull;
 
         internal float WeaponRechargeSample
@@ -330,7 +275,17 @@ namespace Rebellion.Game.Combat
             set => _repairMilliseconds = value;
         }
 
-        internal int QueuedBatteryCount => _batteryRechargeCount;
+        internal int QueuedBatteryCount => _batteryRechargeOrder.Count;
+        internal int BatteryCount
+        {
+            get
+            {
+                EnsureWeaponLayout();
+                return _batteries.Count;
+            }
+        }
+
+        internal bool RequiresPerMountBatteryAim { get; private set; }
 
         internal float DamageControl => _damageControl;
 
@@ -341,6 +296,21 @@ namespace Rebellion.Game.Combat
             set => _damageEventCount = value;
         }
         internal bool HasComponentDamage => Unit is CapitalShip || _fighterDamage != null;
+
+        internal float SharedShieldCharge =>
+            HasDirectionalShields ? Math.Max(0, Shields - SumDirectionalShields()) : Shields;
+
+        /// <summary>
+        /// Gets whether the detached ship carries a weapon with its own aiming angles.
+        /// </summary>
+        internal bool HasCustomWeaponAim
+        {
+            get
+            {
+                EnsureWeaponLayout();
+                return _hasCustomWeaponAim;
+            }
+        }
 
         /// <summary>
         /// Captures the campaign unit state used for the duration of one battle.
@@ -360,25 +330,82 @@ namespace Rebellion.Game.Combat
         public CombatUnit() { }
 
         /// <summary>
-        /// Reads the current shield charge in the incoming direction.
+        /// Captures directional charge for a replica.
         /// </summary>
-        /// <param name="arc">Incoming direction.</param>
-        /// <returns>The directional charge or the shared shield charge.</returns>
-        internal float GetShieldCharge(TacticalWeaponArc arc) =>
-            HasDirectionalShields ? _shieldChargeByArc[(int)arc] : Shields;
+        /// <returns>A detached copy of the four facing values, when present.</returns>
+        internal float[] CaptureDirectionalShieldCharge() =>
+            _shieldChargeByArc == null ? null : (float[])_shieldChargeByArc.Clone();
 
         /// <summary>
-        /// Updates one directional shield and recalculates the ship's total charge.
+        /// Updates the directional pools from a replica snapshot.
         /// </summary>
-        /// <param name="arc">Shield facing.</param>
-        /// <param name="value">New charge for the facing.</param>
-        internal void SetShieldCharge(TacticalWeaponArc arc, float value)
+        /// <param name="charge">The four facing charges in clockwise order.</param>
+        internal void RestoreDirectionalShieldCharge(float[] charge)
         {
-            _shieldChargeByArc[(int)arc] = value;
+            if (charge != null)
+            {
+                _shieldChargeByArc ??= new float[4];
+                charge.CopyTo(_shieldChargeByArc, 0);
+            }
+        }
+
+        /// <summary>
+        /// Reads one facing before applying shared shield charge.
+        /// </summary>
+        /// <param name="arc">The facing to inspect.</param>
+        /// <returns>The current charge for that facing.</returns>
+        internal float GetDirectionalShieldCharge(TacticalWeaponArc arc) =>
+            _shieldChargeByArc[(int)arc];
+
+        /// <summary>
+        /// Reads the directional and shared charge available against an incoming hit.
+        /// </summary>
+        /// <param name="arc">The direction of the hit.</param>
+        /// <returns>The charge available against the hit.</returns>
+        internal float GetShieldCharge(TacticalWeaponArc arc) =>
+            HasDirectionalShields ? GetDirectionalShieldCharge(arc) + SharedShieldCharge : Shields;
+
+        /// <summary>
+        /// Updates a facing while preserving the shared charge.
+        /// </summary>
+        /// <param name="arc">The facing to recharge.</param>
+        /// <param name="charge">The new directional charge.</param>
+        internal void SetDirectionalShieldCharge(TacticalWeaponArc arc, float charge)
+        {
+            float shared = SharedShieldCharge;
+            _shieldChargeByArc[(int)arc] = charge;
+            SetSharedShieldCharge(shared);
+        }
+
+        /// <summary>
+        /// Updates the shared charge and the total displayed for the ship.
+        /// </summary>
+        /// <param name="charge">The new shared charge.</param>
+        internal void SetSharedShieldCharge(float charge) =>
+            Shields = HasDirectionalShields ? SumDirectionalShields() + charge : charge;
+
+        /// <summary>
+        /// Spends the facing's charge before drawing from the shared pool.
+        /// </summary>
+        /// <param name="arc">The direction of the hit.</param>
+        /// <param name="remainingCharge">The surviving charge for that direction and the shared pool.</param>
+        internal void SetShieldChargeAfterHit(TacticalWeaponArc arc, float remainingCharge)
+        {
+            float shared = Math.Min(SharedShieldCharge, remainingCharge);
+            _shieldChargeByArc[(int)arc] = remainingCharge - shared;
+            SetSharedShieldCharge(shared);
+        }
+
+        /// <summary>
+        /// Totals the charge retained by the four directional pools.
+        /// </summary>
+        /// <returns>The combined charge from the directional pools.</returns>
+        private float SumDirectionalShields()
+        {
             float total = 0;
             foreach (float charge in _shieldChargeByArc)
                 total += charge;
-            Shields = total;
+            return total;
         }
 
         /// <summary>
@@ -400,105 +427,199 @@ namespace Rebellion.Game.Combat
             if (sourceUnit is Starfighter)
                 CarrierID = (sourceUnit.ParentNode as CapitalShip)?.InstanceID;
             else if (sourceUnit is CapitalShip ship)
-                FighterCapacity = ship.StarfighterCapacity;
-        }
-
-        /// <summary>
-        /// Gets the installed mounts in firing order within one derived battery.
-        /// </summary>
-        /// <param name="arc">The direction of the battery.</param>
-        /// <returns>The mounts that share that battery's recharge.</returns>
-        internal IReadOnlyList<Hardpoint> GetBatteryHardpoints(TacticalWeaponArc arc) =>
-            (uint)arc < 4 && GetBattery(arc) is { } mounts ? mounts : Array.Empty<Hardpoint>();
-
-        /// <summary>
-        /// Gets whether the detached ship carries a weapon with its own aiming angles.
-        /// </summary>
-        internal bool HasCustomWeaponAim
-        {
-            get
             {
-                _batteries ??= CreateBatteries();
-                return _hasCustomWeaponAim;
+                FighterCapacity = ship.StarfighterCapacity;
+                CapitalShip battleShip = (CapitalShip)_unit;
+                List<Hardpoint> mounts = battleShip.GetHardpoints();
+                ShipEquipment.AssignMissingComponentIDs(
+                    battleShip.GetComponents(),
+                    mounts,
+                    mounts,
+                    "hardpoint"
+                );
             }
         }
 
         /// <summary>
-        /// Gets the detached mounts indexed for one tactical recharge battery.
+        /// Gets installed mounts in authored order within one facing.
         /// </summary>
-        /// <param name="arc">The direction to look up.</param>
-        /// <returns>The corresponding mounts, when installed.</returns>
-        private List<Hardpoint> GetBattery(TacticalWeaponArc arc) =>
-            (_batteries ??= CreateBatteries())[(int)arc];
-
-        /// <summary>
-        /// Places detached mounts in battery order for tactical fire control.
-        /// </summary>
-        /// <returns>The installed mounts indexed by firing direction.</returns>
-        private List<Hardpoint>[] CreateBatteries()
+        internal IReadOnlyList<Hardpoint> GetHardpointsFacing(TacticalWeaponArc arc)
         {
-            var groups = new List<Hardpoint>[4];
+            EnsureWeaponLayout();
+            return (uint)arc < 4 && _hardpointsByArc[(int)arc] is { } mounts
+                ? mounts
+                : Array.Empty<Hardpoint>();
+        }
+
+        private void EnsureWeaponLayout()
+        {
+            if (_hardpointsByArc != null)
+                return;
+
+            var facings = new List<Hardpoint>[4];
+            var poweredGroups = new Dictionary<int, List<Hardpoint>>();
             if (Unit is CapitalShip ship)
             {
-                foreach (Hardpoint mount in ship.GetHardpoints())
+                List<Hardpoint> mounts = ship.GetHardpoints();
+                var timedGroups = new HashSet<int>();
+                foreach (Hardpoint mount in mounts)
+                    if (mount.GroupIndex is int group && mount.HasAuthoredCooldown)
+                        timedGroups.Add(group);
+
+                foreach (Hardpoint mount in mounts)
                 {
-                    (groups[(int)mount.BatteryArc] ??= new List<Hardpoint>()).Add(mount);
-                    if (
-                        !_hasCustomWeaponAim
-                        && mount.Weapon is { VolleyDamage: > 0 } weapon
+                    mount.GroupUsesCooldowns =
+                        mount.GroupIndex is int group && timedGroups.Contains(group);
+                    (facings[(int)mount.BatteryArc] ??= new()).Add(mount);
+                    _hasCustomWeaponAim |=
+                        mount.Weapon is { VolleyDamage: > 0 }
                         && (
                             mount.HasCustomFiringArc
-                            || weapon.FiresIndependently
-                                && (
-                                    mount.FacingDegrees != (int)mount.BatteryArc * 90
-                                    || mount.FiringArcDegrees > 0
-                                )
-                        )
-                    )
-                        _hasCustomWeaponAim = true;
+                            || mount.UsesTimedFire
+                                && mount.FacingDegrees != (int)mount.BatteryArc * 90
+                        );
+                    if (!mount.UsesTimedFire && mount.GroupIndex is int battery)
+                    {
+                        if (!poweredGroups.TryGetValue(battery, out List<Hardpoint> members))
+                            poweredGroups.Add(battery, members = new());
+                        members.Add(mount);
+                    }
                 }
             }
             else if (Unit is Starfighter fighter)
             {
-                groups[(int)TacticalWeaponArc.Forward] = new List<Hardpoint>
+                List<Hardpoint> mounts = new()
                 {
-                    new Hardpoint
-                    {
-                        Weapon = new WeaponData
-                        {
-                            WeaponType = HardpointWeaponType.LaserCannon,
-                            Projectile = new()
-                            {
-                                Damage = fighter.LaserCannon * fighter.MaxSquadronSize,
-                            },
-                            Range = fighter.LaserRange,
-                        },
-                    },
-                    new Hardpoint
-                    {
-                        Weapon = new WeaponData
-                        {
-                            WeaponType = HardpointWeaponType.IonCannon,
-                            Projectile = new()
-                            {
-                                Damage = fighter.IonCannon * fighter.MaxSquadronSize,
-                            },
-                            Range = fighter.IonRange,
-                        },
-                    },
+                    CreateSquadronMount(
+                        HardpointWeaponType.LaserCannon,
+                        fighter.LaserCannon * fighter.MaxSquadronSize,
+                        fighter.LaserRange
+                    ),
+                    CreateSquadronMount(
+                        HardpointWeaponType.IonCannon,
+                        fighter.IonCannon * fighter.MaxSquadronSize,
+                        fighter.IonRange
+                    ),
                 };
+                facings[(int)TacticalWeaponArc.Forward] = mounts;
+                poweredGroups.Add(0, mounts);
             }
-            return groups;
+
+            var groups =
+                new List<(TacticalWeaponArc Facing, IReadOnlyList<Hardpoint> Mounts, int Mask)>();
+            int coveredFacings = 0;
+            foreach (var group in poweredGroups.OrderBy(group => group.Key))
+            {
+                TacticalWeaponArc facing = group.Value[0].BatteryArc;
+                int mask = 0;
+                foreach (Hardpoint mount in group.Value)
+                    mask |= 1 << (int)mount.BatteryArc;
+                RequiresPerMountBatteryAim |=
+                    (coveredFacings & mask) != 0 || mask != 1 << (int)facing;
+                coveredFacings |= mask;
+                groups.Add((facing, group.Value, mask));
+            }
+
+            // Ion disruption can discharge an empty facing. Its recovery still participates in
+            // the fire-control readiness check and keeps the battle's firing draws in order.
+            for (int arc = 0; arc < 4; arc++)
+                if ((coveredFacings & (1 << arc)) == 0)
+                    groups.Add(((TacticalWeaponArc)arc, Array.Empty<Hardpoint>(), 1 << arc));
+
+            var ordered = groups.OrderBy(group => group.Facing).ToArray();
+            if (_batteries == null)
+                _batteries = ordered.Select(_ => new Battery()).ToList();
+            else if (_batteries.Count != ordered.Length)
+                throw new InvalidDataException(
+                    $"Battery state for '{InstanceID}' does not match its equipment."
+                );
+
+            for (int index = 0; index < ordered.Length; index++)
+            {
+                (TacticalWeaponArc facing, IReadOnlyList<Hardpoint> mounts, int mask) = ordered[
+                    index
+                ];
+                _batteries[index].Facing = facing;
+                _batteries[index].Mounts = mounts;
+                _batteries[index].FacingMask = mask;
+            }
+            foreach (int index in _batteryRechargeOrder)
+                if ((uint)index >= (uint)_batteries.Count)
+                    throw new InvalidDataException(
+                        $"Battery recharge for '{InstanceID}' refers to an unknown group."
+                    );
+
+            _hardpointsByArc = facings;
+        }
+
+        private static Hardpoint CreateSquadronMount(
+            HardpointWeaponType type,
+            int damage,
+            int range
+        ) =>
+            new()
+            {
+                GroupIndex = 0,
+                Weapon = new WeaponData
+                {
+                    WeaponType = type,
+                    Projectile = new() { Damage = damage },
+                    Range = range,
+                },
+            };
+
+        internal IReadOnlyList<Hardpoint> GetBatteryMounts(int battery) =>
+            _batteries[battery].Mounts;
+
+        internal TacticalWeaponArc GetBatteryFacing(int battery) => _batteries[battery].Facing;
+
+        internal bool BatteryCoversFacing(int battery, TacticalWeaponArc arc) =>
+            (_batteries[battery].FacingMask & (1 << (int)arc)) != 0;
+
+        internal bool IsBatteryReady(int battery) => _batteries[battery].Ready;
+
+        /// <summary>
+        /// Checks whether any group installed in this facing can fire.
+        /// </summary>
+        public bool IsBatteryReady(TacticalWeaponArc arc)
+        {
+            for (int index = 0; index < BatteryCount; index++)
+                if (GetBatteryFacing(index) == arc && IsBatteryReady(index))
+                    return true;
+            return false;
         }
 
         /// <summary>
-        /// Checks whether a battery can acquire a new target and fire.
+        /// Resolves a saved component ID to its position in the detached ship's batteries.
         /// </summary>
-        /// <param name="arc">The battery to inspect.</param>
-        /// <returns>Whether its recharge is complete.</returns>
-        public bool IsBatteryReady(TacticalWeaponArc arc)
+        /// <param name="componentID">The ship-local hardpoint identity.</param>
+        /// <returns>The current battery and index of the hardpoint.</returns>
+        internal (TacticalWeaponArc Arc, int Index) GetHardpointLocation(string componentID)
         {
-            return _batteryReady[(int)arc] == 1;
+            if (string.IsNullOrWhiteSpace(componentID))
+                throw new InvalidDataException(
+                    $"Battle unit '{InstanceID}' has an empty saved hardpoint ID."
+                );
+
+            (TacticalWeaponArc Arc, int Index)? location = null;
+            for (int arc = 0; arc < 4; arc++)
+            {
+                IReadOnlyList<Hardpoint> hardpoints = GetHardpointsFacing((TacticalWeaponArc)arc);
+                for (int index = 0; index < hardpoints.Count; index++)
+                    if (hardpoints[index].ComponentID == componentID)
+                    {
+                        if (location.HasValue)
+                            throw new InvalidDataException(
+                                $"Battle unit '{InstanceID}' repeats hardpoint '{componentID}'."
+                            );
+                        location = ((TacticalWeaponArc)arc, index);
+                    }
+            }
+
+            return location
+                ?? throw new InvalidDataException(
+                    $"Battle unit '{InstanceID}' has no hardpoint '{componentID}'."
+                );
         }
 
         /// <summary>
@@ -507,87 +628,97 @@ namespace Rebellion.Game.Combat
         /// <returns>Timers bound to the unit's independently fired weapons.</returns>
         internal IReadOnlyList<WeaponTimer> GetWeaponTimers()
         {
-            if (_weaponTimersBound || _weaponTimers != null)
-                return _weaponTimers is { } saved ? saved : Array.Empty<WeaponTimer>();
+            if (_weaponTimersBound)
+                return _weaponTimers is { } bound ? bound : Array.Empty<WeaponTimer>();
+
+            if (_weaponTimers is { } saved)
+            {
+                foreach (WeaponTimer timer in saved)
+                {
+                    (TacticalWeaponArc arc, int index) = GetHardpointLocation(timer.ComponentID);
+                    Hardpoint mount = GetHardpointsFacing(arc)[index];
+                    if (!mount.UsesTimedFire)
+                        throw new InvalidDataException(
+                            $"Hardpoint '{timer.ComponentID}' on '{InstanceID}' has no individual cooldown."
+                        );
+                    timer.Arc = arc;
+                    timer.HardpointIndex = index;
+                    timer.Mount = mount;
+                }
+                _weaponTimersBound = true;
+                return saved;
+            }
 
             _weaponTimersBound = true;
             for (int arc = 0; arc < 4; arc++)
             {
-                IReadOnlyList<Hardpoint> hardpoints = GetBatteryHardpoints((TacticalWeaponArc)arc);
+                IReadOnlyList<Hardpoint> hardpoints = GetHardpointsFacing((TacticalWeaponArc)arc);
                 for (int index = 0; index < hardpoints.Count; index++)
-                    if (hardpoints[index]?.Weapon?.FiresIndependently == true)
+                    if (hardpoints[index]?.UsesTimedFire == true)
                     {
                         _weaponTimers ??= new();
                         _weaponTimers.Add(
-                            new() { Arc = (TacticalWeaponArc)arc, HardpointIndex = index }
+                            new()
+                            {
+                                ComponentID = hardpoints[index].ComponentID,
+                                Arc = (TacticalWeaponArc)arc,
+                                HardpointIndex = index,
+                                Mount = hardpoints[index],
+                            }
                         );
                     }
             }
             return _weaponTimers is { } timers ? timers : Array.Empty<WeaponTimer>();
         }
 
-        /// <summary>
-        /// Reads a battery by its recharge queue position.
-        /// </summary>
-        /// <param name="index">The zero-based queue position.</param>
-        /// <returns>The queued battery arc.</returns>
-        internal TacticalWeaponArc GetQueuedBattery(int index) =>
-            (TacticalWeaponArc)_batteryRechargeOrder[index];
+        internal int GetQueuedBattery(int index) => _batteryRechargeOrder[index];
 
-        /// <summary>
-        /// Stores the new charge for a battery.
-        /// </summary>
-        /// <param name="arc">The affected battery.</param>
-        /// <param name="charge">Its new charge.</param>
-        internal void SetBatteryCharge(TacticalWeaponArc arc, float charge) =>
-            _batteryCharge[(int)arc] = charge;
-
-        /// <summary>
-        /// Stores a battery's charge and readiness together.
-        /// </summary>
-        /// <param name="arc">The affected battery.</param>
-        /// <param name="charge">Its new charge.</param>
-        /// <param name="ready">Whether the battery can fire.</param>
-        internal void SetBatteryCharge(TacticalWeaponArc arc, float charge, bool ready)
+        internal void SetBatteryCharge(int battery, float charge, bool ready = false)
         {
-            SetBatteryCharge(arc, charge);
-            _batteryReady[(int)arc] = ready ? 1u : 0u;
+            _batteries[battery].Charge = charge;
+            _batteries[battery].Ready = ready;
         }
 
-        /// <summary>
-        /// Removes a battery from the recharge queue and shifts later entries forward.
-        /// </summary>
-        /// <param name="index">The completed queue position.</param>
-        internal void RemoveQueuedBattery(int index)
-        {
-            for (int shift = index; shift < 3; shift++)
-                _batteryRechargeOrder[shift] = _batteryRechargeOrder[shift + 1];
-            if (_batteryRechargeCount == 4)
-                _batteryRechargeOrder[3] = 0;
-            _batteryRechargeCount--;
-        }
+        internal void RemoveQueuedBattery(int index) => _batteryRechargeOrder.RemoveAt(index);
+
+        internal float GetBatteryCharge(int battery) => _batteries[battery].Charge;
 
         /// <summary>
-        /// Gets the charge currently held by one battery.
+        /// Gets the total charge stored by groups facing in this direction.
         /// </summary>
-        /// <param name="arc">The battery to inspect.</param>
-        /// <returns>The current weapon charge.</returns>
         public float GetBatteryCharge(TacticalWeaponArc arc)
         {
-            return _batteryCharge[(int)arc];
+            float total = 0;
+            for (int index = 0; index < BatteryCount; index++)
+                if (GetBatteryFacing(index) == arc)
+                    total += GetBatteryCharge(index);
+            return total;
         }
 
-        /// <summary>
-        /// Gets the stored target used when recharging one battery.
-        /// </summary>
-        /// <param name="arc">The battery to inspect.</param>
-        /// <returns>The battery's recharge target.</returns>
-        public float GetBatteryCapacity(TacticalWeaponArc arc) =>
+        internal float GetBatteryCapacity(int battery) =>
             (float)(
-                GetBatteryWeaponStrength(arc, HardpointWeaponType.LaserCannon)
-                + GetBatteryWeaponStrength(arc, HardpointWeaponType.IonCannon)
-                + GetBatteryWeaponStrength(arc, HardpointWeaponType.Turbolaser)
+                GetBatteryWeaponStrength(battery, HardpointWeaponType.LaserCannon)
+                + GetBatteryWeaponStrength(battery, HardpointWeaponType.IonCannon)
+                + GetBatteryWeaponStrength(battery, HardpointWeaponType.Turbolaser)
             );
+
+        /// <summary>
+        /// Gets the combined recharge capacity of groups in this facing.
+        /// </summary>
+        public float GetBatteryCapacity(TacticalWeaponArc arc)
+        {
+            float total = 0;
+            for (int index = 0; index < BatteryCount; index++)
+                if (GetBatteryFacing(index) == arc)
+                    total += GetBatteryCapacity(index);
+            return total;
+        }
+
+        internal double GetBatteryWeaponStrength(int battery, HardpointWeaponType type) =>
+            SumWeaponStrength(GetBatteryMounts(battery), type, batteryOnly: true);
+
+        internal float GetBatteryWeaponRange(int battery, HardpointWeaponType type) =>
+            MaxWeaponRange(GetBatteryMounts(battery), type, batteryOnly: true);
 
         /// <summary>
         /// Reads the combined rating for a weapon in one battery arc.
@@ -627,100 +758,88 @@ namespace Rebellion.Game.Combat
         internal float GetBatteryWeaponRange(TacticalWeaponArc arc, HardpointWeaponType weapon) =>
             GetWeaponRange(arc, weapon, batteryOnly: true);
 
-        /// <summary>
-        /// Totals the weapon strength supplied by the matching mounts.
-        /// </summary>
-        /// <param name="arc">The direction to inspect.</param>
-        /// <param name="type">The weapon type to match.</param>
-        /// <param name="batteryOnly">Whether only weapons using battery recharge are counted.</param>
-        /// <returns>The combined volley damage.</returns>
         private double GetWeaponStrength(
             TacticalWeaponArc arc,
+            HardpointWeaponType type,
+            bool batteryOnly
+        ) => SumWeaponStrength(GetHardpointsFacing(arc), type, batteryOnly);
+
+        private static double SumWeaponStrength(
+            IReadOnlyList<Hardpoint> mounts,
             HardpointWeaponType type,
             bool batteryOnly
         )
         {
             double strength = 0;
-            if (GetBattery(arc) is { } mounts)
-                foreach (Hardpoint mount in mounts)
-                    if (
-                        mount.Weapon is { } weapon
-                        && weapon.WeaponType == type
-                        && (!batteryOnly || !weapon.FiresIndependently)
-                    )
-                        strength += weapon.VolleyDamage;
+            for (int index = 0; index < mounts.Count; index++)
+                if (
+                    mounts[index] is { Weapon: { } weapon } mount
+                    && weapon.WeaponType == type
+                    && (!batteryOnly || !mount.UsesTimedFire)
+                )
+                    strength += weapon.VolleyDamage;
             return strength;
         }
 
-        /// <summary>
-        /// Finds the longest range supplied by the matching mounts.
-        /// </summary>
-        /// <param name="arc">The direction to inspect.</param>
-        /// <param name="type">The weapon type to match.</param>
-        /// <param name="batteryOnly">Whether only weapons using battery recharge are counted.</param>
-        /// <returns>The greatest matching range, or zero for an empty battery.</returns>
         private float GetWeaponRange(
             TacticalWeaponArc arc,
+            HardpointWeaponType type,
+            bool batteryOnly
+        ) => MaxWeaponRange(GetHardpointsFacing(arc), type, batteryOnly);
+
+        private static float MaxWeaponRange(
+            IReadOnlyList<Hardpoint> mounts,
             HardpointWeaponType type,
             bool batteryOnly
         )
         {
             double? range = null;
-            if (GetBattery(arc) is { } mounts)
-                foreach (Hardpoint mount in mounts)
-                    if (
-                        mount.Weapon is { } weapon
-                        && weapon.WeaponType == type
-                        && (!batteryOnly || !weapon.FiresIndependently)
-                    )
-                        range = range.HasValue ? Math.Max(range.Value, weapon.Range) : weapon.Range;
+            for (int index = 0; index < mounts.Count; index++)
+                if (
+                    mounts[index] is { Weapon: { } weapon } mount
+                    && weapon.WeaponType == type
+                    && (!batteryOnly || !mount.UsesTimedFire)
+                )
+                    range = range.HasValue ? Math.Max(range.Value, weapon.Range) : weapon.Range;
             return (float)range.GetValueOrDefault();
         }
 
         /// <summary>
-        /// Consumes the authored strength of a fired lane and schedules its battery for recharge.
-        /// All valid lanes on a selected battery may discharge during the same firing command.
+        /// Discharges the matching weapon lane on groups in the specified facing.
         /// </summary>
-        /// <param name="arc">The firing battery.</param>
-        /// <param name="weapon">The fired battery weapon.</param>
-        public void DischargeBattery(TacticalWeaponArc arc, HardpointWeaponType weapon) =>
-            DischargeBattery(arc, GetBatteryWeaponStrength(arc, weapon));
-
-        /// <summary>
-        /// Spends the charge supplied to mounts that participated in the volley.
-        /// </summary>
-        /// <param name="arc">The firing battery.</param>
-        /// <param name="strength">The combined volley damage of the firing mounts.</param>
-        internal void DischargeBattery(TacticalWeaponArc arc, double strength)
+        public void DischargeBattery(TacticalWeaponArc arc, HardpointWeaponType weapon)
         {
-            int index = (int)arc;
-            _batteryCharge[index] = (float)((double)_batteryCharge[index] - strength);
-            _batteryReady[index] = 0;
-            QueueRecharge(index);
+            for (int index = 0; index < BatteryCount; index++)
+                if (GetBatteryFacing(index) == arc)
+                    DischargeBattery(index, GetBatteryWeaponStrength(index, weapon));
+        }
+
+        internal void DischargeBattery(int battery, double strength)
+        {
+            SetBatteryCharge(battery, (float)((double)GetBatteryCharge(battery) - strength));
+            QueueRecharge(battery);
         }
 
         /// <summary>
-        /// Clears a battery's charge after an ion or weapon-system disruption.
+        /// Clears groups in the selected facing after a weapon-system disruption.
         /// </summary>
-        /// <param name="arc">The affected battery.</param>
         public void ClearBattery(TacticalWeaponArc arc)
         {
-            int index = (int)arc;
-            _batteryReady[index] = 0;
-            _batteryCharge[index] = 0;
-            QueueRecharge(index);
+            for (int index = 0; index < BatteryCount; index++)
+                if (BatteryCoversFacing(index, arc))
+                    ClearBattery(index);
         }
 
-        /// <summary>
-        /// Adds one battery to the recharge queue if it is not already present.
-        /// </summary>
-        /// <param name="arc">The zero-based clockwise battery index.</param>
-        private void QueueRecharge(int arc)
+        internal void ClearBattery(int battery)
         {
-            for (int index = 0; index < _batteryRechargeCount; index++)
-                if (_batteryRechargeOrder[index] == arc)
-                    return;
-            _batteryRechargeOrder[_batteryRechargeCount++] = arc;
+            SetBatteryCharge(battery, 0);
+            QueueRecharge(battery);
+        }
+
+        private void QueueRecharge(int battery)
+        {
+            if (!_batteryRechargeOrder.Contains(battery))
+                _batteryRechargeOrder.Add(battery);
         }
 
         /// <summary>
@@ -734,7 +853,6 @@ namespace Rebellion.Game.Combat
         /// <param name="movementBudget">The unit's initial movement budget.</param>
         /// <param name="maneuverability">The unit's maneuverability rating.</param>
         /// <param name="tractorPower">The unit's tractor beam strength.</param>
-        /// <param name="hyperdrives">The number of installed hyperdrives.</param>
         /// <param name="damageControlRating">The damage-control repair chance out of 100.</param>
         internal void InitializeCombatPools(
             float maximumHull,
@@ -745,7 +863,6 @@ namespace Rebellion.Game.Combat
             float movementBudget,
             float maneuverability,
             float tractorPower,
-            uint hyperdrives,
             float damageControlRating
         )
         {
@@ -755,32 +872,21 @@ namespace Rebellion.Game.Combat
             Hull = currentHull;
             _shieldLimit = maximumShields;
             Shields = maximumShields;
-            if (Unit is CapitalShip { ShieldGenerator.Arcs: { Count: > 0 } arcs })
+            _shieldChargeByArc = null;
+            if (Unit is CapitalShip { HasDirectionalShields: true } ship)
             {
                 _shieldChargeByArc = new float[4];
-                int seen = 0;
-                foreach (ShieldArc arc in arcs)
-                {
-                    int index = (int)arc.Arc;
-                    if (
-                        (uint)index >= 4
-                        || (seen & (1 << index)) != 0
-                        || arc.Capacity < 0
-                        || arc.RechargeRate < 0
-                    )
-                        throw new InvalidOperationException(
-                            "Directional shields require distinct arcs and nonnegative capacity and recharge."
-                        );
-                    seen |= 1 << index;
-                    SetShieldCharge(arc.Arc, arc.Capacity);
-                }
+                for (int index = 0; index < _shieldChargeByArc.Length; index++)
+                    _shieldChargeByArc[index] = ship.GetShieldPool(
+                        (TacticalWeaponArc)index
+                    ).Capacity;
+                SetSharedShieldCharge(ship.GetShieldPool(null).Capacity);
             }
             _weaponRecharge = weaponRechargeRate;
             _shieldRecharge = shieldRechargeRate;
             _movementBudget = movementBudget;
             _turnBonus = maneuverability;
             _tractorBudget = tractorPower;
-            _hyperdriveCount = hyperdrives;
             _damageControl = damageControlRating;
         }
 
@@ -791,12 +897,7 @@ namespace Rebellion.Game.Combat
         public CapitalShipSystemDamage CaptureDamage()
         {
             CapitalShipSystemDamage damage = ComponentDamage.CreateCopy();
-            int[] drives = damage.HyperdriveDamage;
-            if (drives.Length < DriveSlotCount)
-            {
-                Array.Resize(ref drives, DriveSlotCount);
-                damage.HyperdriveDamage = drives;
-            }
+            damage.IncludeDriveSlots(DriveSlotCount);
             return damage;
         }
 
@@ -804,7 +905,7 @@ namespace Rebellion.Game.Combat
         /// Copies the damage recorded at each drive position.
         /// </summary>
         /// <returns>The independent drive damage array.</returns>
-        internal int[] CaptureDriveDamage() => (int[])ComponentDamage.HyperdriveDamage.Clone();
+        internal int[] CaptureDriveDamage() => ComponentDamage.HyperdriveDamage;
 
         /// <summary>
         /// Checks whether the captured unit has a drive at the given position.
@@ -816,8 +917,7 @@ namespace Rebellion.Game.Combat
             int rating = Unit switch
             {
                 CapitalShip ship => ship.GetHyperdriveRating(index),
-                Starfighter fighter when index == 0 => fighter.Hyperdrive,
-                Starfighter fighter when index == 1 => fighter.BackupHyperdrive,
+                Starfighter fighter => fighter.GetHyperdrive(index)?.Rating ?? 0,
                 _ => 0,
             };
             return index == 0 ? rating != 0 : rating > 0;
@@ -827,41 +927,25 @@ namespace Rebellion.Game.Combat
         /// Counts the drives installed per the captured equipment.
         /// </summary>
         /// <returns>The number of valid drives in equipment order.</returns>
-        internal uint CountInstalledHyperdrives()
+        private uint CountInstalledHyperdrives()
         {
+            IReadOnlyList<ShipComponent> components = Unit switch
+            {
+                CapitalShip ship => ship.GetComponents(),
+                Starfighter fighter => fighter.GetComponents(),
+                _ => Array.Empty<ShipComponent>(),
+            };
             uint count = 0;
-            for (int index = 0; index < DriveSlotCount; index++)
-                if (HasHyperdriveAt(index))
-                    count++;
-            return count;
-        }
-
-        /// <summary>
-        /// Assigns disabled drives in order, skipping empty positions.
-        /// </summary>
-        /// <param name="remaining">The total number of disabled drives.</param>
-        /// <param name="retainTotal">Whether to retain excess damage from older saved battle pools.</param>
-        /// <returns>The drive damage by equipment position.</returns>
-        private int[] DistributeDriveDamage(int remaining, bool retainTotal = false)
-        {
-            int[] damage = new int[DriveSlotCount];
-            // An older save can restore component damage before the unit's equipment is read.
-            bool equipmentPending = retainTotal && Unit == null;
-            for (int index = 0; index < damage.Length && remaining != 0; index++)
+            bool primary = true;
+            for (int index = 0; index < components.Count; index++)
             {
-                if (!equipmentPending && !HasHyperdriveAt(index))
+                if (components[index] is not Hyperdrive drive)
                     continue;
-                damage[index] = Math.Min(remaining, 1);
-                remaining -= damage[index];
+                if (primary ? drive.Rating != 0 : drive.Rating > 0)
+                    count++;
+                primary = false;
             }
-
-            if (retainTotal && remaining != 0)
-            {
-                if (damage.Length == 0)
-                    return new[] { remaining };
-                damage[damage.Length - 1] += remaining;
-            }
-            return damage;
+            return count;
         }
 
         /// <summary>
@@ -892,13 +976,15 @@ namespace Rebellion.Game.Combat
         /// Compares remaining installed hyperdrives with the complete drive count.
         /// </summary>
         /// <returns>The available drive fraction, or zero when no drives are installed.</returns>
-        public double GetHyperdriveRatio() =>
-            _hyperdriveCount == 0
+        public double GetHyperdriveRatio()
+        {
+            uint installed = CountInstalledHyperdrives();
+            return installed == 0
                 ? 0
                 : (double)(
-                    _hyperdriveCount
-                    - Math.Min(_hyperdriveCount, GetDamage(TacticalShipSystem.Hyperdrive))
-                ) / _hyperdriveCount;
+                    installed - Math.Min(installed, GetDamage(TacticalShipSystem.Hyperdrive))
+                ) / installed;
+        }
 
         /// <summary>
         /// Applies the temporary delays from a queued ion disruption.
@@ -944,13 +1030,6 @@ namespace Rebellion.Game.Combat
         }
 
         /// <summary>
-        /// Clears a battery's stored recharge position during deployment.
-        /// </summary>
-        /// <param name="arc">The affected battery.</param>
-        internal void ResetBatteryRechargePosition(TacticalWeaponArc arc) =>
-            _batteryRechargeOrder[(int)arc] = -1;
-
-        /// <summary>
         /// Gets stored damage at one drive position.
         /// </summary>
         /// <param name="index">The affected drive slot.</param>
@@ -974,35 +1053,13 @@ namespace Rebellion.Game.Combat
             ComponentDamage.SetCombatDamage(system, unchecked((int)damage));
 
         /// <summary>
-        /// Writes a damage level into the shared ship-component state.
+        /// Restores component damage and the exact damage to each installed drive.
         /// </summary>
-        /// <param name="system">The affected ship system.</param>
-        /// <param name="damage">The new damage level.</param>
-        private void SetDamage(TacticalShipSystem system, uint damage)
+        internal void RestoreComponentDamage(uint[] damage, int[] driveDamage)
         {
-            if (system == TacticalShipSystem.Hyperdrive)
-                ComponentDamage.HyperdriveDamage = DistributeDriveDamage(
-                    unchecked((int)damage),
-                    retainTotal: true
-                );
-            else
-                SetSystemDamage(system, damage);
-        }
-
-        /// <summary>
-        /// Restores the ordered component damage values from persisted battle state.
-        /// </summary>
-        /// <param name="damage">Damage in tactical system registration order.</param>
-        /// <param name="driveDamage">Exact damage by drive position when recorded.</param>
-        internal void RestoreComponentDamage(uint[] damage, int[] driveDamage = null)
-        {
-            for (int system = 0; system < damage.Length; system++)
-            {
-                if (system == (int)TacticalShipSystem.Hyperdrive && driveDamage != null)
-                    ComponentDamage.HyperdriveDamage = (int[])driveDamage.Clone();
-                else
-                    SetDamage((TacticalShipSystem)system, damage[system]);
-            }
+            ComponentDamage.HyperdriveDamage = driveDamage;
+            for (int system = 0; system < (int)TacticalShipSystem.Hyperdrive; system++)
+                SetSystemDamage((TacticalShipSystem)system, damage[system]);
         }
     }
 }

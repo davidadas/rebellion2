@@ -28,7 +28,11 @@ public static class ContentModelLoader
         GltfImport gltf = new GltfImport(deferAgent: deferAgent);
         try
         {
-            bool loaded = await gltf.LoadFile(filePath, null, null, cancellationToken);
+            bool loaded = await gltf.LoadFile(
+                filePath,
+                importSettings: new ImportSettings { GenerateMipMaps = true },
+                cancellationToken: cancellationToken
+            );
             cancellationToken.ThrowIfCancellationRequested();
             if (!loaded)
                 throw new InvalidOperationException($"glTFast rejected the GLB file: {filePath}");
@@ -142,6 +146,18 @@ public sealed class ContentModelInstance : IDisposable
     /// Gets the transform that receives the binding's authored pose.
     /// </summary>
     public Transform ModelRoot { get; private set; }
+
+    // GLB models face negative Z. The ship's positions use positive Z for forward.
+    internal static Vector3 ToModelPosition(System.Numerics.Vector3 point) =>
+        new(-point.X, point.Y, -point.Z);
+
+    internal static System.Numerics.Vector3 ToShipPosition(Vector3 point) =>
+        new(-point.x, point.y, -point.z);
+
+    internal static Transform FindNode(Transform root, string path) =>
+        root == null || string.IsNullOrWhiteSpace(path) ? null
+        : path == "." || path == root.name ? root
+        : root.Find(path);
 
     /// <summary>
     /// Initializes ownership of one instantiated GLB scene.

@@ -159,12 +159,11 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
 
             TacticalCombatInspectionData data = new TacticalCombatInspection(session).ReadFighters(
                 group,
-                2,
-                0
+                2
             );
 
             Assert.AreEqual("Green Group", data.Name);
-            Assert.AreEqual(29, data.PreviewIndex);
+            Assert.AreEqual("fighter-29", data.PreviewTypeID);
             Assert.AreEqual("X-wings: 2 15/36", data.FighterCounts);
         }
 
@@ -182,7 +181,6 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
 
             TacticalCombatInspectionData data = new TacticalCombatInspection(session).ReadFighters(
                 group,
-                0,
                 0
             );
 
@@ -192,20 +190,19 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
         }
 
         [Test]
-        public void ReadFighters_NoAddressedFactionType_LeavesPreviewAndCountsUnchanged()
+        public void ReadFighters_CustomType_UsesTheTypeIDOutsideClassicPreviewSlots()
         {
-            CombatUnit unit = Fighter("first", 1, 29, 12, 12);
+            CombatUnit unit = Fighter("first", 1, 65, 12, 12);
             TacticalCombatGroup group = new(10, new[] { unit }, Vector3.UnitZ);
             TacticalCombatSession session = EncounterWithGroups(new[] { unit }, new[] { group });
 
             TacticalCombatInspectionData data = new TacticalCombatInspection(session).ReadFighters(
                 group,
-                0,
-                1
+                0
             );
 
-            Assert.IsNull(data.PreviewIndex);
-            Assert.IsNull(data.FighterCounts);
+            Assert.AreEqual("fighter-65", data.PreviewTypeID);
+            Assert.AreEqual("Custom fighters: 1 12/12", data.FighterCounts);
         }
 
         [Test]
@@ -219,7 +216,6 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
 
             TacticalCombatInspectionData data = new TacticalCombatInspection(session).ReadFighters(
                 group,
-                0,
                 0
             );
 
@@ -239,6 +235,7 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
             {
                 InstanceID = name,
                 TypeID = "capital",
+                Model = new(),
                 MaxHullStrength = 100,
                 CurrentHullStrength = 100,
                 SublightSpeed = 10,
@@ -253,7 +250,7 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
         /// </summary>
         /// <param name="id">The squadron identity.</param>
         /// <param name="index">The registration key.</param>
-        /// <param name="type">The presentation index.</param>
+        /// <param name="type">The fixture type number.</param>
         /// <param name="maximum">The complete fighter count.</param>
         /// <param name="current">The remaining fighter count.</param>
         /// <returns>The captured squadron.</returns>
@@ -268,7 +265,9 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
                 new Starfighter
                 {
                     InstanceID = id,
-                    TypeID = type.ToString(CultureInfo.InvariantCulture),
+                    TypeID = "fighter-" + type.ToString(CultureInfo.InvariantCulture),
+                    FormationOrder = type is >= 29 and <= 32 ? type - 29 : 0,
+                    DisplayName = type == 29 ? "X-wings" : "Custom fighters",
                     MaxSquadronSize = maximum,
                     CurrentSquadronSize = current,
                 },
@@ -307,16 +306,7 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
                 CombatSide.Attacker,
                 100,
                 new SystemRandomProvider(1),
-                TacticalCombatPlanner.Attach,
-                definition: new TacticalCombatDefinition
-                {
-                    Units = new()
-                    {
-                        new() { UnitTypeID = "capital", PresentationIndex = 1 },
-                        new() { UnitTypeID = "29", PresentationIndex = 29 },
-                        new() { UnitTypeID = "31", PresentationIndex = 31 },
-                    },
-                }
+                TacticalCombatPlanner.Attach
             );
     }
 }

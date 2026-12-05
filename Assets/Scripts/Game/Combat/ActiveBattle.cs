@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using Rebellion.Game.Messages;
 using Rebellion.Game.Results;
@@ -120,54 +119,6 @@ namespace Rebellion.Game.Combat
         [PersistableIgnore]
         public IReadOnlyList<CombatUnit> Combatants => _combatants;
 
-        // Older XML stored only one faction ID per side.
-        [PersistableMember(Name = "AttackerOwnerInstanceID")]
-        [PersistableIgnore]
-        [SuppressMessage("Roslynator", "RCS1213", Justification = "Used by the game serializer.")]
-        private string LegacyAttackerOwnerInstanceID
-        {
-            get => null;
-            set
-            {
-                if (AttackingFactionIDs.Count == 0 && !string.IsNullOrEmpty(value))
-                    AttackingFactionIDs.Add(value);
-            }
-        }
-
-        [PersistableMember(Name = "DefenderOwnerInstanceID")]
-        [PersistableIgnore]
-        [SuppressMessage("Roslynator", "RCS1213", Justification = "Used by the game serializer.")]
-        private string LegacyDefenderOwnerInstanceID
-        {
-            get => null;
-            set
-            {
-                if (DefendingFactionIDs.Count == 0 && !string.IsNullOrEmpty(value))
-                    DefendingFactionIDs.Add(value);
-            }
-        }
-
-        // Older XML grouped combatants by owner.
-        [PersistableMember(Name = "Participants")]
-        [PersistableIgnore]
-        [SuppressMessage("Roslynator", "RCS1213", Justification = "Used by the game serializer.")]
-        private List<LegacyBattleParticipant> LegacyParticipants
-        {
-            get => null;
-            set
-            {
-                foreach (LegacyBattleParticipant participant in value)
-                    _combatants.AddRange(participant.Combatants);
-            }
-        }
-
-        [PersistableObject(Name = "BattleParticipant")]
-        private sealed class LegacyBattleParticipant
-        {
-            public List<CombatUnit> Combatants { get; set; } = new List<CombatUnit>();
-            public string FactionInstanceID { get; set; }
-        }
-
         /// <summary>
         /// Stores the live battle clock and its position within a dispatch interval.
         /// </summary>
@@ -207,7 +158,7 @@ namespace Rebellion.Game.Combat
             public bool StationDeparted { get; set; }
             public bool DirectCommandsSuspended { get; set; }
             public SpaceCombatResult.BattleOutcome Winner { get; set; }
-            public EndingState Ending { get; set; }
+            public float? EndingMillisecondsRemaining { get; set; }
             public BriefingState Briefing { get; set; }
             public SelectionState Selection { get; set; }
             public NotificationQueue Notifications { get; set; }
@@ -436,8 +387,11 @@ namespace Rebellion.Game.Combat
             public Vector3 Position { get; set; }
             public HardpointWeaponType Weapon { get; set; }
             public TacticalWeaponArc? FiringArc { get; set; }
-            public int? HardpointIndex { get; set; }
-            public int[] BatteryMountIndices { get; set; }
+            public string ComponentID { get; set; }
+
+            [PersistableCollectionItem(Name = "ComponentID")]
+            public string[] BatteryComponentIDs { get; set; }
+
             public double? DueMilliseconds { get; set; }
             public float Strength { get; set; }
             public TacticalShipSystem System { get; set; }
@@ -474,19 +428,6 @@ namespace Rebellion.Game.Combat
                 public float Hull { get; set; }
                 public float Shields { get; set; }
             }
-        }
-
-        /// <summary>
-        /// Records the terminal assessment and remaining delay after a winner is determined.
-        /// </summary>
-        [PersistableObject]
-        internal sealed class EndingState
-        {
-            public bool AllianceWithdrew { get; set; }
-            public bool EmpireWithdrew { get; set; }
-            public bool AllianceOutlastedEmpire { get; set; }
-            public bool EmpireOutlastedAlliance { get; set; }
-            public float RemainingMilliseconds { get; set; }
         }
 
         /// <summary>

@@ -132,11 +132,12 @@ public sealed class ContentEditorImageCropView
     /// <returns>Whether the crop handled the event.</returns>
     internal bool HandleKeyboardShortcut(Event key)
     {
+        GameObject focused = EventSystem.current?.currentSelectedGameObject;
         if (
             !IsOpen
             || source == null
             || key?.type != EventType.KeyDown
-            || EventSystem.current?.currentSelectedGameObject?.GetComponent<Slider>() != null
+            || focused && focused.TryGetComponent<Slider>(out _)
         )
             return false;
         Vector2 movement = key.keyCode switch

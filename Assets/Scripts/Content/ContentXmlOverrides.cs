@@ -4,8 +4,11 @@ using System.IO;
 using System.Linq;
 using System.Xml;
 using System.Xml.Linq;
+using Rebellion.Content;
 using Rebellion.Game;
 using Rebellion.Game.Messages;
+using Rebellion.Game.ShipComponents;
+using Rebellion.Game.Units;
 using Rebellion.Util.Serialization;
 
 /// <summary>
@@ -295,6 +298,13 @@ public static class ContentXmlOverrides
     private static void MergeElement(XElement target, XElement source)
     {
         Type type = ElementType(target);
+        if (type == typeof(MovementCollision))
+            MergeMovementCollisionShapes(target, source);
+        else if (type == typeof(ShieldGenerator))
+            MergeShieldCoverage(target, source);
+        else if (type == typeof(TacticalCombatEffectDefinition))
+            MergeEffectSource(target, source);
+
         foreach (XName name in RemovedAttributes(source))
             target.Attribute(name)?.Remove();
         foreach (XAttribute attribute in source.Attributes().Where(IsValueAttribute))
@@ -333,8 +343,23 @@ public static class ContentXmlOverrides
             target.ReplaceNodes(source.Nodes().Select(CloneNode));
             return;
         }
+        // Existing sparse hardpoint overrides still address a mount after it moves into a group.
+        bool isMountLayout = type == typeof(HardpointLayout);
+        bool editsMountsById =
+            isMountLayout
+            && source.HasElements
+            && source.Elements().All(child => child.Name == "Hardpoint" && Identity(child) != null);
+        bool editsSingleBank =
+            target.Name == nameof(Hardpoint.Banks)
+            && type == typeof(List<WeaponData>)
+            && CanMergeSingleBank(target, source);
         if (
-            IsAtomicCollection(target)
+            isMountLayout
+                && (
+                    source.Element("HardpointGroup") != null
+                    || (bool?)source.Attribute(_inherit) == false
+                )
+            || IsAtomicCollection(target) && !editsMountsById && !editsSingleBank
             || target.Name.LocalName == "MessageDefinitions" && IsAtomicCollection(source)
         )
         {
@@ -355,7 +380,7 @@ public static class ContentXmlOverrides
                         .ToArray()
                 )
                     attribute.Remove();
-            XElement existing = FindChild(target, child);
+            XElement existing = FindChild(target, child, editsMountsById);
             if ((bool?)child.Attribute(_remove) == true)
             {
                 existing?.Remove();
@@ -385,6 +410,91 @@ public static class ContentXmlOverrides
     }
 
     /// <summary>
+    /// Checks if one bank can inherit directly from the only existing bank on the same mount.
+    /// </summary>
+    /// <param name="baseline">The inherited list of weapon banks.</param>
+    /// <param name="source">The authored or edited list of weapon banks.</param>
+    /// <returns>Whether the bank can be updated without replacing the list.</returns>
+    private static bool CanMergeSingleBank(XElement baseline, XElement source) =>
+        (bool?)source.Attribute(_inherit) != false
+        && HasSingleBank(baseline)
+        && HasSingleBank(source);
+
+    /// <summary>
+    /// Checks if a bank list contains exactly one bank.
+    /// </summary>
+    /// <param name="list">The bank list to inspect.</param>
+    /// <returns>Whether a single bank occupies the list.</returns>
+    private static bool HasSingleBank(XElement list) =>
+        list.Elements().FirstOrDefault() is { } bank
+        && bank.Name == "Bank"
+        && !bank.ElementsAfterSelf().Any();
+
+    /// <summary>
+    /// Switches inherited shield ratings when a mod supplies a different coverage layout.
+    /// </summary>
+    /// <param name="target">The inherited shield generator.</param>
+    /// <param name="source">The authored shield override.</param>
+    private static void MergeShieldCoverage(XElement target, XElement source)
+    {
+        bool hasArcs = HasAuthoredMember(source, nameof(ShieldGenerator.Arcs));
+        bool hasSharedRatings =
+            HasAuthoredMember(source, nameof(ShieldGenerator.Capacity))
+            || HasAuthoredMember(source, nameof(ShieldGenerator.RechargeRate));
+        if (hasArcs && !hasSharedRatings)
+        {
+            target.Element(nameof(ShieldGenerator.Capacity))?.Remove();
+            target.Element(nameof(ShieldGenerator.RechargeRate))?.Remove();
+        }
+        else if (hasSharedRatings && !hasArcs)
+            target.Element(nameof(ShieldGenerator.Arcs))?.Remove();
+    }
+
+    /// <summary>
+    /// Switches inherited artwork when a mod supplies a different kind of effect asset.
+    /// </summary>
+    /// <param name="target">The inherited effect.</param>
+    /// <param name="source">The authored effect override.</param>
+    private static void MergeEffectSource(XElement target, XElement source)
+    {
+        bool hasModel = HasAuthoredMember(source, nameof(TacticalCombatEffectDefinition.ModelPath));
+        bool hasFrames = HasAuthoredMember(
+            source,
+            nameof(TacticalCombatEffectDefinition.FramePaths)
+        );
+        if (hasModel && !hasFrames)
+            target.Element(nameof(TacticalCombatEffectDefinition.FramePaths))?.Remove();
+        else if (hasFrames && !hasModel)
+            target.Element(nameof(TacticalCombatEffectDefinition.ModelPath))?.Remove();
+    }
+
+    /// <summary>
+    /// Checks for an explicitly supplied element that is available after overlay removals.
+    /// </summary>
+    /// <param name="source">The authored XML branch.</param>
+    /// <param name="member">The element name.</param>
+    /// <returns>Whether the overlay supplies the member.</returns>
+    private static bool HasAuthoredMember(XElement source, string member) =>
+        source.Element(member) is { } child && (bool?)child.Attribute(_remove) != true;
+
+    /// <summary>
+    /// Applies a collision override while keeping one movement shape.
+    /// </summary>
+    /// <param name="target">The inherited movement volume.</param>
+    /// <param name="source">The authored collision override.</param>
+    private static void MergeMovementCollisionShapes(XElement target, XElement source)
+    {
+        XElement cylinder = source.Element(nameof(MovementCollision.Cylinder));
+        XElement box = source.Element(nameof(MovementCollision.Box));
+        bool selectsCylinder = cylinder != null && (bool?)cylinder.Attribute(_remove) != true;
+        bool selectsBox = box != null && (bool?)box.Attribute(_remove) != true;
+        if (selectsCylinder && !selectsBox)
+            target.Element(nameof(MovementCollision.Box))?.Remove();
+        if (selectsBox && !selectsCylinder)
+            target.Element(nameof(MovementCollision.Cylinder))?.Remove();
+    }
+
+    /// <summary>
     /// Builds the authored differences while retaining previously explicit settings.
     /// </summary>
     /// <param name="baseline">The inherited branch.</param>
@@ -401,14 +511,45 @@ public static class ContentXmlOverrides
             removed.SetAttributeValue(_remove, true);
             return removed;
         }
-        if (IsAtomicCollection(baseline) || !baseline.HasElements && !edited.HasElements)
-            return !XNode.DeepEquals(baseline, edited) || previous != null
-                ? WithElementRemovals(
-                    edited,
-                    previous,
-                    WithAttributeRemovals(baseline, edited, previous, new XElement(edited))
-                )
-                : null;
+        if (
+            ElementType(baseline) == typeof(HardpointLayout)
+            && (
+                baseline.Element("HardpointGroup") != null
+                || edited.Element("HardpointGroup") != null
+            )
+        )
+        {
+            if (XNode.DeepEquals(baseline, edited) && previous == null)
+                return null;
+            XElement layout = new(edited);
+            if (layout.Element("HardpointGroup") == null)
+                layout.SetAttributeValue(_inherit, false);
+            return layout;
+        }
+        bool isBankList =
+            baseline.Name == nameof(Hardpoint.Banks)
+            && ElementType(baseline) == typeof(List<WeaponData>);
+        bool editsSingleBank =
+            isBankList
+            && (bool?)previous?.Attribute(_inherit) != false
+            && CanMergeSingleBank(baseline, edited);
+        if (
+            IsAtomicCollection(baseline) && !editsSingleBank
+            || !baseline.HasElements && !edited.HasElements
+        )
+        {
+            if (XNode.DeepEquals(baseline, edited) && previous == null)
+                return null;
+            XElement replacement = new(edited);
+            if (isBankList)
+                replacement.SetAttributeValue(_inherit, false);
+            return WithElementRemovals(
+                edited,
+                previous,
+                WithAttributeRemovals(baseline, edited, previous, replacement)
+            );
+        }
+
         XElement result = IdentityElement(edited);
         foreach (XAttribute attribute in edited.Attributes().Where(IsValueAttribute))
             if (
@@ -501,8 +642,13 @@ public static class ContentXmlOverrides
     /// </summary>
     /// <param name="parent">The branch to search.</param>
     /// <param name="source">The requested member or record.</param>
+    /// <param name="includeGroupedMounts">Whether a keyed edit can match a mount within a group.</param>
     /// <returns>The matching child, or null.</returns>
-    private static XElement FindChild(XElement parent, XElement source)
+    private static XElement FindChild(
+        XElement parent,
+        XElement source,
+        bool includeGroupedMounts = false
+    )
     {
         string key = Identity(source);
         Type type = ElementType(parent);
@@ -515,7 +661,13 @@ public static class ContentXmlOverrides
                     && SerializationMetadata.GetMemberIdentity(type, child.Name.LocalName) == member
             );
         if (key != null)
+        {
+            if (includeGroupedMounts && source.Name == "Hardpoint")
+                candidates = candidates.Concat(
+                    parent.Elements("HardpointGroup").Elements("Hardpoint")
+                );
             return candidates.SingleOrDefault(child => Identity(child) == key);
+        }
         int index = source.ElementsBeforeSelf(source.Name).Count();
         return candidates.ElementAtOrDefault(index);
     }
@@ -569,10 +721,11 @@ public static class ContentXmlOverrides
     /// <returns>The identity member name, or null for an ordered item.</returns>
     private static XName IdentityName(XElement element)
     {
-        string name =
-            element.Name == "Preload" && element.Parent?.Parent?.Name == "ContentPack"
-                ? "ID"
-                : IdentityMemberName(element.Name.LocalName);
+        string name = element.Name.LocalName switch
+        {
+            "Preload" when element.Parent?.Parent?.Name == "ContentPack" => "ID",
+            _ => IdentityMemberName(element.Name.LocalName),
+        };
         return name != null && (element.Element(name) != null || element.Attribute(name) != null)
             ? name
             : null;
@@ -597,6 +750,16 @@ public static class ContentXmlOverrides
             "Planet" or "GameEvent" or "Faction" or "MessageDefinition" => "InstanceID",
             "FactionTheme" => "FactionInstanceID",
             "Trait" => "ID",
+            "TacticalCombatHudImage" => "Key",
+            "Effect" => "EffectID",
+            "Hardpoint"
+            or "SublightEngine"
+            or "Hyperdrive"
+            or "ShieldGenerator"
+            or "StarfighterBay"
+            or "GravityWellGenerator"
+            or "TractorBeam"
+            or "DockingPort" => "ComponentID",
             "Entry" => "Key",
             _ => null,
         };
@@ -739,6 +902,10 @@ public static class ContentXmlOverrides
         if (children.Length > 0 && children.All(child => Identity(child) != null))
             return false;
         Type type = ElementType(element);
+        if (type == typeof(ShipEquipment))
+            return false;
+        if (type == typeof(HardpointLayout))
+            return children.Any(child => child.Name == "HardpointGroup");
         Type itemType = SerializationMetadata.GetCollectionItemType(type);
         if (itemType == typeof(MessageDefinition) && children.Length > 0)
             return true;

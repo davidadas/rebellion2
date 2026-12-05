@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Rebellion.Game;
@@ -16,6 +17,36 @@ namespace Rebellion.Gameplay
     {
         private readonly GameRoot _game;
         private readonly SpaceCombatWithdrawalPlanner _withdrawalPlanner;
+
+        /// <summary>
+        /// Orders fighter designs using the faction roster and the designs present in battle.
+        /// </summary>
+        /// <param name="templates">The campaign's available fighter designs.</param>
+        /// <param name="deployed">The squadrons in this battle.</param>
+        /// <param name="ownerID">The faction deploying the squadrons.</param>
+        /// <returns>The unique design IDs in formation order.</returns>
+        internal static List<string> GetFighterTypeOrder(
+            IEnumerable<Starfighter> templates,
+            IEnumerable<Starfighter> deployed,
+            string ownerID
+        )
+        {
+            Dictionary<string, Starfighter> designs = new(StringComparer.Ordinal);
+            foreach (Starfighter design in templates)
+                if (
+                    design.FormationOrder.HasValue
+                    && design.ManufacturingFactionInstanceIDs?.Contains(ownerID) == true
+                )
+                    designs.TryAdd(design.TypeID ?? string.Empty, design);
+            foreach (Starfighter fighter in deployed)
+                designs.TryAdd(fighter.TypeID ?? string.Empty, fighter);
+
+            return designs
+                .OrderBy(entry => entry.Value.GetFormationOrder())
+                .ThenBy(entry => entry.Key, StringComparer.Ordinal)
+                .Select(entry => entry.Key)
+                .ToList();
+        }
 
         /// <summary>
         /// Creates space-combat queries for the current game.

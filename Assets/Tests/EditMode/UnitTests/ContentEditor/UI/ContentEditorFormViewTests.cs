@@ -1657,61 +1657,6 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.AreEqual("13", field.Value);
         }
 
-        [TestCase("CapitalShip", true, "3")]
-        [TestCase("Starfighter", true, "3")]
-        [TestCase("CapitalShip", false, "0")]
-        [TestCase("Starfighter", false, "0")]
-        [TestCase("CapitalShip", false, "3")]
-        [TestCase("Starfighter", false, "3")]
-        public void Render_UnitHyperdriveCount_ShowsEditableStat(
-            string kind,
-            bool authored,
-            string count
-        )
-        {
-            ContentPackEditorRecord unit = project
-                .GetCatalogs()
-                .SelectMany(catalog => catalog.Records)
-                .First(record => record.Kind == kind);
-            string id = unit.ID;
-            if (!authored)
-            {
-                XDocument document = XDocument.Parse(unit.Catalog.Document.Text);
-                document
-                    .Descendants(kind)
-                    .Single(element => element.Element("TypeID")?.Value == id)
-                    .Element("HyperdriveCount")
-                    .Remove();
-                project.SetDocumentText(unit.Catalog.Document, document.ToString());
-                unit = project
-                    .GetCatalogs()
-                    .SelectMany(catalog => catalog.Records)
-                    .Single(record => record.Kind == kind && record.ID == id);
-            }
-            string before = unit.Catalog.Document.Text;
-            bool wasDirty = project.IsDirty;
-
-            SelectRecord(unit);
-
-            ContentEditorFieldView control = view.GetComponentsInChildren<ContentEditorFieldView>()
-                .Single(field => field.Field.MemberName == "HyperdriveCount");
-            TMP_InputField input = control.GetComponentInChildren<TMP_InputField>();
-            Assert.IsNotNull(input);
-            Assert.IsNotEmpty(control.Field.HelpText);
-            Assert.AreEqual(before, unit.Catalog.Document.Text);
-            Assert.AreEqual(wasDirty, project.IsDirty);
-            if (!authored)
-            {
-                Assert.IsEmpty(input.text);
-                Assert.IsNull(unit.Element.Element("HyperdriveCount"));
-            }
-
-            input.text = count;
-            input.onEndEdit.Invoke(count);
-
-            Assert.AreEqual(count, unit.Element.Element("HyperdriveCount").Value);
-        }
-
         [Test]
         public void Render_FactionMissionRestrictions_UsesNamedCheckboxesForTheAuthoredSelection()
         {
@@ -1719,7 +1664,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             navigation.Render(project.GetCatalogs());
             ContentEditorTreeNode page = navigation.Find("factions/Alliance");
             SelectPage(page);
-            RenderSection("Rules");
+            RenderSection("General");
             ContentEditorFieldView control = view.GetComponentsInChildren<ContentEditorFieldView>()
                 .Single(field =>
                     field
@@ -1743,6 +1688,30 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.IsFalse(project.IsDirty);
         }
 
+        [Test]
+        public void Render_FactionIcon_PlacesPickerWithIdentityFields()
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find("factions/Alliance"));
+            RenderSection("General");
+            Canvas.ForceUpdateCanvases();
+
+            ContentEditorFieldView[] fields =
+                view.GetComponentsInChildren<ContentEditorFieldView>();
+            ContentEditorFieldView icon = fields.Single(control =>
+                control.Field.MemberName == nameof(ContentFactionDefinition.EditorIconImagePath)
+            );
+            ContentEditorFieldView headquarters = fields.Single(control =>
+                control.Field.MemberName == "HQInstanceID"
+            );
+            RectInt iconBounds = UILayout.GetSourceRect((RectTransform)icon.transform);
+            RectInt headquartersBounds = UILayout.GetSourceRect(
+                (RectTransform)headquarters.transform
+            );
+            Assert.That(iconBounds.yMax, Is.LessThan(headquartersBounds.yMin));
+        }
+
         [TestCase("RefinementMultiplier")]
         [TestCase("ResourceProcessingPointsPerFacility")]
         public void Render_FactionEconomyRules_ShowsHelpInsideEachFieldRow(string member)
@@ -1750,7 +1719,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             ContentEditorNavigation navigation = new();
             navigation.Render(project.GetCatalogs());
             SelectPage(navigation.Find("factions/Alliance"));
-            RenderSection("Rules");
+            RenderSection("General");
             Canvas.ForceUpdateCanvases();
 
             ContentEditorFieldView field = view.GetComponentsInChildren<ContentEditorFieldView>()
@@ -2068,7 +2037,12 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .GetCatalogs()
                 .First(catalog => catalog.Name == "Capital ships");
             XDocument document = XDocument.Parse(ships.Document.Text);
-            document.Root.Elements().First().SetElementValue("Hyperdrive", "invalid");
+            document
+                .Root.Elements()
+                .First()
+                .Element("Components")
+                .Element("Hyperdrive")
+                .SetElementValue("Rating", "invalid");
             project.SetDocumentText(ships.Document, document.ToString());
             RenderForm();
             SelectRecord(
@@ -2082,7 +2056,10 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.IsFalse(view.Validate());
             Assert.IsTrue(
                 view.GetComponentsInChildren<ContentEditorFieldView>()
-                    .Single(field => field.Field.MemberName == "Hyperdrive")
+                    .Single(field =>
+                        field.Field.MemberName == "Rating"
+                        && field.Field.Container?.Name == "Hyperdrive"
+                    )
                     .HasError
             );
         }
@@ -2168,46 +2145,31 @@ namespace Rebellion.Tests.ContentEditor.UI
             SelectRecord(ship);
             Canvas.ForceUpdateCanvases();
 
-            ContentEditorCardView[] cards = view.GetComponentsInChildren<ContentEditorCardView>();
-            var identity = cards.Single(card => card.name == "InspectorCard-Identity");
+            ContentEditorFieldView[] fields =
+                view.GetComponentsInChildren<ContentEditorFieldView>();
             CollectionAssert.IsSubsetOf(
                 new[] { "DisplayName", "TypeID" },
-                identity
-                    .GetComponentsInChildren<ContentEditorFieldView>()
-                    .Select(field => field.Field.MemberName)
+                fields.Select(field => field.Field.MemberName)
             );
-            var movement = cards.Single(card => card.name == "InspectorCard-Movement");
-            var movementFields = movement.GetComponentsInChildren<ContentEditorFieldView>();
-            Assert.GreaterOrEqual(movementFields.Length, 2);
+            ContentEditorFieldView[] movement = fields
+                .Where(field =>
+                    ContentPackEditorFieldMetadata.GetInspectorGroup(field.Field) == "Movement"
+                )
+                .ToArray();
+            Assert.That(
+                movement.Any(field =>
+                    field.Field.MemberName == "Rating"
+                    && field.Field.Container?.Name == "Hyperdrive"
+                )
+            );
             Assert.AreEqual(
                 twoColumns ? 2 : 1,
-                movementFields.Select(field => FieldRect(field).xMin).Distinct().Count()
+                movement.Select(field => FieldRect(field).xMin).Distinct().Count()
             );
-            foreach (ContentEditorCardView card in cards)
-            {
-                RectTransform rect = card.RectTransform;
-                foreach (
-                    ContentEditorFieldView field in card.GetComponentsInChildren<ContentEditorFieldView>()
-                )
-                {
-                    RectInt bounds = UILayout.GetSourceRect((RectTransform)field.transform);
-                    Assert.GreaterOrEqual(
-                        bounds.xMin,
-                        ContentEditorCardView.ContentInset,
-                        field.name
-                    );
-                    Assert.LessOrEqual(
-                        bounds.xMax,
-                        rect.rect.width - ContentEditorCardView.ContentInset + 1,
-                        field.name
-                    );
-                    Assert.LessOrEqual(
-                        bounds.yMax,
-                        rect.rect.height - ContentEditorCardView.ContentInset + 1,
-                        field.name
-                    );
-                }
-            }
+            Assert.That(
+                fields.Select(field => FieldRect(field).xMax),
+                Is.All.LessThanOrEqualTo(width)
+            );
         }
 
         [Test]
@@ -2217,15 +2179,14 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .GetCatalogs()
                 .First(catalog => catalog.Name == "Capital ships")
                 .Records.First();
-            ship.Element.SetElementValue("Hardpoints", null);
-            ship.Element.Add(
+            ship.ShipHardpointLayout.ReplaceWith(
                 XElement.Parse(
                     "<Hardpoints>"
                         + "<Hardpoint><Position X=\"0\" Y=\"0\" Z=\"1\"/><FacingDegrees>0</FacingDegrees>"
-                        + "<Weapon><Range>19</Range></Weapon></Hardpoint>"
+                        + "<Banks><Bank><WeaponType>Turbolaser</WeaponType><Range>19</Range></Bank></Banks></Hardpoint>"
                         + "<Hardpoint><Position X=\"1\" Y=\"0\" Z=\"0\"/><FacingDegrees>90</FacingDegrees>"
-                        + "<Weapon><Range>27</Range><Projectile><Damage>6.6666666666666667</Damage></Projectile>"
-                        + "</Weapon></Hardpoint></Hardpoints>"
+                        + "<Banks><Bank><WeaponType>Turbolaser</WeaponType><Range>27</Range><Projectile><Damage>6.6666666666666667</Damage></Projectile>"
+                        + "</Bank></Banks></Hardpoint></Hardpoints>"
                 )
             );
             SelectRecord(ship);
@@ -2260,9 +2221,9 @@ namespace Rebellion.Tests.ContentEditor.UI
                 fields.Single(field => field.Field.MemberName == "Range").Field.Value
             );
             CollectionAssert.AreEqual(
-                new[] { "Weapon", "Projectile", "Orientation" },
+                new[] { "Firing", "Projectile" },
                 view.GetComponentsInChildren<TMP_Text>()
-                    .Where(label => label.text is "Weapon" or "Projectile" or "Orientation")
+                    .Where(label => label.text is "Firing" or "Projectile")
                     .OrderByDescending(label => label.rectTransform.anchoredPosition.y)
                     .Select(label => label.text)
             );
@@ -2341,7 +2302,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(arcEditor.GetComponentsInChildren<TMP_InputField>(), Has.Length.EqualTo(4));
             Assert.That(
                 view.GetComponentsInChildren<CollectionEditorView>(),
-                Has.Length.EqualTo(1)
+                Has.Length.EqualTo(2)
             );
         }
 
@@ -2412,7 +2373,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .GetCatalogs()
                 .First(catalog => catalog.Name == "Capital ships")
                 .Records.First();
-            XElement mount = ship.Element.Element("Hardpoints").Elements().First();
+            XElement mount = ship.GetShipHardpoints().First();
             project.SetHardpointFiringArc(
                 ship,
                 mount,
@@ -2440,8 +2401,9 @@ namespace Rebellion.Tests.ContentEditor.UI
 
             Click("FullElevation");
             List<FiringArcSector> arcs = ContentEditorContentSections
-                .ReadHardpoint(mount)
-                .FiringArcs;
+                .ReadShipHardpoints(ship)
+                .Single(item => item.Element == mount)
+                .Component.FiringArcs;
             Assert.That(arcs, Has.Count.EqualTo(2));
             Assert.That(arcs[0].StartDegrees, Is.EqualTo(260));
             Assert.That(arcs[0].SweepDegrees, Is.EqualTo(120));
@@ -2450,7 +2412,10 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(arcs[1].Mode, Is.EqualTo(FiringArcMode.Blocked));
 
             Click("ResetFiringArc");
-            Hardpoint restored = ContentEditorContentSections.ReadHardpoint(mount);
+            Hardpoint restored = ContentEditorContentSections
+                .ReadShipHardpoints(ship)
+                .Single(item => item.Element == mount)
+                .Component;
             Assert.That(restored.FiringArcs, Has.Count.EqualTo(1));
             Assert.IsFalse(restored.HasCustomFiringArc);
             Assert.IsTrue(project.Undo());
@@ -2463,106 +2428,57 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void Render_Hardpoints_AddsBesideSelectedMountAndRemovesThroughProjectHistory()
+        public void Render_Hardpoints_ChangesFiringGroupAndRestoresItOnUndo()
         {
             ContentPackEditorRecord ship = project
                 .GetCatalogs()
                 .First(catalog => catalog.Name == "Capital ships")
                 .Records.First();
-            ship.Element.Element("Hardpoints")?.Remove();
-            ship.Element.Add(
+            ship.ShipHardpointLayout.ReplaceWith(
                 new XElement(
                     "Hardpoints",
-                    ContentEditorUnitFactory.CreateHardpoint(TacticalWeaponArc.Forward, false),
-                    ContentEditorUnitFactory.CreateHardpoint(TacticalWeaponArc.Port, false)
+                    ContentEditorUnitFactory.CreateHardpoint("bow", 0),
+                    ContentEditorUnitFactory.CreateHardpoint("port", 270)
                 )
             );
             SelectRecord(ship);
             RenderSection(ContentEditorContentSections.HardpointsSection);
             Assert.IsFalse(project.IsDirty);
-            CollectionEditorView mounts = view.GetComponentsInChildren<CollectionEditorView>()
-                .Single();
+
+            CollectionEditorView[] controls = view.GetComponentsInChildren<CollectionEditorView>();
+            CollectionEditorView mounts = controls[0];
             TMP_Dropdown picker = mounts.GetComponentInChildren<TMP_Dropdown>();
             picker.value = 1;
-            Assert.IsFalse(project.IsDirty);
-
-            view.CollectionAddRequested += (collection, entry) =>
-            {
-                project.AddCollectionEntry(collection, entry);
-                view.Refresh();
-            };
             mounts
                 .GetComponentsInChildren<Button>()
                 .Single(button => button.GetComponentInChildren<TMP_Text>().text == "Add hardpoint")
                 .onClick.Invoke();
-            Assert.That(picker.value, Is.EqualTo(2));
-            Assert.That(picker.options[picker.value].text, Does.EndWith("Port"));
-            using var reader = ship.Element.CreateReader();
-            var authored = (CapitalShip)new GameSerializer(typeof(CapitalShip)).Deserialize(reader);
-            Hardpoint hardpoint = authored.GetHardpoints().Last();
-            Assert.AreEqual(TacticalWeaponArc.Port, hardpoint.BatteryArc);
-            Assert.IsFalse(hardpoint.Weapon.FiresIndependently);
+            XElement added = ship.GetShipHardpoints().Last();
+            Assert.AreEqual("hardpoint-1", (string)added.Attribute("ComponentID"));
+            Assert.AreEqual(270, (int)added.Element("FacingDegrees"));
 
-            ContentEditorFieldView[] fields =
-                view.GetComponentsInChildren<ContentEditorFieldView>();
-            foreach (
-                string member in new[]
-                {
-                    "WeaponType",
-                    "FiringSound",
-                    "FireIndependently",
-                    "DeliveryMode",
-                    "ImpactSound",
-                }
-            )
-            {
-                ContentEditorFieldView row = fields.Single(candidate =>
-                    candidate.Field.MemberName == member
-                );
-                Assert.IsNotNull(row.GetComponentInChildren<TMP_Dropdown>(), member);
-                Assert.IsNull(row.GetComponentInChildren<TMP_InputField>(), member);
-            }
-            TMP_Dropdown firingMode = fields
-                .Single(row => row.Field.MemberName == "FireIndependently")
-                .GetComponentInChildren<TMP_Dropdown>();
-            firingMode.value = firingMode.options.FindIndex(option => option.text == "Independent");
-            view.Refresh();
-            Assert.That(picker.options[picker.value].text, Does.EndWith("Independent"));
-            Assert.AreEqual(
-                "true",
-                (string)
-                    ship
-                        .Element.Element("Hardpoints")
-                        .Elements()
-                        .Last()
-                        .Element("Weapon")
-                        .Element("FireIndependently")
-            );
+            TMP_Dropdown groups = controls[1].GetComponentInChildren<TMP_Dropdown>();
+            groups.value = groups.options.FindIndex(option => option.text == "New firing group");
+            Assert.That(picker.options[picker.value].text, Does.EndWith("Group 1"));
+            Assert.AreEqual("HardpointGroup", added.Parent.Name.LocalName);
 
-            view.CollectionRemoveRequested += (collection, index) =>
-            {
-                project.RemoveCollectionEntry(collection, index);
-                view.Refresh();
-            };
             mounts
                 .GetComponentsInChildren<Button>()
                 .Single(button => button.name == "Delete")
                 .onClick.Invoke();
-            Assert.That(ship.Element.Element("Hardpoints").Elements().Count(), Is.EqualTo(2));
+            Assert.That(ship.GetShipHardpoints().Count(), Is.EqualTo(2));
             Assert.IsTrue(project.Undo());
             ContentPackEditorRecord restored = project
                 .GetCatalogs()
                 .First(catalog => catalog.Name == "Capital ships")
                 .Records.First();
             Assert.AreEqual(
-                "true",
+                "hardpoint-1",
                 (string)
                     restored
-                        .Element.Element("Hardpoints")
-                        .Elements()
-                        .Last()
-                        .Element("Weapon")
-                        .Element("FireIndependently")
+                        .ShipHardpointLayout.Element("HardpointGroup")
+                        .Element("Hardpoint")
+                        .Attribute("ComponentID")
             );
         }
 
@@ -3066,6 +2982,7 @@ namespace Rebellion.Tests.ContentEditor.UI
 
         [TestCase("Status window", "Status", true)]
         [TestCase("Missions", "Missions", false)]
+        [TestCase(ContentEditorContentSections.MissionCreateCategory, "MissionCreate", false)]
         [TestCase("Messages", "Messages", false)]
         public void Render_InterfaceScope_OffersNeutralOnlyWhereTheWindowUsesIt(
             string category,
@@ -3079,7 +2996,12 @@ namespace Rebellion.Tests.ContentEditor.UI
                     new XElement(
                         windowName,
                         new XElement(
-                            windowName == "Status" ? "BackgroundImagePath" : "SelectionImagePath",
+                            windowName switch
+                            {
+                                "Status" => "BackgroundImagePath",
+                                "MissionCreate" => "TitleImagePath",
+                                _ => "SelectionImagePath",
+                            },
                             "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
                         )
                     )
@@ -3131,9 +3053,60 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
         }
 
+        [Test]
+        public void Render_CreateMissionInterface_ShowsTheMissionCreationWindow()
+        {
+            SelectPage(
+                ConfigureInterfaceWindow(
+                    ContentEditorContentSections.MissionCreateCategory,
+                    new XElement(
+                        "MissionCreate",
+                        new XElement(
+                            "TitleImagePath",
+                            "Pack/Factions/Alliance/Strategy/UI/Windows/Missions/missioncreate-title"
+                        )
+                    )
+                )
+            );
+
+            Assert.That(view.GetComponentInChildren<MissionCreateWindowView>(), Is.Not.Null);
+            Assert.That(view.GetComponentInChildren<MissionsWindowView>(), Is.Null);
+        }
+
+        [Test]
+        public void Render_MissionCreatePersonnelArtwork_ShowsThePersonnelHeader()
+        {
+            const string artwork = "Pack/Factions/Alliance/Strategy/UI/Windows/Missions/";
+            const string header = artwork + "missioncreate-agents-header";
+            ((RectTransform)view.transform).sizeDelta = new Vector2(1200, 900);
+            SelectPage(
+                ConfigureInterfaceWindow(
+                    ContentEditorContentSections.MissionCreateCategory,
+                    new XElement(
+                        "MissionCreate",
+                        new XElement("TitleImagePath", artwork + "missioncreate-title"),
+                        new XElement("AgentsHeaderImagePath", header)
+                    )
+                )
+            );
+            TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            int agentsHeader = elements.options.FindIndex(option =>
+                option.text == "Agents header image"
+            );
+            Assert.That(agentsHeader, Is.GreaterThanOrEqualTo(0));
+
+            elements.value = agentsHeader;
+
+            RawImage image = view.GetComponentInChildren<MissionCreateWindowView>()
+                .GetComponentsInChildren<RawImage>()
+                .Single(control => control.name == "AgentsHeaderImage");
+            Assert.That(image.texture, Is.SameAs(assets.GetTexture(header)));
+        }
+
         [TestCase("missions/Diplomacy", "Mission setup icon")]
         [TestCase("missions/ResearchFacilityDesign", "Default artwork")]
-        [TestCase("galaxy/map-icons", "Map icons")]
+        [TestCase(ContentEditorContentSections.MapMarkersPageKey, "Small")]
         public void Render_ArtworkNavigation_ShowsEditableFieldsInGeneral(string key, string label)
         {
             ContentPackEditorRecord neutral = ContentEditorPresentation.GetNeutralThemeRecord(
@@ -3256,6 +3229,53 @@ namespace Rebellion.Tests.ContentEditor.UI
                     .Any(child => child.name == "ResizeHandle" && child.gameObject.activeSelf),
                 Is.False
             );
+        }
+
+        [Test]
+        public void Render_CoordinateEditWithGuidesHidden_MovesTargetWithOutlineHidden()
+        {
+            SelectPage(
+                ConfigureInterfaceWindow(
+                    "Status window",
+                    new XElement(
+                        "Status",
+                        new XElement(
+                            "BackgroundImagePath",
+                            "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
+                        )
+                    )
+                )
+            );
+            TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            elements.value = elements.options.FindIndex(option =>
+                option.text == "Close button area"
+            );
+            ContentEditorArtworkEditTarget target =
+                view.GetComponentsInChildren<ContentEditorArtworkEditTarget>()
+                    .Single(control => control.name == "InterfaceRegion-CloseButtonArea");
+            Transform frame = target.transform.Find("ContentEditorArtworkHoverFrame");
+            Toggle guides = view.GetComponentsInChildren<Toggle>()
+                .Single(control => control.name == "ShowGuides");
+            Assert.That(frame.gameObject.activeSelf, Is.True);
+            guides.isOn = false;
+            Assert.That(frame.gameObject.activeSelf, Is.False);
+
+            RectInt expected = UILayout.GetSourceRect((RectTransform)target.transform);
+            expected.x -= 5;
+            TMP_InputField x = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Single(control => control.Field.MemberName == "X")
+                .GetComponentInChildren<TMP_InputField>();
+            x.text = expected.x.ToString(CultureInfo.InvariantCulture);
+            x.onEndEdit.Invoke(x.text);
+
+            Assert.That(
+                UILayout.GetSourceRect((RectTransform)target.transform),
+                Is.EqualTo(expected)
+            );
+            Assert.That(frame.gameObject.activeSelf, Is.False);
+            guides.isOn = true;
+            Assert.That(frame.gameObject.activeSelf, Is.True);
         }
 
         [Test]
@@ -4308,13 +4328,15 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void Render_BooleanAndTextControls_AlignToTheSameRowCenter()
+        public void Render_BooleanField_AlignsCheckboxWithCaption()
         {
             SelectRecord(
                 project.GetCatalogs().First(catalog => catalog.Name == "Officers").Records.First()
             );
             ContentEditorFieldView boolean = view.GetComponentsInChildren<ContentEditorFieldView>()
-                .First(field => field.GetComponentInChildren<UICheckboxView>() != null);
+                .First(field =>
+                    field.Field.IsBoolean && field.GetComponentInChildren<UICheckboxView>() != null
+                );
             RectTransform label = boolean
                 .GetComponentsInChildren<TMP_Text>()
                 .Single(item => item.name == "Label")
@@ -4531,6 +4553,40 @@ namespace Rebellion.Tests.ContentEditor.UI
             row.ValidateCurrent();
             Assert.IsTrue(row.HasError);
             Assert.AreEqual("InvalidKind", building.GetField("BuildingType").Value);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Render_WideMainPage_FillsTheInspectorViewport(bool faction)
+        {
+            ((RectTransform)view.transform).sizeDelta = new Vector2(1400, 900);
+            Canvas.ForceUpdateCanvases();
+            if (faction)
+            {
+                ContentEditorNavigation navigation = new();
+                navigation.Render(project.GetCatalogs());
+                SelectPage(navigation.Find("factions/Alliance"));
+            }
+            else
+                SelectRecord(
+                    project
+                        .GetCatalogs()
+                        .SelectMany(catalog => catalog.Records)
+                        .First(record => record.Kind == "CapitalShip")
+                );
+
+            ScrollAreaView scroll = view.GetComponent<ScrollAreaLayout>().ScrollArea;
+            RectInt[] panels = scroll
+                .ContentRoot.GetComponentsInChildren<RawImage>()
+                .Where(image => image.name.StartsWith("TableRow", StringComparison.Ordinal))
+                .Select(image => UILayout.GetSourceRect(image.rectTransform))
+                .ToArray();
+            Assert.That(panels, Is.Not.Empty);
+            Assert.That(panels.All(panel => panel.xMin == 0), Is.True);
+            Assert.That(
+                panels.All(panel => panel.xMax == Mathf.FloorToInt(scroll.ViewportWidth)),
+                Is.True
+            );
         }
 
         [TestCase(420)]
@@ -5383,7 +5439,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             ContentEditorArtworkWindowPreview windows =
                 view.GetComponentInChildren<ContentEditorArtworkWindowPreview>(true);
             foreach (Transform child in windows.GetComponentsInChildren<Transform>(true))
-                child.name = "Renamed " + child.GetInstanceID();
+                child.name = "Renamed " + child.GetEntityId();
 
             view.Refresh();
 
@@ -7403,9 +7459,81 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
         }
 
-        [Test]
-        public void Render_FactionColors_ProvidesColorWheelAndBrightnessCommitRelay()
+        [TestCase(null, false, "")]
+        [TestCase("FFFFFF", false, "FFFFFF")]
+        [TestCase("#2974CF9F", false, "2974CF9F")]
+        [TestCase("00FF00", true, "8A3180")]
+        public void Render_FactionWindowTitleColor_ShowsTheEffectiveTint(
+            string color,
+            bool linked,
+            string expectedHex
+        )
         {
+            const string address =
+                "Pack/Factions/Alliance/Strategy/UI/Windows/Fleet/fleet-detail-background";
+            ContentPackEditorRecord theme = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .Single(record =>
+                    record.Kind == "FactionTheme" && record.Catalog.Faction == "Alliance"
+                );
+            theme.Element.Element(nameof(FactionTheme.ColorScheme))?.Remove();
+            theme.Element.Element(nameof(FactionTheme.WindowTitleTheme))?.Remove();
+            theme.Element.Add(
+                new XElement(
+                    nameof(FactionTheme.WindowTitleTheme),
+                    new XElement(nameof(WindowTitleTheme.ActiveImagePath), address)
+                )
+            );
+            XElement scheme = new(
+                nameof(FactionTheme.ColorScheme),
+                new XElement(nameof(FactionColorScheme.PrimaryColorHex), "8A3180"),
+                new XElement(nameof(FactionColorScheme.ActiveWindowTitleFollowsPrimary), linked)
+            );
+            if (color != null)
+                scheme.Add(
+                    new XElement(nameof(FactionColorScheme.ActiveWindowTitleColorHex), color)
+                );
+            theme.Element.Add(scheme);
+
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find("factions/Alliance"));
+            RenderSection("Colors");
+
+            ContentEditorColorPickerView picker =
+                view.GetComponentsInChildren<ContentEditorColorPickerView>()
+                    .Single(candidate =>
+                        candidate.Field.MemberName
+                        == nameof(FactionColorScheme.ActiveWindowTitleColorHex)
+                    );
+            TMP_InputField input = picker.GetComponentInChildren<TMP_InputField>();
+            RawImage sample = picker
+                .GetComponentsInChildren<RawImage>()
+                .Single(image => image.name == "Sample");
+            Assert.IsNotNull(assets.GetTexture(address));
+            Assert.AreEqual(expectedHex, input.text);
+            if (expectedHex.Length == 0)
+            {
+                Assert.AreEqual("Artwork colors", ((TMP_Text)input.placeholder).text);
+                Assert.AreSame(assets.GetTexture(address), sample.texture);
+                input.onEndEdit.Invoke(input.text);
+                Assert.IsEmpty(picker.Field.Value);
+            }
+            else
+            {
+                Assert.IsTrue(ColorUtility.TryParseHtmlString("#" + expectedHex, out Color tint));
+                Assert.AreEqual((Color32)tint, (Color32)sample.color);
+                Assert.AreSame(assets.GetAlphaTintedTexture(address, Color.white), sample.texture);
+            }
+        }
+
+        [TestCase(420)]
+        [TestCase(1120)]
+        public void Render_FactionColors_FitsEditableControlsWithinEachCard(int width)
+        {
+            ((RectTransform)view.transform).sizeDelta = new Vector2(width, 900);
+            Canvas.ForceUpdateCanvases();
             ContentPackEditorRecord theme = project
                 .GetCatalogs()
                 .SelectMany(catalog => catalog.Records)
@@ -7449,6 +7577,20 @@ namespace Rebellion.Tests.ContentEditor.UI
                     sliders[0].GetComponent<ContentEditorSliderCommit>(),
                     picker.Field.MemberName
                 );
+                foreach (
+                    RectTransform control in new[]
+                    {
+                        (RectTransform)wheel.transform,
+                        (RectTransform)sliders[0].transform,
+                        (RectTransform)picker.GetComponentInChildren<TMP_InputField>().transform,
+                    }
+                )
+                {
+                    RectInt bounds = UILayout.GetSourceRect(control);
+                    Rect card = ((RectTransform)picker.transform).rect;
+                    Assert.That(bounds.xMax, Is.LessThanOrEqualTo(card.width));
+                    Assert.That(bounds.yMax, Is.LessThanOrEqualTo(card.height));
+                }
             }
         }
 

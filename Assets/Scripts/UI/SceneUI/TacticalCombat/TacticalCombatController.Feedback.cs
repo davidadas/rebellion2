@@ -43,11 +43,13 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         /// <param name="unit">The impacted encounter participant.</param>
         /// <param name="weapon">The impacting weapon.</param>
         /// <param name="impact">The affected surface or destruction.</param>
+        /// <param name="effectID">The projectile's authored impact effect.</param>
         private void HandleImpact(
             CombatUnit unit,
             HardpointWeaponType weapon,
-            TacticalCombatImpactKind impact
-        ) => _view.Renderer.ShowImpact(unit, weapon, impact);
+            TacticalCombatImpactKind impact,
+            string effectID
+        ) => _view.Renderer.ShowImpact(unit, weapon, impact, effectID);
 
         /// <summary>
         /// Displays the station's superlaser without changing its queued damage command.

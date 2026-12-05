@@ -467,7 +467,6 @@ public static class ContentPackEditorStorage
         AddDocumentAddress(addresses, definition.PlanetSectorsPath);
         AddDocumentAddress(addresses, definition.BuildingsPath);
         AddDocumentAddress(addresses, definition.OfficerTraitsPath);
-        AddDocumentAddress(addresses, definition.TacticalCombatPath);
         AddDocumentAddress(addresses, definition.GameEventsPath);
         AddDocumentAddress(addresses, definition.MessageDefinitionsPath);
         AddDocumentAddress(addresses, definition.EncyclopediaEntriesPath);
@@ -500,7 +499,24 @@ public static class ContentPackEditorStorage
                 path => readDocument("Pack/" + path)
             )
         )
-            AddDocumentAddress(addresses, path);
+        {
+            string address = AddDocumentAddress(addresses, path);
+            XElement theme = XElement.Parse(readDocument(address));
+            if (
+                !FactionThemes.IsNeutral(
+                    (string)theme.Element(nameof(FactionTheme.FactionInstanceID))
+                )
+            )
+                continue;
+            AddDocumentAddress(
+                addresses,
+                (string)theme.Element(nameof(FactionTheme.SpaceCombatPresentationPath))
+            );
+            AddDocumentAddress(
+                addresses,
+                (string)theme.Element(nameof(FactionTheme.SpaceCombatAudioPath))
+            );
+        }
 
         foreach (string path in definition.ScenarioPaths)
         {
@@ -723,7 +739,6 @@ public static class ContentPackEditorStorage
             PlanetSectorsPath = source.PlanetSectorsPath,
             BuildingsPath = source.BuildingsPath,
             OfficerTraitsPath = source.OfficerTraitsPath,
-            TacticalCombatPath = source.TacticalCombatPath,
             GameEventsPath = source.GameEventsPath,
             MessageDefinitionsPath = source.MessageDefinitionsPath,
             EncyclopediaEntriesPath = source.EncyclopediaEntriesPath,
@@ -1039,6 +1054,42 @@ public static class ContentPackEditorStorage
                 project.WriteAsset(target + ".layers.json", Encoding.UTF8.GetBytes(layerRecipe));
         }
         return field.MediaRoot == null ? address : address[(root.Length + 1)..];
+    }
+
+    /// <summary>
+    /// Updates generated images, layer sources, and their references in one reversible edit.
+    /// </summary>
+    /// <param name="project">The project receiving the artwork.</param>
+    /// <param name="description">The operation shown in the edit menu.</param>
+    /// <param name="images">The generated images and their destination fields.</param>
+    /// <param name="layerSources">New source images to keep with the same edit.</param>
+    internal static void ApplyGeneratedArtwork(
+        ContentPackEditorProject project,
+        string description,
+        IReadOnlyList<(ContentPackEditorField Field, byte[] Png, string Layers)> images,
+        IEnumerable<KeyValuePair<string, byte[]>> layerSources
+    )
+    {
+        project.ApplyEdit(
+            description,
+            () =>
+            {
+                if (layerSources != null)
+                    foreach (var source in layerSources)
+                        StoreArtworkLayerSource(project, source.Key, source.Value);
+                foreach (var image in images)
+                {
+                    string address = WriteGeneratedPng(
+                        project,
+                        image.Field,
+                        image.Png,
+                        preservePrevious: true,
+                        layerRecipe: image.Layers
+                    );
+                    project.SetField(image.Field, address);
+                }
+            }
+        );
     }
 
     /// <summary>

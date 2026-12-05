@@ -199,6 +199,24 @@ public sealed class ContentPackEditorProject : IDisposable
     }
 
     /// <summary>
+    /// Applies a complete group of edits, restoring the original values if a change fails.
+    /// </summary>
+    /// <param name="description">The operation shown in the edit menu.</param>
+    /// <param name="apply">The changes to apply together.</param>
+    internal void ApplyEdit(string description, Action apply)
+    {
+        history.ApplyEdit(
+            description,
+            apply,
+            () =>
+            {
+                catalogs = null;
+                RefreshDefinition();
+            }
+        );
+    }
+
+    /// <summary>
     /// Writes pack-owned artwork while retaining file revisions for undo and redo.
     /// </summary>
     /// <param name="path">The destination inside this project.</param>
@@ -514,25 +532,10 @@ public sealed class ContentPackEditorProject : IDisposable
     }
 
     /// <summary>
-    /// Assigns one imported ship model at every viewing distance.
+    /// Replaces the ship's primary model asset in one edit.
     /// </summary>
-    /// <param name="model">The ship's tactical definition.</param>
-    /// <param name="address">The new GLB's content address.</param>
-    internal void SetUnitModel(ContentPackEditorRecord model, string address)
-    {
-        ContentPackEditorField primary = model.GetField(
-            nameof(TacticalCombatUnitDefinition.ModelPath)
-        );
-        ContentPackEditorField details = model.GetField(
-            nameof(TacticalCombatUnitDefinition.ModelDetailPaths)
-        );
-        using (BeginEdit("Change ship model"))
-        {
-            SetField(primary, address);
-            if (details.Values.Count > 0)
-                SetFieldValues(details, Array.Empty<string>());
-        }
-    }
+    internal void SetUnitModel(ContentPackEditorRecord ship, string address) =>
+        SetField(ship.GetShipModelPath(), address);
 
     /// <summary>
     /// Applies a scalar-list edit as one reversible project operation.
@@ -745,17 +748,6 @@ public sealed class ContentPackEditorProject : IDisposable
                     or nameof(ProjectileData.ImpactSound)
             )
                 return GetCombatSoundOptions();
-            if (field.MemberName == nameof(WeaponData.FireIndependently))
-                return new Dictionary<string, string>(StringComparer.Ordinal)
-                {
-                    [string.Empty] = "Automatic",
-                    [
-                        bool.TryParse(field.Value, out bool independent) && !independent
-                            ? field.Value
-                            : "false"
-                    ] = "Shared battery",
-                    [independent ? field.Value : "true"] = "Independent",
-                };
             if (field.MemberName == nameof(ProjectileData.DeliveryMode))
                 return field
                     .Choices.Prepend(string.Empty)
@@ -885,10 +877,9 @@ public sealed class ContentPackEditorProject : IDisposable
     /// </summary>
     private IReadOnlyDictionary<string, string> GetCombatSoundOptions()
     {
-        string address = "Pack/" + Definition.TacticalCombatPath?.Replace('\\', '/');
         XElement sounds = GetCatalogs()
-            .FirstOrDefault(catalog => catalog.Document.Address == address)
-            ?.DocumentRecord.Element.Element(nameof(TacticalCombatDefinition.Sounds));
+            .FirstOrDefault(catalog => catalog.DocumentRecord.Kind == nameof(SpaceCombatAudio))
+            ?.DocumentRecord.Element.Element(nameof(SpaceCombatAudio.Sounds));
         var names = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             [string.Empty] = "Automatic",
@@ -950,20 +941,8 @@ public sealed class ContentPackEditorProject : IDisposable
             )
         )
             throw new ArgumentException("Choose an entry for this collection.", nameof(entry));
-        entry ??=
-            collection.ItemType == typeof(Hardpoint)
-                ? ContentEditorUnitFactory.CreateHardpoint(
-                    TacticalWeaponArc.Forward,
-                    independent: false
-                )
-                : ContentEditorGenerationFactory.Create(collection.ItemType);
-        using (
-            BeginEdit(
-                collection.ItemType == typeof(Hardpoint)
-                    ? "Add hardpoint"
-                    : "Add starting setup entry"
-            )
-        )
+        entry ??= ContentEditorGenerationFactory.Create(collection.ItemType);
+        using (BeginEdit("Add starting setup entry"))
         {
             collection.Attach();
             collection.Element.Add(entry);
@@ -1045,21 +1024,113 @@ public sealed class ContentPackEditorProject : IDisposable
         }
     }
 
-    /// <summary>
-    /// Checks that the mount belongs to the current ship record.
-    /// </summary>
-    /// <param name="record">The ship being edited.</param>
-    /// <param name="mount">The hardpoint to verify.</param>
-    private void RequireHardpoint(ContentPackEditorRecord record, XElement mount)
+    internal XElement AddHardpoint(
+        ContentPackEditorRecord ship,
+        XElement group,
+        float facing,
+        System.Numerics.Vector3? position
+    )
     {
-        RequireOwnedRecord(record);
-        if (
-            record.Kind != nameof(CapitalShip)
-            || mount?.Name != nameof(Hardpoint)
-            || mount.Parent == null
-            || mount.Parent != record.Element.Element("Hardpoints")
-        )
+        RequireOwnedRecord(ship);
+        if (ship.Kind != nameof(CapitalShip))
+            throw new ArgumentException("Choose a capital ship.", nameof(ship));
+        ValidateHardpointGroup(ship, group);
+
+        var usedIDs = new HashSet<string>(
+            ship.Element.Descendants()
+                .Select(node => (string)node.Attribute(nameof(ShipComponent.ComponentID))),
+            StringComparer.Ordinal
+        );
+        int number = 1;
+        while (usedIDs.Contains($"hardpoint-{number}"))
+            number++;
+        XElement mount = ContentEditorUnitFactory.CreateHardpoint(
+            $"hardpoint-{number}",
+            facing,
+            position
+        );
+        using (BeginEdit("Add hardpoint"))
+        {
+            if (group != null)
+                group.Add(mount);
+            else
+                (ship.ShipHardpointLayout ?? CreateHardpointLayout(ship.Element)).Add(mount);
+            ship.Catalog.Commit();
+        }
+        return mount;
+    }
+
+    internal void RemoveHardpoint(ContentPackEditorRecord ship, XElement mount)
+    {
+        RequireHardpoint(ship, mount);
+        using (BeginEdit("Remove hardpoint"))
+        {
+            RemoveFromHardpointLayout(mount);
+            ship.Catalog.Commit();
+        }
+    }
+
+    internal void SetHardpointGroup(
+        ContentPackEditorRecord ship,
+        XElement mount,
+        XElement group,
+        bool createGroup
+    )
+    {
+        RequireHardpoint(ship, mount);
+        ValidateHardpointGroup(ship, group);
+        XElement layout = ship.ShipHardpointLayout;
+        if (!createGroup && mount.Parent == (group ?? layout))
+            return;
+
+        using (BeginEdit(createGroup ? "Create firing group" : "Move hardpoint"))
+        {
+            RemoveFromHardpointLayout(mount);
+            if (createGroup)
+            {
+                group = new XElement("HardpointGroup");
+                layout.Add(group);
+            }
+            (group ?? layout).Add(mount);
+            ship.Catalog.Commit();
+        }
+    }
+
+    private void RequireHardpoint(ContentPackEditorRecord ship, XElement mount)
+    {
+        RequireOwnedRecord(ship);
+        if (ship.Kind != nameof(CapitalShip) || !ship.GetShipHardpoints().Contains(mount))
             throw new ArgumentException("Choose a hardpoint on this ship.", nameof(mount));
+    }
+
+    private static void ValidateHardpointGroup(ContentPackEditorRecord ship, XElement group)
+    {
+        if (
+            group != null
+            && (group.Name != "HardpointGroup" || group.Parent != ship.ShipHardpointLayout)
+        )
+            throw new ArgumentException("Choose a firing group on this ship.", nameof(group));
+    }
+
+    private static XElement CreateHardpointLayout(XElement ship)
+    {
+        XElement components = ship.Element("Components");
+        if (components == null)
+        {
+            components = new XElement("Components");
+            ship.Add(components);
+        }
+        var layout = new XElement("Hardpoints");
+        components.Add(layout);
+        return layout;
+    }
+
+    private static void RemoveFromHardpointLayout(XElement mount)
+    {
+        XElement parent = mount.Parent;
+        mount.Remove();
+        if (parent.Name == "HardpointGroup" && !parent.HasElements)
+            parent.Remove();
     }
 
     /// <summary>
@@ -1076,13 +1147,7 @@ public sealed class ContentPackEditorProject : IDisposable
         )
             throw new ArgumentException("Choose a current setup entry.", nameof(collection));
         XElement entry = collection.Entries.ElementAt(index);
-        using (
-            BeginEdit(
-                collection.ItemType == typeof(Hardpoint)
-                    ? "Delete hardpoint"
-                    : "Delete starting setup entry"
-            )
-        )
+        using (BeginEdit("Delete starting setup entry"))
         {
             entry.Remove();
             if (collection.Name is "Overrides" or "Bonuses" && collection.Entries.Count == 0)
@@ -1377,6 +1442,16 @@ public sealed class ContentPackEditorProject : IDisposable
             );
         if (XNode.DeepEquals(scope.Element, replacement))
             return source;
+        if (scope.IsAuthoredDocument)
+        {
+            ContentPackEditorDocument document = source.Catalog.Document;
+            using (BeginEdit(document.DisplayName))
+            {
+                document.RestoreText(text);
+                catalogs = null;
+            }
+            return GetCatalogs().Single(catalog => catalog.Document == document).DocumentRecord;
+        }
         XDocument candidate = XDocument.Parse(source.Catalog.Document.Text);
         XElement owner = ContentEditorXmlScope.FindInCopy(source.Element, candidate);
         XElement target = ContentEditorXmlScope.FindInCopy(scope.Element, candidate);

@@ -978,13 +978,6 @@ public static class ContentPackLoader
                 pack.OfficerTraitsPath,
                 "OfficerTraits"
             );
-        TacticalCombatDefinition tacticalCombat = string.IsNullOrWhiteSpace(pack.TacticalCombatPath)
-            ? null
-            : DeserializeGameData<TacticalCombatDefinition>(
-                fileResolver,
-                pack.TacticalCombatPath,
-                "TacticalCombatDefinition"
-            );
         GameEvent[] gameEvents = DeserializeGameData<GameEvent[]>(
             fileResolver,
             pack.GameEventsPath,
@@ -1002,23 +995,30 @@ public static class ContentPackLoader
             pack.EncyclopediaEntriesPath,
             nameof(EncyclopediaEntries)
         );
-        FactionThemes themes = new();
-        foreach (
-            string path in ResolveThemePaths(
+        string[] themePaths = ResolveThemePaths(
                 pack,
                 factions,
                 path => ContentXmlOverrides.Load(fileResolver, _packAddressPrefix + path)
             )
+            .ToArray();
+        FactionThemes themes = LoadFactionThemes(presentationResolver, themePaths);
+        FactionTheme neutral = themes.Single(theme =>
+            FactionThemes.IsNeutral(theme.FactionInstanceID)
+        );
+        SpaceCombatPresentation spaceCombatPresentation = string.IsNullOrWhiteSpace(
+            neutral.SpaceCombatPresentationPath
         )
-            themes.AddRange(
-                DeserializeGameData<FactionThemes>(
-                    presentationResolver,
-                    path,
-                    nameof(FactionThemes)
-                )
+            ? null
+            : DeserializeGameData<SpaceCombatPresentation>(
+                presentationResolver,
+                neutral.SpaceCombatPresentationPath,
+                nameof(SpaceCombatPresentation)
             );
-        if (themes.Count(theme => FactionThemes.IsNeutral(theme.FactionInstanceID)) != 1)
-            throw new InvalidDataException("A game pack must define exactly one Neutral theme.");
+        // Cue selection participates in the synchronized encounter's random stream.
+        FactionThemes gameplayThemes = ReferenceEquals(fileResolver, presentationResolver)
+            ? themes
+            : LoadFactionThemes(fileResolver, themePaths);
+        SpaceCombatAudio spaceCombatAudio = LoadSpaceCombatAudio(fileResolver, gameplayThemes);
 
         List<Faction> factionData = new List<Faction>();
         List<CapitalShip> capitalShips = new List<CapitalShip>();
@@ -1084,8 +1084,71 @@ public static class ContentPackLoader
             encyclopediaEntries,
             themes,
             officerTraits,
-            tacticalCombat
+            spaceCombatAudio,
+            spaceCombatPresentation
         );
+    }
+
+    /// <summary>
+    /// Composes and validates the declared faction themes for a content layer.
+    /// </summary>
+    /// <param name="resolver">The layer used to compose theme overrides.</param>
+    /// <param name="themePaths">The pack-relative theme addresses in declared order.</param>
+    /// <returns>The composed Neutral and faction themes.</returns>
+    private static FactionThemes LoadFactionThemes(
+        ContentFileResolver resolver,
+        IEnumerable<string> themePaths
+    )
+    {
+        FactionThemes themes = new();
+        foreach (string path in themePaths)
+            themes.AddRange(
+                DeserializeGameData<FactionThemes>(resolver, path, nameof(FactionThemes))
+            );
+        if (themes.Count(theme => FactionThemes.IsNeutral(theme.FactionInstanceID)) != 1)
+            throw new InvalidDataException("A game pack must define exactly one Neutral theme.");
+        return themes;
+    }
+
+    /// <summary>
+    /// Loads the shared sounds and faction voice entries in each bank's authored order.
+    /// </summary>
+    /// <param name="resolver">The shared gameplay content resolver.</param>
+    /// <param name="themes">The shared faction themes that declare the sound and voice banks.</param>
+    /// <returns>The composed sound and cue banks.</returns>
+    private static SpaceCombatAudio LoadSpaceCombatAudio(
+        ContentFileResolver resolver,
+        FactionThemes themes
+    )
+    {
+        FactionTheme neutral = themes.Single(theme =>
+            FactionThemes.IsNeutral(theme.FactionInstanceID)
+        );
+        SpaceCombatAudio audio = string.IsNullOrWhiteSpace(neutral.SpaceCombatAudioPath)
+            ? new()
+            : DeserializeGameData<SpaceCombatAudio>(
+                resolver,
+                neutral.SpaceCombatAudioPath,
+                nameof(SpaceCombatAudio)
+            );
+        foreach (FactionTheme theme in themes)
+        {
+            if (string.IsNullOrWhiteSpace(theme.SpaceCombatVoicePath))
+                continue;
+
+            TacticalCombatNotificationDefinition[] voices =
+                DeserializeGameData<TacticalCombatNotificationDefinition[]>(
+                    resolver,
+                    theme.SpaceCombatVoicePath,
+                    "SpaceCombatVoices"
+                );
+            foreach (TacticalCombatNotificationDefinition voice in voices)
+            {
+                voice.FactionInstanceID = theme.FactionInstanceID;
+                audio.Notifications.Add(voice);
+            }
+        }
+        return audio;
     }
 
     /// <summary>

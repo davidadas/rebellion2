@@ -4,6 +4,7 @@ using System.Linq;
 using Rebellion.Game;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Missions;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.SceneGraph;
@@ -683,7 +684,10 @@ internal sealed class StrategyStatusInfoBuilder
             )
         );
         info.Rows.Add(
-            new StrategyStatusRow("Tractor Beam Power:", capitalShip.TractorBeamPower.ToString())
+            new StrategyStatusRow(
+                "Tractor Beam Power:",
+                ShipEquipment.GetTractorPower(capitalShip.GetComponents()).ToString()
+            )
         );
         info.Rows.Add(
             new StrategyStatusRow("Sub-Light Engine Rating:", capitalShip.SublightSpeed.ToString())

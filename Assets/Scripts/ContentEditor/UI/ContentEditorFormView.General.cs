@@ -19,93 +19,6 @@ public sealed partial class ContentEditorFormView
     private bool refreshHardpointPreview;
 
     /// <summary>
-    /// Presents a capital ship's general settings in the same cards as its artwork.
-    /// </summary>
-    /// <param name="fields">The ship's editable general settings.</param>
-    private void RenderCapitalShipGeneral(ContentPackEditorField[] fields)
-    {
-        float width = fieldScroll.ScrollArea.ViewportWidth;
-        int top = 6;
-        int cardIndex = 0;
-        int fieldIndex = 0;
-        int labelIndex = 0;
-        foreach (
-            IGrouping<string, ContentPackEditorField> group in fields
-                .OrderBy(ContentEditorInspectorLayout.GetOrder)
-                .GroupBy(ContentPackEditorFieldMetadata.GetInspectorGroup)
-        )
-        {
-            int y = BeginInspectorCard(ref cardIndex, "InspectorCard-" + group.Key, top, width);
-            GetInspectorContentBounds(width, out float left, out float contentWidth);
-            y += PlaceLabel(group.Key, labelIndex++, left, y, contentWidth, true);
-            y =
-                group.Key == "Identity"
-                    ? PlaceShipIdentity(
-                        group,
-                        left,
-                        y,
-                        contentWidth,
-                        ref fieldIndex,
-                        ref labelIndex
-                    )
-                    : PlaceInspectorRows(
-                        group,
-                        left,
-                        y,
-                        contentWidth,
-                        ref fieldIndex,
-                        ref labelIndex
-                    );
-            top = CompleteInspectorCard(top, y);
-        }
-        fieldScroll.SetContentHeight(top, !reflowingFields);
-    }
-
-    /// <summary>
-    /// Keeps the name and ID together and places the portrait beside them when it fits.
-    /// </summary>
-    private int PlaceShipIdentity(
-        IEnumerable<ContentPackEditorField> fields,
-        float left,
-        int top,
-        float width,
-        ref int fieldIndex,
-        ref int labelIndex
-    )
-    {
-        const int previewWidth = 224;
-        const int gap = 20;
-        int sidePreviewHeight =
-            width >= 660
-                ? PlaceShipIdentityImage(left + width - previewWidth, top, previewWidth)
-                : 0;
-        float fieldWidth = sidePreviewHeight > 0 ? width - previewWidth - gap : width;
-        int y = PlaceInspectorRows(
-            fields.OrderBy(field =>
-                field.MemberName switch
-                {
-                    "DisplayName" => 0,
-                    "TypeID" => 1,
-                    _ => 2,
-                }
-            ),
-            left,
-            top,
-            fieldWidth,
-            ref fieldIndex,
-            ref labelIndex
-        );
-        if (width < 660)
-            return y + PlaceShipIdentityImage(left, y, Mathf.Min(previewWidth, width));
-        return Mathf.Max(y, top + sidePreviewHeight);
-    }
-
-    private int PlaceShipIdentityImage(float left, int y, float width) =>
-        string.IsNullOrWhiteSpace(selectedRecord.ImageAddress)
-            ? 0
-            : RenderPreview(selectedRecord.ImageAddress, width, 112, left, y);
-
-    /// <summary>
     /// Measures the viewer from the window size before applying the editor's content zoom.
     /// </summary>
     private (RectInt Bounds, Vector2 Inset) MeasureHardpointViewer()
@@ -171,16 +84,7 @@ public sealed partial class ContentEditorFormView
     /// </summary>
     private void RenderHardpoints(bool resetScroll)
     {
-        ContentPackEditorCollection collection = project.GetCollection(
-            selectedRecord,
-            selectedRecord.Element,
-            ContentEditorContentSections.HardpointsSection
-        );
-        var mounts = collection
-            .Entries.Select(element =>
-                (Element: element, Component: ContentEditorContentSections.ReadHardpoint(element))
-            )
-            .ToArray();
+        var mounts = ContentEditorContentSections.ReadShipHardpoints(selectedRecord);
         int selection = Array.FindIndex(mounts, mount => mount.Element == selectedHardpoint);
         if (selection < 0 && mounts.Length > 0)
             selection = 0;
@@ -199,9 +103,9 @@ public sealed partial class ContentEditorFormView
         int viewerBottom = RenderModelCard(GetModelFields(), modelBounds, editingHardpoints: true);
         string battlefieldBackground = catalogs
             .FirstOrDefault(catalog =>
-                catalog.DocumentRecord.Kind == nameof(TacticalCombatDefinition)
+                catalog.DocumentRecord.Kind == nameof(SpaceCombatPresentation)
             )
-            ?.DocumentRecord.Element.Element(nameof(TacticalCombatDefinition.BackgroundImagePath))
+            ?.DocumentRecord.Element.Element(nameof(SpaceCombatPresentation.BackgroundImagePath))
             ?.Value;
         modelPreview.SetCombatMapBackground(
             string.IsNullOrWhiteSpace(battlefieldBackground)
@@ -214,6 +118,9 @@ public sealed partial class ContentEditorFormView
         float width = fieldScroll.ScrollArea.ViewportWidth;
 
         ContentPackEditorRecord record = selectedRecord;
+        XElement[] groups =
+            record.ShipHardpointLayout?.Elements("HardpointGroup").ToArray()
+            ?? Array.Empty<XElement>();
         int cardIndex = 0;
         int titleTop = docked ? 6 : viewerBottom + 8;
         int controlsTop = BeginInspectorCard(ref cardIndex, "HardpointSelection", titleTop, width);
@@ -227,14 +134,16 @@ public sealed partial class ContentEditorFormView
                 .Select(
                     (mount, index) =>
                     {
-                        WeaponData weapon = mount.Component.Weapon;
                         string name = ContentPackEditorField.FormatName(
-                            weapon.WeaponType.ToString()
+                            (
+                                mount.Component.Weapon?.WeaponType ?? HardpointWeaponType.None
+                            ).ToString()
                         );
-                        string battery = weapon.FiresIndependently
-                            ? "Independent"
-                            : mount.Component.BatteryArc.ToString();
-                        return $"{index + 1}. {name} · {battery}";
+                        int group = Array.IndexOf(groups, mount.Element.Parent);
+                        string label = $"{index + 1}. {name}";
+                        return group < 0
+                            ? $"{label} (Independent)"
+                            : $"{label} (Group {group + 1})";
                     }
                 )
                 .ToArray(),
@@ -253,8 +162,12 @@ public sealed partial class ContentEditorFormView
         };
         mountsView.RemoveRequested += () =>
         {
-            if (selection >= 0 && Commit())
-                CollectionRemoveRequested?.Invoke(collection, selection);
+            if (selection < 0 || !Commit())
+                return;
+            project.RemoveHardpoint(record, mounts[selection].Element);
+            selectedHardpoint = null;
+            Refresh();
+            PresentationChanged?.Invoke();
         };
 
         if (firingArcMount != selectedHardpoint)
@@ -265,12 +178,45 @@ public sealed partial class ContentEditorFormView
             SelectPreviewMount,
             MovePreviewMount
         );
-        int top = CompleteInspectorCard(titleTop, controlsTop + 78);
+        int pickerBottom = controlsTop + 78;
         XElement arcMount = selectedHardpoint;
+        if (arcMount != null)
+        {
+            int selectedGroup = Array.IndexOf(groups, arcMount.Parent) + 1;
+            string[] groupOptions = new[] { "Independent" }
+                .Concat(groups.Select((_, index) => $"Group {index + 1}"))
+                .Append("New firing group")
+                .ToArray();
+            CollectionEditorView groupView = PlaceCollectionEditor(
+                1,
+                pickerBottom,
+                pickerWidth,
+                "Firing group",
+                groupOptions,
+                selectedGroup,
+                left: pickerLeft,
+                compact: true
+            );
+            groupView.Selected += index =>
+            {
+                if (!Commit())
+                    return;
+                bool newGroup = index == groupOptions.Length - 1;
+                project.SetHardpointGroup(
+                    record,
+                    arcMount,
+                    groups.ElementAtOrDefault(index - 1),
+                    newGroup
+                );
+                Refresh();
+                PresentationChanged?.Invoke();
+            };
+            pickerBottom += 42;
+        }
+        int top = CompleteInspectorCard(titleTop, pickerBottom);
         if (
             arcMount != null
-            && selectedMount.Weapon.WeaponType
-                is not (HardpointWeaponType.None or HardpointWeaponType.TractorBeam)
+            && selectedMount.Weapon is { WeaponType: not HardpointWeaponType.None }
         )
         {
             int arcTop = BeginInspectorCard(ref cardIndex, "FiringArcsCard", top, width);
@@ -313,7 +259,7 @@ public sealed partial class ContentEditorFormView
                 ContentEditorContentSections.HardpointFields(
                     selectedRecord,
                     selectedHardpoint,
-                    selectedMount.Weapon
+                    selectedMount
                 ),
                 left,
                 y,
@@ -332,13 +278,18 @@ public sealed partial class ContentEditorFormView
         {
             if (record != selectedRecord)
                 return;
-            XElement entry = ContentEditorUnitFactory.CreateHardpoint(
-                selectedMount?.BatteryArc ?? TacticalWeaponArc.Forward,
-                selectedMount?.Weapon.FiresIndependently == true,
+            XElement group =
+                selectedHardpoint?.Parent is { } parent && parent.Name == "HardpointGroup"
+                    ? parent
+                    : null;
+            selectedHardpoint = project.AddHardpoint(
+                record,
+                group,
+                selectedMount?.FacingDegrees ?? 0,
                 position
             );
-            selectedHardpoint = entry;
-            CollectionAddRequested?.Invoke(collection, entry);
+            Refresh();
+            PresentationChanged?.Invoke();
         }
 
         bool SelectMarker(int marker, bool refresh = true)
@@ -354,7 +305,7 @@ public sealed partial class ContentEditorFormView
 
     internal (int Index, ContentEditorModelPreview.ViewState? View) HardpointSelection =>
         (
-            selectedHardpoint?.ElementsBeforeSelf().Count() ?? -1,
+            selectedRecord?.GetShipHardpoints().ToList().IndexOf(selectedHardpoint) ?? -1,
             hardpointViewToRestore ?? modelPreview?.CurrentView
         );
 
@@ -367,13 +318,7 @@ public sealed partial class ContentEditorFormView
     {
         if (selectedRecord == null)
             return;
-        selectedHardpoint = project
-            .GetCollection(
-                selectedRecord,
-                selectedRecord.Element,
-                ContentEditorContentSections.HardpointsSection
-            )
-            .Entries.ElementAtOrDefault(selection.Index);
+        selectedHardpoint = selectedRecord.GetShipHardpoints().ElementAtOrDefault(selection.Index);
         hardpointViewToRestore = selection.View;
     }
 
