@@ -827,13 +827,6 @@ internal static class ContentPackEditorFieldMetadata
             member.Contains("Weapon", StringComparison.Ordinal)
             || member.Contains("Attack", StringComparison.Ordinal)
             || member.Contains("Bombard", StringComparison.Ordinal)
-            || member
-                is "LaserCannon"
-                    or "IonCannon"
-                    or "Torpedoes"
-                    or "LaserRange"
-                    or "IonRange"
-                    or "TorpedoRange"
         )
             return "Weapons";
         if (

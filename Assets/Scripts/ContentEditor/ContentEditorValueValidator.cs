@@ -45,10 +45,8 @@ internal static class ContentEditorValueValidator
                 owner == typeof(TractorBeam)
                 && member is nameof(TractorBeam.Power) or nameof(TractorBeam.Range)
             )
-            || (
-                owner == typeof(CapitalShip)
-                && member is "StarfighterCapacity" or "RegimentCapacity"
-            )
+            || (owner == typeof(CapitalShip) && member == nameof(CapitalShip.RegimentCapacity))
+            || (owner == typeof(StarfighterBay) && member == nameof(StarfighterBay.Capacity))
         )
             RequireRange(field, number, 0, int.MaxValue);
         if (owner == typeof(Officer))

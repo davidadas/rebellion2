@@ -890,6 +890,8 @@ namespace Rebellion.Tactical
             for (int index = 0; index < 4; index++)
             {
                 var arc = (TacticalWeaponArc)index;
+                if (!unit.BatteryCoversFacing(battery, arc))
+                    continue;
                 var participating = new List<int>();
                 double charge = GetAimedBatteryStrength(
                     unit,

@@ -330,7 +330,12 @@ namespace Rebellion.Tests.Tactical
 
             TacticalCombatSession session = CreateSession(source, target);
             CombatUnit shooter = session.GetUnit("a");
-            Assert.AreEqual(2, shooter.BatteryCount);
+            Assert.AreEqual(
+                2,
+                Enumerable
+                    .Range(0, shooter.BatteryCount)
+                    .Count(index => shooter.GetBatteryCapacity(index) > 0)
+            );
             Assert.AreEqual(8, shooter.GetBatteryCharge(0));
             Assert.AreEqual(5, shooter.GetBatteryCharge(1));
 

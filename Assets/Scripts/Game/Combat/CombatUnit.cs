@@ -71,7 +71,9 @@ namespace Rebellion.Game.Combat
         [PersistableObject]
         private sealed class Battery
         {
-            internal List<Hardpoint> Mounts { get; set; }
+            internal IReadOnlyList<Hardpoint> Mounts { get; set; }
+            internal TacticalWeaponArc Facing { get; set; }
+            internal int FacingMask { get; set; }
             public float Charge { get; set; }
             public bool Ready { get; set; }
         }
@@ -508,29 +510,43 @@ namespace Rebellion.Game.Combat
                 poweredGroups.Add(0, mounts);
             }
 
-            // The original tie breaker visits facings clockwise. OrderBy retains the authored
-            // order of groups sharing a facing.
-            List<Hardpoint>[] groups = poweredGroups
-                .OrderBy(group => group.Value[0].BatteryArc)
-                .ThenBy(group => group.Key)
-                .Select(group => group.Value)
-                .ToArray();
+            var groups =
+                new List<(TacticalWeaponArc Facing, IReadOnlyList<Hardpoint> Mounts, int Mask)>();
+            int coveredFacings = 0;
+            foreach (var group in poweredGroups.OrderBy(group => group.Key))
+            {
+                TacticalWeaponArc facing = group.Value[0].BatteryArc;
+                int mask = 0;
+                foreach (Hardpoint mount in group.Value)
+                    mask |= 1 << (int)mount.BatteryArc;
+                RequiresPerMountBatteryAim |=
+                    (coveredFacings & mask) != 0 || mask != 1 << (int)facing;
+                coveredFacings |= mask;
+                groups.Add((facing, group.Value, mask));
+            }
+
+            // Ion disruption can discharge an empty facing. Its recovery still participates in
+            // the fire-control readiness check and keeps the battle's firing draws in order.
+            for (int arc = 0; arc < 4; arc++)
+                if ((coveredFacings & (1 << arc)) == 0)
+                    groups.Add(((TacticalWeaponArc)arc, Array.Empty<Hardpoint>(), 1 << arc));
+
+            var ordered = groups.OrderBy(group => group.Facing).ToArray();
             if (_batteries == null)
-                _batteries = groups.Select(mounts => new Battery { Mounts = mounts }).ToList();
-            else if (_batteries.Count != groups.Length)
+                _batteries = ordered.Select(_ => new Battery()).ToList();
+            else if (_batteries.Count != ordered.Length)
                 throw new InvalidDataException(
                     $"Battery state for '{InstanceID}' does not match its equipment."
                 );
 
-            int usedFacings = 0;
-            for (int index = 0; index < groups.Length; index++)
+            for (int index = 0; index < ordered.Length; index++)
             {
-                _batteries[index].Mounts = groups[index];
-                int facing = 1 << (int)groups[index][0].BatteryArc;
-                RequiresPerMountBatteryAim |=
-                    (usedFacings & facing) != 0
-                    || groups[index].Any(mount => mount.BatteryArc != groups[index][0].BatteryArc);
-                usedFacings |= facing;
+                (TacticalWeaponArc facing, IReadOnlyList<Hardpoint> mounts, int mask) = ordered[
+                    index
+                ];
+                _batteries[index].Facing = facing;
+                _batteries[index].Mounts = mounts;
+                _batteries[index].FacingMask = mask;
             }
             foreach (int index in _batteryRechargeOrder)
                 if ((uint)index >= (uint)_batteries.Count)
@@ -560,8 +576,10 @@ namespace Rebellion.Game.Combat
         internal IReadOnlyList<Hardpoint> GetBatteryMounts(int battery) =>
             _batteries[battery].Mounts;
 
-        internal TacticalWeaponArc GetBatteryFacing(int battery) =>
-            GetBatteryMounts(battery)[0].BatteryArc;
+        internal TacticalWeaponArc GetBatteryFacing(int battery) => _batteries[battery].Facing;
+
+        internal bool BatteryCoversFacing(int battery, TacticalWeaponArc arc) =>
+            (_batteries[battery].FacingMask & (1 << (int)arc)) != 0;
 
         internal bool IsBatteryReady(int battery) => _batteries[battery].Ready;
 
@@ -813,7 +831,7 @@ namespace Rebellion.Game.Combat
         public void ClearBattery(TacticalWeaponArc arc)
         {
             for (int index = 0; index < BatteryCount; index++)
-                if (GetBatteryFacing(index) == arc)
+                if (BatteryCoversFacing(index, arc))
                     ClearBattery(index);
         }
 

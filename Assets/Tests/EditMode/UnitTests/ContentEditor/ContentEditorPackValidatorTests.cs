@@ -311,7 +311,6 @@ namespace Rebellion.Tests.ContentEditor
         [TestCase("Regiment", "MaintenanceCost", -1)]
         [TestCase("SpecialForce", "MaintenanceCost", -1)]
         [TestCase("Building", "ProcessRate", -1)]
-        [TestCase("CapitalShip", "StarfighterCapacity", -1)]
         [TestCase("CapitalShip", "RegimentCapacity", -1)]
         [TestCase("Officer", "JediProbability", -1)]
         [TestCase("Officer", "JediProbability", 101)]
@@ -341,7 +340,6 @@ namespace Rebellion.Tests.ContentEditor
         [TestCase("Building", "MaintenanceCost", 0)]
         [TestCase("Building", "ProcessRate", 0)]
         [TestCase("CapitalShip", "RegimentCapacity", 0)]
-        [TestCase("CapitalShip", "StarfighterCapacity", 0)]
         [TestCase("Officer", "JediProbability", 0)]
         [TestCase("Officer", "JediProbability", 100)]
         [TestCase("Officer", "ForceValue", -32768)]
@@ -362,6 +360,28 @@ namespace Rebellion.Tests.ContentEditor
             project.SetField(field, value.ToString(CultureInfo.InvariantCulture));
 
             Assert.AreEqual(value.ToString(CultureInfo.InvariantCulture), field.Value);
+        }
+
+        [TestCase(-1)]
+        [TestCase(0)]
+        public void SetField_StarfighterBayCapacity_UsesTheInstalledComponent(int value)
+        {
+            ContentPackEditorProject project = CreateLoadableProject();
+            ContentPackEditorField field = Records(project)
+                .First(item => item.Kind == "CapitalShip")
+                .GetFields()
+                .First(candidate =>
+                    candidate.MemberName == "Capacity"
+                    && candidate.Container?.Name == "StarfighterBay"
+                );
+            string authored = value.ToString(CultureInfo.InvariantCulture);
+            if (value < 0)
+                Assert.Throws<ArgumentException>(() => project.SetField(field, authored));
+            else
+            {
+                project.SetField(field, authored);
+                Assert.AreEqual(authored, field.Value);
+            }
         }
 
         [Test]
