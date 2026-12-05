@@ -44,6 +44,20 @@ namespace Rebellion.SceneGraph
             );
 
         /// <summary>
+        /// Draws travel behind the officer portrait and injury and capture above it.
+        /// </summary>
+        public static IReadOnlyList<GameplayArtworkLayer> OfficerDefault { get; } =
+            Array.AsReadOnly(
+                new[]
+                {
+                    GameplayArtworkLayer.Travel,
+                    GameplayArtworkLayer.Entity,
+                    GameplayArtworkLayer.Damage,
+                    GameplayArtworkLayer.Captured,
+                }
+            );
+
+        /// <summary>
         /// Resolves a back-to-front stack, retaining the established order for omitted entries.
         /// </summary>
         /// <param name="configured">The optional order authored for this unit.</param>
@@ -66,10 +80,14 @@ namespace Rebellion.SceneGraph
         {
             fallback ??= _default;
             if (
-                configured == null
-                && (ReferenceEquals(fallback, _default) || ReferenceEquals(fallback, ShipDefault))
+                (configured ?? fallback) is IReadOnlyList<GameplayArtworkLayer> preset
+                && (
+                    ReferenceEquals(preset, _default)
+                    || ReferenceEquals(preset, ShipDefault)
+                    || ReferenceEquals(preset, OfficerDefault)
+                )
             )
-                return fallback;
+                return preset;
             var result = new List<GameplayArtworkLayer>(4);
             if (configured != null)
                 foreach (GameplayArtworkLayer layer in configured)

@@ -7195,8 +7195,8 @@ namespace Rebellion.Tests.ContentEditor.UI
                     transit.transform.GetSiblingIndex()
                 );
                 Assert.Less(
-                    entity.transform.GetSiblingIndex(),
-                    transit.transform.GetSiblingIndex()
+                    transit.transform.GetSiblingIndex(),
+                    entity.transform.GetSiblingIndex()
                 );
             }
             else
@@ -7256,7 +7256,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.AreEqual(frameBounds.height, transitBounds.height);
             Assert.That(transitBounds.center.x, Is.EqualTo(frameBounds.center.x).Within(0.5f));
             Assert.That(transitBounds.center.y, Is.EqualTo(frameBounds.center.y).Within(0.5f));
-            Assert.Greater(transit.transform.GetSiblingIndex(), entity.transform.GetSiblingIndex());
+            Assert.Less(transit.transform.GetSiblingIndex(), entity.transform.GetSiblingIndex());
             if (showBackground)
             {
                 RawImage background = images.Single(image => image.name == prefix + "Background");
@@ -7270,6 +7270,31 @@ namespace Rebellion.Tests.ContentEditor.UI
             }
             else
                 Assert.IsFalse(images.Any(image => image.name == prefix + "Background"));
+        }
+
+        [Test]
+        public void Render_OfficerTravelImageReplaced_PreservesAuthoredForegroundOrder()
+        {
+            ContentPackEditorRecord unit = GetArtworkUnit("Officer");
+            ContentPackEditorField travel = unit.GetField("InTransitSmallImagePath");
+            project.SetField(travel, unit.GetField("DisplayImagePath").Value);
+            project.SetFieldValues(
+                unit.GetField("ArtworkLayerOrder"),
+                new[] { "Entity", "Travel", "Damage", "Captured" }
+            );
+            SelectRecord(unit);
+            RenderSection("Artwork");
+            project.SetField(travel, unit.GetField("SmallDisplayImagePath").Value);
+            RenderForm();
+
+            const string prefix = "ArticleImageTemplate-State-In-transit-";
+            RawImage[] images = view.GetComponentsInChildren<RawImage>();
+            RawImage transit = images.Single(image => image.name == prefix + "Transit");
+            RawImage portrait = images.Single(image => image.name == prefix + "Entity");
+            Assert.Greater(
+                transit.transform.GetSiblingIndex(),
+                portrait.transform.GetSiblingIndex()
+            );
         }
 
         [TestCase(false)]
