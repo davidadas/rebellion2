@@ -44,7 +44,8 @@ internal sealed class ContentPackEditorSaveRecovery
                 document => new ContentEditorAssetChange(
                     project,
                     document.TargetPath,
-                    DirectoryPath
+                    DirectoryPath,
+                    projectFolder: document.IsModManifest
                 )
             );
             new XElement(

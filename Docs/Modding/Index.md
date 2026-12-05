@@ -325,6 +325,7 @@ stored in the operating system's credential store, never in the project or expor
 libsecret and a running Secret Service. Click the connection link after restarting to reconnect.
 
 Select **Review release**, then **Publish release**. Every update needs a new project version.
+Edit a mod's name and version under **File > Mod settings > Name and version**, then save.
 If submission times out, check the package's Thunderstore page before retrying.
 
 ### Sharing an add-on mod
