@@ -400,7 +400,10 @@ namespace Rebellion.Game.Units
         {
             double strength = 0;
             foreach (Hardpoint mount in _hardpoints)
-                if (mount.Weapon is { } weapon && weapon.WeaponType == type)
+                if (
+                    mount is { IsOperational: true, Weapon: { } weapon }
+                    && weapon.WeaponType == type
+                )
                     strength += weapon.VolleyDamage;
             return (int)strength;
         }
@@ -414,7 +417,10 @@ namespace Rebellion.Game.Units
         {
             int range = 0;
             foreach (Hardpoint mount in _hardpoints)
-                if (mount.Weapon is { } weapon && weapon.WeaponType == type)
+                if (
+                    mount is { IsOperational: true, Weapon: { } weapon }
+                    && weapon.WeaponType == type
+                )
                     range = Math.Max(range, (int)weapon.Range);
             return range;
         }

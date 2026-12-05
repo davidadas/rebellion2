@@ -12,6 +12,7 @@ using Rebellion.Gameplay;
 using Rebellion.Tactical;
 using Rebellion.Tactical.Synchronization;
 using Rebellion.UI;
+using Rebellion.UI.SceneUI.TacticalCombat;
 using Rebellion.Util.Random;
 using TacticalCombatPlanner = global::Rebellion.AI.Tactical.TacticalCombatPlanner;
 
@@ -300,6 +301,50 @@ namespace Rebellion.Tests.Tactical
             Assert.AreEqual(1500, shots[0][2] - shots[0][1]);
             Assert.AreEqual(1250, shots[2][2] - shots[2][1]);
             Assert.AreEqual(1000 - 2 * shots.Sum(mount => mount.Count), session.GetUnit("b").Hull);
+        }
+
+        [Test]
+        public void Advance_MixedHardpointGroup_WaitsForChargeAndCooldown()
+        {
+            CapitalShip source = CreateShip("a", 1000, 0);
+            CapitalShip target = CreateShip("b", 1000, 0);
+            source.SublightSpeed = target.SublightSpeed = 0;
+            source.WeaponRecharge = 0;
+            source.GetHardpoints().Clear();
+            foreach (double? cooldown in new double?[] { null, 1, 1 })
+                source
+                    .GetHardpoints()
+                    .Add(
+                        new Hardpoint
+                        {
+                            GroupID = "linked",
+                            Health = 10,
+                            CurrentHealth = source.GetHardpoints().Count == 2 ? 0 : null,
+                            Weapon = new WeaponData
+                            {
+                                WeaponType = HardpointWeaponType.Turbolaser,
+                                Range = 100,
+                                RandomCooldownSeconds = cooldown.HasValue
+                                    ? new CooldownRange { Min = cooldown }
+                                    : null,
+                                Projectile = new ProjectileData
+                                {
+                                    Damage = 2,
+                                    DeliveryMode = WeaponDeliveryMode.Hitscan,
+                                },
+                            },
+                        }
+                    );
+
+            TacticalCombatSession session = CreateSession(source, target);
+            List<(int? Mount, int Time)> shots = new();
+            int elapsed = 0;
+            session.ShotFired += shot => shots.Add((shot.HardpointIndex, elapsed));
+            for (elapsed = 5; elapsed <= 6000; elapsed += 5)
+                session.Advance(5);
+
+            CollectionAssert.AreEqual(new int?[] { 0, 1 }, shots.Select(shot => shot.Mount));
+            Assert.AreEqual(shots[0].Time, shots[1].Time);
         }
 
         [Test]
@@ -3693,7 +3738,7 @@ namespace Rebellion.Tests.Tactical
                 1
             );
             enemy.Position = new Vector3(0, 0, 40);
-            return new TacticalCombatSession(
+            TacticalCombatSession session = new(
                 new[] { enemy, station, carrier, fighter },
                 new[]
                 {
@@ -3708,6 +3753,8 @@ namespace Rebellion.Tests.Tactical
                 new SystemRandomProvider(42),
                 TacticalCombatPlanner.Attach
             );
+            TacticalCombatBriefingSequence.Attach(session);
+            return session;
         }
 
         /// <summary>
@@ -3764,7 +3811,7 @@ namespace Rebellion.Tests.Tactical
                     TacticalCombatDeployment.CreateUnit(secondSource, CombatSide.Defender, 1000001)
                 );
             }
-            return new TacticalCombatSession(
+            TacticalCombatSession session = new(
                 units,
                 Array.Empty<TacticalCombatGroup>(),
                 CreateSide(CombatSide.Attacker, 1 - fighterFaction, Vector3.UnitZ, true),
@@ -3775,6 +3822,8 @@ namespace Rebellion.Tests.Tactical
                 TacticalCombatPlanner.Attach,
                 presentationClock: () => 0
             );
+            TacticalCombatBriefingSequence.Attach(session);
+            return session;
         }
 
         /// <summary>
@@ -3914,7 +3963,7 @@ namespace Rebellion.Tests.Tactical
             TacticalCombatGroup secondGroup = new(2, new[] { second }, -Vector3.UnitZ);
             firstGroup.SetTarget(second);
             secondGroup.SetTarget(first);
-            return new TacticalCombatSession(
+            TacticalCombatSession session = new(
                 new[] { first, second },
                 new[] { firstGroup, secondGroup },
                 new TacticalCombatSide(
@@ -3951,6 +4000,8 @@ namespace Rebellion.Tests.Tactical
                 presentationClock: () => 0,
                 personnelHostInstanceIDs: personnelHostInstanceIDs
             );
+            TacticalCombatBriefingSequence.Attach(session);
+            return session;
         }
 
         /// <summary>
@@ -3997,7 +4048,7 @@ namespace Rebellion.Tests.Tactical
                 CombatSide.Defender,
                 1000001
             );
-            return new TacticalCombatSession(
+            TacticalCombatSession session = new(
                 new[] { first, second, fighter, enemy },
                 new[]
                 {
@@ -4017,6 +4068,8 @@ namespace Rebellion.Tests.Tactical
                 TacticalCombatPlanner.Attach,
                 definition == null ? null : definition.GetCombatCues
             );
+            TacticalCombatBriefingSequence.Attach(session);
+            return session;
         }
 
         /// <summary>

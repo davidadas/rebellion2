@@ -19,6 +19,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
     public sealed partial class TacticalCombatController : IDisposable
     {
         private readonly TacticalCombatSession _session;
+        private readonly Action _detachBriefing;
         private readonly TacticalCombatView _view;
         private readonly Action<TacticalCombatSession> _complete;
         private readonly CancellationTokenSource _cancellation;
@@ -102,6 +103,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             view.Renderer.ArrivalPresentationChanged += HandleArrivalStrobe;
             session.ShotFired += HandleShot;
             session.Audio.Playback = PlayNotification;
+            _detachBriefing = TacticalCombatBriefingSequence.Attach(session);
             session.ImpactApplied += HandleImpact;
             session.DestructionEffectRequested += HandleDestructionEffect;
             session.SuperlaserFired += HandleSuperlaser;
@@ -282,6 +284,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             _view.Renderer.ArrivalPresentationChanged -= HandleArrivalStrobe;
             _session.ShotFired -= HandleShot;
             _session.Audio.Playback = null;
+            _detachBriefing();
             _session.Selection.Dispose();
             _session.Audio.Dispose();
             _session.ImpactApplied -= HandleImpact;

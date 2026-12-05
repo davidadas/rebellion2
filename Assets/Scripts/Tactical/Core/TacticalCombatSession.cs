@@ -60,7 +60,6 @@ namespace Rebellion.Tactical
         private TacticalCombatScheduler _scheduler;
         private double _elapsedFrameClock;
         private bool _usesFrameClock;
-        private readonly TacticalCombatBriefingSequence _briefing;
         private readonly TacticalCombatEnding _ending = new();
         private bool _completionStarted;
         private ITacticalCombatEntry _arrival;
@@ -80,6 +79,12 @@ namespace Rebellion.Tactical
         public float BattleDepth { get; }
         public TacticalCombatNavigation Navigation { get; }
         public TacticalCombatAudio Audio { get; }
+        internal event Action<
+            float,
+            TacticalCombatBattleStation.AttackReadiness
+        > BriefingFrameAdvanced;
+        internal Func<ActiveBattle.BriefingState> CaptureBriefingState { private get; set; }
+        internal ActiveBattle.BriefingState RestoredBriefing => _battle?.Resume?.Briefing;
         public TacticalCombatSelection Selection { get; }
         internal TacticalCombatTargeting Targeting => _targeting;
         public int SystemTime =>
@@ -391,10 +396,6 @@ namespace Rebellion.Tactical
             _spatial = new TacticalCombatSpatialIndex(this._units);
             _targeting = new TacticalCombatTargeting(this);
             Selection = new TacticalCombatSelection(this);
-            _briefing = new TacticalCombatBriefingSequence(
-                GetSide(PlayerSide).FactionIndex,
-                messageID => EnqueueFactionNotification(PlayerSide, messageID)
-            );
             _fireControl.ShotRequested += RequestShot;
             _fireControl.TractorTargetRequested += RequestTractorTarget;
             if (WasRestored)

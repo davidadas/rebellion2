@@ -12,6 +12,7 @@ using Rebellion.Gameplay;
 using Rebellion.Multiplayer.Tactical;
 using Rebellion.Tactical;
 using Rebellion.Tactical.Synchronization;
+using Rebellion.UI.SceneUI.TacticalCombat;
 using Rebellion.Util.Random;
 using JsonUtility = global::UnityEngine.JsonUtility;
 using TacticalCombatPlanner = global::Rebellion.AI.Tactical.TacticalCombatPlanner;
@@ -943,6 +944,7 @@ namespace Rebellion.Tests.Tactical
                 additionalDefender
             );
             session.ConfigureSynchronizedAuthority();
+            TacticalCombatBriefingSequence.Attach(session);
             return session;
         }
 

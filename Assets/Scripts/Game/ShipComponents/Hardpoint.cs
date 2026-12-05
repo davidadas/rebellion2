@@ -80,17 +80,12 @@ namespace Rebellion.Game.ShipComponents
         /// </summary>
         internal string GroupID { get; set; }
 
-        internal bool HasAuthoredCooldown =>
-            Weapon?.RandomCooldownSeconds is { Min: not null } or { Max: not null };
-
-        internal bool GroupUsesCooldowns { get; set; }
-
         /// <summary>
-        /// Gets whether the mounted weapon fires on its own timer within the authored layout.
+        /// Indicates whether the mounted weapon uses its authored firing cooldown.
         /// </summary>
         [PersistableIgnore]
         public bool UsesTimedFire =>
-            (GroupID == null || GroupUsesCooldowns)
+            Weapon?.RandomCooldownSeconds is { Min: not null } or { Max: not null }
             && Weapon?.WeaponType
                 is HardpointWeaponType.LaserCannon
                     or HardpointWeaponType.Turbolaser
@@ -182,7 +177,6 @@ namespace Rebellion.Game.ShipComponents
                 Muzzles = Muzzles == null ? null : new List<string>(Muzzles),
                 Banks = Banks?.ConvertAll(bank => bank.CreateCopy()),
                 GroupID = GroupID,
-                GroupUsesCooldowns = GroupUsesCooldowns,
             };
             CopyComponentStateTo(copy);
             return copy;

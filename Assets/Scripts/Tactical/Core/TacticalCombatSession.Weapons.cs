@@ -56,7 +56,33 @@ namespace Rebellion.Tactical
                         (timer.Mount.GroupID, Single: timer.Mount.GroupID == null ? timer : null)
                     )
             )
-                _timedWeaponGroups.Add(new TimedWeaponGroup(unit, timers.ToArray()));
+                _timedWeaponGroups.Add(
+                    new TimedWeaponGroup(
+                        unit,
+                        timers.ToArray(),
+                        GetBatteryForGroup(unit, timers.Key.GroupID)
+                    )
+                );
+        }
+
+        /// <summary>
+        /// Locates the charge pool used by members of a group that also contains timed mounts.
+        /// </summary>
+        /// <param name="unit">The ship with the installed charge pools.</param>
+        /// <param name="groupID">The authored group ID.</param>
+        /// <returns>The pool index, when the group includes charge-powered mounts.</returns>
+        private static int? GetBatteryForGroup(CombatUnit unit, string groupID)
+        {
+            if (groupID == null)
+                return null;
+
+            for (int battery = 0; battery < unit.BatteryCount; battery++)
+            {
+                IReadOnlyList<Hardpoint> mounts = unit.GetBatteryMounts(battery);
+                if (mounts.Count > 0 && mounts[0].GroupID == groupID)
+                    return battery;
+            }
+            return null;
         }
 
         /// <summary>
@@ -71,12 +97,19 @@ namespace Rebellion.Tactical
                 CombatUnit unit = weapons.Unit;
                 if (!CanFireTimedWeapon(unit) || GetGroup(unit) is not TacticalCombatGroup group)
                     continue;
+                if (
+                    weapons.ChargePool is int battery
+                    && unit.GetBatteryCapacity(battery) > 0
+                    && !unit.IsBatteryReady(battery)
+                )
+                    continue;
 
                 double readyAt = 0;
                 foreach (CombatUnit.WeaponTimer timer in weapons.Timers)
-                    readyAt = timer.FiringBurst
-                        ? double.PositiveInfinity
-                        : Math.Max(readyAt, timer.ReadyAtMilliseconds);
+                    if (timer.Mount.IsOperational)
+                        readyAt = timer.FiringBurst
+                            ? double.PositiveInfinity
+                            : Math.Max(readyAt, timer.ReadyAtMilliseconds);
                 if (readyAt > time)
                     continue;
 
@@ -90,6 +123,7 @@ namespace Rebellion.Tactical
                 }
 
                 double fireTime = readyAt > time - 1 ? readyAt : time;
+                double chargeSpent = 0;
                 for (int index = 0; index < weapons.Timers.Length; index++)
                 {
                     if (weapons.Targets[index] is not { } target)
@@ -105,7 +139,11 @@ namespace Rebellion.Tactical
                         timer.HardpointIndex
                     );
                     FireInstalledWeapon(shot, weapon.VolleyShots, fireTime, timer);
+                    if (!timer.Mount.UsesTimedFire)
+                        chargeSpent += weapon.VolleyDamage;
                 }
+                if (weapons.ChargePool is int spentBattery && chargeSpent > 0)
+                    unit.DischargeBattery(spentBattery, chargeSpent);
             }
             DispatchWeaponCommands(time);
         }
@@ -115,17 +153,24 @@ namespace Rebellion.Tactical
             internal CombatUnit Unit { get; }
             internal CombatUnit.WeaponTimer[] Timers { get; }
             internal CombatUnit[] Targets { get; }
+            internal int? ChargePool { get; }
 
             /// <summary>
             /// Creates the firing group and its target buffer.
             /// </summary>
             /// <param name="unit">The combat unit that owns the mounts.</param>
             /// <param name="timers">Each member's cooldown and burst state.</param>
-            public TimedWeaponGroup(CombatUnit unit, CombatUnit.WeaponTimer[] timers)
+            /// <param name="chargePool">The pool serving any members that use charge readiness.</param>
+            public TimedWeaponGroup(
+                CombatUnit unit,
+                CombatUnit.WeaponTimer[] timers,
+                int? chargePool
+            )
             {
                 Unit = unit;
                 Timers = timers;
                 Targets = new CombatUnit[timers.Length];
+                ChargePool = chargePool;
             }
         }
 
@@ -150,7 +195,8 @@ namespace Rebellion.Tactical
         internal CombatUnit GetTurretTarget(CombatUnit source, Hardpoint mount)
         {
             if (
-                mount.Weapon == null
+                !mount.IsOperational
+                || mount.Weapon == null
                 || !source.IsTargetable
                 || source.Status == CombatUnitStatus.PreparingHyperspace
                 || source.GetDamage(TacticalShipSystem.Weapons) >= 4
@@ -200,7 +246,7 @@ namespace Rebellion.Tactical
             bool requireRange = true
         )
         {
-            if (target?.IsTargetable != true || target.Side == source.Side)
+            if (!mount.IsOperational || target?.IsTargetable != true || target.Side == source.Side)
                 return false;
             Vector3 delta = target.Position - source.Position;
             if (
@@ -310,6 +356,12 @@ namespace Rebellion.Tactical
         /// <param name="now">Scheduled time of burst completion in milliseconds.</param>
         private void SetWeaponCooldown(CombatUnit.WeaponTimer timer, WeaponData weapon, double now)
         {
+            if (!timer.Mount.UsesTimedFire)
+            {
+                timer.ReadyAtMilliseconds = now;
+                return;
+            }
+
             (double minimum, double maximum) = TacticalCombatFireControl.GetCooldown(weapon);
             double seconds =
                 maximum > minimum ? minimum + (maximum - minimum) * _random.NextDouble() : minimum;

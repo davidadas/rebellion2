@@ -470,6 +470,17 @@ namespace Rebellion.Game.Units
         /// <returns>The installed non-weapon components.</returns>
         public IReadOnlyList<ShipComponent> GetComponents() => _components;
 
+        internal bool HasDamagedComponents =>
+            _components.Exists(component => component.NeedsRepair)
+            || _hardpoints.Exists(component => component.NeedsRepair);
+
+        /// <summary>
+        /// Enumerates installed systems and hardpoints in their authored order.
+        /// </summary>
+        /// <returns>The components that belong to this ship.</returns>
+        internal IEnumerable<ShipComponent> GetInstalledComponents() =>
+            _components.Concat(_hardpoints);
+
         /// <summary>
         /// Finds the first installed component of a given type.
         /// </summary>
@@ -563,8 +574,12 @@ namespace Rebellion.Game.Units
         {
             double strength = 0;
             foreach (Hardpoint mount in _hardpoints)
-                if (mount.BatteryArc == arc && mount.Weapon?.WeaponType == weapon)
-                    strength += mount.Weapon.VolleyDamage;
+                if (
+                    mount is { IsOperational: true, Weapon: { } bank }
+                    && mount.BatteryArc == arc
+                    && bank.WeaponType == weapon
+                )
+                    strength += bank.VolleyDamage;
             return (int)strength;
         }
 
@@ -577,8 +592,8 @@ namespace Rebellion.Game.Units
         {
             int range = 0;
             foreach (Hardpoint mount in _hardpoints)
-                if (mount.Weapon?.WeaponType == weapon)
-                    range = Math.Max(range, (int)mount.Weapon.Range);
+                if (mount is { IsOperational: true, Weapon: { } bank } && bank.WeaponType == weapon)
+                    range = Math.Max(range, (int)bank.Range);
             return range;
         }
 

@@ -677,13 +677,10 @@ namespace Rebellion.Tests.Managers
                 .Single()
                 .GetHardpoints();
             Assert.That(
-                mounts.Single(mount => mount.ComponentID == "battery").UsesTimedFire,
-                Is.False
+                mounts.Single(mount => mount.ComponentID == "battery").GroupID,
+                Is.EqualTo("forward")
             );
-            Assert.That(
-                mounts.Single(mount => mount.ComponentID == "turret").UsesTimedFire,
-                Is.True
-            );
+            Assert.That(mounts.Single(mount => mount.ComponentID == "turret").GroupID, Is.Null);
 
             _saveGameManager.SaveGameData(restored, _saveFileName);
             XElement layout = XDocument.Load(path).Descendants("Hardpoints").Single();
