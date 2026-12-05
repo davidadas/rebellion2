@@ -54,18 +54,15 @@
     <CurrentSquadronSize>12</CurrentSquadronSize>
     <DetectionRating>12</DetectionRating>
     <Bombardment>0</Bombardment>
-    <ShieldStrength>0</ShieldStrength>
-    <Hyperdrive>0</Hyperdrive>
-    <SublightSpeed>9</SublightSpeed>
+    <MaximumVelocity X="0" Y="0" Z="9" />
     <Agility>5</Agility>
-    <LaserCannon>5</LaserCannon>
-    <IonCannon>0</IonCannon>
-    <Torpedoes>0</Torpedoes>
-    <LaserRange>12</LaserRange>
-    <IonRange>0</IonRange>
-    <TorpedoRange>0</TorpedoRange>
     <ResearchOrder>0</ResearchOrder>
     <ResearchDifficulty>0</ResearchDifficulty>
+    <Components>
+      <Hardpoints>
+        <Hardpoint ComponentID="lasercannon"><Banks><Bank><WeaponType>LaserCannon</WeaponType><Range>12</Range><Projectile><Damage>5</Damage></Projectile></Bank></Banks></Hardpoint>
+      </Hardpoints>
+    </Components>
   </Starfighter>
   <Starfighter>
     <TypeID>SFEM02</TypeID>
@@ -121,17 +118,16 @@
     <CurrentSquadronSize>12</CurrentSquadronSize>
     <DetectionRating>12</DetectionRating>
     <Bombardment>2</Bombardment>
-    <ShieldStrength>0</ShieldStrength>
-    <Hyperdrive>0</Hyperdrive>
-    <SublightSpeed>7</SublightSpeed>
+    <MaximumVelocity X="0" Y="0" Z="7" />
     <Agility>4</Agility>
-    <LaserCannon>5</LaserCannon>
-    <IonCannon>3</IonCannon>
-    <Torpedoes>8</Torpedoes>
-    <LaserRange>12</LaserRange>
-    <IonRange>12</IonRange>
-    <TorpedoRange>7</TorpedoRange>
     <ResearchOrder>1</ResearchOrder>
     <ResearchDifficulty>8</ResearchDifficulty>
+    <Components>
+      <Hardpoints>
+        <Hardpoint ComponentID="lasercannon"><Banks><Bank><WeaponType>LaserCannon</WeaponType><Range>12</Range><Projectile><Damage>5</Damage></Projectile></Bank></Banks></Hardpoint>
+        <Hardpoint ComponentID="ioncannon"><Banks><Bank><WeaponType>IonCannon</WeaponType><Range>12</Range><Projectile><Damage>3</Damage></Projectile></Bank></Banks></Hardpoint>
+        <Hardpoint ComponentID="torpedoes"><Banks><Bank><WeaponType>TorpedoLauncher</WeaponType><Range>7</Range><Projectile><Damage>8</Damage></Projectile></Bank></Banks></Hardpoint>
+      </Hardpoints>
+    </Components>
   </Starfighter>
 </Starfighters>

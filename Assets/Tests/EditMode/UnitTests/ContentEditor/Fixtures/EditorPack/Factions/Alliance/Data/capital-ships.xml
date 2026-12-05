@@ -73,14 +73,13 @@
     <MaxHullStrength>1200</MaxHullStrength>
     <CurrentHullStrength>1200</CurrentHullStrength>
     <DamageControl>10</DamageControl>
-    <MaxShieldStrength>200</MaxShieldStrength>
-    <ShieldRechargeRate>10</ShieldRechargeRate>
-    <Hyperdrive>80</Hyperdrive>
-    <SublightSpeed>3</SublightSpeed>
+    <MaximumVelocity X="0" Y="0" Z="3" />
     <Maneuverability>1</Maneuverability>
-    <StarfighterCapacity>1</StarfighterCapacity>
     <RegimentCapacity>2</RegimentCapacity>
     <Components>
+      <ShieldGenerator ComponentID="shield-generator-1"><Capacity>200</Capacity><RechargeRate>10</RechargeRate></ShieldGenerator>
+      <Hyperdrive ComponentID="hyperdrive-1"><Rating>80</Rating></Hyperdrive>
+      <StarfighterBay ComponentID="starfighter-bay-1"><Capacity>1</Capacity></StarfighterBay>
       <Hardpoints>
         <HardpointGroup>
           <Hardpoint>
@@ -238,7 +237,6 @@
     </Components>
     <WeaponRecharge>7</WeaponRecharge>
     <Bombardment>1</Bombardment>
-    <HasGravityWell>false</HasGravityWell>
     <DetectionRating>10</DetectionRating>
   </CapitalShip>
   <CapitalShip>
@@ -314,18 +312,15 @@
     <MaxHullStrength>1200</MaxHullStrength>
     <CurrentHullStrength>1200</CurrentHullStrength>
     <DamageControl>5</DamageControl>
-    <MaxShieldStrength>200</MaxShieldStrength>
-    <ShieldRechargeRate>10</ShieldRechargeRate>
-    <Hyperdrive>80</Hyperdrive>
-    <SublightSpeed>3</SublightSpeed>
+    <MaximumVelocity X="0" Y="0" Z="3" />
     <Maneuverability>1</Maneuverability>
-    <StarfighterCapacity>0</StarfighterCapacity>
     <RegimentCapacity>0</RegimentCapacity>
     <WeaponRecharge>6</WeaponRecharge>
     <Bombardment>1</Bombardment>
-    <HasGravityWell>false</HasGravityWell>
     <DetectionRating>10</DetectionRating>
     <Components>
+      <ShieldGenerator ComponentID="shield-generator-1"><Capacity>200</Capacity><RechargeRate>10</RechargeRate></ShieldGenerator>
+      <Hyperdrive ComponentID="hyperdrive-1"><Rating>80</Rating></Hyperdrive>
       <TractorBeam ComponentID="tractor-beam-1">
         <Power>1</Power>
         <Range>20</Range>
