@@ -11,9 +11,9 @@ namespace Rebellion.Content
     {
         public string BackgroundImagePath { get; set; }
         public List<TacticalCombatHudImage> Hud { get; set; } = new();
-        public Dictionary<string, PlanetBattleAppearance> PlanetAppearances { get; set; } = new();
         public List<TacticalCombatEffectDefinition> Effects { get; set; } = new();
-        public List<TacticalCombatCue> Cues { get; set; } = new();
+        public List<TacticalCombatCue> SoundEffects { get; set; } = new();
+        public List<TacticalCombatCue> VoiceSet { get; set; } = new();
         public string AttackRunSuccessMoviePath { get; set; }
         public string AttackRunFailureMoviePath { get; set; }
     }
@@ -30,18 +30,21 @@ namespace Rebellion.Content
     }
 
     /// <summary>
-    /// Defines one ordered set of clip variants addressed by number, name, or both.
+    /// Names a combat sound or voice line and lists its ordered variants.
     /// </summary>
     [PersistableObject(Name = "Cue")]
     public sealed class TacticalCombatCue
     {
-        public int? MessageID { get; set; }
+        internal int? MessageID { get; set; }
+
+        [PersistableAttribute]
         public string Name { get; set; }
 
         /// <summary>
         /// Each entry is one variant slot. An empty path represents intentional silence.
         /// </summary>
-        [PersistableCollectionItem(Name = "Clip")]
+        [PersistableMember(Name = "Paths")]
+        [PersistableCollectionItem(Name = "Path")]
         public List<string> Variants { get; set; } = new();
     }
 
@@ -102,15 +105,5 @@ namespace Rebellion.Content
         public float Size { get; set; }
         public float OriginX { get; set; }
         public float OriginY { get; set; }
-    }
-
-    /// <summary>
-    /// Provides planet scenery and palette-dependent model textures for one planetary appearance.
-    /// </summary>
-    [PersistableObject]
-    public sealed class PlanetBattleAppearance
-    {
-        public string PlanetImagePath { get; set; }
-        public Dictionary<string, string> TextureOverrides { get; set; } = new();
     }
 }

@@ -232,31 +232,32 @@ namespace Rebellion.Tests.Content
         {
             const string baseline =
                 "<FactionThemes><FactionTheme><FactionInstanceID>DEFAULT</FactionInstanceID>"
-                + "<SpaceCombat><Cues>"
-                + "<Cue><MessageID>0</MessageID><Name>CapitalLaser</Name><Variants>"
-                + "<Clip>laser-a</Clip><Clip>laser-b</Clip></Variants></Cue>"
-                + "<Cue><MessageID>32</MessageID><Variants><Clip>voice</Clip></Variants></Cue>"
-                + "<Cue><Name>red-laser</Name><Variants><Clip>red-a</Clip></Variants></Cue>"
-                + "</Cues></SpaceCombat></FactionTheme></FactionThemes>";
+                + "<SpaceCombat><SoundEffects>"
+                + "<Cue Name=\"CapitalLaser\"><Paths><Path>laser-a</Path><Path>laser-b</Path></Paths></Cue>"
+                + "<Cue Name=\"red-laser\"><Paths><Path>red-a</Path><Path>red-2</Path></Paths></Cue>"
+                + "</SoundEffects><VoiceSet><Cue Name=\"FleetReady\"><Paths><Path>voice</Path></Paths></Cue>"
+                + "</VoiceSet></SpaceCombat></FactionTheme></FactionThemes>";
             const string overlay =
                 "<FactionThemes Inherit=\"true\"><FactionTheme><FactionInstanceID>DEFAULT</FactionInstanceID>"
-                + "<SpaceCombat><Cues>"
-                + "<Cue><MessageID>32</MessageID><Variants><Clip /><Clip>new-voice</Clip></Variants></Cue>"
-                + "<Cue><Name>red-laser</Name><Variants><Clip>red-b</Clip></Variants></Cue>"
-                + "</Cues></SpaceCombat></FactionTheme></FactionThemes>";
+                + "<SpaceCombat><SoundEffects>"
+                + "<Cue Name=\"red-laser\"><Paths><Path>red-b</Path></Paths></Cue>"
+                + "</SoundEffects><VoiceSet>"
+                + "<Cue Name=\"FleetReady\"><Paths><Path /><Path>new-voice</Path></Paths></Cue>"
+                + "</VoiceSet></SpaceCombat></FactionTheme></FactionThemes>";
 
             FactionThemes themes = FactionThemes.Read(ContentXmlOverrides.Merge(baseline, overlay));
-            var cues = themes.Single().SpaceCombat.Cues;
+            SpaceCombatTheme theme = themes.Single().SpaceCombat;
 
-            Assert.That(cues.Count, Is.EqualTo(3));
-            Assert.That(cues[0].Name, Is.EqualTo("CapitalLaser"));
-            Assert.That(cues[0].Variants, Is.EqualTo(new[] { "laser-a", "laser-b" }));
-            Assert.That(cues[1].MessageID, Is.EqualTo(32));
-            Assert.That(cues[1].Variants.Count, Is.EqualTo(2));
-            Assert.That(cues[1].Variants[0], Is.Null.Or.Empty);
-            Assert.That(cues[1].Variants[1], Is.EqualTo("new-voice"));
-            Assert.That(cues[2].Name, Is.EqualTo("red-laser"));
-            Assert.That(cues[2].Variants, Is.EqualTo(new[] { "red-b" }));
+            Assert.That(
+                theme.SoundEffects.Select(cue => cue.Name),
+                Is.EqualTo(new[] { "CapitalLaser", "red-laser" })
+            );
+            Assert.That(theme.SoundEffects[0].Variants, Is.EqualTo(new[] { "laser-a", "laser-b" }));
+            Assert.That(theme.SoundEffects[1].Variants, Is.EqualTo(new[] { "red-b" }));
+            Assert.That(theme.VoiceSet.Single().Name, Is.EqualTo("FleetReady"));
+            Assert.That(theme.VoiceSet[0].Variants.Count, Is.EqualTo(2));
+            Assert.That(theme.VoiceSet[0].Variants[0], Is.Null.Or.Empty);
+            Assert.That(theme.VoiceSet[0].Variants[1], Is.EqualTo("new-voice"));
         }
 
         [Test]

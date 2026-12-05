@@ -49,7 +49,9 @@ namespace Rebellion.Tests.Gameplay
             GameRoot game = CreateGame(launchFaction, difficulty);
             GameConfig.SpaceCombatSupportConfig config = CreateConfig();
 
-            Assert.IsTrue(config.TryResolveProfile(game, out var profile, out _));
+            Assert.IsTrue(
+                config.TryResolveProfile(game, "first", "second", out var profile, out _)
+            );
             Assert.AreSame(config.Profiles[expected], profile);
         }
 
@@ -62,7 +64,9 @@ namespace Rebellion.Tests.Gameplay
             game.SetFactionController("second", "viewer", PlayerControllerType.Human);
             GameConfig.SpaceCombatSupportConfig config = CreateConfig();
 
-            Assert.IsTrue(config.TryResolveProfile(game, out var profile, out _));
+            Assert.IsTrue(
+                config.TryResolveProfile(game, "first", "second", out var profile, out _)
+            );
             Assert.AreSame(
                 config.Profiles[GameConfig.SpaceCombatSupportContext.FirstFactionHard],
                 profile
@@ -90,7 +94,9 @@ namespace Rebellion.Tests.Gameplay
             restored.LocalPlayerFactionID = localFaction;
             GameConfig.SpaceCombatSupportConfig config = CreateConfig();
 
-            Assert.IsTrue(config.TryResolveProfile(restored, out var profile, out _));
+            Assert.IsTrue(
+                config.TryResolveProfile(restored, "first", "second", out var profile, out _)
+            );
             Assert.AreSame(
                 config.Profiles[GameConfig.SpaceCombatSupportContext.Multiplayer],
                 profile
@@ -106,7 +112,9 @@ namespace Rebellion.Tests.Gameplay
         {
             GameRoot game = CreateGame(faction, GameDifficulty.Easy);
 
-            Assert.IsFalse(CreateConfig().TryResolveProfile(game, out var profile, out _));
+            Assert.IsFalse(
+                CreateConfig().TryResolveProfile(game, "first", "second", out var profile, out _)
+            );
             Assert.IsNull(profile);
         }
 
@@ -115,7 +123,9 @@ namespace Rebellion.Tests.Gameplay
         {
             GameRoot game = CreateGame("first", (GameDifficulty)99);
 
-            Assert.IsFalse(CreateConfig().TryResolveProfile(game, out var profile, out _));
+            Assert.IsFalse(
+                CreateConfig().TryResolveProfile(game, "first", "second", out var profile, out _)
+            );
             Assert.IsNull(profile);
         }
 
@@ -125,31 +135,38 @@ namespace Rebellion.Tests.Gameplay
             GameRoot game = CreateGame("first", GameDifficulty.Easy);
             game.GetFactions().RemoveAt(1);
 
-            Assert.IsFalse(CreateConfig().TryResolveProfile(game, out var profile, out _));
+            Assert.IsFalse(
+                CreateConfig().TryResolveProfile(game, "first", "second", out var profile, out _)
+            );
             Assert.IsNull(profile);
         }
 
-        [TestCase("missing")]
-        [TestCase("empty-identity")]
-        [TestCase("duplicate-identity")]
-        [TestCase("extra-faction")]
-        public void TryResolveProfile_InvalidAuthoredFactionMap_DoesNotInferSideIdentity(
-            string scenario
+        [TestCase("first", "")]
+        [TestCase("first", "first")]
+        [TestCase("first", "missing")]
+        public void TryResolveProfile_InvalidBattleParticipants_RejectsProfile(
+            string attacker,
+            string defender
         )
         {
             GameRoot game = CreateGame("first", GameDifficulty.Easy);
-            List<string> factions = game.Config.Combat.SpaceCombat.ClassicFactionIDs;
-            if (scenario == "missing")
-                factions.RemoveAt(1);
-            else if (scenario == "empty-identity")
-                factions[1] = "";
-            else if (scenario == "duplicate-identity")
-                factions[1] = "first";
-            else
-                factions.Add("third");
-
-            Assert.IsFalse(CreateConfig().TryResolveProfile(game, out var profile, out _));
+            Assert.IsFalse(
+                CreateConfig().TryResolveProfile(game, attacker, defender, out var profile, out _)
+            );
             Assert.IsNull(profile);
+        }
+
+        [Test]
+        public void TryResolveProfile_ThreeCampaignFactions_OrdersTheTwoParticipants()
+        {
+            GameRoot game = CreateGame("third", GameDifficulty.Easy);
+            game.GetFactions().Add(new Faction { InstanceID = "third" });
+
+            Assert.IsTrue(
+                CreateConfig().TryResolveProfile(game, "third", "second", out _, out var factions)
+            );
+            Assert.AreEqual("second", factions.First.InstanceID);
+            Assert.AreEqual("third", factions.Second.InstanceID);
         }
 
         [Test]
@@ -164,6 +181,8 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsFalse(
                 config.TryResolveProfile(
                     CreateGame("first", GameDifficulty.Easy),
+                    "first",
+                    "second",
                     out var profile,
                     out _
                 )
@@ -244,6 +263,8 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsFalse(
                 config.TryResolveProfile(
                     CreateGame("first", GameDifficulty.Easy),
+                    "first",
+                    "second",
                     out var selected,
                     out _
                 )
@@ -258,7 +279,13 @@ namespace Rebellion.Tests.Gameplay
             config.Profiles[GameConfig.SpaceCombatSupportContext.FirstFactionEasy].Divisor = 0;
 
             Assert.IsFalse(
-                config.TryResolveProfile(CreateGame("first", GameDifficulty.Easy), out _, out _)
+                config.TryResolveProfile(
+                    CreateGame("first", GameDifficulty.Easy),
+                    "first",
+                    "second",
+                    out _,
+                    out _
+                )
             );
         }
 
@@ -282,6 +309,8 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(
                 config.TryResolveProfile(
                     CreateGame("first", GameDifficulty.Easy),
+                    "first",
+                    "second",
                     out var selected,
                     out _
                 )
@@ -359,7 +388,6 @@ namespace Rebellion.Tests.Gameplay
                 Summary = new GameSummary { PlayerFactionID = faction, Difficulty = difficulty },
             };
             GameConfig rules = new();
-            rules.Combat.SpaceCombat.ClassicFactionIDs = new() { "first", "second" };
             game.SetConfig(rules);
             game.GetFactions().Add(new Faction { InstanceID = "first" });
             game.GetFactions().Add(new Faction { InstanceID = "second" });

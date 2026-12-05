@@ -117,7 +117,7 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
                 100,
                 new LinearCongruentialRandomProvider(42),
                 TacticalCombatPlanner.Attach,
-                _ =>
+                (_, _) =>
                     new[]
                     {
                         new TacticalCombatCue

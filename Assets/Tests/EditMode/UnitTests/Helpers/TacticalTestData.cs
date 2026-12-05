@@ -21,7 +21,6 @@ internal static class TacticalTestData
     /// <returns>The supplied configuration with explicit test rules.</returns>
     internal static GameConfig ConfigureCampaignRules(GameConfig config)
     {
-        config.Combat.SpaceCombat.ClassicFactionIDs = new() { "FNALL1", "FNEMP1" };
         config.Combat.SpaceCombat.WithdrawalDistancePercent = 100;
         config.Smuggling.LossPercentByMinimumSupport.TryAdd(0, 0);
         GameConfig.SpaceCombatSupportConfig support = new();
@@ -59,7 +58,6 @@ internal static class TacticalTestData
     /// <returns>The test catalog.</returns>
     internal static GameDataCatalog CreateCatalog(GameConfig config)
     {
-        config.Combat.SpaceCombat.ClassicFactionIDs = new() { "FNALL1", "FNEMP1" };
         config.Combat.SpaceCombat.WithdrawalDistancePercent = 100;
         return TestGameData.Create(
             config,
@@ -169,11 +167,11 @@ internal static class TacticalTestData
         CreateAudioTheme(
             new SpaceCombatTheme
             {
-                Cues = new()
+                VoiceSet = new()
                 {
                     new()
                     {
-                        MessageID = 260,
+                        Name = "CrewAbandoningShip",
                         Variants = new() { "test-personnel-loss" },
                     },
                 },

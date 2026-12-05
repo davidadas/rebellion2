@@ -3,6 +3,9 @@ using System.Collections.Generic;
 using NUnit.Framework;
 using Rebellion.Content;
 using Rebellion.Game.Combat;
+using Rebellion.Game.Results;
+using Rebellion.Game.ShipComponents;
+using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.Tactical;
 using Rebellion.Util.Random;
@@ -50,6 +53,53 @@ namespace Rebellion.Tests.Tactical.Audio
             after.Update();
 
             CollectionAssert.AreEqual(new[] { "test/bow-laser" }, played);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Enqueue_ProjectileImpact_PlaysTheSoundForTheHitSurface(bool grouped)
+        {
+            CapitalShip ship = TacticalTestData.CreateCapital("ship");
+            Hardpoint mount = ship.GetHardpoints().Find(item => item.FacingDegrees == 0);
+            mount.GroupIndex = grouped ? 0 : null;
+            mount.Weapon.Projectile.ShieldImpactSound = "shield-ping";
+            mount.Weapon.Projectile.HullImpactSound = "armor-crunch";
+            CombatUnit source = TacticalCombatDeployment.CreateUnit(ship, CombatSide.Attacker, 1);
+            TacticalCombatShot shot = new(
+                source,
+                null,
+                HardpointWeaponType.Turbolaser,
+                10,
+                TacticalWeaponArc.Forward,
+                hardpointIndex: grouped ? null : 0
+            );
+            using TacticalCombatAudio audio = new(
+                new TacticalCombatCue[]
+                {
+                    new()
+                    {
+                        Name = "shield-ping",
+                        Variants = new() { "shield-clip" },
+                    },
+                    new()
+                    {
+                        Name = "armor-crunch",
+                        Variants = new() { "hull-clip" },
+                    },
+                },
+                new SystemRandomProvider(42)
+            );
+            List<string> played = new();
+            audio.Playback = (path, _) =>
+            {
+                played.Add(path);
+                return null;
+            };
+
+            audio.EnqueueImpactSound(shot, TacticalCombatSound.HeavyShieldHit);
+            audio.EnqueueImpactSound(shot, TacticalCombatSound.HeavyHullHit);
+
+            CollectionAssert.AreEqual(new[] { "shield-clip", "hull-clip" }, played);
         }
 
         [Test]
@@ -157,16 +207,36 @@ namespace Rebellion.Tests.Tactical.Audio
                 new()
                 {
                     FactionInstanceID = "FNALL1",
-                    SpaceCombat = new() { Cues = new() { CreateMessage(32, "alliance") } },
+                    SpaceCombat = new()
+                    {
+                        VoiceSet = new()
+                        {
+                            new()
+                            {
+                                Name = "FleetReady",
+                                Variants = new() { "alliance" },
+                            },
+                        },
+                    },
                 },
                 new()
                 {
                     FactionInstanceID = "FNEMP1",
-                    SpaceCombat = new() { Cues = new() { CreateMessage(32, "empire") } },
+                    SpaceCombat = new()
+                    {
+                        VoiceSet = new()
+                        {
+                            new()
+                            {
+                                Name = "FleetReady",
+                                Variants = new() { "empire" },
+                            },
+                        },
+                    },
                 },
             };
             using TacticalCombatAudio audio = new(
-                themes.GetCombatCues("FNEMP1"),
+                themes.GetCombatCues("FNEMP1", 1),
                 new SystemRandomProvider(42)
             );
             string selected = null;
@@ -176,6 +246,8 @@ namespace Rebellion.Tests.Tactical.Audio
                 return null;
             };
             audio.Notifications.Enqueue(32);
+            Assert.IsNull(selected);
+            audio.Notifications.Enqueue(154);
             Assert.AreEqual("empire", selected);
         }
 

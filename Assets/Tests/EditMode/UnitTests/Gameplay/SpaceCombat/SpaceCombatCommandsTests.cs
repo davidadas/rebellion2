@@ -5716,8 +5716,8 @@ namespace Rebellion.Tests.Gameplay
             GameRoot game = TestGame.Create(
                 TacticalTestData.ConfigureCampaignRules(TestConfig.Create())
             );
-            game.GetFactions().Add(new Faction { InstanceID = "FNEMP1" });
             game.GetFactions().Add(new Faction { InstanceID = "FNALL1" });
+            game.GetFactions().Add(new Faction { InstanceID = "FNEMP1" });
             game.Summary.PlayerFactionID = "FNEMP1";
             game.Random = new SystemRandomProvider(42);
             game.SetFactionController("FNEMP1", "player1", PlayerControllerType.Human);
@@ -5750,7 +5750,6 @@ namespace Rebellion.Tests.Gameplay
                 movementQueries
             );
             SpaceCombatQueries queries = new(game, movementQueries);
-            game.Config.Combat.SpaceCombat.ClassicFactionIDs = new() { "FNALL1", "FNEMP1" };
             game.Config.Combat.SpaceCombat.WithdrawalDistancePercent = 100;
             TacticalCombatFactory factory = new(
                 game,

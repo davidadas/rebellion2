@@ -26,7 +26,7 @@ namespace Rebellion.Gameplay
         private readonly Action<TacticalCombatSession> _attachAutomation;
         private readonly Func<LinearCongruentialRandomProvider> _createRandom;
         private readonly Func<DateTimeOffset> _localClock;
-        private readonly Func<string, IReadOnlyList<TacticalCombatCue>> _getAudioCues;
+        private readonly Func<string, int, IReadOnlyList<TacticalCombatCue>> _getAudioCues;
         private readonly IReadOnlyList<Starfighter> _starfighterTypes;
 
         /// <summary>
@@ -48,7 +48,7 @@ namespace Rebellion.Gameplay
         /// <param name="starfighterTypes">The campaign's fighter roster, including undeployed designs.</param>
         public TacticalCombatFactory(
             GameRoot game,
-            Func<string, IReadOnlyList<TacticalCombatCue>> getAudioCues,
+            Func<string, int, IReadOnlyList<TacticalCombatCue>> getAudioCues,
             SpaceCombatQueries queries,
             Action<TacticalCombatSession> attachAutomation,
             Func<LinearCongruentialRandomProvider> createRandom = null,
@@ -120,7 +120,7 @@ namespace Rebellion.Gameplay
             /// </summary>
             /// <param name="side">The side identified by the encounter.</param>
             /// <param name="ownerID">The campaign faction taking this side.</param>
-            /// <param name="factionIndex">The classic registration slot for this faction.</param>
+            /// <param name="factionIndex">The encounter's registration slot for this faction.</param>
             /// <param name="fleets">The campaign fleets participating on this side.</param>
             internal EncounterSide(
                 CombatSide side,
@@ -261,15 +261,30 @@ namespace Rebellion.Gameplay
             Planet planet =
                 _queries.ResolveCombatPlanet(decision)
                 ?? throw new InvalidOperationException("The combat system is unavailable.");
-            EncounterSide attacker = CaptureSide(
+            if (
+                !SpaceCombatQueries.TryResolveBattleFactions(
+                    _game.GetFactions(),
+                    decision.AttackerOwnerInstanceID,
+                    decision.DefenderOwnerInstanceID,
+                    out var factions
+                )
+            )
+                throw new InvalidDataException(
+                    "Tactical deployment requires two campaign factions."
+                );
+            int attackerIndex =
+                factions.First.InstanceID == decision.AttackerOwnerInstanceID ? 0 : 1;
+            EncounterSide attacker = new(
                 CombatSide.Attacker,
                 decision.AttackerOwnerInstanceID,
-                decision.AttackerFleetInstanceIDs
+                attackerIndex,
+                _queries.GetFleets(decision.AttackerFleetInstanceIDs)
             );
-            EncounterSide defender = CaptureSide(
+            EncounterSide defender = new(
                 CombatSide.Defender,
                 decision.DefenderOwnerInstanceID,
-                decision.DefenderFleetInstanceIDs
+                1 - attackerIndex,
+                _queries.GetFleets(decision.DefenderFleetInstanceIDs)
             );
             Dictionary<string, EncounterSide> sidesByOwner = new(StringComparer.Ordinal)
             {
@@ -352,28 +367,6 @@ namespace Rebellion.Gameplay
             {
                 units.Add((unit, side.Side, index));
             }
-        }
-
-        /// <summary>
-        /// Resolves the classic registration slot and campaign fleets for a side.
-        /// </summary>
-        /// <param name="side">The side identified by the encounter.</param>
-        /// <param name="ownerID">The campaign faction's instance ID.</param>
-        /// <param name="fleetIDs">The campaign fleet IDs recorded for the force.</param>
-        /// <returns>The side with its independent registration range.</returns>
-        private EncounterSide CaptureSide(
-            CombatSide side,
-            string ownerID,
-            IReadOnlyList<string> fleetIDs
-        )
-        {
-            List<string> classicFactions = _game.Config.Combat.SpaceCombat.ClassicFactionIDs;
-            int factionIndex = classicFactions.IndexOf(ownerID);
-            if (string.IsNullOrEmpty(ownerID) || classicFactions.Count != 2 || factionIndex < 0)
-                throw new InvalidDataException(
-                    $"Tactical deployment is missing for faction '{ownerID}'."
-                );
-            return new EncounterSide(side, ownerID, factionIndex, _queries.GetFleets(fleetIDs));
         }
 
         /// <summary>

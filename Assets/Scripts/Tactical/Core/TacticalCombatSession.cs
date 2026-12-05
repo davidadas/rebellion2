@@ -203,7 +203,7 @@ namespace Rebellion.Tactical
             float battleDepth,
             IRandomNumberProvider random,
             Action<TacticalCombatSession> attachAutomation,
-            Func<string, IReadOnlyList<TacticalCombatCue>> getAudioCues = null,
+            Func<string, int, IReadOnlyList<TacticalCombatCue>> getAudioCues = null,
             ITacticalCombatSceneryRandom sceneryRandom = null,
             Func<uint> battleClock = null,
             IReadOnlyList<string> personnelHostInstanceIDs = null
@@ -254,7 +254,7 @@ namespace Rebellion.Tactical
             float battleDepth,
             IRandomNumberProvider random,
             Action<TacticalCombatSession> attachAutomation,
-            Func<string, IReadOnlyList<TacticalCombatCue>> getAudioCues = null,
+            Func<string, int, IReadOnlyList<TacticalCombatCue>> getAudioCues = null,
             ITacticalCombatSceneryRandom sceneryRandom = null,
             Func<uint> presentationClock = null,
             IReadOnlyList<string> personnelHostInstanceIDs = null,
@@ -286,7 +286,8 @@ namespace Rebellion.Tactical
             if (attachAutomation == null)
                 throw new ArgumentNullException(nameof(attachAutomation));
             Audio = new TacticalCombatAudio(
-                getAudioCues?.Invoke(GetFactionID(playerSide)) ?? Array.Empty<TacticalCombatCue>(),
+                getAudioCues?.Invoke(GetFactionID(playerSide), GetSide(playerSide).FactionIndex)
+                    ?? Array.Empty<TacticalCombatCue>(),
                 random,
                 () => IsPaused,
                 presentationClock

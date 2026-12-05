@@ -117,13 +117,13 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         /// <param name="models">The application's shared model cache.</param>
         /// <param name="assets">The selected pack's media source.</param>
         /// <param name="getTheme">Resolves Neutral and faction themes by campaign identity.</param>
-        /// <param name="battleAppearance">The optional appearance selected by the battle planet.</param>
+        /// <param name="planetImagePath">The optional image of the planet hosting the battle.</param>
         /// <returns>The asynchronous preparation operation.</returns>
         public async Task PrepareAsync(
             ContentModelCache models,
             ContentAssets assets,
             Func<string, FactionTheme> getTheme,
-            string battleAppearance
+            string planetImagePath
         )
         {
             _lifetime.ThrowIfCancellationRequested();
@@ -171,7 +171,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                 _videoSettings,
                 _driver?.ReplicaPlayback,
                 presentation,
-                battleAppearance
+                planetImagePath
             );
             _lifetime.ThrowIfCancellationRequested();
             if (

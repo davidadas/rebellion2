@@ -1,9 +1,10 @@
 using System;
+using System.Threading;
+using System.Threading.Tasks;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Units;
 using Rebellion.UI;
 using UnityEngine;
-using PlanetBattleAppearance = global::Rebellion.Content.PlanetBattleAppearance;
 using ShadowCastingMode = global::UnityEngine.Rendering.ShadowCastingMode;
 
 namespace Rebellion.Tactical.Rendering
@@ -13,35 +14,21 @@ namespace Rebellion.Tactical.Rendering
             ITacticalCombatArrivalPresentation
     {
         /// <summary>
-        /// Loads the selected planet's authored scenery and palette-dependent texture substitutions.
+        /// Draws the battle world's authored image at its scenery position.
         /// </summary>
         /// <param name="session">The deployed encounter.</param>
-        /// <param name="environment">The planet artwork and texture substitutions.</param>
+        /// <param name="planetImagePath">The planet's battle image address.</param>
         /// <param name="assets">The addressed content source.</param>
-        /// <param name="showPlanet">Whether the planet image and its scenery-position draws are enabled.</param>
-        private void PrepareEnvironment(
+        private void PreparePlanet(
             TacticalCombatSession session,
-            PlanetBattleAppearance environment,
-            ContentAssets assets,
-            bool showPlanet
+            string planetImagePath,
+            ContentAssets assets
         )
         {
-            if (environment == null)
-                return;
-            foreach ((string textureName, string imagePath) in environment.TextureOverrides)
-                _environmentTextures.Add(
-                    textureName,
-                    assets.GetSmoothTexture(imagePath)
-                        ?? throw new InvalidOperationException(
-                            "A tactical environment texture is missing: " + imagePath
-                        )
-                );
-            if (!showPlanet || string.IsNullOrWhiteSpace(environment.PlanetImagePath))
-                return;
             Texture2D texture =
-                assets.GetTexture(environment.PlanetImagePath)
+                assets.GetTexture(planetImagePath)
                 ?? throw new InvalidOperationException(
-                    "The tactical planet image is missing: " + environment.PlanetImagePath
+                    "The tactical planet image is missing: " + planetImagePath
                 );
             GameObject planet = CreateBillboard();
             planet.name = "Planet";
@@ -53,41 +40,6 @@ namespace Rebellion.Tactical.Rendering
             planet.GetComponent<MeshRenderer>().sharedMaterial = material;
             SetLayer(planet.transform, PresentationLayers.TacticalCombat);
             _planet = planet.transform;
-        }
-
-        /// <summary>
-        /// Creates renderer-owned material variants while preserving the shared model cache's materials.
-        /// </summary>
-        /// <param name="model">The instantiated model hierarchy.</param>
-        private void ApplyEnvironmentTextures(Transform model)
-        {
-            foreach (MeshRenderer renderer in model.GetComponentsInChildren<MeshRenderer>(true))
-            {
-                Material[] materials = renderer.sharedMaterials;
-                bool changed = false;
-                for (int index = 0; index < materials.Length; index++)
-                {
-                    Material original = materials[index];
-                    if (
-                        original == null
-                        || original.mainTexture == null
-                        || !_environmentTextures.TryGetValue(
-                            original.mainTexture.name,
-                            out Texture2D texture
-                        )
-                    )
-                        continue;
-                    if (!_environmentMaterials.TryGetValue(original, out Material replacement))
-                    {
-                        replacement = new Material(original) { mainTexture = texture };
-                        _environmentMaterials.Add(original, replacement);
-                    }
-                    materials[index] = replacement;
-                    changed = true;
-                }
-                if (changed)
-                    renderer.sharedMaterials = materials;
-            }
         }
 
         /// <summary>
@@ -112,46 +64,116 @@ namespace Rebellion.Tactical.Rendering
         }
 
         /// <summary>
-        /// Creates one billboard with the pack-authored fighter sprite.
+        /// Loads the artwork authored for each detail level and binds any installed turret models.
         /// </summary>
-        /// <param name="visual">The fighter's owned visual.</param>
-        /// <param name="assets">The addressed texture source.</param>
-        /// <param name="session">The encounter used to select friendly group colors.</param>
-        private void CreateFighter(
+        /// <param name="visual">The participant's owned presentation.</param>
+        /// <param name="models">The battle's shared model cache.</param>
+        /// <param name="assets">The addressed content source.</param>
+        /// <param name="cancellationToken">The encounter's presentation lifetime.</param>
+        /// <returns>Whether the unit has model or sprite artwork.</returns>
+        private async Task<bool> TryCreateShipArtworkAsync(
             Visual visual,
+            ContentModelCache models,
             ContentAssets assets,
-            TacticalCombatSession session
+            CancellationToken cancellationToken
         )
         {
-            StarfighterSprites sprites = (visual.Unit.Unit as Starfighter)?.Sprites;
-            if (sprites == null)
+            ShipModel model = visual.Unit.Unit switch
             {
-                CreatePlaceholderBillboard(visual, 0.3f);
-                return;
+                CapitalShip ship => ship.Model,
+                Starfighter fighter => fighter.Model,
+                _ => null,
+            };
+            bool fighterArt = visual.Unit.IsFighter;
+            if (model?.GetDetail(0, fighterArt) == null)
+                return false;
+
+            visual.ModelDetails = new Transform[3];
+            Transform[] modelRoots = new Transform[3];
+            if (fighterArt)
+                visual.FighterTextures = new Texture2D[3];
+            for (int level = 0; level < 3; level++)
+            {
+                ShipModelDetail detail = model.GetDetail(level, fighterArt);
+                if (string.IsNullOrWhiteSpace(detail.ModelPath))
+                {
+                    visual.FighterTextures[level] = LoadFighterSprite(visual.Unit, detail, assets);
+                    visual.Billboard ??= CreateFighterBillboard(visual);
+                    continue;
+                }
+
+                int existing = -1;
+                for (int previous = 0; previous < level; previous++)
+                    if (model.GetDetail(previous, fighterArt).ModelPath == detail.ModelPath)
+                    {
+                        existing = previous;
+                        break;
+                    }
+                if (existing >= 0)
+                {
+                    visual.ModelDetails[level] = visual.ModelDetails[existing];
+                    modelRoots[level] = modelRoots[existing];
+                    BindTurrets(visual, level, modelRoots[level]);
+                    continue;
+                }
+
+                GameObject root = new GameObject("Detail " + level);
+                root.transform.SetParent(visual.Root.transform, false);
+                ContentModelInstance instance = await models.InstantiateAsync(
+                    detail.ModelPath,
+                    root.transform,
+                    cancellationToken
+                );
+                _instances.Add(instance);
+                instance.ModelRoot.localScale = Vector3.one * model.Scale;
+                visual.ModelDetails[level] = root.transform;
+                modelRoots[level] = instance.ModelRoot;
+                BindTurrets(visual, level, instance.ModelRoot);
             }
+            return true;
+        }
+
+        /// <summary>
+        /// Resolves a fighter sprite for the friendly group or opposing side.
+        /// </summary>
+        /// <param name="unit">The fighter whose group determines the image.</param>
+        /// <param name="detail">The selected level's sprite choices.</param>
+        /// <param name="assets">The addressed content source.</param>
+        /// <returns>The fighter sprite.</returns>
+        private Texture2D LoadFighterSprite(
+            CombatUnit unit,
+            ShipModelDetail detail,
+            ContentAssets assets
+        )
+        {
             int color = 4;
-            if (visual.Unit.Side == session.PlayerSide)
+            if (unit.Side == _session.PlayerSide)
             {
-                TacticalCombatGroup requested = session.GetRequestedGroup(visual.Unit);
+                TacticalCombatGroup requested = _session.GetRequestedGroup(unit);
                 color = requested?.IsFighterGroup == true ? requested.FighterCategory : 0;
             }
-            visual.FighterTextures = new Texture2D[3];
-            visual.FighterTextures[0] = assets.GetTexture(sprites.NearImages[color]);
-            visual.FighterTextures[1] = assets.GetTexture(sprites.MiddleImages[color]);
-            visual.FighterTextures[2] = assets.GetTexture(sprites.FarImages[color]);
-            foreach (Texture2D texture in visual.FighterTextures)
-                if (texture == null)
-                    throw new InvalidOperationException(
-                        $"A fighter sprite is missing for '{visual.Unit.TypeID}'."
-                    );
+            string path = detail.SpritePaths[Math.Min(color, detail.SpritePaths.Count - 1)];
+            return assets.GetTexture(path)
+                ?? throw new InvalidOperationException(
+                    $"A fighter sprite is missing for '{unit.TypeID}': {path}"
+                );
+        }
+
+        /// <summary>
+        /// Prepares the billboard shared by a fighter's sprite levels.
+        /// </summary>
+        /// <param name="visual">The fighter presentation that owns the billboard.</param>
+        /// <returns>The billboard transform.</returns>
+        private Transform CreateFighterBillboard(Visual visual)
+        {
             GameObject billboard = CreateBillboard();
             billboard.name = "Fighter";
             billboard.transform.SetParent(visual.Root.transform, false);
             billboard.transform.localScale = Vector3.one * 0.3f;
-            visual.Billboard = billboard.transform;
             visual.FighterRenderer = billboard.GetComponent<MeshRenderer>();
             visual.FighterRenderer.shadowCastingMode = ShadowCastingMode.Off;
             visual.FighterRenderer.receiveShadows = false;
+            return billboard.transform;
         }
 
         /// <summary>

@@ -19,6 +19,40 @@ namespace Rebellion.Gameplay
         private readonly SpaceCombatWithdrawalPlanner _withdrawalPlanner;
 
         /// <summary>
+        /// Resolves the two participants in campaign order so their slots are stable across attacks and defense.
+        /// </summary>
+        /// <param name="campaignFactions">The campaign's ordered factions.</param>
+        /// <param name="attackerID">The attacking faction's instance ID.</param>
+        /// <param name="defenderID">The defending faction's instance ID.</param>
+        /// <param name="factions">The participants in campaign order.</param>
+        /// <returns>Whether both participants are present.</returns>
+        internal static bool TryResolveBattleFactions(
+            List<Faction> campaignFactions,
+            string attackerID,
+            string defenderID,
+            out (Faction First, Faction Second) factions
+        )
+        {
+            factions = default;
+            if (
+                string.IsNullOrEmpty(attackerID)
+                || string.IsNullOrEmpty(defenderID)
+                || attackerID == defenderID
+            )
+                return false;
+            int attacker = campaignFactions.FindIndex(faction => faction.InstanceID == attackerID);
+            int defender = campaignFactions.FindIndex(faction => faction.InstanceID == defenderID);
+            if (attacker < 0 || defender < 0)
+                return false;
+
+            factions = (
+                campaignFactions[Math.Min(attacker, defender)],
+                campaignFactions[Math.Max(attacker, defender)]
+            );
+            return true;
+        }
+
+        /// <summary>
         /// Orders fighter designs using the faction roster and the designs present in battle.
         /// </summary>
         /// <param name="templates">The campaign's available fighter designs.</param>

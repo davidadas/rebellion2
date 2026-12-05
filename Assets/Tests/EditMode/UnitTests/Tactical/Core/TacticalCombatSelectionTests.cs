@@ -895,7 +895,7 @@ namespace Rebellion.Tests.Tactical
                 }
                 SpaceCombatTheme theme = new();
                 for (int message = 21; message < 286; message++)
-                    theme.Cues.Add(
+                    theme.SoundEffects.Add(
                         new TacticalCombatCue
                         {
                             MessageID = message,

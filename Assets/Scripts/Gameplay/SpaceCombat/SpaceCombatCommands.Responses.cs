@@ -144,7 +144,7 @@ namespace Rebellion.Gameplay
                 return false;
             try
             {
-                _aftermath?.ValidateBattle(roster.Planet);
+                _aftermath?.ValidateBattle(roster);
             }
             catch (InvalidOperationException)
             {

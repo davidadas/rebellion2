@@ -103,8 +103,6 @@ namespace Rebellion.Tactical.Rendering
                 ShowDestruction(unit);
                 return;
             }
-            if ((unit.IsFighter || unit.IsBattleStation) && string.IsNullOrWhiteSpace(effectID))
-                return;
             (TacticalCombatEffectKind Kind, int Priority) effect = impact switch
             {
                 TacticalCombatImpactKind.Shield => weapon == HardpointWeaponType.IonCannon
@@ -120,11 +118,11 @@ namespace Rebellion.Tactical.Rendering
                     _ => (TacticalCombatEffectKind.HullHit, 32),
                 },
             };
-            Show(
-                unit,
-                string.IsNullOrWhiteSpace(effectID) ? effect.Kind.ToString() : effectID,
-                effect.Priority
-            );
+            string standardEffect = effect.Kind.ToString();
+            effectID = string.IsNullOrWhiteSpace(effectID) ? standardEffect : effectID;
+            if ((unit.IsFighter || unit.IsBattleStation) && effectID == standardEffect)
+                return;
+            Show(unit, effectID, effect.Priority);
         }
 
         /// <summary>
