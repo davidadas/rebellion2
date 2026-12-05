@@ -911,7 +911,7 @@ namespace Rebellion.Tests.Tactical
                     100,
                     Random,
                     TacticalCombatPlanner.Attach,
-                    TacticalTestData.CreateAudioTheme(theme),
+                    TacticalTestData.CreateAudioTheme(theme).GetCombatCues,
                     presentationClock: () => 0
                 );
                 Session.Audio.Playback = (clip, loop) =>
