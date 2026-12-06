@@ -1,14 +1,19 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Xml.Linq;
 using NUnit.Framework;
+using Rebellion.Game.ShipComponents;
+using Rebellion.Game.Units;
+using Rebellion.Util.Serialization;
 using TMPro;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.TestTools;
 using UnityEngine.UI;
 
 namespace Rebellion.Tests.ContentEditor.UI
@@ -246,6 +251,36 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.IsFalse(project.IsDirty);
         }
 
+        [TestCase("Ship lore", "EncyclopediaDescription", "Ship lore")]
+        [TestCase("", "Description", "Older ship article")]
+        public void Render_CapitalShip_ShowsOnlyTheDescriptionUsedInTheEncyclopedia(
+            string lore,
+            string member,
+            string expectedText
+        )
+        {
+            ContentPackEditorRecord ship = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.Kind == "CapitalShip");
+            ship.Element.SetElementValue("Description", "Older ship article");
+            ship.Element.SetElementValue("EncyclopediaDescription", lore);
+
+            SelectRecord(ship);
+            Assert.IsFalse(
+                view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Any(row => row.Field.Group is "Description" or "EncyclopediaDescription")
+            );
+
+            RenderSection("Encyclopedia");
+            ContentEditorFieldView description =
+                view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Single(row => row.Field.Group is "Description" or "EncyclopediaDescription");
+            Assert.AreEqual(member, description.Field.MemberName);
+            Assert.AreEqual(expectedText, description.Field.Value);
+            Assert.IsFalse(ship.Catalog.Document.IsDirty);
+        }
+
         [TestCase("Planet", 420)]
         [TestCase("Planet", 1000)]
         [TestCase("CapitalShip", 420)]
@@ -474,7 +509,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void Render_PlanetGeneral_ShowsOnlyTheMapImageSelectorBesideItsMapProperties()
+        public void Render_PlanetGeneral_ShowsMapAndCombatImageSelectorsBesideMapProperties()
         {
             ContentPackEditorRecord planet = project
                 .GetCatalogs()
@@ -487,17 +522,14 @@ namespace Rebellion.Tests.ContentEditor.UI
 
             ContentEditorFieldView[] fields =
                 view.GetComponentsInChildren<ContentEditorFieldView>();
-            Assert.IsTrue(fields.Any(field => field.Field.MemberName == "PlanetIconPath"));
+            Assert.IsTrue(fields.Any(field => field.Field.MemberName == "SpaceCombatImagePath"));
             Assert.IsFalse(fields.Any(field => field.Field.MemberName == "EncyclopediaImagePath"));
             Assert.IsTrue(fields.Any(field => field.Field.MemberName == "PositionX"));
             Assert.IsTrue(
                 fields
-                    .Where(field => ContentEditorPlanetArtwork.IsImageField(field.Field))
-                    .All(field =>
-                        field
-                            .GetComponentInChildren<TMP_Dropdown>()
-                            .options.Any(option => option.image != null)
-                    )
+                    .Single(field => field.Field.MemberName == "PlanetIconPath")
+                    .GetComponentInChildren<TMP_Dropdown>()
+                    .options.Any(option => option.image != null)
             );
             RenderSection("Encyclopedia");
             fields = view.GetComponentsInChildren<ContentEditorFieldView>();
@@ -2198,6 +2230,450 @@ namespace Rebellion.Tests.ContentEditor.UI
                 view.GetComponentsInChildren<ContentEditorFieldView>()
                     .Any(field => field.Field.MemberName == "ResearchDifficulty")
             );
+        }
+
+        [TestCase(700, false)]
+        [TestCase(1280, true)]
+        public void Render_CapitalShipGeneral_UsesSharedCardsAndFitsItsFields(
+            int width,
+            bool twoColumns
+        )
+        {
+            ((RectTransform)view.transform).sizeDelta = new Vector2(width, 900);
+            Canvas.ForceUpdateCanvases();
+            ContentPackEditorRecord ship = project
+                .GetCatalogs()
+                .First(catalog => catalog.Name == "Capital ships")
+                .Records.First();
+            XElement components = ship.Element.Element("Components");
+            components.Elements("ShieldGenerator").Remove();
+            components.Add(
+                XElement.Parse(
+                    "<ShieldGenerator><Capacity>100</Capacity><RechargeRate>2</RechargeRate></ShieldGenerator>"
+                )
+            );
+            SelectRecord(ship);
+            Canvas.ForceUpdateCanvases();
+
+            ContentEditorFieldView[] fields =
+                view.GetComponentsInChildren<ContentEditorFieldView>();
+            CollectionAssert.IsSubsetOf(
+                new[] { "DisplayName", "TypeID" },
+                fields.Select(field => field.Field.MemberName)
+            );
+            ContentEditorFieldView[] movement = fields
+                .Where(field =>
+                    ContentPackEditorFieldMetadata.GetInspectorGroup(field.Field) == "Movement"
+                )
+                .ToArray();
+            Assert.That(
+                movement.Any(field =>
+                    field.Field.MemberName == "Rating"
+                    && field.Field.Container?.Name == "Hyperdrive"
+                )
+            );
+            ContentEditorFieldView[] shieldFields = fields
+                .Where(field => field.Field.Container?.Name == "ShieldGenerator")
+                .ToArray();
+            Assert.That(shieldFields, Has.Length.EqualTo(2));
+            Assert.AreEqual(
+                twoColumns ? 2 : 1,
+                shieldFields.Select(field => FieldRect(field).xMin).Distinct().Count()
+            );
+            Assert.That(
+                fields.Select(field => FieldRect(field).xMax),
+                Is.All.LessThanOrEqualTo(width)
+            );
+        }
+
+        [Test]
+        public void Render_HardpointFields_UsesTheModelForPlacementAndKeepsWeaponFields()
+        {
+            ContentPackEditorRecord ship = project
+                .GetCatalogs()
+                .First(catalog => catalog.Name == "Capital ships")
+                .Records.First();
+            ship.ShipHardpointLayout.ReplaceWith(
+                XElement.Parse(
+                    "<Hardpoints>"
+                        + "<Hardpoint><Position X=\"0\" Y=\"0\" Z=\"1\"/><FacingDegrees>0</FacingDegrees>"
+                        + "<Banks><Bank><WeaponType>Turbolaser</WeaponType><Range>19</Range></Bank></Banks></Hardpoint>"
+                        + "<Hardpoint><Position X=\"1\" Y=\"0\" Z=\"0\"/><FacingDegrees>90</FacingDegrees>"
+                        + "<Banks><Bank><WeaponType>Turbolaser</WeaponType><Range>27</Range><Projectile><Damage>6.6666666666666667</Damage></Projectile>"
+                        + "</Bank></Banks></Hardpoint></Hardpoints>"
+                )
+            );
+            SelectRecord(ship);
+            Assert.IsFalse(
+                view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Any(field => ContentEditorContentSections.GetHardpoint(field.Field) != null)
+            );
+
+            RenderSection(ContentEditorContentSections.HardpointsSection);
+            ContentEditorFieldView[] fields =
+                view.GetComponentsInChildren<ContentEditorFieldView>();
+            Assert.AreEqual(
+                "19",
+                fields.Single(field => field.Field.MemberName == "Range").Field.Value
+            );
+            Assert.IsTrue(
+                view.GetComponentsInChildren<RectTransform>()
+                    .Any(rect => rect.name == "ModelViewport")
+            );
+            Assert.IsFalse(fields.Any(row => row.Field.MemberName is "X" or "Y" or "Z"));
+
+            ContentPackEditorField facing = ship.GetFields()
+                .Single(field => field.MemberName == "FacingDegrees" && field.Value == "90");
+            Assert.IsTrue(view.FocusField(facing));
+            fields = view.GetComponentsInChildren<ContentEditorFieldView>();
+            Assert.AreEqual(
+                "90",
+                fields.Single(field => field.Field.MemberName == "FacingDegrees").Field.Value
+            );
+            Assert.AreEqual(
+                "27",
+                fields.Single(field => field.Field.MemberName == "Range").Field.Value
+            );
+            CollectionAssert.AreEqual(
+                new[] { "Firing", "Projectile" },
+                view.GetComponentsInChildren<TMP_Text>()
+                    .Where(label => label.text is "Firing" or "Projectile")
+                    .OrderByDescending(label => label.rectTransform.anchoredPosition.y)
+                    .Select(label => label.text)
+            );
+            TMP_InputField damage = fields
+                .Single(field => field.Field.MemberName == "Damage")
+                .GetComponentInChildren<TMP_InputField>();
+            Assert.AreEqual("6.6666666666666667", damage.text);
+            Assert.GreaterOrEqual(
+                damage.textViewport.rect.width,
+                damage.textComponent.GetPreferredValues(damage.text).x
+            );
+        }
+
+        [Test]
+        public void Render_LowDetailModelPreview_ImportsIntoTheSharedModelPath()
+        {
+            SelectRecord(
+                project
+                    .GetCatalogs()
+                    .First(catalog => catalog.Name == "Capital ships")
+                    .Records.First()
+            );
+            RenderSection(ContentEditorContentSections.ModelSection);
+            TMP_Dropdown detail = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(dropdown => dropdown.name == "CollectionSelection");
+            CollectionAssert.AreEqual(
+                new[] { "High detail", "Medium detail", "Low detail" },
+                detail.options.Select(option => option.text)
+            );
+            detail.value = 2;
+            ContentPackEditorField requested = null;
+            view.ImportRequested += field => requested = field;
+
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "ChangeModel")
+                .onClick.Invoke();
+
+            Assert.AreEqual("Model", requested?.Container?.Name.LocalName);
+            Assert.AreEqual("ModelPath", requested?.MemberName);
+        }
+
+        [Test]
+        public void Render_FighterModel_UsesTheSelectedSpriteDetail()
+        {
+            ContentPackEditorRecord fighter = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.Kind == nameof(Starfighter));
+            ShipModel artwork = TestContent
+                .Pack.GameData.Starfighters.First(unit =>
+                    unit.Model
+                        is {
+                            HighDetailSprites: not null,
+                            MediumDetailSprites: not null,
+                            LowDetailSprites: not null,
+                        }
+                )
+                .Model;
+            XElement model = XElement.Parse(SerializationHelper.Serialize(artwork));
+            model.Name = nameof(Starfighter.Model);
+            fighter.Element.Elements(model.Name).Remove();
+            fighter.Element.Add(model);
+            SelectRecord(fighter);
+            RenderSection(ContentEditorContentSections.ModelSection);
+            TMP_Dropdown detail = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(dropdown => dropdown.name == "CollectionSelection");
+            string[] members =
+            {
+                nameof(ShipModel.HighDetailSprites),
+                nameof(ShipModel.MediumDetailSprites),
+                nameof(ShipModel.LowDetailSprites),
+            };
+
+            for (int index = 0; index < members.Length; index++)
+            {
+                detail.value = index;
+                XElement paths = model
+                    .Element(members[index])
+                    ?.Element(nameof(ShipSpriteDetail.SpritePaths));
+                Assert.IsNotNull(paths, members[index]);
+                ContentEditorFieldView spriteField =
+                    view.GetComponentsInChildren<ContentEditorFieldView>()
+                        .Single(field =>
+                            field.Field?.MemberName == nameof(ShipSpriteDetail.SpritePaths)
+                        );
+                Assert.AreSame(paths, spriteField.Field.XmlElement);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Render_ShipPreviewChangesDetail_LoadsTheNamedGlbScene()
+        {
+            ContentPackEditorRecord ship = project
+                .GetCatalogs()
+                .First(catalog => catalog.Name == "Capital ships")
+                .Records.First();
+            ShipModel gunship = TestContent
+                .Pack.GameData.CapitalShips.Single(unit => unit.TypeID == "CSAL009")
+                .Model;
+            ship.Element.Elements("Model").Remove();
+            ship.Element.Add(new XElement("Model", new XElement("ModelPath", gunship.ModelPath)));
+
+            ContentEditorModelPreview preview =
+                view.GetComponentInChildren<ContentEditorModelPreview>(true);
+            using SerializedObject serializedPreview = new(preview);
+            SerializedProperty cameraField = serializedPreview.FindProperty("camera");
+            GameObject rig = new("Model preview rig");
+            rig.transform.SetParent(canvas.transform, false);
+            Camera camera = UnityEngine.Object.Instantiate(
+                (Camera)cameraField.objectReferenceValue,
+                rig.transform
+            );
+            cameraField.objectReferenceValue = camera;
+            serializedPreview.ApplyModifiedPropertiesWithoutUndo();
+
+            SelectRecord(ship);
+            RenderSection(ContentEditorContentSections.ModelSection);
+            float deadline = Time.realtimeSinceStartup + 8f;
+            while (
+                preview.Texture == null
+                && !preview.LoadFailed
+                && Time.realtimeSinceStartup < deadline
+            )
+                yield return null;
+            Assert.IsNotNull(preview.Texture);
+            Assert.AreEqual(
+                "model-2090",
+                camera.transform.parent.GetComponentsInChildren<MeshFilter>(true).Single().name
+            );
+
+            view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(dropdown => dropdown.name == "CollectionSelection")
+                .value = 2;
+            deadline = Time.realtimeSinceStartup + 8f;
+            while (
+                preview.Texture == null
+                && !preview.LoadFailed
+                && Time.realtimeSinceStartup < deadline
+            )
+                yield return null;
+            Assert.IsNotNull(preview.Texture);
+            Assert.AreEqual(
+                "model-2092",
+                camera.transform.parent.GetComponentsInChildren<MeshFilter>(true).Single().name
+            );
+            Assert.AreEqual(gunship.ModelPath, ship.GetShipModelPath().Value);
+        }
+
+        [TestCase(1250, true)]
+        [TestCase(700, false)]
+        public void Render_Hardpoints_KeepsTheViewerFixedWhileWeaponSettingsScroll(
+            int width,
+            bool beside
+        )
+        {
+            ((RectTransform)view.transform).sizeDelta = new Vector2(width, 690);
+            ContentPackEditorRecord ship = project
+                .GetCatalogs()
+                .First(catalog => catalog.Name == "Capital ships")
+                .Records.First();
+            SelectRecord(ship);
+            ScrollAreaLayout fields = view.GetComponent<ScrollAreaLayout>();
+            float ordinaryWidth = fields.ScrollArea.ViewportWidth;
+            RenderSection(ContentEditorContentSections.HardpointsSection);
+            ContentEditorCardView model = view.GetComponentsInChildren<ContentEditorCardView>()
+                .Single(card => card.name == "ModelCard");
+            Assert.AreSame(fields.transform, model.transform.parent);
+            RectInt card = UILayout.GetSourceRect(model.RectTransform);
+            RectInt settings = UILayout.GetSourceRect(fields.ScrollArea.ScrollRoot);
+            if (beside)
+                Assert.That(settings.xMin, Is.GreaterThan(card.xMax));
+            else
+                Assert.That(settings.yMin, Is.GreaterThan(card.yMax));
+
+            Vector2 initial = model.RectTransform.anchoredPosition;
+            fields.ScrollArea.AlignContentTop(200f);
+            Assert.AreEqual(initial, model.RectTransform.anchoredPosition);
+
+            RenderSection("General");
+            Assert.AreSame(fields.ScrollArea.ContentRoot, model.transform.parent);
+            Assert.That(fields.ScrollArea.ViewportWidth, Is.EqualTo(ordinaryWidth).Within(0.1f));
+        }
+
+        [Test]
+        public void Render_Hardpoints_NarrowerWorkspaceShrinksModelAndKeepsArcControls()
+        {
+            RectTransform form = (RectTransform)view.transform;
+            form.sizeDelta = new Vector2(1250, 690);
+            ContentPackEditorRecord ship = project
+                .GetCatalogs()
+                .First(catalog => catalog.Name == "Capital ships")
+                .Records.First();
+            SelectRecord(ship);
+            RenderSection(ContentEditorContentSections.HardpointsSection);
+            RectTransform model = view.GetComponentsInChildren<RectTransform>()
+                .Single(rect => rect.name == "ModelViewport");
+            float wideArea = model.rect.width * model.rect.height;
+
+            form.sizeDelta = new Vector2(700, 690);
+            view.Refresh();
+            Canvas.ForceUpdateCanvases();
+
+            Assert.That(model.rect.width * model.rect.height, Is.LessThan(wideArea));
+            var arcEditor = view.GetComponentsInChildren<ContentEditorFiringArc>().Single();
+            Assert.IsEmpty(arcEditor.GetComponentsInChildren<TMP_InputField>());
+            UIComponentTestHelper.InvokeLifecycle(arcEditor, "Awake");
+            arcEditor
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.name == "FiringArcOptions")
+                .onClick.Invoke();
+            Assert.That(arcEditor.GetComponentsInChildren<TMP_InputField>(), Has.Length.EqualTo(4));
+            Assert.That(
+                view.GetComponentsInChildren<CollectionEditorView>(),
+                Has.Length.EqualTo(2)
+            );
+        }
+
+        [TestCase(850, 0.8f)]
+        [TestCase(1050, 0.8f)]
+        [TestCase(1050, 0.65f)]
+        public void Render_Hardpoints_EditorZoomOutShrinksThePreview(int width, float zoom)
+        {
+            RectTransform form = (RectTransform)view.transform;
+            Vector2 window = new(width, 690);
+            form.sizeDelta = window;
+            SelectRecord(
+                project
+                    .GetCatalogs()
+                    .First(catalog => catalog.Name == "Capital ships")
+                    .Records.First()
+            );
+            RenderSection(ContentEditorContentSections.HardpointsSection);
+            RectTransform model = view.GetComponentsInChildren<RectTransform>()
+                .Single(rect => rect.name == "ModelViewport");
+            Vector2 original = model.rect.size;
+
+            form.parent.localScale = Vector3.one * zoom;
+            form.sizeDelta = window / zoom;
+            view.Refresh();
+            Canvas.ForceUpdateCanvases();
+
+            Assert.That(model.rect.width * zoom, Is.LessThan(original.x));
+            Assert.That(model.rect.height * zoom, Is.LessThan(original.y));
+            if (width >= 870)
+                Assert.That(model.rect.width * zoom, Is.GreaterThan(width / 2f));
+        }
+
+        [Test]
+        public void Render_Hardpoints_SmallDisplayKeepsTheInspectorReadableThenStacksIt()
+        {
+            RectTransform form = (RectTransform)view.transform;
+            form.sizeDelta = new Vector2(1240, 760);
+            var canvas = form.GetComponentInParent<Canvas>().rootCanvas;
+            canvas.scaleFactor = 0.56f;
+            SelectRecord(
+                project
+                    .GetCatalogs()
+                    .First(catalog => catalog.Name == "Capital ships")
+                    .Records.First()
+            );
+            RenderSection(ContentEditorContentSections.HardpointsSection);
+            ScrollAreaLayout fields = view.GetComponent<ScrollAreaLayout>();
+            var model = view.GetComponentsInChildren<ContentEditorCardView>()
+                .Single(card => card.name == "ModelCard");
+            RectInt viewer = UILayout.GetSourceRect(model.RectTransform);
+            RectInt inspector = UILayout.GetSourceRect(fields.ScrollArea.ScrollRoot);
+            Assert.That(inspector.xMin, Is.GreaterThan(viewer.xMax));
+            Assert.That(inspector.width * canvas.scaleFactor, Is.GreaterThanOrEqualTo(224f));
+
+            canvas.scaleFactor = 0.42f;
+            view.Refresh();
+            Canvas.ForceUpdateCanvases();
+            viewer = UILayout.GetSourceRect(model.RectTransform);
+            inspector = UILayout.GetSourceRect(fields.ScrollArea.ScrollRoot);
+            Assert.That(inspector.yMin, Is.GreaterThan(viewer.yMax));
+        }
+
+        [Test]
+        public void Render_Hardpoints_FullElevationAndOriginalAreDirectUndoableActions()
+        {
+            ContentPackEditorRecord ship = project
+                .GetCatalogs()
+                .First(catalog => catalog.Name == "Capital ships")
+                .Records.First();
+            XElement mount = ship.GetShipHardpoints().First();
+            project.SetHardpointFiringArc(
+                ship,
+                mount,
+                new[]
+                {
+                    new FiringArcSector
+                    {
+                        StartDegrees = 260,
+                        SweepDegrees = 120,
+                        MinElevationDegrees = -20,
+                        MaxElevationDegrees = 30,
+                    },
+                    new FiringArcSector { Mode = FiringArcMode.Blocked, SweepDegrees = 8 },
+                }
+            );
+            SelectRecord(ship);
+            RenderSection(ContentEditorContentSections.HardpointsSection);
+            view.HardpointArcSubmitted += (record, selected, coverage) =>
+            {
+                project.SetHardpointFiringArc(record, selected, coverage);
+                view.Refresh();
+            };
+            var editor = view.GetComponentsInChildren<ContentEditorFiringArc>().Single();
+            UIComponentTestHelper.InvokeLifecycle(editor, "Awake");
+
+            Click("FullElevation");
+            List<FiringArcSector> arcs = ContentEditorContentSections
+                .ReadShipHardpoints(ship)
+                .Single(item => item.Element == mount)
+                .Component.FiringArcs;
+            Assert.That(arcs, Has.Count.EqualTo(2));
+            Assert.That(arcs[0].StartDegrees, Is.EqualTo(260));
+            Assert.That(arcs[0].SweepDegrees, Is.EqualTo(120));
+            Assert.That(arcs[0].MinElevationDegrees, Is.EqualTo(-90));
+            Assert.That(arcs[0].MaxElevationDegrees, Is.EqualTo(90));
+            Assert.That(arcs[1].Mode, Is.EqualTo(FiringArcMode.Blocked));
+
+            Click("ResetFiringArc");
+            Hardpoint restored = ContentEditorContentSections
+                .ReadShipHardpoints(ship)
+                .Single(item => item.Element == mount)
+                .Component;
+            Assert.That(restored.FiringArcs, Has.Count.EqualTo(1));
+            Assert.IsFalse(restored.HasCustomFiringArc);
+            Assert.IsTrue(project.Undo());
+
+            void Click(string name) =>
+                editor
+                    .GetComponentsInChildren<Button>()
+                    .Single(button => button.name == name)
+                    .onClick.Invoke();
         }
 
         [Test]

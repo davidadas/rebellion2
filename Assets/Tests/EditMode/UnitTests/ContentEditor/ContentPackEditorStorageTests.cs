@@ -871,6 +871,73 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
+        public void SetField_InheritedShipModel_ReplacesTheSharedPath()
+        {
+            UpdateBaseFactionDefinition(definition =>
+                definition.CapitalShipsPath = "Factions/Fixture/Data/capital-ships.xml"
+            );
+            const string definition =
+                "<CapitalShips><CapitalShip><TypeID>ship</TypeID><Model>"
+                + "<ModelPath>Pack/Data/ship</ModelPath>"
+                + "<Scale>3</Scale></Model></CapitalShip></CapitalShips>";
+            WriteFixtureFile("Factions/Fixture/Data/capital-ships.xml", definition);
+            WriteFixtureFile("Data/ship.glb", "Ship model fixture");
+            WriteFixtureFile("Data/test-model.glb", "Model fixture");
+            ContentPackEditorProject project = CreateWorkingProject();
+            ContentPackEditorRecord ship = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .Single(record => record.Kind == "CapitalShip" && record.ID == "ship");
+            ContentPackEditorField field = ship.GetShipModelPath();
+            Assert.AreEqual(ContentPackEditorMediaType.Model, field.MediaType);
+            Assert.AreEqual("Pack/Data/ship", field.Value);
+            ContentPackEditorDocument document = ship.Catalog.Document;
+            Assert.IsFalse(document.IsDirty);
+
+            string address;
+            using (project.BeginEdit("Change ship model"))
+            {
+                string fixture = Path.Combine(
+                    contentRoot,
+                    "Packs",
+                    "BasePack",
+                    "Data",
+                    "test-model.glb"
+                );
+                address = ContentPackEditorStorage.ImportAsset(project, fixture, field);
+                project.SetField(field, address);
+            }
+            string imported = Path.Combine(project.PackRootPath, address[5..]);
+            Assert.IsTrue(File.Exists(imported));
+            AssertModel(document, address);
+
+            Assert.IsTrue(project.Undo());
+            Assert.IsFalse(File.Exists(imported));
+            AssertModel(document, "Pack/Data/ship");
+            Assert.IsTrue(project.Redo());
+            Assert.IsTrue(File.Exists(imported));
+            ContentPackEditorStorage.Save(project);
+
+            ContentPackEditorProject reopened = ContentPackEditorStorage.OpenFolder(
+                contentRoot,
+                project.PackRootPath
+            );
+            AssertModel(
+                reopened.Documents.Single(candidate => candidate.Address == document.Address),
+                address
+            );
+            Assert.AreEqual(definition, File.ReadAllText(document.SourcePath));
+
+            static void AssertModel(ContentPackEditorDocument document, string address)
+            {
+                XElement model = XElement.Parse(document.Text).Descendants("Model").Single();
+                Assert.AreEqual(address, (string)model.Element("ModelPath"));
+                Assert.AreEqual(1, model.Descendants("ModelPath").Count());
+                Assert.AreEqual("3", model.Element("Scale").Value);
+            }
+        }
+
+        [Test]
         public void CreateInFolder_ExistingEmptyFolder_CreatesThePack()
         {
             string folder = Path.Combine(contentRoot, "Working");

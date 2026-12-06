@@ -18,10 +18,12 @@ public sealed class ScrollAreaLayout : MonoBehaviour
     [SerializeField, Min(1)]
     private float scrollStep = 38;
     private float contentHeight;
-    private float lastWidth;
     private Vector2 viewportInset;
+    private float lastWidth;
+    private float lastHeight;
 
     public event Action WidthChanged;
+    public event Action HeightChanged;
 
     public ScrollAreaView ScrollArea => scrollArea;
 
@@ -43,21 +45,25 @@ public sealed class ScrollAreaLayout : MonoBehaviour
         if (scrollArea == null || !gameObject.activeInHierarchy)
             return;
         Rect rect = ((RectTransform)transform).rect;
+        Vector2 viewportSize = new(
+            Mathf.Max(1, rect.width - viewportInset.x - scrollbarWidth - scrollbarGap),
+            Mathf.Max(1, rect.height - viewportInset.y)
+        );
         scrollArea.SetLayout(
             viewportInset,
-            new Vector2(
-                Mathf.Max(1, rect.width - viewportInset.x - scrollbarWidth - scrollbarGap),
-                Mathf.Max(1, rect.height - viewportInset.y)
-            ),
+            viewportSize,
             new Vector2(rect.width - scrollbarWidth, viewportInset.y),
-            new Vector2(scrollbarWidth, Mathf.Max(24, rect.height - viewportInset.y))
+            new Vector2(scrollbarWidth, Mathf.Max(24, viewportSize.y))
         );
         scrollArea.SetContentHeight(contentHeight, scrollStep, false);
-        if (!Mathf.Approximately(lastWidth, rect.width))
-        {
-            lastWidth = rect.width;
+        bool widthChanged = !Mathf.Approximately(lastWidth, rect.width - viewportInset.x);
+        bool heightChanged = !Mathf.Approximately(lastHeight, viewportSize.y);
+        lastWidth = rect.width - viewportInset.x;
+        lastHeight = viewportSize.y;
+        if (widthChanged)
             WidthChanged?.Invoke();
-        }
+        if (heightChanged)
+            HeightChanged?.Invoke();
     }
 
     /// <summary>

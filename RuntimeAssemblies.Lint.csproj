@@ -128,6 +128,13 @@
       <Private>false</Private>
     </Reference>
     <Reference
+      Include="UnityEngine.PhysicsModule"
+      Condition="Exists('$(UnityManagedAssembliesPath)/UnityEngine.PhysicsModule.dll')"
+    >
+      <HintPath>$(UnityManagedAssembliesPath)/UnityEngine.PhysicsModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference
       Include="UnityEngine.UnityConsentModule"
       Condition="Exists('$(UnityManagedAssembliesPath)/UnityEngine.UnityConsentModule.dll')"
     >

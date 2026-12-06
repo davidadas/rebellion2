@@ -219,7 +219,7 @@ namespace Rebellion.Tactical.Rendering
         /// <param name="path">The path relative to the root.</param>
         /// <returns>The resolved transform, when present.</returns>
         private static Transform Find(Transform root, string path) =>
-            root != null && !string.IsNullOrWhiteSpace(path) ? root.Find(path) : null;
+            ContentModelInstance.FindNode(root, path);
 
         private sealed class Model
         {

@@ -4,6 +4,8 @@ using System.IO;
 using System.Linq;
 using System.Xml.Linq;
 using NUnit.Framework;
+using Rebellion.Game.ShipComponents;
+using Rebellion.Util.Serialization;
 
 namespace Rebellion.Tests.ContentEditor
 {
@@ -39,6 +41,109 @@ namespace Rebellion.Tests.ContentEditor
         {
             if (Directory.Exists(folder))
                 Directory.Delete(folder, true);
+        }
+
+        [Test]
+        public void MoveHardpoint_PositionEdit_StoresAllCoordinatesAsOneUndoableEdit()
+        {
+            ContentPackEditorRecord ship = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.Kind == "CapitalShip");
+            XElement mount = project.AddHardpoint(ship, null, 0, null);
+            XElement other = project.AddHardpoint(ship, null, 0, null);
+            string before = ship.Catalog.Document.Text;
+            XElement sibling = new XElement(other);
+
+            project.MoveHardpoint(ship, mount, new System.Numerics.Vector3(-1.2f, 0.4f, 2.6f));
+
+            XElement position = mount.Element("Position");
+            Assert.AreEqual(-1.2f, (float)position.Attribute("X"));
+            Assert.AreEqual(0.4f, (float)position.Attribute("Y"));
+            Assert.AreEqual(2.6f, (float)position.Attribute("Z"));
+            Assert.IsTrue(XNode.DeepEquals(sibling, other));
+            Assert.IsTrue(project.Undo());
+            Assert.AreEqual(before, ship.Catalog.Document.Text);
+        }
+
+        [Test]
+        public void SetField_HardpointCooldowns_WritesAndClearsCanonicalAttributes()
+        {
+            ContentPackEditorRecord ship = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.Kind == "CapitalShip");
+            XElement mount = project.AddHardpoint(ship, null, 0, null);
+            XElement bank = mount.Element("Banks").Element("Bank");
+            ContentPackEditorField FindCooldown(string name)
+            {
+                var data = ContentEditorContentSections
+                    .ReadShipHardpoints(ship)
+                    .Single(entry => entry.Element == mount)
+                    .Component;
+                return ContentEditorContentSections
+                    .HardpointFields(ship, mount, data)
+                    .Single(field => field.MemberName == name);
+            }
+
+            project.SetField(FindCooldown(nameof(CooldownRange.Min)), "1.25");
+            project.SetField(FindCooldown(nameof(CooldownRange.Max)), "2.5");
+
+            XElement cooldown = bank.Element(nameof(WeaponData.RandomCooldownSeconds));
+            Assert.That((double)cooldown.Attribute("Min"), Is.EqualTo(1.25));
+            Assert.That((double)cooldown.Attribute("Max"), Is.EqualTo(2.5));
+            Assert.That(cooldown.HasElements, Is.False);
+
+            ContentPackEditorField minimum = FindCooldown(nameof(CooldownRange.Min));
+            Assert.That(minimum.Value, Is.EqualTo("1.25"));
+            project.SetField(minimum, string.Empty);
+            Assert.That(cooldown.Attribute("Min"), Is.Null);
+            Assert.That((double)cooldown.Attribute("Max"), Is.EqualTo(2.5));
+
+            project.SetField(FindCooldown(nameof(CooldownRange.Max)), string.Empty);
+            Assert.That(bank.Element(nameof(WeaponData.RandomCooldownSeconds)), Is.Null);
+        }
+
+        [Test]
+        public void SetHardpointFiringArc_PaintedSectors_StoresOneUndoableEdit()
+        {
+            ContentPackEditorRecord ship = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.Kind == "CapitalShip");
+            XElement mount = project.AddHardpoint(ship, null, 0, null);
+            string before = ship.Catalog.Document.Text;
+            List<FiringArcSector> sectors = new()
+            {
+                new()
+                {
+                    StartDegrees = 355,
+                    SweepDegrees = 20,
+                    MinElevationDegrees = 10.5f,
+                    MaxElevationDegrees = 65,
+                },
+                new()
+                {
+                    StartDegrees = 45,
+                    SweepDegrees = 25,
+                    Mode = FiringArcMode.TraverseOnly,
+                },
+            };
+
+            project.SetHardpointFiringArc(ship, mount, sectors);
+
+            Assert.That(mount.Element("FiringArcs").Elements("Arc").Count(), Is.EqualTo(2));
+            using StringReader xml = new(mount.ToString());
+            Hardpoint runtime = (Hardpoint)new GameSerializer(typeof(Hardpoint)).Deserialize(xml);
+            Assert.That(runtime.FiringArcs[0].MinElevationDegrees, Is.EqualTo(10.5f));
+            Assert.That(runtime.FiringArcs[0].StartDegrees, Is.EqualTo(355f));
+            Assert.That(runtime.FiringArcs[1].Mode, Is.EqualTo(FiringArcMode.TraverseOnly));
+            Assert.That(
+                ((Hardpoint)runtime.CreateCopy()).FiringArcs[1],
+                Is.Not.SameAs(runtime.FiringArcs[1])
+            );
+            Assert.IsTrue(project.Undo());
+            Assert.AreEqual(before, ship.Catalog.Document.Text);
         }
 
         [Test]

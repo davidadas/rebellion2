@@ -80,7 +80,11 @@ namespace Rebellion.Game.ShipComponents
         /// </summary>
         internal string GroupID { get; set; }
 
-        internal bool UsesTimedFire =>
+        /// <summary>
+        /// Indicates whether the mounted weapon uses its authored firing cooldown.
+        /// </summary>
+        [PersistableIgnore]
+        public bool UsesTimedFire =>
             Weapon?.RandomCooldownSeconds is { Min: not null } or { Max: not null }
             && Weapon?.WeaponType
                 is HardpointWeaponType.LaserCannon

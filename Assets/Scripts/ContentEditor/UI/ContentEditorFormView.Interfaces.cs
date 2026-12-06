@@ -628,7 +628,7 @@ public sealed partial class ContentEditorFormView
     private void OnRectTransformDimensionsChange()
     {
         if (project != null && selectedPage?.InterfaceCategory != null)
-            WidthChanged?.Invoke();
+            LayoutChanged?.Invoke();
     }
 
     /// <summary>

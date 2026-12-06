@@ -6,6 +6,8 @@ using System.Xml.Linq;
 using System.Xml.Schema;
 using Rebellion.Game;
 using Rebellion.Game.Messages;
+using Rebellion.Game.ShipComponents;
+using Rebellion.Game.Units;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -160,6 +162,12 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     private Button artworkTab;
 
     [SerializeField]
+    private Button modelTab;
+
+    [SerializeField]
+    private Button hardpointsTab;
+
+    [SerializeField]
     private RawImage interfaceLinkIcon;
 
     [SerializeField]
@@ -255,8 +263,32 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     [SerializeField]
     private SelectionDialogView selectionDialog;
 
-    internal event Action<ContentPackEditorCollection> CollectionAddRequested;
+    internal event Action<ContentPackEditorCollection, XElement> CollectionAddRequested;
     internal event Action<ContentPackEditorCollection, int> CollectionRemoveRequested;
+    internal event Func<
+        ContentPackEditorRecord,
+        XElement,
+        float,
+        System.Numerics.Vector3?,
+        XElement
+    > HardpointAddRequested;
+    internal event Action<ContentPackEditorRecord, XElement> HardpointRemoveRequested;
+    internal event Action<
+        ContentPackEditorRecord,
+        XElement,
+        XElement,
+        bool
+    > HardpointGroupSubmitted;
+    internal event Action<
+        ContentPackEditorRecord,
+        XElement,
+        System.Numerics.Vector3
+    > HardpointMoved;
+    internal event Action<
+        ContentPackEditorRecord,
+        XElement,
+        IReadOnlyList<FiringArcSector>
+    > HardpointArcSubmitted;
     internal event Action<
         ContentPackEditorCollection,
         IReadOnlyDictionary<string, int>
@@ -386,6 +418,11 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     public bool IsPreviewAudioPlaying => previewAudio && previewAudio.isPlaying;
     public static IReadOnlyList<string> GenerationSections =>
         ContentEditorContentSections.GenerationSections;
+
+    private bool IsEditingHardpoints =>
+        selectedRecord?.Kind == nameof(CapitalShip)
+        && selectedPage?.Fields == null
+        && section == ContentEditorContentSections.HardpointsSection;
 
     public bool HasTextFocus => FocusedTextInput() != null;
     public bool CanUndoText =>
@@ -537,6 +574,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             || artworkTab == null
             || interfaceLinkIcon == null
             || cutscenesTab == null
+            || modelTab == null
+            || hardpointsTab == null
             || defaultBackgroundsTab == null
             || colorsTab == null
             || audioTab == null
@@ -576,7 +615,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         )
             throw new MissingReferenceException(name + " has incomplete workspace references.");
         initialized = true;
-        form.WidthChanged += HandleFieldAreaResize;
+        form.LayoutChanged += HandleFieldAreaResize;
         workbenchLayout.Changed += HandleWorkbenchChanged;
         fileButton.onClick.AddListener(ShowFileMenu);
         browseButton.onClick.AddListener(RequestBrowse);
@@ -602,6 +641,10 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         audioTab.onClick.AddListener(() => ShowSection("Audio"));
         cutscenesTab.onClick.AddListener(() =>
             ShowSection(ContentEditorContentSections.CutscenesSection)
+        );
+        modelTab.onClick.AddListener(() => ShowSection(ContentEditorContentSections.ModelSection));
+        hardpointsTab.onClick.AddListener(() =>
+            ShowSection(ContentEditorContentSections.HardpointsSection)
         );
         advancedTab.onClick.AddListener(() => ShowSection("Advanced"));
         encyclopediaTab.onClick.AddListener(() => ShowSection("Encyclopedia"));
@@ -633,6 +676,11 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         form.SelectionRequested += ShowFieldSelection;
         form.UnitSelectionRequested += ShowUnitSelection;
         form.CollectionAddRequested += ForwardCollectionAdd;
+        form.HardpointAddRequested += ForwardHardpointAdd;
+        form.HardpointRemoveRequested += ForwardHardpointRemove;
+        form.HardpointGroupSubmitted += SubmitHardpointGroup;
+        form.HardpointMoved += SubmitHardpointMove;
+        form.HardpointArcSubmitted += SubmitHardpointArc;
         form.CollectionRemoveRequested += ConfirmCollectionRemove;
         form.FieldValidationRequested += ValidateField;
         form.ImportRequested += ImportMedia;
@@ -713,7 +761,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             xml.ApplyRequested -= ApplyXmlDraft;
             xml.DiscardRequested -= RequestDiscardXml;
             xml.ScopeRequested -= RequestXmlScope;
-            form.WidthChanged -= HandleFieldAreaResize;
+            form.LayoutChanged -= HandleFieldAreaResize;
             form.AddMessageRequested -= ShowAddMessageMenu;
             form.MissionReportOverrideRequested -= ForwardMissionReportOverride;
             form.AddNamePoolRequested -= RequestNamePool;
@@ -726,6 +774,11 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             form.SelectionRequested -= ShowFieldSelection;
             form.UnitSelectionRequested -= ShowUnitSelection;
             form.CollectionAddRequested -= ForwardCollectionAdd;
+            form.HardpointAddRequested -= ForwardHardpointAdd;
+            form.HardpointRemoveRequested -= ForwardHardpointRemove;
+            form.HardpointGroupSubmitted -= SubmitHardpointGroup;
+            form.HardpointMoved -= SubmitHardpointMove;
+            form.HardpointArcSubmitted -= SubmitHardpointArc;
             form.CollectionRemoveRequested -= ConfirmCollectionRemove;
             form.FieldValidationRequested -= ValidateField;
             form.ImportRequested -= ImportMedia;
@@ -836,6 +889,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             || publishing.TryCancel()
             || artworkWorkspace.TryCancel()
             || packDialog.TryCancel()
+            || form.TryCancelHardpointTool()
         )
             return true;
         TMP_InputField focused = FocusedTextInput();
@@ -946,6 +1000,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                 : null;
         string sectorKey = project == value ? mapSector?.Key : null;
         string restoredSection = project == value ? section : "General";
+        var hardpointSelection = form.HardpointSelection;
         interfaceThumbnails.Clear();
         if (project != value)
         {
@@ -978,8 +1033,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             if (restoredScope != null)
                 form.SetInterfaceScope(restoredScope);
             SelectRecord(restoredPage.Record, restoredPage);
-            if (restoredSection != "General")
-                ShowSection(restoredSection);
+            RestoreSection();
             return;
         }
         if (restoredPage?.Catalog?.IsMap == true && restoredPage.Record == null)
@@ -1022,11 +1076,12 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                         .SelectMany(catalog => catalog.Records)
                         .FirstOrDefault(record => record.Key == sectorKey);
             ShowRecord(selected, null, sector);
-            if (selected.Key == selectedKey && restoredSection != "General")
-                ShowSection(restoredSection);
+            if (selected.Key == selectedKey)
+                RestoreSection();
         }
         else
         {
+            workbenchLayout.SetReadableHardpointScale(false);
             form.HidePreview();
             map.gameObject.SetActive(false);
             form.gameObject.SetActive(false);
@@ -1038,6 +1093,15 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             recordTitle.text = value.DisplayName;
             recordSubtitle.text = "Choose an entry from the content tree to edit.";
             RenderRecords();
+        }
+
+        void RestoreSection()
+        {
+            if (restoredSection == "General")
+                return;
+            if (restoredSection == ContentEditorContentSections.HardpointsSection)
+                form.RestoreHardpointSelection(hardpointSelection);
+            ShowSection(restoredSection);
         }
     }
 
@@ -1572,6 +1636,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         textRedoTarget = null;
         project = null;
         projectWorkspace.SetActive(false);
+        workbenchLayout.SetReadableHardpointScale(false);
         welcomePane.SetActive(!modManager.IsOpen);
         editingProject = false;
         projectLabel.gameObject.SetActive(false);
@@ -2490,6 +2555,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         selectedRecord = record;
         selectedPage = data.Page;
         section = data.Section;
+        workbenchLayout.SetReadableHardpointScale(IsEditingHardpoints);
         if (
             !navigatingValidationIssue
             && section == "Interfaces"
@@ -2588,6 +2654,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     internal void RenderSection(string name)
     {
         section = name;
+        workbenchLayout.SetReadableHardpointScale(IsEditingHardpoints);
         RenderTabSelection();
         bool advanced = section == "Advanced";
         if (advanced)
@@ -2722,6 +2789,13 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             selectedRecord.Kind != "PlanetSectors"
                 && fields.Any(field => field.MediaType == ContentPackEditorMediaType.Audio)
         );
+        modelTab.gameObject.SetActive(
+            selectedPage?.Fields == null
+                && selectedRecord.Kind is nameof(CapitalShip) or nameof(Starfighter)
+        );
+        hardpointsTab.gameObject.SetActive(
+            selectedPage?.Fields == null && selectedRecord.Kind == nameof(CapitalShip)
+        );
         if (selectedPage?.Fields != null)
         {
             encyclopediaTab.gameObject.SetActive(false);
@@ -2828,6 +2902,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             : new[]
             {
                 propertiesTab,
+                modelTab,
+                hardpointsTab,
                 encyclopediaTab,
                 artworkTab,
                 audioTab,
@@ -2859,6 +2935,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             : new[]
             {
                 "General",
+                ContentEditorContentSections.ModelSection,
+                ContentEditorContentSections.HardpointsSection,
                 "Encyclopedia",
                 "Artwork",
                 "Audio",
@@ -4083,6 +4161,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             return field.Record.Kind == nameof(FactionTheme) ? "Artwork" : "General";
         if (ContentEditorPlanetArtwork.IsImageField(field))
             return ContentEditorPlanetArtwork.GetSection(field);
+        if (ContentEditorContentSections.GetHardpoint(field) != null)
+            return ContentEditorContentSections.HardpointsSection;
         if (
             record.Element != field.Record.Element
             || ContentEditorContentSections.HasEncyclopedia(record)
@@ -4163,8 +4243,70 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// Forwards explicit entry creation to the workspace owner.
     /// </summary>
     /// <param name="collection">The destination collection.</param>
-    private void ForwardCollectionAdd(ContentPackEditorCollection collection) =>
-        CollectionAddRequested?.Invoke(collection);
+    /// <param name="entry">The new collection entry.</param>
+    private void ForwardCollectionAdd(ContentPackEditorCollection collection, XElement entry) =>
+        CollectionAddRequested?.Invoke(collection, entry);
+
+    /// <summary>
+    /// Requests an installed mount and returns it for selection.
+    /// </summary>
+    /// <param name="record">The ship being edited.</param>
+    /// <param name="group">The destination group, when selected.</param>
+    /// <param name="facing">The mount's ship-relative bearing.</param>
+    /// <param name="position">The selected position on the hull, when available.</param>
+    /// <returns>The added mount.</returns>
+    private XElement ForwardHardpointAdd(
+        ContentPackEditorRecord record,
+        XElement group,
+        float facing,
+        System.Numerics.Vector3? position
+    ) => HardpointAddRequested?.Invoke(record, group, facing, position);
+
+    /// <summary>
+    /// Requests removal of the selected mount.
+    /// </summary>
+    /// <param name="record">The ship being edited.</param>
+    /// <param name="mount">The mount to remove.</param>
+    private void ForwardHardpointRemove(ContentPackEditorRecord record, XElement mount) =>
+        HardpointRemoveRequested?.Invoke(record, mount);
+
+    /// <summary>
+    /// Forwards the selected mount's new firing group.
+    /// </summary>
+    /// <param name="record">The ship being edited.</param>
+    /// <param name="mount">The mount being edited.</param>
+    /// <param name="group">The destination group, when selected.</param>
+    /// <param name="createGroup">Whether the mount needs a new group.</param>
+    private void SubmitHardpointGroup(
+        ContentPackEditorRecord record,
+        XElement mount,
+        XElement group,
+        bool createGroup
+    ) => HardpointGroupSubmitted?.Invoke(record, mount, group, createGroup);
+
+    /// <summary>
+    /// Forwards the selected mount's new position to the workspace.
+    /// </summary>
+    /// <param name="record">The record being edited.</param>
+    /// <param name="mount">The hardpoint being edited.</param>
+    /// <param name="position">The mount's position in authored ship coordinates.</param>
+    private void SubmitHardpointMove(
+        ContentPackEditorRecord record,
+        XElement mount,
+        System.Numerics.Vector3 position
+    ) => HardpointMoved?.Invoke(record, mount, position);
+
+    /// <summary>
+    /// Publishes the selection's completed arc edit.
+    /// </summary>
+    /// <param name="record">The edited ship.</param>
+    /// <param name="mount">The edited hardpoint.</param>
+    /// <param name="coverage">The new coverage, or null to restore the default.</param>
+    private void SubmitHardpointArc(
+        ContentPackEditorRecord record,
+        XElement mount,
+        IReadOnlyList<FiringArcSector> coverage
+    ) => HardpointArcSubmitted?.Invoke(record, mount, coverage);
 
     /// <summary>
     /// Confirms removal of exactly one selected setup entry.
@@ -4173,8 +4315,10 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <param name="index">The selected entry.</param>
     private void ConfirmCollectionRemove(ContentPackEditorCollection collection, int index) =>
         confirmation.Show(
-            "Delete this starting setup entry?",
-            "Delete entry",
+            collection.ItemType == typeof(Hardpoint)
+                ? "Delete this hardpoint?"
+                : "Delete this starting setup entry?",
+            collection.ItemType == typeof(Hardpoint) ? "Delete hardpoint" : "Delete entry",
             () => CollectionRemoveRequested?.Invoke(collection, index)
         );
 

@@ -11,6 +11,7 @@ using NUnit.Framework;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Messages;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Util.Serialization;
 
@@ -2363,6 +2364,106 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
+        public void GetFields_SpaceCombatImage_UsesThePlanetImagePicker()
+        {
+            using ContentPackEditorProject project = CreateSpaceCombatProject();
+            ContentPackEditorRecord planet = project
+                .GetCatalogs()
+                .Where(catalog => catalog.IsMap)
+                .SelectMany(catalog => catalog.Records)
+                .SelectMany(record => record.Planets)
+                .First();
+            ContentPackEditorField field = ContentEditorInspectorLayout
+                .GetFields(planet)
+                .Single(item => item.MemberName == nameof(Planet.SpaceCombatImagePath));
+            string before = field.Document.Text;
+
+            var options = ContentEditorPlanetArtwork.GetChoices(project, field);
+
+            Assert.That(field.Value, Is.Null.Or.Empty);
+            Assert.That(field.MediaType, Is.EqualTo(ContentPackEditorMediaType.Image));
+            Assert.That(field.Caption, Is.EqualTo("Space combat image"));
+            Assert.That(options[string.Empty], Is.EqualTo("No image"));
+            Assert.That(field.Document.Text, Is.EqualTo(before));
+            Assert.That(project.IsDirty, Is.False);
+        }
+
+        [TestCase(nameof(WeaponData.FiringSoundPaths))]
+        [TestCase(nameof(ProjectileData.ShieldImpactSoundPaths))]
+        [TestCase(nameof(ProjectileData.HullImpactSoundPaths))]
+        public void HardpointFields_Sounds_EditOrderedAssetPaths(string member)
+        {
+            using ContentPackEditorProject project = CreateSpaceCombatProject();
+            ContentPackEditorRecord ship = project
+                .GetCatalogs()
+                .First(catalog => catalog.Name == "Capital ships")
+                .Records.First();
+            var mount = ContentEditorContentSections.ReadShipHardpoints(ship).First();
+            ContentPackEditorField field = ContentEditorContentSections
+                .HardpointFields(ship, mount.Element, mount.Component)
+                .Single(item => item.MemberName == member);
+
+            Assert.That(project.GetReferenceOptions(field), Is.Null);
+            Assert.That(field.MediaType, Is.EqualTo(ContentPackEditorMediaType.Audio));
+            Assert.That(field.IsList, Is.True);
+            Assert.That(project.IsDirty, Is.False);
+
+            field.SetListValues(new[] { "Pack/Audio/discharge-a", "Pack/Audio/discharge-b" });
+
+            CollectionAssert.AreEqual(
+                new[] { "Pack/Audio/discharge-a", "Pack/Audio/discharge-b" },
+                mount
+                    .Element.Descendants(member)
+                    .Single()
+                    .Elements("Path")
+                    .Select(item => item.Value)
+            );
+        }
+
+        [Test]
+        public void HardpointFields_ImpactArt_ReplacesFramesWithModelAndCanClearTheEffect()
+        {
+            using ContentPackEditorProject project = CreateSpaceCombatProject();
+            ContentPackEditorRecord ship = project
+                .GetCatalogs()
+                .First(catalog => catalog.Name == "Capital ships")
+                .Records.First();
+            var mount = ContentEditorContentSections.ReadShipHardpoints(ship).First();
+            var fields = ContentEditorContentSections.HardpointFields(
+                ship,
+                mount.Element,
+                mount.Component
+            );
+            ContentPackEditorField frames = fields.Single(field =>
+                field.MemberName == nameof(CombatEffect.FramePaths)
+                && field.SectionPath.Last() == "Shield impact"
+            );
+            ContentPackEditorField model = fields.Single(field =>
+                field.MemberName == nameof(CombatEffect.ModelPath)
+                && field.SectionPath.Last() == "Shield impact"
+            );
+            Assert.That(frames.MediaType, Is.EqualTo(ContentPackEditorMediaType.Image));
+            Assert.That(model.MediaType, Is.EqualTo(ContentPackEditorMediaType.Model));
+            frames.SetListValues(new[] { "Pack/Effects/shield-flash" });
+            model.SetValue("Pack/Effects/shield-ripple");
+            XElement effect = mount
+                .Element.Descendants(nameof(ProjectileData.ShieldImpactEffect))
+                .Single();
+            Assert.That(effect.Element(nameof(CombatEffect.FramePaths)), Is.Null);
+            Assert.That(
+                effect.Element(nameof(CombatEffect.ModelPath))?.Value,
+                Is.EqualTo("Pack/Effects/shield-ripple")
+            );
+
+            model.SetValue(string.Empty);
+
+            Assert.That(
+                mount.Element.Descendants(nameof(ProjectileData.ShieldImpactEffect)),
+                Is.Empty
+            );
+        }
+
+        [Test]
         [Category("RequiresMedia")]
         public void GetReferenceOptions_GenerationMine_ShowsBuildingNamesWithoutChangingTheDocument()
         {
@@ -2600,6 +2701,30 @@ namespace Rebellion.Tests.ContentEditor
                     "Pack/Shared/Icons/" + image
                 ))
             );
+
+        /// <summary>
+        /// Opens an inherited fixture pack with named combat sounds and effects on Neutral.
+        /// </summary>
+        /// <returns>The editable working project.</returns>
+        private ContentPackEditorProject CreateSpaceCombatProject()
+        {
+            using ContentPackEditorProject fixture = CreateLoadableProject();
+            WriteFixtureFile(
+                "Shared/Strategy/UI/Neutral/theme.xml",
+                "<FactionThemes><FactionTheme><FactionInstanceID>DEFAULT</FactionInstanceID>"
+                    + "<SpaceCombat><Effects><Effect EffectID=\"customImpact\" /></Effects><SoundEffects>"
+                    + "<Cue Name=\"broadside\"><Paths><Path>Application/Audio/tone</Path></Paths></Cue>"
+                    + "<Cue Name=\"IonHullHit\"><Paths><Path>Application/Audio/tone</Path></Paths></Cue>"
+                    + "</SoundEffects></SpaceCombat></FactionTheme></FactionThemes>"
+            );
+            return ContentPackEditorStorage.Create(
+                contentRoot,
+                "base-pack",
+                "battle-theme-test",
+                "Battle theme test",
+                "1.0.0"
+            );
+        }
 
         /// <summary>
         /// Creates an inherited officer catalog with optional fixture voice data.
