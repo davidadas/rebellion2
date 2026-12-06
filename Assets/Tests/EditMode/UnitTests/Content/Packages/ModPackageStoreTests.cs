@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -40,6 +41,434 @@ namespace Rebellion.Tests.Content.Packages
         {
             if (Directory.Exists(folder))
                 Directory.Delete(folder, true);
+        }
+
+        [Test]
+        public void GetRequiredPackages_ProvidedInventory_ResolvesTheSuppliedSnapshot()
+        {
+            var dependency = new InstalledModPackage
+            {
+                PackageID = "Fixture-Dependency",
+                Name = "Dependency",
+                Version = "1.0.7",
+            };
+            var parent = new InstalledModPackage
+            {
+                PackageID = "Fixture-Parent",
+                Name = "Parent",
+                Version = "2.0.0",
+                Dependencies = new[] { dependency.ReleaseID },
+            };
+
+            var result = store.GetRequiredPackages(parent, new[] { dependency, parent });
+
+            Assert.That(result, Is.EqualTo(new[] { dependency, parent }));
+            Assert.That(store.GetInstalled(), Is.Empty);
+        }
+
+        [TestCase("Other", "1.0.0")]
+        [TestCase("Required", "9.0.0")]
+        public async Task InstallAsync_UnrelatedRecoveryRelease_LeavesInstallationUntouchedAsync(
+            string id,
+            string version
+        )
+        {
+            ThunderstorePackage listing = await ImportAsync("Required");
+            string before = File.ReadAllText(PayloadPath("Required"));
+
+            await ExpectFailureAsync<InvalidDataException>(() =>
+                store.InstallAsync(
+                    listing,
+                    listing.Latest,
+                    new[] { listing },
+                    Array.Empty<string>(),
+                    null,
+                    CancellationToken.None,
+                    new ContentPackDependency { ID = id, Version = version }
+                )
+            );
+
+            Assert.That(File.ReadAllText(PayloadPath("Required")), Is.EqualTo(before));
+            Assert.That(store.GetInstalled().Single().Local, Is.True);
+        }
+
+        [TestCase("1.0.7")]
+        [TestCase(null)]
+        public async Task InstallAsync_RecoveryUsesNativeVersion_InstallsMatchingReleaseAsync(
+            string requiredVersion
+        )
+        {
+            ThunderstorePackage listing = await ImportAsync("Required", "2.0.0", "1.0.7");
+
+            await store.InstallAsync(
+                listing,
+                listing.Latest,
+                new[] { listing },
+                Array.Empty<string>(),
+                null,
+                CancellationToken.None,
+                new ContentPackDependency { ID = "Required", Version = requiredVersion }
+            );
+
+            InstalledModPackage installed = store.GetInstalled().Single();
+            Assert.That(installed.Version, Is.EqualTo("2.0.0"));
+            Assert.That(installed.Content.Single().Version, Is.EqualTo("1.0.7"));
+            Assert.That(installed.Local, Is.False);
+        }
+
+        [Test]
+        public async Task InstallAsync_RequirementProvidedByDependency_AcceptsExactDependencyAsync()
+        {
+            ThunderstorePackage dependency = await ImportAsync("Required");
+            ThunderstorePackage parent = await ImportAsync("Parent");
+            parent.Latest.dependencies = new[] { dependency.full_name + "-1.0.0" };
+
+            await store.InstallAsync(
+                parent,
+                parent.Latest,
+                new[] { dependency, parent },
+                Array.Empty<string>(),
+                null,
+                CancellationToken.None,
+                new ContentPackDependency { ID = "Required", Version = "1.0.0" }
+            );
+
+            Assert.That(
+                store.GetInstalled().Single(package => package.Name == "Parent").Local,
+                Is.False
+            );
+            Assert.That(File.Exists(PayloadPath("Required")), Is.True);
+        }
+
+        [Test]
+        public async Task GetAvailablePackages_CatalogOmitsRecordedRelease_RetainsItsExactDownloadIdentityAsync()
+        {
+            ThunderstorePackage listing = await ImportAsync("Required", "2.0.0", "1.0.7");
+            await InstallAsync(listing);
+
+            ThunderstorePackage source = store.GetAvailablePackages().Single();
+
+            Assert.That(source.full_name, Is.EqualTo(listing.full_name));
+            Assert.That(source.Latest.version_number, Is.EqualTo("2.0.0"));
+            Assert.That(
+                source.Latest.download_url,
+                Is.EqualTo("https://thunderstore.io/package/download/Fixture/Required/2.0.0/")
+            );
+            Assert.That(
+                store.FindPackSources("Required", "1.0.7").Single().Version,
+                Is.EqualTo("2.0.0")
+            );
+            Assert.That(store.FindPackSources("Required", "2.0.0"), Is.Empty);
+        }
+
+        [Test]
+        public async Task GetAvailablePackages_RecordedOlderRelease_KeepsCatalogMetadataAndBothVersionsAsync()
+        {
+            ThunderstorePackage listing = await ImportAsync("Required");
+            string archives = Path.Combine(
+                Path.GetDirectoryName(store.Catalog.CachePath),
+                "archives"
+            );
+            string cached = Directory.EnumerateFiles(archives, "*.zip").Single();
+            listing.full_name = "Fixture-Required";
+            using (var hash = System.Security.Cryptography.SHA256.Create())
+            {
+                string key = BitConverter
+                    .ToString(
+                        hash.ComputeHash(
+                            Encoding.UTF8.GetBytes(
+                                listing.full_name + "\0" + listing.Latest.version_number
+                            )
+                        )
+                    )
+                    .Replace("-", string.Empty);
+                File.Copy(cached, Path.Combine(archives, key + ".zip"));
+            }
+            await InstallAsync(listing);
+            listing.versions[0].version_number = "1.0.1";
+            listing.versions[0].description = "New release";
+            listing.versions[0].download_url = "https://thunderstore.io/fixture.zip";
+            listing.is_deprecated = true;
+            File.WriteAllText(store.Catalog.CachePath, "[" + JsonUtility.ToJson(listing) + "]");
+            var reopened = new ModPackageStore(contentRoot, new ThunderstoreClient());
+
+            ThunderstorePackage result = reopened.GetAvailablePackages().Single();
+
+            Assert.That(
+                result.versions.Select(release => release.version_number),
+                Is.EqualTo(new[] { "1.0.1", "1.0.0" })
+            );
+            Assert.That(result.Latest.description, Is.EqualTo("New release"));
+            Assert.That(result.is_deprecated, Is.True);
+            Assert.That(reopened.Catalog.Read().Single().versions.Length, Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task InstallLocalAsync_DependencyMissingFromCatalog_IdentifiesReleaseAndDoesNotInstallAsync()
+        {
+            string archive = CreateArchive("ParentZip");
+            SetArchiveDependencies(archive, "Fixture-Missing-1.0.7");
+            var failure = await ExpectFailureAsync<ModPackageStore.DependencyUnavailable>(() =>
+                store.InstallLocalAsync(
+                    archive,
+                    Array.Empty<string>(),
+                    null,
+                    CancellationToken.None
+                )
+            );
+
+            Assert.That(failure.Reference, Is.EqualTo("Fixture-Missing-1.0.7"));
+            Assert.That(store.GetInstalled(), Is.Empty);
+        }
+
+        [Test]
+        public async Task FindPackSources_LocalArchive_DoesNotGuessCommunityIdentityAsync()
+        {
+            await ImportAsync("Required");
+
+            Assert.That(store.FindPackSources("Required", "1.0.0"), Is.Empty);
+            Assert.That(store.GetAvailablePackages(), Is.Empty);
+        }
+
+        [Test]
+        public async Task InstallLocalAsync_ArchiveRequiresMissingDependency_RepairsItFromRecordedSourceAsync()
+        {
+            ThunderstorePackage dependency = await ImportAsync("Dependency");
+            await InstallAsync(dependency);
+            File.Delete(PayloadPath("Dependency"));
+            string archive = CreateArchive("ParentZip");
+            SetArchiveDependencies(archive, dependency.full_name + "-1.0.0");
+
+            await store.InstallLocalAsync(
+                archive,
+                Array.Empty<string>(),
+                null,
+                CancellationToken.None
+            );
+
+            Assert.That(
+                File.ReadAllText(PayloadPath("Dependency")),
+                Is.EqualTo("Original payload")
+            );
+            Assert.That(
+                store.GetInstalled().Single(package => package.Name == "ParentZip").Dependencies,
+                Is.EqualTo(new[] { dependency.full_name + "-1.0.0" })
+            );
+        }
+
+        [Test]
+        public async Task InstallLocalAsync_DependencyHasLocalEdits_RetainsEditsAndDoesNotInstallParentAsync()
+        {
+            ThunderstorePackage dependency = await ImportAsync("Dependency");
+            await InstallAsync(dependency);
+            File.WriteAllText(PayloadPath("Dependency"), "Local changes");
+            string archive = CreateArchive("ParentZip");
+            SetArchiveDependencies(archive, dependency.full_name + "-1.0.0");
+
+            await ExpectFailureAsync<ModPackageStore.InstallationConflict>(() =>
+                store.InstallLocalAsync(
+                    archive,
+                    Array.Empty<string>(),
+                    null,
+                    CancellationToken.None
+                )
+            );
+
+            Assert.That(File.ReadAllText(PayloadPath("Dependency")), Is.EqualTo("Local changes"));
+            Assert.That(
+                store.GetInstalled().Select(package => package.Name),
+                Is.EqualTo(new[] { "Dependency" })
+            );
+        }
+
+        [Test]
+        public async Task InstallLocalAsync_WrongRecoveryPack_DoesNotInstallArchiveAsync()
+        {
+            string archive = CreateArchive("Wrong");
+
+            await ExpectFailureAsync<InvalidDataException>(() =>
+                store.InstallLocalAsync(
+                    archive,
+                    Array.Empty<string>(),
+                    null,
+                    CancellationToken.None,
+                    new ContentPackDependency { ID = "Required", Version = "1.0.0" }
+                )
+            );
+
+            Assert.That(store.GetInstalled(), Is.Empty);
+        }
+
+        [Test]
+        public async Task InstallLocalAsync_AddOnUsesRequiredPackID_DoesNotTreatItAsAGamePackAsync()
+        {
+            string archive = CreateArchive("Pretender");
+            using (ZipArchive zip = ZipFile.Open(archive, ZipArchiveMode.Update))
+            {
+                zip.GetEntry("pack.xml").Delete();
+                using var writer = new StreamWriter(zip.CreateEntry("pack.xml").Open());
+                writer.Write(
+                    "<ContentPackage Type=\"Mod\"><ID>Pretender</ID><DisplayName>Pretender</DisplayName><Version>1.0.0</Version><BasePackID>basis</BasePackID><BasePackVersion>1.0.0</BasePackVersion></ContentPackage>"
+                );
+            }
+
+            await ExpectFailureAsync<InvalidDataException>(() =>
+                store.InstallLocalAsync(
+                    archive,
+                    Array.Empty<string>(),
+                    null,
+                    CancellationToken.None,
+                    new ContentPackDependency { ID = "Pretender", Version = "1.0.0" }
+                )
+            );
+
+            Assert.That(store.GetInstalled(), Is.Empty);
+        }
+
+        [Test]
+        public void GetCompatibilityError_MissingNativeParent_IdentifiesRequiredRelease()
+        {
+            string path = Path.Combine(
+                ContentFileResolver.ResolveModsRootPath(contentRoot),
+                "dependent"
+            );
+            Directory.CreateDirectory(path);
+            File.WriteAllText(
+                Path.Combine(path, "pack.xml"),
+                "<ContentPackage Type=\"Mod\"><ID>dependent</ID><DisplayName>Dependent</DisplayName><Version>2.0.0</Version><BasePackID>required</BasePackID><BasePackVersion>1.0.7</BasePackVersion></ContentPackage>"
+            );
+            var installed = new InstalledModPackage
+            {
+                Name = "Dependent",
+                Version = "2.0.0",
+                Content = new[]
+                {
+                    new InstalledModContent
+                    {
+                        ID = "dependent",
+                        Folder = "dependent",
+                        Version = "2.0.0",
+                        BasePackID = "required",
+                        BasePackVersion = "1.0.7",
+                    },
+                },
+            };
+
+            var failure = store.GetCompatibilityError(installed) as ContentPackNotFoundException;
+
+            Assert.That(failure, Is.Not.Null);
+            Assert.That(failure.PackID, Is.EqualTo("required"));
+            Assert.That(failure.RequiredVersion, Is.EqualTo("1.0.7"));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task GetCompatibilityError_PinnedNativeParentMissing_PreservesExactRequiredVersionAsync(
+            bool newerInstalled
+        )
+        {
+            if (newerInstalled)
+                await ImportAsync("Required", "1.0.8");
+            string archive = CreateArchive("Dependent");
+            using (ZipArchive zip = ZipFile.Open(archive, ZipArchiveMode.Update))
+            {
+                zip.GetEntry("pack.xml").Delete();
+                using var writer = new StreamWriter(zip.CreateEntry("pack.xml").Open());
+                writer.Write(
+                    "<ContentPack><ID>Dependent</ID><DisplayName>Dependent</DisplayName><Version>1.0.0</Version><BasePackID>Required</BasePackID><InheritedPacks><Pack ID=\"Required\" Version=\"1.0.7\" /></InheritedPacks></ContentPack>"
+                );
+            }
+            InstalledModPackage installed = await store.InstallLocalAsync(
+                archive,
+                Array.Empty<string>(),
+                null,
+                CancellationToken.None
+            );
+
+            var failure = store.GetCompatibilityError(installed) as ContentPackNotFoundException;
+
+            Assert.That(failure, Is.Not.Null);
+            Assert.That(failure.PackID, Is.EqualTo("Required"));
+            Assert.That(failure.RequiredVersion, Is.EqualTo("1.0.7"));
+        }
+
+        [Test]
+        public async Task InstallLocalAsync_DistributionChangesWithoutNativeChanges_SharesNativeFilesAsync()
+        {
+            await ImportAsync("Shared");
+            string original = PayloadPath("Shared");
+            string archive = CreateArchive("Shared", "1.0.1", "1.0.0");
+
+            await store.InstallLocalAsync(
+                archive,
+                Array.Empty<string>(),
+                null,
+                CancellationToken.None
+            );
+
+            Assert.That(PayloadPath("Shared", "1.0.1"), Is.EqualTo(original));
+            Assert.That(
+                ContentPackLoader
+                    .DiscoverPackReleases(contentRoot)
+                    .Count(pack => pack.ID == "Shared"),
+                Is.EqualTo(1)
+            );
+            InstalledModPackage first = store
+                .GetInstalled()
+                .Single(item => item.Version == "1.0.0");
+            store.Uninstall(first, Array.Empty<string>());
+            Assert.That(File.ReadAllText(original), Is.EqualTo("Original payload"));
+            Assert.That(store.GetInstalled().Single().Version, Is.EqualTo("1.0.1"));
+        }
+
+        [Test]
+        public async Task InstallLocalAsync_SameNativeReleaseWithDifferentFiles_PreservesExistingFilesAsync()
+        {
+            await ImportAsync("Shared");
+            string archive = CreateArchive("Shared", "1.0.1", "1.0.0");
+            using (ZipArchive zip = ZipFile.Open(archive, ZipArchiveMode.Update))
+            {
+                zip.GetEntry("payload.txt").Delete();
+                using var writer = new StreamWriter(zip.CreateEntry("payload.txt").Open());
+                writer.Write("Changed payload");
+            }
+
+            await ExpectFailureAsync<ModPackageStore.InstallationConflict>(() =>
+                store.InstallLocalAsync(
+                    archive,
+                    Array.Empty<string>(),
+                    null,
+                    CancellationToken.None
+                )
+            );
+
+            Assert.That(File.ReadAllText(PayloadPath("Shared")), Is.EqualTo("Original payload"));
+            Assert.That(store.GetInstalled().Count, Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task InstallAsync_ExistingFolderUsesLegacyName_RepairsWithoutMovingItAsync()
+        {
+            ThunderstorePackage listing = await ImportAsync("Legacy");
+            string existing = Path.GetDirectoryName(PayloadPath("Legacy"));
+            string mods = Path.GetDirectoryName(existing);
+            string legacy = Path.Combine(mods, "Legacy");
+            string registry = Path.Combine(
+                Path.GetDirectoryName(store.Catalog.CachePath),
+                "installed.json"
+            );
+            File.WriteAllText(
+                registry,
+                File.ReadAllText(registry).Replace(Path.GetFileName(existing), "Legacy")
+            );
+            Directory.Move(existing, legacy);
+            File.Delete(Path.Combine(legacy, "payload.txt"));
+
+            await InstallAsync(listing);
+
+            Assert.That(Path.GetDirectoryName(PayloadPath("Legacy")), Is.EqualTo(legacy));
+            Assert.That(File.ReadAllText(PayloadPath("Legacy")), Is.EqualTo("Original payload"));
+            Assert.That(Directory.Exists(existing), Is.False);
         }
 
         [TestCase("<ContentPack />")]
@@ -124,13 +553,13 @@ namespace Rebellion.Tests.Content.Packages
                 {
                     new RecoveryChange
                     {
-                        Folder = "Dependency",
+                        Folder = Path.GetFileName(Path.GetDirectoryName(PayloadPath("Dependency"))),
                         Backup = backup,
                         HadPrevious = true,
                     },
                     new RecoveryChange
                     {
-                        Folder = "Parent",
+                        Folder = Path.GetFileName(Path.GetDirectoryName(PayloadPath("Parent"))),
                         Backup = new string('B', 64),
                         HadPrevious = true,
                     },
@@ -224,7 +653,7 @@ namespace Rebellion.Tests.Content.Packages
             };
             string installedImage = Path.Combine(
                 ContentFileResolver.ResolveModsRootPath(contentRoot),
-                name,
+                receipt.Content.Single().Folder,
                 artwork
             );
             File.Delete(installedImage);
@@ -232,6 +661,135 @@ namespace Rebellion.Tests.Content.Packages
             await InstallAsync(package);
 
             Assert.That(File.ReadAllText(installedImage), Is.EqualTo(artworkData));
+        }
+
+        [Test]
+        public async Task InstallAsync_InstalledDependentPinsOldVersion_RetainsBothReleasesAsync()
+        {
+            var (dependency, parent) = await InstallDependencyPairAsync();
+            string oldPayload = PayloadPath("Dependency");
+            ThunderstorePackage update = await ImportAsync("Dependency", "1.0.1");
+
+            await InstallAsync(update, parent);
+
+            Assert.That(
+                store.GetInstalled().Count(item => item.PackageID == dependency.full_name),
+                Is.EqualTo(2)
+            );
+            Assert.That(File.ReadAllText(oldPayload), Is.EqualTo("Original payload"));
+            Assert.That(
+                store
+                    .GetRequiredPackages(store.GetInstalled().Single(item => item.Name == "Parent"))
+                    .Single(item => item.Name == "Dependency")
+                    .Version,
+                Is.EqualTo("1.0.0")
+            );
+            Assert.That(PayloadPath("Dependency", "1.0.1"), Is.Not.EqualTo(oldPayload));
+        }
+
+        [Test]
+        public async Task InstallAsync_NewerDependencyAlreadyInstalled_InstallsExactRequiredReleaseAsync()
+        {
+            ThunderstorePackage newest = await ImportAsync("Dependency", "1.0.1");
+            string archive = CreateArchive("Dependency");
+            var dependency = new ThunderstorePackage
+            {
+                name = "Dependency",
+                owner = "Fixture",
+                full_name = newest.full_name,
+                versions = new[]
+                {
+                    new ThunderstorePackageVersion
+                    {
+                        version_number = "1.0.0",
+                        file_size = new FileInfo(archive).Length,
+                        download_url = "http://not-a-download.invalid/fixture.zip",
+                    },
+                },
+            };
+            string cache = Directory
+                .EnumerateFiles(
+                    Path.GetDirectoryName(store.Catalog.CachePath),
+                    "*.zip",
+                    SearchOption.AllDirectories
+                )
+                .Single();
+            using var hash = System.Security.Cryptography.SHA256.Create();
+            string key = BitConverter
+                .ToString(
+                    hash.ComputeHash(Encoding.UTF8.GetBytes(dependency.full_name + "\0" + "1.0.0"))
+                )
+                .Replace("-", string.Empty);
+            File.Copy(archive, Path.Combine(Path.GetDirectoryName(cache), key + ".zip"));
+            ThunderstorePackage parent = await ImportAsync("Parent");
+            parent.Latest.dependencies = new[] { dependency.full_name + "-1.0.0" };
+
+            await InstallAsync(parent, dependency);
+
+            Assert.That(
+                store.GetInstalled().Count(item => item.Name == "Dependency"),
+                Is.EqualTo(2)
+            );
+            Assert.That(File.Exists(PayloadPath("Dependency", "1.0.0")), Is.True);
+        }
+
+        [Test]
+        public async Task Uninstall_OlderReleaseRequired_LeavesBothReleasesInstalledAsync()
+        {
+            await InstallDependencyPairAsync();
+            await ImportAsync("Dependency", "1.0.1");
+            InstalledModPackage older = store
+                .GetInstalled()
+                .Single(item => item.Name == "Dependency" && item.Version == "1.0.0");
+
+            Assert.Throws<ModPackageStore.DependencyConflict>(() =>
+                store.Uninstall(older, Array.Empty<string>())
+            );
+
+            Assert.That(
+                store.GetInstalled().Count(item => item.Name == "Dependency"),
+                Is.EqualTo(2)
+            );
+        }
+
+        [Test]
+        public async Task Uninstall_UnreferencedNewerRelease_KeepsRequiredOlderReleaseAsync()
+        {
+            await InstallDependencyPairAsync();
+            await ImportAsync("Dependency", "1.0.1");
+            InstalledModPackage newer = store
+                .GetInstalled()
+                .Single(item => item.Name == "Dependency" && item.Version == "1.0.1");
+
+            store.Uninstall(newer, Array.Empty<string>());
+
+            Assert.That(File.Exists(PayloadPath("Dependency")), Is.True);
+            Assert.That(
+                store.GetInstalled().Single(item => item.Name == "Dependency").Version,
+                Is.EqualTo("1.0.0")
+            );
+        }
+
+        [Test]
+        public async Task InstallLocalAsync_UnversionedChildPack_KeepsItsExistingParentReleaseAsync()
+        {
+            string original = WritePackCopy("Original", "Dependency", "1.0.0");
+            WritePackCopy("Child", "Child", "1.0.0", "Dependency");
+
+            await ImportAsync("Dependency", "1.0.1");
+
+            ContentFileResolver resolver = ContentPackLoader.CreatePackResolver(
+                contentRoot,
+                "Child",
+                "1.0.0"
+            );
+            Assert.That(resolver.PackRootPaths[1], Is.EqualTo(original));
+            Assert.That(
+                ContentPackLoader
+                    .CreatePackResolver(contentRoot, "Dependency", "1.0.1")
+                    .PackRootPath,
+                Is.Not.EqualTo(original)
+            );
         }
 
         [Test]
@@ -385,11 +943,12 @@ namespace Rebellion.Tests.Content.Packages
                 .GetInstalled()
                 .Single(item => item.Name == "colors");
 
-            var error = Assert.Throws<InvalidOperationException>(() =>
+            var error = Assert.Throws<ModPackageStore.DependencyConflict>(() =>
                 store.Uninstall(selected, Array.Empty<string>())
             );
 
             StringAssert.Contains("layout requires colors", error.Message);
+            Assert.That(error.DependentID, Is.EqualTo("layout"));
             Assert.IsTrue(File.Exists(Path.Combine(dependency, "pack.xml")));
         }
 
@@ -491,7 +1050,7 @@ namespace Rebellion.Tests.Content.Packages
         [Test]
         public async Task RemoveConflictingInstallation_UnpackedCopy_AllowsInstallingNewVersionAsync()
         {
-            string existing = WritePackCopy("SeparateFolder", "Duplicate", "0.9.0");
+            string existing = WritePackCopy("SeparateFolder", "Duplicate", "1.0.0");
             File.WriteAllText(Path.Combine(existing, "artwork.txt"), "Existing artwork");
             string archive = CreateArchive("Duplicate");
             var conflict = await ExpectFailureAsync<ModPackageStore.InstallationConflict>(() =>
@@ -526,7 +1085,7 @@ namespace Rebellion.Tests.Content.Packages
         [Test]
         public async Task InstallLocalAsync_DefaultPackConflict_DoesNotOfferRemovalAsync()
         {
-            string existing = WritePackCopy("DefaultFolder", "Default", "0.9.0");
+            string existing = WritePackCopy("DefaultFolder", "Default", "1.0.0");
             File.WriteAllText(
                 Path.Combine(contentRoot, "catalog.xml"),
                 "<ContentCatalog><ActivePackID>Default</ActivePackID></ContentCatalog>"
@@ -549,7 +1108,7 @@ namespace Rebellion.Tests.Content.Packages
         [Test]
         public async Task RemoveConflictingInstallation_CopyIsNowInUse_LeavesCopyInstalledAsync()
         {
-            string existing = WritePackCopy("SeparateFolder", "Duplicate", "0.9.0");
+            string existing = WritePackCopy("SeparateFolder", "Duplicate", "1.0.0");
             string archive = CreateArchive("Duplicate");
             var conflict = await ExpectFailureAsync<ModPackageStore.InstallationConflict>(() =>
                 store.InstallLocalAsync(
@@ -569,11 +1128,11 @@ namespace Rebellion.Tests.Content.Packages
         [Test]
         public async Task InstallLocalAsync_PackCopyHasDependent_DoesNotOfferRemovalAsync()
         {
-            string existing = WritePackCopy("SeparateFolder", "Duplicate", "0.9.0");
+            string existing = WritePackCopy("SeparateFolder", "Duplicate", "1.0.0");
             WritePackCopy("ExpansionFolder", "Expansion", "1.0.0", "Duplicate");
             string archive = CreateArchive("Duplicate");
 
-            var exception = await ExpectFailureAsync<InvalidOperationException>(() =>
+            var exception = await ExpectFailureAsync<ModPackageStore.DependencyConflict>(() =>
                 store.InstallLocalAsync(
                     archive,
                     Array.Empty<string>(),
@@ -582,7 +1141,8 @@ namespace Rebellion.Tests.Content.Packages
                 )
             );
 
-            Assert.That(exception.Message, Does.Contain("requires"));
+            Assert.That(exception.Message, Does.Contain("Expansion requires Duplicate"));
+            Assert.That(exception.DependentID, Is.EqualTo("Expansion"));
             Assert.That(exception, Is.Not.InstanceOf<ModPackageStore.InstallationConflict>());
             Assert.That(Directory.Exists(existing), Is.True);
         }
@@ -684,17 +1244,25 @@ namespace Rebellion.Tests.Content.Packages
         /// Imports a package through the public path to create both its receipt and cached ZIP.
         /// </summary>
         /// <param name="name">The fixture's unique content identity.</param>
+        /// <param name="version">The distribution and native release.</param>
+        /// <param name="nativeVersion">An optional native content version distinct from its distribution release.</param>
         /// <returns>The listing corresponding to that cached package.</returns>
-        private async Task<ThunderstorePackage> ImportAsync(string name)
+        private async Task<ThunderstorePackage> ImportAsync(
+            string name,
+            string version = "1.0.0",
+            string nativeVersion = null
+        )
         {
-            string archive = CreateArchive(name);
+            string archive = CreateArchive(name, version, nativeVersion);
             await store.InstallLocalAsync(
                 archive,
                 Array.Empty<string>(),
                 null,
                 CancellationToken.None
             );
-            InstalledModPackage receipt = store.GetInstalled().Single(item => item.Name == name);
+            InstalledModPackage receipt = store
+                .GetInstalled()
+                .Single(item => item.Name == name && item.Version == version);
             return new ThunderstorePackage
             {
                 name = name,
@@ -704,7 +1272,7 @@ namespace Rebellion.Tests.Content.Packages
                 {
                     new ThunderstorePackageVersion
                     {
-                        version_number = "1.0.0",
+                        version_number = version,
                         file_size = new FileInfo(archive).Length,
                         download_url = "http://not-a-download.invalid/fixture.zip",
                         dependencies = Array.Empty<string>(),
@@ -714,13 +1282,40 @@ namespace Rebellion.Tests.Content.Packages
         }
 
         /// <summary>
+        /// Adds exact community dependencies to a fixture archive through its distribution manifest.
+        /// </summary>
+        /// <param name="archive">The fixture ZIP to update.</param>
+        /// <param name="dependencies">The exact distribution references required by the archive.</param>
+        private static void SetArchiveDependencies(string archive, params string[] dependencies)
+        {
+            using ZipArchive zip = ZipFile.Open(archive, ZipArchiveMode.Update);
+            string manifest;
+            using (var reader = new StreamReader(zip.GetEntry("manifest.json").Open()))
+                manifest = reader.ReadToEnd();
+            zip.GetEntry("manifest.json").Delete();
+            using var writer = new StreamWriter(zip.CreateEntry("manifest.json").Open());
+            writer.Write(
+                manifest.TrimEnd('}')
+                    + ",\"dependencies\":["
+                    + string.Join(",", dependencies.Select(value => "\"" + value + "\""))
+                    + "]}"
+            );
+        }
+
+        /// <summary>
         /// Builds a small native pack with two independently repairable content files.
         /// </summary>
         /// <param name="name">The content identity and archive name.</param>
+        /// <param name="version">The distribution release.</param>
+        /// <param name="nativeVersion">An optional native release distinct from its distribution.</param>
         /// <returns>The fixture-owned archive path.</returns>
-        private string CreateArchive(string name)
+        private string CreateArchive(
+            string name,
+            string version = "1.0.0",
+            string nativeVersion = null
+        )
         {
-            string source = Path.Combine(folder, name + "-source");
+            string source = Path.Combine(folder, name + "-" + version + "-source");
             Directory.CreateDirectory(source);
             ContentDefinitionSerializer.Serialize(
                 Path.Combine(source, "pack.xml"),
@@ -728,16 +1323,16 @@ namespace Rebellion.Tests.Content.Packages
                 {
                     ID = name,
                     DisplayName = name,
-                    Version = "1.0.0",
+                    Version = nativeVersion ?? version,
                 }
             );
             File.WriteAllText(
                 Path.Combine(source, "manifest.json"),
-                "{\"name\":\"" + name + "\",\"version_number\":\"1.0.0\"}"
+                "{\"name\":\"" + name + "\",\"version_number\":\"" + version + "\"}"
             );
             File.WriteAllText(Path.Combine(source, "payload.txt"), "Original payload");
             File.WriteAllText(Path.Combine(source, "second.txt"), "Second file");
-            string archive = Path.Combine(folder, name + ".zip");
+            string archive = Path.Combine(folder, name + "-" + version + ".zip");
             ZipFile.CreateFromDirectory(source, archive);
             return archive;
         }
@@ -765,9 +1360,18 @@ namespace Rebellion.Tests.Content.Packages
         /// Locates the installed data file through the shared content path convention.
         /// </summary>
         /// <param name="name">The content folder identity.</param>
+        /// <param name="version">The installed distribution release.</param>
         /// <returns>The installed payload path.</returns>
-        private string PayloadPath(string name) =>
-            Path.Combine(ContentFileResolver.ResolveModsRootPath(contentRoot), name, "payload.txt");
+        private string PayloadPath(string name, string version = "1.0.0") =>
+            Path.Combine(
+                ContentFileResolver.ResolveModsRootPath(contentRoot),
+                store
+                    .GetInstalled()
+                    .Single(item => item.Name == name && item.Version == version)
+                    .Content.Single()
+                    .Folder,
+                "payload.txt"
+            );
 
         [Serializable]
         private sealed class RecoveryJournal

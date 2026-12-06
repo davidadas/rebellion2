@@ -17,6 +17,119 @@ namespace Rebellion.Tests.ContentEditor.UI
     [Category("RequiresMedia")]
     public sealed class ContentPackEditorViewTests : ContentEditorViewTestBase
     {
+        [Test]
+        public void ShowMissingPack_OpenModManager_RequestsBrowseAndPreservesProject()
+        {
+            ContentEditorPage? requested = null;
+            view.ModManagerRequested += page => requested = page;
+            string[] documents = project.AllDocuments.Select(document => document.Text).ToArray();
+
+            view.ShowMissingPack("Game pack 'fotg' couldn't be found in this installation.");
+            ActionDialogView dialog = view.GetComponentInChildren<ActionDialogView>();
+            Button open = dialog
+                .GetComponentsInChildren<Button>()
+                .Single(button =>
+                    button.GetComponentInChildren<TMP_Text>().text == "Open mod manager"
+                );
+            open.onClick.Invoke();
+
+            Assert.That(requested, Is.EqualTo(ContentEditorPage.Browse));
+            Assert.That(dialog.gameObject.activeSelf, Is.False);
+            Assert.That(
+                project.AllDocuments.Select(document => document.Text),
+                Is.EqualTo(documents)
+            );
+        }
+
+        [Test]
+        public void ShowMissingPack_Cancel_DoesNotNavigate()
+        {
+            bool requested = false;
+            view.ModManagerRequested += _ => requested = true;
+            view.ShowMissingPack("Game pack 'fotg' couldn't be found in this installation.");
+            ActionDialogView dialog = view.GetComponentInChildren<ActionDialogView>();
+
+            dialog
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.GetComponentInChildren<TMP_Text>().text == "Cancel")
+                .onClick.Invoke();
+
+            Assert.That(requested, Is.False);
+            Assert.That(dialog.gameObject.activeSelf, Is.False);
+        }
+
+        [TestCase("Install and continue", true)]
+        [TestCase("Import from file", false)]
+        public void ShowMissingPack_RecoveryAction_RoutesOnlyTheSelectedAction(
+            string action,
+            bool installs
+        )
+        {
+            int installed = 0;
+            int imported = 0;
+            view.ShowMissingPack(
+                "This content needs FotG 1.0.0.",
+                "Install and continue",
+                () => installed++,
+                () => imported++
+            );
+
+            view.GetComponentInChildren<ActionDialogView>()
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.GetComponentInChildren<TMP_Text>().text == action)
+                .onClick.Invoke();
+
+            Assert.That(installed, Is.EqualTo(installs ? 1 : 0));
+            Assert.That(imported, Is.EqualTo(installs ? 0 : 1));
+        }
+
+        [Test]
+        public void ShowMissingPack_CreationDialogOpen_ClosesItBeforeBrowsing()
+        {
+            ContentEditorPackDialogView creation =
+                view.GetComponentInChildren<ContentEditorPackDialogView>(true);
+            creation.Show();
+            bool creationOpenOnNavigation = true;
+            view.ModManagerRequested += _ => creationOpenOnNavigation = creation.IsOpen;
+            view.ShowMissingPack("Game pack 'fotg' couldn't be found in this installation.");
+
+            view.GetComponentInChildren<ActionDialogView>()
+                .GetComponentsInChildren<Button>()
+                .Single(button =>
+                    button.GetComponentInChildren<TMP_Text>().text == "Open mod manager"
+                )
+                .onClick.Invoke();
+
+            Assert.That(creationOpenOnNavigation, Is.False);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ShowMissingPack_PublishingOpen_RequiresDraftClosureBeforeBrowsing(bool closes)
+        {
+            view.Publishing.Show(project, new ContentEditorPublishingSettings());
+            bool closed = false;
+            bool navigated = false;
+            view.Publishing.CloseRequested += () =>
+            {
+                closed = true;
+                if (closes)
+                    view.Publishing.Hide();
+            };
+            view.ModManagerRequested += _ => navigated = true;
+            view.ShowMissingPack("Game pack 'fotg' couldn't be found in this installation.");
+
+            view.GetComponentInChildren<ActionDialogView>()
+                .GetComponentsInChildren<Button>()
+                .Single(button =>
+                    button.GetComponentInChildren<TMP_Text>().text == "Open mod manager"
+                )
+                .onClick.Invoke();
+
+            Assert.That(closed, Is.True);
+            Assert.That(navigated, Is.EqualTo(closes));
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void RenderProject_FinderButtonOverrideCleared_RestoresItsAuthoredPosition(

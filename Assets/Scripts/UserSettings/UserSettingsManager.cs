@@ -174,12 +174,14 @@ public sealed class UserSettingsManager
     /// <param name="scenarioID">The selected scenario when changing packs.</param>
     /// <param name="mods">The add-ons whose enabled state is being changed.</param>
     /// <param name="enabled">Whether those add-ons should be enabled.</param>
+    /// <param name="packVersion">The selected pack release, or null to retain its remembered release.</param>
     public static void UpdateContentSelection(
         string contentRoot,
         string packID,
         string scenarioID,
         IReadOnlyList<InstalledModContent> mods,
-        bool enabled
+        bool enabled,
+        string packVersion = null
     )
     {
         string path = Path.Combine(UserDataPaths.GameRoot, _settingsFileName);
@@ -192,11 +194,93 @@ public sealed class UserSettingsManager
                     settings.Content.HasModLoadOrderPreferences = true;
                 if (packID != null)
                 {
+                    string selectedVersion =
+                        packVersion
+                        ?? settings.Content.GetPackVersion(packID)
+                        ?? ContentPackLoader
+                            .DiscoverPacks(contentRoot)
+                            .FirstOrDefault(pack => pack.ID == packID)
+                            ?.Version
+                        ?? string.Empty;
                     settings.Content.ActivePackID = packID;
+                    settings.Content.ActivePackVersion = selectedVersion;
                     settings.Content.ActiveScenarioID = scenarioID ?? string.Empty;
                 }
-                foreach (var group in mods.GroupBy(mod => mod.BasePackID, StringComparer.Ordinal))
-                    UpdateModSelection(contentRoot, settings.Content, group.Key, group, enabled);
+                if (
+                    enabled
+                    && mods.GroupBy(mod => mod.BasePackID)
+                        .Any(group =>
+                            group
+                                .Select(mod => mod.BasePackVersion)
+                                .Distinct(StringComparer.Ordinal)
+                                .Count() > 1
+                        )
+                )
+                    throw new InvalidOperationException(
+                        "These add-ons require different versions of the same game pack. Choose a compatible set for this campaign."
+                    );
+                foreach (var group in mods.GroupBy(mod => (mod.BasePackID, mod.BasePackVersion)))
+                    UpdateModSelection(
+                        contentRoot,
+                        settings.Content,
+                        group.Key.BasePackID,
+                        group,
+                        enabled,
+                        group.Key.BasePackVersion
+                    );
+                return JsonUtility.ToJson(settings, true);
+            }
+        );
+    }
+
+    /// <summary>
+    /// Pins an older implicit selection before an installation adds other releases to the inventory.
+    /// </summary>
+    /// <param name="contentRoot">The installation whose existing selection must be preserved.</param>
+    public static void PreserveContentSelection(string contentRoot)
+    {
+        string path = Path.Combine(UserDataPaths.GameRoot, _settingsFileName);
+        AtomicTextFile.UpdateAllText(
+            path,
+            () =>
+            {
+                UserSettings settings = ReadSettingsForUpdate(path);
+                UserContentSettings selected = settings.Content;
+                string id = string.IsNullOrWhiteSpace(selected.ActivePackID)
+                    ? ContentPackLoader.GetDefaultPackID(contentRoot)
+                    : selected.ActivePackID;
+                foreach (
+                    ContentPackDefinition definition in ContentPackLoader.DiscoverPacks(contentRoot)
+                )
+                {
+                    if (!string.IsNullOrEmpty(selected.GetPackVersion(definition.ID)))
+                        continue;
+                    if (
+                        definition.ID != id
+                        && !selected.ModLoadOrders.Any(order => order?.PackID == definition.ID)
+                    )
+                        continue;
+                    ContentFileResolver resolver = ContentPackLoader.DiscoverModResolver(
+                        contentRoot,
+                        definition.ID,
+                        selected.DisabledModIDs,
+                        selected.GetModLoadOrder(definition.ID),
+                        selected.GetModLoadOrder(definition.ID),
+                        selected.GetModVersions(definition.ID),
+                        definition.Version
+                    );
+                    if (definition.ID == id)
+                    {
+                        selected.ActivePackID = id;
+                        selected.ActivePackVersion = definition.Version;
+                    }
+                    selected.SetModLoadOrder(
+                        definition.ID,
+                        resolver.Mods.Select(mod => mod.ID),
+                        resolver.Mods.Select(mod => mod.Version),
+                        definition.Version
+                    );
+                }
                 return JsonUtility.ToJson(settings, true);
             }
         );
@@ -275,10 +359,16 @@ public sealed class UserSettingsManager
                     packID,
                     settings.Content.DisabledModIDs,
                     requested,
-                    appliedModVersions: versions
+                    appliedModVersions: versions,
+                    packVersion: settings.Content.GetPackVersion(packID)
                 );
                 CampaignContentValidator.ValidateCampaigns(candidate);
-                settings.Content.SetModLoadOrder(packID, requested, versions);
+                settings.Content.SetModLoadOrder(
+                    packID,
+                    requested,
+                    versions,
+                    candidate.Definition.Version
+                );
                 return JsonUtility.ToJson(settings, true);
             }
         );
@@ -305,7 +395,8 @@ public sealed class UserSettingsManager
                 preferences.DisabledModIDs,
                 order,
                 order,
-                preferences.GetModVersions(packID)
+                preferences.GetModVersions(packID),
+                preferences.GetPackVersion(packID)
             )
             .Mods;
     }
@@ -318,16 +409,31 @@ public sealed class UserSettingsManager
     /// <param name="packID">The game pack targeted by the selected add-ons.</param>
     /// <param name="mods">The selected add-ons for this game pack.</param>
     /// <param name="enabled">Whether the selected add-ons should load.</param>
+    /// <param name="packVersion">The pack release required by these add-ons.</param>
     private static void UpdateModSelection(
         string contentRoot,
         UserContentSettings selection,
         string packID,
         IEnumerable<InstalledModContent> mods,
-        bool enabled
+        bool enabled,
+        string packVersion
     )
     {
+        if (
+            enabled
+            && mods.GroupBy(mod => mod.ID)
+                .Any(group =>
+                    group.Select(mod => mod.Version).Distinct(StringComparer.Ordinal).Count() > 1
+                )
+        )
+            throw new InvalidOperationException(
+                "These add-ons require different versions of the same mod. Choose a compatible set for this campaign."
+            );
         string[] ids = mods.Select(mod => mod.ID).Distinct(StringComparer.Ordinal).ToArray();
-        IReadOnlyList<string> previous = selection.GetModLoadOrder(packID);
+        packVersion ??= selection.GetPackVersion(packID);
+        if (enabled && selection.ActivePackID == packID)
+            selection.ActivePackVersion = packVersion ?? string.Empty;
+        IReadOnlyList<string> previous = selection.GetModLoadOrder(packID, packVersion);
         selection.SetDisabledModsForPack(ids, enabled ? Array.Empty<string>() : ids);
         if (previous == null)
             return;
@@ -340,8 +446,24 @@ public sealed class UserSettingsManager
         ContentFileResolver installed = ContentPackLoader.DiscoverModResolver(
             contentRoot,
             packID,
-            selection.DisabledModIDs
+            selection.DisabledModIDs,
+            packVersion: packVersion
         );
+        IReadOnlyList<string> priorVersions = selection.GetModVersions(packID, packVersion);
+        Dictionary<string, string> versions = new(StringComparer.Ordinal);
+        if (priorVersions?.Count == previous.Count)
+            for (int index = 0; index < previous.Count; index++)
+                versions[previous[index]] = priorVersions[index];
+        if (enabled)
+            foreach (InstalledModContent mod in mods)
+                versions[mod.ID] = mod.Version;
+        string[] requestedVersions = requested
+            .Select(id =>
+                versions.TryGetValue(id, out string version)
+                    ? version
+                    : installed.AvailableMods.FirstOrDefault(mod => mod.ID == id)?.Version
+            )
+            .ToArray();
         var requestedIDs = requested.ToHashSet(StringComparer.Ordinal);
         string[] excluded = selection
             .DisabledModIDs.Concat(
@@ -360,7 +482,9 @@ public sealed class UserSettingsManager
             packID,
             excluded,
             requested,
-            requireValidSelection: true
+            requireValidSelection: true,
+            appliedModVersions: requestedVersions,
+            packVersion: packVersion
         );
         string unavailable = requested.FirstOrDefault(id =>
             !candidate.FileResolver.Mods.Any(mod => mod.ID == id)
@@ -373,7 +497,8 @@ public sealed class UserSettingsManager
         selection.SetModLoadOrder(
             packID,
             candidate.FileResolver.Mods.Select(mod => mod.ID),
-            candidate.FileResolver.Mods.Select(mod => mod.Version)
+            candidate.FileResolver.Mods.Select(mod => mod.Version),
+            candidate.Definition.Version
         );
     }
 
@@ -569,6 +694,7 @@ public sealed class UserSettingsManager
     {
         bool changedPack =
             current.ActivePackID != _savedContent.ActivePackID
+            || current.ActivePackVersion != _savedContent.ActivePackVersion
             || current.ActiveScenarioID != _savedContent.ActiveScenarioID;
         HashSet<string> disabled = new(latest.DisabledModIDs, StringComparer.Ordinal);
         disabled.ExceptWith(
@@ -577,19 +703,24 @@ public sealed class UserSettingsManager
         disabled.UnionWith(
             current.DisabledModIDs.Except(_savedContent.DisabledModIDs, StringComparer.Ordinal)
         );
-        var currentOrders = current.ModLoadOrders.ToLookup(order => order?.PackID);
-        var savedOrders = _savedContent.ModLoadOrders.ToLookup(order => order?.PackID);
+        var currentOrders = current
+            .ModLoadOrders.Where(order => order != null)
+            .ToLookup(order => (order.PackID, Version: order.PackVersion ?? string.Empty));
+        var savedOrders = _savedContent
+            .ModLoadOrders.Where(order => order != null)
+            .ToLookup(order => (order.PackID, Version: order.PackVersion ?? string.Empty));
         var changedOrderIDs = currentOrders
             .Select(order => order.Key)
             .Union(savedOrders.Select(order => order.Key))
-            .Where(id => !string.IsNullOrEmpty(id))
+            .Where(id => !string.IsNullOrEmpty(id.PackID))
             .Where(id =>
                 !SameModOrder(currentOrders[id].FirstOrDefault(), savedOrders[id].FirstOrDefault())
             )
-            .ToHashSet(StringComparer.Ordinal);
+            .ToHashSet();
         return new UserContentSettings
         {
             ActivePackID = changedPack ? current.ActivePackID : latest.ActivePackID,
+            ActivePackVersion = changedPack ? current.ActivePackVersion : latest.ActivePackVersion,
             ActiveScenarioID = changedPack ? current.ActiveScenarioID : latest.ActiveScenarioID,
             DisabledModIDs = disabled.OrderBy(id => id, StringComparer.Ordinal).ToArray(),
             HasModLoadOrderPreferences =
@@ -598,11 +729,15 @@ public sealed class UserSettingsManager
                     : latest.HasModLoadOrderPreferences,
             ModLoadOrders = latest
                 .ModLoadOrders.Where(order =>
-                    order != null && !changedOrderIDs.Contains(order.PackID)
+                    order != null
+                    && !changedOrderIDs.Contains((order.PackID, order.PackVersion ?? string.Empty))
                 )
                 .Concat(
                     current.ModLoadOrders.Where(order =>
-                        order != null && changedOrderIDs.Contains(order.PackID)
+                        order != null
+                        && changedOrderIDs.Contains(
+                            (order.PackID, order.PackVersion ?? string.Empty)
+                        )
                     )
                 )
                 .ToArray(),

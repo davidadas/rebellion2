@@ -9,6 +9,7 @@ using System.Linq;
 public sealed class UserContentSettings
 {
     public string ActivePackID = "";
+    public string ActivePackVersion = "";
     public string ActiveScenarioID = "";
     public string[] DisabledModIDs = Array.Empty<string>();
     public bool HasModLoadOrderPreferences;
@@ -20,10 +21,18 @@ public sealed class UserContentSettings
     /// <param name="packID">The base pack identity.</param>
     /// <returns>The ordered mod IDs. An empty list indicates a pack without a saved order.</returns>
     public IReadOnlyList<string> GetModLoadOrder(string packID) =>
+        GetModLoadOrder(packID, GetPackVersion(packID));
+
+    /// <summary>
+    /// Gets the applied mod order for a specific pack release, accepting an unmigrated preference.
+    /// </summary>
+    /// <param name="packID">The base pack identity.</param>
+    /// <param name="packVersion">The selected pack release.</param>
+    /// <returns>The recorded order, or null when no order has ever been applied.</returns>
+    public IReadOnlyList<string> GetModLoadOrder(string packID, string packVersion) =>
         !HasModLoadOrderPreferences
             ? null
-            : ModLoadOrders?.FirstOrDefault(order => order?.PackID == packID)?.ModIDs
-                ?? Array.Empty<string>();
+            : FindOrder(packID, packVersion)?.ModIDs ?? Array.Empty<string>();
 
     /// <summary>
     /// Gets the applied mod versions in load order, or null for preferences from older releases.
@@ -31,7 +40,70 @@ public sealed class UserContentSettings
     /// <param name="packID">The selected base pack.</param>
     /// <returns>The recorded versions for the applied stack.</returns>
     public IReadOnlyList<string> GetModVersions(string packID) =>
-        ModLoadOrders?.FirstOrDefault(order => order?.PackID == packID)?.ModVersions;
+        GetModVersions(packID, GetPackVersion(packID));
+
+    /// <summary>
+    /// Gets the applied mod releases for one exact pack release.
+    /// </summary>
+    /// <param name="packID">The base pack identity.</param>
+    /// <param name="packVersion">The selected pack release.</param>
+    /// <returns>The recorded mod releases, or null for an unversioned preference.</returns>
+    public IReadOnlyList<string> GetModVersions(string packID, string packVersion) =>
+        FindOrder(packID, packVersion)?.ModVersions;
+
+    /// <summary>
+    /// Aligns remembered releases with a pending order while leaving newly enabled mods unpinned.
+    /// </summary>
+    /// <param name="packID">The selected base pack.</param>
+    /// <param name="packVersion">The selected base release.</param>
+    /// <param name="modIDs">The pending priority order.</param>
+    /// <returns>The remembered versions in pending order, or null for an unversioned selection.</returns>
+    public IReadOnlyList<string> GetModVersions(
+        string packID,
+        string packVersion,
+        IReadOnlyList<string> modIDs
+    )
+    {
+        IReadOnlyList<string> previous = GetModLoadOrder(packID, packVersion);
+        IReadOnlyList<string> versions = GetModVersions(packID, packVersion);
+        if (previous == null || versions?.Count != previous.Count || modIDs == null)
+            return null;
+        return modIDs
+            .Select(id =>
+            {
+                int index = previous.ToList().IndexOf(id);
+                return index < 0 ? null : versions[index];
+            })
+            .ToArray();
+    }
+
+    /// <summary>
+    /// Gets the selected pack release or the most recently applied release for that pack.
+    /// </summary>
+    /// <param name="packID">The pack whose remembered release is needed.</param>
+    /// <returns>The remembered release, or null when older settings did not record one.</returns>
+    public string GetPackVersion(string packID) =>
+        packID == ActivePackID && !string.IsNullOrEmpty(ActivePackVersion)
+            ? ActivePackVersion
+            : ModLoadOrders
+                ?.LastOrDefault(order =>
+                    order?.PackID == packID && !string.IsNullOrEmpty(order.PackVersion)
+                )
+                ?.PackVersion;
+
+    /// <summary>
+    /// Finds an exact per-release order before accepting an unmigrated per-pack preference.
+    /// </summary>
+    /// <param name="packID">The base pack identity.</param>
+    /// <param name="packVersion">The selected release.</param>
+    /// <returns>The applied order, or null if none is recorded.</returns>
+    private ContentModOrderPreference FindOrder(string packID, string packVersion) =>
+        ModLoadOrders?.FirstOrDefault(order =>
+            order?.PackID == packID && order.PackVersion == packVersion
+        )
+        ?? ModLoadOrders?.FirstOrDefault(order =>
+            order?.PackID == packID && string.IsNullOrEmpty(order.PackVersion)
+        );
 
     /// <summary>
     /// Records the successfully applied mod order for one pack.
@@ -39,21 +111,33 @@ public sealed class UserContentSettings
     /// <param name="packID">The base pack identity.</param>
     /// <param name="modIDs">The active mod IDs in application order.</param>
     /// <param name="modVersions">The applied versions in the same order.</param>
+    /// <param name="packVersion">The selected base pack release, when known.</param>
     public void SetModLoadOrder(
         string packID,
         IEnumerable<string> modIDs,
-        IEnumerable<string> modVersions = null
+        IEnumerable<string> modVersions = null,
+        string packVersion = null
     )
     {
         HasModLoadOrderPreferences = true;
+        packVersion ??= GetPackVersion(packID);
         var preference = new ContentModOrderPreference
         {
             PackID = packID,
+            PackVersion = packVersion,
             ModIDs = modIDs.ToArray(),
             ModVersions = modVersions?.ToArray(),
         };
         ModLoadOrders = (ModLoadOrders ?? Array.Empty<ContentModOrderPreference>())
-            .Where(order => order != null && order.PackID != packID)
+            .Where(order =>
+                order != null
+                && (
+                    order.PackID != packID
+                    || (
+                        !string.IsNullOrEmpty(order.PackVersion) && order.PackVersion != packVersion
+                    )
+                )
+            )
             .Append(preference)
             .ToArray();
     }
@@ -88,6 +172,7 @@ public sealed class UserContentSettings
     public void Normalize()
     {
         ActivePackID ??= "";
+        ActivePackVersion ??= "";
         ActiveScenarioID ??= "";
         DisabledModIDs ??= Array.Empty<string>();
         ModLoadOrders ??= Array.Empty<ContentModOrderPreference>();
@@ -101,6 +186,7 @@ public sealed class UserContentSettings
 public sealed class ContentModOrderPreference
 {
     public string PackID;
+    public string PackVersion;
     public string[] ModIDs;
     public string[] ModVersions;
 }

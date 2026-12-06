@@ -125,12 +125,21 @@ internal static class ContentEditorModCatalog
             package => package.full_name,
             StringComparer.Ordinal
         );
-        Dictionary<string, InstalledModPackage> installations = installed.ToDictionary(
-            package => package.PackageID,
-            StringComparer.Ordinal
-        );
+        Dictionary<string, InstalledModPackage> installations = installed
+            .GroupBy(package => package.PackageID, StringComparer.Ordinal)
+            .ToDictionary(
+                group => group.Key,
+                group =>
+                    group
+                        .OrderByDescending(
+                            package => package.Version,
+                            ContentPackageManifest.VersionComparer
+                        )
+                        .First(),
+                StringComparer.Ordinal
+            );
         IEnumerable<ContentEditorModEntry> entries = installedOnly
-            ? installed.Select(package => new ContentEditorModEntry(
+            ? installations.Values.Select(package => new ContentEditorModEntry(
                 listings.TryGetValue(package.PackageID, out ThunderstorePackage listing)
                     ? listing
                     : null,
@@ -147,8 +156,8 @@ internal static class ContentEditorModCatalog
                         : null
                 ))
                 .Concat(
-                    installed
-                        .Where(package => !listings.ContainsKey(package.PackageID))
+                    installations
+                        .Values.Where(package => !listings.ContainsKey(package.PackageID))
                         .Select(package => new ContentEditorModEntry(null, package))
                 );
         string[] terms = (query ?? string.Empty)
@@ -243,6 +252,12 @@ internal static class ContentEditorModCatalog
         string identity = Normalize(entry.ID);
         string description = Normalize(entry.Description);
         string categories = Normalize(string.Join(" ", entry.Categories));
+        string initials = string.Concat(
+            System
+                .Text.RegularExpressions.Regex.Split(entry.Name ?? string.Empty, @"[^\p{L}\p{N}]+")
+                .Where(word => word.Length > 0)
+                .Select(word => char.ToLowerInvariant(word[0]))
+        );
         int score = name == string.Join(string.Empty, terms) ? 100 : 0;
         foreach (string term in terms)
         {
@@ -255,6 +270,8 @@ internal static class ContentEditorModCatalog
             else if (author.Contains(term))
                 score += 12;
             else if (identity.Contains(term))
+                score += 8;
+            else if (initials == term)
                 score += 8;
             else if (categories.Contains(term))
                 score += 6;

@@ -30,6 +30,100 @@ public sealed class ModPackageStore
     public ThunderstoreCatalog Catalog { get; }
 
     /// <summary>
+    /// Combines catalog releases with recorded download identities so an older installation can be repaired offline.
+    /// </summary>
+    /// <returns>Known community releases, including previously installed releases absent from the cached catalog.</returns>
+    public IReadOnlyList<ThunderstorePackage> GetAvailablePackages()
+    {
+        var packages = Catalog
+            .Read()
+            .ToDictionary(package => package.full_name, StringComparer.Ordinal);
+        foreach (
+            var group in ReadRegistry()
+                .Packages.Where(package => !package.Local)
+                .GroupBy(package => package.PackageID)
+        )
+        {
+            InstalledModPackage receipt = group.First();
+            if (!packages.TryGetValue(group.Key, out ThunderstorePackage listing))
+            {
+                listing = new ThunderstorePackage
+                {
+                    full_name = receipt.PackageID,
+                    name = receipt.Name,
+                    owner = receipt.Author,
+                    package_url = receipt.Website,
+                    versions = Array.Empty<ThunderstorePackageVersion>(),
+                };
+            }
+            var releases = listing.versions.ToList();
+            foreach (InstalledModPackage installed in group)
+            {
+                if (releases.Any(release => release.version_number == installed.Version))
+                    continue;
+                ThunderstorePackage.ValidateName(installed.Author, "package author");
+                ThunderstorePackage.ValidateName(installed.Name, "package name");
+                ThunderstorePackage.ValidateVersion(installed.Version);
+                releases.Add(
+                    new ThunderstorePackageVersion
+                    {
+                        version_number = installed.Version,
+                        description = installed.Description,
+                        dependencies = installed.Dependencies,
+                        download_url =
+                            "https://thunderstore.io/package/download/"
+                            + installed.Author
+                            + "/"
+                            + installed.Name
+                            + "/"
+                            + installed.Version
+                            + "/",
+                    }
+                );
+            }
+            packages[group.Key] = new ThunderstorePackage
+            {
+                full_name = listing.full_name,
+                name = listing.name,
+                owner = listing.owner,
+                package_url = listing.package_url,
+                date_updated = listing.date_updated,
+                date_created = listing.date_created,
+                categories = listing.categories,
+                is_deprecated = listing.is_deprecated,
+                has_nsfw_content = listing.has_nsfw_content,
+                rating_score = listing.rating_score,
+                versions = releases
+                    .OrderByDescending(
+                        release => release.version_number,
+                        ContentPackageManifest.VersionComparer
+                    )
+                    .ToArray(),
+            };
+        }
+        return packages.Values.ToArray();
+    }
+
+    /// <summary>
+    /// Finds recorded community releases known to provide the requested native pack identity.
+    /// </summary>
+    /// <param name="id">The required native game-pack identifier.</param>
+    /// <param name="version">The required native version, or null for any version.</param>
+    /// <returns>Verified installation records whose community release can be repaired.</returns>
+    public IReadOnlyList<InstalledModPackage> FindPackSources(string id, string version) =>
+        ReadRegistry()
+            .Packages.Where(package =>
+                !package.Local
+                && package.Content.Any(content =>
+                    content.IsPack
+                    && content.ID == id
+                    && (string.IsNullOrEmpty(version) || content.Version == version)
+                )
+            )
+            .OrderByDescending(package => package.Version, ContentPackageManifest.VersionComparer)
+            .ToArray();
+
+    /// <summary>
     /// Binds package management to the same external content root used by the game.
     /// </summary>
     /// <param name="contentRoot">The installed Content directory.</param>
@@ -58,6 +152,123 @@ public sealed class ModPackageStore
         return Directory.Exists(root)
             ? Directory.EnumerateDirectories(root)
             : Enumerable.Empty<string>();
+    }
+
+    /// <summary>
+    /// Gets the recorded parent releases for an installed pack whose authored manifest is unversioned.
+    /// </summary>
+    /// <param name="contentRoot">The shared installed content directory.</param>
+    /// <param name="id">The child pack's identifier.</param>
+    /// <param name="version">The child pack's release.</param>
+    /// <returns>The locked parents, or null before the installation has recorded them.</returns>
+    internal static IReadOnlyList<ContentPackDependency> GetPackDependencies(
+        string contentRoot,
+        string id,
+        string version
+    )
+    {
+        string path = Path.Combine(
+            ResolveStateRoot(ContentFileResolver.ResolveModsRootPath(contentRoot)),
+            "installed.json"
+        );
+        if (!File.Exists(path))
+            return null;
+        Registry registry = JsonUtility.FromJson<Registry>(AtomicTextFile.ReadAllText(path));
+        ValidatePackBindings(registry);
+        return registry
+            .PackBindings?.SingleOrDefault(binding =>
+                binding.ID == id && binding.Version == version
+            )
+            ?.Parents;
+    }
+
+    /// <summary>
+    /// Rejects unsupported or incomplete parent locks instead of changing a pack's resolved content.
+    /// </summary>
+    /// <param name="registry">The installation metadata being consumed.</param>
+    private static void ValidatePackBindings(Registry registry)
+    {
+        if (
+            registry == null
+            || registry.FormatVersion > 1
+            || registry.PackBindings?.Any(binding =>
+                string.IsNullOrEmpty(binding?.ID)
+                || string.IsNullOrEmpty(binding.Version)
+                || binding.Parents?.Any(parent =>
+                    string.IsNullOrEmpty(parent?.ID) || string.IsNullOrEmpty(parent.Version)
+                ) != false
+            ) == true
+            || registry
+                .PackBindings?.Select(binding => (binding.ID, binding.Version))
+                .Distinct()
+                .Count() != registry.PackBindings?.Length
+        )
+            throw new InvalidDataException(
+                "The mod manager's pack dependency records could not be read."
+            );
+    }
+
+    /// <summary>
+    /// Records current parent choices before another installation or removal could change an implicit dependency.
+    /// </summary>
+    /// <param name="registry">The current distribution ownership and pack dependency records.</param>
+    private void PreservePackDependencies(Registry registry)
+    {
+        var bindings = new List<PackBinding>(registry.PackBindings ?? Array.Empty<PackBinding>());
+        foreach (ContentPackDefinition pack in ContentPackLoader.DiscoverPackReleases(_contentRoot))
+        {
+            if (
+                string.IsNullOrEmpty(pack.BasePackID)
+                || pack.InheritedPacks is { Count: > 0 }
+                || bindings.Any(binding => binding.ID == pack.ID && binding.Version == pack.Version)
+            )
+                continue;
+            try
+            {
+                ContentFileResolver resolver = ContentPackLoader.CreatePackResolver(
+                    _contentRoot,
+                    pack.ID,
+                    pack.Version
+                );
+                bindings.Add(
+                    new PackBinding
+                    {
+                        ID = pack.ID,
+                        Version = pack.Version,
+                        Parents = resolver
+                            .PackRootPaths.Skip(1)
+                            .Select(root =>
+                            {
+                                ContentPackDefinition parent =
+                                    ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(
+                                        Path.Combine(root, ContentPackageManifest.FileName)
+                                    );
+                                return new ContentPackDependency
+                                {
+                                    ID = parent.ID,
+                                    Version = parent.Version,
+                                };
+                            })
+                            .ToArray(),
+                    }
+                );
+            }
+            catch (Exception exception)
+                when (exception is InvalidDataException or InvalidOperationException or IOException)
+            {
+                Rebellion.Util.Logging.GameLogger.Warning(
+                    "Unable to record parent releases for "
+                        + pack.DisplayName
+                        + ": "
+                        + exception.Message
+                );
+            }
+        }
+        if (bindings.Count == registry.PackBindings?.Length)
+            return;
+        registry.PackBindings = bindings.ToArray();
+        registry.Revision = Guid.NewGuid().ToString("N");
+        WriteRegistry(registry);
     }
 
     /// <summary>
@@ -179,35 +390,72 @@ public sealed class ModPackageStore
     public string GetCompatibilityIssue(
         InstalledModPackage package,
         IReadOnlyList<ContentPackDefinition> packs = null
+    ) => GetCompatibilityError(package, packs)?.Message ?? string.Empty;
+
+    /// <summary>
+    /// Identifies missing packs separately from damaged files so the editor can offer the appropriate repair.
+    /// </summary>
+    /// <param name="package">The installed release to check.</param>
+    /// <param name="packs">The already discovered native pack releases, when available.</param>
+    /// <param name="installed">The caller's already validated inventory snapshot, when available.</param>
+    /// <returns>The compatibility failure, or null for compatible content.</returns>
+    public Exception GetCompatibilityError(
+        InstalledModPackage package,
+        IReadOnlyList<ContentPackDefinition> packs = null,
+        IReadOnlyList<InstalledModPackage> installed = null
     )
     {
-        packs ??= ContentPackLoader.DiscoverPacks(_contentRoot);
-        foreach (InstalledModContent content in package.Content)
+        packs ??= ContentPackLoader.DiscoverPackReleases(_contentRoot);
+        IReadOnlyList<InstalledModPackage> requirements;
+        try
         {
-            ContentPackDefinition basis = string.IsNullOrEmpty(content.BasePackID)
-                ? null
-                : packs.FirstOrDefault(pack => pack.ID == content.BasePackID);
-            if (!string.IsNullOrEmpty(content.BasePackID) && basis == null)
-                return "Requires " + content.BasePackID + ". Install that game pack first.";
-            if (
-                basis != null
-                && !string.IsNullOrEmpty(content.BasePackVersion)
-                && basis.Version != content.BasePackVersion
-            )
-                return "Requires "
-                    + content.BasePackID
-                    + " "
-                    + content.BasePackVersion
-                    + "; installed version is "
-                    + basis.Version
-                    + ".";
+            requirements = GetRequiredPackages(package, installed);
+        }
+        catch (InvalidOperationException exception)
+        {
+            return exception;
+        }
+        catch (InvalidDataException exception)
+        {
+            return exception;
+        }
+        foreach (
+            InstalledModContent content in requirements.SelectMany(required => required.Content)
+        )
+        {
             try
             {
                 InstalledModContent actual = ReadContent(ResolveFolder(content.Folder));
-                if (actual.ID != content.ID || actual.Version != content.Version)
-                    return "The installed content definition differs from its package record. Reinstall or import the edited content again.";
-                string packID = content.IsPack ? content.ID : content.BasePackID;
-                ContentPackLoader.CreatePackResolver(_contentRoot, packID);
+                if (
+                    actual.ID != content.ID
+                    || actual.Version != content.Version
+                    || actual.IsPack != content.IsPack
+                )
+                    return new InvalidDataException(
+                        "The installed content definition differs from its package record. Reinstall or import the edited content again."
+                    );
+                if (
+                    !actual.IsPack
+                    && !packs.Any(pack =>
+                        pack.ID == actual.BasePackID && pack.Version == actual.BasePackVersion
+                    )
+                )
+                    return new ContentPackNotFoundException(
+                        actual.BasePackID,
+                        actual.BasePackVersion,
+                        "Required by "
+                            + package.Name
+                            + " "
+                            + package.Version
+                            + ". Content root: "
+                            + _contentRoot
+                    );
+                string packID = actual.IsPack ? actual.ID : actual.BasePackID;
+                ContentPackLoader.CreatePackResolver(
+                    _contentRoot,
+                    packID,
+                    actual.IsPack ? actual.Version : actual.BasePackVersion
+                );
             }
             catch (Exception exception)
                 when (exception
@@ -218,10 +466,10 @@ public sealed class ModPackageStore
                             or ArgumentException
                 )
             {
-                return exception.Message;
+                return exception;
             }
         }
-        return string.Empty;
+        return null;
     }
 
     /// <summary>
@@ -233,6 +481,7 @@ public sealed class ModPackageStore
     /// <param name="protectedContentIDs">Content currently in use by the caller.</param>
     /// <param name="progress">The user-facing operation progress.</param>
     /// <param name="cancellationToken">The requested cancellation.</param>
+    /// <param name="requiredPack">An optional native pack that must be supplied before any installation is published.</param>
     /// <returns>The completion of the transaction.</returns>
     public async Task InstallAsync(
         ThunderstorePackage package,
@@ -240,48 +489,48 @@ public sealed class ModPackageStore
         IReadOnlyList<ThunderstorePackage> catalog,
         IReadOnlyCollection<string> protectedContentIDs,
         Action<string, float> progress,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        ContentPackDependency requiredPack = null
     )
     {
         using FileStream lease = AcquireLease();
         Registry registry = ReadRegistry();
+        PreservePackDependencies(registry);
         List<(ThunderstorePackage Package, ThunderstorePackageVersion Version)> plan = BuildPlan(
             package,
             version,
             catalog
         );
+        HashSet<string> plannedIDs = plan.Select(item =>
+                item.Package.full_name + "-" + item.Version.version_number
+            )
+            .ToHashSet(StringComparer.Ordinal);
+        cancellationToken.ThrowIfCancellationRequested();
+        EnsureDependenciesSatisfied(
+            registry
+                .Packages.Where(item => !plannedIDs.Contains(item.ReleaseID))
+                .Concat(
+                    plan.Select(item => new InstalledModPackage
+                    {
+                        PackageID = item.Package.full_name,
+                        Name = item.Package.name,
+                        Version = item.Version.version_number,
+                        Dependencies = item.Version.dependencies ?? Array.Empty<string>(),
+                    })
+                )
+        );
         string transaction = CreateTransaction();
         try
         {
-            List<(InstalledModPackage Receipt, string Payload)> prepared = new();
-            foreach (var item in plan)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                InstalledModPackage current = registry.Packages.SingleOrDefault(installed =>
-                    installed.PackageID == item.Package.full_name
-                    && installed.Version == item.Version.version_number
-                );
-                if (
-                    item.Package.full_name != package.full_name
-                    && current != null
-                    && await Task.Run(
-                        () => InspectInstallation(current, cancellationToken),
-                        cancellationToken
-                    ) == InstallationState.Intact
-                )
-                    continue;
-                var staged = await PrepareReleaseAsync(
-                    item.Package,
-                    item.Version,
-                    Path.Combine(
-                        transaction,
-                        prepared.Count.ToString(CultureInfo.InvariantCulture)
-                    ),
-                    progress,
-                    cancellationToken
-                );
-                prepared.Add(staged);
-            }
+            var (prepared, provided) = await PreparePlanAsync(
+                plan,
+                registry,
+                transaction,
+                package.full_name + "-" + version.version_number,
+                progress,
+                cancellationToken
+            );
+            VerifyRequiredPack(provided, requiredPack);
             await CommitAsync(
                 registry,
                 prepared,
@@ -295,6 +544,94 @@ public sealed class ModPackageStore
         {
             CleanTransaction(transaction);
         }
+    }
+
+    /// <summary>
+    /// Reuses intact dependencies and stages missing releases through the same path for downloads and ZIP imports.
+    /// </summary>
+    /// <param name="plan">The exact dependency-first release plan.</param>
+    /// <param name="registry">The current installation records.</param>
+    /// <param name="transaction">The transaction-owned staging folder.</param>
+    /// <param name="reinstallRelease">The explicitly selected release to reinstall even when intact, or null for dependencies only.</param>
+    /// <param name="progress">The visible preparation progress.</param>
+    /// <param name="cancellationToken">The requested cancellation.</param>
+    /// <returns>The staged replacements and all native content supplied by the plan.</returns>
+    private async Task<(
+        List<(InstalledModPackage Receipt, string Payload)> Prepared,
+        List<InstalledModContent> Provided
+    )> PreparePlanAsync(
+        IEnumerable<(ThunderstorePackage Package, ThunderstorePackageVersion Version)> plan,
+        Registry registry,
+        string transaction,
+        string reinstallRelease,
+        Action<string, float> progress,
+        CancellationToken cancellationToken
+    )
+    {
+        List<(InstalledModPackage Receipt, string Payload)> prepared = new();
+        List<InstalledModContent> provided = new();
+        foreach (var item in plan)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            string release = item.Package.full_name + "-" + item.Version.version_number;
+            InstalledModPackage current = registry.Packages.SingleOrDefault(installed =>
+                installed.ReleaseID == release
+            );
+            if (
+                release != reinstallRelease
+                && current != null
+                && await Task.Run(
+                    () => InspectInstallation(current, cancellationToken),
+                    cancellationToken
+                ) == InstallationState.Intact
+            )
+            {
+                provided.AddRange(current.Content);
+                continue;
+            }
+            var staged = await PrepareReleaseAsync(
+                item.Package,
+                item.Version,
+                Path.Combine(transaction, prepared.Count.ToString(CultureInfo.InvariantCulture)),
+                progress,
+                cancellationToken
+            );
+            prepared.Add(staged);
+            provided.AddRange(staged.Receipt.Content);
+        }
+        return (prepared, provided);
+    }
+
+    /// <summary>
+    /// Rejects an unrelated search result before its staged files can affect installed content.
+    /// </summary>
+    /// <param name="provided">The native content supplied by verified or staged releases.</param>
+    /// <param name="required">The native pack requested by the recovery workflow.</param>
+    private static void VerifyRequiredPack(
+        IEnumerable<InstalledModContent> provided,
+        ContentPackDependency required
+    )
+    {
+        if (
+            required == null
+            || provided.Any(content =>
+                content.IsPack
+                && content.ID == required.ID
+                && (string.IsNullOrEmpty(required.Version) || content.Version == required.Version)
+            )
+        )
+            return;
+        throw new InvalidDataException(
+            "This release does not provide game pack '"
+                + required.ID
+                + "'"
+                + (
+                    string.IsNullOrEmpty(required.Version)
+                        ? string.Empty
+                        : " version '" + required.Version + "'"
+                )
+                + ". Choose another release or import the required pack. No installed content was changed."
+        );
     }
 
     /// <summary>
@@ -376,11 +713,16 @@ public sealed class ModPackageStore
     /// Resolves every exact installed dependency before changing enabled content.
     /// </summary>
     /// <param name="package">The installed package being enabled.</param>
+    /// <param name="installed">The caller's validated inventory snapshot, or null to read the registry.</param>
     /// <returns>The package and its complete installed dependency chain in dependency order.</returns>
-    public IReadOnlyList<InstalledModPackage> GetRequiredPackages(InstalledModPackage package)
+    public IReadOnlyList<InstalledModPackage> GetRequiredPackages(
+        InstalledModPackage package,
+        IReadOnlyList<InstalledModPackage> installed = null
+    )
     {
-        Dictionary<string, InstalledModPackage> available = GetInstalled()
-            .ToDictionary(item => item.PackageID + "-" + item.Version, StringComparer.Ordinal);
+        Dictionary<string, InstalledModPackage> available = (
+            installed ?? GetInstalled()
+        ).ToDictionary(item => item.PackageID + "-" + item.Version, StringComparer.Ordinal);
         List<InstalledModPackage> result = new();
         HashSet<string> seen = new(StringComparer.Ordinal);
         HashSet<string> visiting = new(StringComparer.Ordinal);
@@ -404,22 +746,20 @@ public sealed class ModPackageStore
         ICollection<InstalledModPackage> result
     )
     {
-        if (seen.Contains(package.PackageID))
+        if (seen.Contains(package.ReleaseID))
             return;
-        if (!visiting.Add(package.PackageID))
+        if (!visiting.Add(package.ReleaseID))
             throw new InvalidDataException(
                 "The installed packages contain a dependency cycle at " + package.PackageID + "."
             );
         foreach (string reference in package.Dependencies)
         {
             if (!available.TryGetValue(reference, out InstalledModPackage required))
-                throw new InvalidOperationException(
-                    package.Name + " requires " + reference + ". Install that version first."
-                );
+                throw new DependencyUnavailable(reference);
             VisitInstalledRequirement(required, available, seen, visiting, result);
         }
-        visiting.Remove(package.PackageID);
-        seen.Add(package.PackageID);
+        visiting.Remove(package.ReleaseID);
+        seen.Add(package.ReleaseID);
         result.Add(package);
     }
 
@@ -430,41 +770,70 @@ public sealed class ModPackageStore
     /// <param name="protectedContentIDs">Content currently in use by the caller.</param>
     /// <param name="progress">The user-facing operation progress.</param>
     /// <param name="cancellationToken">The requested cancellation.</param>
-    /// <returns>The completion of the installation.</returns>
-    public async Task InstallLocalAsync(
+    /// <param name="requiredPack">An optional native pack required by the recovery workflow.</param>
+    /// <returns>The installed archive identity after its transaction commits.</returns>
+    public async Task<InstalledModPackage> InstallLocalAsync(
         string archive,
         IReadOnlyCollection<string> protectedContentIDs,
         Action<string, float> progress,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        ContentPackDependency requiredPack = null
     )
     {
         using FileStream lease = AcquireLease();
+        Registry registry = ReadRegistry();
+        PreservePackDependencies(registry);
         string transaction = CreateTransaction();
         try
         {
             var staged = await PrepareAsync(
                 archive,
-                Path.Combine(transaction, "0"),
+                Path.Combine(transaction, "local"),
                 null,
                 null,
                 cancellationToken
             );
+            List<(InstalledModPackage Receipt, string Payload)> prepared = new();
+            List<InstalledModContent> provided = new(staged.Receipt.Content);
             if (staged.Receipt.Dependencies.Length > 0)
-                throw new InvalidDataException(
-                    "This archive declares online dependencies. Install its Thunderstore listing so those dependencies can be resolved."
+            {
+                var local = new ThunderstorePackage
+                {
+                    full_name = staged.Receipt.PackageID,
+                    name = staged.Receipt.Name,
+                };
+                var release = new ThunderstorePackageVersion
+                {
+                    version_number = staged.Receipt.Version,
+                    dependencies = staged.Receipt.Dependencies,
+                };
+                var plan = BuildPlan(local, release, GetAvailablePackages());
+                var dependencies = await PreparePlanAsync(
+                    plan.Where(item => item.Package != local),
+                    registry,
+                    transaction,
+                    null,
+                    progress,
+                    cancellationToken
                 );
+                prepared.AddRange(dependencies.Prepared);
+                provided.AddRange(dependencies.Provided);
+            }
+            prepared.Add(staged);
+            VerifyRequiredPack(provided, requiredPack);
             string cache = ArchivePath(staged.Receipt.PackageID, staged.Receipt.Version);
             Directory.CreateDirectory(Path.GetDirectoryName(cache));
             if (!File.Exists(cache))
                 File.Copy(archive, cache);
             await CommitAsync(
-                ReadRegistry(),
-                new[] { staged },
+                registry,
+                prepared,
                 protectedContentIDs,
                 transaction,
                 progress,
                 cancellationToken
             );
+            return staged.Receipt;
         }
         finally
         {
@@ -490,6 +859,7 @@ public sealed class ModPackageStore
         }
 
         using FileStream lease = AcquireLease();
+        PreservePackDependencies(ReadRegistry());
         InstalledModContent expected = conflict.Existing.Content.Single();
         ValidateFolderName(expected.Folder);
         string source = Path.Combine(_packsRoot, expected.Folder);
@@ -506,7 +876,9 @@ public sealed class ModPackageStore
         EnsureNotDefaultPack(current);
         EnsureNoPackDependents(
             current,
-            GetInstalled().SelectMany(package => package.Content).Concat(ReadPackCopies())
+            GetInstalled()
+                .SelectMany(package => package.Content)
+                .Concat(ReadPackCopies().Where(copy => copy.Folder != current.Folder))
         );
 
         string removed = Path.Combine(_stateRoot, "removed");
@@ -529,9 +901,10 @@ public sealed class ModPackageStore
     {
         using FileStream lease = AcquireLease();
         Registry registry = ReadRegistry();
+        PreservePackDependencies(registry);
         IReadOnlyList<InstalledModPackage> installed = GetInstalled();
         InstalledModPackage current =
-            installed.SingleOrDefault(item => item.PackageID == package.PackageID)
+            installed.SingleOrDefault(item => item.ReleaseID == package.ReleaseID)
             ?? throw new InvalidOperationException(
                 "This package is no longer installed. Refresh the list."
             );
@@ -543,13 +916,20 @@ public sealed class ModPackageStore
         {
             Registry replacement = new Registry
             {
+                PackBindings = registry.PackBindings,
                 Packages = registry
-                    .Packages.Where(item => item.PackageID != current.PackageID)
+                    .Packages.Where(item => item.ReleaseID != current.ReleaseID)
                     .ToArray(),
             };
             PublishFolders(
                 replacement,
-                current.Content.Select(content => (content.Folder, (string)null)),
+                current
+                    .Content.Where(content =>
+                        !replacement.Packages.Any(other =>
+                            other.Content.Any(owned => owned.Folder == content.Folder)
+                        )
+                    )
+                    .Select(content => (content.Folder, (string)null)),
                 transaction,
                 true,
                 InspectInstallation(current, CancellationToken.None) == InstallationState.Intact
@@ -567,7 +947,7 @@ public sealed class ModPackageStore
     }
 
     /// <summary>
-    /// Finds exact dependency releases and rejects cycles or incompatible version requests.
+    /// Finds exact dependency releases and rejects cycles before staging files.
     /// </summary>
     /// <param name="package">The requested package.</param>
     /// <param name="version">The requested release.</param>
@@ -593,7 +973,7 @@ public sealed class ModPackageStore
             );
         List<(ThunderstorePackage Package, ThunderstorePackageVersion Version)> result = new();
         HashSet<string> visiting = new(StringComparer.Ordinal);
-        Dictionary<string, string> selected = new(StringComparer.Ordinal);
+        HashSet<string> selected = new(StringComparer.Ordinal);
         VisitDependency(package, version, releases, selected, visiting, result);
         return result;
     }
@@ -614,34 +994,26 @@ public sealed class ModPackageStore
             string,
             (ThunderstorePackage Package, ThunderstorePackageVersion Version)
         > releases,
-        IDictionary<string, string> selected,
+        ISet<string> selected,
         ISet<string> visiting,
         ICollection<(ThunderstorePackage Package, ThunderstorePackageVersion Version)> result
     )
     {
-        if (visiting.Contains(package.full_name))
+        string releaseID = package.full_name + "-" + version.version_number;
+        if (visiting.Contains(releaseID))
             throw new InvalidDataException(
                 "The package dependencies contain a cycle at " + package.full_name + "."
             );
-        if (selected.TryGetValue(package.full_name, out string existing))
-        {
-            if (existing != version.version_number)
-                throw new InvalidDataException(
-                    "Dependencies require different versions of " + package.full_name + "."
-                );
+        if (!selected.Add(releaseID))
             return;
-        }
-        selected.Add(package.full_name, version.version_number);
-        visiting.Add(package.full_name);
+        visiting.Add(releaseID);
         foreach (string dependency in version.dependencies ?? Array.Empty<string>())
         {
             if (!releases.TryGetValue(dependency, out var next))
-                throw new InvalidDataException(
-                    "Required package is not available in this community: " + dependency
-                );
+                throw new DependencyUnavailable(dependency);
             VisitDependency(next.Package, next.Version, releases, selected, visiting, result);
         }
-        visiting.Remove(package.full_name);
+        visiting.Remove(releaseID);
         result.Add((package, version));
     }
 
@@ -707,7 +1079,9 @@ public sealed class ModPackageStore
                 throw new InvalidDataException(
                     "The archive declares the same content ID more than once: " + content.ID
                 );
-            content.Folder = content.ID;
+            content.Folder = content.ID + "-" + ReleaseKey(content);
+            if (root == extracted && File.Exists(manifestPath))
+                File.Delete(manifestPath);
             Directory.Move(root, Path.Combine(payload, content.Folder));
             contents.Add(content);
         }
@@ -886,19 +1260,18 @@ public sealed class ModPackageStore
         var packages = prepared.ToArray();
         IReadOnlyList<InstalledModPackage> installed = GetInstalled();
         InstalledModContent[] packCopies = ReadPackCopies().ToArray();
-        HashSet<string> folders = new(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, InstalledModPackage> folders = new(StringComparer.OrdinalIgnoreCase);
         var retained = new Dictionary<string, InstalledModContent>(
             StringComparer.OrdinalIgnoreCase
         );
         foreach (var item in packages)
         {
             InstalledModPackage previous = registry.Packages.SingleOrDefault(package =>
-                package.PackageID == item.Receipt.PackageID
+                package.ReleaseID == item.Receipt.ReleaseID
             );
             foreach (
-                InstalledModContent content in item.Receipt.Content.Concat(
-                    previous?.Content ?? Array.Empty<InstalledModContent>()
-                )
+                InstalledModContent content in previous?.Content
+                    ?? Array.Empty<InstalledModContent>()
             )
                 EnsureNotProtected(content, protectedIDs);
             if (previous != null)
@@ -916,22 +1289,28 @@ public sealed class ModPackageStore
                     foreach (InstalledModContent old in previous.Content)
                         if (!item.Receipt.Content.Any(next => ReleaseKey(next) == ReleaseKey(old)))
                             retained.Add(old.Folder, old);
+                foreach (InstalledModContent content in item.Receipt.Content)
+                {
+                    InstalledModContent owned = previous.Content.FirstOrDefault(old =>
+                        ReleaseKey(old) == ReleaseKey(content)
+                    );
+                    if (owned != null)
+                        MovePreparedContent(item.Receipt, content, item.Payload, owned.Folder);
+                }
             }
             foreach (InstalledModContent content in item.Receipt.Content)
             {
-                if (!folders.Add(content.Folder))
-                    throw new InvalidDataException(
-                        "Two packages install to the same content folder: " + content.Folder
-                    );
                 InstalledModContent copy = packCopies.FirstOrDefault(existing =>
-                    existing.ID == content.ID
+                    existing.ID == content.ID && existing.Version == content.Version
                 );
                 if (copy != null)
                 {
                     EnsureNotDefaultPack(copy);
                     EnsureNoPackDependents(
                         copy,
-                        installed.SelectMany(package => package.Content).Concat(packCopies)
+                        installed
+                            .SelectMany(package => package.Content)
+                            .Concat(packCopies.Where(pack => pack.Folder != copy.Folder))
                     );
                     throw new InstallationConflict(
                         new InstalledModPackage
@@ -945,13 +1324,22 @@ public sealed class ModPackageStore
                     );
                 }
                 InstalledModPackage conflicting = installed.FirstOrDefault(existing =>
-                    existing.PackageID != previous?.PackageID
+                    existing.ReleaseID != previous?.ReleaseID
                     && existing.Content.Any(entry =>
-                        entry.ID == content.ID
+                        (entry.ID == content.ID && ReleaseKey(entry) == ReleaseKey(content))
                         || entry.Folder.Equals(content.Folder, StringComparison.OrdinalIgnoreCase)
                     )
                 );
-                if (conflicting != null)
+                if (
+                    conflicting != null
+                    && (
+                        await Task.Run(
+                            () => InspectInstallation(conflicting, cancellationToken),
+                            cancellationToken
+                        ) == InstallationState.Modified
+                        || !TryReuseContent(item.Receipt, content, item.Payload, conflicting)
+                    )
+                )
                 {
                     EnsurePackageCanBeRemoved(conflicting, installed, packCopies, protectedIDs);
                     throw new InstallationConflict(
@@ -959,9 +1347,36 @@ public sealed class ModPackageStore
                         conflicting.Name + " is already installed."
                     );
                 }
+                if (folders.TryGetValue(content.Folder, out InstalledModPackage preparedOwner))
+                {
+                    if (
+                        !SameContentFiles(
+                            preparedOwner,
+                            content.Folder,
+                            item.Receipt,
+                            content.Folder
+                        )
+                    )
+                        throw new InvalidDataException(
+                            "Two packages provide different files for the same native content release: "
+                                + content.DisplayName
+                                + " "
+                                + content.Version
+                                + "."
+                        );
+                    Directory.Delete(Path.Combine(item.Payload, content.Folder), true);
+                }
+                else
+                    folders.Add(content.Folder, item.Receipt);
                 string destination = ResolveFolder(content.Folder);
                 if (
                     Directory.Exists(destination)
+                    && !installed.Any(existing =>
+                        existing.Content.Any(owned =>
+                            owned.Folder == content.Folder
+                            && ReleaseKey(owned) == ReleaseKey(content)
+                        )
+                    )
                     && previous?.Content.Any(old =>
                         old.Folder.Equals(content.Folder, StringComparison.OrdinalIgnoreCase)
                     ) != true
@@ -974,32 +1389,23 @@ public sealed class ModPackageStore
             }
         }
         HashSet<string> replaced = new(
-            packages.Select(item => item.Receipt.PackageID),
+            packages.Select(item => item.Receipt.ReleaseID),
             StringComparer.Ordinal
         );
         Registry replacement = new Registry
         {
+            PackBindings = registry.PackBindings,
             Packages = registry
-                .Packages.Where(item => !replaced.Contains(item.PackageID))
+                .Packages.Where(item => !replaced.Contains(item.ReleaseID))
                 .Concat(packages.Select(item => item.Receipt))
                 .ToArray(),
         };
-        foreach (InstalledModPackage package in replacement.Packages)
-        foreach (string dependency in package.Dependencies)
-            if (
-                !replacement.Packages.Any(item => item.PackageID + "-" + item.Version == dependency)
-            )
-                throw new InvalidOperationException(
-                    "The selected versions would break a dependency required by "
-                        + package.Name
-                        + ": "
-                        + dependency
-                );
+        EnsureDependenciesSatisfied(replacement.Packages);
         List<(string Folder, string Source)> changes = new();
         foreach (var item in packages)
         {
             InstalledModPackage previous = registry.Packages.SingleOrDefault(package =>
-                package.PackageID == item.Receipt.PackageID
+                package.ReleaseID == item.Receipt.ReleaseID
             );
             foreach (
                 string folder in (previous?.Content ?? Array.Empty<InstalledModContent>())
@@ -1009,12 +1415,168 @@ public sealed class ModPackageStore
             )
             {
                 string source = Path.Combine(item.Payload, folder);
+                InstalledModPackage owner = installed.FirstOrDefault(package =>
+                    package.Content.Any(content => content.Folder == folder)
+                );
+                if (owner != null && Directory.Exists(source))
+                {
+                    if (
+                        await Task.Run(
+                            () => InspectInstallation(owner, cancellationToken),
+                            cancellationToken
+                        ) == InstallationState.Intact
+                        && SameContentFiles(owner, folder, item.Receipt, folder)
+                    )
+                        continue;
+                    EnsureNotProtected(
+                        owner.Content.First(content => content.Folder == folder),
+                        protectedIDs
+                    );
+                }
+                if (
+                    !Directory.Exists(source)
+                    && replacement.Packages.Any(package =>
+                        package.Content.Any(content => content.Folder == folder)
+                    )
+                )
+                    continue;
                 changes.Add((folder, Directory.Exists(source) ? source : null));
             }
         }
         cancellationToken.ThrowIfCancellationRequested();
         progress?.Invoke("Installing prepared packages", 1);
         PublishFolders(replacement, changes, transaction, false, retained);
+    }
+
+    /// <summary>
+    /// Shares an unchanged native release between distribution versions without changing its existing folder.
+    /// </summary>
+    /// <param name="receipt">The prepared distribution receipt.</param>
+    /// <param name="content">Its native content release.</param>
+    /// <param name="payload">The transaction-owned prepared files.</param>
+    /// <param name="existing">The managed distribution that already owns this release.</param>
+    /// <returns>Whether the prepared release can share the existing native files.</returns>
+    private static bool TryReuseContent(
+        InstalledModPackage receipt,
+        InstalledModContent content,
+        string payload,
+        InstalledModPackage existing
+    )
+    {
+        InstalledModContent owned = existing.Content.FirstOrDefault(candidate =>
+            ReleaseKey(candidate) == ReleaseKey(content)
+        );
+        if (
+            existing.Files.Length == 0
+            || owned == null
+            || !SameContentFiles(existing, owned.Folder, receipt, content.Folder)
+        )
+            return false;
+        MovePreparedContent(receipt, content, payload, owned.Folder);
+        return true;
+    }
+
+    /// <summary>
+    /// Keeps a native release's recorded folder when preparing a reinstall or shared distribution.
+    /// </summary>
+    /// <param name="receipt">The prepared ownership record.</param>
+    /// <param name="content">The prepared native release.</param>
+    /// <param name="payload">The transaction's staged payload root.</param>
+    /// <param name="folder">The existing native installation folder.</param>
+    private static void MovePreparedContent(
+        InstalledModPackage receipt,
+        InstalledModContent content,
+        string payload,
+        string folder
+    )
+    {
+        if (content.Folder == folder)
+            return;
+        Directory.Move(Path.Combine(payload, content.Folder), Path.Combine(payload, folder));
+        string prefix = content.Folder + "/";
+        foreach (
+            InstalledModFile file in receipt.Files.Where(file =>
+                file.Path.StartsWith(prefix, StringComparison.Ordinal)
+            )
+        )
+            file.Path = folder + file.Path[(prefix.Length - 1)..];
+        content.Folder = folder;
+    }
+
+    /// <summary>
+    /// Compares the owned native files independently of their installation folder and archive metadata.
+    /// </summary>
+    /// <param name="left">The existing receipt.</param>
+    /// <param name="leftFolder">Its native content folder.</param>
+    /// <param name="right">The prepared or other installed receipt.</param>
+    /// <param name="rightFolder">Its native content folder.</param>
+    /// <returns>Whether both receipts describe the same native files.</returns>
+    private static bool SameContentFiles(
+        InstalledModPackage left,
+        string leftFolder,
+        InstalledModPackage right,
+        string rightFolder
+    ) => ContentFiles(left, leftFolder).SequenceEqual(ContentFiles(right, rightFolder));
+
+    /// <summary>
+    /// Gets stable native file identities without distribution-only archive metadata.
+    /// </summary>
+    /// <param name="package">The owning distribution receipt.</param>
+    /// <param name="folder">The native content folder.</param>
+    /// <returns>Relative native paths and their checksums in stable order.</returns>
+    private static IEnumerable<(string Path, string Checksum)> ContentFiles(
+        InstalledModPackage package,
+        string folder
+    ) =>
+        package
+            .Files.Where(file =>
+                file.Path.StartsWith(folder + "/", StringComparison.Ordinal)
+                && file.Path != folder + "/manifest.json"
+            )
+            .Select(file => (Path: file.Path[(folder.Length + 1)..], Checksum: file.SHA256))
+            .OrderBy(file => file.Path, StringComparer.Ordinal);
+
+    /// <summary>
+    /// Rejects a proposed package inventory that no longer satisfies an installed exact requirement.
+    /// </summary>
+    /// <param name="packages">The complete inventory after the proposed installation.</param>
+    private static void EnsureDependenciesSatisfied(IEnumerable<InstalledModPackage> packages)
+    {
+        InstalledModPackage[] proposed = packages.ToArray();
+        HashSet<string> releases = proposed
+            .Select(item => item.PackageID + "-" + item.Version)
+            .ToHashSet(StringComparer.Ordinal);
+        foreach (InstalledModPackage package in proposed)
+        foreach (string dependency in package.Dependencies)
+        {
+            if (releases.Contains(dependency))
+                continue;
+            InstalledModPackage replacement = proposed
+                .OrderByDescending(item => item.PackageID.Length)
+                .FirstOrDefault(item =>
+                    dependency.StartsWith(item.PackageID + "-", StringComparison.Ordinal)
+                );
+            string requirement =
+                replacement == null
+                    ? dependency
+                    : replacement.Name + " " + dependency[(replacement.PackageID.Length + 1)..];
+            string operation =
+                replacement == null
+                    ? "Cannot install the selected versions. "
+                    : "Cannot install " + replacement.Name + " " + replacement.Version + ": ";
+            throw new DependencyConflict(
+                package.PackageID,
+                package.Name,
+                operation
+                    + package.Name
+                    + " requires "
+                    + requirement
+                    + ". Update or uninstall "
+                    + package.Name
+                    + " first.",
+                package.Version
+            );
+        }
     }
 
     /// <summary>
@@ -1232,7 +1794,11 @@ public sealed class ModPackageStore
                 continue;
             }
             foreach (string path in EnumerateFiles(folder))
-                actual.Add(Path.GetRelativePath(_modsRoot, path).Replace('\\', '/'));
+            {
+                string relative = Path.GetRelativePath(_modsRoot, path).Replace('\\', '/');
+                if (relative != content.Folder + "/manifest.json")
+                    actual.Add(relative);
+            }
         }
         HashSet<string> expected = new(
             package.Files.Select(file => file.Path),
@@ -1408,16 +1974,26 @@ public sealed class ModPackageStore
         IReadOnlyCollection<string> protectedIDs
     )
     {
-        string reference = current.PackageID + "-" + current.Version;
+        string reference = current.ReleaseID;
         InstalledModPackage dependent = installed.FirstOrDefault(item =>
-            item.PackageID != current.PackageID && item.Dependencies.Contains(reference)
+            item.ReleaseID != current.ReleaseID && item.Dependencies.Contains(reference)
         );
         if (dependent != null)
-            throw new InvalidOperationException(
-                dependent.Name + " requires this package. Remove that package first."
+            throw new DependencyConflict(
+                dependent.PackageID,
+                dependent.Name,
+                dependent.Name
+                    + " requires "
+                    + current.Name
+                    + " "
+                    + current.Version
+                    + ". Update or uninstall "
+                    + dependent.Name
+                    + " first.",
+                dependent.Version
             );
         var otherContent = installed
-            .Where(item => item.PackageID != current.PackageID)
+            .Where(item => item.ReleaseID != current.ReleaseID)
             .SelectMany(item => item.Content)
             .ToArray();
         var possiblePackDependents = otherContent.Concat(packCopies).ToArray();
@@ -1479,11 +2055,16 @@ public sealed class ModPackageStore
             )
         );
         if (dependent != null)
-            throw new InvalidOperationException(
+            throw new DependencyConflict(
+                dependent.ID,
+                dependent.DisplayName,
                 dependent.DisplayName
                     + " requires "
                     + content.DisplayName
-                    + ". Remove that mod first."
+                    + ". Update or uninstall "
+                    + dependent.DisplayName
+                    + " first.",
+                dependent.Version
             );
     }
 
@@ -1492,15 +2073,65 @@ public sealed class ModPackageStore
     /// </summary>
     /// <param name="content">The existing content that would be removed.</param>
     /// <param name="installed">The other content currently installed.</param>
-    private static void EnsureNoPackDependents(
+    private void EnsureNoPackDependents(
         InstalledModContent content,
         IEnumerable<InstalledModContent> installed
     )
     {
-        if (installed.Any(item => item.BasePackID == content.ID))
-            throw new InvalidOperationException(
-                "Another installed package requires " + content.DisplayName + "."
+        if (!content.IsPack)
+            return;
+        InstalledModContent[] candidates = installed.ToArray();
+        IReadOnlyList<ContentPackDefinition> definitions = ContentPackLoader.DiscoverPackReleases(
+            _contentRoot
+        );
+        foreach (InstalledModContent dependent in candidates)
+        {
+            string requiredVersion =
+                dependent.BasePackID == content.ID ? dependent.BasePackVersion : null;
+            bool requiresPack = dependent.BasePackID == content.ID;
+            if (dependent.IsPack)
+            {
+                ContentPackDefinition definition = definitions.FirstOrDefault(pack =>
+                    pack.ID == dependent.ID && pack.Version == dependent.Version
+                );
+                IReadOnlyList<ContentPackDependency> parents = definition?.InheritedPacks;
+                if (parents is not { Count: > 0 })
+                    parents = GetPackDependencies(_contentRoot, dependent.ID, dependent.Version);
+                ContentPackDependency requirement = parents?.FirstOrDefault(parent =>
+                    parent.ID == content.ID
+                );
+                if (requirement != null)
+                {
+                    requiresPack = true;
+                    requiredVersion = requirement.Version;
+                }
+            }
+            if (
+                !requiresPack
+                || (!string.IsNullOrEmpty(requiredVersion) && requiredVersion != content.Version)
+                || candidates.Any(other =>
+                    other.IsPack
+                    && other.ID == content.ID
+                    && (string.IsNullOrEmpty(requiredVersion) || other.Version == requiredVersion)
+                )
+            )
+                continue;
+            throw new DependencyConflict(
+                dependent.ID,
+                dependent.DisplayName,
+                "Cannot remove "
+                    + content.DisplayName
+                    + ": "
+                    + dependent.DisplayName
+                    + " requires "
+                    + content.DisplayName
+                    + (string.IsNullOrEmpty(requiredVersion) ? string.Empty : " " + requiredVersion)
+                    + ". Update or uninstall "
+                    + dependent.DisplayName
+                    + " first.",
+                dependent.Version
             );
+        }
     }
 
     /// <summary>
@@ -1531,8 +2162,10 @@ public sealed class ModPackageStore
         Registry registry = JsonUtility.FromJson<Registry>(
             AtomicTextFile.ReadAllText(RegistryPath)
         );
+        ValidatePackBindings(registry);
         if (
             registry?.Packages == null
+            || registry.FormatVersion > 1
             || registry.Packages.Any(package =>
                 package?.Content == null || package.Files == null || package.Dependencies == null
             )
@@ -1543,16 +2176,27 @@ public sealed class ModPackageStore
         if (
             registry.Packages.Any(package => string.IsNullOrEmpty(package.PackageID))
             || registry
-                .Packages.Select(package => package.PackageID)
+                .Packages.Select(package => package.ReleaseID)
                 .Distinct(StringComparer.Ordinal)
                 .Count() != registry.Packages.Length
         )
             throw new InvalidDataException(
                 "The mod manager's package records contain duplicate or missing identities."
             );
-        HashSet<string> ownedFolders = new(StringComparer.OrdinalIgnoreCase);
+        Dictionary<
+            string,
+            (InstalledModPackage Package, InstalledModContent Content)
+        > ownedFolders = new(StringComparer.OrdinalIgnoreCase);
         foreach (InstalledModPackage package in registry.Packages)
         {
+            package.Files = package
+                .Files.Where(file =>
+                    file == null
+                    || !package.Content.Any(content =>
+                        content != null && file.Path == content.Folder + "/manifest.json"
+                    )
+                )
+                .ToArray();
             foreach (InstalledModContent content in package.Content)
             {
                 if (content == null || string.IsNullOrWhiteSpace(content.ID))
@@ -1560,10 +2204,22 @@ public sealed class ModPackageStore
                         "The mod manager's content records contain a missing identity."
                     );
                 ValidateFolderName(content.Folder);
-                if (!ownedFolders.Add(content.Folder))
+                if (
+                    ownedFolders.TryGetValue(content.Folder, out var owner)
+                    && (
+                        ReleaseKey(owner.Content) != ReleaseKey(content)
+                        || !SameContentFiles(
+                            owner.Package,
+                            owner.Content.Folder,
+                            package,
+                            content.Folder
+                        )
+                    )
+                )
                     throw new InvalidDataException(
                         "The mod manager's content records contain overlapping folders."
                     );
+                ownedFolders[content.Folder] = (package, content);
             }
             foreach (InstalledModFile file in package.Files)
                 if (
@@ -1769,8 +2425,73 @@ public sealed class ModPackageStore
     [Serializable]
     private sealed class Registry
     {
+        public int FormatVersion = 1;
+        public PackBinding[] PackBindings = Array.Empty<PackBinding>();
         public string Revision = string.Empty;
         public InstalledModPackage[] Packages = Array.Empty<InstalledModPackage>();
+    }
+
+    /// <summary>
+    /// Locks the resolved parent releases of an installed pack independently of its authored manifest.
+    /// </summary>
+    [Serializable]
+    private sealed class PackBinding
+    {
+        public string ID;
+        public string Version;
+        public ContentPackDependency[] Parents;
+    }
+
+    /// <summary>
+    /// Identifies an exact dependency absent from the available release metadata.
+    /// </summary>
+    public sealed class DependencyUnavailable : InvalidOperationException
+    {
+        public string Reference { get; }
+
+        /// <summary>
+        /// Records the unavailable release so the caller can refresh download sources once.
+        /// </summary>
+        /// <param name="reference">The exact distribution dependency reference.</param>
+        internal DependencyUnavailable(string reference)
+            : base(
+                "Required package '"
+                    + reference
+                    + "' could not be found. Refresh the catalog or import that release from file."
+            )
+        {
+            Reference = reference;
+        }
+    }
+
+    /// <summary>
+    /// Identifies the dependent package to inspect when its requirement blocks a content operation.
+    /// </summary>
+    public sealed class DependencyConflict : InvalidOperationException
+    {
+        public string DependentID { get; }
+        public string DependentName { get; }
+        public string DependentVersion { get; }
+
+        /// <summary>
+        /// Records the dependent's identity and the requirement preventing the operation.
+        /// </summary>
+        /// <param name="dependentID">The installed package identity or native content ID.</param>
+        /// <param name="dependentName">The dependent's display name.</param>
+        /// <param name="message">The requirement and the available corrective action.</param>
+        /// <param name="dependentVersion">The exact distribution or native release that needs attention.</param>
+        internal DependencyConflict(
+            string dependentID,
+            string dependentName,
+            string message,
+            string dependentVersion
+        )
+            : base(message)
+        {
+            DependentID = dependentID;
+            DependentName = dependentName;
+            DependentVersion = dependentVersion;
+        }
     }
 
     /// <summary>

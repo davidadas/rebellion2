@@ -68,10 +68,16 @@ public sealed class ContentPackEditorController : MonoBehaviour
             view.ModManager,
             contentRootPath,
             GetProtectedContentIDs,
-            view.ConfirmModRemoval,
+            view.ShowPackageAction,
             () =>
                 view.Initialize(ContentPackLoader.DiscoverPacks(contentRootPath), contentRootPath),
-            packageStore
+            packageStore,
+            view.ShowMissingPack,
+            () =>
+            {
+                view.SetWorkspaceNavigation(ContentEditorPage.Browse);
+                modManager.Show(false, refresh: false);
+            }
         );
         view.ModManagerRequested += ShowModManager;
         modManager.OperationChanged += view.RenderPackageOperation;
@@ -529,7 +535,19 @@ public sealed class ContentPackEditorController : MonoBehaviour
             );
             return;
         }
-        OpenProject(ContentPackEditorStorage.OpenFolder(contentRootPath, folder));
+        try
+        {
+            OpenProject(ContentPackEditorStorage.OpenFolder(contentRootPath, folder));
+        }
+        catch (Exception exception)
+            when (ContentPackNotFoundException.FromException(exception) != null)
+        {
+            modManager.RecoverMissingPack(
+                ContentPackNotFoundException.FromException(exception),
+                () => ContinueAfterChanges(() => OpenWorkingFolder(folder, afterOpen))
+            );
+            return;
+        }
         afterOpen?.Invoke();
     }
 
@@ -2550,7 +2568,11 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 _ => throw new ArgumentOutOfRangeException(nameof(rule)),
             };
             var choices = ContentPackLoader
-                .DiscoverCompatibleMods(contentRootPath, project.Mod.BasePackID)
+                .DiscoverCompatibleMods(
+                    contentRootPath,
+                    project.Mod.BasePackID,
+                    project.Mod.BasePackVersion
+                )
                 .Where(mod => mod.ID != project.ID)
                 .ToDictionary(mod => mod.ID, mod => mod.DisplayName, StringComparer.Ordinal);
             IReadOnlyList<string> current = ContentPackEditorStorage.GetModRuleIDs(
@@ -3349,6 +3371,13 @@ public sealed class ContentPackEditorController : MonoBehaviour
     /// <param name="message">An optional user-facing explanation of the failure.</param>
     private void ReportError(Exception exception, string message = null)
     {
+        for (Exception detail = exception; detail != null; detail = detail.InnerException)
+        {
+            if (detail is not ContentPackNotFoundException missing)
+                continue;
+            modManager.RecoverMissingPack(missing);
+            return;
+        }
         if (
             ContentPackEditorFileConflict.FromException(exception)
                 is { Document: not null } conflict

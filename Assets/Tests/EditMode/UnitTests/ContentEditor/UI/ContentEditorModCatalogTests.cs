@@ -7,6 +7,47 @@ namespace Rebellion.Tests.ContentEditor.UI
     public sealed class ContentEditorModCatalogTests
     {
         [Test]
+        public void Find_PackAcronym_ReturnsTheFullPackageName()
+        {
+            ThunderstorePackage listing = Listing("Fate_of_the_Galaxy");
+
+            var results = ContentEditorModCatalog.Find(
+                new[] { listing },
+                new InstalledModPackage[0],
+                false,
+                "fotg",
+                new ContentEditorModFilterOptions(),
+                ContentEditorModSort.Relevance
+            );
+
+            Assert.That(results.Single().Listing, Is.SameAs(listing));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Find_MultipleInstalledReleases_ShowsOnePackageWithLatestInstallation(
+            bool installedOnly
+        )
+        {
+            InstalledModPackage first = Installation("Team-Remote", false);
+            InstalledModPackage latest = Installation("Team-Remote", false);
+            first.Version = "1.0.9";
+            latest.Version = "1.0.10";
+
+            var result = ContentEditorModCatalog.Find(
+                new[] { Listing("Remote") },
+                new[] { first, latest },
+                installedOnly,
+                "",
+                new ContentEditorModFilterOptions(),
+                ContentEditorModSort.Name
+            );
+
+            Assert.That(result.Count, Is.EqualTo(1));
+            Assert.That(result.Single().Installation, Is.SameAs(latest));
+        }
+
+        [Test]
         public void Find_LocalFilter_IncludesInstallationsWithoutPublicListings()
         {
             InstalledModPackage local = Installation("local-pack", true);

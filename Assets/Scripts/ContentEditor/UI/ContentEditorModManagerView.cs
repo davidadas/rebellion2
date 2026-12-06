@@ -160,7 +160,8 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
 
     private float contentZoom = 1;
     private int inlineFilterHeight;
-    private string[] activePackIDs = Array.Empty<string>();
+    private IReadOnlyList<ContentPackDefinition> activePackReleases =
+        Array.Empty<ContentPackDefinition>();
     private bool library;
     private int libraryModCount;
     private SelectableListView<ContentEditorModCardView, ContentEditorModEntry> packageList;
@@ -177,7 +178,7 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
     private bool bound;
     private bool busy;
 
-    internal event Action<string> ActivePackRequested;
+    internal event Action<string, string> ActivePackRequested;
     internal event Action LoadOrderRequested;
     internal event Action RefreshRequested;
     internal event Action ImportRequested;
@@ -200,6 +201,16 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
     internal ContentEditorModFiltersView Filters => filters;
     internal ContentEditorModSort Sort =>
         ((DropdownOption<ContentEditorModSort>)sorting.options[sorting.value]).Value;
+
+    /// <summary>
+    /// Focuses the existing browser on a missing dependency without retaining unrelated filters.
+    /// </summary>
+    /// <param name="query">The missing pack's search terms.</param>
+    internal void SearchForDependency(string query)
+    {
+        ResetFilters();
+        search.text = query;
+    }
 
     /// <summary>
     /// Connects the authored controls once.
@@ -491,7 +502,7 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
         clearSearchButton.gameObject.SetActive(!installed && search.text.Length > 0);
         if (installed)
             filterPanel.SetActive(false);
-        importButton.gameObject.SetActive(installed && !browseLocked);
+        importButton.gameObject.SetActive(!browseLocked);
         LayoutResults(items.Count, resetScroll);
         if (installed && !browseLocked && !detailOverlay.activeSelf)
         {
@@ -629,16 +640,39 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
     /// </summary>
     /// <param name="packs">The installed content pack definitions.</param>
     /// <param name="selectedID">The saved default pack identifier.</param>
-    internal void RenderActivePacks(IReadOnlyList<ContentPackDefinition> packs, string selectedID)
+    /// <param name="selectedVersion">The saved pack release, if recorded.</param>
+    internal void RenderActivePacks(
+        IReadOnlyList<ContentPackDefinition> packs,
+        string selectedID,
+        string selectedVersion = null
+    )
     {
-        activePackIDs = packs.Select(pack => pack.ID).ToArray();
+        activePackReleases = packs;
         activePack.ClearOptions();
         activePack.AddOptions(
             packs.Count == 0
                 ? new List<string> { "No game packs installed" }
-                : packs.Select(pack => pack.DisplayName).ToList()
+                : packs
+                    .Select(pack =>
+                        packs.Count(other => other.ID == pack.ID) > 1
+                            ? pack.DisplayName + " " + pack.Version
+                            : pack.DisplayName
+                    )
+                    .ToList()
         );
-        activePack.SetValueWithoutNotify(Mathf.Max(0, Array.IndexOf(activePackIDs, selectedID)));
+        activePack.SetValueWithoutNotify(
+            Mathf.Max(
+                0,
+                packs
+                    .ToList()
+                    .FindIndex(pack =>
+                        pack.ID == selectedID
+                        && (
+                            string.IsNullOrEmpty(selectedVersion) || pack.Version == selectedVersion
+                        )
+                    )
+            )
+        );
         activePack.RefreshShownValue();
         activePack.interactable = !busy && packs.Count > 0;
         loadOrderButton.interactable = activePack.interactable;
@@ -667,8 +701,11 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
     /// <param name="index">The selected installed pack index.</param>
     private void SelectActivePack(int index)
     {
-        if (index >= 0 && index < activePackIDs.Length)
-            ActivePackRequested?.Invoke(activePackIDs[index]);
+        if (index >= 0 && index < activePackReleases.Count)
+            ActivePackRequested?.Invoke(
+                activePackReleases[index].ID,
+                activePackReleases[index].Version
+            );
     }
 
     /// <summary>
@@ -750,7 +787,7 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
         );
         versions.SetValueWithoutNotify(Mathf.Max(0, selectedVersion));
         versions.RefreshShownValue();
-        versions.gameObject.SetActive(canInstall);
+        versions.gameObject.SetActive(canInstall || releases.Count > 1);
         versions.interactable = !browseLocked && releases.Count > 0;
         installButton.GetComponentInChildren<TMP_Text>(true).text = installLabel;
         installButton.gameObject.SetActive(canInstall);
@@ -938,10 +975,10 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
         filters.SetInteractable(!browseLocked);
         sorting.interactable = !browseLocked;
         versions.interactable = !browseLocked;
-        activePack.interactable = !value && activePackIDs.Length > 0;
+        activePack.interactable = !value && activePackReleases.Count > 0;
         loadOrderButton.interactable = activePack.interactable;
         closeButton.gameObject.SetActive(browseLocked);
-        importButton.gameObject.SetActive(library && !browseLocked);
+        importButton.gameObject.SetActive(!browseLocked);
         refreshButton.GetComponentInChildren<TMP_Text>(true).text =
             value && !browseLocked ? "Refreshing…" : "Refresh";
         detailCloseButton.GetComponentInChildren<TMP_Text>(true).text = browseLocked
@@ -1048,10 +1085,10 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
     private void HandleScroll(Vector2 position) => RequestIcons();
 
     /// <summary>
-    /// Forwards the current card's stable identity without recreating its button listener.
+    /// Opens package details and forwards its stable identity to the owning controller.
     /// </summary>
     /// <param name="id">The selected package identity.</param>
-    private void SelectPackage(string id)
+    internal void SelectPackage(string id)
     {
         selectedPackageID = id;
         HideFilters();

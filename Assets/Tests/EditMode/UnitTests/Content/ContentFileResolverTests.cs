@@ -39,6 +39,128 @@ namespace Rebellion.Tests.Content
         }
 
         [Test]
+        public void Discover_WorkingRequirementsConflictWithNewestRelease_UsesCompatibleOlderRelease()
+        {
+            WriteMod("old", "dependency", "");
+            WriteMod("new", "dependency", "<Requires><Mod><ID>unavailable</ID></Mod></Requires>");
+            WriteMod("working", "working", "<Requires><Mod><ID>dependency</ID></Mod></Requires>");
+            string manifest = Path.Combine(_root, "Mods", "new", "mod.xml");
+            File.WriteAllText(
+                manifest,
+                File.ReadAllText(manifest)
+                    .Replace("<Version>1.0.0</Version>", "<Version>2.0.0</Version>")
+            );
+
+            ContentFileResolver resolver = ContentFileResolver.Discover(
+                _contentRoot,
+                _packRoot,
+                "base-pack",
+                "1.0.0",
+                workingModRoot: Path.Combine(_root, "Mods", "working")
+            );
+
+            Assert.That(
+                resolver.Mods.Select(mod => mod.ID),
+                Is.EqualTo(new[] { "dependency", "working" })
+            );
+            Assert.That(resolver.Mods.First().Version, Is.EqualTo("1.0.0"));
+        }
+
+        [Test]
+        public void Discover_WorkingModRequiresOlderRelease_UsesItsExactRequirement()
+        {
+            WriteMod("old", "dependency", "");
+            WriteMod("new", "dependency", "");
+            WriteMod(
+                "working",
+                "working",
+                "<Requires><Mod><ID>dependency</ID><Version>1.0.0</Version></Mod></Requires>"
+            );
+            string manifest = Path.Combine(_root, "Mods", "new", "mod.xml");
+            File.WriteAllText(
+                manifest,
+                File.ReadAllText(manifest)
+                    .Replace("<Version>1.0.0</Version>", "<Version>2.0.0</Version>")
+            );
+
+            ContentFileResolver resolver = ContentFileResolver.Discover(
+                _contentRoot,
+                _packRoot,
+                "base-pack",
+                "1.0.0",
+                workingModRoot: Path.Combine(_root, "Mods", "working")
+            );
+
+            Assert.That(
+                resolver.Mods.Select(mod => mod.ID),
+                Is.EqualTo(new[] { "dependency", "working" })
+            );
+            Assert.That(resolver.Mods.First().Version, Is.EqualTo("1.0.0"));
+        }
+
+        [TestCase(null, "2.0.0")]
+        [TestCase("1.0.0", "1.0.0")]
+        public void Discover_MultipleInstalledReleases_UsesSelectedOrNewestRelease(
+            string preferred,
+            string expected
+        )
+        {
+            WriteMod("old", "example", "");
+            WriteMod("new", "example", "");
+            string manifest = Path.Combine(_root, "Mods", "new", "mod.xml");
+            File.WriteAllText(
+                manifest,
+                File.ReadAllText(manifest)
+                    .Replace("<Version>1.0.0</Version>", "<Version>2.0.0</Version>")
+            );
+
+            ContentFileResolver resolver = ContentFileResolver.Discover(
+                _contentRoot,
+                _packRoot,
+                "base-pack",
+                "1.0.0",
+                preferredModOrder: new[] { "example" },
+                preferredModVersions: new[] { preferred }
+            );
+
+            Assert.That(resolver.Mods.Single().Version, Is.EqualTo(expected));
+            Assert.That(resolver.ModIssues, Is.Empty);
+        }
+
+        [Test]
+        public void Discover_RequiredOlderReleaseInstalled_LoadsCompatibleSelection()
+        {
+            WriteMod("old", "example", "");
+            WriteMod("new", "example", "");
+            WriteMod(
+                "dependent",
+                "dependent",
+                "<Requires><Mod><ID>example</ID><Version>1.0.0</Version></Mod></Requires>"
+            );
+            string manifest = Path.Combine(_root, "Mods", "new", "mod.xml");
+            File.WriteAllText(
+                manifest,
+                File.ReadAllText(manifest)
+                    .Replace("<Version>1.0.0</Version>", "<Version>2.0.0</Version>")
+            );
+
+            ContentFileResolver resolver = ContentFileResolver.Discover(
+                _contentRoot,
+                _packRoot,
+                "base-pack",
+                "1.0.0",
+                appliedModIDs: new[] { "example", "dependent" },
+                appliedModVersions: new[] { "1.0.0", "1.0.0" }
+            );
+
+            Assert.That(
+                resolver.Mods.Select(mod => mod.ID),
+                Is.EqualTo(new[] { "example", "dependent" })
+            );
+            Assert.That(resolver.ModIssues, Is.Empty);
+        }
+
+        [Test]
         public void ResolveFile_ModDoesNotContainAddress_FallsBackToBasePack()
         {
             string baseFile = WriteFile(_packRoot, "Data/ships.xml", "base");

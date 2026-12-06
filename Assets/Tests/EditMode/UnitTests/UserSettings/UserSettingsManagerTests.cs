@@ -16,6 +16,44 @@ namespace Rebellion.Tests.Managers
     public sealed class UserSettingsManagerTests
     {
         [Test]
+        public void Save_ConcurrentPackReleaseSelections_PreservesBothOrders()
+        {
+            WithSettingsFile(path =>
+            {
+                var first = new UserSettingsManager(null, CreateDisplayManager(), null, path);
+                first.Load();
+                var second = new UserSettingsManager(null, CreateDisplayManager(), null, path);
+                second.Load();
+                first.Settings.Content.SetModLoadOrder(
+                    "anniversary",
+                    new[] { "fotg" },
+                    new[] { "1.0.0" },
+                    "1.0.7"
+                );
+                second.Settings.Content.SetModLoadOrder(
+                    "anniversary",
+                    new[] { "other" },
+                    new[] { "2.0.0" },
+                    "1.0.8"
+                );
+
+                first.Save();
+                second.Save();
+
+                var reopened = new UserSettingsManager(null, CreateDisplayManager(), null, path);
+                UserContentSettings content = reopened.Load().Content;
+                Assert.That(
+                    content.GetModLoadOrder("anniversary", "1.0.7"),
+                    Is.EqualTo(new[] { "fotg" })
+                );
+                Assert.That(
+                    content.GetModVersions("anniversary", "1.0.8"),
+                    Is.EqualTo(new[] { "2.0.0" })
+                );
+            });
+        }
+
+        [Test]
         public void Load_ChatSoundPreferenceAbsent_EnablesChatSounds()
         {
             WithSettingsFile(path =>

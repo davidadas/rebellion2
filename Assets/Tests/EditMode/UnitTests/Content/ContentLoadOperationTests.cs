@@ -65,6 +65,44 @@ namespace Rebellion.Tests.Content
         }
 
         [Test]
+        public async Task PrepareContentReloadAsync_NewerModInstalled_KeepsAppliedReleaseAsync()
+        {
+            string id = CreateMod();
+            string original = _modDirectory;
+            string newer = original + "-new";
+            Directory.CreateDirectory(newer);
+            string manifest = ContentPackageManifest.Find(original);
+            File.WriteAllText(
+                Path.Combine(newer, "pack.xml"),
+                File.ReadAllText(manifest)
+                    .Replace("<Version>1.0.0</Version>", "<Version>2.0.0</Version>")
+            );
+            try
+            {
+                _settings.Settings.Content.SetModLoadOrder(
+                    _fixturePack.Definition.ID,
+                    new[] { id },
+                    new[] { "1.0.0" },
+                    _fixturePack.Definition.Version
+                );
+                ContentLoadOperation operation = CreateOperation();
+
+                await operation.PrepareContentReloadAsync(
+                    _fixturePack.Definition.ID,
+                    Array.Empty<string>(),
+                    new[] { id },
+                    _fixturePack.Definition.Version
+                );
+
+                Assert.That(operation.Pack.FileResolver.Mods.Single().Version, Is.EqualTo("1.0.0"));
+            }
+            finally
+            {
+                Directory.Delete(newer, true);
+            }
+        }
+
+        [Test]
         public async Task PrepareContentReloadAsync_PendingSelection_LeavesSettingsFileUnchangedAsync()
         {
             byte[] before = File.ReadAllBytes(_settingsPath);

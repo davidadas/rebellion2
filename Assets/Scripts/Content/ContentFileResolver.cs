@@ -255,6 +255,7 @@ public sealed class ContentFileResolver
     /// <param name="appliedModVersions">The recorded versions in applied order, if available.</param>
     /// <param name="workingModOverride">A proposed manifest to validate in the working folder.</param>
     /// <param name="clientMods">The local presentation selection to retain when opening saved gameplay.</param>
+    /// <param name="preferredModVersions">Remembered releases aligned with the preferred order; null entries select the newest installed release.</param>
     /// <returns>A resolver containing the compatible discovered mods.</returns>
     internal static ContentFileResolver Discover(
         string contentRootPath,
@@ -269,7 +270,8 @@ public sealed class ContentFileResolver
         IReadOnlyList<string> appliedModIDs = null,
         IReadOnlyList<string> appliedModVersions = null,
         ContentModDefinition workingModOverride = null,
-        IReadOnlyList<ContentModDefinition> clientMods = null
+        IReadOnlyList<ContentModDefinition> clientMods = null,
+        IReadOnlyList<string> preferredModVersions = null
     )
     {
         string modsRoot = ResolveModsRootPath(contentRootPath);
@@ -365,14 +367,18 @@ public sealed class ContentFileResolver
         foreach (var group in installations.GroupBy(entry => entry.Mod.ID, StringComparer.Ordinal))
         {
             var copies = group.ToArray();
-            if (copies.Length > 1)
+            if (
+                copies
+                    .GroupBy(copy => copy.Mod.Version, StringComparer.Ordinal)
+                    .Any(release => release.Count() > 1)
+            )
             {
                 string foldersWithVersions = string.Join(
                     ", ",
                     copies.Select(copy => $"{Path.GetFileName(copy.Root)} ({copy.Mod.Version})")
                 );
                 string message =
-                    $"Multiple folders use mod ID '{group.Key}': {foldersWithVersions}. Keep one active copy. Use Mods/.versions to keep older releases of the same mod.";
+                    $"Multiple folders use mod ID '{group.Key}' with the same version: {foldersWithVersions}. Keep one copy of each release.";
                 issues.Add(
                     new ContentModIssue(
                         group.Key,
@@ -386,7 +392,21 @@ public sealed class ContentFileResolver
                 GameLogger.Warning(message);
                 continue;
             }
-            var entry = copies[0];
+            int preferredIndex = preferredModOrder?.ToList().IndexOf(group.Key) ?? -1;
+            string preferredVersion =
+                preferredIndex < 0
+                    ? null
+                    : preferredModVersions?.ElementAtOrDefault(preferredIndex);
+            var choices = string.IsNullOrEmpty(preferredVersion)
+                ? copies
+                : copies.Where(copy => copy.Mod.Version == preferredVersion).ToArray();
+            if (choices.Length == 0)
+                throw new InvalidOperationException(
+                    $"Mod '{group.Key}' version '{preferredVersion}' is not installed. Install that release or choose another version in the mod manager."
+                );
+            var entry = choices
+                .OrderByDescending(copy => copy.Mod.Version, ContentPackageManifest.VersionComparer)
+                .First();
             availableDefinitions.Add(entry.Mod);
             rootsByID.Add(entry.Mod.ID, Path.Combine(entry.Root, _modContentDirectoryName));
         }
@@ -401,7 +421,15 @@ public sealed class ContentFileResolver
                             !disabledIDs.Contains(mod.ID) && appliedIDs?.Contains(mod.ID) != false
                         )
                         .ToArray()
-                    : SelectWorkingMods(workingMod, availableDefinitions);
+                    : SelectWorkingMods(
+                        workingMod,
+                        installations
+                            .Where(entry =>
+                                !issues.Any(issue => issue.IsDuplicate && issue.ID == entry.Mod.ID)
+                            )
+                            .ToArray(),
+                        rootsByID
+                    );
             active = ContentModLoadOrder.Resolve(requested, issues, preferredModOrder);
             if (workingMod != null && !active.Any(mod => mod.ID == workingMod.ID))
                 throw new InvalidOperationException(
@@ -468,7 +496,7 @@ public sealed class ContentFileResolver
                         "Local mods conflict with the required gameplay mods."
                     );
             }
-            else if (active.Any(mod => mod.ClientOnly))
+            else
                 active = ContentModLoadOrder.Resolve(
                     active,
                     issues,
@@ -609,25 +637,102 @@ public sealed class ContentFileResolver
     /// Selects a working mod and recursively collects its installed requirements.
     /// </summary>
     /// <param name="workingMod">The explicit project.</param>
-    /// <param name="available">Compatible installations, including the project.</param>
+    /// <param name="available">Compatible installations, including the project and older releases.</param>
+    /// <param name="rootsByID">The selected physical content roots to update.</param>
     /// <returns>The installed requirements and the working mod in discovery order.</returns>
     private static IReadOnlyList<ContentModDefinition> SelectWorkingMods(
         ContentModDefinition workingMod,
-        IReadOnlyList<ContentModDefinition> available
+        IReadOnlyList<(ContentModDefinition Mod, string Root)> available,
+        IDictionary<string, string> rootsByID
     )
     {
-        var byID = available.ToDictionary(mod => mod.ID, StringComparer.Ordinal);
-        var selected = new HashSet<string>(StringComparer.Ordinal);
-        var pending = new Stack<string>();
-        pending.Push(workingMod.ID);
-        while (pending.Count > 0)
+        var byID = available
+            .OrderByDescending(entry => entry.Mod.Version, ContentPackageManifest.VersionComparer)
+            .ToLookup(entry => entry.Mod.ID, entry => entry.Mod, StringComparer.Ordinal);
+        var selected = new Dictionary<string, ContentModDefinition>(StringComparer.Ordinal)
         {
-            string id = pending.Pop();
-            if (selected.Add(id) && byID.TryGetValue(id, out ContentModDefinition mod))
-                foreach (ContentModRequirement requirement in mod.Requires)
-                    pending.Push(requirement.ID);
+            [workingMod.ID] = workingMod,
+        };
+        if (
+            !TrySelectWorkingRequirements(
+                workingMod.Requires.ToArray(),
+                byID,
+                selected,
+                out string issue
+            )
+        )
+            throw new InvalidOperationException(workingMod.DisplayName + ": " + issue);
+        foreach (
+            var entry in available.Where(entry =>
+                selected.TryGetValue(entry.Mod.ID, out ContentModDefinition mod)
+                && ReferenceEquals(mod, entry.Mod)
+            )
+        )
+            rootsByID[entry.Mod.ID] = Path.Combine(entry.Root, _modContentDirectoryName);
+        return available
+            .Where(entry =>
+                selected.TryGetValue(entry.Mod.ID, out ContentModDefinition mod)
+                && ReferenceEquals(mod, entry.Mod)
+            )
+            .Select(entry => entry.Mod)
+            .ToArray();
+    }
+
+    /// <summary>
+    /// Finds one installed release per required mod, trying older alternatives when a newer chain conflicts.
+    /// </summary>
+    /// <param name="pending">The requirements still to resolve for this project.</param>
+    /// <param name="available">Installed releases grouped by ID, newest first.</param>
+    /// <param name="selected">The releases selected along the current dependency path.</param>
+    /// <param name="issue">The missing or conflicting requirement when no selection is possible.</param>
+    /// <returns>Whether all project requirements can be satisfied together.</returns>
+    private static bool TrySelectWorkingRequirements(
+        IReadOnlyList<ContentModRequirement> pending,
+        ILookup<string, ContentModDefinition> available,
+        IDictionary<string, ContentModDefinition> selected,
+        out string issue
+    )
+    {
+        issue = string.Empty;
+        if (pending.Count == 0)
+            return true;
+        ContentModRequirement requirement = pending[0];
+        ContentModRequirement[] remaining = pending.Skip(1).ToArray();
+        if (selected.TryGetValue(requirement.ID, out ContentModDefinition chosen))
+        {
+            if (requirement.MatchesRelease(chosen.ID, chosen.Version))
+                return TrySelectWorkingRequirements(remaining, available, selected, out issue);
+            issue = "Required mod '" + requirement.ID + "' has incompatible version requirements.";
+            return false;
         }
-        return available.Where(mod => selected.Contains(mod.ID)).ToArray();
+        issue =
+            "Required mod '"
+            + requirement.ID
+            + "'"
+            + (
+                string.IsNullOrEmpty(requirement.Version)
+                    ? string.Empty
+                    : " version '" + requirement.Version + "'"
+            )
+            + " is not installed.";
+        foreach (
+            ContentModDefinition candidate in available[requirement.ID]
+                .Where(mod => requirement.MatchesRelease(mod.ID, mod.Version))
+        )
+        {
+            selected.Add(candidate.ID, candidate);
+            if (
+                TrySelectWorkingRequirements(
+                    candidate.Requires.Concat(remaining).ToArray(),
+                    available,
+                    selected,
+                    out issue
+                )
+            )
+                return true;
+            selected.Remove(candidate.ID);
+        }
+        return false;
     }
 
     /// <summary>
