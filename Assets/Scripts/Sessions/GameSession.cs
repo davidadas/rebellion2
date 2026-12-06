@@ -405,6 +405,18 @@ namespace Rebellion.Gameplay
         {
             _gameData.BindOfficerDefinitions(GetPersistedOfficers());
 
+            IEnumerable<BaseSceneNode> combatants =
+                Game.ActiveBattle?.Combatants.Select(combatant => combatant.Unit)
+                ?? Enumerable.Empty<BaseSceneNode>();
+            _gameData.BindCapitalShipContent(
+                Game.GetRegisteredSceneNodesByType<CapitalShip>(includeDisabled: true)
+                    .Concat(combatants.OfType<CapitalShip>())
+            );
+            _gameData.BindStarfighterContent(
+                Game.GetRegisteredSceneNodesByType<Starfighter>(includeDisabled: true)
+                    .Concat(combatants.OfType<Starfighter>())
+            );
+
             IManufacturable[] templates = CopyTemplates(_gameData.Buildings)
                 .Cast<IManufacturable>()
                 .Concat(CopyTemplates(_gameData.CapitalShips))

@@ -367,8 +367,13 @@ public sealed class GameDataCatalog
     internal void BindCapitalShipContent(IEnumerable<CapitalShip> ships)
     {
         Dictionary<string, CapitalShip> templates = CapitalShips
-            .Where(ship => !string.IsNullOrEmpty(ship.TypeID))
-            .ToDictionary(ship => ship.TypeID, StringComparer.Ordinal);
+            .Where(ship => !string.IsNullOrWhiteSpace(ship.TypeID))
+            .GroupBy(ship => ship.TypeID, StringComparer.Ordinal)
+            .ToDictionary(
+                designs => designs.Key,
+                designs => designs.First(),
+                StringComparer.Ordinal
+            );
         foreach (CapitalShip ship in ships)
         {
             if (!templates.TryGetValue(ship.TypeID ?? string.Empty, out CapitalShip template))
@@ -385,8 +390,13 @@ public sealed class GameDataCatalog
     internal void BindStarfighterContent(IEnumerable<Starfighter> fighters)
     {
         Dictionary<string, Starfighter> templates = Starfighters
-            .Where(fighter => !string.IsNullOrEmpty(fighter.TypeID))
-            .ToDictionary(fighter => fighter.TypeID, StringComparer.Ordinal);
+            .Where(fighter => !string.IsNullOrWhiteSpace(fighter.TypeID))
+            .GroupBy(fighter => fighter.TypeID, StringComparer.Ordinal)
+            .ToDictionary(
+                designs => designs.Key,
+                designs => designs.First(),
+                StringComparer.Ordinal
+            );
         foreach (Starfighter fighter in fighters)
         {
             if (!templates.TryGetValue(fighter.TypeID ?? string.Empty, out Starfighter template))
