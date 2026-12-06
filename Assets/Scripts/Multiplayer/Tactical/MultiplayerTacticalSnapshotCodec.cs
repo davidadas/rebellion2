@@ -8,6 +8,7 @@ using Rebellion.Game.Results;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Tactical;
 using Rebellion.Tactical.Synchronization;
+using CueKind = Rebellion.Game.Combat.ActiveBattle.NotificationKind;
 
 namespace Rebellion.Multiplayer.Tactical
 {
@@ -23,7 +24,7 @@ namespace Rebellion.Multiplayer.Tactical
         private const int _maximumExpandedBytes = 4 * 1024 * 1024;
         private const int _headerBytes = 18;
         private const uint _magic = 0x43543252;
-        private const byte _version = 7;
+        private const byte _version = 8;
         private static readonly Encoding _utf8 = new UTF8Encoding(false, true);
         private static readonly uint[] _checksums = CreateChecksumTable();
 
@@ -490,13 +491,20 @@ namespace Rebellion.Multiplayer.Tactical
                 _writer.Write((int)value.Impact);
                 _writer.Write(value.Strength);
                 _writer.Write(value.Enabled);
-                _writer.Write(value.MessageID);
                 _writer.Write(value.MovieID);
                 _writer.Write(value.HasRecipient);
                 _writer.Write((int)value.Recipient);
-                if (value.Kind == TacticalCombatEventKind.WeaponSound)
-                    ID(value.SoundName);
-                if (value.Kind == TacticalCombatEventKind.Shot)
+                if (value.Kind == TacticalCombatEventKind.Notification)
+                {
+                    ID(value.CueName);
+                    _writer.Write((byte)value.CueKind);
+                }
+                if (
+                    value.Kind
+                    is TacticalCombatEventKind.Shot
+                        or TacticalCombatEventKind.WeaponSound
+                        or TacticalCombatEventKind.Impact
+                )
                 {
                     _writer.Write(value.FiringArc is TacticalWeaponArc arc ? (int)arc : -1);
                     _writer.Write(value.HardpointIndex.GetValueOrDefault(-1));
@@ -752,13 +760,21 @@ namespace Rebellion.Multiplayer.Tactical
                     Impact = (TacticalCombatImpactKind)_reader.ReadInt32(),
                     Strength = _reader.ReadSingle(),
                     Enabled = Boolean(),
-                    MessageID = _reader.ReadInt32(),
                     MovieID = _reader.ReadInt32(),
                     HasRecipient = Boolean(),
                     Recipient = (CombatSide)_reader.ReadInt32(),
-                    SoundName = kind == TacticalCombatEventKind.WeaponSound ? ID() : null,
                 };
-                if (kind == TacticalCombatEventKind.Shot)
+                if (kind == TacticalCombatEventKind.Notification)
+                {
+                    effect.CueName = ID();
+                    effect.CueKind = (CueKind)_reader.ReadByte();
+                }
+                if (
+                    kind
+                    is TacticalCombatEventKind.Shot
+                        or TacticalCombatEventKind.WeaponSound
+                        or TacticalCombatEventKind.Impact
+                )
                 {
                     int arc = _reader.ReadInt32();
                     int hardpoint = _reader.ReadInt32();

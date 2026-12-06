@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Linq;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Results;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Tactical.Synchronization;
+using CueKind = Rebellion.Game.Combat.ActiveBattle.NotificationKind;
 
 namespace Rebellion.Tactical
 {
@@ -48,17 +50,6 @@ namespace Rebellion.Tactical
                         HardpointIndex = shot.HardpointIndex,
                     }
                 );
-            ImpactApplied += (unit, weapon, impact, effectID) =>
-                RecordSynchronizedEvent(
-                    new()
-                    {
-                        Kind = TacticalCombatEventKind.Impact,
-                        TargetID = unit.InstanceID,
-                        Weapon = weapon,
-                        Impact = impact,
-                        EffectID = effectID,
-                    }
-                );
             DestructionEffectRequested += unit =>
                 RecordSynchronizedEvent(
                     new() { Kind = TacticalCombatEventKind.Destruction, TargetID = unit.InstanceID }
@@ -84,8 +75,8 @@ namespace Rebellion.Tactical
                         TargetID = target.InstanceID,
                     }
                 );
-            Audio.NotificationRequested += CaptureSynchronizedNotification;
-            Audio.SoundRequested += CaptureSynchronizedWeaponSound;
+            Audio.CueRequested += CaptureSynchronizedCue;
+            Audio.WeaponSoundRequested += CaptureSynchronizedWeaponSound;
             TractorSourcesChanged += (unit, populated) =>
                 RecordSynchronizedEvent(
                     new()
@@ -525,24 +516,58 @@ namespace Rebellion.Tactical
             _synchronizedEvents.Add(effect);
 
         /// <summary>
-        /// Sends the weapon or projectile's sound name to the other combat view.
+        /// Projects the gun that supplied a hit effect so the replica can use the same authored asset.
         /// </summary>
-        /// <param name="name">The authored firing or impact sound.</param>
-        private void CaptureSynchronizedWeaponSound(string name)
+        private void CaptureSynchronizedImpact(
+            CombatUnit target,
+            HardpointWeaponType weapon,
+            TacticalCombatImpactKind impact,
+            TacticalCombatShot shot,
+            int? mount
+        ) =>
+            RecordSynchronizedEvent(
+                new()
+                {
+                    Kind = TacticalCombatEventKind.Impact,
+                    TargetID = target.InstanceID,
+                    Weapon = weapon,
+                    Impact = impact,
+                    SourceID = mount.HasValue ? shot.Source.InstanceID : null,
+                    FiringArc = mount.HasValue ? shot.Arc : null,
+                    HardpointIndex = mount,
+                }
+            );
+
+        /// <summary>
+        /// Projects the mount and surface supplying an authored set of sound clips.
+        /// </summary>
+        private void CaptureSynchronizedWeaponSound(
+            TacticalCombatShot shot,
+            int mount,
+            TacticalCombatImpactKind impact
+        )
         {
             if (_synchronizedEntryPresentation || !Audio.Notifications.Enabled)
                 return;
             RecordSynchronizedEvent(
-                new() { Kind = TacticalCombatEventKind.WeaponSound, SoundName = name }
+                new()
+                {
+                    Kind = TacticalCombatEventKind.WeaponSound,
+                    SourceID = shot.Source.InstanceID,
+                    FiringArc = shot.Arc,
+                    HardpointIndex = mount,
+                    Impact = impact,
+                }
             );
         }
 
         /// <summary>
         /// Captures shared sounds and addressed notifications while keeping selection loops local to each view.
         /// </summary>
-        /// <param name="message">The authored message identity.</param>
+        /// <param name="cue">The authored cue name.</param>
+        /// <param name="kind">The kind of playback.</param>
         /// <param name="loop">Whether this is a local selection playback loop.</param>
-        private void CaptureSynchronizedNotification(int message, bool loop)
+        private void CaptureSynchronizedCue(string cue, CueKind kind, bool loop)
         {
             if (loop || _synchronizedEntryPresentation || !Audio.Notifications.Enabled)
                 return;
@@ -550,7 +575,8 @@ namespace Rebellion.Tactical
                 new()
                 {
                     Kind = TacticalCombatEventKind.Notification,
-                    MessageID = message,
+                    CueName = cue,
+                    CueKind = kind,
                     HasRecipient = _synchronizedNotificationRecipient.HasValue,
                     Recipient = _synchronizedNotificationRecipient ?? default,
                 }
@@ -561,8 +587,9 @@ namespace Rebellion.Tactical
         /// Routes a faction-specific authored cue to its owning presentation without using the other view's random stream.
         /// </summary>
         /// <param name="side">The faction receiving this cue.</param>
-        /// <param name="message">The authored notification identity.</param>
-        internal void EnqueueFactionNotification(CombatSide side, int message)
+        /// <param name="cue">The authored cue name.</param>
+        /// <param name="kind">The kind of playback.</param>
+        internal void EnqueueFactionVoice(CombatSide side, string cue, CueKind kind = CueKind.Voice)
         {
             if (!_synchronizationAuthority || side == PlayerSide)
             {
@@ -570,7 +597,7 @@ namespace Rebellion.Tactical
                 _synchronizedNotificationRecipient = IsSynchronized ? side : null;
                 try
                 {
-                    Audio.EnqueueNotification(message);
+                    Audio.EnqueueCue(cue, kind);
                 }
                 finally
                 {
@@ -582,7 +609,8 @@ namespace Rebellion.Tactical
                     new()
                     {
                         Kind = TacticalCombatEventKind.Notification,
-                        MessageID = message,
+                        CueName = cue,
+                        CueKind = kind,
                         HasRecipient = true,
                         Recipient = side,
                     }
@@ -593,12 +621,13 @@ namespace Rebellion.Tactical
         /// Resolves an attack cue's authored recipient index to its authenticated encounter side.
         /// </summary>
         /// <param name="faction">The authored recipient faction index.</param>
-        /// <param name="message">The authored attack notification.</param>
-        private void RouteSynchronizedAttackNotification(int faction, int message)
+        /// <param name="cue">The authored cue name.</param>
+        /// <param name="kind">The kind of playback.</param>
+        private void RouteSynchronizedAttackNotification(int faction, string cue, CueKind kind)
         {
             foreach (TacticalCombatSide side in _sides)
                 if (side.FactionIndex == faction)
-                    EnqueueFactionNotification(side.Side, message);
+                    EnqueueFactionVoice(side.Side, cue, kind);
         }
 
         /// <summary>

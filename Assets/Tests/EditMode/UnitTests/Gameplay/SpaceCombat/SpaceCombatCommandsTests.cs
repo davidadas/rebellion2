@@ -4769,9 +4769,9 @@ namespace Rebellion.Tests.Gameplay
             TacticalCombatSession battle = commands.BeginTacticalCombat();
             CombatUnit victim = battle.GetUnit(attacker.InstanceID);
             CombatUnit shooter = battle.Units.Single(unit => unit.Side != battle.PlayerSide);
-            string personnelClip = battle.Audio.ClipPaths.Single(clip =>
-                clip == "test-personnel-loss"
-            );
+            string personnelClip = battle
+                .Audio.GetClipPaths(battle.InstalledWeapons)
+                .Single(clip => clip == "test-personnel-loss");
             int reports = 0;
             battle.Audio.Playback = (clip, _) =>
             {
@@ -5780,7 +5780,7 @@ namespace Rebellion.Tests.Gameplay
             game.Config.Combat.SpaceCombat.WithdrawalDistancePercent = 100;
             TacticalCombatFactory factory = new(
                 game,
-                TacticalTestData.CreateAudio().GetCombatCues,
+                TacticalTestData.CreateAudio(),
                 queries,
                 TacticalCombatPlanner.Attach,
                 () => new LinearCongruentialRandomProvider(42)
@@ -6689,8 +6689,8 @@ namespace Rebellion.Tests.Gameplay
                 void AttachTrace()
                 {
                     TacticalCombatBriefingSequence.Attach(battle);
-                    battle.Audio.NotificationRequested += (messageID, loop) =>
-                        cues.Add($"cue {frame} {battle.SystemTime} {messageID} {loop}");
+                    battle.Audio.CueRequested += (cue, _, loop) =>
+                        cues.Add($"cue {frame} {battle.SystemTime} {cue} {loop}");
                     battle.ShotFired += shot =>
                     {
                         if (

@@ -6,6 +6,7 @@ using Rebellion.Content;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Results;
 using Rebellion.Game.ShipComponents;
+using Rebellion.Game.Units;
 using Rebellion.Tactical.Synchronization;
 using Rebellion.Util.Random;
 using CommandKind = Rebellion.Game.Combat.ActiveBattle.CommandKind;
@@ -123,6 +124,19 @@ namespace Rebellion.Tactical
         public TacticalCombatAttackRun ActiveAttackRun { get; private set; }
         public event Action<TacticalCombatShot> ShotFired;
 
+        internal IEnumerable<WeaponData> InstalledWeapons =>
+            Units
+                .SelectMany(unit =>
+                    unit.Unit switch
+                    {
+                        CapitalShip ship => (IReadOnlyList<Hardpoint>)ship.GetHardpoints(),
+                        Starfighter fighter => fighter.GetHardpoints(),
+                        _ => Array.Empty<Hardpoint>(),
+                    }
+                )
+                .Select(mount => mount.Weapon)
+                .Where(weapon => weapon != null);
+
         /// <summary>
         /// Projects a stored weapon impact at its effect boundary within damage processing.
         /// </summary>
@@ -130,7 +144,7 @@ namespace Rebellion.Tactical
             CombatUnit,
             HardpointWeaponType,
             TacticalCombatImpactKind,
-            string
+            CombatEffect
         > ImpactApplied;
 
         /// <summary>
@@ -195,7 +209,7 @@ namespace Rebellion.Tactical
         /// <param name="battleDepth">The deployment span used by movement and withdrawal.</param>
         /// <param name="random">The encounter's random-number stream.</param>
         /// <param name="attachAutomation">Attaches the selected tactical AI after encounter initialization.</param>
-        /// <param name="getAudioCues">Resolves shared sounds and the battle faction's voices.</param>
+        /// <param name="combatAudioThemes">The authoritative themes for shared sounds and faction voices.</param>
         /// <param name="sceneryRandom">The encounter-owned scenery stream, when presentation is available.</param>
         /// <param name="battleClock">The host clock or controlled clock for the battle scheduler.</param>
         /// <param name="personnelHostInstanceIDs">The captured host identity for each available embarked officer.</param>
@@ -208,7 +222,7 @@ namespace Rebellion.Tactical
             float battleDepth,
             IRandomNumberProvider random,
             Action<TacticalCombatSession> attachAutomation,
-            Func<string, int, IReadOnlyList<TacticalCombatCue>> getAudioCues = null,
+            FactionThemes combatAudioThemes = null,
             ITacticalCombatSceneryRandom sceneryRandom = null,
             Func<uint> battleClock = null,
             IReadOnlyList<string> personnelHostInstanceIDs = null
@@ -224,7 +238,7 @@ namespace Rebellion.Tactical
                 battleDepth,
                 random,
                 attachAutomation,
-                getAudioCues,
+                combatAudioThemes,
                 sceneryRandom,
                 personnelHostInstanceIDs: personnelHostInstanceIDs,
                 battle: battle
@@ -245,7 +259,7 @@ namespace Rebellion.Tactical
         /// <param name="battleDepth">The deployment span used by movement and withdrawal.</param>
         /// <param name="random">The encounter's random-number stream.</param>
         /// <param name="attachAutomation">Attaches the selected tactical AI after encounter initialization.</param>
-        /// <param name="getAudioCues">Resolves shared sounds and the battle faction's voices.</param>
+        /// <param name="combatAudioThemes">The authoritative themes for shared sounds and faction voices.</param>
         /// <param name="sceneryRandom">The encounter-owned scenery stream, when presentation is available.</param>
         /// <param name="presentationClock">An optional unscaled millisecond clock for encounter replay.</param>
         /// <param name="personnelHostInstanceIDs">The captured host identity for each available embarked officer.</param>
@@ -259,7 +273,7 @@ namespace Rebellion.Tactical
             float battleDepth,
             IRandomNumberProvider random,
             Action<TacticalCombatSession> attachAutomation,
-            Func<string, int, IReadOnlyList<TacticalCombatCue>> getAudioCues = null,
+            FactionThemes combatAudioThemes = null,
             ITacticalCombatSceneryRandom sceneryRandom = null,
             Func<uint> presentationClock = null,
             IReadOnlyList<string> personnelHostInstanceIDs = null,
@@ -291,7 +305,9 @@ namespace Rebellion.Tactical
             if (attachAutomation == null)
                 throw new ArgumentNullException(nameof(attachAutomation));
             Audio = new TacticalCombatAudio(
-                getAudioCues?.Invoke(GetFactionID(playerSide), GetSide(playerSide).FactionIndex)
+                combatAudioThemes?.GetCombatSounds(GetFactionID(playerSide))
+                    ?? Array.Empty<TacticalCombatCue>(),
+                combatAudioThemes?.GetCombatVoices(GetFactionID(playerSide))
                     ?? Array.Empty<TacticalCombatCue>(),
                 random,
                 () => IsPaused,
@@ -299,8 +315,7 @@ namespace Rebellion.Tactical
             );
             Damage.SystemChangeRequested += QueueSystemChange;
             Damage.LethalHit += ReportDestruction;
-            Damage.ImpactApplied += (unit, weapon, impact, shot) =>
-                ImpactApplied?.Invoke(unit, weapon, impact, shot.GetImpactEffect(impact));
+            Damage.ImpactApplied += PresentImpact;
             Units = this._units.AsReadOnly();
             Groups = this._groups.AsReadOnly();
             if (personnelHostInstanceIDs != null)
@@ -514,6 +529,27 @@ namespace Rebellion.Tactical
                 Run = run;
                 RunState = runState;
             }
+        }
+
+        private void PresentImpact(
+            CombatUnit target,
+            HardpointWeaponType weapon,
+            TacticalCombatImpactKind impact,
+            TacticalCombatShot shot
+        )
+        {
+            if (ImpactApplied == null && !_synchronizationAuthority)
+                return;
+            int? mount = shot.FindImpactEffectMount(impact);
+            if (_synchronizationAuthority)
+                CaptureSynchronizedImpact(target, weapon, impact, shot, mount);
+            CombatEffect effect = mount is int index
+                ? TacticalCombatShot.GetImpactEffect(
+                    TacticalCombatShot.ResolveMountedWeapon(shot.Source, shot.Arc, index),
+                    impact
+                )
+                : null;
+            ImpactApplied?.Invoke(target, weapon, impact, effect);
         }
     }
 }

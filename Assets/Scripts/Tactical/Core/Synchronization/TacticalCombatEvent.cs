@@ -1,6 +1,7 @@
 using System;
 using Rebellion.Game.Results;
 using Rebellion.Game.ShipComponents;
+using CueKind = Rebellion.Game.Combat.ActiveBattle.NotificationKind;
 
 namespace Rebellion.Tactical.Synchronization
 {
@@ -17,12 +18,11 @@ namespace Rebellion.Tactical.Synchronization
         public TacticalCombatImpactKind Impact;
         public float Strength;
         public bool Enabled;
-        public int MessageID;
+        public string CueName;
+        public CueKind CueKind;
         public int MovieID;
         public bool HasRecipient;
         public CombatSide Recipient;
-        public string SoundName;
-        public string EffectID;
         public TacticalWeaponArc? FiringArc;
         public int? HardpointIndex;
     }

@@ -289,7 +289,11 @@ namespace Rebellion.Tactical
                         unit.HyperspaceMilliseconds == 0
                         || float.IsNaN(unit.HyperspaceMilliseconds)
                     )
-                        Audio.EnqueueNotification(unit.IsFighter ? 29 : 31);
+                        Audio.Enqueue(
+                            unit.IsFighter
+                                ? TacticalCombatSound.FighterRetreat
+                                : TacticalCombatSound.CapitalShipRetreat
+                        );
                     unit.HyperspaceMilliseconds += elapsedMilliseconds;
                     if (unit.HyperspaceMilliseconds >= 4000)
                     {
@@ -553,9 +557,9 @@ namespace Rebellion.Tactical
             if (_synchronizationAuthority)
                 foreach (TacticalCombatSide side in _sides)
                     if (side.FactionIndex == 1)
-                        EnqueueFactionNotification(side.Side, 275);
+                        EnqueueFactionVoice(side.Side, "DeathStarSuperlaserReady");
             if (!_synchronizationAuthority && GetSide(PlayerSide).FactionIndex == 1)
-                EnqueueFactionNotification(PlayerSide, 275);
+                EnqueueFactionVoice(PlayerSide, "DeathStarSuperlaserReady");
         }
 
         /// <summary>
@@ -633,9 +637,9 @@ namespace Rebellion.Tactical
                         if (_synchronizationAuthority)
                             foreach (TacticalCombatSide side in _sides)
                                 if (side.FactionIndex == 0)
-                                    EnqueueFactionNotification(side.Side, 145);
+                                    EnqueueFactionVoice(side.Side, "DeathStarFiringAtFleet");
                         if (!_synchronizationAuthority && GetSide(PlayerSide).FactionIndex == 0)
-                            EnqueueFactionNotification(PlayerSide, 145);
+                            EnqueueFactionVoice(PlayerSide, "DeathStarFiringAtFleet");
                     }
                     SuperlaserFired?.Invoke(source, target);
                     break;
@@ -676,7 +680,7 @@ namespace Rebellion.Tactical
                 case CommandKind.Fire:
                     if (IsActiveDisplayObject(source) && IsActiveDisplayObject(target))
                     {
-                        Audio.EnqueueFiringSound(command.Shot, GetSide(source.Side).FactionIndex);
+                        Audio.EnqueueWeaponSounds(command.Shot);
                         FireWeapons(command.Shot);
                     }
                     break;
@@ -694,7 +698,13 @@ namespace Rebellion.Tactical
                             TacticalCombatMotion.GetManeuverability(source),
                             _random,
                             source.InstanceID,
-                            cue => Audio.EnqueueImpactSound(command.Shot, cue),
+                            surface =>
+                            {
+                                if (surface == TacticalCombatImpactKind.Destroyed)
+                                    Audio.Enqueue(TacticalCombatAudio.GetExplosionSound(target));
+                                else
+                                    Audio.EnqueueWeaponSounds(command.Shot, surface);
+                            },
                             target.HasDirectionalShields
                                 ? TacticalCombatGeometry.GetWeaponArc(
                                     target.Heading,

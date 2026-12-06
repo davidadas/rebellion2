@@ -12,15 +12,8 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
     internal sealed class TacticalCombatBriefingSequence
     {
         private const float _briefingIntervalMilliseconds = 6000;
-        private const int _allianceOpeningMessage = 32;
-        private const int _empireOpeningMessage = 154;
-        private const int _stationBriefingMessage = 144;
-        private const int _stationProtectionMessage = 147;
-        private const int _fighterDisadvantageMessage = 148;
-        private const int _allianceAttackRunAvailableMessage = 146;
-        private const int _enemyAttackRunAvailableMessage = 284;
         private readonly int _playerFactionIndex;
-        private readonly Action<int> _requestNotification;
+        private readonly Action<string> _requestNotification;
         private BriefingStage _stage;
         private float _remainingMilliseconds;
         private bool _previousAdmission;
@@ -35,7 +28,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             CombatSide player = session.PlayerSide;
             TacticalCombatBriefingSequence local = new(
                 session.GetSide(player).FactionIndex,
-                message => session.EnqueueFactionNotification(player, message)
+                message => session.EnqueueFactionVoice(player, message)
             );
             if (session.RestoredBriefing is { } restored)
                 local.RestoreState(restored);
@@ -50,7 +43,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                 {
                     remote ??= new(
                         session.GetSide(other).FactionIndex,
-                        message => session.EnqueueFactionNotification(other, message)
+                        message => session.EnqueueFactionVoice(other, message)
                     );
                     remote.Advance(elapsed, readiness, session.IsArriving);
                 }
@@ -72,7 +65,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         /// <param name="requestNotification">Requests a one-shot authored notification.</param>
         public TacticalCombatBriefingSequence(
             int playerFactionIndex,
-            Action<int> requestNotification
+            Action<string> requestNotification
         )
         {
             if (playerFactionIndex is not 0 and not 1)
@@ -113,7 +106,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             if (_remainingMilliseconds > 0)
                 return;
             _remainingMilliseconds = _briefingIntervalMilliseconds;
-            _requestNotification(GetBriefingMessage());
+            _requestNotification(GetBriefingVoice());
             switch (_stage)
             {
                 case BriefingStage.Opening:
@@ -149,15 +142,13 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         /// Chooses the briefing associated with the current sequencing stage.
         /// </summary>
         /// <returns>The authored notification identifier.</returns>
-        private int GetBriefingMessage() =>
+        private string GetBriefingVoice() =>
             _stage switch
             {
-                BriefingStage.Opening => _playerFactionIndex == 0
-                    ? _allianceOpeningMessage
-                    : _empireOpeningMessage,
-                BriefingStage.Station => _stationBriefingMessage,
-                BriefingStage.Protection => _stationProtectionMessage,
-                BriefingStage.FighterBalance => _fighterDisadvantageMessage,
+                BriefingStage.Opening => "FleetReady",
+                BriefingStage.Station => "DeathStarApproaching",
+                BriefingStage.Protection => "DeathStarShieldGeneratorDetected",
+                BriefingStage.FighterBalance => "TooManyEnemyFightersForDeathStarAttack",
                 _ => throw new InvalidOperationException("The briefing stage is not active."),
             };
 
@@ -177,14 +168,14 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                     && !state.AttackRunActive
                     && !state.AttackRunOrdered
                 )
-                    _requestNotification(_fighterDisadvantageMessage);
+                    _requestNotification("TooManyEnemyFightersForDeathStarAttack");
             }
             else if (!_previousAdmission && admission)
             {
                 if (_playerFactionIndex == 0)
-                    _requestNotification(_allianceAttackRunAvailableMessage);
+                    _requestNotification("DeathStarAttackOpportunity");
                 else if (state.AllianceFighterChainPopulated)
-                    _requestNotification(_enemyAttackRunAvailableMessage);
+                    _requestNotification("InsufficientFightersToProtectDeathStar");
             }
             _previousAdmission = admission;
         }

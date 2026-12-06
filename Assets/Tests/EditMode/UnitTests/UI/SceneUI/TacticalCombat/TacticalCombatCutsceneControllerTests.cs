@@ -11,6 +11,7 @@ using Rebellion.Tactical;
 using Rebellion.Tactical.Rendering;
 using Rebellion.UI.SceneUI.TacticalCombat;
 using Rebellion.Util.Random;
+using CueKind = Rebellion.Game.Combat.ActiveBattle.NotificationKind;
 using TacticalCombatPlanner = global::Rebellion.AI.Tactical.TacticalCombatPlanner;
 
 namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
@@ -343,11 +344,12 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
         {
             TacticalCombatSession session = CreateSession();
             using TacticalCombatAudio audio = new(
+                Array.Empty<TacticalCombatCue>(),
                 new[]
                 {
                     new TacticalCombatCue
                     {
-                        MessageID = 32,
+                        Name = "FleetReady",
                         Variants = new() { "voice" },
                     },
                 },
@@ -361,7 +363,7 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
                 sounds.Add(sound);
                 return sound;
             };
-            audio.EnqueueNotification(32);
+            audio.EnqueueCue("FleetReady", CueKind.Voice);
             using TacticalCombatMoviePresentation presentation = new(
                 active => audio.SetPlaybackAvailable(active),
                 () => { },
@@ -388,7 +390,7 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
 
             Assert.IsFalse(sounds[0].IsPlaying);
             Assert.AreEqual(1, sounds[0].StopCount);
-            audio.EnqueueNotification(32);
+            audio.EnqueueCue("FleetReady", CueKind.Voice);
             Assert.AreEqual(1, sounds.Count);
             if (releasePath == "completed")
                 completed();
@@ -397,7 +399,7 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
             else
                 posted.Dequeue()();
             Assert.IsFalse(presentation.IsActive);
-            audio.EnqueueNotification(32);
+            audio.EnqueueCue("FleetReady", CueKind.Voice);
             Assert.AreEqual(2, sounds.Count);
             Assert.IsFalse(sounds[0].IsPlaying);
             Assert.IsTrue(sounds[1].IsPlaying);

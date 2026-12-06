@@ -311,11 +311,11 @@ namespace Rebellion.Tactical
             if (Kind == TacticalCombatSelectionKind.SingleObject)
             {
                 TacticalCombatGroup group = _session.CreateGroup(new[] { _primary });
-                Notify(0x77, 0xf5);
+                Notify("MissionAcknowledged");
                 _session.SetOrder(group, order);
             }
             else if (IsMultiSelection)
-                ApplyMultiple(group => _session.SetOrder(group, order), 0x78, 0xf6);
+                ApplyMultiple(group => _session.SetOrder(group, order), "MissionAcknowledged");
             else
             {
                 if (
@@ -327,11 +327,7 @@ namespace Rebellion.Tactical
                     Clear();
                     return;
                 }
-                NotifyCategory(
-                    Group,
-                    Kind == TacticalCombatSelectionKind.FighterGroup ? 0x80 : 0x78,
-                    Kind == TacticalCombatSelectionKind.FighterGroup ? 0xfe : 0xf6
-                );
+                NotifyCategory(Group, "MissionAcknowledged");
                 _session.SetOrder(Group, order);
             }
         }
@@ -358,17 +354,17 @@ namespace Rebellion.Tactical
             )
             {
                 if (Kind == TacticalCombatSelectionKind.CapitalShips)
-                    Notify(0x77, 0xf5);
+                    Notify("MissionAcknowledged");
                 _session.SetCapitalShipAttackMode(_members.Where(CanSelectCapitalShip), close);
             }
             else if (Kind == TacticalCombatSelectionKind.SingleObject)
                 _session.CreateGroup(new[] { _primary }).SetAttackMode(close);
             else if (IsMultiSelection)
-                ApplyMultiple(group => group.SetAttackMode(close), 0x6f, 0xed);
+                ApplyMultiple(group => group.SetAttackMode(close), "AssumingFormation");
             else
             {
                 if (Kind == TacticalCombatSelectionKind.ObjectGroup)
-                    NotifyCategory(Group, 0x6f, 0xed);
+                    NotifyCategory(Group, "AssumingFormation");
                 Group.SetAttackMode(close);
             }
         }
@@ -397,7 +393,7 @@ namespace Rebellion.Tactical
                 return;
             }
             if (Kind == TacticalCombatSelectionKind.ObjectGroup)
-                NotifyCategory(Group, 0x6f, 0xed);
+                NotifyCategory(Group, "AssumingFormation");
             _session.SetFormation(Group, formation);
         }
 

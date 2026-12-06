@@ -1167,7 +1167,7 @@ namespace Rebellion.Tests.MultiplayerIntegration
             CombatUnit unit,
             HardpointWeaponType weapon,
             TacticalCombatImpactKind impact,
-            string effectID
+            CombatEffect effect
         )
         {
             _evidence.RecordImpact(unit, weapon, impact);

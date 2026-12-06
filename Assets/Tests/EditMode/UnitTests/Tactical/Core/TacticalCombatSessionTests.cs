@@ -170,11 +170,11 @@ namespace Rebellion.Tests.Tactical
             CapitalShip attacker = CreateShip("a", 1000, 0);
             attacker.WeaponRecharge = 10;
             attacker.GetHardpoints().Clear();
-            foreach ((int facing, string sound) in new[] { (0, "bow-gun"), (180, "stern-gun") })
+            foreach ((int facing, string sound) in new[] { (0, "bow-laser"), (180, "stern-laser") })
             {
                 Hardpoint mount = SerializationHelper.Deserialize<Hardpoint>(
                     $"<Hardpoint><FacingDegrees>{facing}</FacingDegrees>"
-                        + $"<Banks><Bank BankID='laser'><FiringSound>{sound}</FiringSound>"
+                        + $"<Banks><Bank BankID='laser'><FiringSoundPaths><Path>test/{sound}</Path></FiringSoundPaths>"
                         + "<WeaponType>LaserCannon</WeaponType><Projectile><Damage>10</Damage></Projectile><Range>100</Range>"
                         + "</Bank></Banks></Hardpoint>"
                 );
@@ -182,19 +182,7 @@ namespace Rebellion.Tests.Tactical
                 attacker.GetHardpoints().Add(mount);
             }
 
-            SpaceCombatTheme theme = SerializationHelper.Deserialize<SpaceCombatTheme>(
-                "<SpaceCombatTheme><SoundEffects>"
-                    + "<Cue Name=\"bow-gun\"><Paths><Path>test/bow-laser</Path></Paths></Cue>"
-                    + "<Cue Name=\"stern-gun\"><Paths><Path>test/stern-laser</Path></Paths></Cue>"
-                    + "</SoundEffects></SpaceCombatTheme>"
-            );
-            FactionThemes definition = TacticalTestData.CreateAudioTheme(theme);
-
-            TacticalCombatSession session = CreateSession(
-                attacker,
-                CreateShip("b", 1000, 0),
-                definition
-            );
+            TacticalCombatSession session = CreateSession(attacker, CreateShip("b", 1000, 0));
             List<string> played = new();
             session.Audio.Playback = (clip, _) =>
             {
@@ -1181,10 +1169,13 @@ namespace Rebellion.Tests.Tactical
         [Test]
         public void Advance_LethalQueuedWeaponImpact_ReportsRegisteredShooterBeforeExplosion()
         {
+            CapitalShip source = CreateShip("a", 1000, 10000);
+            foreach (Hardpoint hardpoint in source.GetHardpoints())
+                hardpoint.Weapon.Projectile.HullImpactSoundPaths = new() { "HeavyHullHit" };
             TacticalCombatSession session = CreateSession(
-                CreateShip("a", 1000, 10000),
+                source,
                 CreateShip("b", 1000, 0),
-                NotificationBank(17, 86, 9)
+                NotificationBank("TaskForce1TargetDestroyed", "SmallExplosion")
             );
             List<string> output = new();
             session.Audio.Playback = (clip, _) =>
@@ -1208,20 +1199,30 @@ namespace Rebellion.Tests.Tactical
             AdvanceSeconds(session, 20);
 
             Assert.AreEqual(CombatUnitStatus.Destroyed, session.GetUnit("b").Status);
-            CollectionAssert.AreEqual(new[] { "17", "86", "effect", "9", "destroyed" }, output);
+            CollectionAssert.AreEqual(
+                new[]
+                {
+                    "HeavyHullHit",
+                    "TaskForce1TargetDestroyed",
+                    "effect",
+                    "SmallExplosion",
+                    "destroyed",
+                },
+                output
+            );
         }
 
-        [TestCase(CombatSide.Attacker, 86)]
-        [TestCase(CombatSide.Defender, 208)]
+        [TestCase(CombatSide.Attacker, "TaskForce1TargetDestroyed")]
+        [TestCase(CombatSide.Defender, "TaskForce1TargetDestroyed")]
         public void Audio_PlayerKill_UsesFiringCapitalCategoryBeforeExplosion(
             CombatSide player,
-            int reportID
+            string reportID
         )
         {
             TacticalCombatSession session = CreateSession(
                 CreateShip("a", 1000, 0),
                 CreateShip("b", 1000, 0),
-                NotificationBank(17, 9, 86, 208),
+                NotificationBank("SmallExplosion", "TaskForce1TargetDestroyed"),
                 player
             );
             CombatUnit attacker =
@@ -1243,25 +1244,29 @@ namespace Rebellion.Tests.Tactical
                 1,
                 new SystemRandomProvider(1),
                 attacker.InstanceID,
-                session.Audio.Enqueue
+                impact =>
+                {
+                    if (impact == TacticalCombatImpactKind.Destroyed)
+                        session.Audio.Enqueue(TacticalCombatSound.SmallExplosion);
+                }
             );
 
-            CollectionAssert.AreEqual(new[] { "17", reportID.ToString(), "9" }, output);
+            CollectionAssert.AreEqual(new[] { reportID, "SmallExplosion" }, output);
         }
 
-        [TestCase(CombatSide.Attacker, 134, 99)]
-        [TestCase(CombatSide.Defender, 260, 221)]
+        [TestCase(CombatSide.Attacker, "CrewAbandoningShip", "TaskForce1ShipLost")]
+        [TestCase(CombatSide.Defender, "CrewAbandoningShip", "TaskForce1ShipLost")]
         public void Audio_PlayerCapitalLost_ReportsEveryCapturedPersonnelHostBeforeCategory(
             CombatSide player,
-            int personnelID,
-            int reportID
+            string personnelID,
+            string reportID
         )
         {
             string victimID = player == CombatSide.Attacker ? "a" : "b";
             TacticalCombatSession session = CreateSession(
                 CreateShip("a", 1000, 0),
                 CreateShip("b", 1000, 0),
-                NotificationBank(134, 260, 99, 221),
+                NotificationBank("CrewAbandoningShip", "TaskForce1ShipLost"),
                 player,
                 new[] { victimID, "unrelated-host", victimID }
             );
@@ -1284,16 +1289,19 @@ namespace Rebellion.Tests.Tactical
                 attacker.InstanceID
             );
 
-            CollectionAssert.AreEqual(
-                new[] { personnelID.ToString(), personnelID.ToString(), reportID.ToString() },
-                output
-            );
+            CollectionAssert.AreEqual(new[] { personnelID, personnelID, reportID }, output);
         }
 
         [Test]
         public void Audio_PendingGroupTransfer_UsesAppliedOwnerAndCurrentPlayerSlot()
         {
-            TacticalCombatSession session = CreateMembershipSession(NotificationBank(86, 89, 91));
+            TacticalCombatSession session = CreateMembershipSession(
+                NotificationBank(
+                    "TaskForce1TargetDestroyed",
+                    "TaskForce4TargetDestroyed",
+                    "TaskForce6TargetDestroyed"
+                )
+            );
             CombatUnit attacker = session.GetUnit("first");
             TacticalCombatGroup applied = session.GetGroup(attacker);
             TacticalCombatGroup requested = session.CreateGroup(new[] { attacker });
@@ -1319,19 +1327,23 @@ namespace Rebellion.Tests.Tactical
 
             Assert.AreSame(applied, session.GetGroup(attacker));
             Assert.AreSame(requested, session.GetRequestedGroup(attacker));
-            CollectionAssert.AreEqual(new[] { "91" }, output);
+            CollectionAssert.AreEqual(new[] { "TaskForce6TargetDestroyed" }, output);
         }
 
-        [TestCase(0, 94)]
-        [TestCase(3, 97)]
-        [TestCase(4, 98)]
+        [TestCase(0, "RedGroupTargetDestroyed")]
+        [TestCase(3, "GoldGroupTargetDestroyed")]
+        [TestCase(4, "ShipTargetDestroyed")]
         public void Audio_FighterCategorySlotCleared_UsesRetainedDeploymentCategory(
             int category,
-            int reportID
+            string reportID
         )
         {
             TacticalCombatSession session = CreateMembershipSession(
-                NotificationBank(94, 97, 98),
+                NotificationBank(
+                    "RedGroupTargetDestroyed",
+                    "GoldGroupTargetDestroyed",
+                    "ShipTargetDestroyed"
+                ),
                 fighterCategory: category
             );
             CombatUnit attacker = session.GetUnit("fighter");
@@ -1353,7 +1365,7 @@ namespace Rebellion.Tests.Tactical
                 attacker.InstanceID
             );
 
-            CollectionAssert.AreEqual(new[] { reportID.ToString() }, output);
+            CollectionAssert.AreEqual(new[] { reportID }, output);
         }
 
         [TestCase(null)]
@@ -1365,7 +1377,12 @@ namespace Rebellion.Tests.Tactical
             TacticalCombatSession session = CreateSession(
                 CreateShip("a", 1000, 0),
                 CreateShip("b", 1000, 0),
-                NotificationBank(85, 86, 98, 99)
+                NotificationBank(
+                    "ShipTargetDestroyed",
+                    "TaskForce1TargetDestroyed",
+                    "ShipDestroyed",
+                    "TaskForce1ShipLost"
+                )
             );
             List<string> output = new();
             session.Audio.Playback = (clip, _) =>
@@ -1393,7 +1410,7 @@ namespace Rebellion.Tests.Tactical
             TacticalCombatSession session = CreateSession(
                 CreateShip("a", 1000, 0),
                 CreateShip("b", 1000, 0),
-                NotificationBank(86)
+                NotificationBank("TaskForce1TargetDestroyed")
             );
             session.GetUnit("a").Destroy();
             List<string> output = new();
@@ -1413,7 +1430,7 @@ namespace Rebellion.Tests.Tactical
                 "a"
             );
 
-            CollectionAssert.AreEqual(new[] { "86" }, output);
+            CollectionAssert.AreEqual(new[] { "TaskForce1TargetDestroyed" }, output);
         }
 
         [Test]
@@ -2358,7 +2375,12 @@ namespace Rebellion.Tests.Tactical
         public void ActiveAttackRun_NotificationLifecycle_RoutesCuesOnceAndReleasesRemovedHelper()
         {
             TacticalCombatSession session = CreateAttackSession(
-                definition: NotificationBank(313, 314, 286, 315),
+                definition: NotificationBank(
+                    "RedGroupDeathStarAttackApproach",
+                    "RedGroupDeathStarAttackCommencing",
+                    "AttackRunAllWingsReportIn",
+                    "RedGroupDeathStarAttackFailed"
+                ),
                 fighterCategory: 0,
                 enterAttackSequence: false
             );
@@ -2370,7 +2392,16 @@ namespace Rebellion.Tests.Tactical
                 return null;
             };
             session.AttackRunMovieRequested += _ =>
-                CollectionAssert.AreEqual(new[] { "313", "314", "286", "315" }, messages);
+                CollectionAssert.AreEqual(
+                    new[]
+                    {
+                        "RedGroupDeathStarAttackApproach",
+                        "RedGroupDeathStarAttackCommencing",
+                        "AttackRunAllWingsReportIn",
+                        "RedGroupDeathStarAttackFailed",
+                    },
+                    messages
+                );
 
             run.Advance(0);
             run.ApplyState(TacticalCombatAttackRunState.Starting);
@@ -2381,7 +2412,16 @@ namespace Rebellion.Tests.Tactical
 
             run.ApplyState(TacticalCombatAttackRunState.Failed);
 
-            CollectionAssert.AreEqual(new[] { "313", "314", "286", "315" }, messages);
+            CollectionAssert.AreEqual(
+                new[]
+                {
+                    "RedGroupDeathStarAttackApproach",
+                    "RedGroupDeathStarAttackCommencing",
+                    "AttackRunAllWingsReportIn",
+                    "RedGroupDeathStarAttackFailed",
+                },
+                messages
+            );
             Assert.AreSame(movie, session.PendingAttackRunMovie);
             movie.Complete();
             Assert.IsFalse(session.IsPaused);
@@ -2391,7 +2431,12 @@ namespace Rebellion.Tests.Tactical
         public void ActiveAttackRun_ReplacedHelper_DoesNotRetainNotificationOrMovieOwnership()
         {
             TacticalCombatSession session = CreateAttackSession(
-                definition: NotificationBank(313, 314, 286, 315),
+                definition: NotificationBank(
+                    "RedGroupDeathStarAttackApproach",
+                    "RedGroupDeathStarAttackCommencing",
+                    "AttackRunAllWingsReportIn",
+                    "RedGroupDeathStarAttackFailed"
+                ),
                 fighterCategory: 0
             );
             TacticalCombatAttackRun previous = session.ActiveAttackRun;
@@ -2533,7 +2578,7 @@ namespace Rebellion.Tests.Tactical
             TacticalCombatSession session = CreateSession(
                 CreateShip("target", 1000, 0),
                 station,
-                NotificationBank(20, 145),
+                NotificationBank("Superlaser", "DeathStarFiringAtFleet"),
                 player
             );
             List<string> output = new();
@@ -2546,7 +2591,9 @@ namespace Rebellion.Tests.Tactical
             Assert.IsTrue(session.FireSuperlaser(session.GetUnit("target")));
             AdvanceSeconds(session, 5);
             CollectionAssert.AreEqual(
-                allianceAdvisor ? new[] { "20", "145", "visual" } : new[] { "20", "visual" },
+                allianceAdvisor
+                    ? new[] { "Superlaser", "DeathStarFiringAtFleet", "visual" }
+                    : new[] { "Superlaser", "visual" },
                 output
             );
         }
@@ -2559,7 +2606,7 @@ namespace Rebellion.Tests.Tactical
             TacticalCombatSession session = CreateSession(
                 CreateShip("target", 1000, 0),
                 station,
-                NotificationBank(20, 145)
+                NotificationBank("Superlaser", "DeathStarFiringAtFleet")
             );
             CombatUnit target = session.GetUnit("target");
             List<string> output = new();
@@ -2583,7 +2630,12 @@ namespace Rebellion.Tests.Tactical
             TacticalCombatSession session = CreateSession(
                 CreateShip("target", 1000, 0),
                 station,
-                NotificationBank(9, 86, 99, 134)
+                NotificationBank(
+                    "SmallExplosion",
+                    "TaskForce1TargetDestroyed",
+                    "TaskForce1ShipLost",
+                    "CrewAbandoningShip"
+                )
             );
             CombatUnit target = session.GetUnit("target");
             List<string> output = new();
@@ -2617,7 +2669,7 @@ namespace Rebellion.Tests.Tactical
             for (int frame = 0; frame < 420 && target.Status != CombatUnitStatus.Destroyed; frame++)
                 session.Advance(1000f / 60);
 
-            CollectionAssert.AreEqual(new[] { "9", "effect", "destroyed" }, output);
+            CollectionAssert.AreEqual(new[] { "SmallExplosion", "effect", "destroyed" }, output);
         }
 
         [Test]
@@ -2626,7 +2678,12 @@ namespace Rebellion.Tests.Tactical
             TacticalCombatSession session = CreateSession(
                 CreateShip("target", 1000, 0),
                 CreateShip("enemy", 1000, 0),
-                NotificationBank(9, 86, 99, 134)
+                NotificationBank(
+                    "SmallExplosion",
+                    "TaskForce1TargetDestroyed",
+                    "TaskForce1ShipLost",
+                    "CrewAbandoningShip"
+                )
             );
             CombatUnit target = session.GetUnit("target");
             Assert.IsTrue(session.BeginWithdrawal(CombatSide.Attacker));
@@ -2663,7 +2720,7 @@ namespace Rebellion.Tests.Tactical
             )
                 session.Advance(50);
 
-            CollectionAssert.AreEqual(new[] { "9", "effect", "destroyed" }, output);
+            CollectionAssert.AreEqual(new[] { "SmallExplosion", "effect", "destroyed" }, output);
         }
 
         [TestCase(CombatSide.Attacker, false)]
@@ -2678,7 +2735,7 @@ namespace Rebellion.Tests.Tactical
             TacticalCombatSession session = CreateSession(
                 CreateShip("target", 1000, 0),
                 station,
-                NotificationBank(275),
+                NotificationBank("DeathStarSuperlaserReady"),
                 player
             );
             float announcedCharge = -1;
@@ -2749,7 +2806,7 @@ namespace Rebellion.Tests.Tactical
             TacticalCombatSession session = CreateSession(
                 CreateShip("a", 1000, 0),
                 CreateShip("b", 1000, 0),
-                NotificationBank(31)
+                NotificationBank("CapitalShipRetreat")
             );
             SchedulerClock clock = new(0);
             StartClockedSession(session, clock);
@@ -2790,7 +2847,7 @@ namespace Rebellion.Tests.Tactical
             TacticalCombatSession session = CreateEncounter(
                 fighter,
                 enemy,
-                NotificationBank(29),
+                NotificationBank("FighterRetreat"),
                 CombatSide.Attacker
             );
             SchedulerClock clock = new(0);
@@ -2804,20 +2861,20 @@ namespace Rebellion.Tests.Tactical
             };
             clock.Advance(16);
             session.AdvanceClocked(16);
-            CollectionAssert.AreEqual(new[] { "29" }, output);
+            CollectionAssert.AreEqual(new[] { "FighterRetreat" }, output);
         }
 
-        [TestCase(CombatSide.Attacker, 32)]
-        [TestCase(CombatSide.Defender, 154)]
+        [TestCase(CombatSide.Attacker, "FleetReady")]
+        [TestCase(CombatSide.Defender, "FleetReady")]
         public void Advance_PausedStartup_QueuesSelectedFactionBriefing(
             CombatSide player,
-            int messageID
+            string messageID
         )
         {
             TacticalCombatSession session = CreateSession(
                 CreateShip("a", 100, 0),
                 CreateShip("b", 100, 0),
-                NotificationBank(32, 154),
+                NotificationBank("FleetReady"),
                 player
             );
             session.IsPaused = true;
@@ -2830,7 +2887,7 @@ namespace Rebellion.Tests.Tactical
 
             session.Advance(16);
 
-            CollectionAssert.AreEqual(new[] { messageID.ToString() }, output);
+            CollectionAssert.AreEqual(new[] { messageID }, output);
             Assert.AreEqual(3, session.SystemTime);
         }
 
@@ -2850,17 +2907,17 @@ namespace Rebellion.Tests.Tactical
             Assert.IsFalse(session.IsComplete);
         }
 
-        [TestCase(CombatSide.Attacker, 152)]
-        [TestCase(CombatSide.Defender, 283)]
+        [TestCase(CombatSide.Attacker, "EnemyFleetDestroyed")]
+        [TestCase(CombatSide.Defender, "FleetDestroyed")]
         public void Advance_EmpireExtinction_QueuesSelectedFactionTerminalCue(
             CombatSide player,
-            int messageID
+            string messageID
         )
         {
             TacticalCombatSession session = CreateSession(
                 CreateShip("a", 100, 0),
                 CreateShip("b", 100, 0),
-                NotificationBank(152, 283),
+                NotificationBank("EnemyFleetDestroyed", "FleetDestroyed"),
                 player
             );
             SchedulerClock clock = new(0);
@@ -2876,22 +2933,22 @@ namespace Rebellion.Tests.Tactical
             clock.Advance(16);
             session.AdvanceClocked(16);
 
-            CollectionAssert.AreEqual(new[] { messageID.ToString() }, output);
+            CollectionAssert.AreEqual(new[] { messageID }, output);
             Assert.AreEqual(SpaceCombatResult.BattleOutcome.Attacker, session.Winner);
         }
 
-        [TestCase(CombatSide.Attacker, 283, 152)]
-        [TestCase(CombatSide.Defender, 152, 283)]
+        [TestCase(CombatSide.Attacker, "FleetDestroyed", "EnemyFleetDestroyed")]
+        [TestCase(CombatSide.Defender, "EnemyFleetDestroyed", "FleetDestroyed")]
         public void Advance_SynchronizedEnding_QueuesTheRemoteCueBeforeTheLocalCue(
             CombatSide player,
-            int remoteMessage,
-            int localMessage
+            string remoteMessage,
+            string localMessage
         )
         {
             TacticalCombatSession session = CreateSession(
                 CreateShip("a", 100, 0),
                 CreateShip("b", 100, 0),
-                NotificationBank(152, 283),
+                NotificationBank("EnemyFleetDestroyed", "FleetDestroyed"),
                 player
             );
             session.ConfigureSynchronizedAuthority();
@@ -2906,12 +2963,12 @@ namespace Rebellion.Tests.Tactical
                 .CaptureSnapshot(1)
                 .Effects.Where(effect =>
                     effect.Kind == TacticalCombatEventKind.Notification
-                    && effect.MessageID is 152 or 283
+                    && effect.CueName is "EnemyFleetDestroyed" or "FleetDestroyed"
                 )
                 .ToArray();
             CollectionAssert.AreEqual(
                 new[] { remoteMessage, localMessage },
-                cues.Select(cue => cue.MessageID)
+                cues.Select(cue => cue.CueName)
             );
             Assert.IsTrue(cues.All(cue => cue.HasRecipient));
             Assert.AreNotEqual(player, cues[0].Recipient);
@@ -2948,15 +3005,21 @@ namespace Rebellion.Tests.Tactical
             AdvanceSeconds(session, 3);
             session.GetUnit("a").Status = CombatUnitStatus.Destroyed;
             session.GetUnit("b").Status = CombatUnitStatus.Destroyed;
-            List<int> messages = new();
-            session.Audio.NotificationRequested += (messageID, _) => messages.Add(messageID);
+            List<string> messages = new();
+            session.Audio.CueRequested += (cue, _, _) => messages.Add(cue);
 
             AdvanceSeconds(session, 5);
 
             Assert.IsTrue(session.IsComplete);
             Assert.AreEqual(SpaceCombatResult.BattleOutcome.Draw, session.Winner);
             Assert.IsFalse(
-                messages.Any(message => message is >= 150 and <= 153 or >= 280 and <= 283)
+                messages.Any(message =>
+                    message
+                        is "WithdrawalComplete"
+                            or "EnemyFleetWithdrawing"
+                            or "EnemyFleetDestroyed"
+                            or "FleetDestroyed"
+                )
             );
         }
 
@@ -3255,17 +3318,17 @@ namespace Rebellion.Tests.Tactical
             Assert.IsTrue(session.CanWithdraw(CombatSide.Defender));
         }
 
-        [TestCase(CombatSide.Attacker, 143)]
-        [TestCase(CombatSide.Defender, 269)]
+        [TestCase(CombatSide.Attacker, "PreparingHyperspaceJump")]
+        [TestCase(CombatSide.Defender, "PreparingHyperspaceJump")]
         public void BeginWithdrawal_PlayerSide_QueuesSelectedFactionWithdrawalCue(
             CombatSide side,
-            int messageID
+            string messageID
         )
         {
             TacticalCombatSession session = CreateSession(
                 CreateShip("a", 100, 0),
                 CreateShip("b", 100, 0),
-                NotificationBank(143, 269),
+                NotificationBank("PreparingHyperspaceJump"),
                 side
             );
             List<string> output = new();
@@ -3276,7 +3339,7 @@ namespace Rebellion.Tests.Tactical
             };
 
             Assert.IsTrue(session.BeginWithdrawal(side));
-            CollectionAssert.AreEqual(new[] { messageID.ToString() }, output);
+            CollectionAssert.AreEqual(new[] { messageID }, output);
             Assert.AreEqual(CombatWithdrawalPhase.Waiting, session.GetSide(side).WithdrawalPhase);
         }
 
@@ -3286,7 +3349,7 @@ namespace Rebellion.Tests.Tactical
             TacticalCombatSession session = CreateSession(
                 CreateShip("a", 100, 0),
                 CreateShip("b", 100, 0),
-                NotificationBank(143, 269)
+                NotificationBank("PreparingHyperspaceJump")
             );
             List<string> output = new();
             session.Audio.Playback = (clip, _) =>
@@ -3320,7 +3383,9 @@ namespace Rebellion.Tests.Tactical
         [Test]
         public void PreparePlayerWithdrawal_UnreadyCapital_QueuesWarningWithoutStartingDeparture()
         {
-            TacticalCombatSession session = CreateMembershipSession(NotificationBank(149));
+            TacticalCombatSession session = CreateMembershipSession(
+                NotificationBank("ShipsUnableToEnterHyperspace")
+            );
             TacticalCombatDamage.ApplyComponentEvent(
                 session.GetUnit("first"),
                 TacticalShipSystem.Hyperdrive,
@@ -3334,14 +3399,16 @@ namespace Rebellion.Tests.Tactical
             };
 
             Assert.IsTrue(session.PreparePlayerWithdrawal());
-            CollectionAssert.AreEqual(new[] { "149" }, output);
+            CollectionAssert.AreEqual(new[] { "ShipsUnableToEnterHyperspace" }, output);
             Assert.IsFalse(session.GetSide(session.PlayerSide).IsWithdrawing);
         }
 
         [Test]
         public void PreparePlayerWithdrawal_UnreadyFighter_DoesNotQueueCapitalWarning()
         {
-            TacticalCombatSession session = CreateMembershipSession(NotificationBank(149));
+            TacticalCombatSession session = CreateMembershipSession(
+                NotificationBank("ShipsUnableToEnterHyperspace")
+            );
             List<string> output = new();
             session.Audio.Playback = (clip, _) =>
             {
@@ -3361,7 +3428,7 @@ namespace Rebellion.Tests.Tactical
             TacticalCombatSession session = CreateSession(
                 CreateShip("a", 100, 0),
                 interdictor,
-                NotificationBank(149)
+                NotificationBank("ShipsUnableToEnterHyperspace")
             );
             List<string> output = new();
             session.Audio.Playback = (clip, _) =>
@@ -3573,7 +3640,7 @@ namespace Rebellion.Tests.Tactical
             TacticalCombatSession session = CreateSession(
                 CreateShip("a", 1000, 0),
                 station,
-                NotificationBank(275),
+                NotificationBank("DeathStarSuperlaserReady"),
                 CombatSide.Defender
             );
             TacticalCombatSide side = session.GetSide(CombatSide.Defender);
@@ -3601,23 +3668,22 @@ namespace Rebellion.Tests.Tactical
             CollectionAssert.AreEqual(new[] { "close", "charge" }, effects);
         }
 
-        /// <summary>
-        /// Creates explicit shared notification records for observing a public encounter transition.
-        /// </summary>
-        /// <param name="ids">The notification message IDs to author.</param>
-        /// <returns>The addressed media bank.</returns>
-        private static FactionThemes NotificationBank(params int[] ids)
+        private static FactionThemes NotificationBank(params string[] names)
         {
             SpaceCombatTheme theme = new();
-            foreach (int id in ids)
-                theme.SoundEffects.Add(
-                    new()
-                    {
-                        MessageID = id,
-                        Variants = new() { id.ToString() },
-                    }
-                );
-            return TacticalTestData.CreateAudioTheme(theme);
+            foreach (string name in names)
+            {
+                TacticalCombatCue cue = new()
+                {
+                    Name = name,
+                    Variants = new() { name },
+                };
+                if (Enum.TryParse(name, out TacticalCombatSound _))
+                    theme.SoundEffects.Add(cue);
+                else
+                    theme.VoiceSet.Add(cue);
+            }
+            return TacticalTestData.CreateAudioTheme(theme, factionID: null);
         }
 
         /// <summary>
@@ -3996,7 +4062,7 @@ namespace Rebellion.Tests.Tactical
                 100,
                 new SystemRandomProvider(42),
                 TacticalCombatPlanner.Attach,
-                definition == null ? null : definition.GetCombatCues,
+                definition,
                 presentationClock: () => 0,
                 personnelHostInstanceIDs: personnelHostInstanceIDs
             );
@@ -4066,7 +4132,7 @@ namespace Rebellion.Tests.Tactical
                 100,
                 new SystemRandomProvider(42),
                 TacticalCombatPlanner.Attach,
-                definition == null ? null : definition.GetCombatCues
+                definition
             );
             TacticalCombatBriefingSequence.Attach(session);
             return session;
@@ -4257,7 +4323,7 @@ namespace Rebellion.Tests.Tactical
                 100,
                 new SystemRandomProvider(42),
                 TacticalCombatPlanner.Attach,
-                definition == null ? null : definition.GetCombatCues
+                definition
             );
             session.SetOrder(group, TacticalCombatOrder.AttackBattleStation);
             for (int index = 0; index < 100 && session.ActiveAttackRun == null; index++)

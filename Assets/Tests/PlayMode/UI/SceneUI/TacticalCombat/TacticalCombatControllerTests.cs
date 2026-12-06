@@ -62,7 +62,7 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
         {
             Playback playback = new();
             _session.Audio.Playback = (_, _) => playback;
-            _session.Audio.Enqueue(TacticalCombatSound.CapitalLaser);
+            _session.Audio.Enqueue(TacticalCombatSound.TargetLocked);
             Object.Destroy(_view.gameObject);
             yield return null;
             Assert.IsTrue(_view == null);
@@ -93,7 +93,7 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
         {
             Playback playback = new();
             _session.Audio.Playback = (_, _) => playback;
-            _session.Audio.Enqueue(TacticalCombatSound.CapitalLaser);
+            _session.Audio.Enqueue(TacticalCombatSound.TargetLocked);
 
             _controller.Dispose();
             Assert.DoesNotThrow(_controller.Dispose);
@@ -117,15 +117,23 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
                 100,
                 new LinearCongruentialRandomProvider(42),
                 TacticalCombatPlanner.Attach,
-                (_, _) =>
-                    new[]
+                new FactionThemes
+                {
+                    new()
                     {
-                        new TacticalCombatCue
+                        SpaceCombat = new()
                         {
-                            MessageID = (int)TacticalCombatSound.CapitalLaser,
-                            Variants = new() { "notification" },
+                            SoundEffects = new()
+                            {
+                                new()
+                                {
+                                    Name = nameof(TacticalCombatSound.TargetLocked),
+                                    Variants = new() { "notification" },
+                                },
+                            },
                         },
                     },
+                },
                 presentationClock: () => 0
             );
 

@@ -48,27 +48,30 @@ namespace Rebellion.Tactical
                 : null;
 
         /// <summary>
-        /// Selects the first authored projectile effect on this resolved shot or battery volley.
+        /// Finds the first contributing mount with an effect for the contacted surface.
         /// </summary>
-        /// <param name="impact">The surface reached by the shot.</param>
-        /// <returns>The effect identity, when a participating bank supplies one.</returns>
-        internal string GetImpactEffect(TacticalCombatImpactKind impact)
+        internal int? FindImpactEffectMount(TacticalCombatImpactKind impact)
         {
             if (impact is not (TacticalCombatImpactKind.Shield or TacticalCombatImpactKind.Hull))
                 return null;
             if (HardpointIndex.HasValue)
-                return EffectFor(MountedWeapon?.Projectile);
-
+                return GetImpactEffect(MountedWeapon, impact) != null ? HardpointIndex : null;
             for (int index = 0; index < BatteryHardpoints.Count; index++)
-                if (EffectFor(GetParticipatingWeapon(index)?.Projectile) is { Length: > 0 } effect)
-                    return effect;
+                if (GetImpactEffect(GetParticipatingWeapon(index), impact) != null)
+                    return index;
             return null;
-
-            string EffectFor(ProjectileData projectile) =>
-                impact == TacticalCombatImpactKind.Shield
-                    ? projectile?.ShieldImpactEffect
-                    : projectile?.HullImpactEffect;
         }
+
+        internal static CombatEffect GetImpactEffect(
+            WeaponData weapon,
+            TacticalCombatImpactKind impact
+        ) =>
+            impact switch
+            {
+                TacticalCombatImpactKind.Shield => weapon?.Projectile?.ShieldImpactEffect,
+                TacticalCombatImpactKind.Hull => weapon?.Projectile?.HullImpactEffect,
+                _ => null,
+            };
 
         /// <summary>
         /// Looks up the weapon installed at a hardpoint.

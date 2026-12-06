@@ -306,7 +306,7 @@ namespace Rebellion.Tactical
             }
             WeaponData weapon = timer.Mount.Weapon;
 
-            Audio.EnqueueFiringSound(shot, GetSide(unit.Side).FactionIndex);
+            Audio.EnqueueWeaponSounds(shot);
             ShotFired?.Invoke(shot);
             double chance = TacticalCombatFireControl.GetAccuracy(weapon, shot.Target.IsFighter);
             if (shot.Strength > 0 && (chance >= 1 || chance > 0 && _random.NextDouble() < chance))

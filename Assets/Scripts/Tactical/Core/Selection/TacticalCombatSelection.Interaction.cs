@@ -132,7 +132,7 @@ namespace Rebellion.Tactical
                 if (!CanDesignateFriendly(unit))
                     return;
                 TacticalCombatGroup group = GetUntrackedGroup(_primary);
-                Notify(0x77, 0xf5);
+                Notify("MissionAcknowledged");
                 _session.SetTarget(group, unit);
                 _session.SetOrder(group, TacticalCombatOrder.HoldFire);
                 return;
@@ -143,7 +143,7 @@ namespace Rebellion.Tactical
                 return;
             }
             TacticalCombatGroup targetGroup = GetUntrackedGroup(_primary);
-            SetEnemyTarget(targetGroup, unit, extend, false, 0x3b, 0xb5);
+            SetEnemyTarget(targetGroup, unit, extend, false, "AttackAcknowledged");
         }
 
         /// <summary>
@@ -204,7 +204,13 @@ namespace Rebellion.Tactical
             int free = FindOrderCategory();
             if (free >= 0)
             {
-                Notify(0x3c + free, 0xb6 + free);
+                Notify(
+                    TacticalCombatAudio.GetGroupVoiceCue(
+                        "EngagingTargets",
+                        free,
+                        fighterGroup: false
+                    )
+                );
                 AddObject(_targets, unit);
                 CreateCategory(free);
                 return;
@@ -217,7 +223,7 @@ namespace Rebellion.Tactical
                 return;
             }
             ApplyToSelectedGroups(group =>
-                SetEnemyTarget(group, unit, extend, false, 0x3b, 0xb5, notify: false)
+                SetEnemyTarget(group, unit, extend, false, "AttackAcknowledged", notify: false)
             );
         }
 
@@ -236,7 +242,7 @@ namespace Rebellion.Tactical
                     Inspect(unit);
                     return;
                 }
-                SetEnemyTarget(group, unit, extend, false, 0x3c, 0xb6);
+                SetEnemyTarget(group, unit, extend, false, "EngagingTargets");
                 return;
             }
             if (extend)
@@ -275,7 +281,7 @@ namespace Rebellion.Tactical
             else if (CanDesignateFriendly(unit))
             {
                 _session.SetTarget(group, unit);
-                NotifyCategory(group, 0x78, 0xf6);
+                NotifyCategory(group, "MissionAcknowledged");
                 _session.SetOrder(group, TacticalCombatOrder.HoldFire);
             }
         }
@@ -289,7 +295,7 @@ namespace Rebellion.Tactical
         {
             if (unit.Side != _side)
             {
-                SetEnemyTarget(Group, unit, extend, true, 0x44, 0xbe);
+                SetEnemyTarget(Group, unit, extend, true, "EngagingTargets");
                 return;
             }
             if (extend && Group.RequestedTargets.Contains(unit))
@@ -300,7 +306,7 @@ namespace Rebellion.Tactical
             else if (CanDesignateFriendly(unit))
             {
                 _session.SetTarget(Group, unit);
-                NotifyCategory(Group, 0x80, 0xfe);
+                NotifyCategory(Group, "MissionAcknowledged");
                 _session.SetOrder(Group, TacticalCombatOrder.HoldFire);
             }
         }
@@ -312,16 +318,14 @@ namespace Rebellion.Tactical
         /// <param name="unit">The clicked opposing object.</param>
         /// <param name="extend">Whether to append or toggle.</param>
         /// <param name="fighter">Whether this is a proximity-category operation.</param>
-        /// <param name="allianceMessage">The Alliance acknowledgment base.</param>
-        /// <param name="empireMessage">The Empire acknowledgment base.</param>
+        /// <param name="cue">The acknowledgment to request.</param>
         /// <param name="notify">Whether to acknowledge this group individually.</param>
         private void SetEnemyTarget(
             TacticalCombatGroup group,
             CombatUnit unit,
             bool extend,
             bool fighter,
-            int allianceMessage,
-            int empireMessage,
+            string cue,
             bool notify = true
         )
         {
@@ -341,9 +345,9 @@ namespace Rebellion.Tactical
                     is TacticalCombatSelectionKind.ObjectGroup
                         or TacticalCombatSelectionKind.FighterGroup
                 )
-                    NotifyCategory(group, allianceMessage, empireMessage);
+                    NotifyCategory(group, cue);
                 else
-                    Notify(allianceMessage, empireMessage);
+                    Notify(cue);
             }
             if (!extend || !fighter && group.Order == TacticalCombatOrder.HoldFire)
             {
@@ -377,7 +381,13 @@ namespace Rebellion.Tactical
                 int free = FindOrderCategory();
                 if (free >= 0)
                 {
-                    Notify(0x22 + free, 0x9c + free);
+                    Notify(
+                        TacticalCombatAudio.GetGroupVoiceCue(
+                            "BeginningManeuver",
+                            free,
+                            fighterGroup: false
+                        )
+                    );
                     AddUnique(_waypoints, point);
                     CreateCategory(free);
                 }
@@ -401,14 +411,7 @@ namespace Rebellion.Tactical
                 Kind == TacticalCombatSelectionKind.SingleObject
                     ? GetUntrackedGroup(_primary)
                     : Group;
-            int alliance =
-                Kind == TacticalCombatSelectionKind.FighterGroup ? 0x2a
-                : Kind == TacticalCombatSelectionKind.ObjectGroup ? 0x22
-                : 0x21;
-            int empire =
-                Kind == TacticalCombatSelectionKind.FighterGroup ? 0xa4
-                : Kind == TacticalCombatSelectionKind.ObjectGroup ? 0x9c
-                : 0x9b;
+
             if (extend && group.RequestedWaypoints.Contains(point))
                 _session.RemoveWaypoint(group, point);
             else
@@ -419,14 +422,14 @@ namespace Rebellion.Tactical
                     {
                         _session.SetOrder(group, TacticalCombatOrder.None);
                         _session.SetWaypoint(group, point);
-                        Notify(alliance, empire);
+                        Notify("ManeuverAcknowledged");
                         return;
                     }
                     if (group.RequestedWaypoints.Count == 0)
-                        Notify(alliance, empire);
+                        Notify("ManeuverAcknowledged");
                 }
                 else if (!extend || group.RequestedWaypoints.Count == 0)
-                    NotifyCategory(group, alliance, empire);
+                    NotifyCategory(group, "BeginningManeuver");
                 if (!extend)
                     _session.SetOrder(group, TacticalCombatOrder.None);
                 _session.SetWaypoint(group, point, extend);

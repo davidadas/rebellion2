@@ -121,15 +121,6 @@ public sealed class GameDataCatalog
     }
 
     /// <summary>
-    /// Resolves shared sounds and the selected faction's voices from authoritative content.
-    /// </summary>
-    /// <param name="factionID">The faction whose voices are used in the encounter.</param>
-    /// <param name="factionIndex">The faction's encounter slot.</param>
-    /// <returns>The cues for the encounter's audio scheduler.</returns>
-    internal IReadOnlyList<TacticalCombatCue> GetCombatCues(string factionID, int factionIndex) =>
-        CombatAudioThemes.GetCombatCues(factionID, factionIndex);
-
-    /// <summary>
     /// Verifies component identities, ship-local routes, and effect IDs at the content boundary.
     /// </summary>
     private void ValidateSpaceCombatContent()
@@ -147,22 +138,7 @@ public sealed class GameDataCatalog
                 throw new InvalidDataException(
                     $"Space combat effect ID '{effect.EffectID}' is empty or repeated."
                 );
-            bool hasFrames = effect.FramePaths is { Count: > 0 };
-            bool hasModel = !string.IsNullOrWhiteSpace(effect.ModelPath);
-            if (
-                hasFrames == hasModel
-                || hasFrames && effect.FramePaths.Any(string.IsNullOrWhiteSpace)
-            )
-                throw new InvalidDataException(
-                    $"Space combat effect '{effect.EffectID}' needs either sprite frames or a model."
-                );
-            if (
-                effect.DurationSeconds is { } duration
-                && (!(duration > 0) || !float.IsFinite(duration))
-            )
-                throw new InvalidDataException(
-                    $"Space combat effect '{effect.EffectID}' has an invalid duration."
-                );
+            ValidateEffectAssets(effect, $"Space combat effect '{effect.EffectID}'");
         }
         foreach (CapitalShip ship in CapitalShips)
             ValidateShip(
@@ -180,6 +156,32 @@ public sealed class GameDataCatalog
                 fighter.GetHardpoints(),
                 null
             );
+
+        static void ValidateSoundPaths(List<string> paths, string location)
+        {
+            if (paths?.Exists(string.IsNullOrWhiteSpace) == true)
+                throw new InvalidDataException($"{location} needs a path for every clip.");
+        }
+
+        static void ValidateEffectAssets(CombatEffect effect, string location)
+        {
+            if (effect == null)
+                return;
+            bool hasFrames = effect.FramePaths is { Count: > 0 };
+            bool hasModel = !string.IsNullOrWhiteSpace(effect.ModelPath);
+            if (
+                hasFrames == hasModel
+                || hasFrames && effect.FramePaths.Exists(string.IsNullOrWhiteSpace)
+            )
+                throw new InvalidDataException(
+                    $"{location} needs either sprite frames or a model."
+                );
+            if (
+                effect.DurationSeconds is { } duration
+                && (!(duration > 0) || !float.IsFinite(duration))
+            )
+                throw new InvalidDataException($"{location} has an invalid duration.");
+        }
 
         void ValidateShip(
             string typeID,
@@ -291,9 +293,32 @@ public sealed class GameDataCatalog
                                         throw new InvalidDataException(
                                             $"Ship '{typeID}' hardpoint '{componentName}' has a firing step with missing, repeated, or undeclared muzzles."
                                         );
-                            ValidateEffect(bank.Projectile?.TrailEffect, componentName);
-                            ValidateEffect(bank.Projectile?.ShieldImpactEffect, componentName);
-                            ValidateEffect(bank.Projectile?.HullImpactEffect, componentName);
+                            string address =
+                                $"Ship '{typeID}' hardpoint '{componentName}' bank '{bank.BankID}'";
+                            ValidateSoundPaths(bank.FiringSoundPaths, $"{address} firing sound");
+                            if (bank.Projectile is { } projectile)
+                            {
+                                ValidateSoundPaths(
+                                    projectile.ShieldImpactSoundPaths,
+                                    $"{address} shield impact sound"
+                                );
+                                ValidateSoundPaths(
+                                    projectile.HullImpactSoundPaths,
+                                    $"{address} hull impact sound"
+                                );
+                                ValidateEffectAssets(
+                                    projectile.TrailEffect,
+                                    $"{address} trail effect"
+                                );
+                                ValidateEffectAssets(
+                                    projectile.ShieldImpactEffect,
+                                    $"{address} shield impact effect"
+                                );
+                                ValidateEffectAssets(
+                                    projectile.HullImpactEffect,
+                                    $"{address} hull impact effect"
+                                );
+                            }
                         }
                         break;
                 }

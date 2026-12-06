@@ -1159,7 +1159,10 @@ namespace Rebellion.Tests.Tactical.Rendering
             view.Renderer.ShowImpact(
                 unit,
                 HardpointWeaponType.Turbolaser,
-                TacticalCombatImpactKind.Shield
+                TacticalCombatImpactKind.Shield,
+                encounter
+                    .InstalledWeapons.Select(weapon => weapon.Projectile?.ShieldImpactEffect)
+                    .First(effect => effect != null)
             );
             view.Renderer.ShowDestruction(unit);
             unit.Status = CombatUnitStatus.Destroyed;
@@ -1523,7 +1526,10 @@ namespace Rebellion.Tests.Tactical.Rendering
             view.Renderer.ShowImpact(
                 unit,
                 HardpointWeaponType.LaserCannon,
-                TacticalCombatImpactKind.Shield
+                TacticalCombatImpactKind.Shield,
+                encounter
+                    .InstalledWeapons.Select(weapon => weapon.Projectile?.ShieldImpactEffect)
+                    .First(effect => effect != null)
             );
             view.Renderer.AdvanceEffects(0);
             MeshRenderer impact = view
@@ -1538,14 +1544,20 @@ namespace Rebellion.Tests.Tactical.Rendering
             view.Renderer.ShowImpact(
                 unit,
                 HardpointWeaponType.LaserCannon,
-                TacticalCombatImpactKind.Shield
+                TacticalCombatImpactKind.Shield,
+                encounter
+                    .InstalledWeapons.Select(weapon => weapon.Projectile?.ShieldImpactEffect)
+                    .First(effect => effect != null)
             );
             Assert.IsFalse(impact.enabled);
             view.Renderer.Focus(unit);
             view.Renderer.ShowImpact(
                 unit,
                 HardpointWeaponType.LaserCannon,
-                TacticalCombatImpactKind.Hull
+                TacticalCombatImpactKind.Hull,
+                encounter
+                    .InstalledWeapons.Select(weapon => weapon.Projectile?.HullImpactEffect)
+                    .First(effect => effect != null)
             );
             view.Renderer.AdvanceEffects(0);
             Assert.IsTrue(impact.enabled);
@@ -1566,7 +1578,10 @@ namespace Rebellion.Tests.Tactical.Rendering
             view.Renderer.ShowImpact(
                 previous,
                 HardpointWeaponType.LaserCannon,
-                TacticalCombatImpactKind.Shield
+                TacticalCombatImpactKind.Shield,
+                encounter
+                    .InstalledWeapons.Select(weapon => weapon.Projectile?.ShieldImpactEffect)
+                    .First(effect => effect != null)
             );
             encounter.Selection.QueueObjectCategory(1);
             encounter.Selection.ProcessPendingCommands();
@@ -1575,7 +1590,10 @@ namespace Rebellion.Tests.Tactical.Rendering
             view.Renderer.ShowImpact(
                 current,
                 HardpointWeaponType.LaserCannon,
-                TacticalCombatImpactKind.Shield
+                TacticalCombatImpactKind.Shield,
+                encounter
+                    .InstalledWeapons.Select(weapon => weapon.Projectile?.ShieldImpactEffect)
+                    .First(effect => effect != null)
             );
 
             Assert.IsFalse(
@@ -2201,7 +2219,10 @@ namespace Rebellion.Tests.Tactical.Rendering
             view.Renderer.ShowImpact(
                 target,
                 HardpointWeaponType.LaserCannon,
-                TacticalCombatImpactKind.Shield
+                TacticalCombatImpactKind.Shield,
+                encounter
+                    .InstalledWeapons.Select(weapon => weapon.Projectile?.ShieldImpactEffect)
+                    .First(effect => effect != null)
             );
             view.Renderer.AdvanceEffects(.5f);
 
@@ -3355,7 +3376,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 100,
                 random,
                 TacticalCombatPlanner.Attach,
-                catalog.CombatAudioThemes.GetCombatCues,
+                catalog.CombatAudioThemes,
                 new TacticalCombatSceneryRandom(random, () => 1)
             );
         }
@@ -3436,7 +3457,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 100,
                 random,
                 TacticalCombatPlanner.Attach,
-                catalog.CombatAudioThemes.GetCombatCues,
+                catalog.CombatAudioThemes,
                 new TacticalCombatSceneryRandom(random, () => 1)
             );
         }

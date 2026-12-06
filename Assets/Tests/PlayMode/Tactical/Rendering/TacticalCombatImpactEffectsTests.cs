@@ -28,6 +28,7 @@ namespace Rebellion.Tests.Tactical.Rendering
         private ContentAssets _assets;
         private SpaceCombatTheme _definition;
         private string _folder;
+        private readonly Dictionary<string, CombatEffect> _projectileEffects = new();
         private readonly Dictionary<CombatUnit, Vector3> _positions = new();
         private int? _closeUpPrimary;
 
@@ -50,33 +51,53 @@ namespace Rebellion.Tests.Tactical.Rendering
                     )
                 )
                 {
-                    TacticalCombatEffectDefinition effect = new()
-                    {
-                        EffectID = kind.ToString(),
-                        FramePaths = new(),
-                        Size = 1,
-                        OriginX = 0.5f,
-                        OriginY = 0.5f,
-                    };
-                    int frameCount = kind switch
-                    {
-                        TacticalCombatEffectKind.Destruction => 12,
-                        TacticalCombatEffectKind.TractorRestraint
-                        or TacticalCombatEffectKind.GravityLock => 8,
-                        _ => 4,
-                    };
-                    for (int frame = 0; frame < frameCount; frame++)
-                    {
-                        string name = $"{kind}-{frame}";
-                        File.WriteAllBytes(Path.Combine(_folder, name + ".png"), png);
-                        effect.FramePaths.Add("Pack/" + name);
-                    }
+                    TacticalCombatEffectDefinition effect = new() { EffectID = kind.ToString() };
+                    CreateEffectFrames(
+                        effect,
+                        effect.EffectID,
+                        kind == TacticalCombatEffectKind.Destruction ? 12 : 8,
+                        png
+                    );
                     _definition.Effects.Add(effect);
+                }
+                foreach (
+                    string name in new[]
+                    {
+                        "ShieldHit",
+                        "HullHit",
+                        "IonShieldHit",
+                        "IonHullHit",
+                        "TorpedoHullHit",
+                    }
+                )
+                {
+                    CombatEffect effect = new() { CapitalShipsOnly = true };
+                    CreateEffectFrames(effect, name, 4, png);
+                    _projectileEffects.Add(name, effect);
                 }
             }
             finally
             {
                 Object.Destroy(source);
+            }
+        }
+
+        private void CreateEffectFrames(
+            CombatEffect effect,
+            string name,
+            int frameCount,
+            byte[] png
+        )
+        {
+            effect.FramePaths = new();
+            effect.Size = 1;
+            effect.OriginX = 0.5f;
+            effect.OriginY = 0.5f;
+            for (int frame = 0; frame < frameCount; frame++)
+            {
+                string file = $"{name}-{frame}";
+                File.WriteAllBytes(Path.Combine(_folder, file + ".png"), png);
+                effect.FramePaths.Add("Pack/" + file);
             }
         }
 
@@ -99,7 +120,8 @@ namespace Rebellion.Tests.Tactical.Rendering
                 _definition.Effects,
                 _assets,
                 GetPresentationPosition,
-                () => _closeUpPrimary
+                () => _closeUpPrimary,
+                _projectileEffects.Values
             );
         }
 
@@ -134,21 +156,17 @@ namespace Rebellion.Tests.Tactical.Rendering
                 writer.Write(json);
             }
 
-            TacticalCombatEffectDefinition custom = new()
-            {
-                EffectID = "CustomHullFlash",
-                ModelPath = "Pack/hull-flash",
-                DurationSeconds = 0.25f,
-            };
+            CombatEffect custom = new() { ModelPath = "Pack/hull-flash", DurationSeconds = 0.25f };
             _effects.Dispose();
             _effects = new TacticalCombatImpactEffects(
                 _root.transform,
                 _root.GetComponentInChildren<Camera>(),
                 Shader.Find("Rebellion/Tactical fighter"),
-                _definition.Effects.Append(custom).ToArray(),
+                _definition.Effects,
                 _assets,
                 GetPresentationPosition,
-                () => null
+                () => null,
+                new[] { custom }
             );
 
             using ContentModelCache models = new(_assets);
@@ -174,7 +192,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                     unit,
                     HardpointWeaponType.LaserCannon,
                     TacticalCombatImpactKind.Hull,
-                    custom.EffectID
+                    custom
                 );
                 _effects.Advance(0.1f);
 
@@ -209,47 +227,32 @@ namespace Rebellion.Tests.Tactical.Rendering
                 Directory.Delete(_folder, true);
         }
 
-        [TestCase(
-            HardpointWeaponType.LaserCannon,
-            TacticalCombatImpactKind.Shield,
-            TacticalCombatEffectKind.ShieldHit
-        )]
-        [TestCase(
-            HardpointWeaponType.IonCannon,
-            TacticalCombatImpactKind.Shield,
-            TacticalCombatEffectKind.IonShieldHit
-        )]
-        [TestCase(
-            HardpointWeaponType.LaserCannon,
-            TacticalCombatImpactKind.Hull,
-            TacticalCombatEffectKind.HullHit
-        )]
-        [TestCase(
-            HardpointWeaponType.IonCannon,
-            TacticalCombatImpactKind.Hull,
-            TacticalCombatEffectKind.IonHullHit
-        )]
+        [TestCase(HardpointWeaponType.LaserCannon, TacticalCombatImpactKind.Shield, "ShieldHit")]
+        [TestCase(HardpointWeaponType.IonCannon, TacticalCombatImpactKind.Shield, "IonShieldHit")]
+        [TestCase(HardpointWeaponType.LaserCannon, TacticalCombatImpactKind.Hull, "HullHit")]
+        [TestCase(HardpointWeaponType.IonCannon, TacticalCombatImpactKind.Hull, "IonHullHit")]
         [TestCase(
             HardpointWeaponType.TorpedoLauncher,
             TacticalCombatImpactKind.Hull,
-            TacticalCombatEffectKind.TorpedoHullHit
+            "TorpedoHullHit"
         )]
         [TestCase(
             HardpointWeaponType.Turbolaser,
             TacticalCombatImpactKind.Destroyed,
-            TacticalCombatEffectKind.Destruction
+            "Destruction"
         )]
         public void ShowImpact_WeaponAndSurface_UsesAuthoredSequence(
             HardpointWeaponType weapon,
             TacticalCombatImpactKind impact,
-            TacticalCombatEffectKind expected
+            string expected
         )
         {
             TacticalCombatShot shot = CreateShot(weapon);
-            _effects.ShowImpact(shot.Target, shot.Weapon, impact);
-            TacticalCombatEffectDefinition definition = _definition.Effects.Single(item =>
-                item.EffectID == expected.ToString()
-            );
+            bool destruction = impact == TacticalCombatImpactKind.Destroyed;
+            CombatEffect definition = destruction
+                ? _definition.Effects.Single(item => item.EffectID == expected)
+                : _projectileEffects[expected];
+            _effects.ShowImpact(shot.Target, shot.Weapon, impact, destruction ? null : definition);
             Assert.AreSame(
                 _assets.GetTexture(definition.FramePaths[0]),
                 _root.GetComponentInChildren<MeshRenderer>().sharedMaterial.mainTexture
@@ -264,7 +267,12 @@ namespace Rebellion.Tests.Tactical.Rendering
             Texture initial = _root
                 .GetComponentInChildren<MeshRenderer>()
                 .sharedMaterial.mainTexture;
-            _effects.ShowImpact(shot.Target, shot.Weapon, TacticalCombatImpactKind.Hull);
+            _effects.ShowImpact(
+                shot.Target,
+                shot.Weapon,
+                TacticalCombatImpactKind.Hull,
+                _projectileEffects["HullHit"]
+            );
             Assert.AreSame(
                 initial,
                 _root.GetComponentInChildren<MeshRenderer>().sharedMaterial.mainTexture
@@ -287,10 +295,13 @@ namespace Rebellion.Tests.Tactical.Rendering
         public void Advance_CompletedFrameSequence_DisablesImpactRenderer()
         {
             TacticalCombatShot shot = CreateShot(HardpointWeaponType.LaserCannon);
-            _effects.ShowImpact(shot.Target, shot.Weapon, TacticalCombatImpactKind.Shield);
-            int count = _definition
-                .Effects.Single(item => item.EffectID == nameof(TacticalCombatEffectKind.ShieldHit))
-                .FramePaths.Count;
+            _effects.ShowImpact(
+                shot.Target,
+                shot.Weapon,
+                TacticalCombatImpactKind.Shield,
+                _projectileEffects["ShieldHit"]
+            );
+            int count = _projectileEffects["ShieldHit"].FramePaths.Count;
             for (int frame = 0; frame <= count; frame++)
                 _effects.Advance(1f / 60);
             Assert.IsFalse(_root.GetComponentInChildren<MeshRenderer>().enabled);
@@ -325,7 +336,12 @@ namespace Rebellion.Tests.Tactical.Rendering
             _effects.ShowDestruction(shot.Target);
             _closeUpPrimary = shot.Target.Index;
 
-            _effects.ShowImpact(shot.Target, shot.Weapon, TacticalCombatImpactKind.Shield);
+            _effects.ShowImpact(
+                shot.Target,
+                shot.Weapon,
+                TacticalCombatImpactKind.Shield,
+                _projectileEffects["ShieldHit"]
+            );
 
             Assert.IsTrue(GetImpactRenderer().enabled);
             Assert.IsTrue(GetLockRenderer().enabled);
@@ -348,7 +364,12 @@ namespace Rebellion.Tests.Tactical.Rendering
             Assert.IsTrue(GetLockRenderer().enabled);
             _closeUpPrimary = null;
             _effects.RestartLocks(shot.Target);
-            _effects.ShowImpact(shot.Target, shot.Weapon, TacticalCombatImpactKind.Shield);
+            _effects.ShowImpact(
+                shot.Target,
+                shot.Weapon,
+                TacticalCombatImpactKind.Shield,
+                _projectileEffects["ShieldHit"]
+            );
             _effects.Advance(.101f);
             Assert.IsTrue(GetImpactRenderer().enabled);
             Assert.AreSame(
@@ -364,7 +385,12 @@ namespace Rebellion.Tests.Tactical.Rendering
             _closeUpPrimary = shot.Source.Index;
             _effects.SetLock(shot.Target, TacticalCombatEffectKind.GravityLock, true);
 
-            _effects.ShowImpact(shot.Target, shot.Weapon, TacticalCombatImpactKind.Shield);
+            _effects.ShowImpact(
+                shot.Target,
+                shot.Weapon,
+                TacticalCombatImpactKind.Shield,
+                _projectileEffects["ShieldHit"]
+            );
             _effects.Advance(0);
 
             Assert.IsTrue(GetImpactRenderer().enabled);
@@ -482,7 +508,12 @@ namespace Rebellion.Tests.Tactical.Rendering
         {
             TacticalCombatShot shot = CreateShot(HardpointWeaponType.LaserCannon);
             _effects.SetLock(shot.Target, TacticalCombatEffectKind.TractorRestraint, true);
-            _effects.ShowImpact(shot.Target, shot.Weapon, TacticalCombatImpactKind.Shield);
+            _effects.ShowImpact(
+                shot.Target,
+                shot.Weapon,
+                TacticalCombatImpactKind.Shield,
+                _projectileEffects["ShieldHit"]
+            );
 
             _effects.ClearLocks(shot.Target);
 
@@ -516,7 +547,12 @@ namespace Rebellion.Tests.Tactical.Rendering
             TacticalCombatShot shot = CreateShot(HardpointWeaponType.LaserCannon);
             shot.Target.Position = new System.Numerics.Vector3(0, 0, 10);
             _effects.SetLock(shot.Target, TacticalCombatEffectKind.TractorRestraint, true);
-            _effects.ShowImpact(shot.Target, shot.Weapon, TacticalCombatImpactKind.Shield);
+            _effects.ShowImpact(
+                shot.Target,
+                shot.Weapon,
+                TacticalCombatImpactKind.Shield,
+                _projectileEffects["ShieldHit"]
+            );
 
             _effects.Advance(0);
 
@@ -537,7 +573,12 @@ namespace Rebellion.Tests.Tactical.Rendering
             shot.Target.Position = new System.Numerics.Vector3(0, 0, 10);
             _positions[shot.Target] = new Vector3(0, 0, 20);
             _effects.SetLock(shot.Target, TacticalCombatEffectKind.TractorRestraint, true);
-            _effects.ShowImpact(shot.Target, shot.Weapon, TacticalCombatImpactKind.Shield);
+            _effects.ShowImpact(
+                shot.Target,
+                shot.Weapon,
+                TacticalCombatImpactKind.Shield,
+                _projectileEffects["ShieldHit"]
+            );
 
             _effects.Advance(0);
 

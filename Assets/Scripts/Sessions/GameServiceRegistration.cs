@@ -147,7 +147,7 @@ namespace Rebellion.Gameplay
             services.AddSingleton<SpaceCombatQueries>();
             services.AddSingleton<TacticalCombatFactory>(locator => new TacticalCombatFactory(
                 locator.GetService<GameRoot>(),
-                locator.GetService<GameDataCatalog>().GetCombatCues,
+                locator.GetService<GameDataCatalog>().CombatAudioThemes,
                 locator.GetService<SpaceCombatQueries>(),
                 TacticalCombatPlanner.Attach,
                 starfighterTypes: locator.GetService<GameDataCatalog>().Starfighters

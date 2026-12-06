@@ -52,34 +52,22 @@ namespace Rebellion.Tests.Tactical
         [Test]
         public void ApplyCapturedProjection_FiringSound_PlaysTheHardpointSoundForTheOtherPlayer()
         {
-            FactionThemes definition = TacticalTestData.CreateAudioTheme(
-                new SpaceCombatTheme
-                {
-                    SoundEffects = new()
-                    {
-                        new()
-                        {
-                            Name = "bow-laser",
-                            Variants = new() { "test/forward-battery" },
-                        },
-                    },
-                }
-            );
             TacticalCombatSession authority = CreateSession(
                 CombatSide.Attacker,
-                new SystemRandomProvider(12),
-                definition: definition
+                new SystemRandomProvider(12)
             );
             TacticalCombatSession replica = CreateSession(
                 CombatSide.Defender,
-                new SystemRandomProvider(12),
-                definition: definition
+                new SystemRandomProvider(12)
             );
             authority.ConfigureSynchronizedAuthority();
             replica.ConfigureSynchronizedReplica();
             CombatUnit source = authority.GetUnit("empire");
-            source.GetHardpointsFacing(TacticalWeaponArc.Forward)[0].Weapon.FiringSound =
-                "bow-laser";
+            foreach (TacticalCombatSession session in new[] { authority, replica })
+                session
+                    .GetUnit("empire")
+                    .GetHardpointsFacing(TacticalWeaponArc.Forward)[0]
+                    .Weapon.FiringSoundPaths = new() { "test/forward-battery" };
             List<string> played = new();
             replica.Audio.Playback = (clip, _) =>
             {
@@ -87,15 +75,14 @@ namespace Rebellion.Tests.Tactical
                 return null;
             };
 
-            authority.Audio.EnqueueFiringSound(
+            authority.Audio.EnqueueWeaponSounds(
                 new TacticalCombatShot(
                     source,
                     authority.GetUnit("alliance"),
                     HardpointWeaponType.LaserCannon,
                     1,
                     TacticalWeaponArc.Forward
-                ),
-                1
+                )
             );
             ApplyCapturedProjection(replica, authority.CaptureSnapshot(1));
             replica.Audio.Update();
@@ -165,9 +152,9 @@ namespace Rebellion.Tests.Tactical
             for (int frame = 0; frame < 100 && authority.ActiveAttackRun == null; frame++)
                 authority.Advance(50);
             List<string> observed = new();
-            replica.Audio.NotificationRequested += (message, _) =>
+            replica.Audio.CueRequested += (message, _, _) =>
             {
-                if (message == 315)
+                if (message == "RedGroupDeathStarAttackFailed")
                     observed.Add("cue");
             };
             replica.AttackRunMovieRequested += _ => observed.Add("movie");

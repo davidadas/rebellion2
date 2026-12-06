@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using Rebellion.Content;
 using Rebellion.Game.Combat;
 
 namespace Rebellion.Tactical
@@ -368,12 +369,17 @@ namespace Rebellion.Tactical
                 && (!_session.IsRefreshingSynchronizedPresentation || _side != _session.PlayerSide)
             )
                 return 0;
-            int message =
-                unit.IsFighter ? (_session.GetSide(unit.Side).FactionIndex == 0 ? 22 : 21)
-                : !(unit.MaximumHull >= 1100) ? 25
-                : !(unit.MaximumHull >= 2000) ? 24
-                : 23;
-            return _session.Audio.EnqueueNotification(message, true);
+            TacticalCombatSound sound =
+                unit.IsFighter
+                    ? (
+                        _session.GetSide(unit.Side).FactionIndex == 0
+                            ? TacticalCombatSound.AllianceFighterSelection
+                            : TacticalCombatSound.EmpireFighterSelection
+                    )
+                : !(unit.MaximumHull >= 1100) ? TacticalCombatSound.SmallCapitalShipSelection
+                : !(unit.MaximumHull >= 2000) ? TacticalCombatSound.MediumCapitalShipSelection
+                : TacticalCombatSound.LargeCapitalShipSelection;
+            return _session.Audio.Enqueue(sound, loop: true);
         }
 
         /// <summary>

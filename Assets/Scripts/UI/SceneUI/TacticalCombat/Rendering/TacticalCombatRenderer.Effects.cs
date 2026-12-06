@@ -60,11 +60,11 @@ namespace Rebellion.Tactical.Rendering
             CombatUnit unit,
             HardpointWeaponType weapon,
             TacticalCombatImpactKind impact,
-            string effectID = null
+            CombatEffect effect = null
         )
         {
             if (_showPyro)
-                _impacts.ShowImpact(unit, weapon, impact, effectID);
+                _impacts.ShowImpact(unit, weapon, impact, effect);
         }
 
         /// <summary>
