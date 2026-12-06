@@ -29,6 +29,52 @@ internal static class ContentEditorUnitFactory
     }
 
     /// <summary>
+    /// Assigns ship-local identities to new parts and identical copies in an edited ship.
+    /// </summary>
+    /// <param name="ship">The complete edited ship record.</param>
+    /// <returns>True when the editor assigned any component IDs.</returns>
+    internal static bool AssignComponentIDs(XElement ship)
+    {
+        if (
+            ship.Name.LocalName is not (nameof(CapitalShip) or nameof(Starfighter))
+            || ship.Element("Components") is not { } components
+        )
+            return false;
+
+        Dictionary<string, XElement> identified = new(StringComparer.Ordinal);
+        List<XElement> newParts = new();
+        foreach (XElement part in components.Descendants())
+        {
+            Type type = ContentPackEditorFieldSchema.GetValueType(ship, part);
+            if (!typeof(ShipComponent).IsAssignableFrom(type))
+                continue;
+
+            string id = (string)part.Attribute(nameof(ShipComponent.ComponentID));
+            if (!string.IsNullOrWhiteSpace(id))
+            {
+                if (identified.TryAdd(id, part))
+                    continue;
+                if (!XNode.DeepEquals(identified[id], part))
+                    throw new InvalidDataException(
+                        $"ComponentID '{id}' identifies two different parts on this ship. Give each part its own ID."
+                    );
+            }
+            newParts.Add(part);
+        }
+
+        HashSet<string> used = new(identified.Keys, StringComparer.Ordinal);
+        int suffix = 1;
+        foreach (XElement part in newParts)
+        {
+            string id;
+            do id = FormattableString.Invariant($"component-{suffix++}");
+            while (!used.Add(id));
+            part.SetAttributeValue(nameof(ShipComponent.ComponentID), id);
+        }
+        return newParts.Count > 0;
+    }
+
+    /// <summary>
     /// Creates a definition with empty artwork, zero ratings, and no runtime assignments.
     /// </summary>
     /// <param name="kind">The serialized record name.</param>

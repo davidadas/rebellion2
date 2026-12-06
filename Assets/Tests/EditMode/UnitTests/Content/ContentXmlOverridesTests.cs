@@ -66,8 +66,8 @@ namespace Rebellion.Tests.Content
         {
             const string baseline =
                 "<CapitalShip><TypeID>carrier</TypeID><FlightPaths>"
-                + "<FlightPath Name='launch'><Waypoint Z='1'/><Waypoint Z='2'/></FlightPath>"
-                + "<FlightPath Name='recover'><Waypoint Z='3'/></FlightPath>"
+                + "<Path Name='launch'><Waypoint Z='1'/><Waypoint Z='2'/></Path>"
+                + "<Path Name='recover'><Waypoint Z='3'/></Path>"
                 + "</FlightPaths><Components><StarfighterBay ComponentID='bay'>"
                 + "<LaunchPaths><LaunchPath PathName='launch'/></LaunchPaths>"
                 + "<RecoveryPaths><RecoveryPath PathName='recover'/></RecoveryPaths>"
@@ -76,13 +76,13 @@ namespace Rebellion.Tests.Content
             edited
                 .Element("FlightPaths")
                 .Elements()
-                .First()
+                .Last()
                 .ReplaceNodes(new XElement("Waypoint", new XAttribute("Z", 8)));
 
             string overlay = ContentXmlOverrides.Update(baseline, edited.ToString(), null);
 
             XElement route = XElement.Parse(overlay).Element("FlightPaths").Elements().Single();
-            Assert.That((string)route.Attribute("Name"), Is.EqualTo("launch"));
+            Assert.That((string)route.Attribute("Name"), Is.EqualTo("recover"));
             CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(
                 ContentXmlOverrides.Merge(baseline, overlay)
             );
@@ -92,10 +92,30 @@ namespace Rebellion.Tests.Content
             );
             Assert.That(
                 ship.FlightPaths[0].Waypoints.Select(point => point.Z),
-                Is.EqualTo(new[] { 8f })
+                Is.EqualTo(new[] { 1f, 2f })
             );
-            Assert.That(ship.FlightPaths[1].Waypoints[0].Z, Is.EqualTo(3));
+            Assert.That(ship.FlightPaths[1].Waypoints.Single().Z, Is.EqualTo(8));
             Assert.DoesNotThrow(() => TestGameData.Create(capitalShips: new[] { ship }));
+        }
+
+        [TestCase("<SublightEngine><Thrust>30</Thrust></SublightEngine>")]
+        [TestCase("<SublightEngine ComponentID='port'/><SublightEngine ComponentID='port'/>")]
+        public void Merge_AmbiguousComponentSelector_RejectsTheOverride(string componentXml)
+        {
+            const string baseline =
+                "<CapitalShip><TypeID>ship</TypeID><Components>"
+                + "<SublightEngine ComponentID='port'><Thrust>10</Thrust></SublightEngine>"
+                + "<SublightEngine ComponentID='starboard'><Thrust>20</Thrust></SublightEngine>"
+                + "</Components></CapitalShip>";
+            string overlay =
+                "<CapitalShip Inherit='true'><Components>"
+                + componentXml
+                + "</Components></CapitalShip>";
+
+            Assert.That(
+                () => ContentXmlOverrides.Merge(baseline, overlay),
+                Throws.TypeOf<InvalidDataException>().With.Message.Contains("ComponentID")
+            );
         }
 
         [Test]

@@ -1218,7 +1218,15 @@ public sealed class ContentPackEditorProject : IDisposable
         RequireOwnedDocument(document);
         if (document.IsModManifest)
             throw new InvalidOperationException("Edit the mod's name and version in Mod settings.");
-        XDocument.Parse(text);
+        XDocument candidate = XDocument.Parse(text);
+        if (candidate.Root.Name.LocalName is "CapitalShips" or "Starfighters")
+        {
+            bool assignedComponentIDs = false;
+            foreach (XElement ship in candidate.Root.Elements())
+                assignedComponentIDs |= ContentEditorUnitFactory.AssignComponentIDs(ship);
+            if (assignedComponentIDs)
+                text = candidate.ToString();
+        }
         using (BeginEdit(document.DisplayName))
         {
             document.SetText(text);

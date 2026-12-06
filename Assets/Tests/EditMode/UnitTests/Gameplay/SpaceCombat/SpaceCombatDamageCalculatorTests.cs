@@ -213,6 +213,63 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(30, calculator.MaximumActiveRange);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void GetDamageRate_MultipleBanks_UsesAllWorkingBanksAndTheirRanges(
+            bool isStarfighter
+        )
+        {
+            CapitalShip ship = new() { MaxHullStrength = 100, WeaponRecharge = 20 };
+            Starfighter fighter = new() { MaxSquadronSize = 1, CurrentSquadronSize = 1 };
+            ShipComponentCollection components = isStarfighter
+                ? fighter.Components
+                : ship.Components;
+            components.Hardpoints.Add(
+                new Hardpoint
+                {
+                    Banks = new()
+                    {
+                        new()
+                        {
+                            WeaponType = HardpointWeaponType.LaserCannon,
+                            Range = 30,
+                            Projectile = new() { Damage = 10 },
+                        },
+                        new()
+                        {
+                            WeaponType = HardpointWeaponType.IonCannon,
+                            Range = 80,
+                            ShotsPerVolley = 4,
+                            Projectile = new() { Damage = 5 },
+                        },
+                    },
+                }
+            );
+            components.Hardpoints.Add(
+                new Hardpoint
+                {
+                    CurrentHealth = 0,
+                    Banks = new()
+                    {
+                        new()
+                        {
+                            WeaponType = HardpointWeaponType.IonCannon,
+                            Range = 200,
+                            Projectile = new() { Damage = 100 },
+                        },
+                    },
+                }
+            );
+            GameConfig.SpaceCombatConfig config = CreateConfig();
+            config.AutoResolveFighterWeaponRechargeMultiplier = 20;
+            SpaceCombatDamageCalculator calculator = isStarfighter
+                ? new(fighter, config)
+                : new(ship, config);
+
+            Assert.AreEqual(80, calculator.MaximumActiveRange);
+            Assert.AreEqual(15, calculator.GetDamageRate(1, false, 1, true), 1e-6);
+        }
+
         [Test]
         public void Constructor_TorpedoesOnly_HasNoPrimaryWeaponsOrRange()
         {

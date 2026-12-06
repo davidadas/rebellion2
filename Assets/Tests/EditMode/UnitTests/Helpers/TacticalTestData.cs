@@ -125,6 +125,7 @@ internal static class TacticalTestData
                 new() { Rating = 1 },
                 new() { Rating = 2 },
             };
+        ship.Components.AssignMissingComponentIDs();
         return ship;
     }
 
@@ -133,8 +134,9 @@ internal static class TacticalTestData
     /// </summary>
     /// <param name="typeID">The test template identifier.</param>
     /// <returns>The defined fighter squadron.</returns>
-    internal static Starfighter CreateFighter(string typeID = "SFAL02") =>
-        new()
+    internal static Starfighter CreateFighter(string typeID = "SFAL02")
+    {
+        Starfighter fighter = new()
         {
             TypeID = typeID,
             FormationOrder = typeID == "SFEM02" ? 2 : 0,
@@ -148,6 +150,9 @@ internal static class TacticalTestData
             LaserRange = 100,
             ManufacturingStatus = ManufacturingStatus.Complete,
         };
+        fighter.Components.AssignMissingComponentIDs();
+        return fighter;
+    }
 
     /// <summary>
     /// Defines the audio cues exercised by tactical campaign tests.

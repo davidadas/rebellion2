@@ -33,6 +33,32 @@ namespace Rebellion.Game.ShipComponents
         }
 
         /// <summary>
+        /// Enumerates every bank on the matching mounts in authored order.
+        /// </summary>
+        /// <param name="arc">The optional ship-relative facing to include.</param>
+        /// <param name="operationalOnly">Whether to skip disabled mounts.</param>
+        /// <returns>The installed mounts paired with their banks.</returns>
+        internal IEnumerable<(Hardpoint Mount, WeaponBank Bank)> EnumerateWeaponBanks(
+            TacticalWeaponArc? arc = null,
+            bool operationalOnly = true
+        )
+        {
+            foreach (Hardpoint mount in EnumerateHardpoints())
+            {
+                if (
+                    (operationalOnly && !mount.IsOperational)
+                    || (arc.HasValue && mount.BatteryArc != arc.Value)
+                    || mount.Banks is not { } banks
+                )
+                    continue;
+
+                foreach (WeaponBank bank in banks)
+                    if (bank != null)
+                        yield return (mount, bank);
+            }
+        }
+
+        /// <summary>
         /// Enumerates the ship's individually installed parts.
         /// </summary>
         /// <returns>The installed components and hardpoints.</returns>

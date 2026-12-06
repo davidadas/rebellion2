@@ -519,12 +519,8 @@ namespace Rebellion.Game.Units
         public int GetWeaponStrength(HardpointWeaponType weapon, TacticalWeaponArc arc)
         {
             double strength = 0;
-            foreach (Hardpoint mount in Components.EnumerateHardpoints())
-                if (
-                    mount is { IsOperational: true, FirstBank: { } bank }
-                    && mount.BatteryArc == arc
-                    && bank.WeaponType == weapon
-                )
+            foreach (var (_, bank) in Components.EnumerateWeaponBanks(arc))
+                if (bank.WeaponType == weapon)
                     strength += bank.VolleyDamage;
             return (int)strength;
         }
@@ -537,11 +533,8 @@ namespace Rebellion.Game.Units
         internal int GetWeaponRange(HardpointWeaponType weapon)
         {
             int range = 0;
-            foreach (Hardpoint mount in Components.EnumerateHardpoints())
-                if (
-                    mount is { IsOperational: true, FirstBank: { } bank }
-                    && bank.WeaponType == weapon
-                )
+            foreach (var (_, bank) in Components.EnumerateWeaponBanks())
+                if (bank.WeaponType == weapon)
                     range = Math.Max(range, (int)bank.Range);
             return range;
         }
@@ -772,9 +765,13 @@ namespace Rebellion.Game.Units
         {
             Span<double> strengths = stackalloc double[4];
             strengths.Clear();
-            foreach (Hardpoint mount in Components.EnumerateHardpoints())
-                if (mount.FirstBank?.WeaponType == weapon)
-                    strengths[(int)mount.BatteryArc] += mount.FirstBank.VolleyDamage;
+            foreach (
+                (Hardpoint mount, WeaponBank bank) in Components.EnumerateWeaponBanks(
+                    operationalOnly: false
+                )
+            )
+                if (bank.WeaponType == weapon)
+                    strengths[(int)mount.BatteryArc] += bank.VolleyDamage;
 
             int total = 0;
             foreach (double strength in strengths)

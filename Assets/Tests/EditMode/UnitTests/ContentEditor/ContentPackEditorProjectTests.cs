@@ -28,6 +28,79 @@ namespace Rebellion.Tests.ContentEditor
         };
 
         [Test]
+        public void SetXml_ShipEquipment_ReopensWithUniquePartsAndEditedOrder()
+        {
+            WriteFixtureFile(
+                "Data/capital-ships.xml",
+                "<CapitalShips><CapitalShip><TypeID>SHIP</TypeID><Components>"
+                    + "<Hyperdrive ComponentID='first'><Rating>50</Rating></Hyperdrive>"
+                    + "<Hyperdrive ComponentID='second'><Rating>100</Rating></Hyperdrive>"
+                    + "<SublightEngine ComponentID='engine'><Thrust>10</Thrust></SublightEngine>"
+                    + "</Components><FlightPaths>"
+                    + "<Path Name='launch'><Waypoint X='0' Y='0' Z='1'/></Path>"
+                    + "<Path Name='recover'><Waypoint X='0' Y='0' Z='2'/></Path>"
+                    + "</FlightPaths></CapitalShip></CapitalShips>"
+            );
+            UpdateBaseFactionDefinition(faction =>
+                faction.CapitalShipsPath = "Data/capital-ships.xml"
+            );
+            using ContentPackEditorProject project = CreateWorkingProject();
+            ContentPackEditorRecord ship = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .Single(record => record.ID == "SHIP");
+            XElement edited = new(ship.Element);
+            XElement components = edited.Element("Components");
+            XElement first = components.Elements("Hyperdrive").First();
+            first.Remove();
+            components.Element("Hyperdrive").AddAfterSelf(first);
+            components.Add(
+                new XElement(components.Element("SublightEngine")),
+                new XElement("SublightEngine", new XElement("Thrust", 30))
+            );
+            edited
+                .Element("FlightPaths")
+                .Elements("Path")
+                .Last()
+                .Element("Waypoint")
+                .SetAttributeValue("Z", 7);
+
+            project.SetXml(ContentEditorXmlScope.Create(ship, null).Single(), edited.ToString());
+            ContentPackEditorStorage.Save(project);
+            using ContentPackEditorProject reopened = ContentPackEditorStorage.OpenFolder(
+                contentRoot,
+                project.PackRootPath
+            );
+            XElement saved = reopened
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .Single(record => record.ID == "SHIP")
+                .Element;
+            CapitalShip loaded = SerializationHelper.Deserialize<CapitalShip>(saved.ToString());
+
+            Assert.AreEqual(100, loaded.GetOperationalHyperdrive());
+            Assert.AreEqual(
+                1f,
+                loaded.FlightPaths.Single(path => path.Name == "launch").Waypoints[0].Z
+            );
+            Assert.AreEqual(
+                7f,
+                loaded.FlightPaths.Single(path => path.Name == "recover").Waypoints[0].Z
+            );
+            XElement[] engines = saved.Element("Components").Elements("SublightEngine").ToArray();
+            Assert.That(
+                engines.Select(engine => (int)engine.Element("Thrust")),
+                Is.EqualTo(new[] { 10, 10, 30 })
+            );
+            string[] ids = engines
+                .Select(engine => (string)engine.Attribute("ComponentID"))
+                .ToArray();
+            Assert.That(ids[0], Is.EqualTo("engine"));
+            Assert.IsTrue(ids.All(id => !string.IsNullOrWhiteSpace(id)));
+            Assert.That(ids, Is.Unique);
+        }
+
+        [Test]
         public void SetField_StarfighterRole_KeepsFormationOrderAcrossHistory()
         {
             WriteFixtureFile(

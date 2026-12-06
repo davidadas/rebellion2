@@ -20,6 +20,11 @@ namespace Rebellion.Tests.Content
             "<Hardpoints><Hardpoint><Targetable>true</Targetable></Hardpoint></Hardpoints>",
             "ComponentID"
         )]
+        [TestCase("<SublightEngine/>", "ComponentID")]
+        [TestCase(
+            "<Hyperdrive ComponentID='shared'/><SublightEngine ComponentID='shared'/>",
+            "repeated ComponentID 'shared'"
+        )]
         [TestCase(
             "<StarfighterBay ComponentID='ventral'><LaunchPaths><LaunchPath PathName='missing'/></LaunchPaths></StarfighterBay>",
             "unknown flight path 'missing'"
@@ -361,8 +366,8 @@ namespace Rebellion.Tests.Content
         {
             Starfighter template = SerializationHelper.Deserialize<Starfighter>(
                 "<Starfighter><TypeID>fighter</TypeID><FormationOrder>2</FormationOrder>"
-                    + "<Components><Hyperdrive><Rating>1</Rating></Hyperdrive>"
-                    + "<Hyperdrive><Rating>3</Rating></Hyperdrive></Components>"
+                    + "<Components><Hyperdrive ComponentID='hyperdrive-1'><Rating>1</Rating></Hyperdrive>"
+                    + "<Hyperdrive ComponentID='hyperdrive-2'><Rating>3</Rating></Hyperdrive></Components>"
                     + "<Model><ModelPath>Pack/Models/fighter</ModelPath>"
                     + "<HyperspaceVariantOffset>3</HyperspaceVariantOffset>"
                     + "<BurningEffect><ModelPath>Pack/Models/fighter-fire</ModelPath></BurningEffect>"

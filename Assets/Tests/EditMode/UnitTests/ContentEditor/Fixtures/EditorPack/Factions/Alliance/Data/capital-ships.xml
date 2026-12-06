@@ -89,7 +89,7 @@
       </StarfighterBay>
       <Hardpoints>
         <HardpointGroup GroupID="group-1">
-          <Hardpoint>
+          <Hardpoint ComponentID="hardpoint-1">
             <FacingDegrees>0</FacingDegrees>
             <Banks>
               <Bank BankID="bank-1">
@@ -101,7 +101,7 @@
               </Bank>
             </Banks>
           </Hardpoint>
-          <Hardpoint>
+          <Hardpoint ComponentID="hardpoint-2">
             <FacingDegrees>0</FacingDegrees>
             <Banks>
               <Bank BankID="bank-1">
@@ -113,7 +113,7 @@
               </Bank>
             </Banks>
           </Hardpoint>
-          <Hardpoint>
+          <Hardpoint ComponentID="hardpoint-3">
             <FacingDegrees>0</FacingDegrees>
             <Banks>
               <Bank BankID="bank-1">
@@ -127,7 +127,7 @@
           </Hardpoint>
         </HardpointGroup>
         <HardpointGroup GroupID="group-2">
-          <Hardpoint>
+          <Hardpoint ComponentID="hardpoint-4">
             <FacingDegrees>180</FacingDegrees>
             <Banks>
               <Bank BankID="bank-1">
@@ -139,7 +139,7 @@
               </Bank>
             </Banks>
           </Hardpoint>
-          <Hardpoint>
+          <Hardpoint ComponentID="hardpoint-5">
             <FacingDegrees>180</FacingDegrees>
             <Banks>
               <Bank BankID="bank-1">
@@ -151,7 +151,7 @@
               </Bank>
             </Banks>
           </Hardpoint>
-          <Hardpoint>
+          <Hardpoint ComponentID="hardpoint-6">
             <FacingDegrees>180</FacingDegrees>
             <Banks>
               <Bank BankID="bank-1">
@@ -165,7 +165,7 @@
           </Hardpoint>
         </HardpointGroup>
         <HardpointGroup GroupID="group-3">
-          <Hardpoint>
+          <Hardpoint ComponentID="hardpoint-7">
             <FacingDegrees>270</FacingDegrees>
             <Banks>
               <Bank BankID="bank-1">
@@ -177,7 +177,7 @@
               </Bank>
             </Banks>
           </Hardpoint>
-          <Hardpoint>
+          <Hardpoint ComponentID="hardpoint-8">
             <FacingDegrees>270</FacingDegrees>
             <Banks>
               <Bank BankID="bank-1">
@@ -189,7 +189,7 @@
               </Bank>
             </Banks>
           </Hardpoint>
-          <Hardpoint>
+          <Hardpoint ComponentID="hardpoint-9">
             <FacingDegrees>270</FacingDegrees>
             <Banks>
               <Bank BankID="bank-1">
@@ -203,7 +203,7 @@
           </Hardpoint>
         </HardpointGroup>
         <HardpointGroup GroupID="group-4">
-          <Hardpoint>
+          <Hardpoint ComponentID="hardpoint-10">
             <FacingDegrees>90</FacingDegrees>
             <Banks>
               <Bank BankID="bank-1">
@@ -215,7 +215,7 @@
               </Bank>
             </Banks>
           </Hardpoint>
-          <Hardpoint>
+          <Hardpoint ComponentID="hardpoint-11">
             <FacingDegrees>90</FacingDegrees>
             <Banks>
               <Bank BankID="bank-1">
@@ -227,7 +227,7 @@
               </Bank>
             </Banks>
           </Hardpoint>
-          <Hardpoint>
+          <Hardpoint ComponentID="hardpoint-12">
             <FacingDegrees>90</FacingDegrees>
             <Banks>
               <Bank BankID="bank-1">
@@ -339,7 +339,7 @@
       </TractorBeam>
       <Hardpoints>
         <HardpointGroup GroupID="group-1">
-          <Hardpoint>
+          <Hardpoint ComponentID="hardpoint-1">
             <FacingDegrees>0</FacingDegrees>
             <Banks>
               <Bank BankID="bank-1">
@@ -351,7 +351,7 @@
               </Bank>
             </Banks>
           </Hardpoint>
-          <Hardpoint>
+          <Hardpoint ComponentID="hardpoint-2">
             <FacingDegrees>0</FacingDegrees>
             <Banks>
               <Bank BankID="bank-1">
@@ -363,7 +363,7 @@
               </Bank>
             </Banks>
           </Hardpoint>
-          <Hardpoint>
+          <Hardpoint ComponentID="hardpoint-3">
             <FacingDegrees>0</FacingDegrees>
             <Banks>
               <Bank BankID="bank-1">
@@ -377,7 +377,7 @@
           </Hardpoint>
         </HardpointGroup>
         <HardpointGroup GroupID="group-2">
-          <Hardpoint>
+          <Hardpoint ComponentID="hardpoint-4">
             <FacingDegrees>180</FacingDegrees>
             <Banks>
               <Bank BankID="bank-1">
@@ -389,7 +389,7 @@
               </Bank>
             </Banks>
           </Hardpoint>
-          <Hardpoint>
+          <Hardpoint ComponentID="hardpoint-5">
             <FacingDegrees>180</FacingDegrees>
             <Banks>
               <Bank BankID="bank-1">
@@ -401,7 +401,7 @@
               </Bank>
             </Banks>
           </Hardpoint>
-          <Hardpoint>
+          <Hardpoint ComponentID="hardpoint-6">
             <FacingDegrees>180</FacingDegrees>
             <Banks>
               <Bank BankID="bank-1">
@@ -415,7 +415,7 @@
           </Hardpoint>
         </HardpointGroup>
         <HardpointGroup GroupID="group-3">
-          <Hardpoint>
+          <Hardpoint ComponentID="hardpoint-7">
             <FacingDegrees>270</FacingDegrees>
             <Banks>
               <Bank BankID="bank-1">
@@ -427,7 +427,7 @@
               </Bank>
             </Banks>
           </Hardpoint>
-          <Hardpoint>
+          <Hardpoint ComponentID="hardpoint-8">
             <FacingDegrees>270</FacingDegrees>
             <Banks>
               <Bank BankID="bank-1">
@@ -439,7 +439,7 @@
               </Bank>
             </Banks>
           </Hardpoint>
-          <Hardpoint>
+          <Hardpoint ComponentID="hardpoint-9">
             <FacingDegrees>270</FacingDegrees>
             <Banks>
               <Bank BankID="bank-1">
@@ -453,7 +453,7 @@
           </Hardpoint>
         </HardpointGroup>
         <HardpointGroup GroupID="group-4">
-          <Hardpoint>
+          <Hardpoint ComponentID="hardpoint-10">
             <FacingDegrees>90</FacingDegrees>
             <Banks>
               <Bank BankID="bank-1">
@@ -465,7 +465,7 @@
               </Bank>
             </Banks>
           </Hardpoint>
-          <Hardpoint>
+          <Hardpoint ComponentID="hardpoint-11">
             <FacingDegrees>90</FacingDegrees>
             <Banks>
               <Bank BankID="bank-1">
@@ -477,7 +477,7 @@
               </Bank>
             </Banks>
           </Hardpoint>
-          <Hardpoint>
+          <Hardpoint ComponentID="hardpoint-12">
             <FacingDegrees>90</FacingDegrees>
             <Banks>
               <Bank BankID="bank-1">

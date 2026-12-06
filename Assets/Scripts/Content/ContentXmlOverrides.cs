@@ -117,8 +117,39 @@ public static class ContentXmlOverrides
             throw new InvalidDataException("A setting override must keep its inherited root name.");
         if (IsEmpty(overlay))
             return defaults;
+        ValidateComponentOverrides(source);
         MergeElement(target, source);
         return target.ToString();
+    }
+
+    /// <summary>
+    /// Rejects ambiguous component selectors before inheritance can conceal them.
+    /// </summary>
+    /// <param name="source">The authored overlay.</param>
+    private static void ValidateComponentOverrides(XElement source)
+    {
+        foreach (
+            XElement ship in source
+                .DescendantsAndSelf()
+                .Where(element =>
+                    element.Name.LocalName is nameof(CapitalShip) or nameof(Starfighter)
+                )
+        )
+        {
+            if (ship.Element("Components") is not { } components)
+                continue;
+            HashSet<string> ids = new(StringComparer.Ordinal);
+            foreach (XElement part in components.Descendants())
+            {
+                if (IdentityMemberName(part) != nameof(ShipComponent.ComponentID))
+                    continue;
+                string id = Identity(part);
+                if (string.IsNullOrWhiteSpace(id) || !ids.Add(id))
+                    throw new InvalidDataException(
+                        $"Ship '{Identity(ship)}' has an empty or repeated ComponentID '{id}' on {part.Name}."
+                    );
+            }
+        }
     }
 
     /// <summary>
@@ -353,8 +384,7 @@ public static class ContentXmlOverrides
         }
         bool isMountLayout = type == typeof(List<IHardpointEntry>);
         if (
-            (isMountLayout || type == typeof(List<WeaponBank>))
-                && (bool?)source.Attribute(_inherit) == false
+            IsOrderedEquipmentCollection(type) && (bool?)source.Attribute(_inherit) == false
             || IsAtomicCollection(target)
             || target.Name.LocalName == "MessageDefinitions" && IsAtomicCollection(source)
         )
@@ -484,13 +514,16 @@ public static class ContentXmlOverrides
             return removed;
         }
         Type type = ElementType(baseline);
-        bool isWeaponCollection =
-            type == typeof(List<IHardpointEntry>) || type == typeof(List<WeaponBank>);
-        bool replaceWeaponCollection =
-            isWeaponCollection
+        bool isEquipmentCollection = IsOrderedEquipmentCollection(type);
+        bool replaceEquipmentCollection =
+            isEquipmentCollection
             && (
                 (bool?)previous?.Attribute(_inherit) == false
-                || !HasSameItemOrder(baseline, edited)
+                || (
+                    type == typeof(ShipComponentCollection)
+                        ? !CanMergeComponentOrder(baseline, edited)
+                        : !HasSameItemOrder(baseline, edited)
+                )
                 || type == typeof(List<IHardpointEntry>)
                     && baseline
                         .Elements("HardpointGroup")
@@ -499,14 +532,14 @@ public static class ContentXmlOverrides
             );
         if (
             IsAtomicCollection(baseline)
-            || replaceWeaponCollection
+            || replaceEquipmentCollection
             || !baseline.HasElements && !edited.HasElements
         )
         {
             if (XNode.DeepEquals(baseline, edited) && previous == null)
                 return null;
             XElement replacement = new(edited);
-            if (isWeaponCollection)
+            if (isEquipmentCollection)
             {
                 replacement.SetAttributeValue(_inherit, false);
                 return replacement;
@@ -556,6 +589,40 @@ public static class ContentXmlOverrides
             .Elements()
             .Select(item => (item.Name, Identity(item)))
             .SequenceEqual(edited.Elements().Select(item => (item.Name, Identity(item))));
+
+    /// <summary>
+    /// Checks whether matching existing components and appending new ones preserves their order.
+    /// </summary>
+    /// <param name="baseline">The inherited equipment.</param>
+    /// <param name="edited">The equipment in its requested order.</param>
+    /// <returns>True when a sparse edit can preserve component order.</returns>
+    private static bool CanMergeComponentOrder(XElement baseline, XElement edited)
+    {
+        var original = baseline
+            .Elements()
+            .Where(item => item.Name != "Hardpoints")
+            .Select(item => (item.Name, ID: Identity(item)))
+            .ToArray();
+        var desired = edited
+            .Elements()
+            .Where(item => item.Name != "Hardpoints")
+            .Select(item => (item.Name, ID: Identity(item)))
+            .ToArray();
+        return original
+            .Where(desired.Contains)
+            .Concat(desired.Where(item => !original.Contains(item)))
+            .SequenceEqual(desired);
+    }
+
+    /// <summary>
+    /// Identifies equipment lists that can explicitly replace their inherited order.
+    /// </summary>
+    /// <param name="type">The declared XML value type.</param>
+    /// <returns>True for the component list, hardpoints, or weapon banks.</returns>
+    private static bool IsOrderedEquipmentCollection(Type type) =>
+        type == typeof(ShipComponentCollection)
+        || type == typeof(List<IHardpointEntry>)
+        || type == typeof(List<WeaponBank>);
 
     /// <summary>
     /// Retains explicit deletions when a base update also omits the removed member.
@@ -716,6 +783,9 @@ public static class ContentXmlOverrides
         element.Name.LocalName switch
         {
             "Preload" when element.Parent?.Parent?.Name == "ContentPack" => "ID",
+            "Path" when element.Parent?.Name == nameof(CapitalShip.FlightPaths) => nameof(
+                FlightPath.Name
+            ),
             "Arc"
                 when element.Parent == null
                     || element.Parent.Name == nameof(ShieldGenerator.Arcs) => nameof(
@@ -897,17 +967,13 @@ public static class ContentXmlOverrides
     private static bool IsAtomicCollection(XElement element)
     {
         Type type = ElementType(element);
-        bool isWeaponCollection =
-            type == typeof(List<IHardpointEntry>) || type == typeof(List<WeaponBank>);
-        if (isWeaponCollection)
+        if (IsOrderedEquipmentCollection(type))
             return (bool?)element.Attribute(_inherit) == false;
         if (type == typeof(FlightPath))
             return true;
 
         XElement[] children = element.Elements().ToArray();
         if (children.Length > 0 && children.All(child => Identity(child) != null))
-            return false;
-        if (type == typeof(ShipComponentCollection))
             return false;
         Type itemType = SerializationMetadata.GetCollectionItemType(type);
         if (itemType == typeof(MessageDefinition) && children.Length > 0)

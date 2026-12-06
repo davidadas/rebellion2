@@ -211,21 +211,14 @@ public sealed class GameDataCatalog
             void ValidateComponent(ShipComponent component)
             {
                 if (
-                    (
-                        component.Targetable
-                        || component.CurrentHealth.HasValue
-                        || component.ComponentID != null
-                    )
-                    && (
-                        string.IsNullOrWhiteSpace(component.ComponentID)
-                        || !componentIDs.Add(component.ComponentID)
-                    )
+                    string.IsNullOrWhiteSpace(component.ComponentID)
+                    || !componentIDs.Add(component.ComponentID)
                 )
                     throw new InvalidDataException(
                         $"Ship '{typeID}' has an empty or repeated ComponentID '{component.ComponentID}' on {component.GetType().Name}."
                     );
 
-                string componentName = component.ComponentID ?? component.GetType().Name;
+                string componentName = component.ComponentID;
                 if (
                     !double.IsFinite(component.Health)
                     || component.Health < 0
@@ -283,10 +276,6 @@ public sealed class GameDataCatalog
                         ValidateRoutes(componentName, bay.RecoveryPaths);
                         break;
                     case DockingPort port:
-                        if (string.IsNullOrWhiteSpace(port.ComponentID))
-                            throw new InvalidDataException(
-                                $"Ship '{typeID}' has a docking port without a ComponentID."
-                            );
                         ValidateRoutes(componentName, port.ApproachPaths);
                         break;
                     case Hardpoint { Banks: { } banks } mount:
