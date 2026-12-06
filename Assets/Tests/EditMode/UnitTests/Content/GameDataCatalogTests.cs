@@ -364,7 +364,9 @@ namespace Rebellion.Tests.Content
                     + "<BurningEffect>FighterFire</BurningEffect>"
                     + "<BreakupModelPath>Pack/Models/fighter-breakup</BreakupModelPath>"
                     + "<DestructionEffect>FighterExplosion</DestructionEffect>"
-                    + "<Far><SpritePaths><String>Pack/Sprites/far</String></SpritePaths></Far></Model>"
+                    + "<HighDetail><SpritePaths><String>Pack/Sprites/near</String></SpritePaths></HighDetail>"
+                    + "<MediumDetail><SpritePaths><String>Pack/Sprites/middle</String></SpritePaths></MediumDetail>"
+                    + "<LowDetail><SpritePaths><String>Pack/Sprites/far</String></SpritePaths></LowDetail></Model>"
                     + "</Starfighter>"
             );
             Starfighter loaded = new()
@@ -406,9 +408,23 @@ namespace Rebellion.Tests.Content
             Assert.AreEqual("FighterFire", loaded.Model.BurningEffect);
             Assert.AreEqual("Pack/Models/fighter-breakup", loaded.Model.BreakupModelPath);
             Assert.AreEqual("FighterExplosion", loaded.Model.DestructionEffect);
-            CollectionAssert.AreEqual(template.Model.Far.SpritePaths, loaded.Model.Far.SpritePaths);
+            CollectionAssert.AreEqual(
+                new[] { "Pack/Sprites/near" },
+                loaded.Model.HighDetail.SpritePaths
+            );
+            CollectionAssert.AreEqual(
+                new[] { "Pack/Sprites/middle" },
+                loaded.Model.MediumDetail.SpritePaths
+            );
+            CollectionAssert.AreEqual(
+                new[] { "Pack/Sprites/far" },
+                loaded.Model.LowDetail.SpritePaths
+            );
             Assert.AreNotSame(template.Model, loaded.Model);
-            Assert.AreNotSame(template.Model.Far.SpritePaths, loaded.Model.Far.SpritePaths);
+            Assert.AreNotSame(
+                template.Model.LowDetail.SpritePaths,
+                loaded.Model.LowDetail.SpritePaths
+            );
             string saved = SerializationHelper.Serialize(loaded);
             StringAssert.Contains("<FormationOrder>1</FormationOrder>", saved);
             StringAssert.DoesNotContain("<Model>", saved);
