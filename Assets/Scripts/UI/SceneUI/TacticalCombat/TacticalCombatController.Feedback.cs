@@ -39,7 +39,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         /// <param name="unit">The impacted encounter participant.</param>
         /// <param name="weapon">The impacting weapon.</param>
         /// <param name="impact">The affected surface or destruction.</param>
-        /// <param name="effectID">The projectile's authored impact effect.</param>
+        /// <param name="effect">The projectile's authored impact effect.</param>
         private void HandleImpact(
             CombatUnit unit,
             HardpointWeaponType weapon,

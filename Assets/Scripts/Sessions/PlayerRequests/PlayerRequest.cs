@@ -306,7 +306,7 @@ namespace Rebellion.Game.PlayerRequests
         public string PlanetID { get; set; }
         public int Tick { get; set; }
         public string BattleID { get; set; }
-        public TacticalCombatOutcome Outcome { get; set; }
+        public SpaceCombatResult Result { get; set; }
     }
 
     /// <summary>

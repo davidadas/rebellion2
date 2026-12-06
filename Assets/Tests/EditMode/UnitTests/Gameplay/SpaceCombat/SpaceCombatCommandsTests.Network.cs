@@ -145,7 +145,7 @@ namespace Rebellion.Tests.Gameplay
             CombatUnit combatant = battle.GetUnit(attacker.InstanceID);
             combatant.ApplyHullLoss(100);
             TacticalCombatDamage.ApplyComponentEvent(combatant, TacticalShipSystem.Engines, false);
-            TacticalCombatOutcome outcome = FinishNetworkBattle(game, battle);
+            SpaceCombatResult outcome = FinishNetworkBattle(game, battle);
             Assert.AreEqual(1000, attacker.CurrentHullStrength);
             Assert.Zero(attacker.SystemDamage.Engines);
 
@@ -161,7 +161,9 @@ namespace Rebellion.Tests.Gameplay
             ShipDamageResult damage = result.ShipDamage.Single(item => item.Ship == attacker);
             Assert.AreEqual(1000, damage.HullBefore);
             Assert.AreEqual(
-                outcome.Ships.Single(item => item.UnitID == attacker.InstanceID).Hull,
+                outcome
+                    .ShipDamage.Single(item => item.ShipInstanceID == attacker.InstanceID)
+                    .HullAfter,
                 damage.HullAfter
             );
             Assert.AreEqual(damage.HullAfter, attacker.CurrentHullStrength);
@@ -201,30 +203,30 @@ namespace Rebellion.Tests.Gameplay
                 "SFEM01"
             );
             TacticalCombatSession battle = AdmitNetworkBattle(commands);
-            TacticalCombatOutcome outcome = FinishNetworkBattle(game, battle);
+            SpaceCombatResult outcome = FinishNetworkBattle(game, battle);
             string battleID = _networkBattleID;
             switch (invalidField)
             {
                 case "missing":
-                    outcome.Ships = outcome.Ships.Take(1).ToArray();
+                    outcome.ShipDamage = outcome.ShipDamage.Take(1).ToList();
                     break;
                 case "duplicate":
-                    outcome.Ships[1].UnitID = outcome.Ships[0].UnitID;
+                    outcome.ShipDamage[1].ShipInstanceID = outcome.ShipDamage[0].ShipInstanceID;
                     break;
                 case "unknown":
-                    outcome.Ships[0].UnitID = "another-encounter-ship";
+                    outcome.ShipDamage[0].ShipInstanceID = "another-encounter-ship";
                     break;
                 case "hull":
-                    outcome.Ships[0].Hull = int.MaxValue;
+                    outcome.ShipDamage[0].HullAfter = int.MaxValue;
                     break;
                 case "components":
-                    outcome.Ships[0].SystemDamage.Engines = 5;
+                    outcome.ShipDamage[0].SystemDamage.Engines = 5;
                     break;
                 case "squadron":
-                    outcome.Fighters[0].SquadronSize = int.MaxValue;
+                    outcome.FighterLosses[0].SquadsAfter = int.MaxValue;
                     break;
                 case "carrier":
-                    outcome.Fighters[0].CarrierID = battle
+                    outcome.FighterRecovery[0].CarrierInstanceID = battle
                         .Units.Single(unit =>
                             game.NodesByInstanceID[unit.InstanceID] is CapitalShip ship
                             && ship.OwnerInstanceID == "FNALL1"
@@ -264,12 +266,18 @@ namespace Rebellion.Tests.Gameplay
             CreateDeploymentFighter(game, planet, "FNEMP1", "landing-fighter", "SFEM01");
             Starfighter fighter = game.GetSceneNodeByInstanceID<Starfighter>("landing-fighter");
             TacticalCombatSession battle = AdmitNetworkBattle(commands);
-            TacticalCombatOutcome outcome = FinishNetworkBattle(game, battle);
-            var landing = outcome.Fighters.Single(row => row.UnitID == fighter.InstanceID);
-            landing.SquadronSize = 11;
-            landing.CarrierID = attacker.InstanceID;
+            SpaceCombatResult outcome = FinishNetworkBattle(game, battle);
+            var landing = outcome.FighterLosses.Single(row =>
+                row.FighterInstanceID == fighter.InstanceID
+            );
+            landing.SquadsAfter = 11;
+            outcome
+                .FighterRecovery.Single(row => row.FighterInstanceID == fighter.InstanceID)
+                .CarrierInstanceID = attacker.InstanceID;
             if (carrierDestroyed)
-                outcome.Ships.Single(row => row.UnitID == attacker.InstanceID).Hull = 0;
+                outcome
+                    .ShipDamage.Single(row => row.ShipInstanceID == attacker.InstanceID)
+                    .HullAfter = 0;
 
             Assert.IsFalse(
                 commands.TryCompleteNetworkTacticalCombat(_networkBattleID, outcome, out _)
@@ -325,7 +333,7 @@ namespace Rebellion.Tests.Gameplay
         /// <param name="game">The campaign containing the admitted participants.</param>
         /// <param name="battle">The admitted authoritative encounter.</param>
         /// <returns>The completed encounter's detached outcome.</returns>
-        private static TacticalCombatOutcome FinishNetworkBattle(
+        private static SpaceCombatResult FinishNetworkBattle(
             GameRoot game,
             TacticalCombatSession battle
         )
@@ -345,7 +353,7 @@ namespace Rebellion.Tests.Gameplay
                 battle.IsComplete,
                 "The authoritative encounter must finish through normal combat."
             );
-            return battle.CaptureSynchronizedOutcome();
+            return battle.CaptureSynchronizedResult();
         }
     }
 }

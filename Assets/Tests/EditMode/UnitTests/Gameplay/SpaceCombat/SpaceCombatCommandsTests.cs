@@ -5084,7 +5084,7 @@ namespace Rebellion.Tests.Gameplay
             battle.Advance(0);
             Assert.AreEqual(
                 carrier.InstanceID,
-                battle.CaptureOutcome().Fighters.Single().CarrierID
+                battle.CaptureResult().FighterRecovery.Single().CarrierInstanceID
             );
 
             SpaceCombatResult combat = commands
@@ -5333,13 +5333,21 @@ namespace Rebellion.Tests.Gameplay
             for (int frame = 0; frame < 12000 && !battle.IsComplete; frame++)
                 battle.Advance(50);
             Assert.IsTrue(battle.IsComplete);
-            TacticalCombatOutcome pending = battle.CaptureOutcome();
+            SpaceCombatResult pending = battle.CaptureResult();
             Assert.AreEqual(
                 second.InstanceID,
-                pending.Fighters.Single(item => item.UnitID == fighters[0].InstanceID).CarrierID
+                pending
+                    .FighterRecovery.Single(item =>
+                        item.FighterInstanceID == fighters[0].InstanceID
+                    )
+                    .CarrierInstanceID
             );
             Assert.IsNull(
-                pending.Fighters.Single(item => item.UnitID == fighters[1].InstanceID).CarrierID
+                pending
+                    .FighterRecovery.Single(item =>
+                        item.FighterInstanceID == fighters[1].InstanceID
+                    )
+                    .CarrierInstanceID
             );
 
             commands.CompleteTacticalCombat(battle);

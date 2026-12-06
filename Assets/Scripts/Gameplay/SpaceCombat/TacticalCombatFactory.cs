@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Numerics;
-using Rebellion.Content;
 using Rebellion.Game;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Galaxy;

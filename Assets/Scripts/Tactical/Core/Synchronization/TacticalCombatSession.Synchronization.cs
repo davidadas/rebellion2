@@ -359,13 +359,13 @@ namespace Rebellion.Tactical
         /// Captures the final authoritative outcome for the shared campaign commit boundary.
         /// </summary>
         /// <returns>The participant outcomes and terminal flags.</returns>
-        public TacticalCombatOutcome CaptureSynchronizedOutcome()
+        public SpaceCombatResult CaptureSynchronizedResult()
         {
             if (!_synchronizationAuthority)
                 throw new InvalidOperationException(
                     "Only the combat authority can capture final outcomes."
                 );
-            return CaptureOutcome();
+            return CaptureResult();
         }
 
         /// <summary>

@@ -1886,37 +1886,39 @@ namespace Rebellion.Tests.Tactical
         }
 
         [Test]
-        public void CaptureOutcome_UnfinishedEncounter_RejectsPrematureCommit()
+        public void CaptureResult_UnfinishedEncounter_RejectsPrematureCommit()
         {
             TacticalCombatSession session = CreateSession(
                 CreateShip("a", 100, 0),
                 CreateShip("b", 100, 0)
             );
-            Assert.Throws<InvalidOperationException>(() => session.CaptureOutcome());
+            Assert.Throws<InvalidOperationException>(() => session.CaptureResult());
         }
 
         [Test]
-        public void CaptureOutcome_CompletedEncounter_CapturesLossesWithoutChangingCampaignShips()
+        public void CaptureResult_CompletedEncounter_CapturesLossesWithoutChangingCampaignShips()
         {
             CapitalShip defender = CreateShip("b", 10, 0);
             TacticalCombatSession session = CreateSession(CreateShip("a", 1000, 1000), defender);
             AdvanceSeconds(session, 30);
-            TacticalCombatOutcome result = session.CaptureOutcome();
+            SpaceCombatResult result = session.CaptureResult();
             Assert.AreEqual(
                 0,
-                result.Ships.Single(damage => damage.UnitID == defender.InstanceID).Hull
+                result
+                    .ShipDamage.Single(damage => damage.ShipInstanceID == defender.InstanceID)
+                    .HullAfter
             );
             Assert.AreEqual(10, defender.CurrentHullStrength);
         }
 
         [Test]
-        public void CaptureOutcome_ExportedComponentChanges_LeavesEncounterSystemsUnchanged()
+        public void CaptureResult_ExportedComponentChanges_LeavesEncounterSystemsUnchanged()
         {
             TacticalCombatSession session = CreateCompletedExportSession();
             CombatUnit unit = session.GetUnit("exported");
-            TacticalCombatOutcome outcome = session.CaptureOutcome();
-            TacticalCombatOutcome.ShipOutcome ship = outcome.Ships.Single(item =>
-                item.UnitID == unit.InstanceID
+            SpaceCombatResult outcome = session.CaptureResult();
+            ShipDamageResult ship = outcome.ShipDamage.Single(item =>
+                item.ShipInstanceID == unit.InstanceID
             );
             uint previous = unit.GetDamage(TacticalShipSystem.Engines);
 
@@ -1937,7 +1939,7 @@ namespace Rebellion.Tests.Tactical
         [TestCase(4294967296f, 0)]
         [TestCase(9223372036854775808f, 0)]
         [TestCase(float.MaxValue, 0)]
-        public void CaptureOutcome_RetainedCapital_ExportsHullThroughFinalSnapshotConversion(
+        public void CaptureResult_RetainedCapital_ExportsHullThroughFinalSnapshotConversion(
             float hull,
             int expected
         )
@@ -1946,11 +1948,13 @@ namespace Rebellion.Tests.Tactical
             CombatUnit unit = session.GetUnit("exported");
             unit.RestorePools(hull, 0);
 
-            TacticalCombatOutcome result = session.CaptureOutcome();
+            SpaceCombatResult result = session.CaptureResult();
 
             Assert.AreEqual(
                 expected,
-                result.Ships.Single(damage => damage.UnitID == unit.InstanceID).Hull
+                result
+                    .ShipDamage.Single(damage => damage.ShipInstanceID == unit.InstanceID)
+                    .HullAfter
             );
             Assert.AreEqual(hull, unit.Hull);
         }
@@ -1959,18 +1963,20 @@ namespace Rebellion.Tests.Tactical
         [TestCase(0.5f)]
         [TestCase(50f)]
         [TestCase(float.NaN)]
-        public void CaptureOutcome_DestroyedCapital_ExportsZeroRegardlessOfRetainedPool(float hull)
+        public void CaptureResult_DestroyedCapital_ExportsZeroRegardlessOfRetainedPool(float hull)
         {
             TacticalCombatSession session = CreateCompletedExportSession();
             CombatUnit unit = session.GetUnit("exported");
             unit.Status = CombatUnitStatus.Destroyed;
             unit.RestorePools(hull, 0);
 
-            TacticalCombatOutcome result = session.CaptureOutcome();
+            SpaceCombatResult result = session.CaptureResult();
 
             Assert.AreEqual(
                 0,
-                result.Ships.Single(damage => damage.UnitID == unit.InstanceID).Hull
+                result
+                    .ShipDamage.Single(damage => damage.ShipInstanceID == unit.InstanceID)
+                    .HullAfter
             );
             Assert.AreEqual(hull, unit.Hull);
         }
@@ -1986,7 +1992,7 @@ namespace Rebellion.Tests.Tactical
         [TestCase(float.NegativeInfinity, 1)]
         [TestCase(17179869184f, int.MinValue)]
         [TestCase(34359738368f, 1)]
-        public void CaptureOutcome_RetainedFighter_ExportsCountThroughFinalSnapshotConversion(
+        public void CaptureResult_RetainedFighter_ExportsCountThroughFinalSnapshotConversion(
             float hull,
             int expected
         )
@@ -1995,11 +2001,13 @@ namespace Rebellion.Tests.Tactical
             CombatUnit unit = session.GetUnit("exported");
             unit.RestorePools(hull, 0);
 
-            TacticalCombatOutcome result = session.CaptureOutcome();
+            SpaceCombatResult result = session.CaptureResult();
 
             Assert.AreEqual(
                 expected,
-                result.Fighters.Single(loss => loss.UnitID == unit.InstanceID).SquadronSize
+                result
+                    .FighterLosses.Single(loss => loss.FighterInstanceID == unit.InstanceID)
+                    .SquadsAfter
             );
             Assert.AreEqual(hull, unit.Hull);
         }
@@ -2008,18 +2016,20 @@ namespace Rebellion.Tests.Tactical
         [TestCase(4f)]
         [TestCase(96f)]
         [TestCase(float.NaN)]
-        public void CaptureOutcome_DestroyedFighter_ExportsZeroRegardlessOfRetainedPool(float hull)
+        public void CaptureResult_DestroyedFighter_ExportsZeroRegardlessOfRetainedPool(float hull)
         {
             TacticalCombatSession session = CreateCompletedExportSession(fighter: true);
             CombatUnit unit = session.GetUnit("exported");
             unit.Status = CombatUnitStatus.Destroyed;
             unit.RestorePools(hull, 0);
 
-            TacticalCombatOutcome result = session.CaptureOutcome();
+            SpaceCombatResult result = session.CaptureResult();
 
             Assert.AreEqual(
                 0,
-                result.Fighters.Single(loss => loss.UnitID == unit.InstanceID).SquadronSize
+                result
+                    .FighterLosses.Single(loss => loss.FighterInstanceID == unit.InstanceID)
+                    .SquadsAfter
             );
             Assert.AreEqual(hull, unit.Hull);
         }
@@ -2029,7 +2039,7 @@ namespace Rebellion.Tests.Tactical
         [TestCase(1.9f, 1)]
         [TestCase(float.NaN, 0)]
         [TestCase(float.PositiveInfinity, 0)]
-        public void CaptureOutcome_BattleStation_ExportsStoredHullWithoutOrdinaryCapitalMinimum(
+        public void CaptureResult_BattleStation_ExportsStoredHullWithoutOrdinaryCapitalMinimum(
             float hull,
             int expected
         )
@@ -2038,11 +2048,13 @@ namespace Rebellion.Tests.Tactical
             CombatUnit unit = session.GetUnit("exported");
             unit.RestorePools(hull, 0);
 
-            TacticalCombatOutcome result = session.CaptureOutcome();
+            SpaceCombatResult result = session.CaptureResult();
 
             Assert.AreEqual(
                 expected,
-                result.Ships.Single(damage => damage.UnitID == unit.InstanceID).Hull
+                result
+                    .ShipDamage.Single(damage => damage.ShipInstanceID == unit.InstanceID)
+                    .HullAfter
             );
             Assert.AreEqual(hull, unit.Hull);
         }
@@ -3186,39 +3198,47 @@ namespace Rebellion.Tests.Tactical
         }
 
         [Test]
-        public void CaptureOutcome_RetainedZeroHullFighter_ExportsFinalCarrier()
+        public void CaptureResult_RetainedZeroHullFighter_ExportsFinalCarrier()
         {
             TacticalCombatSession session = CreateSurvivorAssignmentSession();
             CombatUnit fighter = session.GetUnit("fighter");
             fighter.Destroy();
             AdvanceSeconds(session, 10);
 
-            var result = session.CaptureOutcome();
+            var result = session.CaptureResult();
 
             Assert.AreEqual(
                 session.GetUnit("carrier").InstanceID,
-                result.Fighters.Single(recovery => recovery.UnitID == fighter.InstanceID).CarrierID
+                result
+                    .FighterRecovery.Single(recovery =>
+                        recovery.FighterInstanceID == fighter.InstanceID
+                    )
+                    .CarrierInstanceID
             );
         }
 
         [Test]
-        public void CaptureOutcome_DestroyedFighter_ExportsNoCarrier()
+        public void CaptureResult_DestroyedFighter_ExportsNoCarrier()
         {
             TacticalCombatSession session = CreateSurvivorAssignmentSession();
             AdvanceSeconds(session, 10);
             CombatUnit fighter = session.GetUnit("fighter");
             fighter.Status = CombatUnitStatus.Destroyed;
 
-            var result = session.CaptureOutcome();
+            var result = session.CaptureResult();
 
             Assert.IsNull(
-                result.Fighters.Single(recovery => recovery.UnitID == fighter.InstanceID).CarrierID
+                result
+                    .FighterRecovery.Single(recovery =>
+                        recovery.FighterInstanceID == fighter.InstanceID
+                    )
+                    .CarrierInstanceID
             );
         }
 
         [TestCase(false)]
         [TestCase(true)]
-        public void CaptureOutcome_RetainedZeroHullDeparture_ExportsDeparture(bool fighter)
+        public void CaptureResult_RetainedZeroHullDeparture_ExportsDeparture(bool fighter)
         {
             CombatUnit departed = fighter
                 ? TacticalCombatDeployment.CreateUnit(
@@ -3255,13 +3275,9 @@ namespace Rebellion.Tests.Tactical
             Assert.IsTrue(session.HasDeparted(departed));
             departed.RestorePools(0, 0);
 
-            var result = session.CaptureOutcome();
+            var result = session.CaptureResult();
 
-            Assert.IsTrue(
-                departed.IsFighter
-                    ? result.Fighters.Single(unit => unit.UnitID == departed.InstanceID).Withdrawn
-                    : result.Ships.Single(unit => unit.UnitID == departed.InstanceID).Withdrawn
-            );
+            Assert.IsTrue(result.WithdrawnUnitInstanceIDs.Contains(departed.InstanceID));
         }
 
         [TestCase(CombatUnitStatus.Active, false)]

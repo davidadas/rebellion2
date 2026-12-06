@@ -117,9 +117,7 @@ namespace Rebellion.Tactical
                 ? (float)((double)fighter.EffectiveSublightSpeed * 0.4f)
                 : (float)((double)ship.EffectiveSublightSpeed * 0.4f * 0.6f);
             float maneuverability = isFighter ? fighter.Agility : ship.Maneuverability;
-            float tractorBeamPower = isFighter
-                ? 0
-                : ShipEquipment.GetTractorPower(ship.GetComponents());
+            float tractorBeamPower = isFighter ? 0 : ship.TractorPower;
             float damageControl = isFighter ? 0 : ship.DamageControl;
 
             unit.Side = side;

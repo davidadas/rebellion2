@@ -351,9 +351,9 @@ public static class ContentXmlOverrides
             target.ReplaceNodes(source.Nodes().Select(CloneNode));
             return;
         }
-        bool isMountLayout = type == typeof(HardpointLayout);
+        bool isHardpointList = type == typeof(List<IHardpointEntry>);
         if (
-            (isMountLayout || type == typeof(List<WeaponData>))
+            (isHardpointList || type == typeof(List<WeaponData>))
                 && (bool?)source.Attribute(_inherit) == false
             || IsAtomicCollection(target)
             || target.Name.LocalName == "MessageDefinitions" && IsAtomicCollection(source)
@@ -376,7 +376,7 @@ public static class ContentXmlOverrides
                         .ToArray()
                 )
                     attribute.Remove();
-            XElement existing = FindChild(target, child, isMountLayout);
+            XElement existing = FindChild(target, child, isHardpointList);
             if ((bool?)child.Attribute(_remove) == true)
             {
                 existing?.Remove();
@@ -485,13 +485,13 @@ public static class ContentXmlOverrides
         }
         Type type = ElementType(baseline);
         bool isWeaponCollection =
-            type == typeof(HardpointLayout) || type == typeof(List<WeaponData>);
+            type == typeof(List<IHardpointEntry>) || type == typeof(List<WeaponData>);
         bool replaceWeaponCollection =
             isWeaponCollection
             && (
                 (bool?)previous?.Attribute(_inherit) == false
                 || !HasSameItemOrder(baseline, edited)
-                || type == typeof(HardpointLayout)
+                || type == typeof(List<IHardpointEntry>)
                     && baseline
                         .Elements("HardpointGroup")
                         .Zip(edited.Elements("HardpointGroup"), HasSameItemOrder)
@@ -883,13 +883,13 @@ public static class ContentXmlOverrides
     {
         Type type = ElementType(element);
         bool isWeaponCollection =
-            type == typeof(HardpointLayout) || type == typeof(List<WeaponData>);
+            type == typeof(List<IHardpointEntry>) || type == typeof(List<WeaponData>);
         if (isWeaponCollection)
             return (bool?)element.Attribute(_inherit) == false;
         XElement[] children = element.Elements().ToArray();
         if (children.Length > 0 && children.All(child => Identity(child) != null))
             return false;
-        if (type == typeof(ShipEquipment))
+        if (type == typeof(ShipComponentCollection))
             return false;
         Type itemType = SerializationMetadata.GetCollectionItemType(type);
         if (itemType == typeof(MessageDefinition) && children.Length > 0)
@@ -926,7 +926,13 @@ public static class ContentXmlOverrides
         {
             Type item = SerializationMetadata.GetCollectionItemType(parent);
             if (item != null)
-                return item;
+            {
+                Type registered =
+                    item.IsInterface || item.IsAbstract
+                        ? RegisteredType(element.Name.LocalName)
+                        : null;
+                return registered != null && item.IsAssignableFrom(registered) ? registered : item;
+            }
             Type member = SerializationMetadata.GetElementType(parent, element.Name.LocalName);
             if (member != null)
                 return member;

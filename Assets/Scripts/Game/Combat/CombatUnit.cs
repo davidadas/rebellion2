@@ -430,14 +430,7 @@ namespace Rebellion.Game.Combat
             else if (sourceUnit is CapitalShip ship)
             {
                 FighterCapacity = ship.StarfighterCapacity;
-                CapitalShip battleShip = (CapitalShip)_unit;
-                List<Hardpoint> mounts = battleShip.GetHardpoints();
-                ShipEquipment.AssignMissingComponentIDs(
-                    battleShip.GetComponents(),
-                    mounts,
-                    mounts,
-                    "hardpoint"
-                );
+                ((CapitalShip)_unit).AssignMissingHardpointIDs();
             }
         }
 

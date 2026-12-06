@@ -171,7 +171,7 @@ namespace Rebellion.Tactical
                         power += beam.Power;
                 // Keep the native restraint until the queued release is applied.
                 if (retained && power == 0)
-                    power = ShipEquipment.GetTractorPower(components);
+                    power = ship.TractorPower;
             }
             float scaled = unit.ScaleByHull(power);
             double remaining =

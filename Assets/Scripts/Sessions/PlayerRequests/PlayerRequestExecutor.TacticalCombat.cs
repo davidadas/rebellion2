@@ -78,7 +78,7 @@ namespace Rebellion.PlayerRequests
 
             return _session.Tick.TryCompleteNetworkTacticalCombat(
                 request.BattleID,
-                request.Outcome,
+                request.Result,
                 out SpaceCombatResult result
             )
                 ? new PlayerRequestOutcome(true, spaceCombatResult: result)
