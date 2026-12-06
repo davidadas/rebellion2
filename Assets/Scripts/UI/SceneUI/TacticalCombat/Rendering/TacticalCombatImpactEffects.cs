@@ -21,6 +21,8 @@ namespace Rebellion.Tactical.Rendering
         private readonly Func<CombatUnit, Vector3> _getPosition;
         private readonly Func<int?> _getCloseUpPrimary;
         private readonly Dictionary<string, Animation> _animations = new(StringComparer.Ordinal);
+        private readonly Dictionary<CombatEffect, Animation> _impactAnimations = new();
+        private readonly List<Animation> _resources = new();
         private readonly Dictionary<CombatUnit, Visual> _visuals = new();
 
         /// <summary>
@@ -33,6 +35,7 @@ namespace Rebellion.Tactical.Rendering
         /// <param name="assets">The selected pack's media source.</param>
         /// <param name="getPosition">Resolves a participant's current encounter-local rendering position.</param>
         /// <param name="getCloseUpPrimary">Resolves the current category close-up's primary participant, or null.</param>
+        /// <param name="impacts">Effects from the encounter weapons.</param>
         public TacticalCombatImpactEffects(
             Transform parent,
             Camera camera,
@@ -40,7 +43,8 @@ namespace Rebellion.Tactical.Rendering
             IReadOnlyList<TacticalCombatEffectDefinition> definitions,
             ContentAssets assets,
             Func<CombatUnit, Vector3> getPosition,
-            Func<int?> getCloseUpPrimary
+            Func<int?> getCloseUpPrimary,
+            IEnumerable<CombatEffect> impacts = null
         )
         {
             _parent = parent;
@@ -57,7 +61,33 @@ namespace Rebellion.Tactical.Rendering
                             $"Tactical effect '{definition.EffectID}' is repeated.",
                             nameof(definitions)
                         );
-                    _animations.Add(definition.EffectID, new Animation(definition, shader, assets));
+                    Animation animation = new(definition, shader, assets);
+                    _resources.Add(animation);
+                    _animations.Add(definition.EffectID, animation);
+                }
+
+                // Identical authored effects across weapons share the same render resources.
+                var byAssets =
+                    new Dictionary<(string, string, float?, float, float, float), Animation>();
+                foreach (CombatEffect effect in impacts ?? Array.Empty<CombatEffect>())
+                {
+                    if (effect == null || _impactAnimations.ContainsKey(effect))
+                        continue;
+                    var key = (
+                        effect.ModelPath,
+                        effect.FramePaths == null ? null : string.Join("\0", effect.FramePaths),
+                        effect.DurationSeconds,
+                        effect.Size,
+                        effect.OriginX,
+                        effect.OriginY
+                    );
+                    if (!byAssets.TryGetValue(key, out Animation animation))
+                    {
+                        animation = new Animation(effect, shader, assets);
+                        _resources.Add(animation);
+                        byAssets.Add(key, animation);
+                    }
+                    _impactAnimations.Add(effect, animation);
                 }
             }
             catch
@@ -78,7 +108,7 @@ namespace Rebellion.Tactical.Rendering
             CancellationToken cancellationToken
         )
         {
-            foreach (Animation animation in _animations.Values)
+            foreach (Animation animation in _resources)
                 await animation.PrepareModelAsync(models, _parent, cancellationToken);
         }
 
@@ -88,12 +118,12 @@ namespace Rebellion.Tactical.Rendering
         /// <param name="unit">The impacted encounter participant.</param>
         /// <param name="weapon">The impacting weapon.</param>
         /// <param name="impact">The surface reached by the simulation's damage calculation.</param>
-        /// <param name="effectID">The projectile's authored effect for the contacted surface.</param>
+        /// <param name="effect">The projectile's authored effect for the contacted surface.</param>
         public void ShowImpact(
             CombatUnit unit,
             HardpointWeaponType weapon,
             TacticalCombatImpactKind impact,
-            string effectID = null
+            CombatEffect effect = null
         )
         {
             if (impact == TacticalCombatImpactKind.None)
@@ -103,26 +133,25 @@ namespace Rebellion.Tactical.Rendering
                 ShowDestruction(unit);
                 return;
             }
-            (TacticalCombatEffectKind Kind, int Priority) effect = impact switch
-            {
-                TacticalCombatImpactKind.Shield => weapon == HardpointWeaponType.IonCannon
-                    ? (TacticalCombatEffectKind.IonShieldHit, 4)
-                    : (TacticalCombatEffectKind.ShieldHit, 8),
-                _ => weapon switch
-                {
-                    HardpointWeaponType.IonCannon => (TacticalCombatEffectKind.IonHullHit, 16),
-                    HardpointWeaponType.TorpedoLauncher or HardpointWeaponType.MissileLauncher => (
-                        TacticalCombatEffectKind.TorpedoHullHit,
-                        64
-                    ),
-                    _ => (TacticalCombatEffectKind.HullHit, 32),
-                },
-            };
-            string standardEffect = effect.Kind.ToString();
-            effectID = string.IsNullOrWhiteSpace(effectID) ? standardEffect : effectID;
-            if ((unit.IsFighter || unit.IsBattleStation) && effectID == standardEffect)
+            if (
+                effect == null
+                || effect.CapitalShipsOnly && (unit.IsFighter || unit.IsBattleStation)
+            )
                 return;
-            Show(unit, effectID, effect.Priority);
+            if (_impactAnimations.TryGetValue(effect, out Animation animation))
+            {
+                int priority =
+                    impact == TacticalCombatImpactKind.Shield
+                        ? (weapon == HardpointWeaponType.IonCannon ? 4 : 8)
+                        : weapon switch
+                        {
+                            HardpointWeaponType.IonCannon => 16,
+                            HardpointWeaponType.TorpedoLauncher
+                            or HardpointWeaponType.MissileLauncher => 64,
+                            _ => 32,
+                        };
+                Show(unit, animation, priority);
+            }
         }
 
         /// <summary>
@@ -231,11 +260,14 @@ namespace Rebellion.Tactical.Rendering
         private void Show(CombatUnit unit, string effectID, int priority)
         {
             if (_animations.TryGetValue(effectID, out Animation animation))
-            {
-                Visual visual = GetVisual(unit);
-                if (visual.Show(animation, priority) && _getCloseUpPrimary() == unit.Index)
-                    visual.SuppressInitialImpact(_animations);
-            }
+                Show(unit, animation, priority);
+        }
+
+        private void Show(CombatUnit unit, Animation animation, int priority)
+        {
+            Visual visual = GetVisual(unit);
+            if (visual.Show(animation, priority) && _getCloseUpPrimary() == unit.Index)
+                visual.SuppressInitialImpact(_animations);
         }
 
         /// <summary>
@@ -260,10 +292,12 @@ namespace Rebellion.Tactical.Rendering
         {
             foreach (Visual visual in _visuals.Values)
                 visual.Dispose();
-            foreach (Animation animation in _animations.Values)
+            foreach (Animation animation in _resources)
                 animation.Dispose();
             _visuals.Clear();
             _animations.Clear();
+            _resources.Clear();
+            _impactAnimations.Clear();
         }
 
         private sealed class Animation : IDisposable
@@ -284,11 +318,7 @@ namespace Rebellion.Tactical.Rendering
             /// <param name="definition">The authored frames and drawing geometry.</param>
             /// <param name="shader">The tactical unlit shader.</param>
             /// <param name="assets">The addressed texture source.</param>
-            public Animation(
-                TacticalCombatEffectDefinition definition,
-                Shader shader,
-                ContentAssets assets
-            )
+            public Animation(CombatEffect definition, Shader shader, ContentAssets assets)
             {
                 _modelPath = string.IsNullOrWhiteSpace(definition.ModelPath)
                     ? null

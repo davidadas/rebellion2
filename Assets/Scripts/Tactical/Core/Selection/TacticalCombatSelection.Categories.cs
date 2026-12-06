@@ -70,7 +70,7 @@ namespace Rebellion.Tactical
             bool friendly = _targets.Count != 0 && _targets[0].Side == group.Side;
             if (friendly)
             {
-                NotifyCategory(group, 0x78, 0xf6);
+                NotifyCategory(group, "MissionAcknowledged");
                 _session.SetOrder(group, TacticalCombatOrder.HoldFire);
             }
             SelectGroup(group, category, false);
@@ -80,20 +80,15 @@ namespace Rebellion.Tactical
         /// Applies a multi-object behavior or engagement request through free-category and full-category paths.
         /// </summary>
         /// <param name="apply">The exact requested group operation.</param>
-        /// <param name="allianceMessage">The Alliance category acknowledgment base.</param>
-        /// <param name="empireMessage">The Empire category acknowledgment base.</param>
-        private void ApplyMultiple(
-            Action<TacticalCombatGroup> apply,
-            int allianceMessage,
-            int empireMessage
-        )
+        /// <param name="cue">The acknowledgment to request.</param>
+        private void ApplyMultiple(Action<TacticalCombatGroup> apply, string cue)
         {
             int free = FindOrderCategory();
             if (free >= 0)
             {
                 TacticalCombatGroup group = _session.CreateGroup(_members.ToArray());
                 _session.SetObjectGroup(_side, free, group);
-                NotifyCategory(group, allianceMessage, empireMessage);
+                NotifyCategory(group, cue);
                 apply(group);
                 SelectGroup(group, free, false);
                 return;
@@ -113,7 +108,7 @@ namespace Rebellion.Tactical
         {
             if (Kind == TacticalCombatSelectionKind.CapitalShips)
             {
-                Notify(0x77, 0xf5);
+                Notify("MissionAcknowledged");
                 foreach (
                     var recipients in _members
                         .Where(unit => !ReferenceEquals(unit, except) && CanSelectCapitalShip(unit))
@@ -129,7 +124,7 @@ namespace Rebellion.Tactical
                 }
                 return;
             }
-            Notify(0x84, 0x102);
+            Notify("CommandCapacityFull");
             foreach (CombatUnit unit in _members)
                 if (!ReferenceEquals(unit, except))
                 {
@@ -186,9 +181,8 @@ namespace Rebellion.Tactical
         /// Gets the current category occupied by a captured object or fighter group.
         /// </summary>
         /// <param name="group">The captured owner.</param>
-        /// <param name="alliance">The Alliance acknowledgment base.</param>
-        /// <param name="empire">The Empire acknowledgment base.</param>
-        private void NotifyCategory(TacticalCombatGroup group, int alliance, int empire)
+        /// <param name="cue">The acknowledgment to request.</param>
+        private void NotifyCategory(TacticalCombatGroup group, string cue)
         {
             int category = -1;
             if (group.IsFighterGroup)
@@ -203,19 +197,14 @@ namespace Rebellion.Tactical
             else
                 category = FindObjectCategory(group);
             if (category >= 0)
-                Notify(alliance + category, empire + category);
+                Notify(TacticalCombatAudio.GetGroupVoiceCue(cue, category, group.IsFighterGroup));
         }
 
         /// <summary>
         /// Queues a one-shot acknowledgment from the player's faction bank.
         /// </summary>
-        /// <param name="alliance">The Alliance message ID.</param>
-        /// <param name="empire">The Empire message ID.</param>
-        private void Notify(int alliance, int empire) =>
-            _session.EnqueueFactionNotification(
-                _side,
-                _session.GetSide(_side).FactionIndex == 0 ? alliance : empire
-            );
+        /// <param name="cue">The acknowledgment to request.</param>
+        private void Notify(string cue) => _session.EnqueueFactionVoice(_side, cue);
 
         /// <summary>
         /// Rejects friendly designations that already follow another object.

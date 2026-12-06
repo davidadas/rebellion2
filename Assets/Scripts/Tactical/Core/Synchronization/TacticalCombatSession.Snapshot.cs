@@ -5,6 +5,7 @@ using Rebellion.Game.Combat;
 using Rebellion.Game.Results;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Tactical.Synchronization;
+using CueKind = Rebellion.Game.Combat.ActiveBattle.NotificationKind;
 
 namespace Rebellion.Tactical
 {
@@ -224,6 +225,9 @@ namespace Rebellion.Tactical
         {
             CombatUnit source = GetUnit(effect.SourceID);
             CombatUnit target = GetUnit(effect.TargetID);
+            WeaponData weapon = effect.HardpointIndex is int mount
+                ? TacticalCombatShot.ResolveMountedWeapon(source, effect.FiringArc, mount)
+                : null;
             switch (effect.Kind)
             {
                 case TacticalCombatEventKind.Shot:
@@ -239,7 +243,12 @@ namespace Rebellion.Tactical
                     );
                     break;
                 case TacticalCombatEventKind.Impact:
-                    ImpactApplied?.Invoke(target, effect.Weapon, effect.Impact, effect.EffectID);
+                    ImpactApplied?.Invoke(
+                        target,
+                        effect.Weapon,
+                        effect.Impact,
+                        TacticalCombatShot.GetImpactEffect(weapon, effect.Impact)
+                    );
                     break;
                 case TacticalCombatEventKind.Destruction:
                     DestructionEffectRequested?.Invoke(target);
@@ -264,10 +273,10 @@ namespace Rebellion.Tactical
                     break;
                 case TacticalCombatEventKind.Notification:
                     if (!effect.HasRecipient || effect.Recipient == PlayerSide)
-                        Audio.EnqueueNotification(effect.MessageID, effect.Enabled);
+                        Audio.EnqueueCue(effect.CueName, effect.CueKind, effect.Enabled);
                     break;
                 case TacticalCombatEventKind.WeaponSound:
-                    Audio.EnqueueSound(effect.SoundName);
+                    Audio.EnqueueWeaponSound(weapon, effect.Impact);
                     break;
             }
         }
@@ -467,9 +476,20 @@ namespace Rebellion.Tactical
                     || effect.Kind == TacticalCombatEventKind.Impact
                         && !Enum.IsDefined(typeof(TacticalCombatImpactKind), effect.Impact)
                     || effect.Kind == TacticalCombatEventKind.Notification
-                        && (uint)effect.MessageID >= 317
+                        && (
+                            string.IsNullOrWhiteSpace(effect.CueName)
+                            || !Enum.IsDefined(typeof(CueKind), effect.CueKind)
+                        )
                     || effect.Kind == TacticalCombatEventKind.WeaponSound
-                        && string.IsNullOrWhiteSpace(effect.SoundName)
+                        && (
+                            effect.Impact
+                                is not (
+                                    TacticalCombatImpactKind.None
+                                    or TacticalCombatImpactKind.Shield
+                                    or TacticalCombatImpactKind.Hull
+                                )
+                            || effect.HardpointIndex == null
+                        )
                     || effect.Kind == TacticalCombatEventKind.Movie && effect.MovieID <= 0
                 )
                     throw new ArgumentException(
@@ -480,11 +500,17 @@ namespace Rebellion.Tactical
                 RequireSnapshotUnit(effect.TargetID);
                 CombatUnit source = GetUnit(effect.SourceID);
                 if (
-                    effect.Kind == TacticalCombatEventKind.Shot
+                    effect.Kind
+                        is TacticalCombatEventKind.Shot
+                            or TacticalCombatEventKind.Impact
+                            or TacticalCombatEventKind.WeaponSound
                     && effect.HardpointIndex is int hardpoint
-                    && TacticalCombatShot
-                        .ResolveMountedWeapon(source, effect.FiringArc, hardpoint)
-                        ?.WeaponType != effect.Weapon
+                    && (
+                        TacticalCombatShot.ResolveMountedWeapon(source, effect.FiringArc, hardpoint)
+                            is not { } mounted
+                        || effect.Kind != TacticalCombatEventKind.WeaponSound
+                            && mounted.WeaponType != effect.Weapon
+                    )
                 )
                     throw new ArgumentException(
                         "The firing hardpoint is invalid.",

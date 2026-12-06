@@ -8,11 +8,14 @@ namespace Rebellion.Tests.Tactical
     [TestFixture]
     public sealed class TacticalCombatBriefingSequenceTests
     {
-        [TestCase(0, 32)]
-        [TestCase(1, 154)]
-        public void Advance_FirstActiveFrame_QueuesPlayerFactionBriefing(int faction, int message)
+        [TestCase(0, "FleetReady")]
+        [TestCase(1, "FleetReady")]
+        public void Advance_FirstActiveFrame_QueuesPlayerFactionBriefing(
+            int faction,
+            string message
+        )
         {
-            List<int> messages = new();
+            List<string> messages = new();
             TacticalCombatBriefingSequence director = new(faction, messages.Add);
             director.Advance(0, State());
             CollectionAssert.AreEqual(new[] { message }, messages);
@@ -21,18 +24,18 @@ namespace Rebellion.Tests.Tactical
         [Test]
         public void Advance_ArrivalStage_DoesNotConsumeBriefingTimer()
         {
-            List<int> messages = new();
+            List<string> messages = new();
             TacticalCombatBriefingSequence director = new(0, messages.Add);
             director.Advance(100000, State(), isArriving: true);
             Assert.IsEmpty(messages);
             director.Advance(0, State());
-            CollectionAssert.AreEqual(new[] { 32 }, messages);
+            CollectionAssert.AreEqual(new[] { "FleetReady" }, messages);
         }
 
         [Test]
         public void Advance_ProtectedStation_QueuesOrderedStationBriefings()
         {
-            List<int> messages = new();
+            List<string> messages = new();
             TacticalCombatBriefingSequence director = new(0, messages.Add);
             TacticalCombatBattleStation.AttackReadiness state = State(
                 station: true,
@@ -41,16 +44,19 @@ namespace Rebellion.Tests.Tactical
             );
             director.Advance(0, state);
             director.Advance(5999, state);
-            CollectionAssert.AreEqual(new[] { 32 }, messages);
+            CollectionAssert.AreEqual(new[] { "FleetReady" }, messages);
             director.Advance(1, state);
             director.Advance(6000, state);
-            CollectionAssert.AreEqual(new[] { 32, 144, 147 }, messages);
+            CollectionAssert.AreEqual(
+                new[] { "FleetReady", "DeathStarApproaching", "DeathStarShieldGeneratorDetected" },
+                messages
+            );
         }
 
         [Test]
         public void Advance_MultipleIntervalsInOneFrame_DoesNotCatchUpBriefings()
         {
-            List<int> messages = new();
+            List<string> messages = new();
             TacticalCombatBriefingSequence director = new(0, messages.Add);
             TacticalCombatBattleStation.AttackReadiness state = State(
                 station: true,
@@ -59,24 +65,24 @@ namespace Rebellion.Tests.Tactical
             );
             director.Advance(0, state);
             director.Advance(60000, state);
-            CollectionAssert.AreEqual(new[] { 32, 144 }, messages);
+            CollectionAssert.AreEqual(new[] { "FleetReady", "DeathStarApproaching" }, messages);
         }
 
         [Test]
         public void Advance_StationRemovedAfterFirstBriefing_StillQueuesSecondBriefing()
         {
-            List<int> messages = new();
+            List<string> messages = new();
             TacticalCombatBriefingSequence director = new(0, messages.Add);
             director.Advance(0, State(station: true, operational: true));
             director.Advance(6000, State());
             director.Advance(6000, State());
-            CollectionAssert.AreEqual(new[] { 32, 144 }, messages);
+            CollectionAssert.AreEqual(new[] { "FleetReady", "DeathStarApproaching" }, messages);
         }
 
         [Test]
         public void Advance_FighterWarning_ExcludesAllianceAttackRunMembersOnly()
         {
-            List<int> messages = new();
+            List<string> messages = new();
             TacticalCombatBriefingSequence director = new(0, messages.Add);
             TacticalCombatBattleStation.AttackReadiness state = State(
                 station: true,
@@ -91,13 +97,21 @@ namespace Rebellion.Tests.Tactical
             director.Advance(0, state);
             director.Advance(6000, state);
             director.Advance(6000, state);
-            CollectionAssert.AreEqual(new[] { 32, 144, 148 }, messages);
+            CollectionAssert.AreEqual(
+                new[]
+                {
+                    "FleetReady",
+                    "DeathStarApproaching",
+                    "TooManyEnemyFightersForDeathStarAttack",
+                },
+                messages
+            );
         }
 
         [Test]
         public void Advance_ExistingAttackRunHelper_SuppressesFighterWarning()
         {
-            List<int> messages = new();
+            List<string> messages = new();
             TacticalCombatBriefingSequence director = new(0, messages.Add);
             TacticalCombatBattleStation.AttackReadiness state = State(
                 station: true,
@@ -110,17 +124,17 @@ namespace Rebellion.Tests.Tactical
             director.Advance(0, state);
             director.Advance(6000, state);
             director.Advance(6000, state);
-            CollectionAssert.AreEqual(new[] { 32, 144 }, messages);
+            CollectionAssert.AreEqual(new[] { "FleetReady", "DeathStarApproaching" }, messages);
         }
 
-        [TestCase(0, 146)]
-        [TestCase(1, 284)]
+        [TestCase(0, "DeathStarAttackOpportunity")]
+        [TestCase(1, "InsufficientFightersToProtectDeathStar")]
         public void Advance_WaitingPeriodExpires_EvaluatesAdmissionInSameFrame(
             int faction,
-            int message
+            string message
         )
         {
-            List<int> messages = new();
+            List<string> messages = new();
             TacticalCombatBriefingSequence director = new(faction, messages.Add);
             director.Advance(0, State());
             director.Advance(6000, Admitted());
@@ -130,36 +144,47 @@ namespace Rebellion.Tests.Tactical
         [Test]
         public void Advance_AdmissionChangesAfterWaiting_ObservesEveryFrameWithoutNewDelay()
         {
-            List<int> messages = new();
+            List<string> messages = new();
             TacticalCombatBriefingSequence director = new(0, messages.Add);
             director.Advance(0, State());
             director.Advance(6000, State());
             director.Advance(1, Admitted());
             director.Advance(1, State(allianceChain: true, empireChain: true));
-            CollectionAssert.AreEqual(new[] { 32, 146, 148 }, messages);
+            CollectionAssert.AreEqual(
+                new[]
+                {
+                    "FleetReady",
+                    "DeathStarAttackOpportunity",
+                    "TooManyEnemyFightersForDeathStarAttack",
+                },
+                messages
+            );
         }
 
         [Test]
         public void Advance_SuppressedFallingEdge_StillRecordsNewAdmissionState()
         {
-            List<int> messages = new();
+            List<string> messages = new();
             TacticalCombatBriefingSequence director = new(0, messages.Add);
             director.Advance(0, State());
             director.Advance(6000, Admitted());
             director.Advance(1, State());
             director.Advance(1, State(allianceChain: true, empireChain: true));
-            CollectionAssert.AreEqual(new[] { 32, 146 }, messages);
+            CollectionAssert.AreEqual(
+                new[] { "FleetReady", "DeathStarAttackOpportunity" },
+                messages
+            );
         }
 
         [Test]
         public void Advance_EmpireRisingEdgeWithoutAllianceChain_DoesNotRepeatWhenChainAppears()
         {
-            List<int> messages = new();
+            List<string> messages = new();
             TacticalCombatBriefingSequence director = new(1, messages.Add);
             director.Advance(0, State());
             director.Advance(6000, State(station: true, operational: true, allianceCount: 1));
             director.Advance(1, Admitted());
-            CollectionAssert.AreEqual(new[] { 154 }, messages);
+            CollectionAssert.AreEqual(new[] { "FleetReady" }, messages);
         }
 
         [TestCase(true, false)]
@@ -169,7 +194,7 @@ namespace Rebellion.Tests.Tactical
             bool ordered
         )
         {
-            List<int> messages = new();
+            List<string> messages = new();
             TacticalCombatBriefingSequence director = new(0, messages.Add);
             director.Advance(0, State());
             director.Advance(6000, Admitted());
@@ -182,16 +207,19 @@ namespace Rebellion.Tests.Tactical
                     attackRunOrdered: ordered
                 )
             );
-            CollectionAssert.AreEqual(new[] { 32, 146 }, messages);
+            CollectionAssert.AreEqual(
+                new[] { "FleetReady", "DeathStarAttackOpportunity" },
+                messages
+            );
         }
 
         [Test]
         public void Advance_UnorderedCountdown_ExpiresBriefingWithoutLooping()
         {
-            List<int> messages = new();
+            List<string> messages = new();
             TacticalCombatBriefingSequence director = new(0, messages.Add);
             director.Advance(float.NaN, State());
-            CollectionAssert.AreEqual(new[] { 32 }, messages);
+            CollectionAssert.AreEqual(new[] { "FleetReady" }, messages);
         }
 
         [Test]

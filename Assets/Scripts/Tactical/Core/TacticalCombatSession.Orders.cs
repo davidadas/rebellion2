@@ -6,6 +6,7 @@ using Rebellion.Game.Combat;
 using Rebellion.Game.Results;
 using Rebellion.Tactical.Synchronization;
 using CommandKind = Rebellion.Game.Combat.ActiveBattle.CommandKind;
+using CueKind = Rebellion.Game.Combat.ActiveBattle.NotificationKind;
 
 namespace Rebellion.Tactical
 {
@@ -183,7 +184,7 @@ namespace Rebellion.Tactical
                     && !CheckWithdrawalReadiness(unit)
                 )
                 {
-                    Audio.EnqueueNotification(GetSide(PlayerSide).FactionIndex == 0 ? 149 : 270);
+                    EnqueueFactionVoice(PlayerSide, "ShipsUnableToEnterHyperspace");
                     break;
                 }
             return true;
@@ -345,7 +346,7 @@ namespace Rebellion.Tactical
             TacticalCombatSide state = GetSide(side);
             state.BeginWithdrawal();
             if (side == PlayerSide || _synchronizationAuthority)
-                EnqueueFactionNotification(side, state.FactionIndex == 0 ? 143 : 269);
+                EnqueueFactionVoice(side, "PreparingHyperspaceJump");
             PrepareWithdrawalGroups(side);
             state.SelectWithdrawalDelay(BattleStation?.IsOperational == true);
         }
@@ -545,7 +546,7 @@ namespace Rebellion.Tactical
             run.OrderRequested += SetOrder;
             run.UnitDestroyed += Destroy;
             run.UnitParticipationChanged += _spatial.Update;
-            run.NotificationRequested += RequestAttackRunNotification;
+            run.VoiceRequested += RequestAttackRunNotification;
             if (_synchronizationAuthority)
                 run.ConfigureSynchronizedNotifications(RouteSynchronizedAttackNotification);
             group.AttackRun = run;
@@ -565,9 +566,10 @@ namespace Rebellion.Tactical
         /// <summary>
         /// Routes one owned attack-run cue through the selected faction's shared notification queue.
         /// </summary>
-        /// <param name="messageID">The authored command message.</param>
-        private void RequestAttackRunNotification(int messageID) =>
-            EnqueueFactionNotification(PlayerSide, messageID);
+        /// <param name="cue">The authored voice cue name.</param>
+        /// <param name="kind">The kind of voice playback.</param>
+        private void RequestAttackRunNotification(string cue, CueKind kind) =>
+            EnqueueFactionVoice(PlayerSide, cue, kind);
 
         /// <summary>
         /// Releases every callback owned by a removed or replaced attack helper.
@@ -583,7 +585,7 @@ namespace Rebellion.Tactical
             run.OrderRequested -= SetOrder;
             run.UnitDestroyed -= Destroy;
             run.UnitParticipationChanged -= _spatial.Update;
-            run.NotificationRequested -= RequestAttackRunNotification;
+            run.VoiceRequested -= RequestAttackRunNotification;
             run.ConfigureSynchronizedNotifications(null);
         }
 

@@ -153,7 +153,8 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             }
             await Task.WhenAll(
                 _session
-                    .Audio.ClipPaths.Where(path => !string.IsNullOrWhiteSpace(path))
+                    .Audio.GetClipPaths(_session.InstalledWeapons)
+                    .Where(path => !string.IsNullOrWhiteSpace(path))
                     .Distinct(StringComparer.Ordinal)
                     .Select(assets.LoadAudioAsync)
             );

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Util.Serialization;
 
 namespace Rebellion.Content
@@ -35,8 +36,6 @@ namespace Rebellion.Content
     [PersistableObject(Name = "Cue")]
     public sealed class TacticalCombatCue
     {
-        internal int? MessageID { get; set; }
-
         [PersistableAttribute]
         public string Name { get; set; }
 
@@ -53,57 +52,42 @@ namespace Rebellion.Content
     /// </summary>
     public enum TacticalCombatSound
     {
-        CapitalLaser = 0,
-        HeavyWeapon = 1,
-        CapitalIon = 2,
-        AllianceFighterLaser = 3,
-        EmpireFighterLaser = 4,
-        FighterIon = 5,
-        TractorEngaged = 6,
-        TractorReleased = 7,
-        TargetLocked = 8,
-        SmallExplosion = 9,
-        MediumExplosion = 10,
-        LargeExplosion = 11,
-        HeavyShieldHit = 12,
-        LaserShieldHit = 13,
-        IonShieldHit = 14,
-        HeavyHullHit = 17,
-        LaserHullHit = 18,
-        IonHullHit = 19,
-        Superlaser = 20,
-        FighterLaunch = 27,
+        TractorEngaged,
+        TractorReleased,
+        TargetLocked,
+        SmallExplosion,
+        MediumExplosion,
+        LargeExplosion,
+        Superlaser,
+        FighterLaunch,
+        FighterArrival,
+        FighterRetreat,
+        CapitalShipArrival,
+        CapitalShipRetreat,
+        EmpireFighterSelection,
+        AllianceFighterSelection,
+        LargeCapitalShipSelection,
+        MediumCapitalShipSelection,
+        SmallCapitalShipSelection,
     }
 
     /// <summary>
-    /// Identifies an authored tactical impact animation.
+    /// Identifies a shared encounter effect.
     /// </summary>
     public enum TacticalCombatEffectKind
     {
-        ShieldHit,
-        HullHit,
-        IonShieldHit,
-        IonHullHit,
-        TorpedoHullHit,
         Destruction,
         TractorRestraint,
         GravityLock,
     }
 
     /// <summary>
-    /// Provides animation frames, drawing size, and the image's normalized anchor.
+    /// Names an effect shared by an encounter theme.
     /// </summary>
     [PersistableObject(Name = "Effect")]
-    public sealed class TacticalCombatEffectDefinition
+    public sealed class TacticalCombatEffectDefinition : CombatEffect
     {
         [PersistableAttribute]
         public string EffectID { get; set; }
-
-        public List<string> FramePaths { get; set; }
-        public string ModelPath { get; set; }
-        public float? DurationSeconds { get; set; }
-        public float Size { get; set; }
-        public float OriginX { get; set; }
-        public float OriginY { get; set; }
     }
 }

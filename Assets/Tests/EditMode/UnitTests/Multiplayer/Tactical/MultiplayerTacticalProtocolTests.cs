@@ -377,7 +377,7 @@ namespace Rebellion.Tests.Multiplayer.Tactical
             peers.Ready();
             peers.Host.PublishSnapshot();
             peers.Deliver();
-            peers.NextEffects = Notices(11, 12);
+            peers.NextEffects = Notices("LargeExplosion", "TargetLocked");
             peers.Host.PublishSnapshot();
             Assert.AreEqual(MultiplayerMessageType.TacticalSnapshot, peers.ToGuest.Dequeue().Type);
             MultiplayerPacket effects = peers.ToGuest.Dequeue();
@@ -391,12 +391,12 @@ namespace Rebellion.Tests.Multiplayer.Tactical
             peers.Guest.Receive(effects);
             peers.Deliver();
             CollectionAssert.AreEqual(
-                new[] { 11, 12 },
-                peers.Effects.Select(effect => effect.MessageID)
+                new[] { "LargeExplosion", "TargetLocked" },
+                peers.Effects.Select(effect => effect.CueName)
             );
             Assert.IsTrue(peers.Applied.All(snapshot => snapshot.Effects.Length == 0));
             CollectionAssert.AreEqual(
-                new[] { "state:1", "state:3", "effect:11", "effect:12" },
+                new[] { "state:1", "state:3", "effect:LargeExplosion", "effect:TargetLocked" },
                 peers.PresentationOrder
             );
         }
@@ -406,7 +406,7 @@ namespace Rebellion.Tests.Multiplayer.Tactical
         {
             using PeerPair peers = new();
             peers.Ready();
-            peers.NextEffects = Notices(11);
+            peers.NextEffects = Notices("LargeExplosion");
             peers.Host.PublishSnapshot();
             peers.Guest.Receive(peers.ToGuest.Dequeue());
             MultiplayerPacket packet = peers.ToGuest.Dequeue();
@@ -427,7 +427,7 @@ namespace Rebellion.Tests.Multiplayer.Tactical
         {
             using PeerPair peers = new();
             peers.Ready();
-            peers.NextEffects = Notices(11);
+            peers.NextEffects = Notices("LargeExplosion");
             peers.Host.PublishSnapshot();
             MultiplayerPacket packet = peers.ToGuest.Last();
             peers.Deliver();
@@ -436,15 +436,15 @@ namespace Rebellion.Tests.Multiplayer.Tactical
                 new MultiplayerPacket(
                     packet.Type,
                     packet.Metadata,
-                    MultiplayerTacticalSnapshotCodec.EncodeEffects(Notices(12))
+                    MultiplayerTacticalSnapshotCodec.EncodeEffects(Notices("TargetLocked"))
                 )
             );
             peers.Guest.Pump();
 
             Assert.IsInstanceOf<InvalidDataException>(peers.Guest.Failure);
             CollectionAssert.AreEqual(
-                new[] { 11 },
-                peers.Effects.Select(effect => effect.MessageID)
+                new[] { "LargeExplosion" },
+                peers.Effects.Select(effect => effect.CueName)
             );
         }
 
@@ -461,7 +461,7 @@ namespace Rebellion.Tests.Multiplayer.Tactical
             peers.Milliseconds = timestamp;
             peers.Ready();
             peers.Complete = true;
-            peers.NextEffects = Notices(21);
+            peers.NextEffects = Notices("EmpireFighterSelection");
             peers.Host.PublishSnapshot();
             peers.Deliver();
 
@@ -481,7 +481,7 @@ namespace Rebellion.Tests.Multiplayer.Tactical
             peers.Ready();
             peers.Milliseconds = 100;
             peers.Complete = true;
-            peers.NextEffects = Notices(21);
+            peers.NextEffects = Notices("EmpireFighterSelection");
             peers.Host.PublishSnapshot();
             MultiplayerPacket checkpoint = peers.ToGuest.Dequeue();
             MultiplayerPacket effects = peers.ToGuest.Dequeue();
@@ -517,7 +517,7 @@ namespace Rebellion.Tests.Multiplayer.Tactical
             using PeerPair peers = new();
             peers.Ready();
             peers.Complete = true;
-            peers.NextEffects = Notices(21);
+            peers.NextEffects = Notices("EmpireFighterSelection");
             peers.Host.PublishSnapshot();
             MultiplayerPacket checkpoint = peers.ToGuest.Dequeue();
             MultiplayerPacket effects = peers.ToGuest.Dequeue();
@@ -577,7 +577,7 @@ namespace Rebellion.Tests.Multiplayer.Tactical
             peers.Ready();
             peers.Host.PublishSnapshot();
             peers.Deliver();
-            peers.NextEffects = Notices(31);
+            peers.NextEffects = Notices("CapitalShipRetreat");
             peers.Milliseconds = 1000;
 
             peers.Host.Pump();
@@ -589,7 +589,7 @@ namespace Rebellion.Tests.Multiplayer.Tactical
             peers.Host.PublishSnapshot();
             peers.Deliver();
             Assert.AreEqual(2, peers.Captures);
-            Assert.AreEqual(31, peers.Effects.Single().MessageID);
+            Assert.AreEqual("CapitalShipRetreat", peers.Effects.Single().CueName);
         }
 
         [Test]
@@ -600,7 +600,7 @@ namespace Rebellion.Tests.Multiplayer.Tactical
             peers.Host.PublishSnapshot();
             string metadata = peers.ToGuest.Peek().Metadata;
             peers.Deliver();
-            peers.NextEffects = Notices(31);
+            peers.NextEffects = Notices("CapitalShipRetreat");
             peers.Milliseconds = 1000;
 
             for (int attempt = 0; attempt < 100; attempt++)
@@ -613,7 +613,7 @@ namespace Rebellion.Tests.Multiplayer.Tactical
             peers.Deliver();
             peers.Host.PublishSnapshot();
             peers.Deliver();
-            Assert.AreEqual(31, peers.Effects.Single().MessageID);
+            Assert.AreEqual("CapitalShipRetreat", peers.Effects.Single().CueName);
         }
 
         [Test]
@@ -679,7 +679,7 @@ namespace Rebellion.Tests.Multiplayer.Tactical
                 index++
             )
             {
-                peers.NextEffects = Notices(index);
+                peers.NextEffects = Notices($"TestCue{index}");
                 peers.Host.PublishSnapshot();
                 peers.ToGuest.Dequeue();
                 peers.Guest.Receive(peers.ToGuest.Dequeue());
@@ -792,7 +792,7 @@ namespace Rebellion.Tests.Multiplayer.Tactical
             TacticalCombatSnapshot snapshot = MultiplayerTacticalSnapshotCodec.Decode(
                 packet.Payload
             );
-            snapshot.Effects = Notices(41);
+            snapshot.Effects = Notices("TaskForce8BeginningManeuver");
 
             peers.Guest.Receive(
                 new MultiplayerPacket(
@@ -813,12 +813,11 @@ namespace Rebellion.Tests.Multiplayer.Tactical
         /// </summary>
         /// <param name="messages">The notification identifiers in publication order.</param>
         /// <returns>A detached typed presentation batch.</returns>
-        private static TacticalCombatEvent[] Notices(params int[] messages) =>
-            messages
-                .Select(message => new TacticalCombatEvent
+        private static TacticalCombatEvent[] Notices(params string[] cues) =>
+            cues.Select(cue => new TacticalCombatEvent
                 {
                     Kind = TacticalCombatEventKind.Notification,
-                    MessageID = message,
+                    CueName = cue,
                 })
                 .ToArray();
 
@@ -927,7 +926,7 @@ namespace Rebellion.Tests.Multiplayer.Tactical
                     {
                         Effects.AddRange(effects);
                         foreach (TacticalCombatEvent effect in effects)
-                            PresentationOrder.Add($"effect:{effect.MessageID}");
+                            PresentationOrder.Add($"effect:{effect.CueName}");
                     },
                     () => GuestMovieID,
                     _ =>

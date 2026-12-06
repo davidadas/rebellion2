@@ -310,7 +310,7 @@ public static class ContentXmlOverrides
             MergeMovementCollisionShapes(target, source);
         else if (type == typeof(ShieldGenerator))
             MergeShieldCoverage(target, source);
-        else if (type == typeof(TacticalCombatEffectDefinition))
+        else if (type == typeof(CombatEffect) || type == typeof(TacticalCombatEffectDefinition))
             MergeEffectSource(target, source);
 
         foreach (XName name in RemovedAttributes(source))
@@ -432,15 +432,12 @@ public static class ContentXmlOverrides
     /// <param name="source">The authored effect override.</param>
     private static void MergeEffectSource(XElement target, XElement source)
     {
-        bool hasModel = HasAuthoredMember(source, nameof(TacticalCombatEffectDefinition.ModelPath));
-        bool hasFrames = HasAuthoredMember(
-            source,
-            nameof(TacticalCombatEffectDefinition.FramePaths)
-        );
+        bool hasModel = HasAuthoredMember(source, nameof(CombatEffect.ModelPath));
+        bool hasFrames = HasAuthoredMember(source, nameof(CombatEffect.FramePaths));
         if (hasModel && !hasFrames)
-            target.Element(nameof(TacticalCombatEffectDefinition.FramePaths))?.Remove();
+            target.Element(nameof(CombatEffect.FramePaths))?.Remove();
         else if (hasFrames && !hasModel)
-            target.Element(nameof(TacticalCombatEffectDefinition.ModelPath))?.Remove();
+            target.Element(nameof(CombatEffect.ModelPath))?.Remove();
     }
 
     /// <summary>

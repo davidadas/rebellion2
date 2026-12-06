@@ -15,6 +15,7 @@ using Rebellion.Multiplayer.Tactical;
 using Rebellion.SceneGraph;
 using Rebellion.Tactical;
 using Rebellion.UI;
+using Rebellion.UI.SceneUI.TacticalCombat;
 using Rebellion.Util.Random;
 using Encoding = global::System.Text.Encoding;
 using JsonUtility = global::UnityEngine.JsonUtility;
@@ -272,24 +273,24 @@ namespace Rebellion.Tests.Multiplayer.Tactical
             using PeerPair peers = new("FNALL1", station: true);
             peers.StartDay();
             peers.Begin(MultiplayerRole.Host);
-            List<int> messages = new();
-            peers.HostDriver.Session.Audio.NotificationRequested += (message, _) =>
-                messages.Add(message);
-            for (int frame = 0; frame < 100 && !messages.Contains(32); frame++)
+            _ = TacticalCombatBriefingSequence.Attach(peers.HostDriver.Session);
+            List<string> messages = new();
+            peers.HostDriver.Session.Audio.CueRequested += (message, _, _) => messages.Add(message);
+            for (int frame = 0; frame < 100 && !messages.Contains("FleetReady"); frame++)
                 peers.Step(0.1f);
-            Assert.Contains(32, messages);
+            Assert.Contains("FleetReady", messages);
             peers.AdvanceViews(0.1f);
             Assert.IsTrue(
                 peers.ToGuest.Any(packet => packet.Type == MultiplayerMessageType.TacticalSnapshot)
             );
             for (int frame = 0; frame < 70; frame++)
                 peers.AdvanceViews(0.1f);
-            Assert.Contains(144, messages);
+            Assert.Contains("DeathStarApproaching", messages);
 
             peers.Flush();
             peers.HostDriver.Advance(0);
 
-            Assert.Contains(144, messages);
+            Assert.Contains("DeathStarApproaching", messages);
             Assert.IsNull(peers.Host.Failure);
         }
 

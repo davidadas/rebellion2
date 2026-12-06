@@ -108,21 +108,46 @@ namespace Rebellion.Tests.Tactical
             CollectionAssert.AreEqual(new[] { "movie", "None" }, requests);
         }
 
-        [TestCase(0, 313, 314, 315)]
-        [TestCase(1, 301, 302, 303)]
-        [TestCase(2, 305, 306, 307)]
-        [TestCase(3, 309, 310, 311)]
-        [TestCase(4, 309, 310, 311)]
+        [TestCase(
+            0,
+            "RedGroupDeathStarAttackApproach",
+            "RedGroupDeathStarAttackCommencing",
+            "RedGroupDeathStarAttackFailed"
+        )]
+        [TestCase(
+            1,
+            "BlueGroupDeathStarAttackApproach",
+            "BlueGroupDeathStarAttackCommencing",
+            "BlueGroupDeathStarAttackFailed"
+        )]
+        [TestCase(
+            2,
+            "GreenGroupDeathStarAttackApproach",
+            "GreenGroupDeathStarAttackCommencing",
+            "GreenGroupDeathStarAttackFailed"
+        )]
+        [TestCase(
+            3,
+            "GoldGroupDeathStarAttackApproach",
+            "GoldGroupDeathStarAttackCommencing",
+            "GoldGroupDeathStarAttackFailed"
+        )]
+        [TestCase(
+            4,
+            "GoldGroupDeathStarAttackApproach",
+            "GoldGroupDeathStarAttackCommencing",
+            "GoldGroupDeathStarAttackFailed"
+        )]
         public void ApplyState_AllianceAttackLifecycle_AnnouncesRetainedCategoryBeforeMovie(
             int category,
-            int approach,
-            int start,
-            int failure
+            string approach,
+            string start,
+            string failure
         )
         {
             TacticalCombatAttackRun run = CreateRun(1, fighterCategory: category);
-            List<int> messages = new();
-            run.NotificationRequested += messages.Add;
+            List<string> messages = new();
+            run.VoiceRequested += (cue, _) => messages.Add(cue);
             run.MovieRequested += _ =>
                 CollectionAssert.AreEqual(new[] { approach, start, failure }, messages);
 
@@ -138,8 +163,8 @@ namespace Rebellion.Tests.Tactical
         public void Advance_EmpireAttack_AnnouncesApproachAndStartWithoutTimedProgressCues()
         {
             TacticalCombatAttackRun run = CreateRun(1, playerFactionIndex: 1);
-            List<int> messages = new();
-            run.NotificationRequested += messages.Add;
+            List<string> messages = new();
+            run.VoiceRequested += (cue, _) => messages.Add(cue);
             run.Advance(0);
             run.ApplyState(TacticalCombatAttackRunState.Starting);
 
@@ -147,7 +172,10 @@ namespace Rebellion.Tests.Tactical
                 run.Advance(12000);
             run.ApplyState(TacticalCombatAttackRunState.Failed);
 
-            CollectionAssert.AreEqual(new[] { 277, 285 }, messages);
+            CollectionAssert.AreEqual(
+                new[] { "DeathStarUnderAttack", "DeathStarAttackContinuing" },
+                messages
+            );
         }
 
         [Test]
@@ -156,13 +184,25 @@ namespace Rebellion.Tests.Tactical
             TacticalCombatAttackRun run = CreateRun(1);
             run.ApplyState(TacticalCombatAttackRunState.Starting);
             Assert.AreEqual(TacticalCombatAttackRunState.Succeeding, run.State);
-            List<int> messages = new();
-            run.NotificationRequested += messages.Add;
+            List<string> messages = new();
+            run.VoiceRequested += (cue, _) => messages.Add(cue);
 
             for (int tick = 0; tick < 10; tick++)
                 run.Advance(12000);
 
-            CollectionAssert.AreEqual(new[] { 286, 287, 288, 296, 289, 290, 297 }, messages);
+            CollectionAssert.AreEqual(
+                new[]
+                {
+                    "AttackRunAllWingsReportIn",
+                    "AttackRunAttackSpeed",
+                    "AttackRunStayLow",
+                    "AttackRunExhaustPortNotVisible",
+                    "AttackRunExhaustPortLocked",
+                    "AttackRunSwitchToTargetingComputer",
+                    "AttackRunTargetingComputerLocked",
+                },
+                messages
+            );
         }
 
         [Test]
@@ -182,13 +222,25 @@ namespace Rebellion.Tests.Tactical
             Assert.AreEqual(3, random.DrawCount);
             Assert.AreEqual(88, hullAtSelection);
             Assert.AreEqual(96, run.Group.Members[0].Hull);
-            List<int> messages = new();
-            run.NotificationRequested += messages.Add;
+            List<string> messages = new();
+            run.VoiceRequested += (cue, _) => messages.Add(cue);
 
             for (int tick = 0; tick < 10; tick++)
                 run.Advance(12000);
 
-            CollectionAssert.AreEqual(new[] { 286, 291, 292, 293, 298, 299, 294 }, messages);
+            CollectionAssert.AreEqual(
+                new[]
+                {
+                    "AttackRunAllWingsReportIn",
+                    "AttackRunWatchYourBack",
+                    "AttackRunStabilizeRearDeflectors",
+                    "AttackRunEnemyOnYourTail",
+                    "AttackRunCannotShakePursuer",
+                    "AttackRunCannotManeuver",
+                    "AttackRunStayOnTarget",
+                },
+                messages
+            );
         }
 
         [Test]
@@ -202,14 +254,25 @@ namespace Rebellion.Tests.Tactical
             );
             run.ApplyState(TacticalCombatAttackRunState.Starting);
             Assert.AreEqual(TacticalCombatAttackRunState.Failing, run.State);
-            List<int> messages = new();
-            run.NotificationRequested += messages.Add;
+            List<string> messages = new();
+            run.VoiceRequested += (cue, _) => messages.Add(cue);
 
             for (int tick = 0; tick < 10; tick++)
                 run.Advance(12000);
 
             CollectionAssert.AreEqual(
-                new[] { 286, 291, 292, 293, 298, 299, 294, 300, 295 },
+                new[]
+                {
+                    "AttackRunAllWingsReportIn",
+                    "AttackRunWatchYourBack",
+                    "AttackRunStabilizeRearDeflectors",
+                    "AttackRunEnemyOnYourTail",
+                    "AttackRunCannotShakePursuer",
+                    "AttackRunCannotManeuver",
+                    "AttackRunStayOnTarget",
+                    "AttackRunPilotHit",
+                    "AttackRunEject",
+                },
                 messages
             );
         }
@@ -219,8 +282,8 @@ namespace Rebellion.Tests.Tactical
         {
             TacticalCombatAttackRun run = CreateRun(1);
             run.ApplyState(TacticalCombatAttackRunState.Starting);
-            List<int> messages = new();
-            run.NotificationRequested += messages.Add;
+            List<string> messages = new();
+            run.VoiceRequested += (cue, _) => messages.Add(cue);
 
             run.Advance(0);
             run.Advance(0);
@@ -228,7 +291,10 @@ namespace Rebellion.Tests.Tactical
             run.Advance(0);
             run.Advance(0);
 
-            CollectionAssert.AreEqual(new[] { 286, 287 }, messages);
+            CollectionAssert.AreEqual(
+                new[] { "AttackRunAllWingsReportIn", "AttackRunAttackSpeed" },
+                messages
+            );
         }
 
         /// <summary>

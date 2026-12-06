@@ -11,6 +11,7 @@ using Rebellion.Multiplayer;
 using Rebellion.Multiplayer.Tactical;
 using Rebellion.Tactical;
 using Rebellion.Tactical.Synchronization;
+using CueKind = Rebellion.Game.Combat.ActiveBattle.NotificationKind;
 using Encoding = global::System.Text.Encoding;
 using JsonUtility = global::UnityEngine.JsonUtility;
 
@@ -92,9 +93,17 @@ namespace Rebellion.Tests.Multiplayer.Tactical
                 {
                     TacticalCombatEvent effect = CreateEffect();
                     effect.Kind = kind;
-                    if (kind == TacticalCombatEventKind.WeaponSound)
-                        effect.SoundName = "bow-laser";
-                    if (kind == TacticalCombatEventKind.Shot)
+                    if (kind == TacticalCombatEventKind.Notification)
+                    {
+                        effect.CueName = "RedGroupDeathStarAttackApproach";
+                        effect.CueKind = CueKind.AttackRunVoice;
+                    }
+                    if (
+                        kind
+                        is TacticalCombatEventKind.Shot
+                            or TacticalCombatEventKind.WeaponSound
+                            or TacticalCombatEventKind.Impact
+                    )
                     {
                         effect.FiringArc = TacticalWeaponArc.Port;
                         effect.HardpointIndex = 4;
@@ -447,7 +456,6 @@ namespace Rebellion.Tests.Multiplayer.Tactical
                 Impact = (TacticalCombatImpactKind)5,
                 Strength = 6.125f,
                 Enabled = false,
-                MessageID = 8,
                 MovieID = 9,
                 HasRecipient = true,
                 Recipient = (CombatSide)11,

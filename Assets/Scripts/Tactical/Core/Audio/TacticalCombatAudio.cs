@@ -5,6 +5,7 @@ using Rebellion.Content;
 using Rebellion.Game.Combat;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Util.Random;
+using CueKind = Rebellion.Game.Combat.ActiveBattle.NotificationKind;
 using Stopwatch = global::System.Diagnostics.Stopwatch;
 
 namespace Rebellion.Tactical
@@ -16,10 +17,14 @@ namespace Rebellion.Tactical
     public sealed class TacticalCombatAudio : IDisposable
     {
         private bool _playbackAvailable = true;
-        public event Action<int, bool> NotificationRequested;
-        internal event Action<string> SoundRequested;
+        internal event Action<string, CueKind, bool> CueRequested;
+        internal event Action<
+            TacticalCombatShot,
+            int,
+            TacticalCombatImpactKind
+        > WeaponSoundRequested;
         internal TacticalCombatNotifications Notifications { get; }
-        public IReadOnlyList<string> ClipPaths { get; }
+        private readonly IReadOnlyList<string> _themeClipPaths;
         public Func<string, bool, ITacticalCombatNotificationPlayback> Playback { get; set; }
 
         /// <summary>
@@ -33,200 +38,132 @@ namespace Rebellion.Tactical
             : TacticalCombatSound.LargeExplosion;
 
         /// <summary>
-        /// Selects the original discharge cue for a weapon without an authored sound.
-        /// </summary>
-        /// <param name="shot">The requested discharge.</param>
-        /// <param name="factionIndex">The firing side's encounter index.</param>
-        /// <returns>The cue requested when the discharge is applied.</returns>
-        private static TacticalCombatSound GetDefaultFiringSound(
-            TacticalCombatShot shot,
-            int factionIndex
-        ) =>
-            shot.Weapon switch
-            {
-                HardpointWeaponType.LaserCannon when shot.Source.IsFighter => factionIndex == 0
-                    ? TacticalCombatSound.AllianceFighterLaser
-                    : TacticalCombatSound.EmpireFighterLaser,
-                HardpointWeaponType.LaserCannon => TacticalCombatSound.CapitalLaser,
-                HardpointWeaponType.IonCannon => shot.Source.IsFighter
-                    ? TacticalCombatSound.FighterIon
-                    : TacticalCombatSound.CapitalIon,
-                _ => TacticalCombatSound.HeavyWeapon,
-            };
-
-        /// <summary>
-        /// Selects the impact sound family before any resulting component-damage roll.
-        /// </summary>
-        /// <param name="weapon">The impacting weapon.</param>
-        /// <param name="hull">Whether the impact passed through the shields.</param>
-        /// <returns>The sound associated with this impact.</returns>
-        internal static TacticalCombatSound GetImpactSound(HardpointWeaponType weapon, bool hull) =>
-            weapon switch
-            {
-                HardpointWeaponType.LaserCannon => hull
-                    ? TacticalCombatSound.LaserHullHit
-                    : TacticalCombatSound.LaserShieldHit,
-                HardpointWeaponType.IonCannon => hull
-                    ? TacticalCombatSound.IonHullHit
-                    : TacticalCombatSound.IonShieldHit,
-                _ => hull ? TacticalCombatSound.HeavyHullHit : TacticalCombatSound.HeavyShieldHit,
-            };
-
-        /// <summary>
         /// Captures sound and selected-faction notification banks on the shared battle random stream.
         /// </summary>
-        /// <param name="cues">The shared and selected faction's battle cues.</param>
+        /// <param name="sounds">Shared sound effects and any faction overrides.</param>
+        /// <param name="voices">The selected faction's voice lines.</param>
         /// <param name="random">The shared battle random-number stream.</param>
         /// <param name="isPaused">Whether the tactical simulation is currently paused.</param>
         /// <param name="clock">An optional unscaled millisecond clock for replay.</param>
         internal TacticalCombatAudio(
-            IReadOnlyList<TacticalCombatCue> cues,
+            IEnumerable<TacticalCombatCue> sounds,
+            IEnumerable<TacticalCombatCue> voices,
             IRandomNumberProvider random,
             Func<bool> isPaused = null,
             Func<uint> clock = null
         )
         {
             Notifications = new TacticalCombatNotifications(
-                cues,
+                sounds,
+                voices,
                 random,
                 clock ?? CreatePresentationClock(),
                 isPaused ?? (() => false),
                 Play
             );
-            ClipPaths = Array.AsReadOnly(cues.SelectMany(cue => cue.Variants).ToArray());
+            _themeClipPaths = Array.AsReadOnly(
+                sounds.Concat(voices).SelectMany(cue => cue.Variants).ToArray()
+            );
         }
 
         /// <summary>
-        /// Queues the sounds named by the installed mounts contributing to this discharge.
+        /// Collects the theme and installed weapon clips used by the battle view.
         /// </summary>
-        /// <param name="shot">The discharged weapon lane and its battery.</param>
-        /// <param name="factionIndex">The firing faction used for a default sound.</param>
-        internal void EnqueueFiringSound(TacticalCombatShot shot, int factionIndex)
-        {
-            if (!EnqueueWeaponSounds(shot, weapon => weapon.FiringSound))
-                Enqueue(GetDefaultFiringSound(shot, factionIndex));
-        }
+        internal IEnumerable<string> GetClipPaths(IEnumerable<WeaponData> weapons) =>
+            _themeClipPaths.Concat(
+                weapons.SelectMany(weapon =>
+                    (weapon.FiringSoundPaths ?? Enumerable.Empty<string>())
+                        .Concat(
+                            weapon.Projectile?.ShieldImpactSoundPaths ?? Enumerable.Empty<string>()
+                        )
+                        .Concat(
+                            weapon.Projectile?.HullImpactSoundPaths ?? Enumerable.Empty<string>()
+                        )
+                )
+            );
 
         /// <summary>
-        /// Resolves authored projectile audio for each impact cue in this attack.
+        /// Plays each distinct set of clips once for the mounts contributing to a volley.
         /// </summary>
-        /// <param name="shot">The attack reaching its selected target.</param>
-        /// <param name="cue">The default impact or destruction cue.</param>
-        internal void EnqueueImpactSound(TacticalCombatShot shot, TacticalCombatSound cue)
-        {
-            Func<WeaponData, string> getSound = cue switch
-            {
-                TacticalCombatSound.HeavyShieldHit
-                or TacticalCombatSound.LaserShieldHit
-                or TacticalCombatSound.IonShieldHit => weapon =>
-                    weapon.Projectile?.ShieldImpactSound,
-                TacticalCombatSound.HeavyHullHit
-                or TacticalCombatSound.LaserHullHit
-                or TacticalCombatSound.IonHullHit => weapon => weapon.Projectile?.HullImpactSound,
-                _ => null,
-            };
-            if (getSound == null || !EnqueueWeaponSounds(shot, getSound, cue))
-                Enqueue(cue);
-        }
-
-        /// <summary>
-        /// Queues the distinct sound names attached to the participating weapons or projectiles.
-        /// </summary>
-        /// <param name="shot">The attack identifying the battery and weapon type.</param>
-        /// <param name="getSound">Selects the sound attached to a participating weapon.</param>
-        /// <param name="defaultSound">The simulation's typed cue for this event, if any.</param>
-        /// <returns>Whether any sound is explicitly authored.</returns>
-        private bool EnqueueWeaponSounds(
+        internal void EnqueueWeaponSounds(
             TacticalCombatShot shot,
-            Func<WeaponData, string> getSound,
-            TacticalCombatSound? defaultSound = null
+            TacticalCombatImpactKind impact = TacticalCombatImpactKind.None
         )
         {
-            if (shot.Mount is { UsesTimedFire: true, Weapon: { } installed })
+            if (shot.HardpointIndex is int mountedIndex && shot.IsTimedFire)
             {
-                string name = getSound(installed);
-                if (string.IsNullOrWhiteSpace(name))
-                    return false;
-                EnqueueWeaponSound(name.Trim(), defaultSound);
-                return true;
+                if (GetWeaponSoundPaths(shot.MountedWeapon, impact) is { Count: > 0 } clips)
+                    Queue(mountedIndex, clips);
+                return;
             }
-            string firstSound = null;
-            HashSet<string> additionalSounds = null;
-            for (int index = 0; index < shot.BatteryHardpoints.Count; index++)
-            {
-                WeaponData weapon = shot.GetParticipatingWeapon(index);
-                if (weapon == null)
-                    continue;
 
-                string name = getSound(weapon);
-                if (string.IsNullOrWhiteSpace(name))
-                    continue;
-                name = name.Trim();
-                if (firstSound == null)
-                    firstSound = name;
-                else if (
-                    name == firstSound
-                    || !(additionalSounds ??= new(StringComparer.Ordinal)).Add(name)
+            List<string> first = null;
+            List<List<string>> others = null;
+            int mountCount = shot.BatteryHardpoints.Count;
+            for (int index = 0; index < mountCount; index++)
+            {
+                if (
+                    GetWeaponSoundPaths(shot.GetParticipatingWeapon(index), impact)
+                    is not { Count: > 0 } clips
                 )
                     continue;
-                EnqueueWeaponSound(name, defaultSound);
+                if (first == null)
+                    first = clips;
+                else
+                {
+                    if (
+                        first.SequenceEqual(clips)
+                        || others?.Exists(other => other.SequenceEqual(clips)) == true
+                    )
+                        continue;
+                    (others ??= new()).Add(clips);
+                }
+                Queue(index, clips);
             }
 
-            return firstSound != null;
-        }
-
-        /// <summary>
-        /// Queues a weapon's sound using its playback slot when it matches the event's default.
-        /// </summary>
-        /// <param name="name">The sound selected by the weapon or projectile.</param>
-        /// <param name="defaultSound">The typed cue for the event, when supplied.</param>
-        private void EnqueueWeaponSound(string name, TacticalCombatSound? defaultSound)
-        {
-            if (defaultSound.HasValue && name == defaultSound.Value.ToString())
-                Enqueue(defaultSound.Value);
-            else
-                EnqueueSound(name);
-        }
-
-        /// <summary>
-        /// Requests a named effect from the shared sound bank.
-        /// </summary>
-        /// <param name="name">The authored sound name.</param>
-        internal void EnqueueSound(string name)
-        {
-            if (Notifications.HasSound(name))
+            void Queue(int index, List<string> clips)
             {
-                SoundRequested?.Invoke(name);
-                Notifications.EnqueueSound(name);
+                WeaponSoundRequested?.Invoke(shot, index, impact);
+                Notifications.EnqueueClips(clips);
             }
-            else if (
-                Enum.TryParse(name, out TacticalCombatSound legacy)
-                && legacy.ToString() == name
-            )
+        }
+
+        internal void EnqueueWeaponSound(WeaponData weapon, TacticalCombatImpactKind impact) =>
+            Notifications.EnqueueClips(GetWeaponSoundPaths(weapon, impact));
+
+        private static List<string> GetWeaponSoundPaths(
+            WeaponData weapon,
+            TacticalCombatImpactKind impact
+        ) =>
+            impact switch
             {
-                Enqueue(legacy);
-            }
+                TacticalCombatImpactKind.None => weapon?.FiringSoundPaths,
+                TacticalCombatImpactKind.Shield => weapon?.Projectile?.ShieldImpactSoundPaths,
+                TacticalCombatImpactKind.Hull => weapon?.Projectile?.HullImpactSoundPaths,
+                _ => null,
+            };
+
+        internal uint Enqueue(TacticalCombatSound sound, bool loop = false) =>
+            EnqueueCue(sound.ToString(), loop: loop);
+
+        internal uint EnqueueCue(string name, CueKind kind = CueKind.Sound, bool loop = false)
+        {
+            CueRequested?.Invoke(name, kind, loop);
+            return Notifications.Enqueue(name, kind, loop);
         }
 
-        /// <summary>
-        /// Requests an authored typed combat sound as a one-shot notification.
-        /// </summary>
-        /// <param name="sound">The weapon or unit event requesting sound.</param>
-        public void Enqueue(TacticalCombatSound sound)
+        internal static string GetGroupVoiceCue(string cue, int category, bool fighterGroup)
         {
-            EnqueueNotification((int)sound);
-        }
-
-        /// <summary>
-        /// Requests an authored notification through the selected content bank's shared scheduler.
-        /// </summary>
-        /// <param name="messageID">The addressed notification.</param>
-        /// <param name="loop">Whether playback repeats until its queue handle is stopped.</param>
-        /// <returns>The queue handle, or zero when the selected content bank omits this message.</returns>
-        public uint EnqueueNotification(int messageID, bool loop = false)
-        {
-            NotificationRequested?.Invoke(messageID, loop);
-            return Notifications.HasMessage(messageID) ? Notifications.Enqueue(messageID, loop) : 0;
+            if (!fighterGroup)
+                return $"TaskForce{category + 1}{cue}";
+            string color = category switch
+            {
+                0 => "Red",
+                1 => "Blue",
+                2 => "Green",
+                _ => "Gold",
+            };
+            return $"{color}Group{cue}";
         }
 
         /// <summary>

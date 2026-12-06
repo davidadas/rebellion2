@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Rebellion.Content;
@@ -171,7 +172,16 @@ namespace Rebellion.Tactical.Rendering
                     : Array.Empty<TacticalCombatEffectDefinition>(),
                 assets,
                 GetPresentationPosition,
-                GetCloseUpPrimary
+                GetCloseUpPrimary,
+                _showPyro
+                    ? session.InstalledWeapons.SelectMany(weapon =>
+                        new[]
+                        {
+                            weapon.Projectile?.ShieldImpactEffect,
+                            weapon.Projectile?.HullImpactEffect,
+                        }
+                    )
+                    : Enumerable.Empty<CombatEffect>()
             );
             await _impacts.PrepareModelsAsync(models, cancellationToken);
             _session.TractorSourcesChanged += HandleTractorSourcesChanged;

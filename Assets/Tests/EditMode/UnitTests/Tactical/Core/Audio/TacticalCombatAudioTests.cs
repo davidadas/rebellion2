@@ -9,6 +9,7 @@ using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.Tactical;
 using Rebellion.Util.Random;
+using CueKind = Rebellion.Game.Combat.ActiveBattle.NotificationKind;
 
 namespace Rebellion.Tests.Tactical.Audio
 {
@@ -30,15 +31,17 @@ namespace Rebellion.Tests.Tactical.Audio
             };
             using TacticalCombatAudio before = new(
                 new[] { bow, stern },
+                Array.Empty<TacticalCombatCue>(),
                 new SystemRandomProvider(42)
             );
             before.Playback = (_, loop) => new Playback(100, loop, () => 0);
-            before.EnqueueSound(bow.Name);
+            before.EnqueueCue(bow.Name);
             string xml = SerializationHelper.Serialize(before.Notifications.CaptureState());
-            Assert.That(xml, Does.Contain("<SoundName>bow-gun</SoundName>"));
+            Assert.That(xml, Does.Contain("<CueName>bow-gun</CueName>"));
 
             using TacticalCombatAudio after = new(
                 new[] { stern, bow },
+                Array.Empty<TacticalCombatCue>(),
                 new SystemRandomProvider(42)
             );
             List<string> played = new();
@@ -62,8 +65,8 @@ namespace Rebellion.Tests.Tactical.Audio
             CapitalShip ship = TacticalTestData.CreateCapital("ship");
             Hardpoint mount = ship.GetHardpoints().Find(item => item.FacingDegrees == 0);
             mount.GroupID = grouped ? "forward" : null;
-            mount.Weapon.Projectile.ShieldImpactSound = "shield-ping";
-            mount.Weapon.Projectile.HullImpactSound = "armor-crunch";
+            mount.Weapon.Projectile.ShieldImpactSoundPaths = new() { "shield-clip" };
+            mount.Weapon.Projectile.HullImpactSoundPaths = new() { "hull-clip" };
             CombatUnit source = TacticalCombatDeployment.CreateUnit(ship, CombatSide.Attacker, 1);
             TacticalCombatShot shot = new(
                 source,
@@ -74,19 +77,8 @@ namespace Rebellion.Tests.Tactical.Audio
                 hardpointIndex: grouped ? null : 0
             );
             using TacticalCombatAudio audio = new(
-                new TacticalCombatCue[]
-                {
-                    new()
-                    {
-                        Name = "shield-ping",
-                        Variants = new() { "shield-clip" },
-                    },
-                    new()
-                    {
-                        Name = "armor-crunch",
-                        Variants = new() { "hull-clip" },
-                    },
-                },
+                Array.Empty<TacticalCombatCue>(),
+                Array.Empty<TacticalCombatCue>(),
                 new SystemRandomProvider(42)
             );
             List<string> played = new();
@@ -96,8 +88,8 @@ namespace Rebellion.Tests.Tactical.Audio
                 return null;
             };
 
-            audio.EnqueueImpactSound(shot, TacticalCombatSound.HeavyShieldHit);
-            audio.EnqueueImpactSound(shot, TacticalCombatSound.HeavyHullHit);
+            audio.EnqueueWeaponSounds(shot, TacticalCombatImpactKind.Shield);
+            audio.EnqueueWeaponSounds(shot, TacticalCombatImpactKind.Hull);
 
             CollectionAssert.AreEqual(new[] { "shield-clip", "hull-clip" }, played);
         }
@@ -107,7 +99,7 @@ namespace Rebellion.Tests.Tactical.Audio
         {
             SystemRandomProvider random = new(42);
             Harness harness = new(random, 1, 100);
-            harness.Audio.Enqueue(TacticalCombatSound.CapitalLaser);
+            harness.Audio.Enqueue(TacticalCombatSound.TargetLocked);
             Assert.AreEqual(0, random.CallCount);
         }
 
@@ -117,7 +109,7 @@ namespace Rebellion.Tests.Tactical.Audio
             SystemRandomProvider random = new(42);
             Harness harness = new(random, 4, 100);
             for (int index = 0; index < 6; index++)
-                harness.Audio.Enqueue(TacticalCombatSound.CapitalLaser);
+                harness.Audio.Enqueue(TacticalCombatSound.TargetLocked);
             Assert.AreEqual(5, harness.Playbacks.Count);
             Assert.AreEqual(6, random.CallCount);
         }
@@ -128,7 +120,7 @@ namespace Rebellion.Tests.Tactical.Audio
             SystemRandomProvider random = new(42);
             Harness harness = new(random, 4, 100);
             for (int index = 0; index < 6; index++)
-                harness.Audio.Enqueue(TacticalCombatSound.CapitalLaser);
+                harness.Audio.Enqueue(TacticalCombatSound.TargetLocked);
             harness.Now = 100;
             harness.Audio.Update();
             Assert.AreEqual(6, harness.Playbacks.Count);
@@ -141,7 +133,7 @@ namespace Rebellion.Tests.Tactical.Audio
             SystemRandomProvider random = new(42);
             Harness harness = new(random, 4, 1000);
             for (int index = 0; index < 6; index++)
-                harness.Audio.Enqueue(TacticalCombatSound.CapitalLaser);
+                harness.Audio.Enqueue(TacticalCombatSound.TargetLocked);
             harness.Now = 226;
             harness.Audio.Update();
             harness.Now = 1000;
@@ -170,23 +162,18 @@ namespace Rebellion.Tests.Tactical.Audio
                 selected = clip;
                 return null;
             };
-            harness.Audio.Enqueue(TacticalCombatSound.CapitalLaser);
+            harness.Audio.Enqueue(TacticalCombatSound.TargetLocked);
             Assert.IsNotNull(selected);
             StringAssert.StartsWith("clip-", selected);
         }
 
-        [TestCase(TacticalCombatSound.HeavyHullHit, 17)]
-        [TestCase(TacticalCombatSound.LaserHullHit, 18)]
-        [TestCase(TacticalCombatSound.IonHullHit, 19)]
-        [TestCase(TacticalCombatSound.Superlaser, 20)]
-        [TestCase(TacticalCombatSound.FighterLaunch, 27)]
-        public void Enqueue_TypedSound_SelectsItsAddressedNotification(
-            TacticalCombatSound sound,
-            int messageID
-        )
+        [TestCase(TacticalCombatSound.Superlaser)]
+        [TestCase(TacticalCombatSound.FighterLaunch)]
+        public void Enqueue_TypedSound_SelectsItsAddressedNotification(TacticalCombatSound sound)
         {
             TacticalCombatAudio audio = new(
-                new[] { CreateMessage(messageID, "addressed") },
+                new[] { CreateCue(sound.ToString(), "addressed") },
+                Array.Empty<TacticalCombatCue>(),
                 new SystemRandomProvider(42)
             );
             string selected = null;
@@ -236,7 +223,8 @@ namespace Rebellion.Tests.Tactical.Audio
                 },
             };
             using TacticalCombatAudio audio = new(
-                themes.GetCombatCues("FNEMP1", 1),
+                themes.GetCombatSounds("FNEMP1"),
+                themes.GetCombatVoices("FNEMP1"),
                 new SystemRandomProvider(42)
             );
             string selected = null;
@@ -245,9 +233,7 @@ namespace Rebellion.Tests.Tactical.Audio
                 selected = clip;
                 return null;
             };
-            audio.Notifications.Enqueue(32);
-            Assert.IsNull(selected);
-            audio.Notifications.Enqueue(154);
+            audio.EnqueueCue("FleetReady", CueKind.Voice);
             Assert.AreEqual("empire", selected);
         }
 
@@ -255,7 +241,8 @@ namespace Rebellion.Tests.Tactical.Audio
         public void Update_PlaybackUnavailable_DoesNotReserveSyntheticDuration()
         {
             TacticalCombatAudio audio = new(
-                new[] { CreateMessage(32, "voice") },
+                Array.Empty<TacticalCombatCue>(),
+                new[] { CreateCue("FleetReady", "voice") },
                 new SystemRandomProvider(42)
             );
             int requested = 0;
@@ -264,8 +251,8 @@ namespace Rebellion.Tests.Tactical.Audio
                 requested++;
                 return null;
             };
-            audio.Notifications.Enqueue(32);
-            audio.Notifications.Enqueue(32);
+            audio.EnqueueCue("FleetReady", CueKind.Voice);
+            audio.EnqueueCue("FleetReady", CueKind.Voice);
             Assert.AreEqual(2, requested);
         }
 
@@ -273,7 +260,7 @@ namespace Rebellion.Tests.Tactical.Audio
         public void SetPlaybackAvailable_Unavailable_StopsOwnedSoundBeforeStatusSweep()
         {
             Harness harness = new(new SystemRandomProvider(42), 1, 1000);
-            uint queueID = harness.Audio.EnqueueNotification(0);
+            uint queueID = harness.Audio.Enqueue(TacticalCombatSound.TargetLocked);
 
             harness.Audio.SetPlaybackAvailable(false);
 
@@ -287,14 +274,14 @@ namespace Rebellion.Tests.Tactical.Audio
         public void SetPlaybackAvailable_Returning_DoesNotResumeReleasedSound()
         {
             Harness harness = new(new SystemRandomProvider(42), 1, 1000);
-            harness.Audio.Enqueue(TacticalCombatSound.CapitalLaser);
+            harness.Audio.Enqueue(TacticalCombatSound.TargetLocked);
             harness.Audio.SetPlaybackAvailable(false);
 
             harness.Audio.SetPlaybackAvailable(true);
 
             Assert.AreEqual(1, harness.Playbacks.Count);
             Assert.IsFalse(harness.Playbacks[0].IsPlaying);
-            harness.Audio.Enqueue(TacticalCombatSound.CapitalLaser);
+            harness.Audio.Enqueue(TacticalCombatSound.TargetLocked);
             Assert.AreEqual(2, harness.Playbacks.Count);
             Assert.IsTrue(harness.Playbacks[1].IsPlaying);
         }
@@ -306,7 +293,7 @@ namespace Rebellion.Tests.Tactical.Audio
             Harness harness = new(random, 4, 1000);
             harness.Audio.SetPlaybackAvailable(false);
 
-            uint queueID = harness.Audio.EnqueueNotification(0);
+            uint queueID = harness.Audio.Enqueue(TacticalCombatSound.TargetLocked);
 
             Assert.AreEqual(1, random.CallCount);
             Assert.IsEmpty(harness.Playbacks);
@@ -320,7 +307,7 @@ namespace Rebellion.Tests.Tactical.Audio
         {
             Harness harness = new(new SystemRandomProvider(42), 1, 1000);
             for (int index = 0; index < 6; index++)
-                harness.Audio.Enqueue(TacticalCombatSound.CapitalLaser);
+                harness.Audio.Enqueue(TacticalCombatSound.TargetLocked);
             harness.Audio.SetPlaybackAvailable(false);
 
             harness.Audio.SetPlaybackAvailable(true);
@@ -345,15 +332,15 @@ namespace Rebellion.Tests.Tactical.Audio
         }
 
         /// <summary>
-        /// Creates a numbered cue with one clip.
+        /// Creates a named cue with one clip.
         /// </summary>
-        /// <param name="messageID">The addressed message.</param>
+        /// <param name="name">The cue name.</param>
         /// <param name="path">The synthetic clip address.</param>
         /// <returns>The authored message record.</returns>
-        private static TacticalCombatCue CreateMessage(int messageID, string path) =>
+        private static TacticalCombatCue CreateCue(string name, string path) =>
             new()
             {
-                MessageID = messageID,
+                Name = name,
                 Variants = new() { path },
             };
 
@@ -381,10 +368,11 @@ namespace Rebellion.Tests.Tactical.Audio
                     {
                         new TacticalCombatCue
                         {
-                            MessageID = (int)TacticalCombatSound.CapitalLaser,
+                            Name = nameof(TacticalCombatSound.TargetLocked),
                             Variants = clips,
                         },
                     },
+                    Array.Empty<TacticalCombatCue>(),
                     random,
                     clock: () => Now
                 )

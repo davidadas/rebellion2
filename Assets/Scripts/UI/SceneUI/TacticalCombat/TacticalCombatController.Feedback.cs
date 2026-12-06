@@ -44,8 +44,8 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             CombatUnit unit,
             HardpointWeaponType weapon,
             TacticalCombatImpactKind impact,
-            string effectID
-        ) => _view.Renderer.ShowImpact(unit, weapon, impact, effectID);
+            CombatEffect effect
+        ) => _view.Renderer.ShowImpact(unit, weapon, impact, effect);
 
         /// <summary>
         /// Displays the station's superlaser without changing its queued damage command.

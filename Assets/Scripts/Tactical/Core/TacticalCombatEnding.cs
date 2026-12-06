@@ -137,29 +137,29 @@ namespace Rebellion.Tactical
         /// </summary>
         /// <param name="factionIndex">The authored faction index receiving the notification.</param>
         /// <returns>The authored notification, or null when no terminal cue applies.</returns>
-        public int? GetTerminalNotification(int factionIndex)
+        public string GetTerminalVoice(int factionIndex)
         {
             if (factionIndex == 0)
             {
                 if (_allianceOutlastedEmpire && _empireWithdrew)
-                    return 151;
+                    return "EnemyFleetWithdrawing";
                 if (_allianceWithdrew)
-                    return 150;
+                    return "WithdrawalComplete";
                 if (_allianceOutlastedEmpire)
-                    return 152;
+                    return "EnemyFleetDestroyed";
                 if (_empireOutlastedAlliance)
-                    return 153;
+                    return "FleetDestroyed";
             }
             else
             {
                 if (_empireOutlastedAlliance && _allianceWithdrew)
-                    return 281;
+                    return "EnemyFleetWithdrawing";
                 if (_empireWithdrew)
-                    return 280;
+                    return "WithdrawalComplete";
                 if (_empireOutlastedAlliance)
-                    return 282;
+                    return "EnemyFleetDestroyed";
                 if (_allianceOutlastedEmpire)
-                    return 283;
+                    return "FleetDestroyed";
             }
             return null;
         }

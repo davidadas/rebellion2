@@ -250,15 +250,15 @@ internal static class ContentEditorInspectorLayout
                         or nameof(ProjectileData.EffectDurationSeconds)
                         or nameof(ProjectileData.ColorHex)
                         or nameof(ProjectileData.DamageMultiplierByTarget)
-                        or nameof(ProjectileData.ShieldImpactSound)
-                        or nameof(ProjectileData.HullImpactSound)
+                        or nameof(ProjectileData.ShieldImpactSoundPaths)
+                        or nameof(ProjectileData.HullImpactSoundPaths)
                         or nameof(ProjectileData.ShieldImpactEffect)
                         or nameof(ProjectileData.HullImpactEffect);
 
             return setting?.Name.LocalName
                 is nameof(WeaponData.WeaponType)
                     or nameof(WeaponData.Range)
-                    or nameof(WeaponData.FiringSound)
+                    or nameof(WeaponData.FiringSoundPaths)
                     or nameof(WeaponData.ShotsPerVolley)
                     or nameof(WeaponData.FireIntervalSeconds)
                     or nameof(WeaponData.RandomCooldownSeconds)

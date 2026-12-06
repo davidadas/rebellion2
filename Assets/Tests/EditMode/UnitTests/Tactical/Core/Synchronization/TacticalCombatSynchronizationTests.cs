@@ -548,7 +548,7 @@ namespace Rebellion.Tests.Tactical
                     cue.Kind == TacticalCombatEventKind.Notification
                     && cue.HasRecipient
                     && cue.Recipient == CombatSide.Attacker
-                    && cue.MessageID == 154
+                    && cue.CueName == "FleetReady"
                 )
             );
             Assert.IsTrue(
@@ -556,7 +556,7 @@ namespace Rebellion.Tests.Tactical
                     cue.Kind == TacticalCombatEventKind.Notification
                     && cue.HasRecipient
                     && cue.Recipient == CombatSide.Defender
-                    && cue.MessageID == 32
+                    && cue.CueName == "FleetReady"
                 )
             );
         }
@@ -566,14 +566,13 @@ namespace Rebellion.Tests.Tactical
         {
             TacticalCombatSession authority = CreateAuthority();
             TacticalCombatSession replica = CreateReplica();
-            List<int> requested = new();
-            replica.Audio.NotificationRequested += (message, _) => requested.Add(message);
+            List<string> requested = new();
+            replica.Audio.CueRequested += (message, _, _) => requested.Add(message);
             authority.Advance(50);
 
             ApplyCapturedProjection(replica, authority.CaptureSnapshot(1));
 
-            CollectionAssert.Contains(requested, 32);
-            CollectionAssert.DoesNotContain(requested, 154);
+            CollectionAssert.AreEqual(new[] { "FleetReady" }, requested);
         }
 
         [Test]
@@ -720,7 +719,8 @@ namespace Rebellion.Tests.Tactical
 
             Assert.IsTrue(
                 first.Effects.Any(effect =>
-                    effect.Kind == TacticalCombatEventKind.Notification && effect.MessageID == 315
+                    effect.Kind == TacticalCombatEventKind.Notification
+                    && effect.CueName == "RedGroupDeathStarAttackFailed"
                 )
             );
             Assert.IsEmpty(second.Effects);
@@ -742,9 +742,9 @@ namespace Rebellion.Tests.Tactical
             for (int frame = 0; frame < 100 && authority.ActiveAttackRun == null; frame++)
                 authority.Advance(50);
             List<string> observed = new();
-            replica.Audio.NotificationRequested += (message, _) =>
+            replica.Audio.CueRequested += (message, _, _) =>
             {
-                if (message == 315)
+                if (message == "RedGroupDeathStarAttackFailed")
                     observed.Add("cue");
             };
             replica.AttackRunMovieRequested += _ => observed.Add("movie");
@@ -1046,7 +1046,7 @@ namespace Rebellion.Tests.Tactical
                 100,
                 random,
                 TacticalCombatPlanner.Attach,
-                getAudioCues: definition == null ? null : definition.GetCombatCues
+                combatAudioThemes: definition
             );
         }
 

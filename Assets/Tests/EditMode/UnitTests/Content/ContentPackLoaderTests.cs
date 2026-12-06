@@ -7,6 +7,7 @@ using NUnit.Framework;
 using Rebellion.Content;
 using Rebellion.Game;
 using Rebellion.Game.Galaxy;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Util.Serialization;
 using UnityEngine;
@@ -119,6 +120,12 @@ namespace Rebellion.Tests.Content
                 )
                 .Concat(data.CapitalShips.SelectMany(ship => ModelPaths(ship.Model)))
                 .Concat(data.Starfighters.SelectMany(fighter => ModelPaths(fighter.Model)))
+                .Concat(
+                    data.CapitalShips.SelectMany(ship => ship.GetHardpoints())
+                        .Concat(data.Starfighters.SelectMany(fighter => fighter.GetHardpoints()))
+                        .SelectMany(mount => mount.Banks)
+                        .SelectMany(WeaponPaths)
+                )
                 .Where(address => !string.IsNullOrWhiteSpace(address))
                 .Distinct(StringComparer.Ordinal)
                 .ToArray();
@@ -129,6 +136,26 @@ namespace Rebellion.Tests.Content
                     pack.FileResolver.ResolveFile(address, ".png", ".glb", ".wav", ".mp4"),
                     $"Missing tactical combat resource: {address}"
                 );
+
+            static System.Collections.Generic.IEnumerable<string> WeaponPaths(WeaponData bank) =>
+                (bank.FiringSoundPaths ?? Enumerable.Empty<string>())
+                    .Concat(bank.Projectile?.ShieldImpactSoundPaths ?? Enumerable.Empty<string>())
+                    .Concat(bank.Projectile?.HullImpactSoundPaths ?? Enumerable.Empty<string>())
+                    .Append(bank.Projectile?.ModelPath)
+                    .Concat(
+                        new[]
+                        {
+                            bank.Projectile?.TrailEffect,
+                            bank.Projectile?.ShieldImpactEffect,
+                            bank.Projectile?.HullImpactEffect,
+                        }
+                            .Where(effect => effect != null)
+                            .SelectMany(effect =>
+                                (effect.FramePaths ?? Enumerable.Empty<string>()).Append(
+                                    effect.ModelPath
+                                )
+                            )
+                    );
 
             static System.Collections.Generic.IEnumerable<string> ModelPaths(ShipModel model) =>
                 model == null

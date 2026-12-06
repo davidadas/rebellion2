@@ -82,7 +82,7 @@ namespace Rebellion.Tests.Content
             const string baseline =
                 "<CapitalShip><Components><Hardpoints>"
                 + "<HardpointGroup GroupID='forward'><Hardpoint ComponentID='bow'>"
-                + "<Banks><Bank BankID='laser'><Range>20</Range><FiringSound>laser</FiringSound></Bank>"
+                + "<Banks><Bank BankID='laser'><Range>20</Range><FiringSoundPaths><Path>Pack/Effects/laser</Path></FiringSoundPaths></Bank>"
                 + "<Bank BankID='ion'><Range>30</Range></Bank></Banks>"
                 + "</Hardpoint></HardpointGroup>"
                 + "<HardpointGroup GroupID='aft'><Hardpoint ComponentID='stern'/></HardpointGroup>"
@@ -121,7 +121,7 @@ namespace Rebellion.Tests.Content
                     Enumerable
                         .Range(1, inheritedCount)
                         .Select(index =>
-                            $"<Bank BankID='laser-{index}'><Range>20</Range><FiringSound>laser</FiringSound></Bank>"
+                            $"<Bank BankID='laser-{index}'><Range>20</Range><FiringSoundPaths><Path>Pack/Effects/laser</Path></FiringSoundPaths></Bank>"
                         )
                 )
                 + "</Banks></Hardpoint>";
@@ -144,7 +144,7 @@ namespace Rebellion.Tests.Content
                 banks.Elements("Bank").Select(bank => (int)bank.Element("Range")),
                 Is.All.EqualTo(40)
             );
-            Assert.IsEmpty(banks.Descendants("FiringSound"));
+            Assert.IsEmpty(banks.Descendants("FiringSoundPaths"));
         }
 
         [TestCase(false)]
@@ -152,11 +152,14 @@ namespace Rebellion.Tests.Content
         public void Update_WeaponBankEdits_RoundTripMemberRemoval(bool replaceBanks)
         {
             const string baseline =
-                "<Hardpoint><Banks><Bank BankID='laser'><Range>20</Range><FiringSound>laser</FiringSound>"
+                "<Hardpoint><Banks><Bank BankID='laser'><Range>20</Range><FiringSoundPaths><Path>Pack/Effects/laser</Path></FiringSoundPaths>"
                 + "<Projectile><Damage>5</Damage></Projectile></Bank></Banks></Hardpoint>";
             string effective = baseline
                 .Replace("<Range>20</Range>", "<Range>40</Range>")
-                .Replace("<FiringSound>laser</FiringSound>", string.Empty);
+                .Replace(
+                    "<FiringSoundPaths><Path>Pack/Effects/laser</Path></FiringSoundPaths>",
+                    string.Empty
+                );
             string previous = replaceBanks
                 ? baseline
                     .Replace("<Hardpoint>", "<Hardpoint Inherit='true'>")
@@ -176,7 +179,7 @@ namespace Rebellion.Tests.Content
             {
                 Assert.IsNull(banks.Attribute("Inherit"));
                 Assert.IsNull(bank.Element("Projectile"));
-                Assert.AreEqual(true, (bool?)bank.Element("FiringSound").Attribute("Remove"));
+                Assert.AreEqual(true, (bool?)bank.Element("FiringSoundPaths").Attribute("Remove"));
             }
             Assert.AreEqual(40, (int)bank.Element("Range"));
             XElement merged = XElement.Parse(ContentXmlOverrides.Merge(baseline, overlay));
