@@ -521,9 +521,9 @@ public sealed class ContentEditorModelPreview
     /// <param name="second">The requested preview artwork.</param>
     /// <returns>Whether the sprite lists agree at all three levels.</returns>
     private static bool SameSprites(ShipModel first, ShipModel second) =>
-        Paths(first?.Near).SequenceEqual(Paths(second?.Near))
-        && Paths(first?.Middle).SequenceEqual(Paths(second?.Middle))
-        && Paths(first?.Far).SequenceEqual(Paths(second?.Far));
+        Paths(first?.HighDetail).SequenceEqual(Paths(second?.HighDetail))
+        && Paths(first?.MediumDetail).SequenceEqual(Paths(second?.MediumDetail))
+        && Paths(first?.LowDetail).SequenceEqual(Paths(second?.LowDetail));
 
     /// <summary>
     /// Reads a detail level's ordered sprite paths.

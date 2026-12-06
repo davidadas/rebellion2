@@ -1721,7 +1721,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         collectionDropdown.transform.SetAsLastSibling();
         collectionDropdown.ClearOptions();
         collectionDropdown.AddOptions(
-            ShipModelArtwork.DetailNames.Select(name => name + " detail").ToList()
+            ShipModelArtwork.DetailNames.Select(ContentPackEditorField.FormatName).ToList()
         );
         collectionDropdown.SetValueWithoutNotify(selectedModelDetail);
         collectionDropdown.RefreshShownValue();

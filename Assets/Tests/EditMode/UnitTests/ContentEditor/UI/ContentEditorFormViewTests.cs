@@ -2352,7 +2352,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void Render_FarModelPreview_ImportsIntoTheSharedModelPath()
+        public void Render_LowDetailModelPreview_ImportsIntoTheSharedModelPath()
         {
             SelectRecord(
                 project
@@ -2364,7 +2364,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             TMP_Dropdown detail = view.GetComponentsInChildren<TMP_Dropdown>()
                 .Single(dropdown => dropdown.name == "CollectionSelection");
             CollectionAssert.AreEqual(
-                new[] { "Near detail", "Middle detail", "Far detail" },
+                new[] { "High detail", "Medium detail", "Low detail" },
                 detail.options.Select(option => option.text)
             );
             detail.value = 2;
