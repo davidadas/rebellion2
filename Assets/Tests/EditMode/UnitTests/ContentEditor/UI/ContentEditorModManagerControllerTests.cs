@@ -55,6 +55,338 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [UnityTest]
+        public IEnumerator Install_NativeDependencyOmittedFromListing_RepairsExactRecordedParent()
+        {
+            string root = Path.Combine(folder, "native-dependency", "Content");
+            TestPackFixture.Install(root);
+            ModPackageStore store = new(root, new ThunderstoreClient());
+            ThunderstorePackage parent = CacheNativePack(
+                store,
+                "25th_Anniversary",
+                "twenty-fifth-anniversary",
+                "1.0.7"
+            );
+            Task install = store.InstallAsync(
+                parent,
+                parent.Latest,
+                new[] { parent },
+                Array.Empty<string>(),
+                null,
+                CancellationToken.None
+            );
+            while (!install.IsCompleted)
+                yield return null;
+            install.GetAwaiter().GetResult();
+            string parentPath = Path.Combine(
+                ContentFileResolver.ResolveModsRootPath(root),
+                store.GetInstalled().Single().Content.Single().Folder,
+                "pack.xml"
+            );
+            File.Delete(parentPath);
+            ThunderstorePackage newer = CacheNativePack(
+                store,
+                "25th_Anniversary",
+                "twenty-fifth-anniversary",
+                "1.0.8"
+            );
+            parent.versions = new[] { newer.Latest, parent.Latest };
+            ThunderstorePackage expansion = CacheNativePack(
+                store,
+                "Expansion",
+                "expansion",
+                "1.0.0",
+                "twenty-fifth-anniversary",
+                "1.0.7"
+            );
+            File.WriteAllText(
+                store.Catalog.CachePath,
+                "["
+                    + UnityEngine.JsonUtility.ToJson(parent)
+                    + ","
+                    + UnityEngine.JsonUtility.ToJson(expansion)
+                    + "]"
+            );
+            yield return OpenCachedBrowse(root, store, cacheRelease: false);
+
+            view.ModManager.GetComponentsInChildren<ContentEditorModCardView>()
+                .Single(card => card.Entry.ID == expansion.full_name)
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.name == "PrimaryAction")
+                .onClick.Invoke();
+            while (controller.IsBusy)
+                yield return null;
+
+            Assert.That(File.Exists(parentPath), Is.True);
+            Assert.That(
+                store.GetInstalled().Single(package => package.Name == "25th_Anniversary").Version,
+                Is.EqualTo("1.0.7")
+            );
+            Assert.That(
+                store.GetCompatibilityIssue(
+                    store.GetInstalled().Single(package => package.Name == "Expansion")
+                ),
+                Is.Empty
+            );
+        }
+
+        [UnityTest]
+        public IEnumerator RecoverMissingPack_NativeAndListingNamesDiffer_FindsDistinctiveName()
+        {
+            string root = Path.Combine(folder, "native-name", "Content");
+            TestPackFixture.Install(root);
+            ModPackageStore store = new(root, new ThunderstoreClient());
+            ThunderstorePackage listing = CacheNativePack(
+                store,
+                "25th_Anniversary",
+                "twenty-fifth-anniversary",
+                "1.0.7"
+            );
+            File.WriteAllText(
+                store.Catalog.CachePath,
+                "[" + UnityEngine.JsonUtility.ToJson(listing) + "]"
+            );
+            yield return OpenCachedBrowse(root, store, cacheRelease: false);
+            bool resumed = false;
+
+            controller.RecoverMissingPack(
+                new ContentPackNotFoundException("twenty-fifth-anniversary", "1.0.7", "Fixture"),
+                () => resumed = true
+            );
+            while (controller.IsBusy)
+                yield return null;
+            ClickDialog("Install and continue");
+            while (controller.IsBusy)
+                yield return null;
+
+            Assert.That(
+                store.GetInstalled().Single().Content.Single().ID,
+                Is.EqualTo("twenty-fifth-anniversary")
+            );
+            Assert.That(resumed, Is.True);
+        }
+
+        [UnityTest]
+        public IEnumerator RecoverMissingPack_RecordedRelease_RepairsAndResumesAfterUnlocking()
+        {
+            string root = Path.Combine(folder, "recover-recorded", "Content");
+            TestPackFixture.Install(root);
+            ModPackageStore store = new(root, new ThunderstoreClient());
+            yield return OpenCachedBrowse(root, store);
+            ThunderstorePackage listing = store.Catalog.Read().Single();
+            Task install = store.InstallAsync(
+                listing,
+                listing.Latest,
+                new[] { listing },
+                Array.Empty<string>(),
+                null,
+                CancellationToken.None
+            );
+            while (!install.IsCompleted)
+                yield return null;
+            install.GetAwaiter().GetResult();
+            InstalledModContent content = store.GetInstalled().Single().Content.Single();
+            string installed = Path.Combine(
+                ContentFileResolver.ResolveModsRootPath(root),
+                content.Folder,
+                "pack.xml"
+            );
+            File.Delete(installed);
+            int resumed = 0;
+            bool resumedWhileBusy = true;
+
+            controller.RecoverMissingPack(
+                new ContentPackNotFoundException("duplicate", content.Version, "Fixture"),
+                () =>
+                {
+                    resumed++;
+                    resumedWhileBusy = controller.IsBusy;
+                }
+            );
+            while (controller.IsBusy)
+                yield return null;
+            ClickDialog("Install and continue");
+            while (controller.IsBusy)
+                yield return null;
+
+            Assert.That(
+                File.Exists(installed),
+                Is.True,
+                string.Join(
+                    "\n",
+                    view.GetComponentsInChildren<TMP_Text>().Select(label => label.text)
+                )
+            );
+            Assert.That(resumed, Is.EqualTo(1));
+            Assert.That(resumedWhileBusy, Is.False);
+        }
+
+        [UnityTest]
+        public IEnumerator RecoverMissingPack_UnrecordedOlderVersion_PrefersTheMatchingRelease()
+        {
+            string root = Path.Combine(folder, "recover-older", "Content");
+            TestPackFixture.Install(root);
+            ModPackageStore store = new(root, new ThunderstoreClient());
+            CacheDuplicateRelease(store);
+            ThunderstorePackage listing = ThunderstoreClient
+                .ParseCatalog(File.ReadAllText(store.Catalog.CachePath))
+                .Single();
+            listing.versions = new[]
+            {
+                new ThunderstorePackageVersion
+                {
+                    version_number = "1.0.1",
+                    download_url = "https://thunderstore.io/fixture.zip",
+                    dependencies = Array.Empty<string>(),
+                },
+                listing.Latest,
+            };
+            File.WriteAllText(
+                store.Catalog.CachePath,
+                "[" + UnityEngine.JsonUtility.ToJson(listing) + "]"
+            );
+            yield return OpenCachedBrowse(root, store, cacheRelease: false);
+            bool resumed = false;
+
+            controller.RecoverMissingPack(
+                new ContentPackNotFoundException("duplicate", "1.0.0", "Fixture"),
+                () => resumed = true
+            );
+            while (controller.IsBusy)
+                yield return null;
+            Assert.That(
+                view.GetComponentsInChildren<TMP_Text>()
+                    .Any(label => label.text.Contains("Duplicate 1.0.0")),
+                Is.True
+            );
+            ClickDialog("Install and continue");
+            while (controller.IsBusy)
+                yield return null;
+
+            Assert.That(store.GetInstalled().Single().Version, Is.EqualTo("1.0.0"));
+            Assert.That(resumed, Is.True);
+        }
+
+        [UnityTest]
+        public IEnumerator RecoverMissingPack_CandidateHasWrongNativeVersion_DoesNotInstallOrResume()
+        {
+            string root = Path.Combine(folder, "recover-wrong", "Content");
+            TestPackFixture.Install(root);
+            ModPackageStore store = new(root, new ThunderstoreClient());
+            yield return OpenCachedBrowse(root, store);
+            bool resumed = false;
+
+            controller.RecoverMissingPack(
+                new ContentPackNotFoundException("duplicate", "9.0.0", "Fixture"),
+                () => resumed = true
+            );
+            while (controller.IsBusy)
+                yield return null;
+            ClickDialog("Install and continue");
+            while (controller.IsBusy)
+                yield return null;
+
+            Assert.That(store.GetInstalled(), Is.Empty);
+            Assert.That(resumed, Is.False);
+            Assert.That(
+                view.GetComponentsInChildren<TMP_Text>()
+                    .Any(label => label.text == "Choose another release"),
+                Is.True
+            );
+        }
+
+        [UnityTest]
+        public IEnumerator RecoverMissingPack_CanceledPrompt_DoesNotResumeAnUnrelatedInstall()
+        {
+            string root = Path.Combine(folder, "recover-cancel", "Content");
+            TestPackFixture.Install(root);
+            ModPackageStore store = new(root, new ThunderstoreClient());
+            yield return OpenCachedBrowse(root, store);
+            bool resumed = false;
+
+            controller.RecoverMissingPack(
+                new ContentPackNotFoundException("duplicate", "1.0.0", "Fixture"),
+                () => resumed = true
+            );
+            while (controller.IsBusy)
+                yield return null;
+            ClickDialog("Cancel");
+            view.ModManager.GetComponentsInChildren<ContentEditorModCardView>()
+                .Single()
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.name == "PrimaryAction")
+                .onClick.Invoke();
+            while (controller.IsBusy)
+                yield return null;
+
+            Assert.That(store.GetInstalled().Count, Is.EqualTo(1));
+            Assert.That(resumed, Is.False);
+        }
+
+        [UnityTest]
+        public IEnumerator RecoverMissingPack_CanceledInstall_DoesNotResumeALaterInstall()
+        {
+            string root = Path.Combine(folder, "recover-download-cancel", "Content");
+            TestPackFixture.Install(root);
+            ModPackageStore store = new(root, new ThunderstoreClient());
+            yield return OpenCachedBrowse(root, store);
+            bool resumed = false;
+
+            controller.RecoverMissingPack(
+                new ContentPackNotFoundException("duplicate", "1.0.0", "Fixture"),
+                () => resumed = true
+            );
+            while (controller.IsBusy)
+                yield return null;
+            ClickDialog("Install and continue");
+            controller.Cancel();
+            while (controller.IsBusy)
+                yield return null;
+
+            Assert.That(store.GetInstalled(), Is.Empty);
+            Assert.That(resumed, Is.False);
+            view.ModManager.GetComponentsInChildren<ContentEditorModCardView>()
+                .Single()
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.name == "PrimaryAction")
+                .onClick.Invoke();
+            while (controller.IsBusy)
+                yield return null;
+
+            Assert.That(store.GetInstalled().Count, Is.EqualTo(1));
+            Assert.That(resumed, Is.False);
+        }
+
+        [UnityTest]
+        public IEnumerator RecoverMissingPack_AmbiguousName_OpensFocusedSearchWithoutInstalling()
+        {
+            string root = Path.Combine(folder, "recover-search", "Content");
+            TestPackFixture.Install(root);
+            ModPackageStore store = new(root, new ThunderstoreClient());
+            CacheDuplicateRelease(store);
+            string json = File.ReadAllText(store.Catalog.CachePath);
+            string other = json.TrimStart('[')
+                .TrimEnd(']')
+                .Replace("Fixture-Duplicate", "Fixture-Duplicate_Extra")
+                .Replace("\"name\":\"Duplicate\"", "\"name\":\"Duplicate_Extra\"");
+            File.WriteAllText(store.Catalog.CachePath, json.TrimEnd(']') + "," + other + "]");
+            yield return OpenCachedBrowse(root, store, cacheRelease: false);
+
+            controller.RecoverMissingPack(
+                new ContentPackNotFoundException("duplicate", "1.0.0", "Fixture")
+            );
+            while (controller.IsBusy)
+                yield return null;
+            ClickDialog("Find required pack");
+
+            Assert.That(view.ModManager.Search, Is.EqualTo("duplicate"));
+            Assert.That(
+                view.ModManager.GetComponentsInChildren<ContentEditorModCardView>().Length,
+                Is.EqualTo(2)
+            );
+            Assert.That(store.GetInstalled(), Is.Empty);
+        }
+
+        [UnityTest]
         public IEnumerator Activate_InvalidSavedSettings_LeavesDocumentUntouched()
         {
             yield return PrepareLibrary();
@@ -305,6 +637,88 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         /// <summary>
+        /// Caches a community release whose native identity and inheritance can differ from its listing.
+        /// </summary>
+        /// <param name="store">The isolated package cache.</param>
+        /// <param name="name">The distribution name.</param>
+        /// <param name="id">The native game-pack ID.</param>
+        /// <param name="version">The fixture release.</param>
+        /// <param name="parent">The optional inherited pack ID.</param>
+        /// <param name="parentVersion">The exact inherited release.</param>
+        /// <returns>The downloadable release metadata corresponding to the cached archive.</returns>
+        private static ThunderstorePackage CacheNativePack(
+            ModPackageStore store,
+            string name,
+            string id,
+            string version,
+            string parent = null,
+            string parentVersion = null
+        )
+        {
+            string path = GetCachedArchivePath(store, "Fixture-" + name, version);
+            using (ZipArchive archive = ZipFile.Open(path, ZipArchiveMode.Create))
+            {
+                using (var writer = new StreamWriter(archive.CreateEntry("manifest.json").Open()))
+                    writer.Write(
+                        "{\"name\":\""
+                            + name
+                            + "\",\"version_number\":\""
+                            + version
+                            + "\",\"dependencies\":[]}"
+                    );
+                using var definition = new StreamWriter(archive.CreateEntry("pack.xml").Open());
+                definition.Write(
+                    "<ContentPack><ID>"
+                        + id
+                        + "</ID><DisplayName>"
+                        + name
+                        + "</DisplayName><Version>"
+                        + version
+                        + "</Version>"
+                        + (
+                            parent == null
+                                ? string.Empty
+                                : "<BasePackID>"
+                                    + parent
+                                    + "</BasePackID><InheritedPacks><Pack ID=\""
+                                    + parent
+                                    + "\" Version=\""
+                                    + parentVersion
+                                    + "\" /></InheritedPacks>"
+                        )
+                        + "</ContentPack>"
+                );
+            }
+            return new ThunderstorePackage
+            {
+                name = name,
+                owner = "Fixture",
+                full_name = "Fixture-" + name,
+                versions = new[]
+                {
+                    new ThunderstorePackageVersion
+                    {
+                        version_number = version,
+                        file_size = new FileInfo(path).Length,
+                        download_url = "https://thunderstore.io/fixture.zip",
+                        dependencies = Array.Empty<string>(),
+                    },
+                },
+            };
+        }
+
+        /// <summary>
+        /// Chooses a visible semantic action through the shared recovery dialog.
+        /// </summary>
+        /// <param name="label">The action's visible text.</param>
+        private void ClickDialog(string label) =>
+            view.GetComponentsInChildren<ActionDialogView>()
+                .Single(dialog => dialog.name == "Confirmation")
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.GetComponentInChildren<TMP_Text>().text == label)
+                .onClick.Invoke();
+
+        /// <summary>
         /// Opens Browse with an isolated cached listing.
         /// </summary>
         /// <param name="root">The fixture content root.</param>
@@ -327,7 +741,8 @@ namespace Rebellion.Tests.ContentEditor.UI
                 () => Array.Empty<string>(),
                 view.ShowPackageAction,
                 contentChanged ?? (() => { }),
-                store
+                store,
+                view.ShowMissingPack
             );
             controller.Show(showInstalled: false);
             controller.Cancel();

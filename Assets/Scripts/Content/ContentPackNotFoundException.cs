@@ -10,6 +10,19 @@ public sealed class ContentPackNotFoundException : InvalidOperationException
     public string DiagnosticDetails { get; }
 
     /// <summary>
+    /// Finds a missing native pack through a wrapping authoring or deserialization failure.
+    /// </summary>
+    /// <param name="exception">The reported operation failure.</param>
+    /// <returns>The missing pack, or null when the failure has another cause.</returns>
+    public static ContentPackNotFoundException FromException(Exception exception)
+    {
+        for (Exception detail = exception; detail != null; detail = detail.InnerException)
+            if (detail is ContentPackNotFoundException missing)
+                return missing;
+        return null;
+    }
+
+    /// <summary>
     /// Separates a recoverable missing-pack message from its installation diagnostics.
     /// </summary>
     /// <param name="packID">The unavailable native game-pack identifier.</param>

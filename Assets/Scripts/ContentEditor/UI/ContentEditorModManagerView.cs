@@ -203,6 +203,16 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
         ((DropdownOption<ContentEditorModSort>)sorting.options[sorting.value]).Value;
 
     /// <summary>
+    /// Focuses the existing browser on a missing dependency without retaining unrelated filters.
+    /// </summary>
+    /// <param name="query">The missing pack's search terms.</param>
+    internal void SearchForDependency(string query)
+    {
+        ResetFilters();
+        search.text = query;
+    }
+
+    /// <summary>
     /// Connects the authored controls once.
     /// </summary>
     private void Awake() => Bind();
@@ -492,7 +502,7 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
         clearSearchButton.gameObject.SetActive(!installed && search.text.Length > 0);
         if (installed)
             filterPanel.SetActive(false);
-        importButton.gameObject.SetActive(installed && !browseLocked);
+        importButton.gameObject.SetActive(!browseLocked);
         LayoutResults(items.Count, resetScroll);
         if (installed && !browseLocked && !detailOverlay.activeSelf)
         {
@@ -968,7 +978,7 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
         activePack.interactable = !value && activePackReleases.Count > 0;
         loadOrderButton.interactable = activePack.interactable;
         closeButton.gameObject.SetActive(browseLocked);
-        importButton.gameObject.SetActive(library && !browseLocked);
+        importButton.gameObject.SetActive(!browseLocked);
         refreshButton.GetComponentInChildren<TMP_Text>(true).text =
             value && !browseLocked ? "Refreshing…" : "Refresh";
         detailCloseButton.GetComponentInChildren<TMP_Text>(true).text = browseLocked

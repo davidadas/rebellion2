@@ -42,7 +42,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void ShowMissingPack_Close_DoesNotNavigate()
+        public void ShowMissingPack_Cancel_DoesNotNavigate()
         {
             bool requested = false;
             view.ModManagerRequested += _ => requested = true;
@@ -51,11 +51,36 @@ namespace Rebellion.Tests.ContentEditor.UI
 
             dialog
                 .GetComponentsInChildren<Button>()
-                .Single(button => button.GetComponentInChildren<TMP_Text>().text == "Close")
+                .Single(button => button.GetComponentInChildren<TMP_Text>().text == "Cancel")
                 .onClick.Invoke();
 
             Assert.That(requested, Is.False);
             Assert.That(dialog.gameObject.activeSelf, Is.False);
+        }
+
+        [TestCase("Install and continue", true)]
+        [TestCase("Import from file", false)]
+        public void ShowMissingPack_RecoveryAction_RoutesOnlyTheSelectedAction(
+            string action,
+            bool installs
+        )
+        {
+            int installed = 0;
+            int imported = 0;
+            view.ShowMissingPack(
+                "This content needs FotG 1.0.0.",
+                "Install and continue",
+                () => installed++,
+                () => imported++
+            );
+
+            view.GetComponentInChildren<ActionDialogView>()
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.GetComponentInChildren<TMP_Text>().text == action)
+                .onClick.Invoke();
+
+            Assert.That(installed, Is.EqualTo(installs ? 1 : 0));
+            Assert.That(imported, Is.EqualTo(installs ? 0 : 1));
         }
 
         [Test]

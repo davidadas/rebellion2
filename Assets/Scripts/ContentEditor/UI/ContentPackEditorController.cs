@@ -71,7 +71,13 @@ public sealed class ContentPackEditorController : MonoBehaviour
             view.ShowPackageAction,
             () =>
                 view.Initialize(ContentPackLoader.DiscoverPacks(contentRootPath), contentRootPath),
-            packageStore
+            packageStore,
+            view.ShowMissingPack,
+            () =>
+            {
+                view.SetWorkspaceNavigation(ContentEditorPage.Browse);
+                modManager.Show(false, refresh: false);
+            }
         );
         view.ModManagerRequested += ShowModManager;
         modManager.OperationChanged += view.RenderPackageOperation;
@@ -529,7 +535,19 @@ public sealed class ContentPackEditorController : MonoBehaviour
             );
             return;
         }
-        OpenProject(ContentPackEditorStorage.OpenFolder(contentRootPath, folder));
+        try
+        {
+            OpenProject(ContentPackEditorStorage.OpenFolder(contentRootPath, folder));
+        }
+        catch (Exception exception)
+            when (ContentPackNotFoundException.FromException(exception) != null)
+        {
+            modManager.RecoverMissingPack(
+                ContentPackNotFoundException.FromException(exception),
+                () => ContinueAfterChanges(() => OpenWorkingFolder(folder, afterOpen))
+            );
+            return;
+        }
         afterOpen?.Invoke();
     }
 
@@ -3357,7 +3375,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
         {
             if (detail is not ContentPackNotFoundException missing)
                 continue;
-            view.ShowMissingPack(missing.Message);
+            modManager.RecoverMissingPack(missing);
             return;
         }
         if (

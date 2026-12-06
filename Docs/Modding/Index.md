@@ -173,8 +173,21 @@ Existing content folders stay in place. The manager protects locally edited file
 removing a release required by another installed package. Its dependency error provides a button
 to inspect that package. Uninstall the dependent package first if you want to remove its dependency.
 
-If a required game pack cannot be found, the editor offers **Open mod manager** beside a short
-explanation. The normal game log retains the searched installation paths and discovered pack definitions.
+If a required game pack cannot be found, the editor searches recorded installations and the community
+catalog. **Install and continue** downloads a recorded source or a single matching candidate, verifies
+the required pack ID and content version before installing, and resumes opening the project. Other
+installed versions remain available. A community release number can differ from its content version;
+the downloaded pack definition determines whether it satisfies the requirement.
+
+When several packages match, **Find required pack** opens focused results. Choose a package and release,
+then select **Install and continue**. You can also use **Import from file** for a local ZIP. ZIP imports
+resolve declared community dependencies using the cached catalog and recorded download sources.
+If those references are absent from the cache, installation refreshes the catalog once and retries.
+After installation, the manager also checks the pack XML's inherited releases, even when the
+publisher omitted them from the community dependency list. Recorded sources can be repaired
+automatically; an unknown source opens the same install-or-import recovery flow.
+An incorrect release, canceled download, or protected local edit leaves the installed content intact.
+The normal game log retains the searched installation paths and discovered pack definitions.
 
 ### 4. Enable the mod
 

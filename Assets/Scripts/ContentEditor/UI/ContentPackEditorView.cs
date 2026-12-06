@@ -2134,27 +2134,46 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// Offers the installed-content recovery route while preserving the open project and publishing draft.
     /// </summary>
     /// <param name="message">The concise missing-pack explanation.</param>
-    internal void ShowMissingPack(string message)
+    /// <param name="label">The available recovery action.</param>
+    /// <param name="recover">Installs a known source or opens focused search results.</param>
+    /// <param name="import">Optionally imports the required release from a local archive.</param>
+    /// <param name="note">Additional source or download information.</param>
+    internal void ShowMissingPack(
+        string message,
+        string label = "Open mod manager",
+        Action recover = null,
+        Action import = null,
+        string note = null
+    )
     {
         HideNotice();
         confirmation.Show(
             message,
-            "Open mod manager",
-            () =>
-            {
-                if (publishing.IsOpen)
-                {
-                    publishing.TryCancel();
-                    if (publishing.IsOpen)
-                        return;
-                }
-                packDialog.Hide();
-                if (connection.IsOpen)
-                    connection.Hide();
-                RequestBrowse();
-            },
-            cancelText: "Close"
+            label,
+            () => BeginPackageRecovery(recover ?? RequestBrowse),
+            import == null ? null : "Import from file",
+            import == null ? null : () => BeginPackageRecovery(import),
+            cancelText: "Cancel",
+            noteText: note
         );
+    }
+
+    /// <summary>
+    /// Preserves a publishing draft before starting dependency recovery without replacing the open project.
+    /// </summary>
+    /// <param name="recover">The selected recovery action.</param>
+    private void BeginPackageRecovery(Action recover)
+    {
+        if (publishing.IsOpen)
+        {
+            publishing.TryCancel();
+            if (publishing.IsOpen)
+                return;
+        }
+        packDialog.Hide();
+        if (connection.IsOpen)
+            connection.Hide();
+        recover();
     }
 
     /// <summary>
