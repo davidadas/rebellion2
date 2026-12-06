@@ -1191,7 +1191,7 @@ namespace Rebellion.Tests.Tactical.Rendering
 
             Assert.AreSame(
                 assets.GetTexture(
-                    ((Starfighter)fighter.Unit).Model.Middle.SpritePaths[
+                    ((Starfighter)fighter.Unit).Model.MediumDetail.SpritePaths[
                         encounter.GetRequestedGroup(fighter).FighterCategory
                     ]
                 ),
