@@ -293,7 +293,9 @@ namespace Rebellion.Game.ShipComponents
         /// The bank's engagement limit in combat distance units.
         /// </summary>
         public double Range { get; set; }
-        public string FiringSound { get; set; }
+
+        [PersistableCollectionItem(Name = "Path")]
+        public List<string> FiringSoundPaths { get; set; }
 
         /// <summary>
         /// The ordered muzzle sets fired by this bank. Each step names muzzles on the containing hardpoint.
@@ -354,7 +356,7 @@ namespace Rebellion.Game.ShipComponents
                 BankID = BankID,
                 WeaponType = WeaponType,
                 Range = Range,
-                FiringSound = FiringSound,
+                FiringSoundPaths = FiringSoundPaths == null ? null : new(FiringSoundPaths),
                 FiringSequence = FiringSequence?.ConvertAll(step => step.CreateCopy()),
                 FireIntervalSeconds = FireIntervalSeconds,
                 ShotsPerVolley = ShotsPerVolley,
@@ -429,11 +431,16 @@ namespace Rebellion.Game.ShipComponents
         public float EffectDurationSeconds { get; set; }
         public string ColorHex { get; set; }
         public string ModelPath { get; set; }
-        public string TrailEffect { get; set; }
-        public string ShieldImpactSound { get; set; }
-        public string HullImpactSound { get; set; }
-        public string ShieldImpactEffect { get; set; }
-        public string HullImpactEffect { get; set; }
+        public CombatEffect TrailEffect { get; set; }
+
+        [PersistableCollectionItem(Name = "Path")]
+        public List<string> ShieldImpactSoundPaths { get; set; }
+
+        [PersistableCollectionItem(Name = "Path")]
+        public List<string> HullImpactSoundPaths { get; set; }
+
+        public CombatEffect ShieldImpactEffect { get; set; }
+        public CombatEffect HullImpactEffect { get; set; }
         public ProjectileShockwave Shockwave { get; set; }
 
         /// <summary>
@@ -447,6 +454,37 @@ namespace Rebellion.Game.ShipComponents
                 DamageMultiplierByTarget == null ? null : new(DamageMultiplierByTarget);
             copy.DamageFactors = DamageFactors?.CreateCopy();
             copy.Shockwave = Shockwave?.CreateCopy();
+            copy.TrailEffect = TrailEffect?.CreateCopy();
+            copy.ShieldImpactSoundPaths =
+                ShieldImpactSoundPaths == null ? null : new(ShieldImpactSoundPaths);
+            copy.HullImpactSoundPaths =
+                HullImpactSoundPaths == null ? null : new(HullImpactSoundPaths);
+            copy.ShieldImpactEffect = ShieldImpactEffect?.CreateCopy();
+            copy.HullImpactEffect = HullImpactEffect?.CreateCopy();
+            return copy;
+        }
+    }
+
+    /// <summary>
+    /// Describes an effect's assets and how they are drawn.
+    /// </summary>
+    [PersistableObject]
+    public class CombatEffect
+    {
+        [PersistableCollectionItem(Name = "Path")]
+        public List<string> FramePaths { get; set; }
+
+        public string ModelPath { get; set; }
+        public float? DurationSeconds { get; set; }
+        public float Size { get; set; } = 1;
+        public float OriginX { get; set; }
+        public float OriginY { get; set; }
+        public bool CapitalShipsOnly { get; set; }
+
+        internal CombatEffect CreateCopy()
+        {
+            CombatEffect copy = (CombatEffect)MemberwiseClone();
+            copy.FramePaths = FramePaths == null ? null : new(FramePaths);
             return copy;
         }
     }

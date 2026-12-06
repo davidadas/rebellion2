@@ -487,14 +487,27 @@ namespace Rebellion.Game.Combat
         }
 
         /// <summary>
+        /// Controls which sounds can play alongside one another in the tactical queue.
+        /// </summary>
+        public enum NotificationKind
+        {
+            Sound,
+            Voice,
+            AttackRunVoice,
+        }
+
+        /// <summary>
         /// Records an addressed audio bank and the variant already chosen for an active cue.
         /// </summary>
         [PersistableObject]
         internal sealed class NotificationState
         {
             public uint QueueID { get; set; }
-            public int? MessageID { get; set; }
-            public string SoundName { get; set; }
+            public string CueName { get; set; }
+            public NotificationKind Kind { get; set; }
+
+            [PersistableCollectionItem(Name = "Path")]
+            public List<string> ClipPaths { get; set; }
             public uint AgeMilliseconds { get; set; }
             public bool Loop { get; set; }
             public int VariantIndex { get; set; }
