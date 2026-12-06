@@ -159,47 +159,9 @@ saves. Use a positive whole number; 1 evaluates new assignments every tick.
 
 ### Installed versions
 
-The mod manager keeps multiple releases of a package installed together. Installing an update
-also installs its exact dependencies; it does not replace another release or change the applied
-campaign selection. Select a release in the package details to enable it, use its game pack as
-the default, or uninstall that release.
-
-For example, a mod requiring 25th Anniversary 1.0.7 can keep using it after 1.0.8 is installed.
-Each game-pack release remembers its own applied mod versions and load order. Saves continue
-to request their recorded releases, and multiplayer still requires matching gameplay versions.
-Incompatible releases cannot be enabled together in one campaign. Numbered content versions sort
-numerically and take precedence over named version labels.
-
-Existing content folders stay in place. The manager protects locally edited files and prevents
-removing a release required by another installed package. Its dependency error provides a button
-to inspect that package. Uninstall the dependent package first if you want to remove its dependency.
-
-If a required game pack cannot be found, the editor searches recorded installations and the community
-catalog. When a recorded source provides the required content, **Install and continue** downloads that
-exact community release, verifies the required pack ID and content version before installing, and resumes
-opening the project. Other installed versions remain available.
-
-For an unknown source, **Find required pack** opens focused results, including when only one listing
-matches. Choose a package and release, then select **Install and continue**. Community release numbers
-and content versions are independent; the editor does not infer one from the other. The downloaded pack
-definition determines whether the chosen release satisfies the requirement.
-You can also use **Import from file** for a local ZIP. ZIP imports
-resolve declared community dependencies using the cached catalog and recorded download sources.
-If those references are absent from the cache, installation refreshes the catalog once and retries.
-For a pack with an unversioned `BasePackID`, exact package dependencies also lock its native parent
-release. An explicit `InheritedPacks` chain remains authoritative.
-After installation, the manager also checks the pack XML's inherited releases, even when the
-publisher omitted them from the community dependency list. Recorded sources can be repaired
-automatically; an unknown source opens the same install-or-import recovery flow.
-
-Errors retain a clickable correction after their dialog is dismissed.
-Use the offered action to inspect a blocking package, retry the exact download, reload a stale load
-order, or close a project before replacing files it uses. Errors without an editable setting offer
-**Open log** for diagnostic details. Canceling recovery prevents later installations from reopening
-the abandoned project.
-
-An incorrect release, canceled download, or protected local edit leaves the installed content intact.
-The normal game log retains the searched installation paths and discovered pack definitions.
+Updates install required dependencies while keeping older versions and your current setup.
+Select a release to activate or uninstall it. Missing content can be installed, found in the
+catalog, or imported from a ZIP.
 
 ### 4. Enable the mod
 
