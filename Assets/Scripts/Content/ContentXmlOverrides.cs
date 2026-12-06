@@ -310,7 +310,7 @@ public static class ContentXmlOverrides
             MergeMovementCollisionShapes(target, source);
         else if (type == typeof(ShieldGenerator))
             MergeShieldCoverage(target, source);
-        else if (type == typeof(CombatEffect) || type == typeof(TacticalCombatEffectDefinition))
+        else if (typeof(CombatEffect).IsAssignableFrom(type))
             MergeEffectSource(target, source);
 
         foreach (XName name in RemovedAttributes(source))
@@ -701,15 +701,28 @@ public static class ContentXmlOverrides
     /// <returns>The identity member name, or null for an ordered item.</returns>
     private static XName IdentityName(XElement element)
     {
-        string name = element.Name.LocalName switch
-        {
-            "Preload" when element.Parent?.Parent?.Name == "ContentPack" => "ID",
-            _ => IdentityMemberName(element.Name.LocalName),
-        };
+        string name = IdentityMemberName(element);
         return name != null && (element.Element(name) != null || element.Attribute(name) != null)
             ? name
             : null;
     }
+
+    /// <summary>
+    /// Identifies the selector for a record in its authored collection.
+    /// </summary>
+    /// <param name="element">The authored record.</param>
+    /// <returns>The stable selector name, or null for ordered records.</returns>
+    private static string IdentityMemberName(XElement element) =>
+        element.Name.LocalName switch
+        {
+            "Preload" when element.Parent?.Parent?.Name == "ContentPack" => "ID",
+            "Arc"
+                when element.Parent == null
+                    || element.Parent.Name == nameof(ShieldGenerator.Arcs) => nameof(
+                ShieldArc.Facing
+            ),
+            _ => IdentityMemberName(element.Name.LocalName),
+        };
 
     /// <summary>
     /// Identifies the stable selector declared by a supported record kind even in empty lists.
@@ -743,6 +756,8 @@ public static class ContentXmlOverrides
             or "DockingPort" => "ComponentID",
             "HardpointGroup" => nameof(HardpointGroup.GroupID),
             "Bank" => nameof(WeaponData.BankID),
+            nameof(FlightPath) => nameof(FlightPath.Name),
+            nameof(ShieldArc) => nameof(ShieldArc.Facing),
             "Entry" => "Key",
             _ => null,
         };
@@ -859,7 +874,7 @@ public static class ContentXmlOverrides
             || element.AncestorsAndSelf().Any(IsIdentity)
             || element.Parent == null
                 && container != null
-                && (XName)IdentityMemberName(container.Name.LocalName) == element.Name
+                && (XName)IdentityMemberName(container) == element.Name
         );
 
     /// <summary>
@@ -886,6 +901,9 @@ public static class ContentXmlOverrides
             type == typeof(List<IHardpointEntry>) || type == typeof(List<WeaponData>);
         if (isWeaponCollection)
             return (bool?)element.Attribute(_inherit) == false;
+        if (type == typeof(FlightPath))
+            return true;
+
         XElement[] children = element.Elements().ToArray();
         if (children.Length > 0 && children.All(child => Identity(child) != null))
             return false;

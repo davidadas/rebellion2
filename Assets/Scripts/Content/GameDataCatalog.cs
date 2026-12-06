@@ -192,6 +192,11 @@ public sealed class GameDataCatalog
                     $"Ship '{typeID}' needs a path for every breakup model."
                 );
 
+            if (components.Items.FirstOrDefault(component => component is Hardpoint) is { } mount)
+                throw new InvalidDataException(
+                    $"Ship '{typeID}' hardpoint '{mount.ComponentID}' belongs inside <Components><Hardpoints>."
+                );
+
             HashSet<string> groupIDs = new(StringComparer.Ordinal);
             foreach (HardpointGroup group in components.Hardpoints.OfType<HardpointGroup>())
                 if (string.IsNullOrWhiteSpace(group.GroupID) || !groupIDs.Add(group.GroupID))

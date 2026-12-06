@@ -433,8 +433,8 @@ namespace Rebellion.Game.ShipComponents
         [PersistableCollectionItem(Name = "Path")]
         public List<string> HullImpactSoundPaths { get; set; }
 
-        public CombatEffect ShieldImpactEffect { get; set; }
-        public CombatEffect HullImpactEffect { get; set; }
+        public ProjectileImpactEffect ShieldImpactEffect { get; set; }
+        public ProjectileImpactEffect HullImpactEffect { get; set; }
         public ProjectileShockwave Shockwave { get; set; }
 
         /// <summary>
@@ -453,8 +453,8 @@ namespace Rebellion.Game.ShipComponents
                 ShieldImpactSoundPaths == null ? null : new(ShieldImpactSoundPaths);
             copy.HullImpactSoundPaths =
                 HullImpactSoundPaths == null ? null : new(HullImpactSoundPaths);
-            copy.ShieldImpactEffect = ShieldImpactEffect?.CreateCopy();
-            copy.HullImpactEffect = HullImpactEffect?.CreateCopy();
+            copy.ShieldImpactEffect = (ProjectileImpactEffect)ShieldImpactEffect?.CreateCopy();
+            copy.HullImpactEffect = (ProjectileImpactEffect)HullImpactEffect?.CreateCopy();
             return copy;
         }
     }
@@ -473,7 +473,6 @@ namespace Rebellion.Game.ShipComponents
         public float Size { get; set; } = 1;
         public float OriginX { get; set; }
         public float OriginY { get; set; }
-        public bool CapitalShipsOnly { get; set; }
 
         internal CombatEffect CreateCopy()
         {
@@ -481,6 +480,15 @@ namespace Rebellion.Game.ShipComponents
             copy.FramePaths = FramePaths == null ? null : new(FramePaths);
             return copy;
         }
+    }
+
+    /// <summary>
+    /// Specifies how a projectile impact appears on its target.
+    /// </summary>
+    [PersistableObject]
+    public sealed class ProjectileImpactEffect : CombatEffect
+    {
+        public bool CapitalShipsOnly { get; set; }
     }
 
     /// <summary>

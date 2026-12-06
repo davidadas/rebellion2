@@ -939,7 +939,7 @@ namespace Rebellion.Tests.Game.Units
                 <DamageType>Ion_Impact_Damage</DamageType>
                 <ModelPath>Pack/Models/ion-bolt</ModelPath>
                 <TrailEffect><ModelPath>Pack/Effects/ion-trail</ModelPath></TrailEffect>
-                <ShieldImpactEffect><FramePaths><Path>Pack/Effects/ion-hit</Path></FramePaths></ShieldImpactEffect>
+                <ShieldImpactEffect><FramePaths><Path>Pack/Effects/ion-hit</Path></FramePaths><CapitalShipsOnly>true</CapitalShipsOnly></ShieldImpactEffect>
                 <DamageFactors Hull=""0"" Shield=""1"" Subsystem=""1"" />
                 <Shockwave InnerRadius=""12"" OuterRadius=""60"" Speed=""250"" />
               </Projectile>
@@ -1044,6 +1044,7 @@ namespace Rebellion.Tests.Game.Units
                 projectile.ShieldImpactEffect.FramePaths,
                 Is.EqualTo(new[] { "Pack/Effects/ion-hit" })
             );
+            Assert.That(projectile.ShieldImpactEffect.CapitalShipsOnly, Is.True);
             Assert.That(restored.FlightPaths[0].Waypoints[0].Radius, Is.EqualTo(40));
             Assert.That(restored.StarfighterBay.DockingPorts[0].ApproachPaths[0].Reverse, Is.True);
             Assert.That(

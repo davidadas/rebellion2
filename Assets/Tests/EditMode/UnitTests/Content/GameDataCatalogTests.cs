@@ -13,6 +13,10 @@ namespace Rebellion.Tests.Content
     public sealed class GameDataCatalogTests
     {
         [TestCase(
+            "<Hardpoint ComponentID='misplaced'/>",
+            "hardpoint 'misplaced' belongs inside <Components><Hardpoints>"
+        )]
+        [TestCase(
             "<Hardpoints><Hardpoint><Targetable>true</Targetable></Hardpoint></Hardpoints>",
             "ComponentID"
         )]
@@ -364,9 +368,9 @@ namespace Rebellion.Tests.Content
                     + "<BurningEffect><ModelPath>Pack/Models/fighter-fire</ModelPath></BurningEffect>"
                     + "<BreakupModelPaths><Path>Pack/Models/fighter-breakup</Path><Path>Pack/Models/fighter-breakup-alt</Path></BreakupModelPaths>"
                     + "<DestructionEffect><FramePaths><Path>Pack/Effects/fighter-explosion</Path></FramePaths></DestructionEffect>"
-                    + "<HighDetailSprites><SpritePaths><String>Pack/Sprites/near</String></SpritePaths></HighDetailSprites>"
-                    + "<MediumDetailSprites><SpritePaths><String>Pack/Sprites/middle</String></SpritePaths></MediumDetailSprites>"
-                    + "<LowDetailSprites><SpritePaths><String>Pack/Sprites/far</String></SpritePaths></LowDetailSprites></Model>"
+                    + "<HighDetailSpritePaths><Path>Pack/Sprites/near</Path></HighDetailSpritePaths>"
+                    + "<MediumDetailSpritePaths><Path>Pack/Sprites/middle</Path></MediumDetailSpritePaths>"
+                    + "<LowDetailSpritePaths><Path>Pack/Sprites/far</Path></LowDetailSpritePaths></Model>"
                     + "</Starfighter>"
             );
             Starfighter loaded = new()
@@ -398,20 +402,20 @@ namespace Rebellion.Tests.Content
             Assert.AreNotSame(template.Model.DestructionEffect, loaded.Model.DestructionEffect);
             CollectionAssert.AreEqual(
                 new[] { "Pack/Sprites/near" },
-                loaded.Model.HighDetailSprites.SpritePaths
+                loaded.Model.HighDetailSpritePaths
             );
             CollectionAssert.AreEqual(
                 new[] { "Pack/Sprites/middle" },
-                loaded.Model.MediumDetailSprites.SpritePaths
+                loaded.Model.MediumDetailSpritePaths
             );
             CollectionAssert.AreEqual(
                 new[] { "Pack/Sprites/far" },
-                loaded.Model.LowDetailSprites.SpritePaths
+                loaded.Model.LowDetailSpritePaths
             );
             Assert.AreNotSame(template.Model, loaded.Model);
             Assert.AreNotSame(
-                template.Model.LowDetailSprites.SpritePaths,
-                loaded.Model.LowDetailSprites.SpritePaths
+                template.Model.LowDetailSpritePaths,
+                loaded.Model.LowDetailSpritePaths
             );
             string saved = SerializationHelper.Serialize(loaded);
             StringAssert.Contains("<FormationOrder>1</FormationOrder>", saved);
