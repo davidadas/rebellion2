@@ -364,9 +364,9 @@ namespace Rebellion.Tests.Content
                     + "<BurningEffect>FighterFire</BurningEffect>"
                     + "<BreakupModelPath>Pack/Models/fighter-breakup</BreakupModelPath>"
                     + "<DestructionEffect>FighterExplosion</DestructionEffect>"
-                    + "<HighDetail><SpritePaths><String>Pack/Sprites/near</String></SpritePaths></HighDetail>"
-                    + "<MediumDetail><SpritePaths><String>Pack/Sprites/middle</String></SpritePaths></MediumDetail>"
-                    + "<LowDetail><SpritePaths><String>Pack/Sprites/far</String></SpritePaths></LowDetail></Model>"
+                    + "<HighDetailSprites><SpritePaths><String>Pack/Sprites/near</String></SpritePaths></HighDetailSprites>"
+                    + "<MediumDetailSprites><SpritePaths><String>Pack/Sprites/middle</String></SpritePaths></MediumDetailSprites>"
+                    + "<LowDetailSprites><SpritePaths><String>Pack/Sprites/far</String></SpritePaths></LowDetailSprites></Model>"
                     + "</Starfighter>"
             );
             Starfighter loaded = new()
@@ -410,20 +410,20 @@ namespace Rebellion.Tests.Content
             Assert.AreEqual("FighterExplosion", loaded.Model.DestructionEffect);
             CollectionAssert.AreEqual(
                 new[] { "Pack/Sprites/near" },
-                loaded.Model.HighDetail.SpritePaths
+                loaded.Model.HighDetailSprites.SpritePaths
             );
             CollectionAssert.AreEqual(
                 new[] { "Pack/Sprites/middle" },
-                loaded.Model.MediumDetail.SpritePaths
+                loaded.Model.MediumDetailSprites.SpritePaths
             );
             CollectionAssert.AreEqual(
                 new[] { "Pack/Sprites/far" },
-                loaded.Model.LowDetail.SpritePaths
+                loaded.Model.LowDetailSprites.SpritePaths
             );
             Assert.AreNotSame(template.Model, loaded.Model);
             Assert.AreNotSame(
-                template.Model.LowDetail.SpritePaths,
-                loaded.Model.LowDetail.SpritePaths
+                template.Model.LowDetailSprites.SpritePaths,
+                loaded.Model.LowDetailSprites.SpritePaths
             );
             string saved = SerializationHelper.Serialize(loaded);
             StringAssert.Contains("<FormationOrder>1</FormationOrder>", saved);
