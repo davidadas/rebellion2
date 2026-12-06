@@ -167,7 +167,8 @@ the default, or uninstall that release.
 For example, a mod requiring 25th Anniversary 1.0.7 can keep using it after 1.0.8 is installed.
 Each game-pack release remembers its own applied mod versions and load order. Saves continue
 to request their recorded releases, and multiplayer still requires matching gameplay versions.
-Incompatible releases cannot be enabled together in one campaign.
+Incompatible releases cannot be enabled together in one campaign. Numbered content versions sort
+numerically and take precedence over named version labels.
 
 Existing content folders stay in place. The manager protects locally edited files and prevents
 removing a release required by another installed package. Its dependency error provides a button
@@ -183,6 +184,8 @@ When several packages match, **Find required pack** opens focused results. Choos
 then select **Install and continue**. You can also use **Import from file** for a local ZIP. ZIP imports
 resolve declared community dependencies using the cached catalog and recorded download sources.
 If those references are absent from the cache, installation refreshes the catalog once and retries.
+For a pack with an unversioned `BasePackID`, exact package dependencies also lock its native parent
+release. An explicit `InheritedPacks` chain remains authoritative.
 After installation, the manager also checks the pack XML's inherited releases, even when the
 publisher omitted them from the community dependency list. Recorded sources can be repaired
 automatically; an unknown source opens the same install-or-import recovery flow.

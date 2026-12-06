@@ -38,6 +38,91 @@ namespace Rebellion.Tests.Content
                 Directory.Delete(_root, true);
         }
 
+        [TestCase("<IncompatibleWith><ModID>working</ModID></IncompatibleWith>")]
+        [TestCase("<LoadAfter><ModID>working</ModID></LoadAfter>")]
+        public void Discover_NewestRequirementCannotLoad_UsesAnOlderCompatibleRelease(string rules)
+        {
+            WriteMod("old", "dependency", "");
+            WriteMod("new", "dependency", rules);
+            WriteMod("working", "working", "<Requires><Mod><ID>dependency</ID></Mod></Requires>");
+            string path = Path.Combine(_root, "Mods", "new", "mod.xml");
+            File.WriteAllText(
+                path,
+                File.ReadAllText(path)
+                    .Replace("<Version>1.0.0</Version>", "<Version>2.0.0</Version>")
+            );
+
+            var resolver = ContentFileResolver.Discover(
+                _contentRoot,
+                _packRoot,
+                "base-pack",
+                "1.0.0",
+                workingModRoot: Path.Combine(_root, "Mods", "working")
+            );
+
+            Assert.That(
+                resolver.Mods.Select(mod => (mod.ID, mod.Version)),
+                Is.EqualTo(new[] { ("dependency", "1.0.0"), ("working", "1.0.0") })
+            );
+            Assert.That(resolver.ModIssues, Is.Empty);
+        }
+
+        [Test]
+        public void Discover_NewestTransitiveRequirementConflicts_RemovesRejectedBranchAndUsesOlderRelease()
+        {
+            WriteMod("old", "dependency", "");
+            WriteMod("new", "dependency", "<Requires><Mod><ID>extra</ID></Mod></Requires>");
+            WriteMod(
+                "extra",
+                "extra",
+                "<IncompatibleWith><ModID>working</ModID></IncompatibleWith>"
+            );
+            WriteMod("working", "working", "<Requires><Mod><ID>dependency</ID></Mod></Requires>");
+            string path = Path.Combine(_root, "Mods", "new", "mod.xml");
+            File.WriteAllText(
+                path,
+                File.ReadAllText(path)
+                    .Replace("<Version>1.0.0</Version>", "<Version>2.0.0</Version>")
+            );
+
+            var resolver = ContentFileResolver.Discover(
+                _contentRoot,
+                _packRoot,
+                "base-pack",
+                "1.0.0",
+                workingModRoot: Path.Combine(_root, "Mods", "working")
+            );
+
+            Assert.That(
+                resolver.Mods.Select(mod => mod.ID),
+                Is.EqualTo(new[] { "dependency", "working" })
+            );
+            Assert.That(resolver.Mods[0].Version, Is.EqualTo("1.0.0"));
+        }
+
+        [Test]
+        public void Discover_NoCompatibleRequirement_ReportsTheConflict()
+        {
+            WriteMod(
+                "dependency",
+                "dependency",
+                "<IncompatibleWith><ModID>working</ModID></IncompatibleWith>"
+            );
+            WriteMod("working", "working", "<Requires><Mod><ID>dependency</ID></Mod></Requires>");
+
+            Assert.That(
+                () =>
+                    ContentFileResolver.Discover(
+                        _contentRoot,
+                        _packRoot,
+                        "base-pack",
+                        "1.0.0",
+                        workingModRoot: Path.Combine(_root, "Mods", "working")
+                    ),
+                Throws.InvalidOperationException.With.Message.Contains("Cannot load with")
+            );
+        }
+
         [Test]
         public void Discover_WorkingRequirementsConflictWithNewestRelease_UsesCompatibleOlderRelease()
         {

@@ -55,6 +55,182 @@ namespace Rebellion.Tests.ContentEditor.UI
                 File.WriteAllText(settingsPath, previousSettings);
         }
 
+        [TestCase("1.0.0", "2.0.0")]
+        [TestCase("2.0.0", "1.0.0")]
+        public async Task Uninstall_UnusedModRelease_PreservesTheAppliedReleaseAsync(
+            string applied,
+            string removed
+        )
+        {
+            string root = Path.Combine(folder, "unused-release", "Content");
+            ContentPack pack = TestPackFixture.Install(root);
+            ModPackageStore store = new(root, new ThunderstoreClient());
+            var older = await InstallSelectionFixtureAsync(
+                store,
+                pack.Definition,
+                "1.0.0",
+                "1.0.0",
+                false
+            );
+            var newer = await InstallSelectionFixtureAsync(
+                store,
+                pack.Definition,
+                "2.0.0",
+                "2.0.0",
+                false
+            );
+            var chosen = applied == "1.0.0" ? older : newer;
+            UserSettingsManager.UpdateContentSelection(
+                root,
+                pack.Definition.ID,
+                pack.Scenario.ID,
+                chosen.Content,
+                true,
+                pack.Definition.Version
+            );
+            OpenSelectionLibrary(root, store);
+            view.ModManager.SelectPackage(chosen.PackageID);
+            view
+                .ModManager.GetComponentsInChildren<TMP_Dropdown>(true)
+                .Single(dropdown => dropdown.name == "versions")
+                .value = removed == "2.0.0" ? 0 : 1;
+            view.ModManager.GetComponentsInChildren<Button>(true)
+                .Single(button => button.name == "uninstallButton")
+                .onClick.Invoke();
+            ClickDialog("Uninstall");
+            await WaitForIdleAsync();
+
+            var preferences = UserSettingsManager.ReadContentSelection();
+            Assert.That(
+                preferences.GetModLoadOrder(pack.Definition.ID),
+                Is.EqualTo(new[] { "example" })
+            );
+            Assert.That(
+                preferences.GetModVersions(pack.Definition.ID),
+                Is.EqualTo(new[] { applied })
+            );
+            Assert.That(preferences.DisabledModIDs, Does.Not.Contain("example"));
+        }
+
+        [Test]
+        public async Task Uninstall_SameModVersionForAnotherBaseRelease_RemovesOnlyTheAppliedMembershipAsync()
+        {
+            string root = Path.Combine(folder, "different-base-release", "Content");
+            ContentPack pack = TestPackFixture.Install(root);
+            string newerRoot = Path.Combine(root, "Packs", "newer");
+            foreach (
+                string file in Directory.EnumerateFiles(
+                    pack.FileResolver.PackRootPath,
+                    "*",
+                    SearchOption.AllDirectories
+                )
+            )
+            {
+                string target = Path.Combine(
+                    newerRoot,
+                    Path.GetRelativePath(pack.FileResolver.PackRootPath, file)
+                );
+                Directory.CreateDirectory(Path.GetDirectoryName(target));
+                File.Copy(file, target);
+            }
+            string path = Path.Combine(newerRoot, "pack.xml");
+            var newerPack = ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(path);
+            newerPack.Version = "2.0.0";
+            ContentDefinitionSerializer.Serialize(path, newerPack);
+            var store = new ModPackageStore(root, new ThunderstoreClient());
+            var older = await InstallSelectionFixtureAsync(
+                store,
+                pack.Definition,
+                "1.0.0",
+                "1.0.0",
+                false
+            );
+            await InstallSelectionFixtureAsync(store, newerPack, "2.0.0", "1.0.0", false);
+            UserSettingsManager.UpdateContentSelection(
+                root,
+                pack.Definition.ID,
+                pack.Scenario.ID,
+                older.Content,
+                true,
+                pack.Definition.Version
+            );
+            OpenSelectionLibrary(root, store);
+            view.ModManager.SelectPackage(older.PackageID);
+            view
+                .ModManager.GetComponentsInChildren<TMP_Dropdown>(true)
+                .Single(dropdown => dropdown.name == "versions")
+                .value = 1;
+            view.ModManager.GetComponentsInChildren<Button>(true)
+                .Single(button => button.name == "uninstallButton")
+                .onClick.Invoke();
+            ClickDialog("Uninstall");
+            await WaitForIdleAsync();
+
+            Assert.That(
+                UserSettingsManager.ReadContentSelection().GetModLoadOrder(pack.Definition.ID),
+                Is.Empty
+            );
+            Assert.That(
+                store.GetInstalled().Single().Content.Single().BasePackVersion,
+                Is.EqualTo("2.0.0")
+            );
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task Uninstall_SharedNativeRelease_PreservesAppliedContentAsync(bool gamePack)
+        {
+            string root = Path.Combine(folder, "shared-release", "Content");
+            ContentPack pack = TestPackFixture.Install(root);
+            ModPackageStore store = new(root, new ThunderstoreClient());
+            var older = await InstallSelectionFixtureAsync(
+                store,
+                pack.Definition,
+                "1.0.0",
+                "1.0.0",
+                gamePack
+            );
+            var newer = await InstallSelectionFixtureAsync(
+                store,
+                pack.Definition,
+                "2.0.0",
+                "1.0.0",
+                gamePack
+            );
+            Assert.That(older.Content.Single().Folder, Is.EqualTo(newer.Content.Single().Folder));
+            UserSettingsManager.UpdateContentSelection(
+                root,
+                gamePack ? "example" : pack.Definition.ID,
+                gamePack ? string.Empty : pack.Scenario.ID,
+                gamePack ? Array.Empty<InstalledModContent>() : older.Content,
+                true,
+                pack.Definition.Version
+            );
+            OpenSelectionLibrary(root, store);
+            view.ModManager.SelectPackage(older.PackageID);
+            view.ModManager.GetComponentsInChildren<Button>(true)
+                .Single(button => button.name == "uninstallButton")
+                .onClick.Invoke();
+            ClickDialog("Uninstall");
+            await WaitForIdleAsync();
+
+            var preferences = UserSettingsManager.ReadContentSelection();
+            Assert.That(
+                preferences.ActivePackID,
+                Is.EqualTo(gamePack ? "example" : pack.Definition.ID)
+            );
+            Assert.That(preferences.ActivePackVersion, Is.EqualTo("1.0.0"));
+            if (!gamePack)
+                Assert.That(
+                    preferences.GetModVersions(pack.Definition.ID),
+                    Is.EqualTo(new[] { "1.0.0" })
+                );
+            Assert.That(
+                store.GetInstalled().Single().Content.Single().Folder,
+                Is.EqualTo(older.Content.Single().Folder)
+            );
+        }
+
         [TestCase("download")]
         [TestCase("permissions")]
         [TestCase("archive")]
@@ -869,6 +1045,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .ModManager.GetComponentsInChildren<ContentEditorModCardView>()
                 .Single(item => item.Entry?.ID == "Fixture-Duplicate");
 
+            view.ModManager.SearchForDependency("Duplicate");
             card.GetComponentsInChildren<Button>()
                 .Single(button => button.name == "PrimaryAction")
                 .onClick.Invoke();
@@ -940,6 +1117,76 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(
                 File.ReadAllText(Path.Combine(existing, "pack.xml")),
                 Is.EqualTo(_duplicateDefinition.Replace("0.9.0", "1.0.0"))
+            );
+        }
+
+        /// <summary>
+        /// Opens an isolated installed library without a metadata refresh.
+        /// </summary>
+        /// <param name="root">The fixture content root.</param>
+        /// <param name="store">The fixture package inventory.</param>
+        private void OpenSelectionLibrary(string root, ModPackageStore store)
+        {
+            controller = new ContentEditorModManagerController(
+                view.ModManager,
+                root,
+                () => Array.Empty<string>(),
+                view.ShowPackageAction,
+                () => { },
+                store,
+                view.ShowMissingPack
+            );
+            controller.Show(true, refresh: false);
+        }
+
+        /// <summary>
+        /// Installs one fixture distribution containing a chosen native release.
+        /// </summary>
+        /// <param name="store">The fixture package inventory.</param>
+        /// <param name="basePack">The compatible game pack for add-on fixtures.</param>
+        /// <param name="distribution">The distribution release.</param>
+        /// <param name="native">The native content release.</param>
+        /// <param name="gamePack">Whether the payload is a game pack rather than an add-on.</param>
+        /// <returns>The installed release receipt.</returns>
+        private async Task<InstalledModPackage> InstallSelectionFixtureAsync(
+            ModPackageStore store,
+            ContentPackDefinition basePack,
+            string distribution,
+            string native,
+            bool gamePack
+        )
+        {
+            string archive = Path.Combine(folder, "selection-" + distribution + ".zip");
+            using (var zip = ZipFile.Open(archive, ZipArchiveMode.Create))
+            {
+                using (var manifest = new StreamWriter(zip.CreateEntry("manifest.json").Open()))
+                    manifest.Write(
+                        "{\"name\":\"Example\",\"version_number\":\"" + distribution + "\"}"
+                    );
+                using var definition = new StreamWriter(zip.CreateEntry("pack.xml").Open());
+                definition.Write(
+                    "<ContentPackage Type=\""
+                        + (gamePack ? "GamePack" : "Mod")
+                        + "\"><ID>example</ID><DisplayName>Example</DisplayName><Version>"
+                        + native
+                        + "</Version>"
+                        + (
+                            gamePack
+                                ? string.Empty
+                                : "<BasePackID>"
+                                    + basePack.ID
+                                    + "</BasePackID><BasePackVersion>"
+                                    + basePack.Version
+                                    + "</BasePackVersion>"
+                        )
+                        + "</ContentPackage>"
+                );
+            }
+            return await store.InstallLocalAsync(
+                archive,
+                Array.Empty<string>(),
+                null,
+                CancellationToken.None
             );
         }
 

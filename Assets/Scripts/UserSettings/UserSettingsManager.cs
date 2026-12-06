@@ -432,7 +432,12 @@ public sealed class UserSettingsManager
         string[] ids = mods.Select(mod => mod.ID).Distinct(StringComparer.Ordinal).ToArray();
         packVersion ??= selection.GetPackVersion(packID);
         if (enabled && selection.ActivePackID == packID)
-            selection.ActivePackVersion = packVersion ?? string.Empty;
+        {
+            string nextVersion = packVersion ?? string.Empty;
+            if (selection.ActivePackVersion != nextVersion)
+                selection.ActiveScenarioID = string.Empty;
+            selection.ActivePackVersion = nextVersion;
+        }
         IReadOnlyList<string> previous = selection.GetModLoadOrder(packID, packVersion);
         selection.SetDisabledModsForPack(ids, enabled ? Array.Empty<string>() : ids);
         if (previous == null)

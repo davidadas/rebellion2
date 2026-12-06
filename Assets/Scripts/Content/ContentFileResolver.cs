@@ -695,7 +695,15 @@ public sealed class ContentFileResolver
     {
         issue = string.Empty;
         if (pending.Count == 0)
-            return true;
+        {
+            var conflicts = new List<ContentModIssue>();
+            var resolved = ContentModLoadOrder.Resolve(selected.Values.ToArray(), conflicts, null);
+            if (resolved.Count == selected.Count)
+                return true;
+            issue =
+                conflicts.FirstOrDefault()?.Message ?? "The selected mods cannot load together.";
+            return false;
+        }
         ContentModRequirement requirement = pending[0];
         ContentModRequirement[] remaining = pending.Skip(1).ToArray();
         if (selected.TryGetValue(requirement.ID, out ContentModDefinition chosen))

@@ -1401,6 +1401,7 @@ public sealed class ModPackageStore
                 .ToArray(),
         };
         EnsureDependenciesSatisfied(replacement.Packages);
+        RecordPreparedPackDependencies(replacement, packages);
         List<(string Folder, string Source)> changes = new();
         foreach (var item in packages)
         {
@@ -1446,6 +1447,176 @@ public sealed class ModPackageStore
         cancellationToken.ThrowIfCancellationRequested();
         progress?.Invoke("Installing prepared packages", 1);
         PublishFolders(replacement, changes, transaction, false, retained);
+    }
+
+    /// <summary>
+    /// Captures newly installed children's exact parent chains inside the recoverable registry commit.
+    /// </summary>
+    /// <param name="replacement">The prospective ownership registry.</param>
+    /// <param name="prepared">The dependency-first staged package releases.</param>
+    private void RecordPreparedPackDependencies(
+        Registry replacement,
+        IReadOnlyList<(InstalledModPackage Receipt, string Payload)> prepared
+    )
+    {
+        var packs = prepared
+            .SelectMany(package =>
+                package
+                    .Receipt.Content.Where(content => content.IsPack)
+                    .Select(content =>
+                    {
+                        string root = Path.Combine(package.Payload, content.Folder);
+                        var definition =
+                            ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(
+                                Path.Combine(root, ContentPackageManifest.FileName)
+                            );
+                        string required =
+                            string.IsNullOrEmpty(definition.BasePackID)
+                            || definition.InheritedPacks is { Count: > 0 }
+                                ? null
+                                : FindRequiredPackVersion(
+                                    package.Receipt,
+                                    definition.BasePackID,
+                                    replacement.Packages
+                                );
+                        return (Definition: definition, Root: root, Required: required);
+                    })
+            )
+            .ToArray();
+        var bindings = (replacement.PackBindings ?? Array.Empty<PackBinding>()).ToDictionary(
+            binding => (binding.ID, binding.Version),
+            binding => binding.Parents
+        );
+        string[] roots = packs.Select(pack => pack.Root).ToArray();
+        var defaults = ContentPackLoader
+            .DiscoverPackReleases(_contentRoot)
+            .Concat(packs.Select(pack => pack.Definition))
+            .GroupBy(pack => pack.ID, StringComparer.Ordinal)
+            .ToDictionary(
+                group => group.Key,
+                group =>
+                    group
+                        .Select(pack => pack.Version)
+                        .OrderByDescending(
+                            version => version,
+                            ContentPackageManifest.VersionComparer
+                        )
+                        .First(),
+                StringComparer.Ordinal
+            );
+        var owners = packs
+            .Select((pack, index) => (pack.Definition.ID, pack.Definition.Version, Index: index))
+            .ToLookup(pack => (pack.ID, pack.Version), pack => pack.Index);
+        var followers = packs.Select(_ => new List<int>()).ToArray();
+        var incoming = new int[packs.Length];
+        for (int index = 0; index < packs.Length; index++)
+        {
+            var pack = packs[index];
+            string parentID = pack.Definition.BasePackID;
+            if (string.IsNullOrEmpty(parentID))
+                continue;
+            bindings.TryGetValue((pack.Definition.ID, pack.Definition.Version), out var recorded);
+            defaults.TryGetValue(parentID, out string fallback);
+            string parentVersion =
+                pack.Required
+                ?? pack.Definition.InheritedPacks?.FirstOrDefault()?.Version
+                ?? recorded?.FirstOrDefault()?.Version
+                ?? fallback;
+            foreach (int parent in owners[(parentID, parentVersion)])
+            {
+                followers[parent].Add(index);
+                incoming[index]++;
+            }
+        }
+        var ready = new Queue<int>(
+            Enumerable.Range(0, packs.Length).Where(index => incoming[index] == 0)
+        );
+        int processed = 0;
+        while (ready.Count > 0)
+        {
+            int index = ready.Dequeue();
+            var pack = packs[index];
+            ContentPackDefinition definition = pack.Definition;
+            if (
+                !string.IsNullOrEmpty(definition.BasePackID)
+                && definition.InheritedPacks is not { Count: > 0 }
+            )
+            {
+                var required = new Dictionary<string, string>(StringComparer.Ordinal);
+                if (pack.Required != null)
+                    required.Add(definition.BasePackID, pack.Required);
+                try
+                {
+                    bindings[(definition.ID, definition.Version)] =
+                        ContentPackLoader.ResolvePackDependencies(
+                            _contentRoot,
+                            definition.ID,
+                            definition.Version,
+                            roots,
+                            bindings,
+                            required
+                        );
+                }
+                catch (ContentPackNotFoundException) when (pack.Required == null)
+                {
+                    // Missing undeclared parents are recovered by the installation's caller.
+                }
+            }
+            processed++;
+            foreach (int follower in followers[index])
+                if (--incoming[follower] == 0)
+                    ready.Enqueue(follower);
+        }
+        if (processed != packs.Length)
+            throw new InvalidDataException("The prepared game packs contain an inheritance cycle.");
+        replacement.PackBindings = bindings
+            .Select(binding => new PackBinding
+            {
+                ID = binding.Key.ID,
+                Version = binding.Key.Version,
+                Parents = binding.Value,
+            })
+            .ToArray();
+    }
+
+    /// <summary>
+    /// Finds the nearest exact distribution requirement supplying a child's native parent.
+    /// </summary>
+    /// <param name="package">The package supplying the child.</param>
+    /// <param name="parentID">The child's native parent identifier.</param>
+    /// <param name="installed">The complete prospective installation inventory.</param>
+    /// <returns>The required native parent version, or null when no package requirement supplies it.</returns>
+    private string FindRequiredPackVersion(
+        InstalledModPackage package,
+        string parentID,
+        IReadOnlyList<InstalledModPackage> installed
+    )
+    {
+        var available = GetRequiredPackages(package, installed)
+            .ToDictionary(item => item.ReleaseID, StringComparer.Ordinal);
+        var level = new[] { package };
+        var visited = new HashSet<string>(StringComparer.Ordinal) { package.ReleaseID };
+        while (level.Length > 0)
+        {
+            string[] versions = level
+                .SelectMany(item => item.Content)
+                .Where(content => content.IsPack && content.ID == parentID)
+                .Select(content => content.Version)
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+            if (versions.Length > 1)
+                throw new InvalidDataException(
+                    $"Package '{package.Name}' requires multiple native releases of '{parentID}'. Declare the child's inherited pack versions explicitly."
+                );
+            if (versions.Length == 1)
+                return versions[0];
+            level = level
+                .SelectMany(item => item.Dependencies)
+                .Where(visited.Add)
+                .Select(reference => available[reference])
+                .ToArray();
+        }
+        return null;
     }
 
     /// <summary>

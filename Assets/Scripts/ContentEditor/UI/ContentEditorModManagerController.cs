@@ -1505,6 +1505,18 @@ internal sealed class ContentEditorModManagerController : IDisposable
     /// <param name="removed">The native definitions removed from the library.</param>
     private void RefreshAfterRemoval(InstalledModContent[] removed)
     {
+        var remaining = store.GetInstalled().SelectMany(package => package.Content).ToArray();
+        removed = removed
+            .Where(content =>
+                !remaining.Any(owned =>
+                    owned.ID == content.ID
+                    && owned.Version == content.Version
+                    && owned.IsPack == content.IsPack
+                    && owned.BasePackID == content.BasePackID
+                    && owned.BasePackVersion == content.BasePackVersion
+                )
+            )
+            .ToArray();
         UserContentSettings preferences = UserSettingsManager.ReadContentSelection();
         string activePack = GetActivePack(preferences);
         string nextPack = removed.Any(content =>
@@ -1521,7 +1533,13 @@ internal sealed class ContentEditorModManagerController : IDisposable
             contentRoot,
             nextPack,
             string.Empty,
-            removed.Where(content => !content.IsPack).ToArray(),
+            removed
+                .Where(content =>
+                    !content.IsPack
+                    && content.BasePackVersion == preferences.GetPackVersion(content.BasePackID)
+                    && IsAddOnEnabled(content, preferences)
+                )
+                .ToArray(),
             false
         );
         contentChanged();

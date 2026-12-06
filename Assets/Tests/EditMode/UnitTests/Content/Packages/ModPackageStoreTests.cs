@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Xml.Linq;
 using NUnit.Framework;
 using UnityEngine;
 
@@ -41,6 +42,252 @@ namespace Rebellion.Tests.Content.Packages
         {
             if (Directory.Exists(folder))
                 Directory.Delete(folder, true);
+        }
+
+        [TestCase(false, "1.0.0")]
+        [TestCase(true, "1.0.0")]
+        [TestCase(false, "7.0.0")]
+        [TestCase(true, "7.0.0")]
+        public async Task InstallAsync_NewChildHasExactDistributionParent_PinsTheRequiredNativeReleaseAsync(
+            bool localImport,
+            string distributionVersion
+        )
+        {
+            ThunderstorePackage older = await ImportAsync("Base", distributionVersion, "1.0.0");
+            await ImportAsync("Base", "2.0.0");
+            await InstallAsync(older);
+            string archive = CreateArchive("Child");
+            SetNativeParent(archive, "Base");
+            SetArchiveDependencies(archive, older.full_name + "-" + older.Latest.version_number);
+            await InstallChildArchiveAsync(archive, older, localImport);
+
+            var parents = ModPackageStore.GetPackDependencies(contentRoot, "Child", "1.0.0");
+            Assert.That(
+                parents.Select(parent => (parent.ID, parent.Version)),
+                Is.EqualTo(new[] { ("Base", "1.0.0") })
+            );
+            var resolver = ContentPackLoader.CreatePackResolver(contentRoot, "Child", "1.0.0");
+            Assert.That(
+                ContentDefinitionSerializer
+                    .Deserialize<ContentPackDefinition>(
+                        Path.Combine(resolver.PackRootPaths[1], "pack.xml")
+                    )
+                    .Version,
+                Is.EqualTo("1.0.0")
+            );
+            Assert.That(
+                ContentDefinitionSerializer
+                    .Deserialize<ContentPackDefinition>(
+                        Path.Combine(resolver.PackRootPath, "pack.xml")
+                    )
+                    .InheritedPacks,
+                Is.Null.Or.Empty
+            );
+        }
+
+        [Test]
+        public async Task InstallAsync_DirectParentDiffersFromTransitiveParent_UsesTheDirectRequirementAsync()
+        {
+            ThunderstorePackage older = await ImportAsync("Base", "1.0.0");
+            ThunderstorePackage newer = await ImportAsync("Base", "2.0.0");
+            string helperArchive = CreateArchive("Helper");
+            SetNativeParent(helperArchive, "Base");
+            ThunderstorePackage helper = CacheChildArchive(
+                helperArchive,
+                "Helper",
+                newer.full_name + "-2.0.0"
+            );
+            string childArchive = CreateArchive("Child");
+            SetNativeParent(childArchive, "Base");
+            ThunderstorePackage child = CacheChildArchive(
+                childArchive,
+                "Child",
+                older.full_name + "-1.0.0"
+            );
+            child.Latest.dependencies = new[]
+            {
+                older.full_name + "-1.0.0",
+                helper.full_name + "-1.0.0",
+            };
+
+            await InstallAsync(child, older, newer, helper);
+
+            Assert.That(
+                ModPackageStore.GetPackDependencies(contentRoot, "Child", "1.0.0").Single().Version,
+                Is.EqualTo("1.0.0")
+            );
+            Assert.That(
+                ModPackageStore
+                    .GetPackDependencies(contentRoot, "Helper", "1.0.0")
+                    .Single()
+                    .Version,
+                Is.EqualTo("2.0.0")
+            );
+        }
+
+        [Test]
+        public async Task InstallAsync_ConflictingDirectNativeParents_RejectsBeforePublishingAsync()
+        {
+            ThunderstorePackage older = await ImportAsync("Base", "1.0.0");
+            ThunderstorePackage newer = await ImportAsync("Base", "2.0.0");
+            string archive = CreateArchive("Child");
+            SetNativeParent(archive, "Base");
+            ThunderstorePackage child = CacheChildArchive(
+                archive,
+                "Child",
+                older.full_name + "-1.0.0"
+            );
+            child.Latest.dependencies = new[]
+            {
+                older.full_name + "-1.0.0",
+                newer.full_name + "-2.0.0",
+            };
+
+            await ExpectFailureAsync<InvalidDataException>(() => InstallAsync(child, older, newer));
+
+            Assert.That(
+                store.GetInstalled().Select(package => package.Name),
+                Is.EquivalentTo(new[] { "Base", "Base" })
+            );
+            Assert.That(
+                ModPackageStore.GetPackDependencies(contentRoot, "Child", "1.0.0"),
+                Is.Null
+            );
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task InstallLocalAsync_BundleContainsParentAndChild_RecordsTheSameChainInEitherArchiveOrderAsync(
+            bool childFirst
+        )
+        {
+            ThunderstorePackage older = await ImportAsync("Base", "1.0.0");
+            await ImportAsync("Base", "2.0.0");
+            await InstallAsync(older);
+            string archive = CreateArchive("Bundle");
+            SetArchiveDependencies(archive, older.full_name + "-1.0.0");
+            using (ZipArchive zip = ZipFile.Open(archive, ZipArchiveMode.Update))
+            {
+                zip.GetEntry("pack.xml").Delete();
+                foreach (
+                    string id in childFirst
+                        ? new[] { "Child", "Parent" }
+                        : new[] { "Parent", "Child" }
+                )
+                {
+                    using var writer = new StreamWriter(zip.CreateEntry(id + "/pack.xml").Open());
+                    writer.Write(
+                        "<ContentPack><ID>"
+                            + id
+                            + "</ID><DisplayName>"
+                            + id
+                            + "</DisplayName><Version>1.0.0</Version><BasePackID>"
+                            + (id == "Child" ? "Parent" : "Base")
+                            + "</BasePackID></ContentPack>"
+                    );
+                }
+            }
+
+            await store.InstallLocalAsync(
+                archive,
+                Array.Empty<string>(),
+                null,
+                CancellationToken.None
+            );
+
+            Assert.That(
+                ModPackageStore
+                    .GetPackDependencies(contentRoot, "Child", "1.0.0")
+                    .Select(pack => (pack.ID, pack.Version)),
+                Is.EqualTo(new[] { ("Parent", "1.0.0"), ("Base", "1.0.0") })
+            );
+            Assert.That(
+                ContentPackLoader
+                    .CreatePackResolver(contentRoot, "Child", "1.0.0")
+                    .PackRootPaths.Count,
+                Is.EqualTo(3)
+            );
+        }
+
+        [Test]
+        public async Task InstallAsync_ParentAndChildPreparedTogether_RecordsTheCompleteParentChainAsync()
+        {
+            ThunderstorePackage ancestor = await ImportAsync("Ancestor", "1.0.0");
+            await ImportAsync("Ancestor", "2.0.0");
+            string parentArchive = CreateArchive("Parent");
+            SetNativeParent(parentArchive, "Ancestor");
+            SetArchiveDependencies(parentArchive, ancestor.full_name + "-1.0.0");
+            ThunderstorePackage parent = CacheChildArchive(
+                parentArchive,
+                "Parent",
+                ancestor.full_name + "-1.0.0"
+            );
+            string childArchive = CreateArchive("Child");
+            SetNativeParent(childArchive, "Parent");
+            ThunderstorePackage child = CacheChildArchive(
+                childArchive,
+                "Child",
+                parent.full_name + "-1.0.0"
+            );
+
+            await InstallAsync(child, parent, ancestor);
+
+            Assert.That(
+                ModPackageStore
+                    .GetPackDependencies(contentRoot, "Child", "1.0.0")
+                    .Select(pack => (pack.ID, pack.Version)),
+                Is.EqualTo(new[] { ("Parent", "1.0.0"), ("Ancestor", "1.0.0") })
+            );
+        }
+
+        [Test]
+        public async Task InstallAsync_ParentBindingPreparedButPublishFails_RetainsOnlyPreviousBindingsAsync()
+        {
+            ThunderstorePackage older = await ImportAsync("Base", "1.0.0");
+            await ImportAsync("Base", "2.0.0");
+            string archive = CreateArchive("Child");
+            SetNativeParent(archive, "Base");
+            ThunderstorePackage child = CacheChildArchive(
+                archive,
+                "Child",
+                older.full_name + "-1.0.0"
+            );
+            await ExpectFailureAsync<IOException>(() =>
+                store.InstallAsync(
+                    child,
+                    child.Latest,
+                    new[] { older, child },
+                    Array.Empty<string>(),
+                    (message, _) =>
+                    {
+                        if (message != "Installing prepared packages")
+                            return;
+                        string staged = Directory
+                            .EnumerateDirectories(
+                                Path.GetDirectoryName(store.Catalog.CachePath),
+                                "Child-*",
+                                SearchOption.AllDirectories
+                            )
+                            .Single(path =>
+                                Path.GetFileName(Path.GetDirectoryName(path)) == "payload"
+                            );
+                        string mods = ContentFileResolver.ResolveModsRootPath(contentRoot);
+                        Directory.CreateDirectory(mods);
+                        File.WriteAllText(
+                            Path.Combine(mods, Path.GetFileName(staged)),
+                            "Blocked destination"
+                        );
+                    },
+                    CancellationToken.None
+                )
+            );
+
+            store.RecoverInterruptedInstallations();
+            Assert.That(store.GetInstalled().Any(package => package.Name == "Child"), Is.False);
+            Assert.That(
+                ModPackageStore.GetPackDependencies(contentRoot, "Child", "1.0.0"),
+                Is.Null
+            );
         }
 
         [Test, Combinatorial]
@@ -1356,6 +1603,94 @@ namespace Rebellion.Tests.Content.Packages
                     },
                 },
             };
+        }
+
+        /// <summary>
+        /// Installs a child archive through either supported installation entry point.
+        /// </summary>
+        /// <param name="archive">The child archive with an implicit native parent.</param>
+        /// <param name="parent">The exact distribution parent.</param>
+        /// <param name="localImport">Whether to use ZIP import rather than a catalog release.</param>
+        /// <returns>The installation completion.</returns>
+        private Task InstallChildArchiveAsync(
+            string archive,
+            ThunderstorePackage parent,
+            bool localImport
+        ) =>
+            localImport
+                ? store.InstallLocalAsync(
+                    archive,
+                    Array.Empty<string>(),
+                    null,
+                    CancellationToken.None
+                )
+                : InstallAsync(
+                    CacheChildArchive(
+                        archive,
+                        "Child",
+                        parent.full_name + "-" + parent.Latest.version_number
+                    ),
+                    parent
+                );
+
+        /// <summary>
+        /// Caches a prepared archive under a catalog identity without first installing it.
+        /// </summary>
+        /// <param name="archive">The fixture ZIP.</param>
+        /// <param name="name">The distribution name.</param>
+        /// <param name="dependency">The exact distribution dependency.</param>
+        /// <returns>The catalog release backed by the fixture archive.</returns>
+        private ThunderstorePackage CacheChildArchive(
+            string archive,
+            string name,
+            string dependency
+        )
+        {
+            string directory = Path.Combine(
+                Path.GetDirectoryName(store.Catalog.CachePath),
+                "archives"
+            );
+            Directory.CreateDirectory(directory);
+            using var hash = System.Security.Cryptography.SHA256.Create();
+            string key = BitConverter
+                .ToString(
+                    hash.ComputeHash(Encoding.UTF8.GetBytes("Fixture-" + name + "\0" + "1.0.0"))
+                )
+                .Replace("-", string.Empty);
+            File.Copy(archive, Path.Combine(directory, key + ".zip"));
+            return new ThunderstorePackage
+            {
+                name = name,
+                owner = "Fixture",
+                full_name = "Fixture-" + name,
+                versions = new[]
+                {
+                    new ThunderstorePackageVersion
+                    {
+                        version_number = "1.0.0",
+                        file_size = new FileInfo(archive).Length,
+                        download_url = "https://not-a-download.invalid/fixture.zip",
+                        dependencies = new[] { dependency },
+                    },
+                },
+            };
+        }
+
+        /// <summary>
+        /// Gives a staged fixture pack an implicit native parent.
+        /// </summary>
+        /// <param name="archive">The fixture archive to update.</param>
+        /// <param name="id">The native parent identifier.</param>
+        private static void SetNativeParent(string archive, string id)
+        {
+            using ZipArchive zip = ZipFile.Open(archive, ZipArchiveMode.Update);
+            XElement definition;
+            using (var reader = new StreamReader(zip.GetEntry("pack.xml").Open()))
+                definition = XElement.Parse(reader.ReadToEnd());
+            definition.SetElementValue("BasePackID", id);
+            zip.GetEntry("pack.xml").Delete();
+            using var writer = new StreamWriter(zip.CreateEntry("pack.xml").Open());
+            writer.Write(definition);
         }
 
         /// <summary>

@@ -1,3 +1,4 @@
+using System.IO;
 using System.Linq;
 using System.Xml.Linq;
 
@@ -50,16 +51,21 @@ internal static class ContentEditorTravelReference
         string id = string.IsNullOrWhiteSpace(project.Definition.BasePackID)
             ? project.Definition.ID
             : project.Definition.BasePackID;
-        return ContentPackLoader.DiscoverPacks(project.ContentRootPath).Any(pack => pack.ID == id)
-            ? ContentPackLoader.CreatePackResolver(
-                project.ContentRootPath,
-                id,
-                project.Mod?.BasePackID == id ? project.Mod.BasePackVersion
-                    : project.Definition.ID == id ? project.Definition.Version
-                    : project
-                        .Definition.InheritedPacks?.FirstOrDefault(pack => pack.ID == id)
-                        ?.Version
-            )
-            : null;
+        string version =
+            project.Mod?.BasePackID == id ? project.Mod.BasePackVersion
+            : project.Definition.ID == id ? project.Definition.Version
+            : project.Definition.InheritedPacks?.FirstOrDefault(pack => pack.ID == id)?.Version;
+        try
+        {
+            return ContentPackLoader.CreatePackResolver(project.ContentRootPath, id, version);
+        }
+        catch (ContentPackNotFoundException)
+        {
+            return null;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return null;
+        }
     }
 }

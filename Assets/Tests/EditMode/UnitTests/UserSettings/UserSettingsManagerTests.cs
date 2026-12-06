@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -15,6 +16,139 @@ namespace Rebellion.Tests.Managers
     [TestFixture]
     public sealed class UserSettingsManagerTests
     {
+        [TestCase("1.0.0", "old-only")]
+        [TestCase("2.0.0", "")]
+        public void UpdateContentSelection_AddOnTargetsPackRelease_PreservesOnlyThatReleasesScenario(
+            string version,
+            string expectedScenario
+        )
+        {
+            string settings = Path.Combine(UserDataPaths.GameRoot, "user-settings.json");
+            string previous = File.Exists(settings) ? File.ReadAllText(settings) : null;
+            string directory = Path.Combine(
+                Path.GetTempPath(),
+                "settings-release-" + Guid.NewGuid().ToString("N")
+            );
+            try
+            {
+                string root = Path.Combine(directory, "Content");
+                ContentPack pack = TestPackFixture.Install(root);
+                string original = pack.FileResolver.PackRootPath;
+                string newer = Path.Combine(root, "Packs", "newer");
+                foreach (
+                    string file in Directory.EnumerateFiles(
+                        original,
+                        "*",
+                        SearchOption.AllDirectories
+                    )
+                )
+                {
+                    string target = Path.Combine(newer, Path.GetRelativePath(original, file));
+                    Directory.CreateDirectory(Path.GetDirectoryName(target));
+                    File.Copy(file, target);
+                }
+                string manifest = Path.Combine(newer, "pack.xml");
+                var definition = ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(
+                    manifest
+                );
+                definition.Version = "2.0.0";
+                ContentDefinitionSerializer.Serialize(manifest, definition);
+                string oldScenario = Path.Combine(
+                    original,
+                    "Scenarios",
+                    "Standard",
+                    "old-scenario.xml"
+                );
+                var scenario = ContentDefinitionSerializer.Deserialize<ContentScenarioDefinition>(
+                    Path.Combine(original, "Scenarios", "Standard", "scenario.xml")
+                );
+                scenario.ID = "old-only";
+                ContentDefinitionSerializer.Serialize(oldScenario, scenario);
+                pack.Definition.ScenarioPaths.Add("Scenarios/Standard/old-scenario.xml");
+                ContentDefinitionSerializer.Serialize(
+                    Path.Combine(original, "pack.xml"),
+                    pack.Definition
+                );
+                var preferences = new UserContentSettings
+                {
+                    ActivePackID = pack.Definition.ID,
+                    ActivePackVersion = "1.0.0",
+                    ActiveScenarioID = "old-only",
+                    HasModLoadOrderPreferences = true,
+                };
+                preferences.SetModLoadOrder(
+                    pack.Definition.ID,
+                    Array.Empty<string>(),
+                    Array.Empty<string>(),
+                    "1.0.0"
+                );
+                Directory.CreateDirectory(Path.GetDirectoryName(settings));
+                File.WriteAllText(
+                    settings,
+                    JsonUtility.ToJson(new UserSettingsModel { Content = preferences })
+                );
+                string modRoot = Path.Combine(
+                    ContentFileResolver.ResolveModsRootPath(root),
+                    "example"
+                );
+                Directory.CreateDirectory(modRoot);
+                File.WriteAllText(
+                    Path.Combine(modRoot, "mod.xml"),
+                    "<ContentModDefinition><ID>example</ID><DisplayName>Example</DisplayName><Version>1.0.0</Version>"
+                        + "<BasePackID>"
+                        + pack.Definition.ID
+                        + "</BasePackID><BasePackVersion>"
+                        + version
+                        + "</BasePackVersion></ContentModDefinition>"
+                );
+
+                UserSettingsManager.UpdateContentSelection(
+                    root,
+                    null,
+                    null,
+                    new[]
+                    {
+                        new InstalledModContent
+                        {
+                            ID = "example",
+                            Version = "1.0.0",
+                            BasePackID = pack.Definition.ID,
+                            BasePackVersion = version,
+                        },
+                    },
+                    true
+                );
+
+                var saved = UserSettingsManager.ReadContentSelection();
+                Assert.That(saved.ActiveScenarioID, Is.EqualTo(expectedScenario));
+                var recoveries = new List<string>();
+                var loaded = ContentPackLoader.OpenActive(
+                    root,
+                    saved.ActivePackID,
+                    saved.ActiveScenarioID,
+                    saved.DisabledModIDs,
+                    saved.GetModLoadOrder,
+                    recoveries.Add,
+                    saved.GetModVersions,
+                    saved.GetPackVersion
+                );
+                Assert.That(recoveries, Is.Empty);
+                Assert.That(
+                    loaded.FileResolver.Mods.Select(mod => mod.ID),
+                    Is.EqualTo(new[] { "example" })
+                );
+            }
+            finally
+            {
+                if (previous == null)
+                    File.Delete(settings);
+                else
+                    File.WriteAllText(settings, previous);
+                if (Directory.Exists(directory))
+                    Directory.Delete(directory, true);
+            }
+        }
+
         [Test]
         public void Save_ConcurrentPackReleaseSelections_PreservesBothOrders()
         {

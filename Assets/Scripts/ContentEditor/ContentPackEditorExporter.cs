@@ -72,6 +72,10 @@ internal static class ContentPackEditorExporter
                     "Install the game pack releases this project inherits before converting it."
                 );
 
+            ContentPackDefinition baselineDefinition =
+                ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(
+                    Path.Combine(baseline.PackRootPath, ContentPackageManifest.FileName)
+                );
             using (
                 ContentPackEditorStorage.CreateInFolder(
                     project.ContentRootPath,
@@ -80,7 +84,8 @@ internal static class ContentPackEditorExporter
                     campaign.ID + "-mod",
                     campaign.DisplayName,
                     campaign.Version,
-                    asMod: true
+                    asMod: true,
+                    basePackVersion: baselineDefinition.Version
                 )
             ) { }
 

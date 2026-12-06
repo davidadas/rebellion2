@@ -1630,18 +1630,26 @@ public static class ContentPackLoader
     /// <param name="packID">The stable pack ID selected by the catalog.</param>
     /// <param name="requiredVersion">The exact saved version, when restoring a save.</param>
     /// <param name="inheritedPacks">The published parent chain of an explicit working folder.</param>
+    /// <param name="preparedRoots">Optional validated pack folders staged by an installation.</param>
+    /// <param name="parentBindings">Optional parent selections prepared by the installation.</param>
+    /// <param name="requiredVersions">Optional native requirements supplied by exact package dependencies.</param>
     /// <returns>The absolute pack roots from the selected pack through its furthest ancestor.</returns>
     private static IReadOnlyList<string> ResolvePackRoots(
         string contentRootPath,
         string packID,
         string requiredVersion = null,
-        IReadOnlyList<ContentPackDependency> inheritedPacks = null
+        IReadOnlyList<ContentPackDependency> inheritedPacks = null,
+        IReadOnlyList<string> preparedRoots = null,
+        IReadOnlyDictionary<(string ID, string Version), ContentPackDependency[]> parentBindings =
+            null,
+        IReadOnlyDictionary<string, string> requiredVersions = null
     )
     {
         string packsRootPath = Path.Combine(Path.GetFullPath(contentRootPath), _packsDirectoryName);
         if (
             !Directory.Exists(packsRootPath)
             && !Directory.Exists(ContentFileResolver.ResolveModsRootPath(contentRootPath))
+            && preparedRoots is not { Count: > 0 }
         )
             throw new DirectoryNotFoundException(
                 $"Game packs directory not found: {packsRootPath}"
@@ -1673,6 +1681,21 @@ public static class ContentPackLoader
             matches.Add((candidateRoot, candidate));
         }
 
+        foreach (string root in preparedRoots ?? Array.Empty<string>())
+        {
+            ContentPackDefinition candidate =
+                ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(
+                    Path.Combine(root, ContentPackageManifest.FileName)
+                );
+            if (!packs.TryGetValue(candidate.ID, out var matches))
+                packs.Add(
+                    candidate.ID,
+                    matches = new List<(string Root, ContentPackDefinition Definition)>()
+                );
+            matches.RemoveAll(existing => existing.Definition.Version == candidate.Version);
+            matches.Add((root, candidate));
+        }
+
         List<string> roots = new List<string>();
         HashSet<string> visited = new HashSet<string>(StringComparer.Ordinal);
         string currentPackID = packID;
@@ -1695,6 +1718,18 @@ public static class ContentPackLoader
                         $"The published inheritance chain does not specify a version for '{currentPackID}'."
                     );
                 requiredVersion = inherited.Version;
+            }
+            if (
+                roots.Count > 0
+                && requiredVersions != null
+                && requiredVersions.TryGetValue(currentPackID, out string packageVersion)
+            )
+            {
+                if (requiredVersion != null && requiredVersion != packageVersion)
+                    throw new InvalidDataException(
+                        $"Package requirements disagree with the recorded parent release for '{currentPackID}'."
+                    );
+                requiredVersion = packageVersion;
             }
             packs.TryGetValue(currentPackID, out var matches);
             if (requiredVersion != null)
@@ -1752,11 +1787,18 @@ public static class ContentPackLoader
             roots.Add(currentPack.Root);
             IReadOnlyList<ContentPackDependency> parentPins = currentPack.Definition.InheritedPacks;
             if (parentPins is not { Count: > 0 })
-                parentPins = ModPackageStore.GetPackDependencies(
-                    contentRootPath,
-                    currentPack.Definition.ID,
-                    currentPack.Definition.Version
-                );
+                parentPins =
+                    parentBindings != null
+                    && parentBindings.TryGetValue(
+                        (currentPack.Definition.ID, currentPack.Definition.Version),
+                        out var preparedParents
+                    )
+                        ? preparedParents
+                        : ModPackageStore.GetPackDependencies(
+                            contentRootPath,
+                            currentPack.Definition.ID,
+                            currentPack.Definition.Version
+                        );
             if (parentPins is { Count: > 0 })
             {
                 if (inheritedPacks is not { Count: > 0 })
@@ -1781,6 +1823,47 @@ public static class ContentPackLoader
             throw new InvalidDataException("The published inheritance chain has unused entries.");
         return roots;
     }
+
+    /// <summary>
+    /// Resolves the parent chain against staged releases before an installation is committed.
+    /// </summary>
+    /// <param name="contentRootPath">The shared installed content root.</param>
+    /// <param name="packID">The prepared child pack.</param>
+    /// <param name="version">The child's native release.</param>
+    /// <param name="preparedRoots">Validated pack folders staged by the transaction.</param>
+    /// <param name="parentBindings">Parent selections already recorded or prepared by the transaction.</param>
+    /// <param name="requiredVersions">Native releases supplied by the child's exact package requirements.</param>
+    /// <returns>The complete parent chain selected for the prepared child.</returns>
+    internal static ContentPackDependency[] ResolvePackDependencies(
+        string contentRootPath,
+        string packID,
+        string version,
+        IReadOnlyList<string> preparedRoots,
+        IReadOnlyDictionary<(string ID, string Version), ContentPackDependency[]> parentBindings,
+        IReadOnlyDictionary<string, string> requiredVersions
+    ) =>
+        ResolvePackRoots(
+                contentRootPath,
+                packID,
+                version,
+                preparedRoots: preparedRoots,
+                parentBindings: parentBindings,
+                requiredVersions: requiredVersions
+            )
+            .Skip(1)
+            .Select(root =>
+            {
+                ContentPackDefinition definition =
+                    ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(
+                        Path.Combine(root, ContentPackageManifest.FileName)
+                    );
+                return new ContentPackDependency
+                {
+                    ID = definition.ID,
+                    Version = definition.Version,
+                };
+            })
+            .ToArray();
 
     /// <summary>
     /// Finds a required pack release in the installed and retained package locations.
