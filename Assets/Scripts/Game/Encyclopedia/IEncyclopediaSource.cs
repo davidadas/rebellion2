@@ -25,7 +25,12 @@ namespace Rebellion.Game.Encyclopedia
             destination.EncyclopediaImagePath = EncyclopediaImagePath;
             destination.EncyclopediaDescription = EncyclopediaDescription;
             destination.EncyclopediaStats = EncyclopediaStats?.ConvertAll(
-                stat => new EncyclopediaEntryStat { Label = stat.Label, Value = stat.Value }
+                stat => new EncyclopediaEntryStat
+                {
+                    Label = stat.Label,
+                    Value = stat.Value,
+                    WeaponType = stat.WeaponType,
+                }
             );
         }
     }

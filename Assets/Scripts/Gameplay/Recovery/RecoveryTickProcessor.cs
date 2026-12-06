@@ -151,7 +151,7 @@ namespace Rebellion.Gameplay
         /// <param name="ship">The capital ship being assessed.</param>
         /// <returns>Whether the ship has damage that can be repaired.</returns>
         internal static bool HasRepairableDamage(CapitalShip ship) =>
-            ship.IsDamaged() || ship.SystemDamage?.Total > 0;
+            ship.IsDamaged() || ship.HasDamagedComponents;
 
         /// <summary>
         /// Returns the repair interval currently available to a capital ship.
@@ -467,9 +467,13 @@ namespace Rebellion.Gameplay
                 if (ship.IsDamaged())
                     ship.RepairHull(ShipRecoveryRules.GetRepairAmount(ship));
 
-                CapitalShipSystemDamage damage = ship.SystemDamage;
-                if (damage?.Total > 0 && game.Random.NextInt(1, 101) <= ship.DamageControl)
-                    damage.RepairComponent(game.Random.NextInt(0, damage.Total));
+                if (ship.HasDamagedComponents)
+                    SpaceCombatComponentDamage.Repair(
+                        ship.Components,
+                        game.Random,
+                        ship.DamageControl,
+                        ShipRecoveryRules.GetRepairAmount(ship)
+                    );
 
                 if (ShipRecoveryRules.HasRepairableDamage(ship))
                     ship.ScheduleRepair(game.CurrentTick, interval);

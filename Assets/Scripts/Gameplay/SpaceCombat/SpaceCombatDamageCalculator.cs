@@ -1,5 +1,6 @@
 using System;
 using Rebellion.Game;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 
 namespace Rebellion.Gameplay
@@ -46,32 +47,33 @@ namespace Rebellion.Gameplay
             _banks = new double[4][];
             for (int arc = 0; arc < _banks.Length; arc++)
             {
+                TacticalWeaponArc direction = CapitalShip.WeaponArcs[arc];
                 _banks[arc] = new double[]
                 {
-                    GetWeaponCount(ship, PrimaryWeaponType.LaserCannon, arc),
-                    GetWeaponCount(ship, PrimaryWeaponType.IonCannon, arc),
-                    GetWeaponCount(ship, PrimaryWeaponType.Turbolaser, arc),
+                    GetWeaponCount(ship, HardpointWeaponType.LaserCannon, direction),
+                    GetWeaponCount(ship, HardpointWeaponType.IonCannon, direction),
+                    GetWeaponCount(ship, HardpointWeaponType.Turbolaser, direction),
                 };
                 if (_banks[arc][0] > 0)
                 {
                     HasLasers = true;
                     MaximumActiveRange = Math.Max(
                         MaximumActiveRange,
-                        GetWeaponRange(ship, PrimaryWeaponType.LaserCannon)
+                        GetWeaponRange(ship, HardpointWeaponType.LaserCannon)
                     );
                 }
                 if (_banks[arc][1] > 0)
                 {
                     MaximumActiveRange = Math.Max(
                         MaximumActiveRange,
-                        GetWeaponRange(ship, PrimaryWeaponType.IonCannon)
+                        GetWeaponRange(ship, HardpointWeaponType.IonCannon)
                     );
                 }
                 if (_banks[arc][2] > 0)
                 {
                     MaximumActiveRange = Math.Max(
                         MaximumActiveRange,
-                        GetWeaponRange(ship, PrimaryWeaponType.Turbolaser)
+                        GetWeaponRange(ship, HardpointWeaponType.Turbolaser)
                     );
                 }
                 if (_banks[arc][0] + _banks[arc][1] + _banks[arc][2] > 0)
@@ -268,15 +270,11 @@ namespace Rebellion.Gameplay
         /// <param name="weapon">The weapon category.</param>
         /// <param name="arc">The firing arc.</param>
         /// <returns>The nonnegative weapon count.</returns>
-        private static int GetWeaponCount(CapitalShip ship, PrimaryWeaponType weapon, int arc)
-        {
-            return
-                ship.PrimaryWeapons.TryGetValue(weapon, out int[] counts)
-                && counts != null
-                && arc < counts.Length
-                ? Math.Max(counts[arc], 0)
-                : 0;
-        }
+        private static int GetWeaponCount(
+            CapitalShip ship,
+            HardpointWeaponType weapon,
+            TacticalWeaponArc arc
+        ) => Math.Max(ship.GetWeaponStrength(weapon, arc), 0);
 
         /// <summary>
         /// Reads the nonnegative range of one capital-ship weapon category.
@@ -284,15 +282,7 @@ namespace Rebellion.Gameplay
         /// <param name="ship">The firing ship.</param>
         /// <param name="weapon">The weapon category.</param>
         /// <returns>The category's configured range.</returns>
-        private static int GetWeaponRange(CapitalShip ship, PrimaryWeaponType weapon)
-        {
-            int rangeIndex = CapitalShip.PrimaryWeaponRangeIndex;
-            return
-                ship.PrimaryWeapons.TryGetValue(weapon, out int[] counts)
-                && counts != null
-                && rangeIndex < counts.Length
-                ? Math.Max(counts[rangeIndex], 0)
-                : 0;
-        }
+        private static int GetWeaponRange(CapitalShip ship, HardpointWeaponType weapon) =>
+            Math.Max(ship.GetWeaponRange(weapon), 0);
     }
 }

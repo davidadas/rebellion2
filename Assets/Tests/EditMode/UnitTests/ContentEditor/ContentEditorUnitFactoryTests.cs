@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Xml.Linq;
 using NUnit.Framework;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
 using Rebellion.Util.Serialization;
@@ -55,34 +56,39 @@ namespace Rebellion.Tests.ContentEditor
             Assert.AreEqual(0, unit.Torpedoes);
             Assert.Greater(unit.MaxSquadronSize, 0);
             Assert.AreEqual(unit.MaxSquadronSize, unit.CurrentSquadronSize);
-            Assert.IsNotNull(definition.Element(nameof(Starfighter.Hyperdrive)));
-            Assert.IsNotNull(definition.Element(nameof(Starfighter.HyperdriveCount)));
-            Assert.AreEqual(0, unit.HyperdriveCount);
+            XElement components = definition.Element("Components");
+            Assert.IsNotNull(components?.Element(nameof(SublightEngine)));
+            Assert.IsNotNull(components?.Element(nameof(ShieldGenerator)));
+            Assert.IsNotNull(components?.Element(nameof(Hyperdrive)));
+            Assert.IsNull(definition.Element(nameof(Starfighter.Hyperdrive)));
+            Assert.IsNull(definition.Element("HyperdriveCount"));
+            Assert.AreEqual(0, unit.Hyperdrive);
             Assert.IsNotNull(definition.Element(nameof(Starfighter.ConstructionCost)));
             Assert.IsNull(definition.Element("Roles"));
             Assert.IsNull(unit.Role);
         }
 
         [Test]
-        public void Create_CapitalShip_ProvidesIndependentZeroedWeaponArcsAndNoCargo()
+        public void Create_CapitalShip_StartsWithNoHardpointsOrCargo()
         {
             XElement definition = ContentEditorUnitFactory.Create("CapitalShip");
             using StringReader text = new StringReader(definition.ToString());
             CapitalShip unit = (CapitalShip)
                 new GameSerializer(typeof(CapitalShip)).Deserialize(text);
 
-            CollectionAssert.AreEquivalent(
-                Enum.GetValues(typeof(PrimaryWeaponType)),
-                unit.PrimaryWeapons.Keys
-            );
-            foreach (int[] weapon in unit.PrimaryWeapons.Values)
+            Assert.IsEmpty(unit.GetHardpoints());
+            Assert.IsNotNull(definition.Element("Components")?.Element("Hardpoints"));
+            Assert.IsNull(definition.Element("PrimaryWeapons"));
+            foreach (HardpointWeaponType weapon in Enum.GetValues(typeof(HardpointWeaponType)))
             {
-                Assert.AreEqual(CapitalShip.PrimaryWeaponRangeIndex + 1, weapon.Length);
-                Assert.IsTrue(weapon.All(value => value == 0));
+                Assert.AreEqual(0, unit.GetWeaponStrength(weapon));
+                Assert.AreEqual(0, unit.GetWeaponRange(weapon));
             }
             Assert.AreEqual(unit.MaxHullStrength, unit.CurrentHullStrength);
-            Assert.IsNotNull(definition.Element(nameof(CapitalShip.HyperdriveCount)));
-            Assert.AreEqual(0, unit.HyperdriveCount);
+            Assert.IsNull(definition.Element("HyperdriveCount"));
+            Assert.IsNull(definition.Element("TractorBeamnRange"));
+            Assert.IsNull(definition.Element("TractorBeamPower"));
+            Assert.AreEqual(0, unit.Hyperdrive);
             Assert.IsNull(definition.Element("Officers"));
             Assert.IsNull(definition.Element("Starfighters"));
             Assert.IsFalse(unit.HasGravityWell);

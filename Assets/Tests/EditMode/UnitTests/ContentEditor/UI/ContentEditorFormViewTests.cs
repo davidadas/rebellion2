@@ -75,6 +75,85 @@ namespace Rebellion.Tests.ContentEditor.UI
                 Directory.Delete(folder, true);
         }
 
+        [TestCase("CapitalShip")]
+        [TestCase("Starfighter")]
+        public void Render_ShipGeneral_ShowsMovementAndEquipmentUsedInCombat(string kind)
+        {
+            ContentPackEditorRecord ship = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.Kind == kind);
+            XElement definition = ship.Element;
+            definition.Elements("MaximumVelocity").Remove();
+            definition.Elements("TurnTimeSeconds").Remove();
+            definition.Elements("MovementCollision").Remove();
+            definition.Add(
+                XElement.Parse("<MaximumVelocity X='1' Y='2' Z='3' />"),
+                XElement.Parse("<TurnTimeSeconds Pitch='4' Yaw='5' Roll='6' />")
+            );
+            definition.SetElementValue("ReverseSpeed", "7");
+            definition.SetElementValue("BankingConstant", "8");
+
+            if (kind == "CapitalShip")
+            {
+                XElement equipment = definition.Element("Components");
+                equipment.Elements("StarfighterBay").Remove();
+                equipment.Add(
+                    XElement.Parse(
+                        "<StarfighterBay><Capacity>9</Capacity><LaunchDelaySeconds>10</LaunchDelaySeconds></StarfighterBay>"
+                    )
+                );
+                definition.Add(
+                    XElement.Parse(
+                        "<MovementCollision><Cylinder><Diameter>11</Diameter><Height>12</Height></Cylinder></MovementCollision>"
+                    )
+                );
+            }
+
+            SelectRecord(ship);
+            Canvas.ForceUpdateCanvases();
+            ContentPackEditorField[] fields = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Select(control => control.Field)
+                .ToArray();
+
+            Assert.That(
+                fields
+                    .Where(field => field.Group == "MaximumVelocity")
+                    .Select(field => field.Caption),
+                Is.EqualTo(new[] { "Maximum forward speed" })
+            );
+            Assert.That(
+                fields
+                    .Where(field => field.Group == "TurnTimeSeconds")
+                    .Select(field => field.Caption),
+                Is.EqualTo(new[] { "Full turn time (s)" })
+            );
+            Assert.That(
+                fields
+                    .Select(field => field.MemberName)
+                    .Intersect(new[] { "ReverseSpeed", "BankingConstant", "LaunchDelaySeconds" }),
+                Is.Empty
+            );
+            if (kind == "CapitalShip")
+            {
+                Assert.That(fields.Select(field => field.MemberName), Has.Member("Diameter"));
+                Assert.That(
+                    fields.Any(field =>
+                        field.MemberName == "Capacity"
+                        && field.Container?.Name == "StarfighterBay"
+                        && field.Value == "9"
+                    ),
+                    Is.True
+                );
+                Assert.That(
+                    definition.Descendants("LaunchDelaySeconds").Single().Value,
+                    Is.EqualTo("10")
+                );
+            }
+
+            Assert.That(definition.Element("ReverseSpeed").Value, Is.EqualTo("7"));
+        }
+
         [TestCase("Officer")]
         [TestCase("SpecialForce")]
         [TestCase("Regiment")]
@@ -1624,61 +1703,6 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.AreEqual("13", field.Value);
         }
 
-        [TestCase("CapitalShip", true, "3")]
-        [TestCase("Starfighter", true, "3")]
-        [TestCase("CapitalShip", false, "0")]
-        [TestCase("Starfighter", false, "0")]
-        [TestCase("CapitalShip", false, "3")]
-        [TestCase("Starfighter", false, "3")]
-        public void Render_UnitHyperdriveCount_ShowsEditableStat(
-            string kind,
-            bool authored,
-            string count
-        )
-        {
-            ContentPackEditorRecord unit = project
-                .GetCatalogs()
-                .SelectMany(catalog => catalog.Records)
-                .First(record => record.Kind == kind);
-            string id = unit.ID;
-            if (!authored)
-            {
-                XDocument document = XDocument.Parse(unit.Catalog.Document.Text);
-                document
-                    .Descendants(kind)
-                    .Single(element => element.Element("TypeID")?.Value == id)
-                    .Element("HyperdriveCount")
-                    .Remove();
-                project.SetDocumentText(unit.Catalog.Document, document.ToString());
-                unit = project
-                    .GetCatalogs()
-                    .SelectMany(catalog => catalog.Records)
-                    .Single(record => record.Kind == kind && record.ID == id);
-            }
-            string before = unit.Catalog.Document.Text;
-            bool wasDirty = project.IsDirty;
-
-            SelectRecord(unit);
-
-            ContentEditorFieldView control = view.GetComponentsInChildren<ContentEditorFieldView>()
-                .Single(field => field.Field.MemberName == "HyperdriveCount");
-            TMP_InputField input = control.GetComponentInChildren<TMP_InputField>();
-            Assert.IsNotNull(input);
-            Assert.IsNotEmpty(control.Field.HelpText);
-            Assert.AreEqual(before, unit.Catalog.Document.Text);
-            Assert.AreEqual(wasDirty, project.IsDirty);
-            if (!authored)
-            {
-                Assert.IsEmpty(input.text);
-                Assert.IsNull(unit.Element.Element("HyperdriveCount"));
-            }
-
-            input.text = count;
-            input.onEndEdit.Invoke(count);
-
-            Assert.AreEqual(count, unit.Element.Element("HyperdriveCount").Value);
-        }
-
         [Test]
         public void Render_FactionMissionRestrictions_UsesNamedCheckboxesForTheAuthoredSelection()
         {
@@ -2084,7 +2108,12 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .GetCatalogs()
                 .First(catalog => catalog.Name == "Capital ships");
             XDocument document = XDocument.Parse(ships.Document.Text);
-            document.Root.Elements().First().SetElementValue("Hyperdrive", "invalid");
+            document
+                .Root.Elements()
+                .First()
+                .Element("Components")
+                .Element("Hyperdrive")
+                .SetElementValue("Rating", "invalid");
             project.SetDocumentText(ships.Document, document.ToString());
             RenderForm();
             SelectRecord(
@@ -2098,7 +2127,10 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.IsFalse(view.Validate());
             Assert.IsTrue(
                 view.GetComponentsInChildren<ContentEditorFieldView>()
-                    .Single(field => field.Field.MemberName == "Hyperdrive")
+                    .Single(field =>
+                        field.Field.MemberName == "Rating"
+                        && field.Field.Container?.Name == "Hyperdrive"
+                    )
                     .HasError
             );
         }

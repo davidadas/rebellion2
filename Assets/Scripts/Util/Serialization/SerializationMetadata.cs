@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using System.Reflection;
 using System.Xml.Serialization;
 
@@ -56,12 +57,29 @@ namespace Rebellion.Util.Serialization
         /// <param name="type">The containing type.</param>
         /// <param name="elementName">The serialized child name.</param>
         /// <returns>The declared value type, or null for an unknown member.</returns>
-        public static Type GetElementType(Type type, string elementName) =>
-            ReflectionHelper
-                .GetElementMemberLookup(type)
-                .TryGetValue(elementName, out MemberInfo member)
-                ? ReflectionHelper.GetMemberType(member)
+        public static Type GetElementType(Type type, string elementName)
+        {
+            MemberInfo inline = ReflectionHelper.GetInlineCollectionMember(
+                type,
+                ReflectionHelper.OperationType.Read
+            );
+            if (
+                ReflectionHelper
+                    .GetElementMemberLookup(type)
+                    .TryGetValue(elementName, out MemberInfo member)
+            )
+                return member == inline ? null : ReflectionHelper.GetMemberType(member);
+            if (inline == null)
+                return null;
+
+            Type item = GetCollectionItemType(ReflectionHelper.GetMemberType(inline));
+            if (!item.IsAbstract && !item.IsInterface)
+                return ReflectionHelper.MatchesPersistableName(item, elementName) ? item : null;
+
+            return ReflectionHelper.GetPersistableTypes(elementName).Any(item.IsAssignableFrom)
+                ? XmlDeserializer.ResolveActualType(item, elementName, default)
                 : null;
+        }
 
         /// <summary>
         /// Gets the value type read from one named attribute.
@@ -69,12 +87,18 @@ namespace Rebellion.Util.Serialization
         /// <param name="type">The containing type.</param>
         /// <param name="attributeName">The serialized attribute name.</param>
         /// <returns>The declared value type, or null for an unknown attribute.</returns>
-        public static Type GetAttributeType(Type type, string attributeName) =>
-            ReflectionHelper
+        public static Type GetAttributeType(Type type, string attributeName)
+        {
+            if (type == typeof(Vector3) || type == typeof(Vector3?))
+                return attributeName is nameof(Vector3.X) or nameof(Vector3.Y) or nameof(Vector3.Z)
+                    ? typeof(float)
+                    : null;
+            return ReflectionHelper
                 .GetPersistableAttributeMap(type, ReflectionHelper.OperationType.Read)
                 .TryGetValue(attributeName, out MemberInfo member)
                 ? ReflectionHelper.GetMemberType(member)
                 : null;
+        }
 
         /// <summary>
         /// Gets an explicitly declared item name for a collection member.

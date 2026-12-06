@@ -15,6 +15,7 @@ using Rebellion.Game.Galaxy;
 using Rebellion.Game.Missions;
 using Rebellion.Game.Research;
 using Rebellion.Game.Results;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.Tests.AI.Helpers;
@@ -43,7 +44,12 @@ namespace Rebellion.Tests.AI.Phases
                 .GetEnumerator();
 
             Assert.IsTrue(execution.MoveNext());
-            ship.PrimaryWeapons[PrimaryWeaponType.Turbolaser][0] *= 2;
+            ship.SetPrimaryWeaponStrength(
+                HardpointWeaponType.Turbolaser,
+                TacticalWeaponArc.Forward,
+                ship.GetWeaponStrength(HardpointWeaponType.Turbolaser, TacticalWeaponArc.Forward)
+                    * 2
+            );
 
             Assert.Greater(
                 context.Assessment.GetReadyFleetCombatValueAgainstCapitalShips(fleet),

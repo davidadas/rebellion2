@@ -169,7 +169,12 @@ public sealed class ContentPackEditorDocument
     {
         if (
             inheritedText == null
-            || !ContentXmlOverrides.CanResetSetting(element, attribute, container)
+            || !ContentXmlOverrides.CanResetSetting(
+                element,
+                attribute,
+                container,
+                UsesSettingOverrides ? AuthoredRoot : null
+            )
         )
             return false;
         XElement owner = element.Parent ?? container ?? element;

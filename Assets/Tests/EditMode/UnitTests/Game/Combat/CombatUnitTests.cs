@@ -1,6 +1,8 @@
 using System;
 using NUnit.Framework;
 using Rebellion.Game.Combat;
+using Rebellion.Game.Results;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 
 namespace Rebellion.Tests.Game.Combat
@@ -16,19 +18,33 @@ namespace Rebellion.Tests.Game.Combat
                 InstanceID = "ship",
                 DisplayName = "Entry name",
                 CurrentHullStrength = 80,
-                SystemDamage = new CapitalShipSystemDamage { Engines = 1 },
+                SublightEngine = new SublightEngine { ComponentID = "engine", CurrentHealth = 75 },
             };
 
             CombatUnit combatant = CombatUnit.Create(source);
             CapitalShip battleShip = (CapitalShip)combatant.Unit;
             battleShip.DisplayName = "Battle name";
             battleShip.CurrentHullStrength = 20;
-            battleShip.SystemDamage.Engines = 3;
+            battleShip.SublightEngine.CurrentHealth = 25;
 
-            Assert.AreEqual("ship", combatant.SourceUnitInstanceID);
+            Assert.AreEqual("ship", combatant.InstanceID);
             Assert.AreEqual("Entry name", source.DisplayName);
             Assert.AreEqual(80, source.CurrentHullStrength);
-            Assert.AreEqual(1, source.SystemDamage.Engines);
+            Assert.AreEqual(75, source.SublightEngine.CurrentHealth);
+        }
+
+        [Test]
+        public void Create_SourceWithoutAnAssignedID_UsesOneIdentityForBothCopies()
+        {
+            CapitalShip source = new();
+            CombatUnit combatant = CombatUnit.Create(source);
+
+            string saved = SerializationHelper.Serialize(combatant);
+            CombatUnit loaded = SerializationHelper.Deserialize<CombatUnit>(saved);
+
+            Assert.AreEqual(source.InstanceID, combatant.InstanceID);
+            Assert.AreEqual(source.InstanceID, loaded.InstanceID);
+            StringAssert.DoesNotContain("SourceUnitInstanceID", saved);
         }
 
         [Test]
@@ -45,35 +61,29 @@ namespace Rebellion.Tests.Game.Combat
 
             CombatUnit combatant = CombatUnit.Create(fighter);
 
-            Assert.AreEqual("fighter", combatant.SourceUnitInstanceID);
-            Assert.AreEqual("carrier", combatant.CarrierSourceUnitInstanceID);
+            Assert.AreEqual("fighter", combatant.InstanceID);
+            Assert.AreEqual("carrier", combatant.CarrierID);
             Assert.IsNull(combatant.Unit.ParentNode);
+        }
+
+        [TestCase(null)]
+        [TestCase("alternate-carrier")]
+        public void Deserialize_CombatCarrier_RestoresCurrentAssignment(string carrierID)
+        {
+            CombatUnit combatant = CombatUnit.Create(new Starfighter { InstanceID = "fighter" });
+            combatant.CarrierID = carrierID;
+
+            CombatUnit loaded = SerializationHelper.Deserialize<CombatUnit>(
+                SerializationHelper.Serialize(combatant)
+            );
+
+            Assert.AreEqual(carrierID, loaded.CarrierID);
         }
 
         [Test]
         public void Create_UnsupportedUnit_ThrowsArgumentException()
         {
             Assert.Throws<ArgumentException>(() => CombatUnit.Create(new Regiment()));
-        }
-
-        [Test]
-        public void ApplyCapitalShipState_Starfighter_ThrowsInvalidOperationException()
-        {
-            CombatUnit combatant = CombatUnit.Create(new Starfighter());
-
-            Assert.Throws<InvalidOperationException>(() =>
-                combatant.ApplyCapitalShipState(10, new CapitalShipSystemDamage())
-            );
-        }
-
-        [Test]
-        public void ApplyStarfighterState_CapitalShip_ThrowsInvalidOperationException()
-        {
-            CombatUnit combatant = CombatUnit.Create(new CapitalShip());
-
-            Assert.Throws<InvalidOperationException>(() =>
-                combatant.ApplyStarfighterState(1, "carrier")
-            );
         }
     }
 }

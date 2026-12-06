@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
 using Rebellion.Game.Encyclopedia;
+using Rebellion.Game.ShipComponents;
 using Rebellion.SceneGraph;
 using Rebellion.Util.Serialization;
 
@@ -31,6 +34,9 @@ namespace Rebellion.Game.Units
         public string BattleResultDamagedImagePath { get; set; }
         public string BackgroundImagePath { get; set; }
 
+        [PersistableIgnore]
+        public ShipModel Model { get; set; }
+
         // Construction Info.
         public int ConstructionCost { get; set; }
         public int MaintenanceCost { get; set; }
@@ -59,22 +65,14 @@ namespace Rebellion.Game.Units
         [PersistableMember(Name = nameof(Bombardment))]
         private int _bombardment;
 
-        [PersistableMember(Name = nameof(ShieldStrength))]
-        private int _shieldStrength;
-
         private StarfighterRole? _role;
-        private bool _hasRole;
-        private List<string> _legacyRoles = new List<string>();
-
-        [PersistableMember(Name = nameof(FormationPriority))]
-        private int? _formationPriority;
 
         /// <summary>
         /// Gets or sets the single combat role assigned to this design.
         /// </summary>
         public StarfighterRole? Role
         {
-            get => _hasRole ? _role : ReadLegacyRole(_legacyRoles);
+            get => _role;
             set
             {
                 if (value.HasValue && !Enum.IsDefined(typeof(StarfighterRole), value.Value))
@@ -84,70 +82,28 @@ namespace Rebellion.Game.Units
                         "Choose a listed starfighter role."
                     );
                 _role = value;
-                _hasRole = true;
             }
         }
 
         /// <summary>
-        /// Accepts deprecated role lists without writing them to new content or saved games.
+        /// Gets or sets this design's order in its faction's combat formation.
         /// </summary>
-        [Obsolete("Use Role instead.")]
-        [PersistableMember(Name = nameof(Roles))]
-        [PersistableIgnore]
-        private List<string> Roles
-        {
-            get => _legacyRoles;
-            set
-            {
-                List<string> roles = value ?? new List<string>();
-                _ = ReadLegacyRole(roles);
-                _legacyRoles = roles;
-            }
-        }
+        public int? FormationOrder { get; set; }
 
-        /// <summary>
-        /// Gets or sets a fixed design slot in its faction's formation order, or null to order
-        /// the design by its role when present in battle.
-        /// </summary>
-        [PersistableIgnore]
-        public int? FormationPriority
-        {
-            get => _formationPriority;
-            set => _formationPriority = value;
-        }
+        [PersistableMember(Name = nameof(Components))]
+        internal ShipComponentCollection Components { get; private set; } = new();
 
-        // Maneuverability Info.
-        [PersistableMember(Name = nameof(Hyperdrive))]
-        private int _hyperdrive;
+        public Vector3? MaximumVelocity { get; set; }
 
-        [PersistableMember(Name = nameof(HyperdriveCount))]
-        private int? _hyperdriveCount;
-
-        [PersistableMember(Name = nameof(SublightSpeed))]
-        private int _sublightSpeed;
-
-        [PersistableMember(Name = nameof(Agility))]
-        private int _agility;
-
-        // Weapon Info.
-        [PersistableMember(Name = nameof(LaserCannon))]
-        private int _laserCannon;
-
-        [PersistableMember(Name = nameof(IonCannon))]
-        private int _ionCannon;
-
-        [PersistableMember(Name = nameof(Torpedoes))]
-        private int _torpedoes;
-
-        // Weapon Range Info.
-        [PersistableMember(Name = nameof(LaserRange))]
-        private int _laserRange;
-
-        [PersistableMember(Name = nameof(IonRange))]
-        private int _ionRange;
-
-        [PersistableMember(Name = nameof(TorpedoRange))]
-        private int _torpedoRange;
+        public ShipTurnTime TurnTimeSeconds { get; set; }
+        public float? ReverseSpeed { get; set; }
+        public float? ForwardAccelerationTimeSeconds { get; set; }
+        public float? ForwardDecelerationTimeSeconds { get; set; }
+        public float? SlideAccelerationTimeSeconds { get; set; }
+        public float? SlideDecelerationTimeSeconds { get; set; }
+        public float? SideSlipDampingSeconds { get; set; }
+        public float? RotationDampingSeconds { get; set; }
+        public float? BankingConstant { get; set; }
 
         [PersistableIgnore]
         public int MaxSquadronSize
@@ -191,85 +147,99 @@ namespace Rebellion.Game.Units
             set => _bombardment = value;
         }
 
-        [PersistableIgnore]
+        [PersistableIgnore(OnRead = true)]
         public int ShieldStrength
         {
-            get => _shieldStrength;
-            set => _shieldStrength = value;
+            get =>
+                Components
+                    .Items.OfType<ShieldGenerator>()
+                    .Where(generator => generator.IsOperational)
+                    .Sum(generator => generator.TotalCapacity);
+            set
+            {
+                if (GetComponent<ShieldGenerator>() is { } generator)
+                    generator.Capacity = value;
+                else if (value != 0)
+                    Components.Items.Add(new ShieldGenerator { Capacity = value });
+            }
         }
 
-        [PersistableIgnore]
+        [PersistableIgnore(OnRead = true)]
         public int Hyperdrive
         {
-            get => _hyperdrive;
-            set => _hyperdrive = value;
+            get => GetHyperdrive(0)?.Rating ?? 0;
+            set
+            {
+                if (value != 0 || HyperdriveSlotCount > 0)
+                    SetHyperdriveRating(0, value);
+            }
         }
 
-        /// <summary>
-        /// Gets or sets the number of hyperdrive systems that can be disabled in combat.
-        /// An omitted count provides one system when the travel rating is positive.
-        /// </summary>
-        [PersistableIgnore]
-        public int HyperdriveCount
+        internal int BackupHyperdrive
         {
-            get => _hyperdriveCount ?? (Hyperdrive > 0 ? 1 : 0);
-            set => _hyperdriveCount = value;
+            get => GetHyperdrive(1)?.Rating ?? 0;
+            set => SetHyperdriveRating(1, value);
         }
 
-        [PersistableIgnore]
+        internal int HyperdriveSlotCount => Components.Items.Count(part => part is Hyperdrive);
+
+        internal float EffectiveSublightSpeed =>
+            Components.GetSublightSpeed(MaximumVelocity?.Z ?? 0);
+
+        [PersistableIgnore(OnRead = true)]
         public int SublightSpeed
         {
-            get => _sublightSpeed;
-            set => _sublightSpeed = value;
+            get => (int)EffectiveSublightSpeed;
+            set =>
+                MaximumVelocity = new Vector3(
+                    MaximumVelocity?.X ?? 0,
+                    MaximumVelocity?.Y ?? 0,
+                    value
+                );
         }
 
-        [PersistableIgnore]
-        public int Agility
-        {
-            get => _agility;
-            set => _agility = value;
-        }
+        public int Agility { get; set; }
 
-        [PersistableIgnore]
+        [PersistableIgnore(OnRead = true)]
         public int LaserCannon
         {
-            get => _laserCannon;
-            set => _laserCannon = value;
+            get => GetWeaponStrength(HardpointWeaponType.LaserCannon);
+            set => SetWeaponStrength(HardpointWeaponType.LaserCannon, value);
         }
 
-        [PersistableIgnore]
+        [PersistableIgnore(OnRead = true)]
         public int IonCannon
         {
-            get => _ionCannon;
-            set => _ionCannon = value;
+            get => GetWeaponStrength(HardpointWeaponType.IonCannon);
+            set => SetWeaponStrength(HardpointWeaponType.IonCannon, value);
         }
 
-        [PersistableIgnore]
+        [PersistableIgnore(OnRead = true)]
         public int Torpedoes
         {
-            get => _torpedoes;
-            set => _torpedoes = value;
+            get => GetWeaponStrength(HardpointWeaponType.TorpedoLauncher);
+            set => SetWeaponStrength(HardpointWeaponType.TorpedoLauncher, value);
         }
 
-        [PersistableIgnore]
+        [PersistableIgnore(OnRead = true)]
         public int LaserRange
         {
-            get => _laserRange;
-            set => _laserRange = value;
+            get => GetWeaponRange(HardpointWeaponType.LaserCannon);
+            set => SetWeaponRange(HardpointWeaponType.LaserCannon, value);
         }
 
-        [PersistableIgnore]
+        [PersistableIgnore(OnRead = true)]
         public int IonRange
         {
-            get => _ionRange;
-            set => _ionRange = value;
+            get => GetWeaponRange(HardpointWeaponType.IonCannon);
+            set => SetWeaponRange(HardpointWeaponType.IonCannon, value);
         }
 
-        [PersistableIgnore]
+        [PersistableIgnore(OnRead = true)]
         public int TorpedoRange
         {
-            get => _torpedoRange;
-            set => _torpedoRange = value;
+            get => GetWeaponRange(HardpointWeaponType.TorpedoLauncher);
+            set => SetWeaponRange(HardpointWeaponType.TorpedoLauncher, value);
         }
 
         // Manufacturing Info.
@@ -281,6 +251,132 @@ namespace Rebellion.Game.Units
 
         // Movement Info.
         public MovementState Movement { get; set; }
+
+        /// <summary>
+        /// Returns the authored weapon mounts for one craft of the squadron.
+        /// </summary>
+        /// <returns>The per-craft loadout, when the design declares one.</returns>
+        internal IReadOnlyList<Hardpoint> GetHardpoints() =>
+            Components.EnumerateHardpoints().ToArray();
+
+        /// <summary>
+        /// Returns the authored non-weapon equipment for one craft of the squadron.
+        /// </summary>
+        /// <returns>The installed components in their authored order.</returns>
+        internal IReadOnlyList<ShipComponent> GetComponents() => Components.Items;
+
+        /// <summary>
+        /// Finds the first installed component of the requested type.
+        /// </summary>
+        /// <typeparam name="T">The installed component type.</typeparam>
+        /// <returns>The first matching component, or null when absent.</returns>
+        private T GetComponent<T>()
+            where T : ShipComponent => (T)Components.Items.Find(component => component is T);
+
+        /// <summary>
+        /// Gets the first matching bank or installs a mount for it.
+        /// </summary>
+        /// <param name="type">The weapon type to include.</param>
+        /// <returns>The bank that receives the requested rating.</returns>
+        private WeaponBank GetOrInstallBank(HardpointWeaponType type)
+        {
+            foreach (Hardpoint mount in Components.EnumerateHardpoints())
+                if (mount.FirstBank is { } bank && bank.WeaponType == type)
+                    return bank;
+
+            var installed = new WeaponBank { BankID = "main", WeaponType = type };
+            Components.Hardpoints.Add(new Hardpoint { Banks = new() { installed } });
+            return installed;
+        }
+
+        /// <summary>
+        /// Sets the combined per-craft volley rating through an installed weapon.
+        /// </summary>
+        /// <param name="type">The weapon type to include.</param>
+        /// <param name="strength">The new total volley damage per craft.</param>
+        private void SetWeaponStrength(HardpointWeaponType type, int strength)
+        {
+            if (strength != 0 || GetWeaponStrength(type) != 0)
+            {
+                WeaponBank bank = GetOrInstallBank(type);
+                bank.Projectile ??= new ProjectileData();
+                bank.Projectile.Damage +=
+                    (strength - GetWeaponStrength(type)) / (double)bank.VolleyShots;
+            }
+        }
+
+        /// <summary>
+        /// Stores the requested range on an installed weapon.
+        /// </summary>
+        /// <param name="type">The weapon type to include.</param>
+        /// <param name="range">The requested engagement range.</param>
+        private void SetWeaponRange(HardpointWeaponType type, int range)
+        {
+            if (range != 0 || GetWeaponRange(type) != 0)
+                GetOrInstallBank(type).Range = range;
+        }
+
+        /// <summary>
+        /// Reads one installed hyperdrive in equipment order.
+        /// </summary>
+        /// <param name="slot">The zero-based hyperdrive slot.</param>
+        /// <returns>The drive in the requested slot, when present.</returns>
+        internal Hyperdrive GetHyperdrive(int slot) => Components.GetDrive(slot);
+
+        /// <summary>
+        /// Assigns the rating of one installed hyperdrive.
+        /// </summary>
+        /// <param name="slot">The zero-based hyperdrive slot.</param>
+        /// <param name="rating">The drive rating.</param>
+        private void SetHyperdriveRating(int slot, int rating)
+        {
+            foreach (ShipComponent component in Components.Items)
+            {
+                if (component is Hyperdrive drive && slot-- == 0)
+                {
+                    drive.Rating = rating;
+                    return;
+                }
+            }
+
+            while (slot-- > 0)
+                Components.Items.Add(new Hyperdrive());
+            Components.Items.Add(new Hyperdrive { Rating = rating });
+        }
+
+        /// <summary>
+        /// Sums installed weapons of one type into the classic per-craft attack rating.
+        /// </summary>
+        /// <param name="type">The weapon type to total.</param>
+        /// <returns>The combined per-craft volley strength.</returns>
+        private int GetWeaponStrength(HardpointWeaponType type)
+        {
+            double strength = 0;
+            foreach (Hardpoint mount in Components.EnumerateHardpoints())
+                if (
+                    mount is { IsOperational: true, FirstBank: { } weapon }
+                    && weapon.WeaponType == type
+                )
+                    strength += weapon.VolleyDamage;
+            return (int)strength;
+        }
+
+        /// <summary>
+        /// Reads the longest bank range used by the classic squadron rules.
+        /// </summary>
+        /// <param name="type">The weapon type being measured.</param>
+        /// <returns>The maximum authored range.</returns>
+        private int GetWeaponRange(HardpointWeaponType type)
+        {
+            int range = 0;
+            foreach (Hardpoint mount in Components.EnumerateHardpoints())
+                if (
+                    mount is { IsOperational: true, FirstBank: { } weapon }
+                    && weapon.WeaponType == type
+                )
+                    range = Math.Max(range, (int)weapon.Range);
+            return range;
+        }
 
         /// <summary>
         /// Default constructor used for deserialization.
@@ -306,6 +402,18 @@ namespace Rebellion.Game.Units
             copy.BattleResultInTransitImagePath = BattleResultInTransitImagePath;
             copy.BattleResultDamagedImagePath = BattleResultDamagedImagePath;
             copy.BackgroundImagePath = BackgroundImagePath;
+            copy.Model = Model?.CreateCopy();
+            copy.MaximumVelocity = MaximumVelocity;
+            copy.TurnTimeSeconds = TurnTimeSeconds?.CreateCopy();
+            copy.ReverseSpeed = ReverseSpeed;
+            copy.ForwardAccelerationTimeSeconds = ForwardAccelerationTimeSeconds;
+            copy.ForwardDecelerationTimeSeconds = ForwardDecelerationTimeSeconds;
+            copy.SlideAccelerationTimeSeconds = SlideAccelerationTimeSeconds;
+            copy.SlideDecelerationTimeSeconds = SlideDecelerationTimeSeconds;
+            copy.SideSlipDampingSeconds = SideSlipDampingSeconds;
+            copy.RotationDampingSeconds = RotationDampingSeconds;
+            copy.BankingConstant = BankingConstant;
+            copy.Agility = Agility;
             copy.ConstructionCost = ConstructionCost;
             copy.MaintenanceCost = MaintenanceCost;
             copy.BaseBuildSpeed = BaseBuildSpeed;
@@ -317,24 +425,14 @@ namespace Rebellion.Game.Units
             copy.ResearchDifficulty = ResearchDifficulty;
             copy.UprisingDefense = UprisingDefense;
             copy.Role = Role;
-            copy.FormationPriority = FormationPriority;
+            copy.FormationOrder = FormationOrder;
             copy.MaxSquadronSize = MaxSquadronSize;
             copy.CurrentSquadronSize = CurrentSquadronSize;
             copy.NextReplacementTick = NextReplacementTick;
             copy.ReplacementIntervalTicks = ReplacementIntervalTicks;
             copy.DetectionRating = DetectionRating;
             copy.Bombardment = Bombardment;
-            copy.ShieldStrength = ShieldStrength;
-            copy.Hyperdrive = Hyperdrive;
-            copy._hyperdriveCount = _hyperdriveCount;
-            copy.SublightSpeed = SublightSpeed;
-            copy.Agility = Agility;
-            copy.LaserCannon = LaserCannon;
-            copy.IonCannon = IonCannon;
-            copy.Torpedoes = Torpedoes;
-            copy.LaserRange = LaserRange;
-            copy.IonRange = IonRange;
-            copy.TorpedoRange = TorpedoRange;
+            copy.Components = Components.CreateCopy();
             copy.ProducerOwnerID = ProducerOwnerID;
             copy.ProducerPlanetID = ProducerPlanetID;
             copy.ManufacturingQueueSequence = ManufacturingQueueSequence;
@@ -350,43 +448,11 @@ namespace Rebellion.Game.Units
         public bool HasLosses() => CurrentSquadronSize < MaxSquadronSize;
 
         /// <summary>
-        /// Reads deprecated role lists using their established ordering, combining generic
-        /// fighters with multirole designs.
+        /// Reads the design's formation order, defaulting to its assigned role.
         /// </summary>
-        /// <param name="roles">The role names or numeric values from an older definition.</param>
-        /// <returns>The highest-priority role, or null for an empty list.</returns>
-        public static StarfighterRole? ReadLegacyRole(IEnumerable<string> roles)
-        {
-            int priority = int.MaxValue;
-            foreach (string role in roles)
-            {
-                int candidate = role?.Trim() switch
-                {
-                    "Fighter" or "0" => 0,
-                    "Interceptor" or "1" => 1,
-                    "Multirole" or "2" => 2,
-                    "Bomber" or "3" => 3,
-                    "HeavyAssault" or "4" => 4,
-                    _ => throw new ArgumentException($"Unknown starfighter role '{role}'."),
-                };
-                priority = Math.Min(priority, candidate);
-            }
-            return priority == int.MaxValue ? null
-                : priority == 0 ? StarfighterRole.Multirole
-                : (StarfighterRole)priority;
-        }
-
-        /// <summary>
-        /// Orders the design by an explicit priority or its assigned combat role.
-        /// </summary>
-        /// <returns>The formation priority, with unclassified designs ordered last.</returns>
-        public int GetFormationPriority()
-        {
-            if (FormationPriority.HasValue)
-                return FormationPriority.Value;
-            StarfighterRole? role = Role;
-            return role.HasValue ? (int)role.Value : int.MaxValue;
-        }
+        /// <returns>The formation order, with unclassified designs ordered last.</returns>
+        internal int GetFormationOrder() =>
+            FormationOrder ?? (Role is { } role ? (int)role : int.MaxValue);
 
         /// <summary>
         /// Replaces lost fighters by the specified amount, capped at MaxSquadronSize.

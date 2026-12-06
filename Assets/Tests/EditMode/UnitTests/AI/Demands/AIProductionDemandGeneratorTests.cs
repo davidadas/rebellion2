@@ -12,6 +12,7 @@ using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Missions;
 using Rebellion.Game.Research;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.Tests.AI.Helpers;
@@ -2350,8 +2351,7 @@ namespace Rebellion.Tests.AI.Demands
 
             Assert.AreEqual(1, demand.QuantityNeeded);
             Assert.AreEqual(
-                game.Config.AI.FleetDeployment.MinimumAttackStrength
-                    - ship.GetPrimaryWeaponStrength(),
+                game.Config.AI.FleetDeployment.MinimumAttackStrength - ship.GetWeaponStrength(),
                 demand.CombatStrengthDeficit
             );
             Assert.AreEqual(0, demand.CapitalFirepowerDeficit);
@@ -2759,7 +2759,11 @@ namespace Rebellion.Tests.AI.Demands
                 regimentCapacity: 1,
                 starfighterCapacity: 0
             );
-            ship.PrimaryWeapons[PrimaryWeaponType.LaserCannon][0] = 1;
+            ship.SetPrimaryWeaponStrength(
+                HardpointWeaponType.LaserCannon,
+                TacticalWeaponArc.Forward,
+                1
+            );
             game.AttachNode(ship, fleet);
             AITurnContext context = AITestSceneBuilder.CreateContext(game, empire);
 

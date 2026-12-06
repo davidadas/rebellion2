@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using NUnit.Framework;
 using Rebellion.Game.Missions;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using UnityEngine;
 
@@ -196,12 +197,21 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Shared
                 StarfighterCapacity = 12,
                 RegimentCapacity = 3,
             };
-            capitalShip.PrimaryWeapons[PrimaryWeaponType.LaserCannon][(int)PrimaryWeaponArc.Fore] =
-                310;
-            capitalShip.PrimaryWeapons[PrimaryWeaponType.IonCannon][(int)PrimaryWeaponArc.Fore] =
-                100;
-            capitalShip.PrimaryWeapons[PrimaryWeaponType.Turbolaser][(int)PrimaryWeaponArc.Fore] =
-                20;
+            capitalShip.SetPrimaryWeaponStrength(
+                HardpointWeaponType.LaserCannon,
+                TacticalWeaponArc.Forward,
+                310
+            );
+            capitalShip.SetPrimaryWeaponStrength(
+                HardpointWeaponType.IonCannon,
+                TacticalWeaponArc.Forward,
+                100
+            );
+            capitalShip.SetPrimaryWeaponStrength(
+                HardpointWeaponType.Turbolaser,
+                TacticalWeaponArc.Forward,
+                20
+            );
 
             StrategyUnitCardStatsOverlayData overlay = StrategyUnitCardStatsOverlayBuilder.Build(
                 capitalShip

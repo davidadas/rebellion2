@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Xml.Linq;
 using NUnit.Framework;
+using Rebellion.Game.Units;
 
 namespace Rebellion.Tests.Content
 {
@@ -29,6 +30,131 @@ namespace Rebellion.Tests.Content
         {
             if (Directory.Exists(folder))
                 Directory.Delete(folder, true);
+        }
+
+        [Test]
+        public void Merge_HardpointGroupOverride_MatchesTheGroupByID()
+        {
+            const string baseline =
+                "<CapitalShip><Components><Hardpoints>"
+                + "<HardpointGroup GroupID='fore'><Hardpoint ComponentID='a'><FacingDegrees>0</FacingDegrees></Hardpoint></HardpointGroup>"
+                + "<HardpointGroup GroupID='aft'><Hardpoint ComponentID='b'><FacingDegrees>180</FacingDegrees></Hardpoint></HardpointGroup>"
+                + "</Hardpoints></Components></CapitalShip>";
+            const string overlay =
+                "<CapitalShip Inherit='true'><Components><Hardpoints>"
+                + "<HardpointGroup GroupID='aft'><Hardpoint ComponentID='b'><FacingDegrees>160</FacingDegrees></Hardpoint></HardpointGroup>"
+                + "</Hardpoints></Components></CapitalShip>";
+
+            XElement[] groups = XElement
+                .Parse(ContentXmlOverrides.Merge(baseline, overlay))
+                .Descendants("HardpointGroup")
+                .ToArray();
+
+            Assert.That(
+                groups.Select(group => (string)group.Attribute("GroupID")),
+                Is.EqualTo(new[] { "fore", "aft" })
+            );
+            Assert.AreEqual("0", (string)groups[0].Element("Hardpoint")?.Element("FacingDegrees"));
+            Assert.AreEqual(
+                "160",
+                (string)groups[1].Element("Hardpoint")?.Element("FacingDegrees")
+            );
+        }
+
+        [Test]
+        public void Update_FlightPathWaypoints_PreservesOtherNamedRoutes()
+        {
+            const string baseline =
+                "<CapitalShip><TypeID>carrier</TypeID><FlightPaths>"
+                + "<FlightPath Name='launch'><Waypoint Z='1'/><Waypoint Z='2'/></FlightPath>"
+                + "<FlightPath Name='recover'><Waypoint Z='3'/></FlightPath>"
+                + "</FlightPaths><Components><StarfighterBay ComponentID='bay'>"
+                + "<LaunchPaths><LaunchPath PathName='launch'/></LaunchPaths>"
+                + "<RecoveryPaths><RecoveryPath PathName='recover'/></RecoveryPaths>"
+                + "</StarfighterBay></Components></CapitalShip>";
+            XElement edited = XElement.Parse(baseline);
+            edited
+                .Element("FlightPaths")
+                .Elements()
+                .First()
+                .ReplaceNodes(new XElement("Waypoint", new XAttribute("Z", 8)));
+
+            string overlay = ContentXmlOverrides.Update(baseline, edited.ToString(), null);
+
+            XElement route = XElement.Parse(overlay).Element("FlightPaths").Elements().Single();
+            Assert.That((string)route.Attribute("Name"), Is.EqualTo("launch"));
+            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(
+                ContentXmlOverrides.Merge(baseline, overlay)
+            );
+            Assert.That(
+                ship.FlightPaths.Select(path => path.Name),
+                Is.EqualTo(new[] { "launch", "recover" })
+            );
+            Assert.That(
+                ship.FlightPaths[0].Waypoints.Select(point => point.Z),
+                Is.EqualTo(new[] { 8f })
+            );
+            Assert.That(ship.FlightPaths[1].Waypoints[0].Z, Is.EqualTo(3));
+            Assert.DoesNotThrow(() => TestGameData.Create(capitalShips: new[] { ship }));
+        }
+
+        [Test]
+        public void Update_DirectionalShieldRating_MatchesArcByFacing()
+        {
+            const string baseline =
+                "<CapitalShip><Components><ShieldGenerator ComponentID='shield'><Arcs>"
+                + "<Arc Facing='Forward'><Capacity>10</Capacity></Arc>"
+                + "<Arc Facing='Aft'><Capacity>20</Capacity><RechargeRate>4</RechargeRate></Arc>"
+                + "</Arcs></ShieldGenerator></Components></CapitalShip>";
+            XElement edited = XElement.Parse(baseline);
+            edited.Descendants("RechargeRate").Single().SetValue(9);
+
+            string overlay = ContentXmlOverrides.Update(baseline, edited.ToString(), null);
+
+            XElement arc = XElement.Parse(overlay).Descendants("Arc").Single();
+            Assert.That((string)arc.Attribute("Facing"), Is.EqualTo("Aft"));
+            Assert.That(arc.Element("Capacity"), Is.Null);
+            XElement[] effective = XElement
+                .Parse(ContentXmlOverrides.Merge(baseline, overlay))
+                .Descendants("Arc")
+                .ToArray();
+            Assert.That(
+                effective.Select(item => (int)item.Element("Capacity")),
+                Is.EqualTo(new[] { 10, 20 })
+            );
+            Assert.That((int)effective[1].Element("RechargeRate"), Is.EqualTo(9));
+        }
+
+        [Test]
+        public void Merge_ProjectileImpactModel_ReplacesFramesAndKeepsTargetFilter()
+        {
+            const string prefix =
+                "<Starfighter{0}><Components><Hardpoints><Hardpoint ComponentID='laser'>"
+                + "<Banks><Bank BankID='main'><Projectile><HullImpactEffect>";
+            const string suffix =
+                "</HullImpactEffect></Projectile></Bank></Banks></Hardpoint></Hardpoints>"
+                + "</Components></Starfighter>";
+            string baseline =
+                string.Format(prefix, "")
+                + "<FramePaths><Path>Pack/impact</Path></FramePaths><CapitalShipsOnly>true</CapitalShipsOnly>"
+                + suffix;
+            string overlay =
+                string.Format(prefix, " Inherit='true'")
+                + "<ModelPath>Pack/impact-model</ModelPath>"
+                + suffix;
+
+            Starfighter fighter = SerializationHelper.Deserialize<Starfighter>(
+                ContentXmlOverrides.Merge(baseline, overlay)
+            );
+
+            var effect = fighter
+                .GetHardpoints()
+                .Single()
+                .Banks.Single()
+                .Projectile.HullImpactEffect;
+            Assert.That(effect.ModelPath, Is.EqualTo("Pack/impact-model"));
+            Assert.That(effect.FramePaths, Is.Null);
+            Assert.That(effect.CapitalShipsOnly, Is.True);
         }
 
         [Test]
@@ -728,10 +854,10 @@ namespace Rebellion.Tests.Content
         public void CanResetSetting_CompositeKeyMember_DisallowsPartialSelectorReset()
         {
             XElement xml = XElement.Parse(
-                "<Entries><Entry><Key><PrimaryWeaponType>Turbolaser</PrimaryWeaponType></Key><Value>40</Value></Entry></Entries>"
+                "<Entries><Entry><Key><HardpointWeaponType>Turbolaser</HardpointWeaponType></Key><Value>40</Value></Entry></Entries>"
             );
             Assert.IsFalse(
-                ContentXmlOverrides.CanResetSetting(xml.Descendants("PrimaryWeaponType").Single())
+                ContentXmlOverrides.CanResetSetting(xml.Descendants("HardpointWeaponType").Single())
             );
         }
 

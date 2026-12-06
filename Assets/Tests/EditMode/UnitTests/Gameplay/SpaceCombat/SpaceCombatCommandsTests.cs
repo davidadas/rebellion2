@@ -7,6 +7,7 @@ using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Messages;
 using Rebellion.Game.Results;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.SceneGraph;
@@ -55,7 +56,18 @@ namespace Rebellion.Tests.Gameplay
                     .Sum(result => result.DamageValue);
                 Assert.AreEqual(damage.HullBefore - damage.HullAfter, totalDamage);
                 if (damage.HullAfter > 0)
+                {
                     Assert.Greater(damage.Ship.NextRepairTick, game.CurrentTick);
+                    foreach (
+                        var change in damage.ComponentDamage ?? Array.Empty<ComponentDamageResult>()
+                    )
+                    {
+                        ShipComponent part = damage
+                            .Ship.GetInstalledComponents()
+                            .Single(component => component.ComponentID == change.ComponentID);
+                        Assert.AreEqual(change.CurrentHealth, part.CurrentHealth ?? part.Health);
+                    }
+                }
             }
             CombatUnitSnapshot empireShipSnapshot = combatResult.AttackingUnits.Single(unit =>
                 unit.Unit.GetInstanceID() == empireShip.GetInstanceID()
@@ -719,7 +731,7 @@ namespace Rebellion.Tests.Gameplay
                 ManufacturingStatus = ManufacturingStatus.Complete,
                 WeaponRecharge = 2,
             };
-            carrier.PrimaryWeapons[PrimaryWeaponType.Turbolaser] = new[] { 1, 0, 0, 0, 100 };
+            carrier.SetPrimaryWeapon(HardpointWeaponType.Turbolaser, new[] { 1, 0, 0, 0, 100 });
             CapitalShip survivor = new CapitalShip
             {
                 InstanceID = "survivor",
@@ -731,7 +743,7 @@ namespace Rebellion.Tests.Gameplay
                 ManufacturingStatus = ManufacturingStatus.Complete,
                 WeaponRecharge = 1,
             };
-            survivor.PrimaryWeapons[PrimaryWeaponType.Turbolaser] = new[] { 1000, 0, 0, 0, 100 };
+            survivor.SetPrimaryWeapon(HardpointWeaponType.Turbolaser, new[] { 1000, 0, 0, 0, 100 });
             game.AttachNode(carrier, allianceFleet);
             game.AttachNode(survivor, allianceFleet);
 
@@ -871,8 +883,8 @@ namespace Rebellion.Tests.Gameplay
             Fleet allianceFleet = CreateFleet(game, "f2", "alliance", planet, 1, 100, 0);
             CapitalShip empireShip = empireFleet.GetChildren<CapitalShip>().Single();
             CapitalShip allianceShip = allianceFleet.GetChildren<CapitalShip>().Single();
-            empireShip.PrimaryWeapons.Clear();
-            allianceShip.PrimaryWeapons.Clear();
+            empireShip.Components.Hardpoints.Clear();
+            allianceShip.Components.Hardpoints.Clear();
             SpaceCombatCommands manager = MakeSpaceCombat(game);
 
             TryResolveCombat(manager, empireFleet, allianceFleet, out List<GameResult> results);
@@ -888,11 +900,11 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsFalse(HasOpposingReadyFleets(planet));
         }
 
-        [TestCase(true, CombatSide.Defender)]
-        [TestCase(false, CombatSide.Attacker)]
+        [TestCase(true, SpaceCombatResult.BattleOutcome.Defender)]
+        [TestCase(false, SpaceCombatResult.BattleOutcome.Attacker)]
         public void Resolve_OnlyOneUnarmedSideCanEvacuate_ReportsStationarySideVictory(
             bool attackerCanEvacuate,
-            CombatSide expectedWinner
+            SpaceCombatResult.BattleOutcome expectedWinner
         )
         {
             GameRoot game = CreateGame();
@@ -911,14 +923,14 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(expectedWinner, combatResult.Winner);
             Assert.AreEqual(
                 attackerCanEvacuate
-                    ? SpaceCombatSideOutcome.Withdrawn
-                    : SpaceCombatSideOutcome.Active,
+                    ? SpaceCombatResult.SideOutcome.Withdrawn
+                    : SpaceCombatResult.SideOutcome.Active,
                 combatResult.AttackerOutcome
             );
             Assert.AreEqual(
                 attackerCanEvacuate
-                    ? SpaceCombatSideOutcome.Active
-                    : SpaceCombatSideOutcome.Withdrawn,
+                    ? SpaceCombatResult.SideOutcome.Active
+                    : SpaceCombatResult.SideOutcome.Withdrawn,
                 combatResult.DefenderOutcome
             );
             Assert.AreSame(fallbackPlanet, retreatingFleet.GetParentOfType<Planet>());
@@ -1014,8 +1026,8 @@ namespace Rebellion.Tests.Gameplay
             Fleet fleet = CreateFleet(game, "fleet", owner, planet, 1, 10000, 6, 0);
             CapitalShip ship = fleet.GetChildren<CapitalShip>().Single();
             ship.SublightSpeed = 6;
-            ship.PrimaryWeapons.Clear();
-            ship.PrimaryWeapons[PrimaryWeaponType.LaserCannon] = new[] { 60, 60, 60, 60, 100 };
+            ship.Components.Hardpoints.Clear();
+            ship.SetPrimaryWeapon(HardpointWeaponType.LaserCannon, new[] { 60, 60, 60, 60, 100 });
             Starfighter enemy = new Starfighter
             {
                 InstanceID = "enemy-fighter",
@@ -1052,14 +1064,14 @@ namespace Rebellion.Tests.Gameplay
             if (commands.HasPendingDecision)
                 results = commands.ResolvePending(autoResolve: true);
             SpaceCombatResult result = GetCombatResult(results);
-            SpaceCombatSideOutcome outcome =
+            SpaceCombatResult.SideOutcome outcome =
                 result.AttackerOwnerInstanceID == owner
                     ? result.AttackerOutcome
                     : result.DefenderOutcome;
 
             if (controller == PlayerControllerType.Human)
             {
-                Assert.AreEqual(SpaceCombatSideOutcome.Active, outcome);
+                Assert.AreEqual(SpaceCombatResult.SideOutcome.Active, outcome);
                 Assert.IsNull(fleet.Movement);
                 Assert.AreEqual(0, enemy.CurrentSquadronSize);
                 Assert.Greater(ship.CurrentHullStrength, ship.MaxHullStrength / 2);
@@ -1067,7 +1079,7 @@ namespace Rebellion.Tests.Gameplay
             }
             else
             {
-                Assert.AreEqual(SpaceCombatSideOutcome.Withdrawn, outcome);
+                Assert.AreEqual(SpaceCombatResult.SideOutcome.Withdrawn, outcome);
                 Assert.IsNotNull(fleet.Movement);
             }
             if (losesSupportingFighter)
@@ -1730,11 +1742,11 @@ namespace Rebellion.Tests.Gameplay
             );
 
             SpaceCombatResult combatResult = results.OfType<SpaceCombatResult>().Single();
-            SpaceCombatSideOutcome empireOutcome =
+            SpaceCombatResult.SideOutcome empireOutcome =
                 combatResult.AttackerOwnerInstanceID == "empire"
                     ? combatResult.AttackerOutcome
                     : combatResult.DefenderOutcome;
-            Assert.AreEqual(SpaceCombatSideOutcome.Destroyed, empireOutcome);
+            Assert.AreEqual(SpaceCombatResult.SideOutcome.Destroyed, empireOutcome);
             Assert.IsNull(game.GetSceneNodeByInstanceID<Fleet>(empireFleet.InstanceID));
             Assert.AreSame(combatPlanet, allianceFleet.GetParentOfType<Planet>());
         }
@@ -1907,8 +1919,8 @@ namespace Rebellion.Tests.Gameplay
 
             Fleet empireFleet = CreateFleet(game, "ef1", "empire", combatPlanet, 1, 100, 0);
             Fleet allianceFleet = CreateFleet(game, "af1", "alliance", combatPlanet, 1, 100, 0);
-            empireFleet.GetChildren<CapitalShip>()[0].PrimaryWeapons.Clear();
-            allianceFleet.GetChildren<CapitalShip>()[0].PrimaryWeapons.Clear();
+            empireFleet.GetChildren<CapitalShip>()[0].Components.Hardpoints.Clear();
+            allianceFleet.GetChildren<CapitalShip>()[0].Components.Hardpoints.Clear();
 
             SpaceCombatCommands manager = MakeSpaceCombat(game);
 
@@ -1937,9 +1949,9 @@ namespace Rebellion.Tests.Gameplay
             SpaceCombatResult combatResult = GetCombatResult(results);
             Assert.IsNull(game.GetSceneNodeByInstanceID<Fleet>(empireFleet.InstanceID));
             Assert.IsNull(game.GetSceneNodeByInstanceID<Fleet>(allianceFleet.InstanceID));
-            Assert.AreEqual(CombatSide.Draw, combatResult.Winner);
-            Assert.AreEqual(SpaceCombatSideOutcome.Destroyed, combatResult.AttackerOutcome);
-            Assert.AreEqual(SpaceCombatSideOutcome.Destroyed, combatResult.DefenderOutcome);
+            Assert.AreEqual(SpaceCombatResult.BattleOutcome.Draw, combatResult.Winner);
+            Assert.AreEqual(SpaceCombatResult.SideOutcome.Destroyed, combatResult.AttackerOutcome);
+            Assert.AreEqual(SpaceCombatResult.SideOutcome.Destroyed, combatResult.DefenderOutcome);
             CollectionAssert.AreEquivalent(
                 new[] { empireShip.InstanceID, allianceShip.InstanceID },
                 combatResult
@@ -2027,9 +2039,9 @@ namespace Rebellion.Tests.Gameplay
                     game.GetSceneNodeByInstanceID<Fleet>(fleetId) == null
                 )
             );
-            Assert.AreEqual(CombatSide.Draw, combatResult.Winner);
-            Assert.AreEqual(SpaceCombatSideOutcome.Destroyed, combatResult.AttackerOutcome);
-            Assert.AreEqual(SpaceCombatSideOutcome.Destroyed, combatResult.DefenderOutcome);
+            Assert.AreEqual(SpaceCombatResult.BattleOutcome.Draw, combatResult.Winner);
+            Assert.AreEqual(SpaceCombatResult.SideOutcome.Destroyed, combatResult.AttackerOutcome);
+            Assert.AreEqual(SpaceCombatResult.SideOutcome.Destroyed, combatResult.DefenderOutcome);
             CollectionAssert.AreEquivalent(
                 expectedShipIds,
                 combatResult
@@ -2311,11 +2323,11 @@ namespace Rebellion.Tests.Gameplay
                 result.AttackerOwnerInstanceID == "alliance"
                     ? result.AttackingUnits
                     : result.DefendingUnits;
-            SpaceCombatSideOutcome losingOutcome =
+            SpaceCombatResult.SideOutcome losingOutcome =
                 result.AttackerOwnerInstanceID == "alliance"
                     ? result.AttackerOutcome
                     : result.DefenderOutcome;
-            Assert.AreEqual(SpaceCombatSideOutcome.Destroyed, losingOutcome);
+            Assert.AreEqual(SpaceCombatResult.SideOutcome.Destroyed, losingOutcome);
             CollectionAssert.AreEquivalent(
                 expectedLosingShipIds,
                 losingSnapshots
@@ -2401,7 +2413,7 @@ namespace Rebellion.Tests.Gameplay
                 .OfType<SpaceCombatResult>()
                 .Single();
 
-            Assert.AreEqual(CombatSide.Defender, result.Winner);
+            Assert.AreEqual(SpaceCombatResult.BattleOutcome.Defender, result.Winner);
             Assert.AreEqual("alliance", result.DefenderOwnerInstanceID);
             Assert.AreSame(planet, defender.GetParentOfType<Planet>());
             Assert.IsNull(game.GetSceneNodeByInstanceID<Fleet>(fleet.InstanceID));
@@ -2452,12 +2464,12 @@ namespace Rebellion.Tests.Gameplay
                 .ResolvePending(autoResolve: true)
                 .OfType<SpaceCombatResult>()
                 .Single();
-            SpaceCombatSideOutcome allianceOutcome =
+            SpaceCombatResult.SideOutcome allianceOutcome =
                 result.AttackerOwnerInstanceID == "alliance"
                     ? result.AttackerOutcome
                     : result.DefenderOutcome;
 
-            Assert.AreEqual(SpaceCombatSideOutcome.Withdrawn, allianceOutcome);
+            Assert.AreEqual(SpaceCombatResult.SideOutcome.Withdrawn, allianceOutcome);
             Assert.IsNull(result.ManualRetreatingFactionID);
             Assert.AreSame(fighter, game.GetSceneNodeByInstanceID<Starfighter>(fighter.InstanceID));
             Assert.AreSame(allianceFallback, fighter.GetParentOfType<Planet>());
@@ -2504,12 +2516,12 @@ namespace Rebellion.Tests.Gameplay
                 .ResolvePending(autoResolve: true)
                 .OfType<SpaceCombatResult>()
                 .Single();
-            SpaceCombatSideOutcome allianceOutcome =
+            SpaceCombatResult.SideOutcome allianceOutcome =
                 result.AttackerOwnerInstanceID == "alliance"
                     ? result.AttackerOutcome
                     : result.DefenderOutcome;
 
-            Assert.AreEqual(SpaceCombatSideOutcome.Destroyed, allianceOutcome);
+            Assert.AreEqual(SpaceCombatResult.SideOutcome.Destroyed, allianceOutcome);
             Assert.IsNull(game.GetSceneNodeByInstanceID<Starfighter>(fighter.InstanceID));
         }
 
@@ -2582,12 +2594,12 @@ namespace Rebellion.Tests.Gameplay
                 .ResolvePending(autoResolve: true)
                 .OfType<SpaceCombatResult>()
                 .Single();
-            SpaceCombatSideOutcome allianceOutcome =
+            SpaceCombatResult.SideOutcome allianceOutcome =
                 result.AttackerOwnerInstanceID == "alliance"
                     ? result.AttackerOutcome
                     : result.DefenderOutcome;
 
-            Assert.AreEqual(SpaceCombatSideOutcome.Withdrawn, allianceOutcome);
+            Assert.AreEqual(SpaceCombatResult.SideOutcome.Withdrawn, allianceOutcome);
             Assert.AreSame(allianceFallback, defenderFleet.GetParentOfType<Planet>());
             Assert.IsNotNull(defenderFleet.Movement);
             Assert.IsNull(game.GetSceneNodeByInstanceID<Starfighter>(defenderFighter.InstanceID));
@@ -2648,12 +2660,12 @@ namespace Rebellion.Tests.Gameplay
                 .ResolvePending(autoResolve: true)
                 .OfType<SpaceCombatResult>()
                 .Single();
-            SpaceCombatSideOutcome allianceOutcome =
+            SpaceCombatResult.SideOutcome allianceOutcome =
                 result.AttackerOwnerInstanceID == "alliance"
                     ? result.AttackerOutcome
                     : result.DefenderOutcome;
 
-            Assert.AreEqual(SpaceCombatSideOutcome.Withdrawn, allianceOutcome);
+            Assert.AreEqual(SpaceCombatResult.SideOutcome.Withdrawn, allianceOutcome);
             Assert.AreSame(allianceFallback, retreatingFleet.GetParentOfType<Planet>());
             Assert.IsNotNull(retreatingFleet.Movement);
             Assert.IsNull(game.GetSceneNodeByInstanceID<Fleet>(trappedFleet.InstanceID));
@@ -2732,12 +2744,12 @@ namespace Rebellion.Tests.Gameplay
                 .ResolvePending(autoResolve: true)
                 .OfType<SpaceCombatResult>()
                 .Single();
-            SpaceCombatSideOutcome allianceOutcome =
+            SpaceCombatResult.SideOutcome allianceOutcome =
                 result.AttackerOwnerInstanceID == "alliance"
                     ? result.AttackerOutcome
                     : result.DefenderOutcome;
 
-            Assert.AreEqual(SpaceCombatSideOutcome.Withdrawn, allianceOutcome);
+            Assert.AreEqual(SpaceCombatResult.SideOutcome.Withdrawn, allianceOutcome);
             Assert.AreSame(allianceFallback, defenderFleet.GetParentOfType<Planet>());
             Assert.IsNotNull(defenderFleet.Movement);
             Assert.AreSame(
@@ -2764,12 +2776,12 @@ namespace Rebellion.Tests.Gameplay
                 displacedFighterHyperdrives: new[] { 0 }
             );
             Starfighter fighter = displacedFighters.Single();
-            SpaceCombatSideOutcome retreatingOutcome =
+            SpaceCombatResult.SideOutcome retreatingOutcome =
                 result.AttackerOwnerInstanceID == retreatingFleet.OwnerInstanceID
                     ? result.AttackerOutcome
                     : result.DefenderOutcome;
 
-            Assert.AreEqual(SpaceCombatSideOutcome.Withdrawn, retreatingOutcome);
+            Assert.AreEqual(SpaceCombatResult.SideOutcome.Withdrawn, retreatingOutcome);
             Assert.IsNull(game.GetSceneNodeByInstanceID<CapitalShip>(destroyedCarrier.InstanceID));
             Assert.AreSame(
                 recoveryCarrier,
@@ -2850,12 +2862,12 @@ namespace Rebellion.Tests.Gameplay
                 includeUnrelatedOutboundCarrier: true
             );
             Starfighter fighter = displacedFighters.Single();
-            SpaceCombatSideOutcome retreatingOutcome =
+            SpaceCombatResult.SideOutcome retreatingOutcome =
                 result.AttackerOwnerInstanceID == recoveryFleet.OwnerInstanceID
                     ? result.AttackerOutcome
                     : result.DefenderOutcome;
 
-            Assert.AreEqual(SpaceCombatSideOutcome.Withdrawn, retreatingOutcome);
+            Assert.AreEqual(SpaceCombatResult.SideOutcome.Withdrawn, retreatingOutcome);
             Assert.IsNull(game.GetSceneNodeByInstanceID<CapitalShip>(destroyedCarrier.InstanceID));
             Assert.AreSame(fallbackPlanet, recoveryFleet.GetParentOfType<Planet>());
             Assert.IsNotNull(recoveryFleet.Movement);
@@ -2880,12 +2892,12 @@ namespace Rebellion.Tests.Gameplay
                 displacedFighterHyperdrives: new[] { 0 }
             );
             Starfighter fighter = displacedFighters.Single();
-            SpaceCombatSideOutcome retreatingOutcome =
+            SpaceCombatResult.SideOutcome retreatingOutcome =
                 result.AttackerOwnerInstanceID == retreatingFleet.OwnerInstanceID
                     ? result.AttackerOutcome
                     : result.DefenderOutcome;
 
-            Assert.AreEqual(SpaceCombatSideOutcome.Withdrawn, retreatingOutcome);
+            Assert.AreEqual(SpaceCombatResult.SideOutcome.Withdrawn, retreatingOutcome);
             Assert.IsNull(game.GetSceneNodeByInstanceID<CapitalShip>(destroyedCarrier.InstanceID));
             Assert.AreSame(
                 recoveryCarrier,
@@ -2917,12 +2929,12 @@ namespace Rebellion.Tests.Gameplay
             Starfighter existingFighter = existingFighters.Single();
             Starfighter recoveredFighter = displacedFighters[0];
             Starfighter strandedFighter = displacedFighters[1];
-            SpaceCombatSideOutcome retreatingOutcome =
+            SpaceCombatResult.SideOutcome retreatingOutcome =
                 result.AttackerOwnerInstanceID == retreatingFleet.OwnerInstanceID
                     ? result.AttackerOutcome
                     : result.DefenderOutcome;
 
-            Assert.AreEqual(SpaceCombatSideOutcome.Withdrawn, retreatingOutcome);
+            Assert.AreEqual(SpaceCombatResult.SideOutcome.Withdrawn, retreatingOutcome);
             Assert.IsNull(game.GetSceneNodeByInstanceID<CapitalShip>(destroyedCarrier.InstanceID));
             Assert.AreSame(fallbackPlanet, retreatingFleet.GetParentOfType<Planet>());
             Assert.AreSame(recoveryCarrier, existingFighter.GetParent());
@@ -3068,12 +3080,12 @@ namespace Rebellion.Tests.Gameplay
                 .ResolvePending(autoResolve: true)
                 .OfType<SpaceCombatResult>()
                 .Single();
-            SpaceCombatSideOutcome retreatingOutcome =
+            SpaceCombatResult.SideOutcome retreatingOutcome =
                 result.AttackerOwnerInstanceID == retreatingFleet.OwnerInstanceID
                     ? result.AttackerOutcome
                     : result.DefenderOutcome;
 
-            Assert.AreEqual(SpaceCombatSideOutcome.Destroyed, retreatingOutcome);
+            Assert.AreEqual(SpaceCombatResult.SideOutcome.Destroyed, retreatingOutcome);
             Assert.IsNull(game.GetSceneNodeByInstanceID<Fleet>(retreatingFleet.InstanceID));
             Assert.IsNull(game.GetSceneNodeByInstanceID<CapitalShip>(retreatingShip.InstanceID));
         }
@@ -3177,7 +3189,7 @@ namespace Rebellion.Tests.Gameplay
                 CurrentHullStrength = 500,
                 WeaponRecharge = 100,
             };
-            ship.PrimaryWeapons[PrimaryWeaponType.Turbolaser] = new[] { 100, 0, 0, 0, 100 };
+            ship.SetPrimaryWeapon(HardpointWeaponType.Turbolaser, new[] { 100, 0, 0, 0, 100 });
             game.AttachNode(ship, fleet);
 
             Starfighter fighter = new Starfighter
@@ -3200,7 +3212,7 @@ namespace Rebellion.Tests.Gameplay
                 .OfType<SpaceCombatResult>()
                 .Single();
 
-            Assert.AreEqual(CombatSide.Attacker, result.Winner);
+            Assert.AreEqual(SpaceCombatResult.BattleOutcome.Attacker, result.Winner);
             Assert.Less(ship.CurrentHullStrength, 500);
             Assert.IsNull(game.GetSceneNodeByInstanceID<Starfighter>(fighter.InstanceID));
             Assert.IsNotNull(game.GetSceneNodeByInstanceID<Fleet>("alliance-fleet"));
@@ -3251,7 +3263,7 @@ namespace Rebellion.Tests.Gameplay
             survivor.CurrentHullStrength = 1000000;
             survivor.ShieldRechargeRate = 0;
             survivor.WeaponRecharge = 1;
-            survivor.PrimaryWeapons[PrimaryWeaponType.Turbolaser] = new[] { 1000, 0, 0, 0, 100 };
+            survivor.SetPrimaryWeapon(HardpointWeaponType.Turbolaser, new[] { 1000, 0, 0, 0, 100 });
             Starfighter displaced = AttachWithdrawalFighter(game, destroyedCarrier, "displaced", 0);
             Starfighter resident = AttachWithdrawalFighter(game, survivor, "resident", 60);
             Fleet enemy = combat.GetChildren<Fleet>().Single(candidate => candidate != fleet);
@@ -3260,7 +3272,7 @@ namespace Rebellion.Tests.Gameplay
             TryResolveCombat(commands, enemy, fleet, out List<GameResult> results);
 
             Assert.AreEqual(
-                SpaceCombatSideOutcome.Active,
+                SpaceCombatResult.SideOutcome.Active,
                 GetCombatResult(results).DefenderOutcome
             );
             Assert.IsNull(game.GetSceneNodeByInstanceID<CapitalShip>(destroyedCarrier.InstanceID));
@@ -3394,15 +3406,17 @@ namespace Rebellion.Tests.Gameplay
                 empireWasAttacker ? combatResult.DefenderFleet : combatResult.AttackerFleet
             );
             Assert.AreEqual(
-                empireWasAttacker ? CombatSide.Defender : CombatSide.Attacker,
+                empireWasAttacker
+                    ? SpaceCombatResult.BattleOutcome.Defender
+                    : SpaceCombatResult.BattleOutcome.Attacker,
                 combatResult.Winner
             );
             Assert.AreEqual(
-                SpaceCombatSideOutcome.Withdrawn,
+                SpaceCombatResult.SideOutcome.Withdrawn,
                 empireWasAttacker ? combatResult.AttackerOutcome : combatResult.DefenderOutcome
             );
             Assert.AreEqual(
-                SpaceCombatSideOutcome.Active,
+                SpaceCombatResult.SideOutcome.Active,
                 empireWasAttacker ? combatResult.DefenderOutcome : combatResult.AttackerOutcome
             );
         }
@@ -3960,7 +3974,7 @@ namespace Rebellion.Tests.Gameplay
                 combatResult.AttackerOwnerInstanceID == "empire"
                     ? combatResult.AttackingUnits
                     : combatResult.DefendingUnits;
-            SpaceCombatSideOutcome retreatingOutcome =
+            SpaceCombatResult.SideOutcome retreatingOutcome =
                 combatResult.AttackerOwnerInstanceID == "empire"
                     ? combatResult.AttackerOutcome
                     : combatResult.DefenderOutcome;
@@ -3968,7 +3982,7 @@ namespace Rebellion.Tests.Gameplay
                 expectedRetreatingShipIds,
                 retreatingSnapshots.Select(snapshot => snapshot.Unit.GetInstanceID())
             );
-            Assert.AreEqual(SpaceCombatSideOutcome.Withdrawn, retreatingOutcome);
+            Assert.AreEqual(SpaceCombatResult.SideOutcome.Withdrawn, retreatingOutcome);
             Assert.IsFalse(HasHostileFleets(combatPlanet));
         }
 
@@ -3997,7 +4011,7 @@ namespace Rebellion.Tests.Gameplay
                 ManufacturingStatus = ManufacturingStatus.Complete,
                 WeaponRecharge = 2,
             };
-            weakShip.PrimaryWeapons[PrimaryWeaponType.Turbolaser] = new[] { 1, 0, 0, 0, 100 };
+            weakShip.SetPrimaryWeapon(HardpointWeaponType.Turbolaser, new[] { 1, 0, 0, 0, 100 });
             CapitalShip strongShip = new CapitalShip
             {
                 InstanceID = "strong",
@@ -4008,7 +4022,10 @@ namespace Rebellion.Tests.Gameplay
                 ManufacturingStatus = ManufacturingStatus.Complete,
                 WeaponRecharge = 1,
             };
-            strongShip.PrimaryWeapons[PrimaryWeaponType.Turbolaser] = new[] { 1000, 0, 0, 0, 100 };
+            strongShip.SetPrimaryWeapon(
+                HardpointWeaponType.Turbolaser,
+                new[] { 1000, 0, 0, 0, 100 }
+            );
             allianceFleet.AddChild(weakShip);
             weakShip.SetParent(allianceFleet);
             allianceFleet.AddChild(strongShip);
@@ -4317,15 +4334,15 @@ namespace Rebellion.Tests.Gameplay
             );
             Assert.AreSame(allianceHome, torpedoSquadron.GetParentOfType<Planet>());
             Assert.IsNotNull(torpedoSquadron.Movement);
-            SpaceCombatSideOutcome allianceOutcome =
+            SpaceCombatResult.SideOutcome allianceOutcome =
                 result.AttackerOwnerInstanceID == "alliance"
                     ? result.AttackerOutcome
                     : result.DefenderOutcome;
-            Assert.AreEqual(SpaceCombatSideOutcome.Withdrawn, allianceOutcome);
-            CombatSide expectedWinner =
+            Assert.AreEqual(SpaceCombatResult.SideOutcome.Withdrawn, allianceOutcome);
+            SpaceCombatResult.BattleOutcome expectedWinner =
                 result.AttackerOwnerInstanceID == (shielded ? "empire" : "alliance")
-                    ? CombatSide.Attacker
-                    : CombatSide.Defender;
+                    ? SpaceCombatResult.BattleOutcome.Attacker
+                    : SpaceCombatResult.BattleOutcome.Defender;
             Assert.AreEqual(expectedWinner, result.Winner);
         }
 
@@ -4336,9 +4353,12 @@ namespace Rebellion.Tests.Gameplay
                 CreatePendingEncounter();
             CapitalShip empireShip = empireFleet.GetChildren<CapitalShip>().Single();
             CapitalShip allianceShip = allianceFleet.GetChildren<CapitalShip>().Single();
-            empireShip.PrimaryWeapons.Clear();
-            allianceShip.PrimaryWeapons.Clear();
-            allianceShip.PrimaryWeapons[PrimaryWeaponType.Turbolaser] = new[] { 100, 0, 0, 0, 100 };
+            empireShip.Components.Hardpoints.Clear();
+            allianceShip.Components.Hardpoints.Clear();
+            allianceShip.SetPrimaryWeapon(
+                HardpointWeaponType.Turbolaser,
+                new[] { 100, 0, 0, 0, 100 }
+            );
 
             bool accepted = commands.TrySubmitResponse(
                 empireFleet.OwnerInstanceID,
@@ -4348,11 +4368,11 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.IsTrue(accepted);
             SpaceCombatResult result = results.OfType<SpaceCombatResult>().Single();
-            SpaceCombatSideOutcome humanOutcome =
+            SpaceCombatResult.SideOutcome humanOutcome =
                 result.AttackerOwnerInstanceID == empireFleet.OwnerInstanceID
                     ? result.AttackerOutcome
                     : result.DefenderOutcome;
-            Assert.AreEqual(SpaceCombatSideOutcome.Withdrawn, humanOutcome);
+            Assert.AreEqual(SpaceCombatResult.SideOutcome.Withdrawn, humanOutcome);
             Assert.AreEqual(1, result.IterationsCompleted);
             Assert.IsNotNull(empireFleet.Movement);
         }
@@ -4671,14 +4691,10 @@ namespace Rebellion.Tests.Gameplay
                     WeaponRecharge = 1000,
                     ManufacturingStatus = ManufacturingStatus.Complete,
                 };
-                fighterHunter.PrimaryWeapons[PrimaryWeaponType.LaserCannon] = new[]
-                {
-                    1000,
-                    0,
-                    0,
-                    0,
-                    100,
-                };
+                fighterHunter.SetPrimaryWeapon(
+                    HardpointWeaponType.LaserCannon,
+                    new[] { 1000, 0, 0, 0, 100 }
+                );
                 game.AttachNode(fighterHunter, attackingFleet);
             }
             Fleet retreatingFleet = CreateFleet(
@@ -4699,14 +4715,10 @@ namespace Rebellion.Tests.Gameplay
             destroyedCarrier.StarfighterCapacity = displacedFighterHyperdrives.Count;
             destroyedCarrier.WeaponRecharge = 20;
             destroyedCarrier.SublightSpeed = 10;
-            destroyedCarrier.PrimaryWeapons[PrimaryWeaponType.Turbolaser] = new int[]
-            {
-                20,
-                0,
-                0,
-                0,
-                100,
-            };
+            destroyedCarrier.SetPrimaryWeapon(
+                HardpointWeaponType.Turbolaser,
+                new int[] { 20, 0, 0, 0, 100 }
+            );
             CapitalShip recoveryCarrier = retreatingShips[1];
             recoveryCarrier.StarfighterCapacity = recoveryCapacity;
             recoveryCarrier.SublightSpeed = 10;
@@ -4911,14 +4923,10 @@ namespace Rebellion.Tests.Gameplay
                 // Add weapon arcs
                 if (weaponPower > 0)
                 {
-                    ship.PrimaryWeapons[PrimaryWeaponType.Turbolaser] = new int[]
-                    {
-                        weaponPower,
-                        0,
-                        0,
-                        0,
-                        100,
-                    };
+                    ship.SetPrimaryWeapon(
+                        HardpointWeaponType.Turbolaser,
+                        new int[] { weaponPower, 0, 0, 0, 100 }
+                    );
                 }
 
                 fleet.AddChild(ship);

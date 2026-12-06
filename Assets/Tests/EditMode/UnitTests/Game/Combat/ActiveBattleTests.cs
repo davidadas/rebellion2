@@ -1,10 +1,11 @@
 using System;
 using System.Linq;
+using System.Xml.Linq;
 using NUnit.Framework;
 using Rebellion.Game;
 using Rebellion.Game.Combat;
+using Rebellion.Game.Results;
 using Rebellion.Game.Units;
-using Rebellion.Util.Serialization;
 
 namespace Rebellion.Tests.Game.Combat
 {
@@ -24,29 +25,30 @@ namespace Rebellion.Tests.Game.Combat
 
             CombatUnit combatant = battle.AddCombatant(source);
 
-            Assert.AreEqual("faction", battle.Participants.Single().FactionInstanceID);
-            Assert.AreSame(combatant, battle.Participants.Single().Combatants.Single());
+            Assert.AreEqual("faction", combatant.Unit.OwnerInstanceID);
+            Assert.AreSame(combatant, battle.Combatants.Single());
             Assert.AreNotSame(source, combatant.Unit);
             ((CapitalShip)combatant.Unit).CurrentHullStrength = 10;
             Assert.AreEqual(75, source.CurrentHullStrength);
         }
 
         [Test]
-        public void AddCombatant_DifferentOwners_CreateSeparateParticipants()
+        public void AddCombatant_DifferentOwners_KeepCombatantsInEntryOrder()
         {
             ActiveBattle battle = CreateBattle();
 
             battle.AddCombatant(new CapitalShip { OwnerInstanceID = "first" });
             battle.AddCombatant(new CapitalShip { OwnerInstanceID = "second" });
+            battle.AddCombatant(new CapitalShip { OwnerInstanceID = "first" });
 
-            CollectionAssert.AreEquivalent(
-                new[] { "first", "second" },
-                battle.Participants.Select(participant => participant.FactionInstanceID)
+            CollectionAssert.AreEqual(
+                new[] { "first", "second", "first" },
+                battle.Combatants.Select(combatant => combatant.Unit.OwnerInstanceID)
             );
         }
 
         [Test]
-        public void AddCombatant_DestroyedSquadron_DoesNotCreateParticipant()
+        public void AddCombatant_DestroyedSquadron_DoesNotAddCombatant()
         {
             ActiveBattle battle = CreateBattle();
 
@@ -55,18 +57,18 @@ namespace Rebellion.Tests.Game.Combat
             );
 
             Assert.IsNull(combatant);
-            Assert.IsEmpty(battle.Participants);
+            Assert.IsEmpty(battle.Combatants);
         }
 
         [Test]
-        public void AddCombatant_UnsupportedUnit_ThrowsBeforeCreatingParticipant()
+        public void AddCombatant_UnsupportedUnit_ThrowsBeforeAddingCombatant()
         {
             ActiveBattle battle = CreateBattle();
 
             Assert.Throws<ArgumentException>(() =>
                 battle.AddCombatant(new Regiment { OwnerInstanceID = "faction" })
             );
-            Assert.IsEmpty(battle.Participants);
+            Assert.IsEmpty(battle.Combatants);
         }
 
         [Test]
@@ -93,18 +95,44 @@ namespace Rebellion.Tests.Game.Combat
                 }
             );
 
-            ActiveBattle restored = SerializationHelper.Deserialize<ActiveBattle>(
-                SerializationHelper.Serialize(battle)
+            CombatUnit combatant = battle.GetCombatant("ship");
+            combatant.TractorCommandPending = true;
+            combatant.MovementDelay = 1e-9f;
+            battle.Resume = new ActiveBattle.ResumeState();
+            battle.Resume.Groups.Add(new ActiveBattle.GroupState { PrimaryTargetLost = true });
+            battle.Resume.Commands.Add(
+                new ActiveBattle.CommandState
+                {
+                    Kind = ActiveBattle.CommandKind.Fire,
+                    SourceID = "ship",
+                    BatteryComponentIDs = new[] { "bow-turbolaser-1", "bow-turbolaser-2" },
+                }
             );
+
+            string xml = SerializationHelper.Serialize(battle);
+            Assert.That(xml, Does.Contain("<Combatants>").And.Not.Contain("<Participants>"));
+            Assert.That(
+                xml,
+                Does.Contain("<BatteryComponentIDs>").And.Not.Contain("<BatteryMountIndices>")
+            );
+
+            ActiveBattle restored = SerializationHelper.Deserialize<ActiveBattle>(xml);
             CombatUnit restoredCombatant = restored.GetCombatant("ship");
 
             Assert.IsNotNull(restoredCombatant);
             Assert.AreEqual("planet", restored.PlanetInstanceID);
             Assert.AreEqual(75, ((CapitalShip)restoredCombatant.Unit).CurrentHullStrength);
+            Assert.IsTrue(restoredCombatant.TractorCommandPending);
+            Assert.AreEqual(combatant.MovementDelay, restoredCombatant.MovementDelay);
+            Assert.IsTrue(restored.Resume.Groups[0].PrimaryTargetLost);
+            CollectionAssert.AreEqual(
+                new[] { "bow-turbolaser-1", "bow-turbolaser-2" },
+                restored.Resume.Commands[0].BatteryComponentIDs
+            );
         }
 
         [Test]
-        public void GameRootSerialization_ActiveBattle_RoundTripsForResume()
+        public void GameRootSerialization_ActiveBattle_RoundTripsLocationAndSides()
         {
             GameRoot game = new GameRoot
             {
@@ -112,16 +140,39 @@ namespace Rebellion.Tests.Game.Combat
                 {
                     Kind = BattleKind.Space,
                     PlanetInstanceID = "planet",
+                    AttackingFactionIDs = { "attacker", "other-attacker" },
+                    DefendingFactionIDs = { "defender", "other-defender" },
                 },
             };
-
-            GameRoot restored = SerializationHelper.Deserialize<GameRoot>(
-                SerializationHelper.Serialize(game)
+            game.ActiveBattle.AddCombatant(
+                new CapitalShip { InstanceID = "ship", OwnerInstanceID = "attacker" }
             );
 
-            Assert.IsNotNull(restored.ActiveBattle);
-            Assert.AreEqual("planet", restored.ActiveBattle.PlanetInstanceID);
-            Assert.AreEqual(BattleKind.Space, restored.ActiveBattle.Kind);
+            string xml = SerializationHelper.Serialize(game);
+            XElement battle = XDocument.Parse(xml).Root.Element("ActiveBattle");
+            CollectionAssert.AreEqual(
+                new[] { "attacker", "other-attacker" },
+                battle.Element("AttackingFactionIDs").Elements("FactionID").Select(id => id.Value)
+            );
+            CollectionAssert.AreEqual(
+                new[] { "defender", "other-defender" },
+                battle.Element("DefendingFactionIDs").Elements("FactionID").Select(id => id.Value)
+            );
+            Assert.IsNull(battle.Element("AttackerOwnerInstanceID"));
+            Assert.IsNull(battle.Element("DefenderOwnerInstanceID"));
+
+            ActiveBattle restored = SerializationHelper.Deserialize<GameRoot>(xml).ActiveBattle;
+            Assert.AreEqual("planet", restored.PlanetInstanceID);
+            Assert.AreEqual(BattleKind.Space, restored.Kind);
+            CollectionAssert.AreEqual(
+                game.ActiveBattle.AttackingFactionIDs,
+                restored.AttackingFactionIDs
+            );
+            CollectionAssert.AreEqual(
+                game.ActiveBattle.DefendingFactionIDs,
+                restored.DefendingFactionIDs
+            );
+            Assert.AreEqual("attacker", restored.Combatants.Single().Unit.OwnerInstanceID);
         }
 
         /// <summary>

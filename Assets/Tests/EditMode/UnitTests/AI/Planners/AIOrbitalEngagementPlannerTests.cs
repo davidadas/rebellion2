@@ -9,6 +9,7 @@ using Rebellion.AI.Selectors;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Tests.AI.Helpers;
 
@@ -108,19 +109,18 @@ namespace Rebellion.Tests.AI.Fleets
                 1d / 6d;
             CapitalShip attackingShip = scenario.FriendlyFleet.GetChildren<CapitalShip>()[0];
             ConfigureCombatShip(attackingShip, hullStrength: 1200);
-            attackingShip.PrimaryWeapons[PrimaryWeaponType.LaserCannon] = new[]
-            {
-                60,
-                60,
-                90,
-                90,
-                0,
-            };
+            attackingShip.SetPrimaryWeapon(
+                HardpointWeaponType.LaserCannon,
+                new[] { 60, 60, 90, 90, 0 }
+            );
             CapitalShip defendingShip = scenario
                 .Target.GetChildren<Fleet>()[0]
                 .GetChildren<CapitalShip>()[0];
             ConfigureCombatShip(defendingShip, hullStrength: 1400);
-            defendingShip.PrimaryWeapons[PrimaryWeaponType.Turbolaser] = new[] { 15, 0, 30, 30, 0 };
+            defendingShip.SetPrimaryWeapon(
+                HardpointWeaponType.Turbolaser,
+                new[] { 15, 0, 30, 30, 0 }
+            );
             scenario = scenario.WithContext(
                 AITestSceneBuilder.CreateContext(scenario.Context.Game, scenario.Context.Faction)
             );
@@ -291,8 +291,7 @@ namespace Rebellion.Tests.AI.Fleets
             ship.MaxHullStrength = hullStrength;
             ship.CurrentHullStrength = hullStrength;
             ship.MaxShieldStrength = 0;
-            foreach (PrimaryWeaponType weaponType in ship.PrimaryWeapons.Keys.ToList())
-                ship.PrimaryWeapons[weaponType] = new int[5];
+            ship.Components.Hardpoints.Clear();
         }
 
         private sealed class EngagementScenario

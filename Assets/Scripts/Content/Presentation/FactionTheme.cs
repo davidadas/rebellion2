@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Xml;
 using System.Xml.Linq;
+using Rebellion.Content;
 using Rebellion.Game.Units;
 using Rebellion.Util.Serialization;
 using UnityEngine;
@@ -42,6 +43,8 @@ public class FactionTheme
     public List<PlanetDestructionCutscene> PlanetDestructionCutscenes { get; set; } = new();
 
     public TacticalHUDLayout TacticalHUDLayout { get; set; }
+
+    public SpaceCombatTheme SpaceCombat { get; set; }
 
     public StrategyAdvisorTheme StrategyAdvisor { get; set; }
 
@@ -275,6 +278,28 @@ public sealed class FactionArtworkDefaults
 [PersistableObject]
 public sealed class FactionThemes : List<FactionTheme>
 {
+    /// <summary>
+    /// Gets shared sounds and any sounds supplied by the selected faction.
+    /// </summary>
+    /// <param name="factionID">The faction's instance ID.</param>
+    /// <returns>The shared and faction-specific sound cues.</returns>
+    internal IEnumerable<TacticalCombatCue> GetCombatSounds(string factionID) =>
+        this.Where(theme =>
+                theme.SpaceCombat != null
+                && (IsNeutral(theme.FactionInstanceID) || theme.FactionInstanceID == factionID)
+            )
+            .SelectMany(theme => theme.SpaceCombat.SoundEffects);
+
+    /// <summary>
+    /// Gets the selected faction's voice lines.
+    /// </summary>
+    /// <param name="factionID">The faction's instance ID.</param>
+    /// <returns>The faction's voice cues, if any.</returns>
+    internal IEnumerable<TacticalCombatCue> GetCombatVoices(string factionID) =>
+        Find(theme => theme.FactionInstanceID == factionID)?.SpaceCombat?.VoiceSet
+            as IEnumerable<TacticalCombatCue>
+        ?? Enumerable.Empty<TacticalCombatCue>();
+
     /// <summary>
     /// Reads resolved faction themes while discarding settings for retired presentation.
     /// </summary>

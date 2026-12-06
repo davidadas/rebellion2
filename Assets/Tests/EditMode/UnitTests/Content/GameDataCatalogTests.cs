@@ -3,13 +3,61 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using NUnit.Framework;
+using Rebellion.Content;
 using Rebellion.Game.Units;
+using Rebellion.Util.Serialization;
 
 namespace Rebellion.Tests.Content
 {
     [TestFixture]
     public sealed class GameDataCatalogTests
     {
+        [TestCase(
+            "<Hardpoint ComponentID='misplaced'/>",
+            "hardpoint 'misplaced' belongs inside <Components><Hardpoints>"
+        )]
+        [TestCase(
+            "<Hardpoints><Hardpoint><Targetable>true</Targetable></Hardpoint></Hardpoints>",
+            "ComponentID"
+        )]
+        [TestCase(
+            "<StarfighterBay ComponentID='ventral'><LaunchPaths><LaunchPath PathName='missing'/></LaunchPaths></StarfighterBay>",
+            "unknown flight path 'missing'"
+        )]
+        [TestCase(
+            "<SublightEngine ComponentID='left'><DestructionEffect><DurationSeconds>1</DurationSeconds></DestructionEffect></SublightEngine>",
+            "needs either sprite frames or a model"
+        )]
+        [TestCase(
+            "<ShieldGenerator ComponentID='bow'><Capacity>10</Capacity><Arcs><Arc Facing='Forward'><Capacity>5</Capacity></Arc></Arcs></ShieldGenerator>",
+            "distinct, nonnegative directional ratings"
+        )]
+        [TestCase(
+            "<Hardpoints><Hardpoint ComponentID='bow'><Banks><Bank/></Banks></Hardpoint></Hardpoints>",
+            "empty or repeated BankID"
+        )]
+        [TestCase(
+            "<Hardpoints><Hardpoint ComponentID='bow'><Banks><Bank BankID='laser'/><Bank BankID='laser'/></Banks></Hardpoint></Hardpoints>",
+            "repeated BankID 'laser'"
+        )]
+        public void Create_InvalidCombatEquipment_ReportsTheShipAndInvalidSetting(
+            string equipment,
+            string expected
+        )
+        {
+            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(
+                "<CapitalShip><TypeID>authored-ship</TypeID><Components>"
+                    + equipment
+                    + "</Components></CapitalShip>"
+            );
+
+            InvalidDataException error = Assert.Throws<InvalidDataException>(() =>
+                TestGameData.Create(capitalShips: new[] { ship })
+            );
+            StringAssert.Contains("authored-ship", error.Message);
+            StringAssert.Contains(expected, error.Message);
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void BindOfficerDefinitions_MatchingTemplate_RestoresAuthoredProtection(
@@ -260,6 +308,119 @@ namespace Rebellion.Tests.Content
             );
 
             StringAssert.Contains("travel-time percentage", exception.Message);
+        }
+
+        [Test]
+        public void Constructor_SharedShipTemplates_DoesNotMutateRuntimeEquipmentBindings()
+        {
+            GameDataCatalog source = TacticalTestData.CreateCatalog(TestConfig.Create());
+            CapitalShip template = source.CapitalShips.First(ship =>
+                ship.GetHyperdriveRating(1) > 0
+            );
+            CapitalShip[] supplied = { template };
+            GameDataCatalog derived = new(
+                source.GameConfig,
+                source.GenerationConfig,
+                source.Factions,
+                source.PlanetSectors,
+                source.Buildings,
+                supplied,
+                source.Starfighters,
+                source.Regiments,
+                source.SpecialForces,
+                source.Officers,
+                source.GameEvents,
+                source.MessageDefinitions,
+                source.EncyclopediaEntries,
+                source.FactionThemes,
+                source.OfficerTraits
+            );
+            UnitFactory sourceFactory = new(
+                source.Buildings,
+                supplied,
+                source.Starfighters,
+                source.Regiments,
+                source.SpecialForces
+            );
+            UnitFactory derivedFactory = new(
+                source.Buildings,
+                derived.CapitalShips,
+                source.Starfighters,
+                source.Regiments,
+                source.SpecialForces
+            );
+            CapitalShip captured = sourceFactory.Create<CapitalShip>(template.TypeID, "owner");
+            derivedFactory.Create<CapitalShip>(template.TypeID, "owner");
+            captured.Hyperdrives[0].CurrentHealth = 0;
+            Assert.Greater(captured.GetOperationalHyperdrive(), 0);
+            Assert.AreSame(template, derived.CapitalShips[0]);
+        }
+
+        [Test]
+        public void BindStarfighterContent_LoadedSquadron_RebindsArtworkAndKeepsSavedEquipment()
+        {
+            Starfighter template = SerializationHelper.Deserialize<Starfighter>(
+                "<Starfighter><TypeID>fighter</TypeID><FormationOrder>2</FormationOrder>"
+                    + "<Components><Hyperdrive><Rating>1</Rating></Hyperdrive>"
+                    + "<Hyperdrive><Rating>3</Rating></Hyperdrive></Components>"
+                    + "<Model><ModelPath>Pack/Models/fighter</ModelPath>"
+                    + "<HyperspaceVariantOffset>3</HyperspaceVariantOffset>"
+                    + "<BurningEffect><ModelPath>Pack/Models/fighter-fire</ModelPath></BurningEffect>"
+                    + "<BreakupModelPaths><Path>Pack/Models/fighter-breakup</Path><Path>Pack/Models/fighter-breakup-alt</Path></BreakupModelPaths>"
+                    + "<DestructionEffect><FramePaths><Path>Pack/Effects/fighter-explosion</Path></FramePaths></DestructionEffect>"
+                    + "<HighDetailSpritePaths><Path>Pack/Sprites/near</Path></HighDetailSpritePaths>"
+                    + "<MediumDetailSpritePaths><Path>Pack/Sprites/middle</Path></MediumDetailSpritePaths>"
+                    + "<LowDetailSpritePaths><Path>Pack/Sprites/far</Path></LowDetailSpritePaths></Model>"
+                    + "</Starfighter>"
+            );
+            Starfighter loaded = new()
+            {
+                TypeID = template.TypeID,
+                FormationOrder = 1,
+                Hyperdrive = 2,
+                BackupHyperdrive = 4,
+            };
+            GameDataCatalog catalog = TestGameData.Create(starfighters: new[] { template });
+
+            catalog.BindStarfighterContent(new[] { loaded });
+
+            Assert.AreEqual(1, loaded.FormationOrder);
+            Assert.AreEqual(4, loaded.BackupHyperdrive);
+            Assert.AreEqual(3, loaded.Model.HyperspaceVariantOffset);
+            Assert.AreEqual(3, ((Starfighter)loaded.CreateCopy()).Model.HyperspaceVariantOffset);
+            Assert.AreEqual("Pack/Models/fighter", loaded.Model.ModelPath);
+            Assert.AreEqual("Pack/Models/fighter-fire", loaded.Model.BurningEffect.ModelPath);
+            CollectionAssert.AreEqual(
+                new[] { "Pack/Models/fighter-breakup", "Pack/Models/fighter-breakup-alt" },
+                loaded.Model.BreakupModelPaths
+            );
+            CollectionAssert.AreEqual(
+                new[] { "Pack/Effects/fighter-explosion" },
+                loaded.Model.DestructionEffect.FramePaths
+            );
+            Assert.AreNotSame(template.Model.BreakupModelPaths, loaded.Model.BreakupModelPaths);
+            Assert.AreNotSame(template.Model.DestructionEffect, loaded.Model.DestructionEffect);
+            CollectionAssert.AreEqual(
+                new[] { "Pack/Sprites/near" },
+                loaded.Model.HighDetailSpritePaths
+            );
+            CollectionAssert.AreEqual(
+                new[] { "Pack/Sprites/middle" },
+                loaded.Model.MediumDetailSpritePaths
+            );
+            CollectionAssert.AreEqual(
+                new[] { "Pack/Sprites/far" },
+                loaded.Model.LowDetailSpritePaths
+            );
+            Assert.AreNotSame(template.Model, loaded.Model);
+            Assert.AreNotSame(
+                template.Model.LowDetailSpritePaths,
+                loaded.Model.LowDetailSpritePaths
+            );
+            string saved = SerializationHelper.Serialize(loaded);
+            StringAssert.Contains("<FormationOrder>1</FormationOrder>", saved);
+            StringAssert.DoesNotContain("<Model>", saved);
+            StringAssert.DoesNotContain("<HyperspaceVariantOffset>", saved);
         }
 
         /// <summary>
