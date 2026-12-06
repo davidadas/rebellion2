@@ -1,0 +1,352 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using Rebellion.Content;
+using Rebellion.Game.Combat;
+using Rebellion.Game.Units;
+using Rebellion.UI;
+using UnityEngine;
+using ShadowCastingMode = global::UnityEngine.Rendering.ShadowCastingMode;
+
+namespace Rebellion.Tactical.Rendering
+{
+    public sealed partial class TacticalCombatRenderer
+        : MonoBehaviour,
+            ITacticalCombatArrivalPresentation
+    {
+        /// <summary>
+        /// Draws the battle world's authored image at its scenery position.
+        /// </summary>
+        /// <param name="session">The deployed encounter.</param>
+        /// <param name="planetImagePath">The planet's battle image address.</param>
+        /// <param name="assets">The addressed content source.</param>
+        private void PreparePlanet(
+            TacticalCombatSession session,
+            string planetImagePath,
+            ContentAssets assets
+        )
+        {
+            Texture2D texture =
+                assets.GetTexture(planetImagePath)
+                ?? throw new InvalidOperationException(
+                    "The tactical planet image is missing: " + planetImagePath
+                );
+            GameObject planet = CreateBillboard();
+            planet.name = "Planet";
+            planet.transform.SetParent(_modelRoot, false);
+            planet.transform.localPosition = GetSceneryPosition(session.BattleDepth, 2, 0.1f);
+            planet.transform.localScale = Vector3.one * session.BattleDepth;
+            Material material = new Material(_fighterShader) { mainTexture = texture };
+            _fighterMaterials.Add(texture, material);
+            planet.GetComponent<MeshRenderer>().sharedMaterial = material;
+            SetLayer(planet.transform, PresentationLayers.TacticalCombat);
+            _planet = planet.transform;
+        }
+
+        /// <summary>
+        /// Places background scenery using the encounter-owned sequence and shared battle seed boundary.
+        /// </summary>
+        /// <param name="depth">The battle's deployment span.</param>
+        /// <param name="horizontal">The horizontal position in multiples of the span.</param>
+        /// <param name="spread">The vertical and depth spread in multiples of the span.</param>
+        /// <returns>The encounter-local scenery position.</returns>
+        private Vector3 GetSceneryPosition(float depth, float horizontal, float spread) =>
+            ToUnity(_sceneryRandom.NextPosition(depth, horizontal, spread));
+
+        /// <summary>
+        /// Converts the viewport's near-plane half extent into the camera's vertical angle.
+        /// </summary>
+        private void UpdateFieldOfView()
+        {
+            if (_detailProjection?.Field.Equals(_field) != true)
+                _detailProjection = new TacticalCombatDetailProjection(_field);
+            float vertical = _field / Mathf.Max(_battleCamera.aspect, 1);
+            _battleCamera.fieldOfView = 2 * Mathf.Atan(vertical) * Mathf.Rad2Deg;
+        }
+
+        /// <summary>
+        /// Loads the artwork authored for each detail level and binds any installed turret models.
+        /// </summary>
+        /// <param name="visual">The participant's owned presentation.</param>
+        /// <param name="models">The battle's shared model cache.</param>
+        /// <param name="assets">The addressed content source.</param>
+        /// <param name="cancellationToken">The encounter's presentation lifetime.</param>
+        /// <returns>Whether the unit has model or sprite artwork.</returns>
+        private async Task<bool> TryCreateShipArtworkAsync(
+            Visual visual,
+            ContentModelCache models,
+            ContentAssets assets,
+            CancellationToken cancellationToken
+        )
+        {
+            ShipModel model = visual.Unit.Unit switch
+            {
+                CapitalShip ship => ship.Model,
+                Starfighter fighter => fighter.Model,
+                _ => null,
+            };
+            bool fighterArt = visual.Unit.IsFighter;
+            var details = await ShipModelArtwork.ResolveAsync(
+                model,
+                models,
+                fighterArt,
+                cancellationToken
+            );
+            if (details[0] is (null, null))
+                return false;
+
+            visual.ModelDetails = new Transform[details.Length];
+            Transform[] modelRoots = new Transform[details.Length];
+            if (fighterArt)
+                visual.FighterTextures = new Texture2D[details.Length];
+            for (int level = 0; level < details.Length; level++)
+            {
+                var detail = details[level];
+                if (detail.SceneIndex is not int sceneIndex)
+                {
+                    visual.FighterTextures[level] = LoadFighterSprite(
+                        visual.Unit,
+                        detail.Sprites,
+                        assets
+                    );
+                    visual.Billboard ??= CreateFighterBillboard(visual);
+                    continue;
+                }
+
+                int existing = -1;
+                for (int previous = 0; previous < level; previous++)
+                    if (details[previous].SceneIndex == sceneIndex)
+                    {
+                        existing = previous;
+                        break;
+                    }
+                if (existing >= 0)
+                {
+                    visual.ModelDetails[level] = visual.ModelDetails[existing];
+                    modelRoots[level] = modelRoots[existing];
+                    BindTurrets(visual, level, modelRoots[level]);
+                    continue;
+                }
+
+                GameObject root = new GameObject("Detail " + level);
+                root.transform.SetParent(visual.Root.transform, false);
+                ContentModelInstance instance = await models.InstantiateAsync(
+                    model.ModelPath,
+                    root.transform,
+                    cancellationToken,
+                    sceneIndex
+                );
+                _instances.Add(instance);
+                instance.ModelRoot.localScale = Vector3.one * model.Scale;
+                visual.ModelDetails[level] = root.transform;
+                modelRoots[level] = instance.ModelRoot;
+                BindTurrets(visual, level, instance.ModelRoot);
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// Resolves a fighter sprite for the friendly group or opposing side.
+        /// </summary>
+        /// <param name="unit">The fighter whose group determines the image.</param>
+        /// <param name="detail">The selected level's sprite choices.</param>
+        /// <param name="assets">The addressed content source.</param>
+        /// <returns>The fighter sprite.</returns>
+        private Texture2D LoadFighterSprite(
+            CombatUnit unit,
+            ShipSpriteDetail detail,
+            ContentAssets assets
+        )
+        {
+            int color = 4;
+            if (unit.Side == _session.PlayerSide)
+            {
+                TacticalCombatGroup requested = _session.GetRequestedGroup(unit);
+                color = requested?.IsFighterGroup == true ? requested.FighterCategory : 0;
+            }
+            string path = detail.SpritePaths[Math.Min(color, detail.SpritePaths.Count - 1)];
+            return assets.GetTexture(path)
+                ?? throw new InvalidOperationException(
+                    $"A fighter sprite is missing for '{unit.TypeID}': {path}"
+                );
+        }
+
+        /// <summary>
+        /// Prepares the billboard shared by a fighter's sprite levels.
+        /// </summary>
+        /// <param name="visual">The fighter presentation that owns the billboard.</param>
+        /// <returns>The billboard transform.</returns>
+        private Transform CreateFighterBillboard(Visual visual)
+        {
+            GameObject billboard = CreateBillboard();
+            billboard.name = "Fighter";
+            billboard.transform.SetParent(visual.Root.transform, false);
+            billboard.transform.localScale = Vector3.one * 0.3f;
+            visual.FighterRenderer = billboard.GetComponent<MeshRenderer>();
+            visual.FighterRenderer.shadowCastingMode = ShadowCastingMode.Off;
+            visual.FighterRenderer.receiveShadows = false;
+            return billboard.transform;
+        }
+
+        /// <summary>
+        /// Creates the station's complete or construction billboard using its shared tactical definition.
+        /// </summary>
+        /// <param name="visual">The owned station visual.</param>
+        /// <param name="assets">The addressed texture source.</param>
+        /// <param name="battleDepth">The encounter's deployment span.</param>
+        private void CreateStation(Visual visual, ContentAssets assets, float battleDepth)
+        {
+            ShipModel definition = (visual.Unit.Unit as CapitalShip)?.Model;
+            string path =
+                visual.Unit.Status == CombatUnitStatus.UnderConstruction
+                    ? definition?.ConstructionBillboardImagePath
+                    : definition?.BillboardImagePath;
+            visual.StationPosition = GetSceneryPosition(battleDepth, -2, 0.2f);
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                CreatePlaceholderBillboard(visual, battleDepth * 0.1f);
+                return;
+            }
+            Texture2D texture =
+                assets.GetTexture(path)
+                ?? throw new InvalidOperationException(
+                    $"The station image is missing for '{visual.Unit.TypeID}'."
+                );
+            Material material = new Material(_fighterShader) { mainTexture = texture };
+            _fighterMaterials.Add(texture, material);
+            GameObject billboard = CreateBillboard();
+            billboard.transform.SetParent(visual.Root.transform, false);
+            billboard.transform.localScale = Vector3.one * (battleDepth * 0.5f);
+            billboard.GetComponent<MeshRenderer>().sharedMaterial = material;
+            visual.Billboard = billboard.transform;
+        }
+
+        /// <summary>
+        /// Uses ship geometry for an on-screen contact when no capital-ship model is authored.
+        /// </summary>
+        /// <param name="visual">The owned ship visual.</param>
+        private void CreateCapitalPlaceholder(Visual visual)
+        {
+            if (_contactMesh == null)
+            {
+                _contactMesh = new Mesh
+                {
+                    name = "Ship contact",
+                    vertices = new[]
+                    {
+                        0.5f * Vector3.forward,
+                        0.5f * Vector3.right,
+                        0.5f * Vector3.back,
+                        0.5f * Vector3.left,
+                        0.5f * Vector3.up,
+                        0.5f * Vector3.down,
+                    },
+                    triangles = new[]
+                    {
+                        4,
+                        1,
+                        0,
+                        4,
+                        2,
+                        1,
+                        4,
+                        3,
+                        2,
+                        4,
+                        0,
+                        3,
+                        5,
+                        0,
+                        1,
+                        5,
+                        1,
+                        2,
+                        5,
+                        2,
+                        3,
+                        5,
+                        3,
+                        0,
+                    },
+                };
+                _contactMesh.RecalculateBounds();
+            }
+
+            GameObject marker = new("Ship contact", typeof(MeshFilter), typeof(MeshRenderer));
+            marker.GetComponent<MeshFilter>().sharedMesh = _contactMesh;
+            marker.transform.SetParent(visual.Root.transform, false);
+            Vector3 dimensions = ToUnity(visual.Unit.HullDimensions);
+            if (dimensions.x <= 0 || dimensions.y <= 0 || dimensions.z <= 0)
+                dimensions = new Vector3(
+                    visual.Unit.CollisionRadius,
+                    visual.Unit.HalfHeight * 2,
+                    visual.Unit.CollisionRadius * 2
+                );
+            marker.transform.localScale = dimensions;
+            marker.GetComponent<MeshRenderer>().sharedMaterial = GetPlaceholderMaterial();
+            visual.ModelDetails = new[] { marker.transform };
+        }
+
+        /// <summary>
+        /// Presents a visible contact for a fighter or station with no authored artwork.
+        /// </summary>
+        /// <param name="visual">The contact's owned visual.</param>
+        /// <param name="scale">The billboard's width in scene units.</param>
+        private void CreatePlaceholderBillboard(Visual visual, float scale)
+        {
+            GameObject billboard = CreateBillboard();
+            billboard.name = "Contact";
+            billboard.transform.SetParent(visual.Root.transform, false);
+            billboard.transform.localScale = Vector3.one * scale;
+            billboard.GetComponent<MeshRenderer>().sharedMaterial = GetPlaceholderMaterial();
+            visual.Billboard = billboard.transform;
+        }
+
+        /// <summary>
+        /// Reuses one unlit material for contacts without artwork.
+        /// </summary>
+        /// <returns>The screen-owned placeholder material.</returns>
+        private Material GetPlaceholderMaterial()
+        {
+            Texture2D texture = Texture2D.whiteTexture;
+            if (!_fighterMaterials.TryGetValue(texture, out Material material))
+            {
+                material = new Material(_fighterShader) { mainTexture = texture };
+                _fighterMaterials.Add(texture, material);
+            }
+            return material;
+        }
+
+        /// <summary>
+        /// Creates a render-only billboard from the screen's shared quad geometry.
+        /// </summary>
+        /// <returns>A billboard with a mesh filter and renderer.</returns>
+        private GameObject CreateBillboard()
+        {
+            if (_billboardMesh == null)
+            {
+                _billboardMesh = new Mesh
+                {
+                    name = "Tactical billboard",
+                    vertices = new[]
+                    {
+                        new Vector3(-0.5f, -0.5f, 0),
+                        new Vector3(0.5f, -0.5f, 0),
+                        new Vector3(-0.5f, 0.5f, 0),
+                        new Vector3(0.5f, 0.5f, 0),
+                    },
+                    uv = new[] { Vector2.zero, Vector2.right, Vector2.up, Vector2.one },
+                    triangles = new[] { 0, 2, 1, 2, 3, 1 },
+                };
+                _billboardMesh.RecalculateBounds();
+            }
+            GameObject billboard = new GameObject(
+                "Billboard",
+                typeof(MeshFilter),
+                typeof(MeshRenderer)
+            );
+            billboard.GetComponent<MeshFilter>().sharedMesh = _billboardMesh;
+            return billboard;
+        }
+    }
+}

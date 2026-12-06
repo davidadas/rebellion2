@@ -3,6 +3,9 @@ using System.IO;
 using System.Linq;
 using System.Xml.Linq;
 using NUnit.Framework;
+using Rebellion.Content;
+using Rebellion.Game.ShipComponents;
+using Rebellion.Game.Units;
 
 namespace Rebellion.Tests.Content
 {
@@ -10,6 +13,343 @@ namespace Rebellion.Tests.Content
     public sealed class ContentXmlOverridesTests
     {
         private string folder;
+
+        [Test]
+        public void Merge_SparseMountOverride_KeepsInheritedBatteryMembership()
+        {
+            const string baseline =
+                "<CapitalShip><Components><Hardpoints>"
+                + "<HardpointGroup GroupID='forward'><Hardpoint ComponentID='bow'><FacingDegrees>0</FacingDegrees></Hardpoint></HardpointGroup>"
+                + "<HardpointGroup GroupID='aft'><Hardpoint ComponentID='stern'><FacingDegrees>180</FacingDegrees></Hardpoint></HardpointGroup>"
+                + "</Hardpoints></Components></CapitalShip>";
+            const string overlay =
+                "<CapitalShip Inherit='true'><Components><Hardpoints>"
+                + "<Hardpoint ComponentID='bow'><FacingDegrees>10</FacingDegrees></Hardpoint>"
+                + "</Hardpoints></Components></CapitalShip>";
+
+            XElement layout = XElement
+                .Parse(ContentXmlOverrides.Merge(baseline, overlay))
+                .Element("Components")
+                .Element("Hardpoints");
+
+            Assert.That(layout.Elements("Hardpoint"), Is.Empty);
+            Assert.That(
+                layout.Descendants("FacingDegrees").Select(element => (int)element),
+                Is.EqualTo(new[] { 10, 180 })
+            );
+        }
+
+        [Test]
+        public void Merge_SparseWeaponBankOverride_MatchesTheGroupAndBankByID()
+        {
+            const string baseline =
+                "<CapitalShip><Components><Hardpoints>"
+                + "<HardpointGroup GroupID='aft'><Hardpoint ComponentID='stern'/></HardpointGroup>"
+                + "<HardpointGroup GroupID='forward'><Hardpoint ComponentID='bow'>"
+                + "<Banks><Bank BankID='ion'><WeaponType>IonCannon</WeaponType><Range>25</Range></Bank>"
+                + "<Bank BankID='turbolaser'><WeaponType>Turbolaser</WeaponType><Range>20</Range>"
+                + "<Projectile><Damage>5</Damage></Projectile></Bank></Banks>"
+                + "</Hardpoint></HardpointGroup></Hardpoints></Components></CapitalShip>";
+            const string overlay =
+                "<CapitalShip Inherit='true'><Components><Hardpoints>"
+                + "<HardpointGroup GroupID='forward'><Hardpoint ComponentID='bow'>"
+                + "<Banks><Bank BankID='turbolaser'><Range>40</Range></Bank></Banks>"
+                + "</Hardpoint></HardpointGroup></Hardpoints></Components></CapitalShip>";
+
+            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(
+                ContentXmlOverrides.Merge(baseline, overlay)
+            );
+            Hardpoint mount = ship.GetHardpoints().Single(item => item.ComponentID == "bow");
+            WeaponData bank = mount.Banks.Single(item => item.BankID == "turbolaser");
+
+            Assert.That(
+                ship.GetHardpoints().Select(item => item.GroupID),
+                Is.EqualTo(new[] { "aft", "forward" })
+            );
+            Assert.That(
+                mount.Banks.Select(item => item.BankID),
+                Is.EqualTo(new[] { "ion", "turbolaser" })
+            );
+            Assert.AreEqual(25d, mount.Banks[0].Range);
+            Assert.AreEqual(40d, bank.Range);
+            Assert.AreEqual(HardpointWeaponType.Turbolaser, bank.WeaponType);
+            Assert.AreEqual(5d, bank.Projectile.Damage);
+        }
+
+        [Test]
+        public void Update_OneGroupedBankEdit_WritesOnlyItsChangedSetting()
+        {
+            const string baseline =
+                "<CapitalShip><Components><Hardpoints>"
+                + "<HardpointGroup GroupID='forward'><Hardpoint ComponentID='bow'>"
+                + "<Banks><Bank BankID='laser'><Range>20</Range><FiringSoundPaths><Path>Pack/Effects/laser</Path></FiringSoundPaths></Bank>"
+                + "<Bank BankID='ion'><Range>30</Range></Bank></Banks>"
+                + "</Hardpoint></HardpointGroup>"
+                + "<HardpointGroup GroupID='aft'><Hardpoint ComponentID='stern'/></HardpointGroup>"
+                + "</Hardpoints></Components></CapitalShip>";
+            string edited = baseline.Replace("<Range>20</Range>", "<Range>40</Range>");
+
+            string overlay = ContentXmlOverrides.Update(baseline, edited, null);
+            XElement change = XElement.Parse(overlay);
+            XElement group = change.Descendants("HardpointGroup").Single();
+            XElement bank = group.Descendants("Bank").Single();
+
+            Assert.AreEqual("forward", (string)group.Attribute("GroupID"));
+            Assert.AreEqual("laser", (string)bank.Attribute("BankID"));
+            Assert.AreEqual("Range", bank.Elements().Single().Name.LocalName);
+            Assert.That(
+                XNode.DeepEquals(
+                    XElement.Parse(edited),
+                    XElement.Parse(ContentXmlOverrides.Merge(baseline, overlay))
+                ),
+                Is.True
+            );
+        }
+
+        [TestCase(1, 1)]
+        [TestCase(1, 2)]
+        [TestCase(2, 1)]
+        [TestCase(1, 0)]
+        public void Merge_WeaponBankListReplacement_UsesOnlyAuthoredBanks(
+            int inheritedCount,
+            int authoredCount
+        )
+        {
+            string baseline =
+                "<Hardpoint><Banks>"
+                + string.Concat(
+                    Enumerable
+                        .Range(1, inheritedCount)
+                        .Select(index =>
+                            $"<Bank BankID='laser-{index}'><Range>20</Range><FiringSoundPaths><Path>Pack/Effects/laser</Path></FiringSoundPaths></Bank>"
+                        )
+                )
+                + "</Banks></Hardpoint>";
+            string overlay =
+                "<Hardpoint Inherit='true'><Banks Inherit='false'>"
+                + string.Concat(
+                    Enumerable
+                        .Range(1, authoredCount)
+                        .Select(index => $"<Bank BankID='laser-{index}'><Range>40</Range></Bank>")
+                )
+                + "</Banks></Hardpoint>";
+
+            XElement banks = XElement
+                .Parse(ContentXmlOverrides.Merge(baseline, overlay))
+                .Element("Banks");
+
+            Assert.AreEqual(authoredCount, banks.Elements("Bank").Count());
+            Assert.IsNull(banks.Attribute("Inherit"));
+            Assert.That(
+                banks.Elements("Bank").Select(bank => (int)bank.Element("Range")),
+                Is.All.EqualTo(40)
+            );
+            Assert.IsEmpty(banks.Descendants("FiringSoundPaths"));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Update_WeaponBankEdits_RoundTripMemberRemoval(bool replaceBanks)
+        {
+            const string baseline =
+                "<Hardpoint><Banks><Bank BankID='laser'><Range>20</Range><FiringSoundPaths><Path>Pack/Effects/laser</Path></FiringSoundPaths>"
+                + "<Projectile><Damage>5</Damage></Projectile></Bank></Banks></Hardpoint>";
+            string effective = baseline
+                .Replace("<Range>20</Range>", "<Range>40</Range>")
+                .Replace(
+                    "<FiringSoundPaths><Path>Pack/Effects/laser</Path></FiringSoundPaths>",
+                    string.Empty
+                );
+            string previous = replaceBanks
+                ? baseline
+                    .Replace("<Hardpoint>", "<Hardpoint Inherit='true'>")
+                    .Replace("<Banks>", "<Banks Inherit='false'>")
+                : null;
+
+            string overlay = ContentXmlOverrides.Update(baseline, effective, previous);
+            XElement banks = XElement.Parse(overlay).Element("Banks");
+            XElement bank = banks.Element("Bank");
+
+            if (replaceBanks)
+            {
+                Assert.AreEqual(false, (bool?)banks.Attribute("Inherit"));
+                Assert.IsNotNull(bank.Element("Projectile"));
+            }
+            else
+            {
+                Assert.IsNull(banks.Attribute("Inherit"));
+                Assert.IsNull(bank.Element("Projectile"));
+                Assert.AreEqual(true, (bool?)bank.Element("FiringSoundPaths").Attribute("Remove"));
+            }
+            Assert.AreEqual(40, (int)bank.Element("Range"));
+            XElement merged = XElement.Parse(ContentXmlOverrides.Merge(baseline, overlay));
+            Assert.That(XNode.DeepEquals(XElement.Parse(effective), merged), Is.True);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void Update_MoveMountIntoOrOutOfGroup_RoundTripsMembership(bool grouped)
+        {
+            const string prefix = "<CapitalShip><Components><Hardpoints>";
+            const string mount =
+                "<Hardpoint ComponentID='bow'><FacingDegrees>0</FacingDegrees></Hardpoint>";
+            const string suffix = "</Hardpoints></Components></CapitalShip>";
+            string standalone = prefix + mount + suffix;
+            string battery =
+                prefix
+                + "<HardpointGroup GroupID='forward'>"
+                + mount
+                + "</HardpointGroup>"
+                + suffix;
+            string baseline = grouped ? standalone : battery;
+            string edited = grouped ? battery : standalone;
+
+            string overlay = ContentXmlOverrides.Update(baseline, edited, null);
+            string merged = ContentXmlOverrides.Merge(baseline, overlay);
+
+            Assert.That(XNode.DeepEquals(XElement.Parse(merged), XElement.Parse(edited)), Is.True);
+        }
+
+        [Test]
+        public void Merge_FighterEquipmentOverrides_ChangesInstalledEquipmentAcrossLayers()
+        {
+            const string baseline =
+                "<Starfighter><MaximumVelocity X=\"0\" Y=\"0\" Z=\"8\" />"
+                + "<Agility>5</Agility><Components><SublightEngine ComponentID=\"engine\" />"
+                + "<ShieldGenerator ComponentID=\"shield\"><Capacity>4</Capacity></ShieldGenerator>"
+                + "<Hyperdrive ComponentID=\"drive\"><Rating>60</Rating></Hyperdrive>"
+                + "<Hardpoints><Hardpoint ComponentID=\"laser\" /></Hardpoints>"
+                + "</Components></Starfighter>";
+            const string equipment =
+                "<Starfighter Inherit=\"true\"><MaximumVelocity Z=\"10\" /><Components>"
+                + "<ShieldGenerator ComponentID=\"shield\"><Capacity>6</Capacity></ShieldGenerator>"
+                + "<Hyperdrive ComponentID=\"drive\"><Rating>70</Rating></Hyperdrive>"
+                + "</Components></Starfighter>";
+            const string later =
+                "<Starfighter Inherit=\"true\"><Agility>7</Agility><Components>"
+                + "<Hyperdrive ComponentID=\"backup\"><Rating>140</Rating></Hyperdrive>"
+                + "</Components></Starfighter>";
+
+            string merged = ContentXmlOverrides.Merge(
+                ContentXmlOverrides.Merge(baseline, equipment),
+                later
+            );
+            Starfighter fighter = SerializationHelper.Deserialize<Starfighter>(merged);
+            Assert.AreEqual(10, fighter.SublightSpeed);
+            Assert.AreEqual(7, fighter.Agility);
+            Assert.AreEqual(6, fighter.ShieldStrength);
+            Assert.AreEqual(70, fighter.Hyperdrive);
+            Assert.AreEqual(140, fighter.BackupHyperdrive);
+            Assert.AreEqual("laser", fighter.GetHardpoints().Single().ComponentID);
+        }
+
+        [Test]
+        public void Merge_CylinderDiameterOverride_KeepsTheInheritedHeight()
+        {
+            const string baseline =
+                "<CapitalShip><MovementCollision><Cylinder><Diameter>8</Diameter>"
+                + "<Height>3</Height></Cylinder></MovementCollision></CapitalShip>";
+            const string overlay =
+                "<CapitalShip Inherit=\"true\"><MovementCollision><Cylinder><Diameter>14</Diameter>"
+                + "</Cylinder></MovementCollision></CapitalShip>";
+
+            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(
+                ContentXmlOverrides.Merge(baseline, overlay)
+            );
+            Assert.AreEqual(14, ship.MovementCollision.Cylinder.Diameter);
+            Assert.AreEqual(3, ship.MovementCollision.Cylinder.Height);
+        }
+
+        [Test]
+        public void Merge_ExplicitBox_ReplacesTheInheritedCollisionShape()
+        {
+            const string baseline =
+                "<CapitalShip><MovementCollision><Cylinder><Diameter>16</Diameter>"
+                + "<Height>2</Height></Cylinder></MovementCollision></CapitalShip>";
+            const string overlay =
+                "<CapitalShip Inherit=\"true\"><MovementCollision><Box>"
+                + "<Center X=\"1\" Y=\"0\" Z=\"-2\" /><Size X=\"6\" Y=\"2\" Z=\"14\" />"
+                + "</Box></MovementCollision></CapitalShip>";
+
+            string merged = ContentXmlOverrides.Merge(baseline, overlay);
+            XElement shape = XElement
+                .Parse(merged)
+                .Element("MovementCollision")
+                .Elements()
+                .Single();
+            Assert.AreEqual("Box", shape.Name.LocalName);
+            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(merged);
+            Assert.IsNull(ship.MovementCollision.Cylinder);
+            Assert.AreEqual(14, ship.MovementCollision.Box.Size.Z);
+        }
+
+        [Test]
+        public void Merge_CombatCues_ReplacesOrderedVariantsAndRetainsOtherCues()
+        {
+            const string baseline =
+                "<FactionThemes><FactionTheme><FactionInstanceID>DEFAULT</FactionInstanceID>"
+                + "<SpaceCombat><SoundEffects>"
+                + "<Cue Name=\"CapitalLaser\"><Paths><Path>laser-a</Path><Path>laser-b</Path></Paths></Cue>"
+                + "<Cue Name=\"red-laser\"><Paths><Path>red-a</Path><Path>red-2</Path></Paths></Cue>"
+                + "</SoundEffects><VoiceSet><Cue Name=\"FleetReady\"><Paths><Path>voice</Path></Paths></Cue>"
+                + "</VoiceSet></SpaceCombat></FactionTheme></FactionThemes>";
+            const string overlay =
+                "<FactionThemes Inherit=\"true\"><FactionTheme><FactionInstanceID>DEFAULT</FactionInstanceID>"
+                + "<SpaceCombat><SoundEffects>"
+                + "<Cue Name=\"red-laser\"><Paths><Path>red-b</Path></Paths></Cue>"
+                + "</SoundEffects><VoiceSet>"
+                + "<Cue Name=\"FleetReady\"><Paths><Path /><Path>new-voice</Path></Paths></Cue>"
+                + "</VoiceSet></SpaceCombat></FactionTheme></FactionThemes>";
+
+            FactionThemes themes = FactionThemes.Read(ContentXmlOverrides.Merge(baseline, overlay));
+            SpaceCombatTheme theme = themes.Single().SpaceCombat;
+
+            Assert.That(
+                theme.SoundEffects.Select(cue => cue.Name),
+                Is.EqualTo(new[] { "CapitalLaser", "red-laser" })
+            );
+            Assert.That(theme.SoundEffects[0].Variants, Is.EqualTo(new[] { "laser-a", "laser-b" }));
+            Assert.That(theme.SoundEffects[1].Variants, Is.EqualTo(new[] { "red-b" }));
+            Assert.That(theme.VoiceSet.Single().Name, Is.EqualTo("FleetReady"));
+            Assert.That(theme.VoiceSet[0].Variants.Count, Is.EqualTo(2));
+            Assert.That(theme.VoiceSet[0].Variants[0], Is.Null.Or.Empty);
+            Assert.That(theme.VoiceSet[0].Variants[1], Is.EqualTo("new-voice"));
+        }
+
+        [Test]
+        public void Merge_NamedCombatEffects_UpdatesOneEffect()
+        {
+            const string baseline =
+                "<SpaceCombatTheme><Effects>"
+                + "<Effect EffectID=\"ShieldHit\"><Size>2</Size></Effect>"
+                + "<Effect EffectID=\"BlueExhaust\"><Size>1</Size></Effect>"
+                + "</Effects></SpaceCombatTheme>";
+            const string overlay =
+                "<SpaceCombatTheme Inherit=\"true\"><Effects>"
+                + "<Effect EffectID=\"ShieldHit\"><Size>3</Size></Effect>"
+                + "</Effects></SpaceCombatTheme>";
+
+            SpaceCombatTheme presentation = SerializationHelper.Deserialize<SpaceCombatTheme>(
+                ContentXmlOverrides.Merge(baseline, overlay)
+            );
+            Assert.AreEqual(2, presentation.Effects.Count);
+            Assert.AreEqual(
+                3,
+                presentation.Effects.Single(effect => effect.EffectID == "ShieldHit").Size
+            );
+            Assert.AreEqual(
+                1,
+                presentation.Effects.Single(effect => effect.EffectID == "BlueExhaust").Size
+            );
+            XElement canonical = XElement.Parse(SerializationHelper.Serialize(presentation));
+            CollectionAssert.AreEqual(
+                new[] { "ShieldHit", "BlueExhaust" },
+                canonical
+                    .Element("Effects")
+                    .Elements("Effect")
+                    .Select(effect => (string)effect.Attribute("EffectID"))
+            );
+        }
 
         /// <summary>
         /// Creates an isolated content root for layer-resolution checks.

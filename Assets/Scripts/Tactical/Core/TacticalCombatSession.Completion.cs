@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Results;
@@ -29,6 +28,12 @@ namespace Rebellion.Tactical
                 )
             )
                 return;
+            if (_synchronizationAuthority)
+            {
+                CombatSide remote =
+                    PlayerSide == CombatSide.Attacker ? CombatSide.Defender : CombatSide.Attacker;
+                AnnounceEnding(remote);
+            }
             AnnounceEnding(PlayerSide);
             AssignSurvivors();
             _completionStarted = true;
@@ -103,40 +108,42 @@ namespace Rebellion.Tactical
         /// Captures final losses, component damage, recovery assignments, and actual departures without mutating campaign units.
         /// </summary>
         /// <returns>The completed encounter's unit outcomes.</returns>
-        public TacticalCombatOutcome CaptureOutcome()
+        public SpaceCombatResult CaptureResult()
         {
             if (!IsComplete)
                 throw new InvalidOperationException("The tactical encounter has not completed.");
-            List<TacticalCombatOutcome.ShipOutcome> ships = new();
-            List<TacticalCombatOutcome.FighterOutcome> fighters = new();
+
+            SpaceCombatResult result = new()
+            {
+                Winner = Winner,
+                AttackerOutcome = _outcomes[0],
+                DefenderOutcome = _outcomes[1],
+                IterationsCompleted = unchecked((int)(_scheduler?.Progress ?? 0)),
+            };
             foreach (CombatUnit unit in _units)
             {
-                bool withdrawn = HasDeparted(unit);
-                if (!unit.IsFighter)
+                if (HasDeparted(unit))
+                    result.WithdrawnUnitInstanceIDs.Add(unit.InstanceID);
+                if (unit.Unit is CapitalShip ship)
                 {
-                    int hull = GetCapitalResultHull(unit);
-                    CapitalShipSystemDamage damage = unit.CaptureDamage();
-                    TacticalCombatOutcome.ComponentDamage[] componentDamage = (
-                        (CapitalShip)unit.Unit
-                    )
-                        .GetInstalledComponents()
+                    ComponentDamageResult[] components = ship.GetInstalledComponents()
                         .Where(component =>
                             component.Health > 0 || component.CurrentHealth.HasValue
                         )
-                        .Select(component => new TacticalCombatOutcome.ComponentDamage
+                        .Select(component => new ComponentDamageResult
                         {
                             ComponentID = component.ComponentID,
                             CurrentHealth = component.CurrentHealth ?? component.Health,
                         })
                         .ToArray();
-                    ships.Add(
-                        new TacticalCombatOutcome.ShipOutcome
+                    result.ShipDamage.Add(
+                        new ShipDamageResult
                         {
-                            UnitID = unit.InstanceID,
-                            Hull = hull,
-                            SystemDamage = damage,
-                            ComponentDamage = componentDamage.Length == 0 ? null : componentDamage,
-                            Withdrawn = withdrawn,
+                            ShipInstanceID = unit.InstanceID,
+                            HullBefore = (int)unit.InitialHull,
+                            HullAfter = GetCapitalResultHull(unit),
+                            SystemDamage = unit.CaptureDamage(),
+                            ComponentDamage = components.Length == 0 ? null : components,
                         }
                     );
                 }
@@ -147,28 +154,25 @@ namespace Rebellion.Tactical
                             or CombatUnitStatus.Recovered
                         ? GetUnit(unit.CarrierID)
                         : null;
-                    int squadronSize = GetFighterResultCount(unit);
-                    string carrierID = carrier?.IsFighter == false ? carrier.InstanceID : null;
-                    fighters.Add(
-                        new TacticalCombatOutcome.FighterOutcome
+                    result.FighterLosses.Add(
+                        new FighterLossResult
                         {
-                            UnitID = unit.InstanceID,
-                            SquadronSize = squadronSize,
-                            CarrierID = carrierID,
-                            Withdrawn = withdrawn,
+                            FighterInstanceID = unit.InstanceID,
+                            SquadsBefore = unit.InitialSquadronSize,
+                            SquadsAfter = GetFighterResultCount(unit),
+                        }
+                    );
+                    result.FighterRecovery.Add(
+                        new FighterRecoveryResult
+                        {
+                            FighterInstanceID = unit.InstanceID,
+                            CarrierInstanceID =
+                                carrier?.IsFighter == false ? carrier.InstanceID : null,
                         }
                     );
                 }
             }
-            return new TacticalCombatOutcome
-            {
-                Winner = Winner,
-                AttackerOutcome = _outcomes[0],
-                DefenderOutcome = _outcomes[1],
-                IterationsCompleted = unchecked((int)(_scheduler?.Progress ?? 0)),
-                Ships = ships.ToArray(),
-                Fighters = fighters.ToArray(),
-            };
+            return result;
         }
 
         /// <summary>

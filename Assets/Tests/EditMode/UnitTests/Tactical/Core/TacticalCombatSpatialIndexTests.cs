@@ -26,6 +26,27 @@ namespace Rebellion.Tests.Tactical
             CollectionAssert.AreEqual(new[] { low, high }, candidates);
         }
 
+        [TestCase(CombatUnitStatus.EnteringHyperspace)]
+        [TestCase(CombatUnitStatus.AwaitingWithdrawal)]
+        public void QueryCollision_DepartingCapital_RemainsUntilWithdrawal(CombatUnitStatus status)
+        {
+            CombatUnit source = CreateFighter(1);
+            CombatUnit capital = CreateCapital(2);
+            TacticalCombatSpatialIndex spatial = new(new[] { source, capital });
+            List<CombatUnit> candidates = new();
+            capital.Status = status;
+            spatial.Update(capital);
+
+            spatial.QueryCollision(source, 0, candidates);
+            CollectionAssert.AreEqual(new[] { capital }, candidates);
+
+            capital.Status = CombatUnitStatus.Withdrawn;
+            spatial.Update(capital);
+
+            spatial.QueryCollision(source, 0, candidates);
+            Assert.IsEmpty(candidates);
+        }
+
         [Test]
         public void QueryFighters_HighBitRegistrations_ReturnsUnsignedBattleOrder()
         {

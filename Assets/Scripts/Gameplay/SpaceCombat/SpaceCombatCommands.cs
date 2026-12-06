@@ -25,6 +25,11 @@ namespace Rebellion.Gameplay
         public string PlanetInstanceID { get; set; }
         public bool? AttackerRetreatResponse { get; set; }
         public bool? DefenderRetreatResponse { get; set; }
+        public bool AttackerTakeCommand { get; set; }
+        public bool DefenderTakeCommand { get; set; }
+        public string TacticalBattleID { get; set; }
+        public uint TacticalSeed { get; set; }
+        public int TacticalScenerySeed { get; set; }
     }
 
     /// <summary>
@@ -43,6 +48,7 @@ namespace Rebellion.Gameplay
         private readonly SpaceCombatAftermath _aftermath;
         private (
             TacticalCombatSession Session,
+            string BattleID,
             List<CombatUnitSnapshot> AttackingUnits,
             List<CombatUnitSnapshot> DefendingUnits
         )? _tacticalEncounter;
@@ -56,6 +62,11 @@ namespace Rebellion.Gameplay
         /// Gets the captured manual encounter while the campaign decision remains suspended.
         /// </summary>
         public TacticalCombatSession ActiveTacticalCombat => _tacticalEncounter?.Session;
+
+        /// <summary>
+        /// Gets the identity of the active network battle, or null outside network combat.
+        /// </summary>
+        public string ActiveTacticalBattleID => _tacticalEncounter?.BattleID;
 
         internal bool CanCaptureTacticalCombat =>
             _pendingDecision != null && ActiveTacticalCombat?.CanCaptureForSave == true;
@@ -161,6 +172,38 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Starts the committed multiplayer encounter using the first manual response's identity and seeds.
+        /// </summary>
+        /// <param name="decision">The encounter whose response barrier has been satisfied.</param>
+        /// <param name="roster">The validated roster from the final manual response.</param>
+        private void BeginNetworkTacticalCombat(
+            SpaceCombatDecision decision,
+            TacticalCombatFactory.EncounterRoster roster
+        )
+        {
+            if (
+                decision.AttackerRetreatResponse != false
+                || decision.DefenderRetreatResponse != false
+            )
+                throw new InvalidOperationException("The encounter cannot enter tactical combat.");
+
+            bool isReplica =
+                _game.LocalPlayerFactionID != _game.Metadata.MultiplayerCampaign.HostFactionID;
+            (ActiveBattle battle, TacticalCombatSession session) = _tacticalFactory.Create(
+                roster,
+                decision.TacticalSeed,
+                unchecked((uint)decision.TacticalScenerySeed),
+                isReplica
+            );
+            if (!isReplica)
+            {
+                session.SetAutomated(CombatSide.Attacker, false);
+                session.SetAutomated(CombatSide.Defender, false);
+            }
+            PublishTacticalEncounter(roster, battle, session, decision.TacticalBattleID);
+        }
+
+        /// <summary>
         /// Releases a prepared encounter whose required presentation assets could not be loaded.
         /// </summary>
         /// <param name="session">The unstarted encounter to release.</param>
@@ -195,54 +238,140 @@ namespace Rebellion.Gameplay
                     "The tactical encounter is not ready to commit."
                 );
             return ImportTacticalResult(
-                CreateTacticalResult(session.CaptureOutcome()),
+                BindTacticalResult(session.CaptureResult()),
                 session.ImmediateResultRequested
             );
         }
 
         /// <summary>
+        /// Imports one host-ordered outcome against this peer's captured encounter participants.
+        /// </summary>
+        /// <param name="battleID">The active battle identity from the ordered completion request.</param>
+        /// <param name="captured">The detached authoritative tactical outcome.</param>
+        /// <returns>The applied campaign result and its resulting domain events.</returns>
+        public List<GameResult> CompleteNetworkTacticalCombat(
+            string battleID,
+            SpaceCombatResult captured
+        )
+        {
+            if (!TryCompleteNetworkTacticalCombat(battleID, captured, out List<GameResult> results))
+                throw new InvalidOperationException(
+                    "The network battle outcome cannot be committed."
+                );
+            return results;
+        }
+
+        /// <summary>
+        /// Rejects stale or malformed outcomes before entering the campaign mutation boundary.
+        /// </summary>
+        /// <param name="battleID">The host-issued identity of the completed encounter.</param>
+        /// <param name="captured">The authoritative final tactical pools.</param>
+        /// <param name="results">The applied result and domain events, or null after rejection.</param>
+        /// <returns>Whether the final outcome was validated and committed.</returns>
+        public bool TryCompleteNetworkTacticalCombat(
+            string battleID,
+            SpaceCombatResult captured,
+            out List<GameResult> results
+        )
+        {
+            results = null;
+            if (
+                ActiveTacticalCombat?.IsComplete != true
+                || _pendingDecision == null
+                || string.IsNullOrEmpty(ActiveTacticalBattleID)
+                || !string.Equals(ActiveTacticalBattleID, battleID, StringComparison.Ordinal)
+            )
+                return false;
+            SpaceCombatResult result;
+            IReadOnlyList<(ISceneNode Node, ContainerNode Parent)> recoveryMoves;
+            try
+            {
+                result = BindTacticalResult(captured, validateNetwork: true);
+                recoveryMoves = PlanFighterRecovery(
+                    result,
+                    _queries.ResolveCombatPlanet(_pendingDecision)
+                );
+            }
+            catch (Exception error)
+                when (error
+                        is InvalidDataException
+                            or ArgumentException
+                            or InvalidOperationException
+                )
+            {
+                return false;
+            }
+            results = ImportTacticalResult(result, immediateResult: false, recoveryMoves);
+            return true;
+        }
+
+        /// <summary>
         /// Projects final tactical state into the campaign's combat result.
         /// </summary>
-        /// <param name="outcome">The authoritative set of final unit states.</param>
+        /// <param name="captured">The authoritative set of final unit states.</param>
+        /// <param name="validateNetwork">Whether peer data requires network admission checks.</param>
         /// <returns>The result whose units are resolved against the campaign.</returns>
-        private SpaceCombatResult CreateTacticalResult(TacticalCombatOutcome outcome)
+        private SpaceCombatResult BindTacticalResult(
+            SpaceCombatResult captured,
+            bool validateNetwork = false
+        )
         {
-            if (outcome?.Ships == null || outcome.Fighters == null)
+            if (
+                captured?.ShipDamage == null
+                || captured.FighterLosses == null
+                || captured.FighterRecovery == null
+                || captured.WithdrawnUnitInstanceIDs == null
+                || validateNetwork
+                    && (
+                        !Enum.IsDefined(typeof(SpaceCombatResult.BattleOutcome), captured.Winner)
+                        || !Enum.IsDefined(
+                            typeof(SpaceCombatResult.SideOutcome),
+                            captured.AttackerOutcome
+                        )
+                        || !Enum.IsDefined(
+                            typeof(SpaceCombatResult.SideOutcome),
+                            captured.DefenderOutcome
+                        )
+                    )
+            )
                 throw new InvalidDataException("The tactical outcome is incomplete.");
 
-            Dictionary<string, TacticalCombatOutcome.ShipOutcome> ships = new(
+            var ships = captured.ShipDamage.ToDictionary(
+                row => row?.ShipInstanceID ?? string.Empty,
                 StringComparer.Ordinal
             );
-            foreach (TacticalCombatOutcome.ShipOutcome ship in outcome.Ships)
-                if (string.IsNullOrEmpty(ship?.UnitID) || !ships.TryAdd(ship.UnitID, ship))
-                    throw new InvalidDataException(
-                        "A tactical ship outcome has an invalid identity."
-                    );
-
-            Dictionary<string, TacticalCombatOutcome.FighterOutcome> fighters = new(
+            var fighters = captured.FighterLosses.ToDictionary(
+                row => row?.FighterInstanceID ?? string.Empty,
                 StringComparer.Ordinal
             );
-            foreach (TacticalCombatOutcome.FighterOutcome fighter in outcome.Fighters)
-                if (
-                    string.IsNullOrEmpty(fighter?.UnitID)
-                    || !fighters.TryAdd(fighter.UnitID, fighter)
-                )
-                    throw new InvalidDataException(
-                        "A tactical fighter outcome has an invalid identity."
-                    );
+            var recovery = captured.FighterRecovery.ToDictionary(
+                row => row?.FighterInstanceID ?? string.Empty,
+                StringComparer.Ordinal
+            );
+            var withdrawn = new HashSet<string>(
+                captured.WithdrawnUnitInstanceIDs,
+                StringComparer.Ordinal
+            );
 
             TacticalCombatSession session = ActiveTacticalCombat;
-            if (ships.Count + fighters.Count != session.Units.Count)
+            if (
+                ships.ContainsKey(string.Empty)
+                || fighters.ContainsKey(string.Empty)
+                || !fighters.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(recovery.Keys)
+                || ships.Count + fighters.Count != session.Units.Count
+                || withdrawn.Count != captured.WithdrawnUnitInstanceIDs.Count
+                || withdrawn.Any(id => string.IsNullOrEmpty(id) || session.GetUnit(id) == null)
+            )
                 throw new InvalidDataException(
-                    "The tactical outcome does not cover the captured roster."
+                    "The tactical result does not cover the captured roster."
                 );
 
             SpaceCombatResult result = new()
             {
-                Winner = outcome.Winner,
-                AttackerOutcome = outcome.AttackerOutcome,
-                DefenderOutcome = outcome.DefenderOutcome,
-                IterationsCompleted = outcome.IterationsCompleted,
+                Winner = captured.Winner,
+                AttackerOutcome = captured.AttackerOutcome,
+                DefenderOutcome = captured.DefenderOutcome,
+                IterationsCompleted = captured.IterationsCompleted,
             };
             foreach (CombatUnit unit in session.Units)
             {
@@ -252,18 +381,29 @@ namespace Rebellion.Gameplay
                     && ships.TryGetValue(unit.InstanceID, out var shipState)
                 )
                 {
+                    if (
+                        validateNetwork
+                        && (
+                            shipState.HullAfter < 0
+                            || shipState.HullAfter > Math.Max(1, (int)unit.MaximumHull)
+                            || !IsValidTacticalSystemDamage(shipState.SystemDamage, unit)
+                        )
+                    )
+                        throw new InvalidDataException("A tactical ship outcome is invalid.");
+
                     ValidateComponentHealth(ship, shipState.ComponentDamage);
                     result.ShipDamage.Add(
                         new ShipDamageResult
                         {
                             Ship = ship,
+                            ShipInstanceID = unit.InstanceID,
                             HullBefore = (int)unit.InitialHull,
-                            HullAfter = shipState.Hull,
+                            HullAfter = shipState.HullAfter,
                             SystemDamage = shipState.SystemDamage,
                             ComponentDamage = shipState.ComponentDamage,
                         }
                     );
-                    if (shipState.Withdrawn)
+                    if (withdrawn.Contains(unit.InstanceID))
                         result.WithdrawnUnits.Add(ship);
                     continue;
                 }
@@ -274,12 +414,24 @@ namespace Rebellion.Gameplay
                     throw new InvalidDataException(
                         "A tactical outcome has no matching participant."
                     );
+                if (
+                    validateNetwork
+                    && (
+                        fighterState.SquadsAfter < 0
+                        || fighterState.SquadsAfter > Math.Max(1, fighter.MaxSquadronSize)
+                    )
+                )
+                    throw new InvalidDataException("A tactical fighter outcome is invalid.");
 
                 CapitalShip carrier = null;
-                if (fighterState.CarrierID != null)
+                string carrierID = recovery[unit.InstanceID].CarrierInstanceID;
+                if (carrierID != null)
                 {
-                    CombatUnit host = session.GetUnit(fighterState.CarrierID);
-                    if (ResolveTacticalSource(host) is not CapitalShip shipHost)
+                    CombatUnit host = session.GetUnit(carrierID);
+                    if (
+                        ResolveTacticalSource(host) is not CapitalShip shipHost
+                        || validateNetwork && host.Side != unit.Side
+                    )
                         throw new InvalidDataException("A tactical recovery host is invalid.");
                     carrier = shipHost;
                 }
@@ -287,16 +439,24 @@ namespace Rebellion.Gameplay
                     new FighterLossResult
                     {
                         Fighter = fighter,
+                        FighterInstanceID = unit.InstanceID,
                         SquadsBefore = unit.InitialSquadronSize,
-                        SquadsAfter = fighterState.SquadronSize,
+                        SquadsAfter = fighterState.SquadsAfter,
                     }
                 );
                 result.FighterRecovery.Add(
-                    new FighterRecoveryResult { Fighter = fighter, Carrier = carrier }
+                    new FighterRecoveryResult
+                    {
+                        Fighter = fighter,
+                        Carrier = carrier,
+                        FighterInstanceID = unit.InstanceID,
+                        CarrierInstanceID = carrierID,
+                    }
                 );
-                if (fighterState.Withdrawn)
+                if (withdrawn.Contains(unit.InstanceID))
                     result.WithdrawnUnits.Add(fighter);
             }
+            result.WithdrawnUnitInstanceIDs.AddRange(captured.WithdrawnUnitInstanceIDs);
             return result;
         }
 
@@ -320,13 +480,47 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Admits only component levels and installed hyperdrives represented by the captured ship.
+        /// </summary>
+        /// <param name="damage">The authoritative component damage.</param>
+        /// <param name="unit">The captured tactical participant.</param>
+        /// <returns>Whether all component fields are within their supported ranges.</returns>
+        private static bool IsValidTacticalSystemDamage(
+            CapitalShipSystemDamage damage,
+            CombatUnit unit
+        )
+        {
+            if (
+                damage?.Shields is not (>= 0 and <= 4)
+                || damage.Weapons is not (>= 0 and <= 4)
+                || damage.TractorBeam is not (>= 0 and <= 4)
+                || damage.Engines is not (>= 0 and <= 4)
+            )
+                return false;
+
+            if (unit.Unit is CapitalShip ship)
+                damage.BindDrives(ship.GetDriveSlots());
+            if (!damage.HasValidDriveIDs())
+                return false;
+
+            int[] drives = damage.HyperdriveDamage;
+            for (int index = 0; index < drives.Length; index++)
+            {
+                int level = drives[index];
+                if (level != 0 && (level != 1 || !unit.HasHyperdriveAt(index)))
+                    return false;
+            }
+            return true;
+        }
+
+        /// <summary>
         /// Validates component identities and health against the installed campaign equipment.
         /// </summary>
         /// <param name="ship">The campaign ship receiving the battle result.</param>
         /// <param name="states">The component health reported at battle completion.</param>
         private static void ValidateComponentHealth(
             CapitalShip ship,
-            TacticalCombatOutcome.ComponentDamage[] states
+            ComponentDamageResult[] states
         )
         {
             if (states == null)
@@ -336,7 +530,7 @@ namespace Rebellion.Gameplay
                 .Where(component => !string.IsNullOrEmpty(component.ComponentID))
                 .ToDictionary(component => component.ComponentID, StringComparer.Ordinal);
             HashSet<string> seen = new(StringComparer.Ordinal);
-            foreach (TacticalCombatOutcome.ComponentDamage state in states)
+            foreach (ComponentDamageResult state in states)
                 if (
                     string.IsNullOrEmpty(state?.ComponentID)
                     || !seen.Add(state.ComponentID)
@@ -355,10 +549,12 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="result">The completed encounter's result using local campaign references.</param>
         /// <param name="immediateResult">Whether surviving forces require automatic continuation.</param>
+        /// <param name="recoveryMoves">The landings already validated for a network outcome.</param>
         /// <returns>The final campaign result and its resulting domain events.</returns>
         private List<GameResult> ImportTacticalResult(
             SpaceCombatResult result,
-            bool immediateResult
+            bool immediateResult,
+            IReadOnlyList<(ISceneNode Node, ContainerNode Parent)> recoveryMoves = null
         )
         {
             SpaceCombatDecision decision = _pendingDecision;
@@ -376,7 +572,7 @@ namespace Rebellion.Gameplay
             result.AttackingUnits = encounter.AttackingUnits;
             result.DefendingUnits = encounter.DefendingUnits;
             bool wasBlockaded = BlockadeQueries.IsBlockaded(_game, planet.InstanceID);
-            List<GameResult> events = ApplyFighterResults(result);
+            List<GameResult> events = ApplyFighterResults(result, recoveryMoves);
             events.AddRange(ApplyShipResults(result, attackers, defenders));
             if (immediateResult)
                 result = ResolveImmediateTacticalContinuation(
@@ -1141,7 +1337,7 @@ namespace Rebellion.Gameplay
                 _movement.TryRequestMove(assignment.Key, assignment.Value);
             }
 
-            _withdrawalResolver.ApplyFighterRecovery(plan.FighterRecoveryAssignments);
+            _movement.ApplyStarfighterCarrierAssignments(plan.FighterRecoveryAssignments);
         }
 
         /// <summary>
@@ -1489,10 +1685,12 @@ namespace Rebellion.Gameplay
         /// <param name="roster">The validated roster captured for this encounter.</param>
         /// <param name="battle">The encounter's detached battle state.</param>
         /// <param name="session">The encounter's initialized tactical session.</param>
+        /// <param name="battleID">The network encounter identity, when synchronized.</param>
         private void PublishTacticalEncounter(
             TacticalCombatFactory.EncounterRoster roster,
             ActiveBattle battle,
-            TacticalCombatSession session
+            TacticalCombatSession session,
+            string battleID = null
         )
         {
             Dictionary<string, ISceneNode> battleCopies = session.Units.ToDictionary(
@@ -1512,7 +1710,7 @@ namespace Rebellion.Gameplay
                 roster.Defender.OwnerID,
                 battleCopies
             );
-            _tacticalEncounter = (session, attackingUnits, defendingUnits);
+            _tacticalEncounter = (session, battleID, attackingUnits, defendingUnits);
             _game.ActiveBattle = battle;
         }
 
@@ -1617,11 +1815,14 @@ namespace Rebellion.Gameplay
         /// Commits fighter counts and final carrier assignments before departure destinations are applied.
         /// </summary>
         /// <param name="result">The combat result containing fighter losses and recovery assignments.</param>
+        /// <param name="recoveryMoves">The landings already validated for a network outcome.</param>
         /// <returns>The fighter destruction and placement results.</returns>
-        private List<GameResult> ApplyFighterResults(SpaceCombatResult result)
+        private List<GameResult> ApplyFighterResults(
+            SpaceCombatResult result,
+            IReadOnlyList<(ISceneNode Node, ContainerNode Parent)> recoveryMoves = null
+        )
         {
-            IReadOnlyList<(ISceneNode Node, ContainerNode Parent)> recoveryMoves =
-                PlanFighterRecovery(result, result.Planet);
+            recoveryMoves ??= PlanFighterRecovery(result, result.Planet);
             List<GameResult> events = ApplyFighterSquadronLosses(
                 result.FighterLosses,
                 result.Planet
@@ -1802,7 +2003,7 @@ namespace Rebellion.Gameplay
                     displacedFighters.ToHashSet()
                 );
 
-            _withdrawalResolver.ApplyFighterRecovery(recoveryAssignments);
+            _movement.ApplyStarfighterCarrierAssignments(recoveryAssignments);
             foreach (Starfighter fighter in displacedFighters)
             {
                 if (recoveryAssignments.ContainsKey(fighter))

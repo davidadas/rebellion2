@@ -77,6 +77,62 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         }
 
         [Test]
+        public void TacticalCameraSettings_Changed_RevertSaveAndReset()
+        {
+            _session.SetTacticalCameraSpeed(CameraSpeedSetting.Pan, 1);
+            _session.SetTacticalCameraSpeed(CameraSpeedSetting.Orbit, 0);
+            _session.SetTacticalCameraSpeed(CameraSpeedSetting.Boost, 1);
+            _session.SetTacticalCameraSpeed(CameraSpeedSetting.Zoom, 0);
+            _session.ToggleTacticalCameraInversion(CameraInversionSetting.OrbitX);
+            _session.ToggleTacticalCameraInversion(CameraInversionSetting.OrbitY);
+            _session.ToggleTacticalCameraInversion(CameraInversionSetting.Zoom);
+            Assert.IsTrue(_session.IsDirty);
+            Assert.AreEqual((2.5f, 0.25f, 4f, 0.25f), ReadCameraSpeeds());
+
+            _session.Revert();
+            Assert.AreEqual((1f, 1f, 2f, 1f), ReadCameraSpeeds());
+            Assert.IsFalse(_session.Input.TacticalInvertOrbitX);
+            Assert.IsFalse(_session.Input.TacticalInvertOrbitY);
+            Assert.IsFalse(_session.Input.TacticalInvertZoom);
+            Assert.IsFalse(_session.IsDirty);
+
+            _session.SetTacticalCameraSpeed(CameraSpeedSetting.Boost, 1);
+            _session.SetTacticalCameraSpeed(CameraSpeedSetting.Zoom, 0);
+            _session.ToggleTacticalCameraInversion(CameraInversionSetting.OrbitX);
+            _session.ToggleTacticalCameraInversion(CameraInversionSetting.OrbitY);
+            _session.ToggleTacticalCameraInversion(CameraInversionSetting.Zoom);
+            _session.Commit();
+            _userSettings.Load();
+
+            Assert.AreEqual(4f, _userSettings.Settings.Input.TacticalPanBoost);
+            Assert.AreEqual(0.25f, _userSettings.Settings.Input.TacticalZoomSpeed);
+            Assert.IsTrue(_userSettings.Settings.Input.TacticalInvertOrbitX);
+            Assert.IsTrue(_userSettings.Settings.Input.TacticalInvertOrbitY);
+            Assert.IsTrue(_userSettings.Settings.Input.TacticalInvertZoom);
+
+            _session.RestoreDefaults(OptionsMenuTab.Controls);
+            Assert.AreEqual((1f, 1f, 2f, 1f), ReadCameraSpeeds());
+            Assert.IsFalse(_session.Input.TacticalInvertOrbitX);
+            Assert.IsFalse(_session.Input.TacticalInvertOrbitY);
+            Assert.IsFalse(_session.Input.TacticalInvertZoom);
+        }
+
+        /// <summary>
+        /// Reads the current camera multipliers from the settings owner.
+        /// </summary>
+        /// <returns>The four camera speed multipliers.</returns>
+        private (float Pan, float Orbit, float Boost, float Zoom) ReadCameraSpeeds()
+        {
+            UserInputSettings settings = _session.Input;
+            return (
+                settings.TacticalPanSpeed,
+                settings.TacticalOrbitSpeed,
+                settings.TacticalPanBoost,
+                settings.TacticalZoomSpeed
+            );
+        }
+
+        [Test]
         public void ToggleChatSounds_Disabled_MarksSessionDirty()
         {
             _session.ToggleChatSounds();
@@ -334,13 +390,14 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             Assert.AreEqual(FullScreenMode.Windowed, _appliedFullScreenMode);
         }
 
-        [Test]
-        public void GameplayChanges_ReturnedToSnapshot_ClearDirtyState()
+        [TestCase(UserGameplayOption.PauseAfterEnemyBombardment)]
+        [TestCase(UserGameplayOption.EnableTacticalCombat)]
+        public void GameplayChanges_ReturnedToSnapshot_ClearDirtyState(UserGameplayOption option)
         {
-            _session.ToggleGameplay(UserGameplayOption.PauseAfterEnemyBombardment);
+            _session.ToggleGameplay(option);
             Assert.IsTrue(_session.IsDirty);
 
-            _session.ToggleGameplay(UserGameplayOption.PauseAfterEnemyBombardment);
+            _session.ToggleGameplay(option);
 
             Assert.IsFalse(_session.IsDirty);
         }
@@ -363,11 +420,13 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         {
             _session.ToggleUserInterface(UserInterfaceOption.ShowUnitCardStats);
             _session.SetGameLaunchSpeed(GameLaunchSpeed.Fast);
+            _session.ToggleGameplay(UserGameplayOption.EnableTacticalCombat);
 
             _session.RestoreDefaults(OptionsMenuTab.Gameplay);
 
             Assert.IsTrue(_session.UserInterface.ShowUnitCardStats);
             Assert.AreEqual(GameLaunchSpeed.Unchanged, _session.Gameplay.GameLaunchSpeed);
+            Assert.IsFalse(_session.Gameplay.EnableTacticalCombat);
         }
 
         [Test]

@@ -359,6 +359,19 @@ namespace Rebellion.Tests.Tactical
         }
 
         [Test]
+        public void Recharge_DisruptedEmptyFacing_RestoresReadinessWithoutCharge()
+        {
+            CombatUnit weapons = CreateWeapons();
+            Assert.IsFalse(weapons.IsBatteryReady(TacticalWeaponArc.Aft));
+            weapons.ClearBattery(TacticalWeaponArc.Aft);
+
+            TacticalCombatFireControl.RechargeBatteries(weapons, 1, 1);
+
+            Assert.IsTrue(weapons.IsBatteryReady(TacticalWeaponArc.Aft));
+            Assert.AreEqual(0, weapons.GetBatteryCharge(TacticalWeaponArc.Aft));
+        }
+
+        [Test]
         public void ClearBattery_RepeatedDisruption_QueuesEachBatteryOnce()
         {
             CombatUnit weapons = CreateDirectionalWeapons();
@@ -456,6 +469,7 @@ namespace Rebellion.Tests.Tactical
                             new Hardpoint
                             {
                                 FacingDegrees = arc * 90,
+                                GroupID = $"facing-{arc}",
                                 Weapon = new WeaponData
                                 {
                                     WeaponType = weapons[weapon],
