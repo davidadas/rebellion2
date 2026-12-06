@@ -85,12 +85,17 @@ public sealed class ContentEditorArtworkEditTarget
 
     internal bool IsEditorSelected => editorSelected;
 
+    internal bool IsSelectedForPlacement => editorSelected || IsSelected;
+
     internal bool IsContentRegion { get; set; }
 
     internal IReadOnlyList<ContentEditorArtworkPlacement> Placements => placements;
 
     private bool IsSelected => EventSystem.current?.currentSelectedGameObject == gameObject;
     private bool UsesAuthoredHitArea => placementText != null || interactionArea != null;
+
+    internal bool IsBackdrop =>
+        IsGalaxyBackdrop || releasedField?.Container?.Name == nameof(WindowBackgroundArtwork);
 
     internal bool IsGalaxyBackdrop =>
         releasedField?.MemberName == nameof(GalaxyBackground.ImagePath)

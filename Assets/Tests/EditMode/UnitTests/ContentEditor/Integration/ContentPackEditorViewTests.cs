@@ -1151,44 +1151,33 @@ namespace Rebellion.Tests.ContentEditor.Integration
         }
 
         [Test]
-        public void SelectPage_PlanetSectorWindow_OffersBothScopesFromOneEntry()
+        public void SelectPage_PlanetSectorWindow_ListsSharedAndFactionElementsInOnePicker()
         {
             ContentEditorNavigation navigation = new();
             navigation.Render(project.GetCatalogs());
-            ContentEditorTreeNode page = navigation
-                .Find("interfaces")
-                .Children.Single(node => node.Caption == "Planet sector window");
-            SelectPage(page);
+            SelectPage(navigation.Find(ContentEditorContentSections.PlanetSectorWindowPageKey));
 
-            Button shared = view.GetComponentsInChildren<Button>()
-                .Single(button =>
-                    button.GetComponentInChildren<TMP_Text>()?.text == "Shared layout"
-                );
-            Button artwork = view.GetComponentsInChildren<Button>()
-                .Single(button =>
-                    button.GetComponentInChildren<TMP_Text>()?.text == "Faction artwork"
-                );
-            Assert.IsTrue(shared.transform.Find("Selection").gameObject.activeSelf);
-            ContentEditorSectorPreview preview =
-                view.GetComponentInChildren<ContentEditorSectorPreview>();
-            Assert.IsTrue(
-                preview.GetWindowControls().All(control => control.gameObject.activeInHierarchy)
+            var preview = view.GetComponentInChildren<ContentEditorSectorPreview>();
+            TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            CollectionAssert.IsSubsetOf(
+                new[]
+                {
+                    "Background image (shared)",
+                    "Background color (shared)",
+                    "Close (shared)",
+                },
+                elements.options.Select(option => option.text)
             );
-
-            artwork.onClick.Invoke();
-
-            Assert.IsTrue(artwork.transform.Find("Selection").gameObject.activeSelf);
+            Assert.IsTrue(
+                elements.options.Any(option =>
+                    !option.text.EndsWith(" (shared)", StringComparison.Ordinal)
+                )
+            );
             Assert.IsTrue(
                 view.GetComponentsInChildren<TMP_Dropdown>()
                     .Any(control => control.name == "InterfaceScope")
             );
-            Assert.IsTrue(
-                preview.GetWindowControls().All(control => !control.gameObject.activeInHierarchy)
-            );
-
-            shared.onClick.Invoke();
-
-            Assert.IsTrue(shared.transform.Find("Selection").gameObject.activeSelf);
             Assert.IsTrue(
                 preview.GetWindowControls().All(control => control.gameObject.activeInHierarchy)
             );
@@ -1237,6 +1226,12 @@ namespace Rebellion.Tests.ContentEditor.Integration
             project.SetField(imageField.Field, address);
             workspace.RenderProject(project, assets);
             Assert.That(background.texture, Is.SameAs(assets.GetTexture(address)));
+
+            TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            elements.value = elements.options.FindIndex(option =>
+                option.text == "Background color (shared)"
+            );
 
             view.GetComponentsInChildren<Button>()
                 .Single(button =>

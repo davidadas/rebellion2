@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.IO;
 using System.Linq;
 using System.Xml.Linq;
@@ -6,6 +7,8 @@ using NUnit.Framework;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.Rendering;
+using UnityEngine.TestTools;
 using UnityEngine.UI;
 
 namespace Rebellion.Tests.ContentEditor.UI
@@ -74,6 +77,55 @@ namespace Rebellion.Tests.ContentEditor.UI
 
             Assert.That(button.gameObject.activeInHierarchy, Is.True);
             Assert.That(UILayout.GetSourceRect(button.rectTransform), Is.EqualTo(original));
+        }
+
+        [Test]
+        public void ShowImagePreview_OpenFileLocation_CallsTheSourceFolderAction()
+        {
+            bool opened = false;
+            view.ShowImagePreview(Texture2D.whiteTexture, "Pack/illustration", () => opened = true);
+
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "OpenFileLocation")
+                .onClick.Invoke();
+
+            Assert.That(opened, Is.True);
+        }
+
+        [UnityTest]
+        public IEnumerator ShowModelPreview_Dragged_RendersTheNewAngle()
+        {
+            if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
+                Assert.Ignore("Model preview capture requires a graphics device.");
+
+            ImagePreviewView overlay = view.GetComponentInChildren<ImagePreviewView>(true);
+            ContentEditorModelPreview model =
+                overlay.GetComponentInChildren<ContentEditorModelPreview>(true);
+            var loading = model.ShowAsync(
+                overlay,
+                assets,
+                "Application/MainMenu/Models/medallion_rebel",
+                null
+            );
+            yield return new WaitUntil(() => loading.IsCompleted);
+            loading.GetAwaiter().GetResult();
+
+            RenderTexture preview = (RenderTexture)model.GetComponent<RawImage>().texture;
+            Color32[] initial = ReadModelPreviewPixels(preview);
+            Assert.That(
+                initial.Any(pixel => !pixel.Equals(initial[0])),
+                Is.True,
+                "The model must be visible over the background."
+            );
+            PointerEventData drag = new(null)
+            {
+                button = PointerEventData.InputButton.Left,
+                delta = new Vector2(120f, -30f),
+            };
+            model.OnBeginDrag(drag);
+            model.OnDrag(drag);
+            model.OnEndDrag(drag);
+            Assert.That(ReadModelPreviewPixels(preview).SequenceEqual(initial), Is.False);
         }
 
         [Test]
@@ -1447,5 +1499,31 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .GetComponentsInChildren<Button>()
                 .Single(button => button.GetComponentInChildren<TMP_Text>()?.text == caption)
                 .onClick.Invoke();
+
+        /// <summary>
+        /// Samples the center of the rendered GLB surface for a visual regression check.
+        /// </summary>
+        /// <param name="source">The model's rendered surface.</param>
+        /// <returns>The rendered pixels in the sampled region.</returns>
+        private static Color32[] ReadModelPreviewPixels(RenderTexture source)
+        {
+            RenderTexture previous = RenderTexture.active;
+            Texture2D texture = new(160, 160, TextureFormat.RGBA32, false);
+            try
+            {
+                RenderTexture.active = source;
+                texture.ReadPixels(
+                    new Rect(source.width / 2 - 80, source.height / 2 - 80, 160, 160),
+                    0,
+                    0
+                );
+                return texture.GetPixels32();
+            }
+            finally
+            {
+                RenderTexture.active = previous;
+                UnityEngine.Object.DestroyImmediate(texture);
+            }
+        }
     }
 }

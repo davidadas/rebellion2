@@ -552,7 +552,7 @@ public static class ContentPackEditorPrefabBuilder
         );
         galaxyMapPreview.name = ContentEditorArtworkWindowPreview.GalaxyMapWindowName;
         galaxyMapPreview.gameObject.SetActive(false);
-        BuildCommonControlsPreview(artworkWindowSurface.transform);
+        BuildWindowTitlePreview(artworkWindowSurface.transform);
         StrategyViewPrefabBuilder.CreatePlanetWindowHeaderPreview(artworkWindowSurface.transform);
         CommonUIPrefabBuilder.CreateConfirmationArtworkPreview(artworkWindowSurface.transform);
         BuildStrategyPreviewZoom(fields.ScrollArea.ContentRoot, artworkWindowPreview);
@@ -571,7 +571,7 @@ public static class ContentPackEditorPrefabBuilder
         StrategyViewPrefabBuilder.CreateArtworkWindowPreviews(
             artworkDisabledWindowSurface.transform
         );
-        BuildCommonControlsPreview(artworkDisabledWindowSurface.transform);
+        BuildWindowTitlePreview(artworkDisabledWindowSurface.transform);
         artworkDisabledWindowSurface.gameObject.SetActive(false);
         Assign(form, "artworkDisabledWindowPreview", artworkDisabledWindowPreview);
         ContentEditorMainMenuPreview mainMenuPreview =
@@ -986,22 +986,22 @@ public static class ContentPackEditorPrefabBuilder
     }
 
     /// <summary>
-    /// Shows shared control artwork in recognizable title-bar, checkbox, and save-slot examples.
+    /// Shows the shared active and inactive title bar artwork.
     /// </summary>
     /// <param name="parent">The composed preview surface.</param>
-    private static void BuildCommonControlsPreview(Transform parent)
+    private static void BuildWindowTitlePreview(Transform parent)
     {
-        RectTransform root = Layer("CommonControlsPreview", parent);
-        Rect(root, 0, 0, 450, 330);
+        RectTransform root = Layer("WindowTitlePreview", parent);
+        Rect(root, 0, 0, 450, 132);
         TextMeshProUGUI title = Label("Titles", root, "Window title bars", 16, true);
         Rect(title.rectTransform, 24, 16, 400, 26);
-        BuildCommonControlImage(
+        BuildWindowTitleImage(
             root,
             "ActiveTitle",
             "WindowTitleTheme.ActiveImagePath",
             new RectInt(24, 50, 400, 26)
         );
-        BuildCommonControlImage(
+        BuildWindowTitleImage(
             root,
             "InactiveTitle",
             "WindowTitleTheme.InactiveImagePath",
@@ -1011,53 +1011,19 @@ public static class ContentPackEditorPrefabBuilder
         Rect(active.rectTransform, 36, 52, 280, 24);
         TextMeshProUGUI inactive = Label("InactiveCaption", root, "Inactive window", 14);
         Rect(inactive.rectTransform, 36, 90, 280, 24);
-        TextMeshProUGUI checkboxes = Label("Checkboxes", root, "Checkboxes", 16, true);
-        Rect(checkboxes.rectTransform, 24, 138, 400, 26);
-        BuildCommonControlImage(
-            root,
-            "CheckedFrame",
-            "StrategyCheckboxTheme.FrameImagePath",
-            new RectInt(24, 176, 24, 24)
-        );
-        BuildCommonControlImage(
-            root,
-            "Checkmark",
-            "StrategyCheckboxTheme.CheckMarkImagePath",
-            new RectInt(28, 180, 16, 16)
-        );
-        BuildCommonControlImage(
-            root,
-            "UncheckedFrame",
-            "StrategyCheckboxTheme.FrameImagePath",
-            new RectInt(228, 176, 24, 24)
-        );
-        TextMeshProUGUI checkedLabel = Label("CheckedCaption", root, "Checked", 14);
-        Rect(checkedLabel.rectTransform, 60, 176, 150, 28);
-        TextMeshProUGUI uncheckedLabel = Label("UncheckedCaption", root, "Unchecked", 14);
-        Rect(uncheckedLabel.rectTransform, 264, 176, 150, 28);
-        TextMeshProUGUI saves = Label("SaveSlots", root, "Save slot", 16, true);
-        Rect(saves.rectTransform, 24, 226, 400, 26);
-        BuildCommonControlImage(
-            root,
-            "SaveIcon",
-            "SavedGameSlotIconImagePath",
-            new RectInt(24, 264, 72, 53)
-        );
-        TextMeshProUGUI save = Label("SaveCaption", root, "Saved game", 14);
-        Rect(save.rectTransform, 116, 272, 280, 32);
         foreach (TMP_Text label in root.GetComponentsInChildren<TMP_Text>())
             label.raycastTarget = false;
         root.gameObject.SetActive(false);
     }
 
     /// <summary>
-    /// Binds one example image to its editable theme setting.
+    /// Binds each title bar image to its faction setting.
     /// </summary>
     /// <param name="parent">The example canvas.</param>
     /// <param name="name">The graphic's identifier.</param>
     /// <param name="member">The exact theme property represented.</param>
     /// <param name="bounds">Its example rectangle.</param>
-    private static void BuildCommonControlImage(
+    private static void BuildWindowTitleImage(
         Transform parent,
         string name,
         string member,
@@ -1868,6 +1834,15 @@ public static class ContentPackEditorPrefabBuilder
         ((RectTransform)close.transform).anchorMin = ((RectTransform)close.transform).anchorMax =
             Vector2.one;
         ((RectTransform)close.transform).anchoredPosition = new Vector2(-134, -18);
+        Button fileLocation = BuildImagePreviewAction(
+            panel.transform,
+            "OpenFileLocation",
+            "Open file location",
+            Vector2.zero,
+            24,
+            172
+        );
+        image.gameObject.AddComponent<ContentEditorModelPreview>();
         Button apply = BuildImagePreviewAction(
             panel.transform,
             "UseArtwork",
@@ -1892,6 +1867,7 @@ public static class ContentPackEditorPrefabBuilder
         Assign(preview, "image", image);
         Assign(preview, "caption", caption);
         Assign(preview, "closeButton", close);
+        Assign(preview, "fileLocationButton", fileLocation);
         Assign(preview, "artworkSlot", slot);
         Assign(preview, "previewPanel", panel.rectTransform);
         Assign(preview, "applyButton", apply);
