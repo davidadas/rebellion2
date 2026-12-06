@@ -281,6 +281,8 @@ public sealed class FactionThemes : List<FactionTheme>
     /// <summary>
     /// Gets shared sounds and any sounds supplied by the selected faction.
     /// </summary>
+    /// <param name="factionID">The faction's instance ID.</param>
+    /// <returns>The shared and faction-specific sound cues.</returns>
     internal IEnumerable<TacticalCombatCue> GetCombatSounds(string factionID) =>
         this.Where(theme =>
                 theme.SpaceCombat != null
@@ -291,6 +293,8 @@ public sealed class FactionThemes : List<FactionTheme>
     /// <summary>
     /// Gets the selected faction's voice lines.
     /// </summary>
+    /// <param name="factionID">The faction's instance ID.</param>
+    /// <returns>The faction's voice cues, if any.</returns>
     internal IEnumerable<TacticalCombatCue> GetCombatVoices(string factionID) =>
         Find(theme => theme.FactionInstanceID == factionID)?.SpaceCombat?.VoiceSet
             as IEnumerable<TacticalCombatCue>

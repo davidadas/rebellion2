@@ -13,11 +13,17 @@ namespace Rebellion.Gameplay
     /// </summary>
     internal sealed class SpaceCombatComponentDamage
     {
-        private const int MaximumLevel = 4;
-        private const int DriveSystem = (int)TacticalShipSystem.Hyperdrive;
-        private readonly List<ShipComponent>[] _parts = new List<ShipComponent>[DriveSystem + 1];
-        private readonly int[] _levels = new int[DriveSystem];
+        private const int _maximumLevel = 4;
+        private const int _driveSystem = (int)TacticalShipSystem.Hyperdrive;
+        private readonly List<ShipComponent>[] _parts = new List<ShipComponent>[_driveSystem + 1];
+        private readonly int[] _levels = new int[_driveSystem];
         private readonly List<(ShipComponent Installed, ShipComponent State)> _captured;
+
+        /// <summary>
+        /// Checks whether any installed drive remains operational.
+        /// </summary>
+        internal bool HasWorkingDrive =>
+            _parts[_driveSystem]?.Exists(part => part.IsOperational) == true;
 
         /// <summary>
         /// Binds the installed parts in order, with detached health for an automatic encounter.
@@ -34,10 +40,14 @@ namespace Rebellion.Gameplay
 
             // A component already disabled when battle starts is excluded from the initial ratings.
             // Measure additional damage against the working parts represented in those ratings.
-            bool[] operational = new bool[DriveSystem];
+            bool[] operational = new bool[_driveSystem];
             if (detached)
                 foreach (ShipComponent part in components.EnumerateComponents())
-                    if (GetSystem(part) is int system && system < DriveSystem && part.IsOperational)
+                    if (
+                        GetSystem(part) is int system
+                        && system < _driveSystem
+                        && part.IsOperational
+                    )
                         operational[system] = true;
 
             foreach (ShipComponent part in components.EnumerateComponents())
@@ -45,7 +55,7 @@ namespace Rebellion.Gameplay
                 if (GetSystem(part) is not int system || part.Health <= 0)
                     continue;
 
-                if (system < DriveSystem && operational[system] && !part.IsOperational)
+                if (system < _driveSystem && operational[system] && !part.IsOperational)
                     continue;
 
                 ShipComponent state = part;
@@ -62,12 +72,6 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Counts the installed drives that can still withdraw.
-        /// </summary>
-        internal bool HasWorkingDrive =>
-            _parts[DriveSystem]?.Exists(part => part.IsOperational) == true;
-
-        /// <summary>
         /// Returns the original combat damage level projected from the installed parts.
         /// </summary>
         /// <param name="system">The system whose effectiveness is being evaluated.</param>
@@ -82,7 +86,7 @@ namespace Rebellion.Gameplay
         {
             int index = (int)system;
             List<ShipComponent> parts = _parts[index];
-            if (index == DriveSystem)
+            if (index == _driveSystem)
             {
                 if (parts?.Find(part => part.IsOperational) is { } drive)
                     drive.CurrentHealth = 0;
@@ -93,11 +97,11 @@ namespace Rebellion.Gameplay
             {
                 // The resolver still uses these levels for target ordering within this encounter.
                 // With no installed part, there is no component health to carry back.
-                _levels[index] = Math.Min(_levels[index] + 1, MaximumLevel);
+                _levels[index] = Math.Min(_levels[index] + 1, _maximumLevel);
                 return;
             }
 
-            ChangeHealth(parts, -1d / MaximumLevel);
+            ChangeHealth(parts, -1d / _maximumLevel);
             _levels[index] = GetLevel(parts);
         }
 
@@ -140,7 +144,7 @@ namespace Rebellion.Gameplay
             var damage = new SpaceCombatComponentDamage(components, detached: false);
             int total =
                 damage._levels.Sum()
-                + (damage._parts[DriveSystem]?.Count(part => !part.IsOperational) ?? 0);
+                + (damage._parts[_driveSystem]?.Count(part => !part.IsOperational) ?? 0);
             if (total > 0 && random.NextInt(1, 101) <= damageControl)
                 damage.RepairLevel(random.NextInt(0, total));
 
@@ -152,7 +156,7 @@ namespace Rebellion.Gameplay
                 if (
                     system == null
                     || (
-                        system == DriveSystem
+                        system == _driveSystem
                             ? part.IsOperational
                             : damage._levels[system.Value] == 0
                     )
@@ -174,13 +178,13 @@ namespace Rebellion.Gameplay
             {
                 if (ordinal < _levels[index])
                 {
-                    ChangeHealth(_parts[index], 1d / MaximumLevel);
+                    ChangeHealth(_parts[index], 1d / _maximumLevel);
                     return;
                 }
                 ordinal -= _levels[index];
             }
 
-            foreach (ShipComponent drive in _parts[DriveSystem])
+            foreach (ShipComponent drive in _parts[_driveSystem])
                 if (!drive.IsOperational && ordinal-- == 0)
                 {
                     drive.CurrentHealth = null;
@@ -200,7 +204,11 @@ namespace Rebellion.Gameplay
             double loss = 0;
             foreach (ShipComponent part in parts)
                 loss += 1 - (part.CurrentHealth ?? part.Health) / part.Health;
-            return Math.Clamp((int)Math.Round(loss * MaximumLevel / parts.Count), 0, MaximumLevel);
+            return Math.Clamp(
+                (int)Math.Round(loss * _maximumLevel / parts.Count),
+                0,
+                _maximumLevel
+            );
         }
 
         /// <summary>
@@ -241,7 +249,7 @@ namespace Rebellion.Gameplay
                 Hardpoint => (int)TacticalShipSystem.Weapons,
                 TractorBeam => (int)TacticalShipSystem.TractorBeam,
                 SublightEngine => (int)TacticalShipSystem.Engines,
-                Hyperdrive { Rating: > 0 } => DriveSystem,
+                Hyperdrive { Rating: > 0 } => _driveSystem,
                 _ => null,
             };
     }

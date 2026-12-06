@@ -462,6 +462,10 @@ namespace Rebellion.Game.ShipComponents
         public float OriginX { get; set; }
         public float OriginY { get; set; }
 
+        /// <summary>
+        /// Copies the effect and its frame paths.
+        /// </summary>
+        /// <returns>An independent effect.</returns>
         internal CombatEffect CreateCopy()
         {
             CombatEffect copy = (CombatEffect)MemberwiseClone();
