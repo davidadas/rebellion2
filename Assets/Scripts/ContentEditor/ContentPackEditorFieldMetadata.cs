@@ -670,11 +670,18 @@ internal static class ContentPackEditorFieldMetadata
                 && field.MemberName == nameof(CombatEffect.ModelPath)
         )
             return ContentPackEditorMediaType.Model;
-        if (field.MemberName is nameof(WeaponData.FiringSoundPaths)
-            or nameof(ProjectileData.ShieldImpactSoundPaths) or nameof(ProjectileData.HullImpactSoundPaths))
+        if (
+            field.MemberName
+            is nameof(WeaponData.FiringSoundPaths)
+                or nameof(ProjectileData.ShieldImpactSoundPaths)
+                or nameof(ProjectileData.HullImpactSoundPaths)
+        )
             return ContentPackEditorMediaType.Audio;
-        if (field.ContainerType is { } type && typeof(CombatEffect).IsAssignableFrom(type)
-            && field.MemberName == nameof(CombatEffect.FramePaths))
+        if (
+            field.ContainerType is { } type
+            && typeof(CombatEffect).IsAssignableFrom(type)
+            && field.MemberName == nameof(CombatEffect.FramePaths)
+        )
             return ContentPackEditorMediaType.Image;
         if (
             IsMapMarker(field)

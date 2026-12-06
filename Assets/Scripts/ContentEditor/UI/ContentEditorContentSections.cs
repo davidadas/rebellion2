@@ -204,7 +204,14 @@ internal static class ContentEditorContentSections
             "Weapon type"
         );
         Add(bank, typeof(WeaponData), nameof(WeaponData.Range), weaponSection, "0");
-        Add(bank, typeof(WeaponData), nameof(WeaponData.FiringSoundPaths), timingSection, "", "Firing sounds");
+        Add(
+            bank,
+            typeof(WeaponData),
+            nameof(WeaponData.FiringSoundPaths),
+            timingSection,
+            "",
+            "Firing sounds"
+        );
         Add(bank, typeof(WeaponData), nameof(WeaponData.ShotsPerVolley), timingSection, "1");
         Add(
             cooldown,
@@ -257,8 +264,16 @@ internal static class ContentEditorContentSections
                 "0"
             );
         }
-        AddImpact("Shield impact", nameof(ProjectileData.ShieldImpactSoundPaths), nameof(ProjectileData.ShieldImpactEffect));
-        AddImpact("Hull impact", nameof(ProjectileData.HullImpactSoundPaths), nameof(ProjectileData.HullImpactEffect));
+        AddImpact(
+            "Shield impact",
+            nameof(ProjectileData.ShieldImpactSoundPaths),
+            nameof(ProjectileData.ShieldImpactEffect)
+        );
+        AddImpact(
+            "Hull impact",
+            nameof(ProjectileData.HullImpactSoundPaths),
+            nameof(ProjectileData.HullImpactEffect)
+        );
         return fields;
 
         void AddImpact(string label, string soundMember, string effectMember)
@@ -266,20 +281,62 @@ internal static class ContentEditorContentSections
             string[] section = weaponSection.Append(label).ToArray();
             XElement effect = projectile.Element(effectMember) ?? new XElement(effectMember);
             Add(projectile, typeof(ProjectileData), soundMember, section, "", "Sounds");
-            Add(effect, typeof(CombatEffect), nameof(CombatEffect.FramePaths), section, "", "Animation frames");
-            Add(effect, typeof(CombatEffect), nameof(CombatEffect.ModelPath), section, "", "Effect model");
+            Add(
+                effect,
+                typeof(CombatEffect),
+                nameof(CombatEffect.FramePaths),
+                section,
+                "",
+                "Animation frames"
+            );
+            Add(
+                effect,
+                typeof(CombatEffect),
+                nameof(CombatEffect.ModelPath),
+                section,
+                "",
+                "Effect model"
+            );
             bool hasFrames = effect.Element(nameof(CombatEffect.FramePaths))?.HasElements == true;
             if (!hasFrames && effect.Element(nameof(CombatEffect.ModelPath)) == null)
                 return;
 
             Add(effect, typeof(CombatEffect), nameof(CombatEffect.Size), section, "1");
-            Add(effect, typeof(CombatEffect), nameof(CombatEffect.DurationSeconds), section, "", "Duration (s)");
+            Add(
+                effect,
+                typeof(CombatEffect),
+                nameof(CombatEffect.DurationSeconds),
+                section,
+                "",
+                "Duration (s)"
+            );
             if (hasFrames)
             {
-                Add(effect, typeof(CombatEffect), nameof(CombatEffect.OriginX), section, "0", "Horizontal anchor");
-                Add(effect, typeof(CombatEffect), nameof(CombatEffect.OriginY), section, "0", "Vertical anchor");
+                Add(
+                    effect,
+                    typeof(CombatEffect),
+                    nameof(CombatEffect.OriginX),
+                    section,
+                    "0",
+                    "Horizontal anchor"
+                );
+                Add(
+                    effect,
+                    typeof(CombatEffect),
+                    nameof(CombatEffect.OriginY),
+                    section,
+                    "0",
+                    "Vertical anchor"
+                );
             }
-            Add(effect, typeof(CombatEffect), nameof(CombatEffect.CapitalShipsOnly), section, "false", "Capital ships only");
+            Add(
+                effect,
+                typeof(CombatEffect),
+                nameof(CombatEffect.CapitalShipsOnly),
+                section,
+                "false",
+                "Capital ships only"
+            );
         }
 
         void Add(
@@ -293,7 +350,8 @@ internal static class ContentEditorContentSections
         {
             Type attributeType = SerializationMetadata.GetAttributeType(type, member);
             Type valueType = attributeType ?? SerializationMetadata.GetElementType(type, member);
-            bool effectAsset = type == typeof(CombatEffect)
+            bool effectAsset =
+                type == typeof(CombatEffect)
                 && member is nameof(CombatEffect.FramePaths) or nameof(CombatEffect.ModelPath);
 
             XAttribute attribute =
@@ -325,9 +383,10 @@ internal static class ContentEditorContentSections
                             Attach(projectile, owner);
                             if (effectAsset)
                             {
-                                string alternate = member == nameof(CombatEffect.ModelPath)
-                                    ? nameof(CombatEffect.FramePaths)
-                                    : nameof(CombatEffect.ModelPath);
+                                string alternate =
+                                    member == nameof(CombatEffect.ModelPath)
+                                        ? nameof(CombatEffect.FramePaths)
+                                        : nameof(CombatEffect.ModelPath);
                                 owner.Element(alternate)?.Remove();
                             }
                         }
@@ -353,9 +412,12 @@ internal static class ContentEditorContentSections
                 {
                     if (element.Parent != null)
                         element.Remove();
-                    if (effectAsset && owner.Parent != null
+                    if (
+                        effectAsset
+                        && owner.Parent != null
                         && owner.Element(nameof(CombatEffect.FramePaths)) == null
-                        && owner.Element(nameof(CombatEffect.ModelPath)) == null)
+                        && owner.Element(nameof(CombatEffect.ModelPath)) == null
+                    )
                         owner.Remove();
                 }
                 else if (attribute.Parent != null)

@@ -2412,7 +2412,11 @@ namespace Rebellion.Tests.ContentEditor
 
             CollectionAssert.AreEqual(
                 new[] { "Pack/Audio/discharge-a", "Pack/Audio/discharge-b" },
-                mount.Element.Descendants(member).Single().Elements("Path").Select(item => item.Value)
+                mount
+                    .Element.Descendants(member)
+                    .Single()
+                    .Elements("Path")
+                    .Select(item => item.Value)
             );
         }
 
@@ -2425,7 +2429,11 @@ namespace Rebellion.Tests.ContentEditor
                 .First(catalog => catalog.Name == "Capital ships")
                 .Records.First();
             var mount = ContentEditorContentSections.ReadShipHardpoints(ship).First();
-            var fields = ContentEditorContentSections.HardpointFields(ship, mount.Element, mount.Component);
+            var fields = ContentEditorContentSections.HardpointFields(
+                ship,
+                mount.Element,
+                mount.Component
+            );
             ContentPackEditorField frames = fields.Single(field =>
                 field.MemberName == nameof(CombatEffect.FramePaths)
                 && field.SectionPath.Last() == "Shield impact"
@@ -2438,13 +2446,21 @@ namespace Rebellion.Tests.ContentEditor
             Assert.That(model.MediaType, Is.EqualTo(ContentPackEditorMediaType.Model));
             frames.SetListValues(new[] { "Pack/Effects/shield-flash" });
             model.SetValue("Pack/Effects/shield-ripple");
-            XElement effect = mount.Element.Descendants(nameof(ProjectileData.ShieldImpactEffect)).Single();
+            XElement effect = mount
+                .Element.Descendants(nameof(ProjectileData.ShieldImpactEffect))
+                .Single();
             Assert.That(effect.Element(nameof(CombatEffect.FramePaths)), Is.Null);
-            Assert.That(effect.Element(nameof(CombatEffect.ModelPath))?.Value, Is.EqualTo("Pack/Effects/shield-ripple"));
+            Assert.That(
+                effect.Element(nameof(CombatEffect.ModelPath))?.Value,
+                Is.EqualTo("Pack/Effects/shield-ripple")
+            );
 
             model.SetValue(string.Empty);
 
-            Assert.That(mount.Element.Descendants(nameof(ProjectileData.ShieldImpactEffect)), Is.Empty);
+            Assert.That(
+                mount.Element.Descendants(nameof(ProjectileData.ShieldImpactEffect)),
+                Is.Empty
+            );
         }
 
         [Test]
