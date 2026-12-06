@@ -68,6 +68,12 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
     private TextMeshProUGUI status;
 
     [SerializeField]
+    private ActionNoticeView operationNotice;
+
+    [SerializeField]
+    private ActionNoticeView detailNotice;
+
+    [SerializeField]
     private RawImage icon;
 
     [SerializeField]
@@ -195,6 +201,8 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
     internal event Action<int> VersionChanged;
     internal event Action CriteriaChanged;
     internal event Action<string[]> IconsRequested;
+    internal event Action DiagnosticsRequested;
+    internal event Action<string, string, Action, string> FailureRequested;
     internal bool IsOpen => gameObject.activeSelf;
     internal bool IsChangingFiles => browseLocked;
     internal string Search => search.text;
@@ -243,6 +251,8 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
             || releaseMetadata == null
             || heading == null
             || status == null
+            || operationNotice == null
+            || detailNotice == null
             || icon == null
             || detailContent == null
             || emptyDetails == null
@@ -684,11 +694,18 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
     /// <param name="gamePack">The default game pack name shown in the library.</param>
     /// <param name="mods">The currently applied stack.</param>
     /// <param name="apply">The action that saves the proposed order.</param>
+    /// <param name="failed">Presents the corrective action for a failed save.</param>
     internal void ShowLoadOrder(
         string gamePack,
         IReadOnlyList<ContentModDefinition> mods,
-        Action<IReadOnlyList<string>> apply
-    ) => modOrder.Show(gamePack, mods, apply);
+        Action<IReadOnlyList<string>> apply,
+        Action<Exception> failed = null
+    ) => modOrder.Show(gamePack, mods, apply, failed);
+
+    /// <summary>
+    /// Closes a stale load order before reopening its current saved contents.
+    /// </summary>
+    internal void CloseLoadOrder() => modOrder.Close();
 
     /// <summary>
     /// Requests the load order for the library's current game pack.
@@ -934,13 +951,46 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
     }
 
     /// <summary>
+    /// Opens the host's diagnostic log for a failure without a known editable target.
+    /// </summary>
+    internal void RequestDiagnostics() => DiagnosticsRequested?.Invoke();
+
+    /// <summary>
+    /// Keeps the correction beside the error and asks the host to present the same actionable failure.
+    /// </summary>
+    /// <param name="message">The failure explanation.</param>
+    /// <param name="actionLabel">The correction's visible label.</param>
+    /// <param name="correction">The repair, navigation, or retry action.</param>
+    /// <param name="note">Optional context below the explanation.</param>
+    internal void ShowFailure(
+        string message,
+        string actionLabel,
+        Action correction,
+        string note = null
+    )
+    {
+        SetStatus(message, actionLabel, correction);
+        FailureRequested?.Invoke(message, actionLabel, correction, note);
+    }
+
+    /// <summary>
     /// Displays operation feedback within the manager.
     /// </summary>
     /// <param name="text">The current operation or actionable failure.</param>
-    internal void SetStatus(string text)
+    /// <param name="actionLabel">The corrective action's accessible label.</param>
+    /// <param name="correction">The action that resolves or investigates the displayed failure.</param>
+    internal void SetStatus(string text, string actionLabel = null, Action correction = null)
     {
-        status.text = text;
-        detailStatus.text = text;
+        operationNotice.Show(text, actionLabel, correction);
+        detailNotice.Show(text, actionLabel, correction);
+        operationNotice.SetInteractable(!busy);
+        detailNotice.SetInteractable(!busy);
+        foreach (TMP_Text label in new[] { status, detailStatus })
+            label
+                .GetComponent<ContentEditorColorBinding>()
+                .SetRole(
+                    correction == null ? ContentEditorColorRole.Muted : ContentEditorColorRole.Error
+                );
         LayoutDetails();
     }
 
@@ -952,6 +1002,8 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
     internal void SetBusy(bool value, bool lockBrowsing = true)
     {
         busy = value;
+        operationNotice.SetInteractable(!value);
+        detailNotice.SetInteractable(!value);
         browseLocked = value && lockBrowsing;
         foreach (
             Button button in new[]

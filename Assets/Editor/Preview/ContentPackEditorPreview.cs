@@ -155,6 +155,18 @@ public static class ContentPackEditorPreview
             "Previously installed content was retained."
         );
         SavePreview(preview, root, "_screenshots/ContentEditor/Dependency-wrong-release.png");
+        view.ModManager.ShowFailure(
+            "The download was interrupted. Previously installed content was retained.",
+            "Retry operation",
+            () => { }
+        );
+        SavePreview(preview, root, "_screenshots/ContentEditor/Dependency-retry.png");
+        view.ModManager.ShowFailure(
+            "FotG requires 25th Anniversary 1.0.7. Uninstall FotG before removing that release.",
+            "View FotG",
+            () => { }
+        );
+        SavePreview(preview, root, "_screenshots/ContentEditor/Dependency-blocked.png");
     }
 
     /// <summary>

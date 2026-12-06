@@ -9,7 +9,7 @@ using UnityEngine.Networking;
 /// <summary>
 /// Reads the public Rebellion 2 package catalog and streams releases to local staging files.
 /// </summary>
-public sealed class ThunderstoreClient
+public sealed class ThunderstoreClient : IThunderstoreClient
 {
     public const string CommunityUrl = "https://thunderstore.io/c/rebellion-2/";
     private const string _catalogUrl = CommunityUrl + "api/v1/package/";

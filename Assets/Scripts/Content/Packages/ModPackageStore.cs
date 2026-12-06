@@ -24,7 +24,7 @@ public sealed class ModPackageStore
     private readonly string _packsRoot;
     private readonly string _modsRoot;
     private readonly string _stateRoot;
-    private readonly ThunderstoreClient _client;
+    private readonly IThunderstoreClient _client;
     private string RegistryPath => Path.Combine(_stateRoot, "installed.json");
 
     public ThunderstoreCatalog Catalog { get; }
@@ -128,7 +128,7 @@ public sealed class ModPackageStore
     /// </summary>
     /// <param name="contentRoot">The installed Content directory.</param>
     /// <param name="client">The public package transport.</param>
-    public ModPackageStore(string contentRoot, ThunderstoreClient client)
+    public ModPackageStore(string contentRoot, IThunderstoreClient client)
     {
         _contentRoot = Path.GetFullPath(contentRoot);
         _packsRoot = Path.Combine(_contentRoot, "Packs");
@@ -2145,10 +2145,7 @@ public sealed class ModPackageStore
     )
     {
         if (protectedIDs?.Contains(content.ID) == true)
-            throw new InvalidOperationException(
-                content.DisplayName
-                    + " is in use. Switch away from that pack or disable the mod and apply the change before replacing its files."
-            );
+            throw new ContentInUse(content.DisplayName);
     }
 
     /// <summary>
@@ -2440,6 +2437,21 @@ public sealed class ModPackageStore
         public string ID;
         public string Version;
         public ContentPackDependency[] Parents;
+    }
+
+    /// <summary>
+    /// Identifies content whose files are held by the open editor project.
+    /// </summary>
+    public sealed class ContentInUse : InvalidOperationException
+    {
+        /// <summary>
+        /// Explains why the project must close before its content files can change.
+        /// </summary>
+        /// <param name="name">The display name of the content in use.</param>
+        internal ContentInUse(string name)
+            : base(
+                name + " is used by the open project. Close the project before changing its files."
+            ) { }
     }
 
     /// <summary>

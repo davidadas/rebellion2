@@ -43,6 +43,83 @@ namespace Rebellion.Tests.Content.Packages
                 Directory.Delete(folder, true);
         }
 
+        [Test, Combinatorial]
+        public async Task InstallAsync_AllReleaseInstallationOrders_PreservesExactDependencyAndOtherVersionsAsync(
+            [Values("1.0.7", "1.0.8")] string required,
+            [Values(0, 1, 2, 3, 4, 5)] int order,
+            [Values("matching", "different", "shared")] string nativeMapping
+        )
+        {
+            ThunderstorePackage older = await ImportAsync(
+                "Dependency",
+                "1.0.7",
+                nativeMapping == "matching" ? "1.0.7" : "3.0.0"
+            );
+            ThunderstorePackage newer = await ImportAsync(
+                "Dependency",
+                "1.0.8",
+                nativeMapping == "matching" ? "1.0.8"
+                    : nativeMapping == "shared" ? "3.0.0"
+                    : "4.0.0"
+            );
+            ThunderstorePackage parent = await ImportAsync("Parent");
+            foreach (InstalledModPackage installed in store.GetInstalled().Reverse())
+                store.Uninstall(installed, Array.Empty<string>());
+            parent.Latest.dependencies = new[] { older.full_name + "-" + required };
+            var catalog = new[] { older, newer, parent };
+            int[][] orders =
+            {
+                new[] { 0, 1, 2 },
+                new[] { 0, 2, 1 },
+                new[] { 1, 0, 2 },
+                new[] { 1, 2, 0 },
+                new[] { 2, 0, 1 },
+                new[] { 2, 1, 0 },
+            };
+
+            foreach (int index in orders[order])
+                await store.InstallAsync(
+                    catalog[index],
+                    catalog[index].Latest,
+                    catalog,
+                    Array.Empty<string>(),
+                    null,
+                    CancellationToken.None
+                );
+
+            var inventory = store.GetInstalled();
+            Assert.That(
+                inventory.Select(item => item.ReleaseID),
+                Is.EquivalentTo(
+                    new[]
+                    {
+                        older.full_name + "-1.0.7",
+                        newer.full_name + "-1.0.8",
+                        parent.full_name + "-1.0.0",
+                    }
+                )
+            );
+            InstalledModPackage installedParent = inventory.Single(item => item.Name == "Parent");
+            Assert.That(
+                store.GetRequiredPackages(installedParent).Select(item => item.ReleaseID),
+                Is.EqualTo(new[] { older.full_name + "-" + required, installedParent.ReleaseID })
+            );
+            Assert.That(
+                inventory
+                    .SelectMany(item => item.Content)
+                    .All(content =>
+                        File.Exists(
+                            Path.Combine(
+                                ContentFileResolver.ResolveModsRootPath(contentRoot),
+                                content.Folder,
+                                "pack.xml"
+                            )
+                        )
+                    ),
+                Is.True
+            );
+        }
+
         [Test]
         public void GetRequiredPackages_ProvidedInventory_ResolvesTheSuppliedSnapshot()
         {
@@ -1119,7 +1196,7 @@ namespace Rebellion.Tests.Content.Packages
                 )
             );
 
-            Assert.Throws<InvalidOperationException>(() =>
+            Assert.Throws<ModPackageStore.ContentInUse>(() =>
                 store.RemoveConflictingInstallation(conflict, new[] { "Duplicate" })
             );
             Assert.That(Directory.Exists(existing), Is.True);

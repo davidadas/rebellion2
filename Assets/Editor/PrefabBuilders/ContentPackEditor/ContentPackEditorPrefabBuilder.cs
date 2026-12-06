@@ -753,6 +753,7 @@ public static class ContentPackEditorPrefabBuilder
         );
         Rect(transferStatus.rectTransform, 20, 3, 430, 34);
         Assign(view, "packageStatus", transferStatus);
+        Assign(view, "packageNotice", ActionNotice(transferStatus));
         Image track = Surface("ProgressTrack", transferRect, ContentEditorColorRole.Divider);
         Stretch(track.rectTransform, 470, 18, 144, 18);
         Assign(view, "packageProgressTrack", track.gameObject);
@@ -1639,6 +1640,7 @@ public static class ContentPackEditorPrefabBuilder
         Assign(dialog, "folderBrowseButton", browse);
         Assign(dialog, "packChoiceDropdown", pack);
         Assign(dialog, "dialogError", error);
+        Assign(dialog, "errorNotice", ActionNotice(error));
         Assign(dialog, "dialogConfirmButton", confirm);
         Assign(dialog, "dialogCancelButton", cancel);
         overlay.gameObject.SetActive(false);
@@ -2267,6 +2269,7 @@ public static class ContentPackEditorPrefabBuilder
         status.rectTransform.offsetMax = new Vector2(0, 48);
         status.gameObject.SetActive(false);
         Assign(view, "status", status);
+        Assign(view, "operationNotice", ActionNotice(status));
         BuildFilters(rect, view);
         BuildDetails(background.transform, view);
         BuildModLoadOrder(background.transform, view);
@@ -2348,7 +2351,7 @@ public static class ContentPackEditorPrefabBuilder
             ContentEditorColorRole.Muted
         );
         status.textWrappingMode = TextWrappingModes.Normal;
-        Assign(view, "status", status);
+        Assign(view, "statusNotice", ActionNotice(status));
         Button close = PlainButton("Cancel", footer, "Cancel");
         Rect((RectTransform)close.transform, 392, 47, 110, 36);
         Button apply = Button("Apply", footer, "Apply");
@@ -2850,6 +2853,7 @@ public static class ContentPackEditorPrefabBuilder
         status.richText = false;
         status.textWrappingMode = TextWrappingModes.Normal;
         Assign(view, "_status", status);
+        Assign(view, "_statusNotice", ActionNotice(status));
         Image progressTrack = Surface("UploadProgress", rect, ContentEditorColorRole.Divider);
         Rect(progressTrack.rectTransform, 28, 664, 984, 3);
         Image progress = Surface("Fill", progressTrack.transform, ContentEditorColorRole.Accent);
@@ -3050,6 +3054,7 @@ public static class ContentPackEditorPrefabBuilder
         status.textWrappingMode = TextWrappingModes.Normal;
         status.richText = false;
         Assign(view, "_connectionStatus", status);
+        Assign(view, "_statusNotice", ActionNotice(status));
         Button close = Button("CloseConnection", rect, "Close");
         Rect((RectTransform)close.transform, 744, 680, 120, 36);
         Assign(view, "_connectionCloseButton", close);
@@ -3372,6 +3377,7 @@ public static class ContentPackEditorPrefabBuilder
         );
         status.textWrappingMode = TextWrappingModes.Normal;
         Assign(view, "detailStatus", status);
+        Assign(view, "detailNotice", ActionNotice(status));
         overlay.gameObject.SetActive(false);
     }
 }

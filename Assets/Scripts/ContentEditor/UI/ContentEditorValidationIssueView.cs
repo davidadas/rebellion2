@@ -45,7 +45,14 @@ public sealed class ContentEditorValidationIssueView : MonoBehaviour
         Bind();
         issue = value ?? throw new ArgumentNullException(nameof(value));
         selected = selection ?? throw new ArgumentNullException(nameof(selection));
-        openButton.interactable = value.DocumentAddress != null;
+        openButton.interactable = true;
+        openButton
+            .GetComponent<HelpTooltipView>()
+            ?.Configure(
+                value.DocumentAddress == null
+                    ? "Open the log for details about this error."
+                    : "Go to the setting that needs attention."
+            );
         message.text = value.Message;
         gameObject.SetActive(true);
     }

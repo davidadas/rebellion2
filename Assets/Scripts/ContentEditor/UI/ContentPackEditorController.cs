@@ -73,13 +73,15 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 view.Initialize(ContentPackLoader.DiscoverPacks(contentRootPath), contentRootPath),
             packageStore,
             view.ShowMissingPack,
-            () =>
+            page =>
             {
-                view.SetWorkspaceNavigation(ContentEditorPage.Browse);
-                modManager.Show(false, refresh: false);
-            }
+                view.SetWorkspaceNavigation(page);
+                modManager.Show(page == ContentEditorPage.Library, refresh: false);
+            },
+            CloseProject
         );
         view.ModManagerRequested += ShowModManager;
+        view.DiagnosticsRequested += OpenDiagnostics;
         modManager.OperationChanged += view.RenderPackageOperation;
         view.CancelPackageOperationRequested += modManager.Cancel;
         view.PublishingRequested += ShowPublishing;
@@ -269,6 +271,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
             view.ExportRequested -= ExportPack;
             view.ConvertToModRequested -= ConfirmConvertPack;
             view.ModManagerRequested -= ShowModManager;
+            view.DiagnosticsRequested -= OpenDiagnostics;
             modManager.OperationChanged -= view.RenderPackageOperation;
             view.CancelPackageOperationRequested -= modManager.Cancel;
             view.PublishingRequested -= ShowPublishing;
@@ -2649,6 +2652,28 @@ public sealed class ContentPackEditorController : MonoBehaviour
     }
 
     /// <summary>
+    /// Opens the active application log, or its user-data folder when file logging is unavailable.
+    /// </summary>
+    private void OpenDiagnostics()
+    {
+        try
+        {
+            string path = Application.consoleLogPath;
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+                path = UserDataPaths.Root;
+            Application.OpenURL(new Uri(Path.GetFullPath(path)).AbsoluteUri);
+        }
+        catch (Exception exception)
+        {
+            GUIUtility.systemCopyBuffer = exception.ToString();
+            view.RenderStatus(
+                "The log could not be opened. The error details were copied to the clipboard.",
+                false
+            );
+        }
+    }
+
+    /// <summary>
     /// Opens the saved listing draft for the currently authored pack.
     /// </summary>
     private void ShowPublishing()
@@ -3178,7 +3203,13 @@ public sealed class ContentPackEditorController : MonoBehaviour
     /// <summary>
     /// Closes the project after saving or explicitly discarding pending edits.
     /// </summary>
-    private void ClosePack()
+    private void ClosePack() => CloseProject(null);
+
+    /// <summary>
+    /// Releases project files through the existing unsaved-change guard before continuing.
+    /// </summary>
+    /// <param name="continued">The operation waiting for the project to close.</param>
+    private void CloseProject(Action continued)
     {
         ContinueAfterChanges(() =>
         {
@@ -3188,6 +3219,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
             assets?.Dispose();
             assets = null;
             ContentBindings.Apply(view.gameObject, applicationAssets);
+            continued?.Invoke();
         });
     }
 

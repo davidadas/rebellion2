@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -52,6 +53,297 @@ namespace Rebellion.Tests.ContentEditor.UI
                 File.Delete(settingsPath);
             else
                 File.WriteAllText(settingsPath, previousSettings);
+        }
+
+        [TestCase("download")]
+        [TestCase("permissions")]
+        [TestCase("archive")]
+        public async Task Install_FailedTransport_OffersWorkingRetryAndKeepsExistingFilesAsync(
+            string failure
+        )
+        {
+            var (store, transport) = await OpenDownloadFixtureAsync();
+            transport.Failure = failure;
+            transport.FailuresRemaining = 1;
+            string retained = Path.Combine(folder, "downloads", "Content", "retained.txt");
+            File.WriteAllText(retained, "Existing content");
+
+            ClickInstall();
+            await WaitForIdleAsync();
+
+            Assert.That(store.GetInstalled(), Is.Empty);
+            Assert.That(File.ReadAllText(retained), Is.EqualTo("Existing content"));
+            Assert.That(DialogButton("Retry operation").interactable, Is.True);
+            ClickDialog("Retry operation");
+            await WaitForIdleAsync();
+
+            Assert.That(
+                store.GetInstalled().Single().ReleaseID,
+                Is.EqualTo("Fixture-Duplicate-1.0.0")
+            );
+            Assert.That(transport.Downloads, Is.EqualTo(new[] { "1.0.0", "1.0.0" }));
+            Assert.That(File.ReadAllText(retained), Is.EqualTo("Existing content"));
+        }
+
+        [Test]
+        public async Task Install_RetryAfterChangingRelease_InstallsTheOriginallyRequestedReleaseAsync()
+        {
+            var (store, transport) = await OpenDownloadFixtureAsync();
+            ThunderstorePackage listing = store.Catalog.Read().Single();
+            ThunderstorePackageVersion older = listing.Latest;
+            listing.versions = new[]
+            {
+                new ThunderstorePackageVersion
+                {
+                    version_number = "2.0.0",
+                    download_url = older.download_url,
+                    file_size = older.file_size,
+                    dependencies = Array.Empty<string>(),
+                },
+                older,
+            };
+            File.WriteAllText(
+                store.Catalog.CachePath,
+                "[" + UnityEngine.JsonUtility.ToJson(listing) + "]"
+            );
+            controller.Show(false, refresh: false);
+            transport.FailuresRemaining = 1;
+            view.ModManager.SelectPackage("Fixture-Duplicate");
+            TMP_Dropdown releases = view
+                .ModManager.GetComponentsInChildren<TMP_Dropdown>(true)
+                .Single(dropdown => dropdown.name == "versions");
+            releases.value = 1;
+            view.ModManager.GetComponentsInChildren<Button>(true)
+                .Single(button => button.name == "installButton")
+                .onClick.Invoke();
+            await WaitForIdleAsync();
+            releases.value = 0;
+
+            ClickDialog("Retry operation");
+            await WaitForIdleAsync();
+
+            Assert.That(transport.Downloads.Distinct(), Is.EqualTo(new[] { "1.0.0" }));
+            Assert.That(store.GetInstalled().Single().Version, Is.EqualTo("1.0.0"));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task Install_CanceledOrDisposedDuringDownload_DoesNotResumeOriginalActionAsync(
+            bool dispose
+        )
+        {
+            var (store, transport) = await OpenDownloadFixtureAsync();
+            transport.WaitForRelease = new TaskCompletionSource<bool>();
+            bool resumed = false;
+            controller.RecoverMissingPack(
+                new ContentPackNotFoundException("duplicate", "1.0.0", "Fixture"),
+                () => resumed = true
+            );
+            await WaitForIdleAsync();
+            ClickDialog("Install and continue");
+            Assert.That(controller.IsBusy, Is.True);
+
+            if (dispose)
+                controller.Dispose();
+            else
+                controller.Cancel();
+            transport.WaitForRelease.SetResult(true);
+            await WaitForIdleAsync();
+
+            Assert.That(resumed, Is.False);
+            Assert.That(store.GetInstalled(), Is.Empty);
+        }
+
+        [Test]
+        public async Task Install_RepeatedClickWhileDownloading_StartsOnlyOneDownloadAsync()
+        {
+            var (store, transport) = await OpenDownloadFixtureAsync();
+            transport.WaitForRelease = new TaskCompletionSource<bool>();
+            ClickInstall();
+            ClickInstall();
+            transport.WaitForRelease.SetResult(true);
+            await WaitForIdleAsync();
+
+            Assert.That(transport.Downloads, Has.Count.EqualTo(1));
+            Assert.That(store.GetInstalled().Count, Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task RecoverMissingPack_FailedInstallDismissed_DoesNotResumeLaterUnrelatedInstallAsync()
+        {
+            var (_, transport) = await OpenDownloadFixtureAsync();
+            transport.Failure = "archive";
+            transport.FailuresRemaining = 1;
+            bool resumed = false;
+            controller.RecoverMissingPack(
+                new ContentPackNotFoundException("duplicate", "1.0.0", "Fixture"),
+                () => resumed = true
+            );
+            await WaitForIdleAsync();
+            ClickDialog("Install and continue");
+            await WaitForIdleAsync();
+            ClickDialog("Cancel");
+
+            ClickInstall();
+            await WaitForIdleAsync();
+
+            Assert.That(resumed, Is.False);
+        }
+
+        [Test]
+        public async Task RecoverMissingPack_CatalogFinishesAfterCancellation_DoesNotOpenRecoveryPromptAsync()
+        {
+            var (_, transport) = await OpenDownloadFixtureAsync();
+            transport.WaitForCatalog = new TaskCompletionSource<bool>();
+            controller.RecoverMissingPack(
+                new ContentPackNotFoundException("unknown-native-pack", "1.0.0", "Fixture")
+            );
+            Assert.That(controller.IsBusy, Is.True);
+            controller.Cancel();
+            transport.WaitForCatalog.SetResult(true);
+            await WaitForIdleAsync();
+
+            Assert.That(
+                view.GetComponentsInChildren<ActionDialogView>()
+                    .Any(dialog => dialog.name == "Confirmation"),
+                Is.False
+            );
+        }
+
+        [Test]
+        public async Task Install_ProjectUsesExistingRelease_ClosesThroughGuardBeforeRetryingAsync()
+        {
+            var (store, _) = await OpenDownloadFixtureAsync();
+            ClickInstall();
+            await WaitForIdleAsync();
+            bool protectedContent = true;
+            bool closeRequested = false;
+            controller.Dispose();
+            string root = Path.Combine(folder, "downloads", "Content");
+            controller = new ContentEditorModManagerController(
+                view.ModManager,
+                root,
+                () => protectedContent ? new[] { "duplicate" } : Array.Empty<string>(),
+                view.ShowPackageAction,
+                () => { },
+                store,
+                view.ShowMissingPack,
+                releaseProject: continued =>
+                {
+                    closeRequested = true;
+                    protectedContent = false;
+                    continued();
+                }
+            );
+            controller.Show(false, refresh: false);
+            view.ModManager.SelectPackage("Fixture-Duplicate");
+            view.ModManager.GetComponentsInChildren<Button>(true)
+                .Single(button => button.name == "installButton")
+                .onClick.Invoke();
+            await WaitForIdleAsync();
+            Assert.That(closeRequested, Is.False);
+
+            ClickDialog("Close project and retry");
+            await WaitForIdleAsync();
+
+            Assert.That(closeRequested, Is.True);
+            Assert.That(store.GetInstalled().Single().Version, Is.EqualTo("1.0.0"));
+            Assert.That(
+                view.GetComponentsInChildren<ActionDialogView>()
+                    .Any(dialog => dialog.name == "Confirmation"),
+                Is.False
+            );
+        }
+
+        [TestCase("duplicate", true)]
+        [TestCase("other", false)]
+        public async Task Import_PickerFailsThenRetries_VerifiesOriginalNativeRequirementAsync(
+            string id,
+            bool expectedResume
+        )
+        {
+            var (store, transport) = await OpenDownloadFixtureAsync();
+            controller.Dispose();
+            string archive = Path.Combine(folder, "chosen.zip");
+            File.WriteAllBytes(archive, transport.Archive);
+            int requests = 0;
+            controller = new ContentEditorModManagerController(
+                view.ModManager,
+                Path.Combine(folder, "downloads", "Content"),
+                () => Array.Empty<string>(),
+                view.ShowPackageAction,
+                () => { },
+                store,
+                view.ShowMissingPack,
+                selectArchive: () =>
+                    ++requests == 1
+                        ? throw new IOException("The file picker could not open.")
+                        : archive
+            );
+            controller.Show(false, refresh: false);
+            bool resumed = false;
+            controller.RecoverMissingPack(
+                new ContentPackNotFoundException(id, "1.0.0", "Fixture"),
+                () => resumed = true
+            );
+            await WaitForIdleAsync();
+            ClickDialog("Import from file");
+            Assert.That(requests, Is.EqualTo(1));
+
+            ClickDialog("Import from file");
+            await WaitForIdleAsync();
+
+            Assert.That(requests, Is.EqualTo(2));
+            Assert.That(resumed, Is.EqualTo(expectedResume));
+            Assert.That(store.GetInstalled().Count, Is.EqualTo(expectedResume ? 1 : 0));
+        }
+
+        [Test]
+        public async Task Install_ConflictingCopyRemovalConfirmed_ContinuesOriginalInstallAsync()
+        {
+            var (store, _) = await OpenDownloadFixtureAsync();
+            string copy = Path.Combine(folder, "downloads", "Content", "Packs", "Existing");
+            Directory.CreateDirectory(copy);
+            File.WriteAllText(
+                Path.Combine(copy, "pack.xml"),
+                _duplicateDefinition.Replace("0.9.0", "1.0.0")
+            );
+            controller.Show(false, refresh: false);
+            ClickInstall();
+            await WaitForIdleAsync();
+            Assert.That(Directory.Exists(copy), Is.True);
+
+            ClickDialog("Delete existing copy");
+            await WaitForIdleAsync();
+
+            Assert.That(Directory.Exists(copy), Is.False);
+            Assert.That(
+                store.GetInstalled().Single().ReleaseID,
+                Is.EqualTo("Fixture-Duplicate-1.0.0")
+            );
+        }
+
+        [Test]
+        public async Task Show_FailedCatalogRefresh_RetriesWithoutLosingCachedPackagesAsync()
+        {
+            var (_, transport) = await OpenDownloadFixtureAsync();
+            transport.FailCatalog = true;
+            controller.Show(false);
+            await WaitForIdleAsync();
+            Assert.That(
+                view.ModManager.GetComponentsInChildren<ContentEditorModCardView>(),
+                Has.Length.EqualTo(1)
+            );
+            transport.FailCatalog = false;
+
+            ClickDialog("Retry operation");
+            await WaitForIdleAsync();
+
+            Assert.That(transport.CatalogRequests, Is.EqualTo(2));
+            Assert.That(
+                view.ModManager.GetComponentsInChildren<ContentEditorModCardView>(),
+                Has.Length.EqualTo(1)
+            );
         }
 
         [UnityTest]
@@ -417,6 +709,21 @@ namespace Rebellion.Tests.ContentEditor.UI
             Toggle("Parent");
 
             Toggle("Dependency");
+            bool corrected = false;
+            view.ModManager.FailureRequested += (_, label, correction, _) =>
+            {
+                Assert.That(label, Is.EqualTo("View Parent"));
+                correction();
+                corrected = true;
+            };
+            Toggle("Dependency");
+            Assert.That(corrected, Is.True);
+            Assert.That(
+                view.ModManager.GetComponentsInChildren<ContentEditorModCardView>()
+                    .Single(card => card.Entry.Installation?.Name == "Parent")
+                    .Entry.Installation.Name,
+                Is.EqualTo("Parent")
+            );
 
             string[] disabled = UserSettingsManager.ReadContentSelection().DisabledModIDs;
             CollectionAssert.DoesNotContain(disabled, "Dependency");
@@ -637,6 +944,154 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         /// <summary>
+        /// Opens a deterministic download source whose failures do not involve an external network.
+        /// </summary>
+        /// <returns>The isolated store and its scripted network source.</returns>
+        private async Task<(
+            ModPackageStore Store,
+            ScriptedClient Transport
+        )> OpenDownloadFixtureAsync()
+        {
+            string root = Path.Combine(folder, "downloads", "Content");
+            TestPackFixture.Install(root);
+            ScriptedClient transport = new();
+            ModPackageStore store = new(root, transport);
+            CacheDuplicateRelease(store);
+            transport.Packages = store.Catalog.Read().ToArray();
+            string archive = GetCachedArchivePath(store, "Fixture-Duplicate", "1.0.0");
+            transport.Archive = File.ReadAllBytes(archive);
+            File.Delete(archive);
+            IEnumerator open = OpenCachedBrowse(root, store, cacheRelease: false);
+            while (open.MoveNext())
+                await Task.Yield();
+            return (store, transport);
+        }
+
+        /// <summary>
+        /// Invokes the visible install action without bypassing its controller command.
+        /// </summary>
+        private void ClickInstall() =>
+            view
+                .ModManager.GetComponentsInChildren<ContentEditorModCardView>()
+                .Single(card => card.Entry.ID == "Fixture-Duplicate")
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.name == "PrimaryAction")
+                .onClick.Invoke();
+
+        /// <summary>
+        /// Gets a semantic confirmation button from the visible dialog.
+        /// </summary>
+        /// <param name="label">The visible action label.</param>
+        /// <returns>The requested dialog control.</returns>
+        private Button DialogButton(string label) =>
+            view.GetComponentsInChildren<ActionDialogView>()
+                .Single(dialog => dialog.name == "Confirmation")
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.GetComponentInChildren<TMP_Text>().text == label);
+
+        /// <summary>
+        /// Waits for fixture-owned work with a deadline so a regression cannot hang the test runner.
+        /// </summary>
+        /// <returns>The operation's completion.</returns>
+        private async Task WaitForIdleAsync()
+        {
+            DateTime deadline = DateTime.UtcNow.AddSeconds(15);
+            while (controller.IsBusy && DateTime.UtcNow < deadline)
+                await Task.Delay(1);
+            Assert.That(controller.IsBusy, Is.False, "The fixture operation did not complete.");
+        }
+
+        /// <summary>
+        /// Supplies controlled catalog and download failures for correction-action tests.
+        /// </summary>
+        private sealed class ScriptedClient : IThunderstoreClient
+        {
+            public ThunderstorePackage[] Packages;
+            public byte[] Archive;
+            public string Failure = "download";
+            public int FailuresRemaining;
+            public bool FailCatalog;
+            public int CatalogRequests;
+            public readonly List<string> Downloads = new();
+            public TaskCompletionSource<bool> WaitForRelease;
+            public TaskCompletionSource<bool> WaitForCatalog;
+
+            /// <summary>
+            /// Returns the scripted catalog or a connection failure.
+            /// </summary>
+            /// <param name="cancellationToken">The requested cancellation.</param>
+            /// <returns>The scripted catalog and its cache document.</returns>
+            public async Task<(ThunderstorePackage[] Packages, string Json)> GetCatalogAsync(
+                CancellationToken cancellationToken
+            )
+            {
+                CatalogRequests++;
+                cancellationToken.ThrowIfCancellationRequested();
+                if (WaitForCatalog != null)
+                    await WaitForCatalog.Task;
+                if (FailCatalog)
+                    throw new IOException("The catalog could not be downloaded.");
+                return (
+                    Packages,
+                    "["
+                        + string.Join(
+                            ",",
+                            Packages.Select(package => UnityEngine.JsonUtility.ToJson(package))
+                        )
+                        + "]"
+                );
+            }
+
+            /// <summary>
+            /// Returns empty filter choices without making a network request.
+            /// </summary>
+            /// <param name="cancellationToken">The requested cancellation.</param>
+            /// <returns>The empty filter document.</returns>
+            public Task<(
+                ThunderstoreCommunityFilters Filters,
+                string Json
+            )> GetCommunityFiltersAsync(CancellationToken cancellationToken)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                return Task.FromResult((new ThunderstoreCommunityFilters(), "{}"));
+            }
+
+            /// <summary>
+            /// Supplies one archive or fails before publication, optionally after cancellation.
+            /// </summary>
+            /// <param name="version">The exact requested release.</param>
+            /// <param name="destination">The transaction-owned temporary file.</param>
+            /// <param name="progress">The download progress sink.</param>
+            /// <param name="cancellationToken">The requested cancellation.</param>
+            /// <returns>The controlled download completion.</returns>
+            public async Task DownloadAsync(
+                ThunderstorePackageVersion version,
+                string destination,
+                Action<float> progress,
+                CancellationToken cancellationToken
+            )
+            {
+                Downloads.Add(version.version_number);
+                if (WaitForRelease != null)
+                    await WaitForRelease.Task;
+                cancellationToken.ThrowIfCancellationRequested();
+                if (FailuresRemaining-- > 0)
+                    throw Failure switch
+                    {
+                        "permissions" => new UnauthorizedAccessException(
+                            "The download folder is not writable."
+                        ),
+                        "archive" => new InvalidDataException(
+                            "The downloaded archive is incomplete."
+                        ),
+                        _ => new IOException("The download connection was interrupted."),
+                    };
+                File.WriteAllBytes(destination, Archive);
+                progress?.Invoke(1);
+            }
+        }
+
+        /// <summary>
         /// Caches a community release whose native identity and inheritance can differ from its listing.
         /// </summary>
         /// <param name="store">The isolated package cache.</param>
@@ -744,7 +1199,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 store,
                 view.ShowMissingPack
             );
-            controller.Show(showInstalled: false);
+            controller.Show(showInstalled: false, refresh: false);
             controller.Cancel();
             while (controller.IsBusy)
                 yield return null;
@@ -917,7 +1372,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 () => { },
                 store
             );
-            controller.Show();
+            controller.Show(refresh: false);
             controller.Cancel();
             while (controller.IsBusy)
                 yield return null;

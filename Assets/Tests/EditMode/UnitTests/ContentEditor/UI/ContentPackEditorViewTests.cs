@@ -17,6 +17,106 @@ namespace Rebellion.Tests.ContentEditor.UI
     [Category("RequiresMedia")]
     public sealed class ContentPackEditorViewTests : ContentEditorViewTestBase
     {
+        [TestCase("workspace")]
+        [TestCase("publishing")]
+        [TestCase("connection")]
+        [TestCase("creation")]
+        public void RenderStatus_UnlocatedError_ProvidesWorkingDiagnosticLink(string surface)
+        {
+            bool opened = false;
+            view.DiagnosticsRequested += () => opened = true;
+            string control = "OpenInvalidField";
+            if (surface == "publishing")
+            {
+                view.Publishing.Show(project, new ContentEditorPublishingSettings());
+                control = "PublishingStatus";
+            }
+            else if (surface == "connection")
+            {
+                view.Connection.Show();
+                control = "ConnectionStatus";
+            }
+            else if (surface == "creation")
+            {
+                view.GetComponentInChildren<ContentEditorPackDialogView>(true).Show();
+                control = "Error";
+            }
+
+            view.RenderStatus("The operation could not finish.", true);
+            Button link = view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == control);
+            Assert.That(link.interactable, Is.True);
+            link.onClick.Invoke();
+
+            Assert.That(opened, Is.True);
+        }
+
+        [TestCase(1)]
+        [TestCase(3)]
+        public void RenderValidationErrors_UnknownDocument_OffersWorkingDiagnosticLinks(int count)
+        {
+            int opened = 0;
+            view.DiagnosticsRequested += () => opened++;
+            view.RenderValidationErrors(
+                Enumerable
+                    .Range(0, count)
+                    .Select(index => new ContentEditorValidationIssue(
+                        new InvalidDataException("Failure " + index)
+                    ))
+                    .ToArray()
+            );
+            Button[] links = view.GetComponentsInChildren<Button>()
+                .Where(button =>
+                    button.name == (count == 1 ? "OpenInvalidField" : "OpenValidationIssue")
+                )
+                .ToArray();
+            foreach (Button link in links)
+            {
+                Assert.That(link.interactable, Is.True);
+                link.onClick.Invoke();
+            }
+
+            Assert.That(opened, Is.EqualTo(count));
+        }
+
+        [TestCase(1024, 600)]
+        [TestCase(1600, 900)]
+        [TestCase(2560, 1440)]
+        public void ShowFailure_LongExternalMessage_KeepsActionsInsideWindow(int width, int height)
+        {
+            RectTransform window = (RectTransform)view.transform;
+            window.sizeDelta = new Vector2(width, height);
+            string message =
+                "<size=200>"
+                + string.Join(
+                    " ",
+                    Enumerable.Repeat("A long external package name or error path.", 100)
+                )
+                + "</size>";
+            view.ModManager.ShowFailure(message, "Retry operation", () => { }, message);
+            Canvas.ForceUpdateCanvases();
+            ActionDialogView dialog = view.GetComponentsInChildren<ActionDialogView>()
+                .Single(item => item.name == "Confirmation");
+            foreach (Button button in dialog.GetComponentsInChildren<Button>())
+            {
+                Bounds bounds = RectTransformUtility.CalculateRelativeRectTransformBounds(
+                    window,
+                    button.transform
+                );
+                Assert.That(bounds.min.y, Is.GreaterThanOrEqualTo(window.rect.yMin));
+                Assert.That(bounds.max.y, Is.LessThanOrEqualTo(window.rect.yMax));
+                Assert.That(bounds.min.x, Is.GreaterThanOrEqualTo(window.rect.xMin));
+                Assert.That(bounds.max.x, Is.LessThanOrEqualTo(window.rect.xMax));
+            }
+            Assert.That(
+                dialog
+                    .GetComponentsInChildren<TMP_Text>()
+                    .Where(text => text.text == message)
+                    .All(text => !text.richText),
+                Is.True
+            );
+        }
+
         [Test]
         public void ShowMissingPack_OpenModManager_RequestsBrowseAndPreservesProject()
         {

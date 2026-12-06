@@ -63,6 +63,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     private TextMeshProUGUI packageStatus;
 
     [SerializeField]
+    private ActionNoticeView packageNotice;
+
+    [SerializeField]
     private GameObject packageProgressTrack;
 
     [SerializeField]
@@ -381,6 +384,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     > SelectionRequested;
     internal event Action<string> SectionRequested;
     internal event Action<ContentEditorValidationIssue> ValidationIssueRequested;
+    internal event Action DiagnosticsRequested;
 
     public ContentEditorColorMode ColorMode => appearance.Mode;
     public bool IsPreviewAudioPlaying => previewAudio && previewAudio.isPlaying;
@@ -503,6 +507,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             || projectsPage == null
             || projects == null
             || packageStatus == null
+            || packageNotice == null
             || packageProgressTrack == null
             || packageProgress == null
             || cancelPackageButton == null
@@ -660,6 +665,11 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         packDialog.BrowseRequested += ForwardBrowseRequest;
         dismissNoticeButton.onClick.AddListener(HideNotice);
         noticeLinkButton.onClick.AddListener(RequestValidationIssue);
+        modManager.DiagnosticsRequested += RequestDiagnostics;
+        publishing.DiagnosticsRequested += RequestDiagnostics;
+        connection.DiagnosticsRequested += RequestDiagnostics;
+        packDialog.DiagnosticsRequested += RequestDiagnostics;
+        modManager.FailureRequested += ShowPackageFailure;
         noticeLinkButton.gameObject.SetActive(false);
         validationToggleButton.onClick.AddListener(ToggleValidationIssues);
         validationToggleButton.gameObject.SetActive(false);
@@ -761,6 +771,11 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             resetSectionButton.onClick.RemoveListener(RequestSectionReset);
             dismissNoticeButton.onClick.RemoveListener(HideNotice);
             noticeLinkButton.onClick.RemoveListener(RequestValidationIssue);
+            modManager.DiagnosticsRequested -= RequestDiagnostics;
+            publishing.DiagnosticsRequested -= RequestDiagnostics;
+            connection.DiagnosticsRequested -= RequestDiagnostics;
+            packDialog.DiagnosticsRequested -= RequestDiagnostics;
+            modManager.FailureRequested -= ShowPackageFailure;
             validationToggleButton.onClick.RemoveListener(ToggleValidationIssues);
         }
     }
@@ -1116,29 +1131,41 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// </summary>
     /// <param name="message">The operation result.</param>
     /// <param name="isError">Whether the operation failed.</param>
-    public void RenderStatus(string message, bool isError)
+    public void RenderStatus(string message, bool isError) =>
+        RenderStatus(message, isError, null, "Open log");
+
+    /// <summary>
+    /// Presents a targeted correction in whichever workflow currently owns the status.
+    /// </summary>
+    /// <param name="message">The operation result.</param>
+    /// <param name="isError">Whether the operation failed.</param>
+    /// <param name="correction">The correction, or null to open diagnostic details.</param>
+    /// <param name="actionLabel">The accessible correction label.</param>
+    internal void RenderStatus(string message, bool isError, Action correction, string actionLabel)
     {
         if (connection.IsOpen)
         {
-            connection.ShowStatus(message, isError);
+            connection.ShowStatus(message, isError, correction, actionLabel);
             return;
         }
         if (publishing.IsOpen)
         {
-            publishing.ShowStatus(message, isError);
+            publishing.ShowStatus(message, isError, correction, actionLabel);
             return;
         }
         HideValidationIssues();
         if (isError && packDialog.IsOpen)
         {
-            packDialog.ShowError(message);
+            packDialog.ShowError(message, correction, actionLabel);
             return;
         }
+        noticeText.richText = false;
+        noticeText.overflowMode = TextOverflowModes.Truncate;
         noticeText.text = message;
         float height = noticeText
             .GetPreferredValues(message, noticeText.rectTransform.rect.width, 0)
             .y;
-        float textHeight = Mathf.Max(30, height);
+        float textHeight = Mathf.Clamp(height, 30, 160);
         noticeText.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, textHeight);
         ((RectTransform)notice.transform).SetSizeWithCurrentAnchors(
             RectTransform.Axis.Vertical,
@@ -1148,7 +1175,23 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             .GetComponent<ContentEditorColorBinding>()
             .SetRole(isError ? ContentEditorColorRole.Error : ContentEditorColorRole.Success);
         notice.SetActive(true);
+        if (isError)
+        {
+            noticeLinkAction = correction ?? RequestDiagnostics;
+            noticeLinkButton.GetComponent<HelpTooltipView>()?.Configure(actionLabel);
+            noticeLinkButton.gameObject.SetActive(true);
+        }
     }
+
+    /// <summary>
+    /// Revalidates the current project after a previously reported target has changed.
+    /// </summary>
+    internal void RequestPackValidation() => ValidateRequested?.Invoke();
+
+    /// <summary>
+    /// Requests the host's diagnostic log without discarding the current project.
+    /// </summary>
+    internal void RequestDiagnostics() => DiagnosticsRequested?.Invoke();
 
     /// <summary>
     /// Requests an explicit check or setup of the shared Thunderstore connection.
@@ -1201,16 +1244,28 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         bool keepOpen = false
     )
     {
-        RenderStatus(projectSaved ? $"Project saved.\n{issue.Message}" : issue.Message, true);
-        if (
-            issue.DocumentAddress == null
-            || packDialog.IsOpen
-            || publishing.IsOpen
-            || connection.IsOpen
-        )
+        RenderStatus(
+            projectSaved ? $"Project saved.\n{issue.Message}" : issue.Message,
+            true,
+            () =>
+                BeginPackageRecovery(() =>
+                {
+                    if (issue.DocumentAddress == null)
+                        RequestDiagnostics();
+                    else
+                        ValidationIssueRequested?.Invoke(issue);
+                }),
+            issue.DocumentAddress == null ? "Open log" : "Go to the setting"
+        );
+        if (packDialog.IsOpen || publishing.IsOpen || connection.IsOpen)
             return;
         noticeLinkAction = () =>
         {
+            if (issue.DocumentAddress == null)
+            {
+                RequestDiagnostics();
+                return;
+            }
             if (!keepOpen)
                 HideNotice();
             ValidationIssueRequested?.Invoke(issue);
@@ -1218,7 +1273,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         noticeLinkButton
             .GetComponent<HelpTooltipView>()
             ?.Configure(
-                issue.Field != null ? "Go to the field that needs attention."
+                issue.DocumentAddress == null ? "Open the log for details about this error."
+                : issue.Field != null ? "Go to the field that needs attention."
                 : issue.Section == null ? "Open the authored XML."
                 : "Open starting setup."
             );
@@ -2104,7 +2160,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     {
         packageOperationActive = active;
         projects.SetEditingEnabled(!active);
-        packageStatus.text = message;
+        packageNotice.Show(message);
         packageProgress.fillAmount = Mathf.Clamp01(progress);
         packageProgressTrack.SetActive(active);
         cancelPackageButton.gameObject.SetActive(active);
@@ -2128,7 +2184,28 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <param name="action">The selected operation.</param>
     /// <param name="note">Optional emphasis below the explanation.</param>
     internal void ShowPackageAction(string message, string label, Action action, string note) =>
-        confirmation.Show(message, label, action, noteText: note);
+        confirmation.Show(message, label, action, noteText: note, plainText: true);
+
+    /// <summary>
+    /// Presents a correction and keeps diagnostics available when the failure needs further investigation.
+    /// </summary>
+    /// <param name="message">The failure explanation.</param>
+    /// <param name="label">The corrective action's visible label.</param>
+    /// <param name="action">The correction to perform.</param>
+    /// <param name="note">Additional decision context.</param>
+    private void ShowPackageFailure(string message, string label, Action action, string note)
+    {
+        packageNotice.Show(message, label, action);
+        confirmation.Show(
+            message,
+            label,
+            action,
+            label == "Open log" ? null : "Open log",
+            label == "Open log" ? null : RequestDiagnostics,
+            noteText: note,
+            plainText: true
+        );
+    }
 
     /// <summary>
     /// Offers the installed-content recovery route while preserving the open project and publishing draft.
@@ -2154,7 +2231,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             import == null ? null : "Import from file",
             import == null ? null : () => BeginPackageRecovery(import),
             cancelText: "Cancel",
-            noteText: note
+            noteText: note,
+            plainText: true
         );
     }
 
@@ -2219,7 +2297,16 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         }
         string count = $"{issues.Count} validation errors.";
         RenderStatus(projectSaved ? "Project saved with " + count : count, true);
-        validationList.Show(issues, issue => ValidationIssueRequested?.Invoke(issue));
+        validationList.Show(
+            issues,
+            issue =>
+            {
+                if (issue.DocumentAddress == null)
+                    RequestDiagnostics();
+                else
+                    ValidationIssueRequested?.Invoke(issue);
+            }
+        );
         validationToggleButton.gameObject.SetActive(true);
         SetValidationIssuesExpanded(true);
     }

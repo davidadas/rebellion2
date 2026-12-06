@@ -186,6 +186,13 @@ If those references are absent from the cache, installation refreshes the catalo
 After installation, the manager also checks the pack XML's inherited releases, even when the
 publisher omitted them from the community dependency list. Recorded sources can be repaired
 automatically; an unknown source opens the same install-or-import recovery flow.
+
+Errors retain a clickable correction after their dialog is dismissed.
+Use the offered action to inspect a blocking package, retry the exact download, reload a stale load
+order, or close a project before replacing files it uses. Errors without an editable setting offer
+**Open log** for diagnostic details. Canceling recovery prevents later installations from reopening
+the abandoned project.
+
 An incorrect release, canceled download, or protected local edit leaves the installed content intact.
 The normal game log retains the searched installation paths and discovered pack definitions.
 
