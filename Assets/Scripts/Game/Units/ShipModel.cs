@@ -10,9 +10,9 @@ namespace Rebellion.Game.Units
     public sealed class ShipModel
     {
         public string ModelPath { get; set; }
-        public ShipModelDetail HighDetail { get; set; }
-        public ShipModelDetail MediumDetail { get; set; }
-        public ShipModelDetail LowDetail { get; set; }
+        public ShipSpriteDetail HighDetailSprites { get; set; }
+        public ShipSpriteDetail MediumDetailSprites { get; set; }
+        public ShipSpriteDetail LowDetailSprites { get; set; }
         public float Scale { get; set; } = 1;
 
         public string BillboardImagePath { get; set; }
@@ -28,9 +28,9 @@ namespace Rebellion.Game.Units
         internal ShipModel CreateCopy()
         {
             ShipModel copy = (ShipModel)MemberwiseClone();
-            copy.HighDetail = HighDetail?.CreateCopy();
-            copy.MediumDetail = MediumDetail?.CreateCopy();
-            copy.LowDetail = LowDetail?.CreateCopy();
+            copy.HighDetailSprites = HighDetailSprites?.CreateCopy();
+            copy.MediumDetailSprites = MediumDetailSprites?.CreateCopy();
+            copy.LowDetailSprites = LowDetailSprites?.CreateCopy();
             return copy;
         }
     }
@@ -39,7 +39,7 @@ namespace Rebellion.Game.Units
     /// Supplies the fighter sprites for one level of ship detail.
     /// </summary>
     [PersistableObject]
-    public sealed class ShipModelDetail
+    public sealed class ShipSpriteDetail
     {
         public List<string> SpritePaths { get; set; } = new();
 
@@ -47,7 +47,7 @@ namespace Rebellion.Game.Units
         /// Copies the artwork and its ordered sprite choices.
         /// </summary>
         /// <returns>The independent level of detail.</returns>
-        internal ShipModelDetail CreateCopy() =>
+        internal ShipSpriteDetail CreateCopy() =>
             new() { SpritePaths = SpritePaths == null ? null : new(SpritePaths) };
     }
 }
