@@ -522,7 +522,7 @@ namespace Rebellion.Game.Units
             double strength = 0;
             foreach (Hardpoint mount in Components.EnumerateHardpoints())
                 if (
-                    mount is { IsOperational: true, Weapon: { } bank }
+                    mount is { IsOperational: true, FirstBank: { } bank }
                     && mount.BatteryArc == arc
                     && bank.WeaponType == weapon
                 )
@@ -539,7 +539,10 @@ namespace Rebellion.Game.Units
         {
             int range = 0;
             foreach (Hardpoint mount in Components.EnumerateHardpoints())
-                if (mount is { IsOperational: true, Weapon: { } bank } && bank.WeaponType == weapon)
+                if (
+                    mount is { IsOperational: true, FirstBank: { } bank }
+                    && bank.WeaponType == weapon
+                )
                     range = Math.Max(range, (int)bank.Range);
             return range;
         }
@@ -771,8 +774,8 @@ namespace Rebellion.Game.Units
             Span<double> strengths = stackalloc double[4];
             strengths.Clear();
             foreach (Hardpoint mount in Components.EnumerateHardpoints())
-                if (mount.Weapon?.WeaponType == weapon)
-                    strengths[(int)mount.BatteryArc] += mount.Weapon.VolleyDamage;
+                if (mount.FirstBank?.WeaponType == weapon)
+                    strengths[(int)mount.BatteryArc] += mount.FirstBank.VolleyDamage;
 
             int total = 0;
             foreach (double strength in strengths)

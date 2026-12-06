@@ -56,28 +56,16 @@ namespace Rebellion.Game.ShipComponents
         public List<string> Muzzles { get; set; }
 
         [PersistableCollectionItem(Name = "Bank")]
-        public List<WeaponData> Banks { get; set; }
+        public List<WeaponBank> Banks { get; set; }
 
         /// <summary>
-        /// The first bank used by existing combat callers.
+        /// The first authored firing bank, when installed.
         /// </summary>
-        internal WeaponData Weapon
-        {
-            get => Banks is { Count: > 0 } ? Banks[0] : null;
-            set
-            {
-                if (Banks is not { Count: > 0 })
-                    Banks = value == null ? null : new List<WeaponData> { value };
-                else if (value == null)
-                    Banks.RemoveAt(0);
-                else
-                    Banks[0] = value;
-            }
-        }
+        internal WeaponBank FirstBank => Banks is { Count: > 0 } ? Banks[0] : null;
 
         internal bool UsesTimedFire =>
-            Weapon?.RandomCooldownSeconds is { Min: not null } or { Max: not null }
-            && Weapon?.WeaponType
+            FirstBank?.RandomCooldownSeconds is { Min: not null } or { Max: not null }
+            && FirstBank?.WeaponType
                 is HardpointWeaponType.LaserCannon
                     or HardpointWeaponType.Turbolaser
                     or HardpointWeaponType.IonCannon
@@ -273,7 +261,7 @@ namespace Rebellion.Game.ShipComponents
     /// Defines the firing profile of one bank on a hardpoint.
     /// </summary>
     [PersistableObject]
-    public sealed class WeaponData
+    public sealed class WeaponBank
     {
         /// <summary>
         /// The stable key for this bank within its hardpoint.
@@ -343,9 +331,9 @@ namespace Rebellion.Game.ShipComponents
         /// Creates an independent copy of the authored weapon data.
         /// </summary>
         /// <returns>The copied weapon data.</returns>
-        public WeaponData CreateCopy()
+        public WeaponBank CreateCopy()
         {
-            return new WeaponData
+            return new WeaponBank
             {
                 BankID = BankID,
                 WeaponType = WeaponType,

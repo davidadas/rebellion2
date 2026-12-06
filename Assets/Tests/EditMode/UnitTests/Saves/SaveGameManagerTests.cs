@@ -660,7 +660,10 @@ namespace Rebellion.Tests.Managers
                         new Hardpoint
                         {
                             ComponentID = "battery",
-                            Weapon = new() { WeaponType = HardpointWeaponType.LaserCannon },
+                            Banks = new()
+                            {
+                                new() { WeaponType = HardpointWeaponType.LaserCannon },
+                            },
                         },
                     },
                 }
@@ -669,7 +672,7 @@ namespace Rebellion.Tests.Managers
                 new Hardpoint
                 {
                     ComponentID = "turret",
-                    Weapon = new() { WeaponType = HardpointWeaponType.LaserCannon },
+                    Banks = new() { new() { WeaponType = HardpointWeaponType.LaserCannon } },
                 }
             );
             _saveGameManager.SaveGameData(game, _saveFileName);

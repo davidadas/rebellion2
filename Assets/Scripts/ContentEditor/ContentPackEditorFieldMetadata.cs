@@ -747,7 +747,7 @@ internal static class ContentPackEditorFieldMetadata
                 return "Durability";
             if (owner == typeof(StarfighterBay))
                 return "Capacity";
-            if (owner == typeof(WeaponData) || owner == typeof(ProjectileData))
+            if (owner == typeof(WeaponBank) || owner == typeof(ProjectileData))
                 return "Weapons";
         }
         if (field.Record.Kind == "Faction")

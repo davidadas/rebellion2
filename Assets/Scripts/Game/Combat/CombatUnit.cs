@@ -448,7 +448,7 @@ namespace Rebellion.Game.Combat
                     {
                         (facings[(int)mount.BatteryArc] ??= new()).Add(mount);
                         _hasCustomWeaponAim |=
-                            mount.Weapon is { VolleyDamage: > 0 }
+                            mount.FirstBank is { VolleyDamage: > 0 }
                             && (
                                 mount.HasCustomFiringArc
                                 || mount.UsesTimedFire
@@ -541,11 +541,14 @@ namespace Rebellion.Game.Combat
         ) =>
             new()
             {
-                Weapon = new WeaponData
+                Banks = new()
                 {
-                    WeaponType = type,
-                    Projectile = new() { Damage = damage },
-                    Range = range,
+                    new()
+                    {
+                        WeaponType = type,
+                        Projectile = new() { Damage = damage },
+                        Range = range,
+                    },
                 },
             };
 
@@ -840,7 +843,7 @@ namespace Rebellion.Game.Combat
             double strength = 0;
             for (int index = 0; index < mounts.Count; index++)
                 if (
-                    mounts[index] is { IsOperational: true, Weapon: { } weapon } mount
+                    mounts[index] is { IsOperational: true, FirstBank: { } weapon } mount
                     && weapon.WeaponType == type
                     && (!batteryOnly || !mount.UsesTimedFire)
                 )
@@ -877,7 +880,7 @@ namespace Rebellion.Game.Combat
             double? range = null;
             for (int index = 0; index < mounts.Count; index++)
                 if (
-                    mounts[index] is { IsOperational: true, Weapon: { } weapon } mount
+                    mounts[index] is { IsOperational: true, FirstBank: { } weapon } mount
                     && weapon.WeaponType == type
                     && (!batteryOnly || !mount.UsesTimedFire)
                 )

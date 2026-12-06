@@ -491,7 +491,7 @@ public static class TestGameData
         int rangeIndex = CapitalShip.WeaponArcs.Count;
         for (int index = 0; index < rangeIndex; index++)
         {
-            WeaponData mount = GetOrAddWeapon(ship, weapon, CapitalShip.WeaponArcs[index]);
+            WeaponBank mount = GetOrAddWeapon(ship, weapon, CapitalShip.WeaponArcs[index]);
             mount.Projectile.Damage = index < ratings.Length ? ratings[index] : 0;
             mount.Range = rangeIndex < ratings.Length ? ratings[rangeIndex] : 0;
         }
@@ -534,8 +534,8 @@ public static class TestGameData
     internal static void ClearPrimaryWeaponDamage(this CapitalShip ship)
     {
         foreach (Hardpoint mount in ship.GetHardpoints())
-            if (mount.Weapon != null)
-                mount.Weapon.Projectile.Damage = 0;
+            if (mount.FirstBank is { } bank)
+                bank.Projectile.Damage = 0;
     }
 
     /// <summary>
@@ -545,20 +545,24 @@ public static class TestGameData
     /// <param name="weapon">The weapon category.</param>
     /// <param name="arc">The affected direction.</param>
     /// <returns>The fixture mount's weapon data.</returns>
-    private static WeaponData GetOrAddWeapon(
+    private static WeaponBank GetOrAddWeapon(
         CapitalShip ship,
         HardpointWeaponType weapon,
         TacticalWeaponArc arc
     )
     {
-        WeaponData weaponData = ship
+        WeaponBank weaponData = ship
             .Components.EnumerateHardpoints()
-            .FirstOrDefault(item => item.BatteryArc == arc && item.Weapon?.WeaponType == weapon)
-            ?.Weapon;
+            .FirstOrDefault(item => item.BatteryArc == arc && item.FirstBank?.WeaponType == weapon)
+            ?.FirstBank;
         if (weaponData == null)
         {
-            weaponData = new WeaponData { BankID = "bank", WeaponType = weapon };
-            var mount = new Hardpoint { FacingDegrees = (int)arc * 90, Weapon = weaponData };
+            weaponData = new WeaponBank { BankID = "bank", WeaponType = weapon };
+            var mount = new Hardpoint
+            {
+                FacingDegrees = (int)arc * 90,
+                Banks = new() { weaponData },
+            };
             if (
                 weapon is HardpointWeaponType.TorpedoLauncher or HardpointWeaponType.MissileLauncher
             )

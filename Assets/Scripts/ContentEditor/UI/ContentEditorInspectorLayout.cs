@@ -217,7 +217,7 @@ internal static class ContentEditorInspectorLayout
                 return false;
 
             XElement setting = ancestry.FirstOrDefault(node => node.Parent == bank);
-            if (setting?.Name == nameof(WeaponData.Projectile))
+            if (setting?.Name == nameof(WeaponBank.Projectile))
                 return ancestry.FirstOrDefault(node => node.Parent == setting)?.Name.LocalName
                     is nameof(ProjectileData.Damage)
                         or nameof(ProjectileData.DeliveryMode)
@@ -234,14 +234,14 @@ internal static class ContentEditorInspectorLayout
                         or nameof(ProjectileData.HullImpactEffect);
 
             return setting?.Name.LocalName
-                is nameof(WeaponData.WeaponType)
-                    or nameof(WeaponData.Range)
-                    or nameof(WeaponData.FiringSoundPaths)
-                    or nameof(WeaponData.ShotsPerVolley)
-                    or nameof(WeaponData.FireIntervalSeconds)
-                    or nameof(WeaponData.RandomCooldownSeconds)
-                    or nameof(WeaponData.Accuracy)
-                    or nameof(WeaponData.AccuracyByTarget);
+                is nameof(WeaponBank.WeaponType)
+                    or nameof(WeaponBank.Range)
+                    or nameof(WeaponBank.FiringSoundPaths)
+                    or nameof(WeaponBank.ShotsPerVolley)
+                    or nameof(WeaponBank.FireIntervalSeconds)
+                    or nameof(WeaponBank.RandomCooldownSeconds)
+                    or nameof(WeaponBank.Accuracy)
+                    or nameof(WeaponBank.AccuracyByTarget);
         }
 
         return ancestry

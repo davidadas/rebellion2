@@ -275,19 +275,19 @@ namespace Rebellion.Game.Units
             where T : ShipComponent => (T)Components.Items.Find(component => component is T);
 
         /// <summary>
-        /// Gets the first matching weapon or installs a mount for it.
+        /// Gets the first matching bank or installs a mount for it.
         /// </summary>
         /// <param name="type">The weapon type to include.</param>
         /// <returns>The bank that receives the requested rating.</returns>
-        private WeaponData GetOrInstallWeapon(HardpointWeaponType type)
+        private WeaponBank GetOrInstallBank(HardpointWeaponType type)
         {
             foreach (Hardpoint mount in Components.EnumerateHardpoints())
-                if (mount.Weapon?.WeaponType == type)
-                    return mount.Weapon;
+                if (mount.FirstBank is { } bank && bank.WeaponType == type)
+                    return bank;
 
-            var weapon = new WeaponData { BankID = "main", WeaponType = type };
-            Components.Hardpoints.Add(new Hardpoint { Weapon = weapon });
-            return weapon;
+            var installed = new WeaponBank { BankID = "main", WeaponType = type };
+            Components.Hardpoints.Add(new Hardpoint { Banks = new() { installed } });
+            return installed;
         }
 
         /// <summary>
@@ -299,10 +299,10 @@ namespace Rebellion.Game.Units
         {
             if (strength != 0 || GetWeaponStrength(type) != 0)
             {
-                WeaponData weapon = GetOrInstallWeapon(type);
-                weapon.Projectile ??= new ProjectileData();
-                weapon.Projectile.Damage +=
-                    (strength - GetWeaponStrength(type)) / (double)weapon.VolleyShots;
+                WeaponBank bank = GetOrInstallBank(type);
+                bank.Projectile ??= new ProjectileData();
+                bank.Projectile.Damage +=
+                    (strength - GetWeaponStrength(type)) / (double)bank.VolleyShots;
             }
         }
 
@@ -314,7 +314,7 @@ namespace Rebellion.Game.Units
         private void SetWeaponRange(HardpointWeaponType type, int range)
         {
             if (range != 0 || GetWeaponRange(type) != 0)
-                GetOrInstallWeapon(type).Range = range;
+                GetOrInstallBank(type).Range = range;
         }
 
         /// <summary>
@@ -355,7 +355,7 @@ namespace Rebellion.Game.Units
             double strength = 0;
             foreach (Hardpoint mount in Components.EnumerateHardpoints())
                 if (
-                    mount is { IsOperational: true, Weapon: { } weapon }
+                    mount is { IsOperational: true, FirstBank: { } weapon }
                     && weapon.WeaponType == type
                 )
                     strength += weapon.VolleyDamage;
@@ -372,7 +372,7 @@ namespace Rebellion.Game.Units
             int range = 0;
             foreach (Hardpoint mount in Components.EnumerateHardpoints())
                 if (
-                    mount is { IsOperational: true, Weapon: { } weapon }
+                    mount is { IsOperational: true, FirstBank: { } weapon }
                     && weapon.WeaponType == type
                 )
                     range = Math.Max(range, (int)weapon.Range);

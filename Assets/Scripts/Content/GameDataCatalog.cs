@@ -291,7 +291,7 @@ public sealed class GameDataCatalog
                         break;
                     case Hardpoint { Banks: { } banks } mount:
                         var bankIDs = new HashSet<string>(StringComparer.Ordinal);
-                        foreach (WeaponData bank in banks)
+                        foreach (WeaponBank bank in banks)
                         {
                             if (string.IsNullOrWhiteSpace(bank.BankID) || !bankIDs.Add(bank.BankID))
                                 throw new InvalidDataException(

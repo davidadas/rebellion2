@@ -353,7 +353,7 @@ public static class ContentXmlOverrides
         }
         bool isMountLayout = type == typeof(List<IHardpointEntry>);
         if (
-            (isMountLayout || type == typeof(List<WeaponData>))
+            (isMountLayout || type == typeof(List<WeaponBank>))
                 && (bool?)source.Attribute(_inherit) == false
             || IsAtomicCollection(target)
             || target.Name.LocalName == "MessageDefinitions" && IsAtomicCollection(source)
@@ -485,7 +485,7 @@ public static class ContentXmlOverrides
         }
         Type type = ElementType(baseline);
         bool isWeaponCollection =
-            type == typeof(List<IHardpointEntry>) || type == typeof(List<WeaponData>);
+            type == typeof(List<IHardpointEntry>) || type == typeof(List<WeaponBank>);
         bool replaceWeaponCollection =
             isWeaponCollection
             && (
@@ -755,7 +755,7 @@ public static class ContentXmlOverrides
             or "TractorBeam"
             or "DockingPort" => "ComponentID",
             "HardpointGroup" => nameof(HardpointGroup.GroupID),
-            "Bank" => nameof(WeaponData.BankID),
+            "Bank" => nameof(WeaponBank.BankID),
             nameof(FlightPath) => nameof(FlightPath.Name),
             nameof(ShieldArc) => nameof(ShieldArc.Facing),
             "Entry" => "Key",
@@ -898,7 +898,7 @@ public static class ContentXmlOverrides
     {
         Type type = ElementType(element);
         bool isWeaponCollection =
-            type == typeof(List<IHardpointEntry>) || type == typeof(List<WeaponData>);
+            type == typeof(List<IHardpointEntry>) || type == typeof(List<WeaponBank>);
         if (isWeaponCollection)
             return (bool?)element.Attribute(_inherit) == false;
         if (type == typeof(FlightPath))
