@@ -632,7 +632,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                     "Each deployed capital ship must have one visible detail level."
                 );
                 Mesh[] meshes = Enumerable
-                    .Range(0, ShipModelArtwork.DetailNames.Count)
+                    .Range(0, ShipModelArtwork.SpriteDetailNames.Count)
                     .Select(level =>
                         model
                             .Find($"Detail {level}")
@@ -1191,7 +1191,7 @@ namespace Rebellion.Tests.Tactical.Rendering
 
             Assert.AreSame(
                 assets.GetTexture(
-                    ((Starfighter)fighter.Unit).Model.MediumDetail.SpritePaths[
+                    ((Starfighter)fighter.Unit).Model.MediumDetailSprites.SpritePaths[
                         encounter.GetRequestedGroup(fighter).FighterCategory
                     ]
                 ),

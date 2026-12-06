@@ -154,7 +154,7 @@ namespace Rebellion.Tactical.Rendering
         /// <returns>The fighter sprite.</returns>
         private Texture2D LoadFighterSprite(
             CombatUnit unit,
-            ShipModelDetail detail,
+            ShipSpriteDetail detail,
             ContentAssets assets
         )
         {
