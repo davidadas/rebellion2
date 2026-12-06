@@ -2405,7 +2405,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                     .Element(members[index])
                     ?.Element(nameof(ShipSpriteDetail.SpritePaths));
                 Assert.IsNotNull(paths, members[index]);
-                ContentPackEditorFieldView spriteField =
+                ContentEditorFieldView spriteField =
                     view.GetComponentsInChildren<ContentEditorFieldView>()
                         .Single(field =>
                             field.Field?.MemberName == nameof(ShipSpriteDetail.SpritePaths)
