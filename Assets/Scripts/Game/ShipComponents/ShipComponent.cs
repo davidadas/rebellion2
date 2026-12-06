@@ -14,7 +14,7 @@ namespace Rebellion.Game.ShipComponents
         [PersistableAttribute]
         public string ComponentID { get; set; }
 
-        public double Health { get; set; }
+        public double Health { get; set; } = 100;
 
         /// <summary>
         /// Persisted health when the component differs from its authored full health.
@@ -33,7 +33,7 @@ namespace Rebellion.Game.ShipComponents
 
         public string ModelPath { get; set; }
         public string DestroyedModelNodePath { get; set; }
-        public string DestructionEffect { get; set; }
+        public CombatEffect DestructionEffect { get; set; }
         public string ExplosionOriginNodePath { get; set; }
         public ComponentBounds Bounds { get; set; }
 
@@ -55,7 +55,7 @@ namespace Rebellion.Game.ShipComponents
             copy.ModelNodePath = ModelNodePath;
             copy.ModelPath = ModelPath;
             copy.DestroyedModelNodePath = DestroyedModelNodePath;
-            copy.DestructionEffect = DestructionEffect;
+            copy.DestructionEffect = DestructionEffect?.CreateCopy();
             copy.ExplosionOriginNodePath = ExplosionOriginNodePath;
             copy.Bounds = Bounds?.CreateCopy();
             copy.Position = Position;
@@ -66,6 +66,12 @@ namespace Rebellion.Game.ShipComponents
         /// </summary>
         /// <returns>The copied component.</returns>
         public abstract ShipComponent CreateCopy();
+
+        /// <summary>
+        /// Copies the component for a calculation that only modifies its health.
+        /// </summary>
+        /// <returns>The component with independent condition and shared authored details.</returns>
+        internal ShipComponent CopyForDamage() => (ShipComponent)MemberwiseClone();
     }
 
     /// <summary>
@@ -133,14 +139,19 @@ namespace Rebellion.Game.ShipComponents
         [PersistableAttribute]
         public float Diameter { get; set; }
 
-        [PersistableAttribute]
-        public string Effect { get; set; }
+        public CombatEffect Effect { get; set; }
 
         /// <summary>
         /// Copies the exhaust nozzle.
         /// </summary>
         /// <returns>The independent copy.</returns>
-        internal ExhaustNozzle CreateCopy() => (ExhaustNozzle)MemberwiseClone();
+        internal ExhaustNozzle CreateCopy() =>
+            new()
+            {
+                ModelNodePath = ModelNodePath,
+                Diameter = Diameter,
+                Effect = Effect?.CreateCopy(),
+            };
     }
 
     /// <summary>

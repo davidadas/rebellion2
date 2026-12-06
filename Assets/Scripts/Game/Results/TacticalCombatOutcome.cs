@@ -24,7 +24,6 @@ namespace Rebellion.Game.Results
         {
             public string UnitID { get; set; }
             public int Hull { get; set; }
-            public CapitalShipSystemDamage SystemDamage { get; set; }
 
             [PersistableCollectionItem(Name = "Component")]
             public ComponentDamage[] ComponentDamage { get; set; }

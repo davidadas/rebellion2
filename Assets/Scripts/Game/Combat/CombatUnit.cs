@@ -48,7 +48,6 @@ namespace Rebellion.Game.Combat
     public sealed class CombatUnit
     {
         private BaseSceneNode _unit;
-        private CapitalShipSystemDamage _fighterDamage;
 
         [PersistableMember(Name = nameof(Unit))]
         [PersistableInclude(typeof(CapitalShip))]
@@ -99,7 +98,7 @@ namespace Rebellion.Game.Combat
         private float[] _shieldChargeByArc;
 
         private List<Hardpoint>[] _hardpointsByArc;
-        private HashSet<string> _timedGroupIDs;
+        private HashSet<Hardpoint> _timedGroupMembers;
         private bool _hasCustomWeaponAim;
 
         public string SourceUnitInstanceID { get; set; }
@@ -182,31 +181,6 @@ namespace Rebellion.Game.Combat
                     or CombatUnitStatus.AttackingBattleStation;
         public int SquadronSize => IsAlive ? Math.Max((int)(Hull / 8), 1) : 0;
 
-        [PersistableMember(Name = "ComponentDamage")]
-        [SuppressMessage("Roslynator", "RCS1213", Justification = "Used by the game serializer.")]
-        private CapitalShipSystemDamage SavedFighterDamage
-        {
-            get => _unit is CapitalShip || _fighterDamage == null ? null : ComponentDamage;
-            set => _fighterDamage = value;
-        }
-
-        private CapitalShipSystemDamage ComponentDamage
-        {
-            get
-            {
-                if (_unit is CapitalShip ship)
-                {
-                    ship.SystemDamage ??= new CapitalShipSystemDamage();
-                    return ship.SystemDamage;
-                }
-
-                _fighterDamage ??= new CapitalShipSystemDamage();
-                if (_unit is Starfighter fighter)
-                    _fighterDamage.BindDrives(fighter.GetDriveSlots());
-                return _fighterDamage;
-            }
-        }
-
         [PersistableMember(Name = "WeaponRecharge")]
         private float _weaponRecharge;
 
@@ -244,8 +218,7 @@ namespace Rebellion.Game.Combat
         public float MovementDelay { get; internal set; }
         public bool IsAlive => Hull > 0;
 
-        public bool HasHyperdrive =>
-            GetDamage(TacticalShipSystem.Hyperdrive) < CountInstalledHyperdrives();
+        public bool HasHyperdrive => GetHyperdriveRatio() > 0;
         public double HullFraction => (double)Hull / MaximumHull;
 
         internal float WeaponRechargeSample
@@ -296,7 +269,6 @@ namespace Rebellion.Game.Combat
             get => _damageEventCount;
             set => _damageEventCount = value;
         }
-        internal bool HasComponentDamage => Unit is CapitalShip || _fighterDamage != null;
 
         internal float SharedShieldCharge =>
             HasDirectionalShields ? Math.Max(0, Shields - SumDirectionalShields()) : Shields;
@@ -424,21 +396,20 @@ namespace Rebellion.Game.Combat
                 );
 
             SourceUnitInstanceID = sourceUnit.InstanceID;
+            ShipComponentCollection components = sourceUnit switch
+            {
+                CapitalShip capital => capital.Components,
+                Starfighter fighter => fighter.Components,
+                _ => throw new InvalidOperationException(
+                    "The combatant must have installed equipment."
+                ),
+            };
+            components.AssignMissingComponentIDs();
             _unit = (BaseSceneNode)sourceUnit.CreateCopy();
             if (sourceUnit is Starfighter)
                 CarrierID = (sourceUnit.ParentNode as CapitalShip)?.InstanceID;
             else if (sourceUnit is CapitalShip ship)
-            {
                 FighterCapacity = ship.StarfighterCapacity;
-                CapitalShip battleShip = (CapitalShip)_unit;
-                List<Hardpoint> mounts = battleShip.GetHardpoints();
-                ShipEquipment.AssignMissingComponentIDs(
-                    battleShip.GetComponents(),
-                    mounts,
-                    mounts,
-                    "hardpoint"
-                );
-            }
         }
 
         /// <summary>
@@ -466,30 +437,30 @@ namespace Rebellion.Game.Combat
             var poweredGroups = new List<IReadOnlyList<Hardpoint>>();
             if (Unit is CapitalShip ship)
             {
-                List<Hardpoint> mounts = ship.GetHardpoints();
-                foreach (Hardpoint mount in mounts)
-                    if (mount.GroupID is { } group && mount.UsesTimedFire)
-                        (_timedGroupIDs ??= new(StringComparer.Ordinal)).Add(group);
-
-                foreach (Hardpoint mount in mounts)
+                foreach (IHardpointEntry entry in ship.Components.Hardpoints)
                 {
-                    (facings[(int)mount.BatteryArc] ??= new()).Add(mount);
-                    _hasCustomWeaponAim |=
-                        mount.Weapon is { VolleyDamage: > 0 }
-                        && (
-                            mount.HasCustomFiringArc
-                            || mount.UsesTimedFire
-                                && mount.FacingDegrees != (int)mount.BatteryArc * 90
-                        );
+                    IReadOnlyList<Hardpoint> mounts = entry is HardpointGroup group
+                        ? group.Hardpoints
+                        : new[] { (Hardpoint)entry };
+                    if (entry is HardpointGroup && mounts.Any(mount => mount.UsesTimedFire))
+                        (_timedGroupMembers ??= new()).UnionWith(mounts);
+
+                    foreach (Hardpoint mount in mounts)
+                    {
+                        (facings[(int)mount.BatteryArc] ??= new()).Add(mount);
+                        _hasCustomWeaponAim |=
+                            mount.Weapon is { VolleyDamage: > 0 }
+                            && (
+                                mount.HasCustomFiringArc
+                                || mount.UsesTimedFire
+                                    && mount.FacingDegrees != (int)mount.BatteryArc * 90
+                            );
+                    }
+
+                    Hardpoint[] powered = mounts.Where(mount => !mount.UsesTimedFire).ToArray();
+                    if (powered.Length > 0)
+                        poweredGroups.Add(powered);
                 }
-                poweredGroups.AddRange(
-                    mounts
-                        .Where(mount => !mount.UsesTimedFire)
-                        .GroupBy(mount =>
-                            (mount.GroupID, Single: mount.GroupID == null ? mount : null)
-                        )
-                        .Select(group => group.ToArray())
-                );
             }
             else if (Unit is Starfighter fighter)
             {
@@ -571,7 +542,6 @@ namespace Rebellion.Game.Combat
         ) =>
             new()
             {
-                GroupID = "squadron-guns",
                 Weapon = new WeaponData
                 {
                     WeaponType = type,
@@ -617,7 +587,7 @@ namespace Rebellion.Game.Combat
         /// <param name="mount">A mount in this unit's bound layout.</param>
         /// <returns>Whether the group is coordinated by the weapon scheduler.</returns>
         private bool IsTimedGroupMember(Hardpoint mount) =>
-            mount.GroupID is { } groupID && _timedGroupIDs?.Contains(groupID) == true;
+            _timedGroupMembers?.Contains(mount) == true;
 
         /// <summary>
         /// Checks whether any group installed in this facing can fire.
@@ -1019,23 +989,6 @@ namespace Rebellion.Game.Combat
         }
 
         /// <summary>
-        /// Captures the component damage for the campaign in the ship's equipment order.
-        /// </summary>
-        /// <returns>The component damage to commit with the battle result.</returns>
-        public CapitalShipSystemDamage CaptureDamage()
-        {
-            CapitalShipSystemDamage damage = ComponentDamage.CreateCopy();
-            damage.IncludeDriveSlots(DriveSlotCount);
-            return damage;
-        }
-
-        /// <summary>
-        /// Copies the damage recorded at each drive position.
-        /// </summary>
-        /// <returns>The independent drive damage array.</returns>
-        internal int[] CaptureDriveDamage() => ComponentDamage.HyperdriveDamage;
-
-        /// <summary>
         /// Checks whether the captured unit has a drive at the given position.
         /// </summary>
         /// <param name="index">The drive index.</param>
@@ -1049,41 +1002,6 @@ namespace Rebellion.Game.Combat
                 _ => 0,
             };
             return index == 0 ? rating != 0 : rating > 0;
-        }
-
-        /// <summary>
-        /// Counts the drives installed per the captured equipment.
-        /// </summary>
-        /// <returns>The number of valid drives in equipment order.</returns>
-        private uint CountInstalledHyperdrives()
-        {
-            IReadOnlyList<ShipComponent> components = Unit switch
-            {
-                CapitalShip ship => ship.GetComponents(),
-                Starfighter fighter => fighter.GetComponents(),
-                _ => Array.Empty<ShipComponent>(),
-            };
-            uint count = 0;
-            bool primary = true;
-            for (int index = 0; index < components.Count; index++)
-            {
-                if (components[index] is not Hyperdrive drive)
-                    continue;
-                if (primary ? drive.Rating != 0 : drive.Rating > 0)
-                    count++;
-                primary = false;
-            }
-            return count;
-        }
-
-        /// <summary>
-        /// Gets the accumulated damage level for a component.
-        /// </summary>
-        /// <param name="system">The component to inspect.</param>
-        /// <returns>The component's damage level.</returns>
-        public uint GetDamage(TacticalShipSystem system)
-        {
-            return unchecked((uint)ComponentDamage.GetCombatDamage(system));
         }
 
         /// <summary>
@@ -1106,12 +1024,26 @@ namespace Rebellion.Game.Combat
         /// <returns>The available drive fraction, or zero when no drives are installed.</returns>
         public double GetHyperdriveRatio()
         {
-            uint installed = CountInstalledHyperdrives();
-            return installed == 0
-                ? 0
-                : (double)(
-                    installed - Math.Min(installed, GetDamage(TacticalShipSystem.Hyperdrive))
-                ) / installed;
+            IReadOnlyList<ShipComponent> components = Unit switch
+            {
+                CapitalShip ship => ship.GetComponents(),
+                Starfighter fighter => fighter.GetComponents(),
+                _ => Array.Empty<ShipComponent>(),
+            };
+            int installed = 0;
+            int working = 0;
+            int driveSlot = 0;
+            foreach (ShipComponent part in components)
+            {
+                if (part is not Hyperdrive drive)
+                    continue;
+                if (driveSlot++ == 0 ? drive.Rating == 0 : drive.Rating <= 0)
+                    continue;
+                installed++;
+                if (drive.IsOperational)
+                    working++;
+            }
+            return installed == 0 ? 0 : (double)working / installed;
         }
 
         /// <summary>
@@ -1155,41 +1087,6 @@ namespace Rebellion.Game.Combat
         {
             Hull = hull;
             Shields = shields;
-        }
-
-        /// <summary>
-        /// Gets stored damage at one drive position.
-        /// </summary>
-        /// <param name="index">The affected drive slot.</param>
-        /// <returns>The damage stored at that slot.</returns>
-        internal int GetDriveDamage(int index) => ComponentDamage.GetHyperdriveDamage(index);
-
-        /// <summary>
-        /// Stores damage at one drive position.
-        /// </summary>
-        /// <param name="index">The affected drive slot.</param>
-        /// <param name="damage">The new damage there.</param>
-        internal void SetDriveDamage(int index, int damage) =>
-            ComponentDamage.SetHyperdriveDamage(index, damage);
-
-        /// <summary>
-        /// Sets the damage recorded for a component system.
-        /// </summary>
-        /// <param name="system">The affected component.</param>
-        /// <param name="damage">The new damage level.</param>
-        internal void SetSystemDamage(TacticalShipSystem system, uint damage) =>
-            ComponentDamage.SetCombatDamage(system, unchecked((int)damage));
-
-        /// <summary>
-        /// Restores component damage and the exact damage to each installed drive.
-        /// </summary>
-        /// <param name="damage">Damage indexed by ship system.</param>
-        /// <param name="driveDamage">Damage indexed by installed hyperdrive slot.</param>
-        internal void RestoreComponentDamage(uint[] damage, int[] driveDamage)
-        {
-            ComponentDamage.HyperdriveDamage = driveDamage;
-            for (int system = 0; system < (int)TacticalShipSystem.Hyperdrive; system++)
-                SetSystemDamage((TacticalShipSystem)system, damage[system]);
         }
     }
 }

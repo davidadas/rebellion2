@@ -32,6 +32,35 @@ namespace Rebellion.Tests.Content
         }
 
         [Test]
+        public void Merge_HardpointGroupOverride_MatchesTheGroupByID()
+        {
+            const string baseline =
+                "<CapitalShip><Components><Hardpoints>"
+                + "<HardpointGroup GroupID='fore'><Hardpoint ComponentID='a'><FacingDegrees>0</FacingDegrees></Hardpoint></HardpointGroup>"
+                + "<HardpointGroup GroupID='aft'><Hardpoint ComponentID='b'><FacingDegrees>180</FacingDegrees></Hardpoint></HardpointGroup>"
+                + "</Hardpoints></Components></CapitalShip>";
+            const string overlay =
+                "<CapitalShip Inherit='true'><Components><Hardpoints>"
+                + "<HardpointGroup GroupID='aft'><Hardpoint ComponentID='b'><FacingDegrees>160</FacingDegrees></Hardpoint></HardpointGroup>"
+                + "</Hardpoints></Components></CapitalShip>";
+
+            XElement[] groups = XElement
+                .Parse(ContentXmlOverrides.Merge(baseline, overlay))
+                .Descendants("HardpointGroup")
+                .ToArray();
+
+            Assert.That(
+                groups.Select(group => (string)group.Attribute("GroupID")),
+                Is.EqualTo(new[] { "fore", "aft" })
+            );
+            Assert.AreEqual("0", (string)groups[0].Element("Hardpoint")?.Element("FacingDegrees"));
+            Assert.AreEqual(
+                "160",
+                (string)groups[1].Element("Hardpoint")?.Element("FacingDegrees")
+            );
+        }
+
+        [Test]
         public void Merge_IndependentScenarioRegistrations_KeepsBoth()
         {
             string baseline =

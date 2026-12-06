@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Util.Serialization;
 
 namespace Rebellion.Game.Units
@@ -15,11 +16,19 @@ namespace Rebellion.Game.Units
         public ShipSpriteDetail LowDetailSprites { get; set; }
         public float Scale { get; set; } = 1;
 
+        /// <summary>
+        /// Offsets the arrival and departure animation variant for this model.
+        /// </summary>
+        public int? HyperspaceVariantOffset { get; set; }
+
         public string BillboardImagePath { get; set; }
         public string ConstructionBillboardImagePath { get; set; }
-        public string BurningEffect { get; set; }
-        public string BreakupModelPath { get; set; }
-        public string DestructionEffect { get; set; }
+        public CombatEffect BurningEffect { get; set; }
+
+        [PersistableCollectionItem(Name = "Path")]
+        public List<string> BreakupModelPaths { get; set; }
+
+        public CombatEffect DestructionEffect { get; set; }
 
         /// <summary>
         /// Copies the authored model settings with the ship.
@@ -31,6 +40,9 @@ namespace Rebellion.Game.Units
             copy.HighDetailSprites = HighDetailSprites?.CreateCopy();
             copy.MediumDetailSprites = MediumDetailSprites?.CreateCopy();
             copy.LowDetailSprites = LowDetailSprites?.CreateCopy();
+            copy.BurningEffect = BurningEffect?.CreateCopy();
+            copy.BreakupModelPaths = BreakupModelPaths == null ? null : new(BreakupModelPaths);
+            copy.DestructionEffect = DestructionEffect?.CreateCopy();
             return copy;
         }
     }

@@ -709,7 +709,6 @@ namespace Rebellion.Game.Results
         public CapitalShip Ship { get; set; }
         public int HullBefore { get; set; }
         public int HullAfter { get; set; }
-        public CapitalShipSystemDamage SystemDamage { get; set; }
 
         public TacticalCombatOutcome.ComponentDamage[] ComponentDamage { get; set; }
     }

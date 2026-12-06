@@ -3,7 +3,6 @@ using System.Linq;
 using System.Xml;
 using NUnit.Framework;
 using Rebellion.Game.Results;
-using Rebellion.Game.Units;
 using Rebellion.Util.Serialization;
 
 namespace Rebellion.Tests.Game.Results
@@ -52,7 +51,6 @@ namespace Rebellion.Tests.Game.Results
             Assert.AreEqual("capital", restored.Fighters.Single().CarrierID);
             Assert.AreEqual(57, restored.Ships.Single().Hull);
             Assert.AreEqual(7, restored.Fighters.Single().SquadronSize);
-            Assert.AreEqual(4, restored.Ships.Single().SystemDamage.Engines);
             TacticalCombatOutcome.ComponentDamage component = restored
                 .Ships.Single()
                 .ComponentDamage.Single();
@@ -85,14 +83,6 @@ namespace Rebellion.Tests.Game.Results
                                 ComponentID = "turret-instance",
                                 CurrentHealth = 0.25,
                             },
-                        },
-                        SystemDamage = new CapitalShipSystemDamage
-                        {
-                            Shields = 1,
-                            Weapons = 2,
-                            TractorBeam = 3,
-                            Engines = 4,
-                            HyperdriveDamage = new[] { 5, 6 },
                         },
                     },
                 },

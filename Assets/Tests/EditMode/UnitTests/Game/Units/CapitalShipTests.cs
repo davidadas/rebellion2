@@ -47,49 +47,40 @@ namespace Rebellion.Tests.Game.Units
         [Test]
         public void SerializeAndDeserialize_DamagedCapitalShip_PreservesDamageAndHullRepairSchedule()
         {
-            _capitalShip.Hyperdrives = new Hyperdrive[]
+            _capitalShip.Hyperdrives = new[]
             {
-                new() { Rating = 2 },
-                new() { Rating = 4 },
+                new Hyperdrive
+                {
+                    ComponentID = "main",
+                    Rating = 2,
+                    CurrentHealth = 0,
+                },
+                new Hyperdrive { ComponentID = "backup", Rating = 4 },
             };
-            _capitalShip.SystemDamage = new CapitalShipSystemDamage
+            _capitalShip.SublightEngine = new SublightEngine
             {
-                Shields = 2,
-                Weapons = 3,
-                TractorBeam = 4,
-                Engines = 1,
-                HyperdriveDamage = new[] { 1, 1 },
+                ComponentID = "engine",
+                CurrentHealth = 75,
             };
             _capitalShip.NextRepairTick = 120;
             _capitalShip.RepairIntervalTicks = 30;
             string xml = SerializationHelper.Serialize(_capitalShip);
-            StringAssert.DoesNotContain("<RepairDueTick>", xml);
+            StringAssert.DoesNotContain("<SystemDamage>", xml);
             CapitalShip restored = SerializationHelper.Deserialize<CapitalShip>(xml);
             Assert.AreEqual(120, restored.NextRepairTick);
             Assert.AreEqual(30, restored.RepairIntervalTicks);
-            Assert.AreEqual(12, restored.SystemDamage.Total);
+            Assert.AreEqual(0, restored.Hyperdrives[0].CurrentHealth);
+            Assert.IsNull(restored.Hyperdrives[1].CurrentHealth);
+            Assert.AreEqual(75, restored.SublightEngine.CurrentHealth);
         }
 
         [Test]
-        public void SerializeAndDeserialize_LegacyShipWithoutSystemDamage_LoadsUndamagedSystems()
+        public void CreateCopy_DamagedEngine_OwnsIndependentHealth()
         {
-            string xml = SerializationHelper.Serialize(_capitalShip);
-            XmlDocument document = new();
-            document.LoadXml(xml);
-            XmlNode damage = document.DocumentElement.SelectSingleNode("SystemDamage");
-            Assert.IsNotNull(damage);
-            damage.ParentNode.RemoveChild(damage);
-            CapitalShip restored = SerializationHelper.Deserialize<CapitalShip>(document.OuterXml);
-            Assert.AreEqual(0, restored.SystemDamage.Total);
-        }
-
-        [Test]
-        public void CreateCopy_SystemDamage_OwnsIndependentDamageRecord()
-        {
-            _capitalShip.SystemDamage.Engines = 2;
+            _capitalShip.SublightEngine = new SublightEngine { CurrentHealth = 50 };
             CapitalShip copy = (CapitalShip)_capitalShip.CreateCopy();
-            copy.SystemDamage.Engines = 0;
-            Assert.AreEqual(2, _capitalShip.SystemDamage.Engines);
+            copy.SublightEngine.CurrentHealth = null;
+            Assert.AreEqual(50, _capitalShip.SublightEngine.CurrentHealth);
         }
 
         [Test]
@@ -97,16 +88,18 @@ namespace Rebellion.Tests.Game.Units
         {
             UnitFactory factory = TacticalTestData.CreateUnitFactory(TestConfig.Create());
             CapitalShip ship = factory.Create<CapitalShip>("ALCS008", "owner");
-            ship.SystemDamage.SetHyperdriveDamage(0, 1);
+            ship.Hyperdrives[0].CurrentHealth = 0;
             Assert.AreEqual(2, ship.GetOperationalHyperdrive());
         }
 
         [Test]
         public void GetOperationalHyperdrive_BothDrivesDamaged_ReturnsZero()
         {
-            _capitalShip.Hyperdrive = 1;
-            _capitalShip.SystemDamage.SetHyperdriveDamage(0, 1);
-            _capitalShip.SystemDamage.SetHyperdriveDamage(1, 1);
+            _capitalShip.Hyperdrives = new[]
+            {
+                new Hyperdrive { Rating = 1, CurrentHealth = 0 },
+                new Hyperdrive { Rating = 2, CurrentHealth = 0 },
+            };
             Assert.AreEqual(0, _capitalShip.GetOperationalHyperdrive());
         }
 
@@ -115,26 +108,23 @@ namespace Rebellion.Tests.Game.Units
         {
             const string xml =
                 @"<CapitalShip>
-  <SystemDamage><DriveDamage><Drive ComponentID=""backup"" Level=""1"" /></DriveDamage></SystemDamage>
   <Components>
     <Hyperdrive ComponentID=""main""><Rating>80</Rating></Hyperdrive>
-    <Hyperdrive ComponentID=""backup""><Rating>140</Rating></Hyperdrive>
+    <Hyperdrive ComponentID=""backup""><Rating>140</Rating><CurrentHealth>0</CurrentHealth></Hyperdrive>
   </Components>
 </CapitalShip>";
             CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(xml);
             ship.Hyperdrives = ship.Hyperdrives.Reverse().ToArray();
 
             XElement saved = XElement.Parse(SerializationHelper.Serialize(ship));
-            XElement damage = saved.Element("SystemDamage");
-            Assert.IsNull(damage.Element("HyperdriveDamage"));
-            XElement drive = damage.Element("DriveDamage").Elements("Drive").Single();
+            XElement drive = saved.Element("Components").Elements("Hyperdrive").First();
             Assert.AreEqual("backup", (string)drive.Attribute("ComponentID"));
-            Assert.AreEqual(1, (int)drive.Attribute("Level"));
+            Assert.AreEqual(0, (int)drive.Element("CurrentHealth"));
 
             CapitalShip restored = SerializationHelper.Deserialize<CapitalShip>(saved.ToString());
             Assert.AreEqual("backup", restored.Hyperdrives[0].ComponentID);
-            Assert.AreEqual(1, restored.SystemDamage.GetHyperdriveDamage(0));
-            Assert.AreEqual(0, restored.SystemDamage.GetHyperdriveDamage(1));
+            Assert.AreEqual(0, restored.Hyperdrives[0].CurrentHealth);
+            Assert.IsNull(restored.Hyperdrives[1].CurrentHealth);
             Assert.AreEqual(80, restored.GetOperationalHyperdrive());
         }
 
@@ -176,7 +166,7 @@ namespace Rebellion.Tests.Game.Units
                 null,
                 new Hyperdrive { Rating = 10 },
             };
-            _capitalShip.SystemDamage.SetHyperdriveDamage(0, 1);
+            _capitalShip.Hyperdrives[0].CurrentHealth = 0;
 
             CapitalShip restored = SerializationHelper.Deserialize<CapitalShip>(
                 SerializationHelper.Serialize(_capitalShip)
@@ -188,23 +178,6 @@ namespace Rebellion.Tests.Game.Units
         }
 
         [Test]
-        public void GetOperationalHyperdriveCount_TwoInstalledDrives_CountsWorkingDrives()
-        {
-            _capitalShip.Hyperdrives = new[]
-            {
-                new Hyperdrive { Rating = 4 },
-                new Hyperdrive { Rating = 8 },
-            };
-            Assert.AreEqual(2, _capitalShip.GetOperationalHyperdriveCount());
-            _capitalShip.SystemDamage.SetHyperdriveDamage(0, 1);
-
-            Assert.AreEqual(8, _capitalShip.GetOperationalHyperdrive());
-            Assert.AreEqual(1, _capitalShip.GetOperationalHyperdriveCount());
-            _capitalShip.SystemDamage.SetHyperdriveDamage(1, 1);
-            Assert.AreEqual(0, _capitalShip.GetOperationalHyperdriveCount());
-        }
-
-        [Test]
         public void GetOperationalHyperdrive_WithThreeDrives_UsesFirstWorkingDrive()
         {
             _capitalShip.Hyperdrives = new[]
@@ -213,12 +186,13 @@ namespace Rebellion.Tests.Game.Units
                 new Hyperdrive { Rating = 8 },
                 new Hyperdrive { Rating = 2 },
             };
-            _capitalShip.SystemDamage.HyperdriveDamage = new[] { 1, 1 };
+            _capitalShip.Hyperdrives[0].CurrentHealth = 0;
+            _capitalShip.Hyperdrives[1].CurrentHealth = 0;
 
             Assert.AreEqual(2, _capitalShip.GetOperationalHyperdrive());
 
             CapitalShip copy = (CapitalShip)_capitalShip.CreateCopy();
-            copy.SystemDamage.RepairComponent(1);
+            copy.Hyperdrives[1].CurrentHealth = null;
             copy.Hyperdrives[2].Rating = 3;
             Assert.AreEqual(8, copy.GetOperationalHyperdrive());
             Assert.AreEqual(2, _capitalShip.GetOperationalHyperdrive());
@@ -273,7 +247,9 @@ namespace Rebellion.Tests.Game.Units
   <Components>
     <SublightEngine ComponentID=""main-engine"">
       <ExhaustNozzles>
-        <Nozzle ModelNodePath=""Engines/Port"" Diameter=""0.75"" Effect=""BlueExhaust"" />
+        <Nozzle ModelNodePath=""Engines/Port"" Diameter=""0.75"">
+          <Effect><ModelPath>Pack/Models/BlueExhaust</ModelPath></Effect>
+        </Nozzle>
         <Nozzle ModelNodePath=""Engines/Starboard"" Diameter=""1.25"" />
       </ExhaustNozzles>
     </SublightEngine>
@@ -316,7 +292,7 @@ namespace Rebellion.Tests.Game.Units
                 new[] { 0.75f, 1.25f },
                 nozzles.Select(nozzle => nozzle.Diameter)
             );
-            Assert.AreEqual("BlueExhaust", nozzles[0].Effect);
+            Assert.AreEqual("Pack/Models/BlueExhaust", nozzles[0].Effect.ModelPath);
         }
 
         [Test]
@@ -934,7 +910,7 @@ namespace Rebellion.Tests.Game.Units
         }
 
         [Test]
-        public void SerializeAndCopy_AuthoredShipEquipment_PreservesGroupsBanksAndRoutes()
+        public void SerializeAndCopy_AuthoredComponents_PreserveGroupsBanksAndRoutes()
         {
             const string xml =
                 @"
@@ -1001,10 +977,10 @@ namespace Rebellion.Tests.Game.Units
             CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(xml);
             var copy = (CapitalShip)ship.CreateCopy();
             Hardpoint turret = copy.GetHardpoints()[0];
-            Assert.That(
-                copy.GetHardpoints().Select(mount => mount.GroupID),
-                Is.EqualTo(new[] { "battery", "battery", null })
-            );
+            var copiedGroup = (HardpointGroup)copy.Components.Hardpoints[0];
+            Assert.That(copiedGroup.GroupID, Is.EqualTo("battery"));
+            Assert.That(copiedGroup.Hardpoints, Has.Count.EqualTo(2));
+            Assert.That(copy.Components.Hardpoints[1], Is.TypeOf<Hardpoint>());
             Assert.That(turret.UsesTimedFire, Is.True);
             Assert.That(
                 turret.Banks.Select(bank => bank.BankID),

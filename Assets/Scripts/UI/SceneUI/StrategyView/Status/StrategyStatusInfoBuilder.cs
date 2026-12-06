@@ -686,7 +686,7 @@ internal sealed class StrategyStatusInfoBuilder
         info.Rows.Add(
             new StrategyStatusRow(
                 "Tractor Beam Power:",
-                ShipEquipment.GetTractorPower(capitalShip.GetComponents()).ToString()
+                capitalShip.Components.GetTractorPower().ToString()
             )
         );
         info.Rows.Add(

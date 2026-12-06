@@ -75,11 +75,6 @@ namespace Rebellion.Game.ShipComponents
             }
         }
 
-        /// <summary>
-        /// The group assigned by the ship's authored hardpoint layout. Null denotes a standalone mount.
-        /// </summary>
-        internal string GroupID { get; set; }
-
         internal bool UsesTimedFire =>
             Weapon?.RandomCooldownSeconds is { Min: not null } or { Max: not null }
             && Weapon?.WeaponType
@@ -172,7 +167,6 @@ namespace Rebellion.Game.ShipComponents
                 Targeting = Targeting?.CreateCopy(),
                 Muzzles = Muzzles == null ? null : new List<string>(Muzzles),
                 Banks = Banks?.ConvertAll(bank => bank.CreateCopy()),
-                GroupID = GroupID,
             };
             CopyComponentStateTo(copy);
             return copy;

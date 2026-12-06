@@ -166,8 +166,11 @@ internal static class ContentEditorInspectorLayout
             nameof(CapitalShip.TurnTimeSeconds) => field.MemberName == nameof(ShipTurnTime.Yaw),
             nameof(CapitalShip.MovementCollision) => field.ContainerType
                 == typeof(MovementCollisionCylinder),
-            nameof(CapitalShip.Model) => field.MemberName
-                is not (nameof(ShipModel.BurningEffect) or nameof(ShipModel.BreakupModelPath)),
+            nameof(CapitalShip.Model) => field
+                .XmlElement.AncestorsAndSelf()
+                .FirstOrDefault(node => node.Parent?.Name == nameof(CapitalShip.Model))
+                ?.Name.LocalName
+                is not (nameof(ShipModel.BurningEffect) or nameof(ShipModel.BreakupModelPaths)),
             "Components" => IsUsedShipComponentField(field),
             _ => true,
         };

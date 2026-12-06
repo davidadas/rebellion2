@@ -56,7 +56,19 @@ namespace Rebellion.Tests.Gameplay
                     .Sum(result => result.DamageValue);
                 Assert.AreEqual(damage.HullBefore - damage.HullAfter, totalDamage);
                 if (damage.HullAfter > 0)
+                {
                     Assert.Greater(damage.Ship.NextRepairTick, game.CurrentTick);
+                    foreach (
+                        var change in damage.ComponentDamage
+                            ?? Array.Empty<TacticalCombatOutcome.ComponentDamage>()
+                    )
+                    {
+                        ShipComponent part = damage
+                            .Ship.GetInstalledComponents()
+                            .Single(component => component.ComponentID == change.ComponentID);
+                        Assert.AreEqual(change.CurrentHealth, part.CurrentHealth ?? part.Health);
+                    }
+                }
             }
             CombatUnitSnapshot empireShipSnapshot = combatResult.AttackingUnits.Single(unit =>
                 unit.Unit.GetInstanceID() == empireShip.GetInstanceID()
@@ -872,8 +884,8 @@ namespace Rebellion.Tests.Gameplay
             Fleet allianceFleet = CreateFleet(game, "f2", "alliance", planet, 1, 100, 0);
             CapitalShip empireShip = empireFleet.GetChildren<CapitalShip>().Single();
             CapitalShip allianceShip = allianceFleet.GetChildren<CapitalShip>().Single();
-            empireShip.GetHardpoints().Clear();
-            allianceShip.GetHardpoints().Clear();
+            empireShip.Components.Hardpoints.Clear();
+            allianceShip.Components.Hardpoints.Clear();
             SpaceCombatCommands manager = MakeSpaceCombat(game);
 
             TryResolveCombat(manager, empireFleet, allianceFleet, out List<GameResult> results);
@@ -1015,7 +1027,7 @@ namespace Rebellion.Tests.Gameplay
             Fleet fleet = CreateFleet(game, "fleet", owner, planet, 1, 10000, 6, 0);
             CapitalShip ship = fleet.GetChildren<CapitalShip>().Single();
             ship.SublightSpeed = 6;
-            ship.GetHardpoints().Clear();
+            ship.Components.Hardpoints.Clear();
             ship.SetPrimaryWeapon(HardpointWeaponType.LaserCannon, new[] { 60, 60, 60, 60, 100 });
             Starfighter enemy = new Starfighter
             {
@@ -1908,8 +1920,8 @@ namespace Rebellion.Tests.Gameplay
 
             Fleet empireFleet = CreateFleet(game, "ef1", "empire", combatPlanet, 1, 100, 0);
             Fleet allianceFleet = CreateFleet(game, "af1", "alliance", combatPlanet, 1, 100, 0);
-            empireFleet.GetChildren<CapitalShip>()[0].GetHardpoints().Clear();
-            allianceFleet.GetChildren<CapitalShip>()[0].GetHardpoints().Clear();
+            empireFleet.GetChildren<CapitalShip>()[0].Components.Hardpoints.Clear();
+            allianceFleet.GetChildren<CapitalShip>()[0].Components.Hardpoints.Clear();
 
             SpaceCombatCommands manager = MakeSpaceCombat(game);
 
@@ -4342,8 +4354,8 @@ namespace Rebellion.Tests.Gameplay
                 CreatePendingEncounter();
             CapitalShip empireShip = empireFleet.GetChildren<CapitalShip>().Single();
             CapitalShip allianceShip = allianceFleet.GetChildren<CapitalShip>().Single();
-            empireShip.GetHardpoints().Clear();
-            allianceShip.GetHardpoints().Clear();
+            empireShip.Components.Hardpoints.Clear();
+            allianceShip.Components.Hardpoints.Clear();
             allianceShip.SetPrimaryWeapon(
                 HardpointWeaponType.Turbolaser,
                 new[] { 100, 0, 0, 0, 100 }

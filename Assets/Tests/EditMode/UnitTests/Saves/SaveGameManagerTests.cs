@@ -651,36 +651,39 @@ namespace Rebellion.Tests.Managers
             game.AttachNode(planet, sector);
             game.AttachNode(fleet, planet);
             game.AttachNode(ship, fleet);
-            ship.GetHardpoints()
-                .AddRange(
-                    new[]
+            ship.Components.Hardpoints.Add(
+                new HardpointGroup
+                {
+                    GroupID = "forward",
+                    Hardpoints =
                     {
                         new Hardpoint
                         {
                             ComponentID = "battery",
-                            GroupID = "forward",
                             Weapon = new() { WeaponType = HardpointWeaponType.LaserCannon },
                         },
-                        new Hardpoint
-                        {
-                            ComponentID = "turret",
-                            Weapon = new() { WeaponType = HardpointWeaponType.LaserCannon },
-                        },
-                    }
-                );
+                    },
+                }
+            );
+            ship.Components.Hardpoints.Add(
+                new Hardpoint
+                {
+                    ComponentID = "turret",
+                    Weapon = new() { WeaponType = HardpointWeaponType.LaserCannon },
+                }
+            );
             _saveGameManager.SaveGameData(game, _saveFileName);
             string path = _saveGameManager.GetSaveFilePath(_saveFileName);
             GameRoot restored = _saveGameManager.LoadGameData(_saveFileName);
             using GameSession session = TestGameData.CreateSession(restored);
-            var mounts = restored
+            ShipComponentCollection components = restored
                 .GetRegisteredSceneNodesByType<CapitalShip>()
                 .Single()
-                .GetHardpoints();
-            Assert.That(
-                mounts.Single(mount => mount.ComponentID == "battery").GroupID,
-                Is.EqualTo("forward")
-            );
-            Assert.That(mounts.Single(mount => mount.ComponentID == "turret").GroupID, Is.Null);
+                .Components;
+            var group = (HardpointGroup)components.Hardpoints[0];
+            Assert.That(group.GroupID, Is.EqualTo("forward"));
+            Assert.That(group.Hardpoints.Single().ComponentID, Is.EqualTo("battery"));
+            Assert.That(((Hardpoint)components.Hardpoints[1]).ComponentID, Is.EqualTo("turret"));
 
             _saveGameManager.SaveGameData(restored, _saveFileName);
             XElement layout = XDocument.Load(path).Descendants("Hardpoints").Single();

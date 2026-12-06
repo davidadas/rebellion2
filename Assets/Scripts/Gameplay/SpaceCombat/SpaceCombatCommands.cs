@@ -4,6 +4,7 @@ using System.Linq;
 using Rebellion.Game;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Results;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
 using Rebellion.Util.Logging;
@@ -1225,17 +1226,30 @@ namespace Rebellion.Gameplay
                 if (ship == null)
                     continue;
 
-                bool wasDamaged = ship.IsDamaged();
-                ship.CurrentHullStrength = damage.HullAfter;
-
-                events.Add(
-                    new GameObjectDamagedResult
+                bool wasDamaged = ShipRecoveryRules.HasRepairableDamage(ship);
+                if (damage.HullAfter > 0 && damage.ComponentDamage is { Length: > 0 } changes)
+                {
+                    var installed = ship.GetInstalledComponents()
+                        .Where(part => !string.IsNullOrEmpty(part.ComponentID))
+                        .ToDictionary(part => part.ComponentID, StringComparer.Ordinal);
+                    foreach (TacticalCombatOutcome.ComponentDamage change in changes)
                     {
-                        GameObject = ship,
-                        DamageValue = damage.HullBefore - damage.HullAfter,
-                        Tick = _game.CurrentTick,
+                        ShipComponent part = installed[change.ComponentID];
+                        part.CurrentHealth =
+                            change.CurrentHealth == part.Health ? null : change.CurrentHealth;
                     }
-                );
+                }
+
+                ship.CurrentHullStrength = damage.HullAfter;
+                if (damage.HullBefore > damage.HullAfter)
+                    events.Add(
+                        new GameObjectDamagedResult
+                        {
+                            GameObject = ship,
+                            DamageValue = damage.HullBefore - damage.HullAfter,
+                            Tick = _game.CurrentTick,
+                        }
+                    );
 
                 if (damage.HullAfter <= 0)
                 {
@@ -1268,7 +1282,7 @@ namespace Rebellion.Gameplay
                     );
                     GameLogger.Log($"Ship destroyed: {ship.GetDisplayName()}");
                 }
-                else if (!wasDamaged && ship.IsDamaged())
+                else if (!wasDamaged && ShipRecoveryRules.HasRepairableDamage(ship))
                 {
                     shipyardLocations ??= RecoveryLocationRules.BuildShipyardIndex(_game);
                     ship.ScheduleRepair(

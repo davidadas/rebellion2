@@ -27,13 +27,18 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void Resolve_ExistingWeaponDamage_ReducesFireAndExportsNewSystemDamage()
+        public void Resolve_ExistingWeaponDamage_ReducesFireAndExportsChangedComponentHealth()
         {
             CapitalShip attacker = CreateShip("attacker", 100, 100);
             CapitalShip target = CreatePassiveTarget("target", 1000);
             attacker.WeaponRecharge = 20;
-            attacker.SystemDamage.Weapons = 2;
-            target.SystemDamage.TractorBeam = 1;
+            foreach (Hardpoint mount in attacker.GetHardpoints())
+                mount.CurrentHealth = 50;
+
+            var tractor = new TractorBeam { ComponentID = "tractor", CurrentHealth = 75 };
+            target.Components.Items.Add(tractor);
+            var mountUnderFire = new Hardpoint { ComponentID = "turret" };
+            target.Components.Hardpoints.Add(mountUnderFire);
 
             SpaceCombatResult result = ResolveSingleStep(
                 CreateConfig(),
@@ -46,9 +51,16 @@ namespace Rebellion.Tests.Gameplay
 
             ShipDamageResult damage = result.ShipDamage.Single(item => item.Ship == target);
             Assert.That(damage.HullAfter, Is.GreaterThan(980).And.LessThan(1000));
-            Assert.AreEqual(1, damage.SystemDamage.TractorBeam);
-            Assert.AreEqual(1, damage.SystemDamage.Weapons);
-            Assert.AreEqual(0, target.SystemDamage.Weapons);
+            TacticalCombatOutcome.ComponentDamage change = damage.ComponentDamage.Single(part =>
+                part.ComponentID == "turret"
+            );
+            Assert.That(
+                damage.ComponentDamage.Any(part => part.ComponentID == "tractor"),
+                Is.False
+            );
+            Assert.AreEqual(75, change.CurrentHealth);
+            Assert.IsNull(mountUnderFire.CurrentHealth);
+            Assert.AreEqual(75, tractor.CurrentHealth);
         }
 
         [TestCase(false, 0, false)]

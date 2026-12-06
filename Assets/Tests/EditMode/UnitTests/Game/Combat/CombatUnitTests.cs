@@ -2,6 +2,7 @@ using System;
 using NUnit.Framework;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Results;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 
 namespace Rebellion.Tests.Game.Combat
@@ -17,19 +18,19 @@ namespace Rebellion.Tests.Game.Combat
                 InstanceID = "ship",
                 DisplayName = "Entry name",
                 CurrentHullStrength = 80,
-                SystemDamage = new CapitalShipSystemDamage { Engines = 1 },
+                SublightEngine = new SublightEngine { ComponentID = "engine", CurrentHealth = 75 },
             };
 
             CombatUnit combatant = CombatUnit.Create(source);
             CapitalShip battleShip = (CapitalShip)combatant.Unit;
             battleShip.DisplayName = "Battle name";
             battleShip.CurrentHullStrength = 20;
-            battleShip.SystemDamage.Engines = 3;
+            battleShip.SublightEngine.CurrentHealth = 25;
 
             Assert.AreEqual("ship", combatant.SourceUnitInstanceID);
             Assert.AreEqual("Entry name", source.DisplayName);
             Assert.AreEqual(80, source.CurrentHullStrength);
-            Assert.AreEqual(1, source.SystemDamage.Engines);
+            Assert.AreEqual(75, source.SublightEngine.CurrentHealth);
         }
 
         [Test]

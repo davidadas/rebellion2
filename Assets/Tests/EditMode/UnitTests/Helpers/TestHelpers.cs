@@ -551,25 +551,31 @@ public static class TestGameData
         TacticalWeaponArc arc
     )
     {
-        List<Hardpoint> mounts = ship.GetHardpoints();
-        WeaponData weaponData = mounts
-            .Find(item => item.BatteryArc == arc && item.Weapon?.WeaponType == weapon)
+        WeaponData weaponData = ship
+            .Components.EnumerateHardpoints()
+            .FirstOrDefault(item => item.BatteryArc == arc && item.Weapon?.WeaponType == weapon)
             ?.Weapon;
         if (weaponData == null)
         {
             weaponData = new WeaponData { BankID = "bank", WeaponType = weapon };
-            mounts.Add(
-                new Hardpoint
+            var mount = new Hardpoint { FacingDegrees = (int)arc * 90, Weapon = weaponData };
+            if (
+                weapon is HardpointWeaponType.TorpedoLauncher or HardpointWeaponType.MissileLauncher
+            )
+                ship.Components.Hardpoints.Add(mount);
+            else
+            {
+                string groupID = $"facing-{arc}";
+                HardpointGroup group = ship
+                    .Components.Hardpoints.OfType<HardpointGroup>()
+                    .FirstOrDefault(item => item.GroupID == groupID);
+                if (group == null)
                 {
-                    FacingDegrees = (int)arc * 90,
-                    GroupID = weapon
-                        is HardpointWeaponType.TorpedoLauncher
-                            or HardpointWeaponType.MissileLauncher
-                        ? null
-                        : $"facing-{arc}",
-                    Weapon = weaponData,
+                    group = new() { GroupID = groupID };
+                    ship.Components.Hardpoints.Add(group);
                 }
-            );
+                group.Hardpoints.Add(mount);
+            }
         }
 
         return weaponData;

@@ -351,7 +351,7 @@ public static class ContentXmlOverrides
             target.ReplaceNodes(source.Nodes().Select(CloneNode));
             return;
         }
-        bool isMountLayout = type == typeof(HardpointLayout);
+        bool isMountLayout = type == typeof(List<IHardpointEntry>);
         if (
             (isMountLayout || type == typeof(List<WeaponData>))
                 && (bool?)source.Attribute(_inherit) == false
@@ -485,13 +485,13 @@ public static class ContentXmlOverrides
         }
         Type type = ElementType(baseline);
         bool isWeaponCollection =
-            type == typeof(HardpointLayout) || type == typeof(List<WeaponData>);
+            type == typeof(List<IHardpointEntry>) || type == typeof(List<WeaponData>);
         bool replaceWeaponCollection =
             isWeaponCollection
             && (
                 (bool?)previous?.Attribute(_inherit) == false
                 || !HasSameItemOrder(baseline, edited)
-                || type == typeof(HardpointLayout)
+                || type == typeof(List<IHardpointEntry>)
                     && baseline
                         .Elements("HardpointGroup")
                         .Zip(edited.Elements("HardpointGroup"), HasSameItemOrder)
@@ -883,13 +883,13 @@ public static class ContentXmlOverrides
     {
         Type type = ElementType(element);
         bool isWeaponCollection =
-            type == typeof(HardpointLayout) || type == typeof(List<WeaponData>);
+            type == typeof(List<IHardpointEntry>) || type == typeof(List<WeaponData>);
         if (isWeaponCollection)
             return (bool?)element.Attribute(_inherit) == false;
         XElement[] children = element.Elements().ToArray();
         if (children.Length > 0 && children.All(child => Identity(child) != null))
             return false;
-        if (type == typeof(ShipEquipment))
+        if (type == typeof(ShipComponentCollection))
             return false;
         Type itemType = SerializationMetadata.GetCollectionItemType(type);
         if (itemType == typeof(MessageDefinition) && children.Length > 0)
@@ -926,7 +926,12 @@ public static class ContentXmlOverrides
         {
             Type item = SerializationMetadata.GetCollectionItemType(parent);
             if (item != null)
-                return item;
+                return item.IsAbstract || item.IsInterface
+                    ? SerializationMetadata
+                        .GetTypes(element.Name.LocalName)
+                        .SingleOrDefault(item.IsAssignableFrom)
+                        ?? item
+                    : item;
             Type member = SerializationMetadata.GetElementType(parent, element.Name.LocalName);
             if (member != null)
                 return member;

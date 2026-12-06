@@ -141,21 +141,9 @@ public sealed class GameDataCatalog
             ValidateEffectAssets(effect, $"Space combat effect '{effect.EffectID}'");
         }
         foreach (CapitalShip ship in CapitalShips)
-            ValidateShip(
-                ship.TypeID,
-                ship.Model,
-                ship.GetComponents(),
-                ship.GetHardpoints(),
-                ship.FlightPaths
-            );
+            ValidateShip(ship.TypeID, ship.Model, ship.Components, ship.FlightPaths);
         foreach (Starfighter fighter in Starfighters)
-            ValidateShip(
-                fighter.TypeID,
-                fighter.Model,
-                fighter.GetComponents(),
-                fighter.GetHardpoints(),
-                null
-            );
+            ValidateShip(fighter.TypeID, fighter.Model, fighter.Components, null);
 
         static void ValidateSoundPaths(List<string> paths, string location)
         {
@@ -186,8 +174,7 @@ public sealed class GameDataCatalog
         void ValidateShip(
             string typeID,
             ShipModel model,
-            IEnumerable<ShipComponent> components,
-            IEnumerable<Hardpoint> hardpoints,
+            ShipComponentCollection components,
             IEnumerable<FlightPath> paths
         )
         {
@@ -198,20 +185,32 @@ public sealed class GameDataCatalog
                         $"Ship '{typeID}' has an empty or repeated flight path name '{path.Name}'."
                     );
 
-            ValidateEffect(model?.BurningEffect, "model");
-            ValidateEffect(model?.DestructionEffect, "model");
+            ValidateEffectAssets(model?.BurningEffect, $"Ship '{typeID}' burning effect");
+            ValidateEffectAssets(model?.DestructionEffect, $"Ship '{typeID}' destruction effect");
+            if (model?.BreakupModelPaths?.Exists(string.IsNullOrWhiteSpace) == true)
+                throw new InvalidDataException(
+                    $"Ship '{typeID}' needs a path for every breakup model."
+                );
+
+            HashSet<string> groupIDs = new(StringComparer.Ordinal);
+            foreach (HardpointGroup group in components.Hardpoints.OfType<HardpointGroup>())
+                if (string.IsNullOrWhiteSpace(group.GroupID) || !groupIDs.Add(group.GroupID))
+                    throw new InvalidDataException(
+                        $"Ship '{typeID}' has an empty or repeated hardpoint GroupID '{group.GroupID}'."
+                    );
+
             HashSet<string> componentIDs = new(StringComparer.Ordinal);
-            foreach (
-                ShipComponent component in components.Concat(
-                    hardpoints ?? Enumerable.Empty<Hardpoint>()
-                )
-            )
+            foreach (ShipComponent component in components.EnumerateComponents())
                 ValidateComponent(component);
 
             void ValidateComponent(ShipComponent component)
             {
                 if (
-                    (component.Targetable || component.ComponentID != null)
+                    (
+                        component.Targetable
+                        || component.CurrentHealth.HasValue
+                        || component.ComponentID != null
+                    )
                     && (
                         string.IsNullOrWhiteSpace(component.ComponentID)
                         || !componentIDs.Add(component.ComponentID)
@@ -222,7 +221,20 @@ public sealed class GameDataCatalog
                     );
 
                 string componentName = component.ComponentID ?? component.GetType().Name;
-                ValidateEffect(component.DestructionEffect, componentName);
+                if (
+                    !double.IsFinite(component.Health)
+                    || component.Health < 0
+                    || component.CurrentHealth is double health
+                        && (!double.IsFinite(health) || health < 0 || health > component.Health)
+                )
+                    throw new InvalidDataException(
+                        $"Ship '{typeID}' component '{componentName}' has invalid health."
+                    );
+
+                ValidateEffectAssets(
+                    component.DestructionEffect,
+                    $"Ship '{typeID}' component '{componentName}' destruction effect"
+                );
                 switch (component)
                 {
                     case ShieldGenerator generator:
@@ -245,11 +257,18 @@ public sealed class GameDataCatalog
                                 $"Ship '{typeID}' shield '{componentName}' requires shared ratings or distinct, nonnegative directional ratings."
                             );
                         break;
-                    case SublightEngine { Thrust: { } thrust }
-                        when !float.IsFinite(thrust) || thrust < 0:
-                        throw new InvalidDataException(
-                            $"Ship '{typeID}' engine '{componentName}' has invalid thrust."
-                        );
+                    case SublightEngine engine:
+                        if (engine.Thrust is { } thrust && (!float.IsFinite(thrust) || thrust < 0))
+                            throw new InvalidDataException(
+                                $"Ship '{typeID}' engine '{componentName}' has invalid thrust."
+                            );
+                        if (engine.ExhaustNozzles != null)
+                            foreach (ExhaustNozzle nozzle in engine.ExhaustNozzles)
+                                ValidateEffectAssets(
+                                    nozzle.Effect,
+                                    $"Ship '{typeID}' engine '{componentName}' exhaust effect"
+                                );
+                        break;
                     case TractorBeam beam when beam.Power < 0 || beam.Range < 0:
                         throw new InvalidDataException(
                             $"Ship '{typeID}' tractor beam '{componentName}' requires nonnegative Power and Range."
@@ -257,9 +276,6 @@ public sealed class GameDataCatalog
                     case StarfighterBay bay:
                         ValidateRoutes(componentName, bay.LaunchPaths);
                         ValidateRoutes(componentName, bay.RecoveryPaths);
-                        if (bay.DockingPorts != null)
-                            foreach (DockingPort port in bay.DockingPorts)
-                                ValidateComponent(port);
                         break;
                     case DockingPort port:
                         if (string.IsNullOrWhiteSpace(port.ComponentID))
@@ -334,14 +350,6 @@ public sealed class GameDataCatalog
                             $"Ship '{typeID}' component '{componentName}' references unknown flight path '{route.PathName}'."
                         );
             }
-
-            void ValidateEffect(string effectID, string componentName)
-            {
-                if (!string.IsNullOrWhiteSpace(effectID) && !effectIDs.Contains(effectID))
-                    throw new InvalidDataException(
-                        $"Ship '{typeID}' component '{componentName}' references unknown effect '{effectID}'."
-                    );
-            }
         }
     }
 
@@ -360,7 +368,6 @@ public sealed class GameDataCatalog
                 continue;
 
             ship.Model ??= template.Model?.CreateCopy();
-            ship.HyperspaceStagger ??= template.HyperspaceStagger;
         }
     }
 
@@ -379,7 +386,6 @@ public sealed class GameDataCatalog
                 continue;
 
             fighter.Model ??= template.Model?.CreateCopy();
-            fighter.HyperspaceStagger ??= template.HyperspaceStagger;
         }
     }
 
