@@ -8,6 +8,7 @@ using Rebellion.Game.Combat;
 using Rebellion.Game.Results;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
+using Rebellion.SceneGraph;
 
 namespace Rebellion.Tests.Game.Combat
 {
@@ -145,6 +146,110 @@ namespace Rebellion.Tests.Game.Combat
             Assert.AreEqual("faction", cue.FactionInstanceID);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void GameRootSerialization_QueuedShots_KeepsBothBanksOnOneHardpoint(bool isFighter)
+        {
+            BaseSceneNode ship = isFighter
+                ? new Starfighter { CurrentSquadronSize = 1 }
+                : new CapitalShip();
+            ship.InstanceID = "ship";
+            ship.OwnerInstanceID = "faction";
+            ShipComponentCollection components = ship is Starfighter fighter
+                ? fighter.Components
+                : ((CapitalShip)ship).Components;
+            components.Hardpoints.Add(
+                new Hardpoint
+                {
+                    ComponentID = "turret",
+                    Banks = new()
+                    {
+                        new()
+                        {
+                            BankID = "short",
+                            WeaponType = HardpointWeaponType.LaserCannon,
+                            Projectile = new ProjectileData { Speed = 100 },
+                        },
+                        new()
+                        {
+                            BankID = "long",
+                            WeaponType = HardpointWeaponType.LaserCannon,
+                            Projectile = new ProjectileData { Speed = 500 },
+                        },
+                    },
+                }
+            );
+            ActiveBattle battle = CreateBattle();
+            battle.AddCombatant(ship);
+            battle.Resume = new ActiveBattle.ResumeState
+            {
+                Commands =
+                {
+                    new()
+                    {
+                        Kind = ActiveBattle.CommandKind.FireWeapon,
+                        SourceID = "ship",
+                        ComponentID = "turret",
+                        BankID = "short",
+                        Weapon = HardpointWeaponType.LaserCannon,
+                    },
+                    new()
+                    {
+                        Kind = ActiveBattle.CommandKind.Hit,
+                        SourceID = "ship",
+                        ComponentID = "turret",
+                        BankID = "long",
+                        Weapon = HardpointWeaponType.LaserCannon,
+                    },
+                    new() { Kind = ActiveBattle.CommandKind.Fire, SourceID = "ship" },
+                },
+            };
+            XElement xml = XElement.Parse(
+                SerializationHelper.Serialize(new GameRoot { ActiveBattle = battle })
+            );
+            XElement[] commands = xml.Descendants("Command").ToArray();
+            Assert.AreEqual("short", (string)commands[0].Element("BankID"));
+            Assert.AreEqual("long", (string)commands[1].Element("BankID"));
+            Assert.IsNull(commands[2].Element("BankID"));
+
+            ActiveBattle restored = SerializationHelper
+                .Deserialize<GameRoot>(xml.ToString())
+                .ActiveBattle;
+            BaseSceneNode restoredShip = restored.GetCombatant("ship").Unit;
+            Hardpoint mount = (
+                restoredShip is Starfighter squadron
+                    ? squadron.GetHardpoints()
+                    : ((CapitalShip)restoredShip).GetHardpoints()
+            ).Single();
+            CollectionAssert.AreEqual(
+                new[] { 100f, 500f },
+                restored
+                    .Resume.Commands.Take(2)
+                    .Select(command =>
+                        mount.Banks.Single(bank => bank.BankID == command.BankID).Projectile.Speed
+                    )
+            );
+
+            commands[0].Element("BankID").Remove();
+            commands[1].SetElementValue("BankID", "missing");
+            Exception missing = Assert.Catch(() =>
+                SerializationHelper.Deserialize<GameRoot>(xml.ToString())
+            );
+            Assert.That(
+                missing.GetBaseException(),
+                Is.TypeOf<InvalidDataException>().With.Message.Contains("bank ID")
+            );
+
+            commands[0].SetElementValue("BankID", "short");
+            Exception unknown = Assert.Catch(() =>
+                SerializationHelper.Deserialize<GameRoot>(xml.ToString())
+            );
+            Assert.That(
+                unknown.GetBaseException(),
+                Is.TypeOf<InvalidDataException>().With.Message.Contains("missing")
+            );
+        }
+
         [Test]
         public void GameRootSerialization_CarrierWithTwoBays_KeepsEachBaysQueueAndRoute()
         {
@@ -209,6 +314,11 @@ namespace Rebellion.Tests.Game.Combat
                                     Phase = ActiveBattle.RecoveryPhase.Approaching,
                                     HoldsReservation = true,
                                 },
+                                new()
+                                {
+                                    FighterID = "landed",
+                                    Phase = ActiveBattle.RecoveryPhase.LandingQueued,
+                                },
                             },
                         },
                     },
@@ -236,10 +346,12 @@ namespace Rebellion.Tests.Game.Combat
             Assert.AreEqual(18f, starboard.NextLaunch);
             Assert.That(starboard.LaunchQueue, Is.Empty);
             Assert.AreEqual("landed", starboard.Recovered.Single());
-            ActiveBattle.RecoveryState recovery = starboard.Recoveries.Single();
+            ActiveBattle.RecoveryState recovery = starboard.Recoveries[0];
             Assert.AreEqual("returning", recovery.FighterID);
             Assert.AreEqual(ActiveBattle.RecoveryPhase.Approaching, recovery.Phase);
             Assert.IsTrue(recovery.HoldsReservation);
+            Assert.AreEqual("landed", starboard.Recoveries[1].FighterID);
+            Assert.IsFalse(starboard.Recoveries[1].HoldsReservation);
 
             StarfighterBay[] bays = restoredShip.GetComponents().OfType<StarfighterBay>().ToArray();
             CollectionAssert.AreEqual(
@@ -295,6 +407,66 @@ namespace Rebellion.Tests.Game.Combat
             Assert.That(
                 error.GetBaseException(),
                 Is.TypeOf<InvalidDataException>().With.Message.Contains("bay ID")
+            );
+        }
+
+        [TestCase("<LaunchQueue><UnitID>docked</UnitID></LaunchQueue>", "assigned more than once")]
+        [TestCase("<Recovered><UnitID>docked</UnitID></Recovered>", "assigned more than once")]
+        [TestCase(
+            "<Recoveries><Recovery><FighterID>unknown</FighterID></Recovery></Recoveries>",
+            "unknown fighter"
+        )]
+        [TestCase("<LaunchQueue><UnitID>carrier</UnitID></LaunchQueue>", "unknown fighter")]
+        public void GameRootSerialization_InvalidFighterAssignment_RejectsTheSave(
+            string assignment,
+            string expectedError
+        )
+        {
+            ActiveBattle battle = CreateBattle();
+            CapitalShip carrier = new CapitalShip
+            {
+                InstanceID = "carrier",
+                OwnerInstanceID = "faction",
+            };
+            carrier.Components.Items.Add(new StarfighterBay { ComponentID = "port", Capacity = 2 });
+            carrier.Components.Items.Add(
+                new StarfighterBay { ComponentID = "starboard", Capacity = 2 }
+            );
+            battle.AddCombatant(carrier);
+            battle.AddCombatant(
+                new Starfighter
+                {
+                    InstanceID = "docked",
+                    OwnerInstanceID = "faction",
+                    CurrentSquadronSize = 1,
+                }
+            );
+            battle.Resume = new ActiveBattle.ResumeState
+            {
+                Carriers =
+                {
+                    new()
+                    {
+                        UnitID = "carrier",
+                        Bays =
+                        {
+                            new() { ComponentID = "port", LaunchQueue = { "docked" } },
+                            new() { ComponentID = "starboard" },
+                        },
+                    },
+                },
+            };
+            XElement xml = XElement.Parse(
+                SerializationHelper.Serialize(new GameRoot { ActiveBattle = battle })
+            );
+            xml.Descendants("Bay").Last().Add(XElement.Parse(assignment));
+
+            Exception error = Assert.Catch(() =>
+                SerializationHelper.Deserialize<GameRoot>(xml.ToString())
+            );
+            Assert.That(
+                error.GetBaseException(),
+                Is.TypeOf<InvalidDataException>().With.Message.Contains(expectedError)
             );
         }
 

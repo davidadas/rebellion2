@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Numerics;
 using Rebellion.Game.Messages;
 using Rebellion.Game.Results;
@@ -400,6 +401,7 @@ namespace Rebellion.Game.Combat
             public HardpointWeaponType Weapon { get; set; }
             public TacticalWeaponArc? FiringArc { get; set; }
             public string ComponentID { get; set; }
+            public string BankID { get; set; }
 
             [PersistableCollectionItem(Name = "ComponentID")]
             public string[] BatteryComponentIDs { get; set; }
@@ -592,15 +594,65 @@ namespace Rebellion.Game.Combat
         }
 
         /// <summary>
-        /// Verifies that each saved carrier bay refers to a distinct installed component.
+        /// Verifies saved bay assignments and the bank identities of mounted shots.
         /// </summary>
-        internal void ValidateCarrierStates()
+        internal void ValidateResumeState()
         {
-            if (Resume?.Carriers is not { Count: > 0 } carriers)
+            if (Resume == null)
+                return;
+
+            ValidateCarrierStates();
+            foreach (CommandState command in Resume.Commands)
+            {
+                if (
+                    command.Kind
+                    is not (CommandKind.Fire or CommandKind.FireWeapon or CommandKind.Hit)
+                )
+                    continue;
+                if (
+                    command.Kind != CommandKind.FireWeapon
+                    && command.ComponentID == null
+                    && command.BankID == null
+                )
+                    continue;
+
+                ShipComponentCollection components = GetCombatant(command.SourceID)?.Unit switch
+                {
+                    CapitalShip ship => ship.Components,
+                    Starfighter fighter => fighter.Components,
+                    _ => null,
+                };
+                if (
+                    components == null
+                    || string.IsNullOrWhiteSpace(command.ComponentID)
+                    || string.IsNullOrWhiteSpace(command.BankID)
+                )
+                    throw new InvalidDataException(
+                        $"Queued shot from '{command.SourceID}' requires a firing unit, hardpoint ID, and bank ID."
+                    );
+
+                Hardpoint mount = components
+                    .EnumerateHardpoints()
+                    .FirstOrDefault(candidate => candidate.ComponentID == command.ComponentID);
+                if (mount?.Banks?.Exists(bank => bank.BankID == command.BankID) != true)
+                    throw new InvalidDataException(
+                        $"Queued shot refers to unknown hardpoint '{command.ComponentID}' or bank '{command.BankID}' on '{command.SourceID}'."
+                    );
+            }
+        }
+
+        /// <summary>
+        /// Verifies that bay records refer to installed bays and each fighter has one assignment.
+        /// </summary>
+        private void ValidateCarrierStates()
+        {
+            if (Resume.Carriers.Count == 0)
                 return;
 
             HashSet<string> carrierIDs = new(StringComparer.Ordinal);
-            foreach (CarrierState carrier in carriers)
+            HashSet<string> fighterIDs = new(StringComparer.Ordinal);
+            HashSet<string> recoveryIDs = new(StringComparer.Ordinal);
+            foreach (CarrierState carrier in Resume.Carriers)
             {
                 if (
                     GetCombatant(carrier.UnitID)?.Unit is not CapitalShip ship
@@ -612,6 +664,7 @@ namespace Rebellion.Game.Combat
 
                 HashSet<string> bayIDs = new(StringComparer.Ordinal);
                 foreach (BayState bay in carrier.Bays)
+                {
                     if (
                         string.IsNullOrWhiteSpace(bay.ComponentID)
                         || !bayIDs.Add(bay.ComponentID)
@@ -622,6 +675,37 @@ namespace Rebellion.Game.Combat
                         throw new InvalidDataException(
                             $"Carrier '{carrier.UnitID}' has an empty, unknown, or repeated bay ID '{bay.ComponentID}'."
                         );
+
+                    foreach (string fighterID in bay.LaunchQueue)
+                        RegisterFighter(fighterID);
+                    foreach (string fighterID in bay.Recovered)
+                        RegisterFighter(fighterID);
+                    foreach (RecoveryState recovery in bay.Recoveries)
+                    {
+                        if (!recoveryIDs.Add(recovery.FighterID))
+                            throw new InvalidDataException(
+                                $"Battle state repeats the recovery assignment for fighter '{recovery.FighterID}'."
+                            );
+
+                        // The session keeps its recovery assignment after the squadron lands.
+                        if (
+                            recovery.HoldsReservation || !bay.Recovered.Contains(recovery.FighterID)
+                        )
+                            RegisterFighter(recovery.FighterID);
+                    }
+                }
+            }
+
+            void RegisterFighter(string fighterID)
+            {
+                if (GetCombatant(fighterID)?.Unit is not Starfighter)
+                    throw new InvalidDataException(
+                        $"Saved bay state refers to unknown fighter '{fighterID}'."
+                    );
+                if (!fighterIDs.Add(fighterID))
+                    throw new InvalidDataException(
+                        $"Fighter '{fighterID}' is assigned more than once in saved bay state."
+                    );
             }
         }
 

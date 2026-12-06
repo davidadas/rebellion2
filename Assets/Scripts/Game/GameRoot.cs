@@ -163,7 +163,7 @@ namespace Rebellion.Game
             get => _activeBattle;
             set
             {
-                value?.ValidateCarrierStates();
+                value?.ValidateResumeState();
                 _activeBattle = value;
             }
         }
