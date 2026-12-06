@@ -324,7 +324,7 @@ namespace Rebellion.Gameplay
             if (!force.CanWithdraw || force.Outcome != SpaceCombatResult.SideOutcome.Active)
                 return false;
             foreach (CapitalShipState ship in opponent.Ships)
-                if (ship.IsTargetable && ship.Ship.HasGravityWell)
+                if (ship.IsTargetable && ship.HasGravityWell)
                     return false;
             foreach (TacticalUnit unit in force.Units)
                 if (unit.IsTargetable && unit.CanWithdrawIndependently)
@@ -2010,10 +2010,13 @@ namespace Rebellion.Gameplay
         {
             internal readonly CapitalShip Ship;
             internal readonly int InitialHull;
+            internal readonly bool HasGravityWell;
             internal readonly List<StarfighterState> DockedFighters = new List<StarfighterState>();
             private readonly SpaceCombatDamageCalculator _damage;
             private readonly double _maximumHull;
             private readonly double _maximumShields;
+            private readonly int _baseShieldRechargeRate;
+            private readonly float _sublightSpeed;
             private readonly CombatForce _force;
             private readonly int _hostedUnitCount;
             private double _hull;
@@ -2024,12 +2027,12 @@ namespace Rebellion.Gameplay
             internal override double HullFraction => _hull / _maximumHull;
             internal override double ShieldRechargeRate =>
                 Math.Max(
-                    (float)(Math.Max(Ship.ShieldRechargeRate, 0) * _hull / _maximumHull)
-                        - Math.Max(Ship.ShieldRechargeRate, 0) * 0.25 * ShieldDamage,
+                    (float)(_baseShieldRechargeRate * _hull / _maximumHull)
+                        - _baseShieldRechargeRate * 0.25 * ShieldDamage,
                     0
                 );
             internal override double ShieldRechargeRatio =>
-                Ship.ShieldRechargeRate > 0 ? ShieldRechargeRate / Ship.ShieldRechargeRate : 0;
+                _baseShieldRechargeRate > 0 ? ShieldRechargeRate / _baseShieldRechargeRate : 0;
             internal override double WeaponRechargeRate =>
                 _damage.GetRechargeRate(HullFraction, WeaponDamage);
             internal override bool HasLasers => _damage.HasLasers;
@@ -2045,7 +2048,7 @@ namespace Rebellion.Gameplay
             internal override bool IsStarfighter => false;
             internal override double ClosingSpeed =>
                 Math.Max(
-                    (_force.CapitalCommandBonus + Ship.EffectiveSublightSpeed * (double)0.24f)
+                    (_force.CapitalCommandBonus + _sublightSpeed * (double)0.24f)
                         * (1 - EngineDamage * 0.25),
                     0
                 );
@@ -2072,6 +2075,9 @@ namespace Rebellion.Gameplay
                 _hull = InitialHull;
                 _maximumHull = Math.Max(ship.MaxHullStrength, 1);
                 _maximumShields = Math.Max(ship.MaxShieldStrength, 0);
+                _baseShieldRechargeRate = Math.Max(ship.ShieldRechargeRate, 0);
+                _sublightSpeed = ship.EffectiveSublightSpeed;
+                HasGravityWell = ship.HasGravityWell;
                 _shields = _maximumShields;
                 _force = force;
                 _hostedUnitCount = ship.GetChildren()
@@ -2154,6 +2160,7 @@ namespace Rebellion.Gameplay
             private readonly SpaceCombatDamageCalculator _damage;
             private readonly double _hullPerCraft;
             private readonly float _shieldRechargePerCraft;
+            private readonly float _sublightSpeed;
             private readonly double _commandBonus;
             private readonly double _attackRunSelectionThresholdMultiplier;
             private readonly double _attackRunTorpedoBudgetMultiplier;
@@ -2186,10 +2193,8 @@ namespace Rebellion.Gameplay
             internal override bool IsStarfighter => true;
             internal override double ClosingSpeed =>
                 Math.Max(
-                    (
-                        Math.Clamp(_commandBonus + 1, 1, 9)
-                        + Fighter.EffectiveSublightSpeed * (double)0.4f
-                    ) * (1 - EngineDamage * 0.25),
+                    (Math.Clamp(_commandBonus + 1, 1, 9) + _sublightSpeed * (double)0.4f)
+                        * (1 - EngineDamage * 0.25),
                     0
                 );
             internal override double ManeuverRate =>
@@ -2217,6 +2222,7 @@ namespace Rebellion.Gameplay
                 _hullPerCraft = (float)Math.Max(config.AutoResolveFighterHullPerCraft, 1);
                 _shieldRechargePerCraft = (float)
                     Math.Max(config.AutoResolveFighterShieldRechargePerCraft, 0);
+                _sublightSpeed = fighter.EffectiveSublightSpeed;
                 _hull = InitialSquadronSize * _hullPerCraft;
                 _shieldCapacity =
                     (double)Math.Max(fighter.ShieldStrength, 0)
