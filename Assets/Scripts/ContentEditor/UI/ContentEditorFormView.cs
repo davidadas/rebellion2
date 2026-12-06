@@ -1706,7 +1706,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         ContentPackEditorField sprites =
             selectedRecord.Kind == nameof(Starfighter)
                 ? selectedRecord.GetShipSpritePaths(
-                    ShipModelArtwork.DetailNames[selectedModelDetail]
+                    ShipModelArtwork.SpriteDetailNames[selectedModelDetail]
                 )
                 : null;
         int width = Mathf.FloorToInt(fieldScroll.ScrollArea.ViewportWidth);
@@ -1721,7 +1721,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         collectionDropdown.transform.SetAsLastSibling();
         collectionDropdown.ClearOptions();
         collectionDropdown.AddOptions(
-            ShipModelArtwork.DetailNames.Select(ContentPackEditorField.FormatName).ToList()
+            new List<string> { "High detail", "Medium detail", "Low detail" }
         );
         collectionDropdown.SetValueWithoutNotify(selectedModelDetail);
         collectionDropdown.RefreshShownValue();

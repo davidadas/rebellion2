@@ -2379,6 +2379,41 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.AreEqual("ModelPath", requested?.MemberName);
         }
 
+        [Test]
+        public void Render_FighterModel_UsesTheSelectedSpriteDetail()
+        {
+            ContentPackEditorRecord fighter = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.Kind == nameof(Starfighter));
+            XElement model = fighter.Element.Element(nameof(Starfighter.Model));
+            SelectRecord(fighter);
+            RenderSection(ContentEditorContentSections.ModelSection);
+            TMP_Dropdown detail = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(dropdown => dropdown.name == "CollectionSelection");
+            string[] members =
+            {
+                nameof(ShipModel.HighDetailSprites),
+                nameof(ShipModel.MediumDetailSprites),
+                nameof(ShipModel.LowDetailSprites),
+            };
+
+            for (int index = 0; index < members.Length; index++)
+            {
+                detail.value = index;
+                XElement paths = model
+                    .Element(members[index])
+                    ?.Element(nameof(ShipSpriteDetail.SpritePaths));
+                Assert.IsNotNull(paths, members[index]);
+                ContentPackEditorFieldView spriteField =
+                    view.GetComponentsInChildren<ContentEditorFieldView>()
+                        .Single(field =>
+                            field.Field?.MemberName == nameof(ShipSpriteDetail.SpritePaths)
+                        );
+                Assert.AreSame(paths, spriteField.Field.XmlElement);
+            }
+        }
+
         [UnityTest]
         public IEnumerator Render_ShipPreviewChangesDetail_LoadsTheNamedGlbScene()
         {

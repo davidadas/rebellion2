@@ -668,8 +668,8 @@ internal static class ContentPackEditorFieldMetadata
             return ContentPackEditorMediaType.Model;
         if (
             IsMapMarker(field)
-            || field.ContainerType == typeof(ShipModelDetail)
-                && field.MemberName == nameof(ShipModelDetail.SpritePaths)
+            || field.ContainerType == typeof(ShipSpriteDetail)
+                && field.MemberName == nameof(ShipSpriteDetail.SpritePaths)
         )
             return ContentPackEditorMediaType.Image;
 

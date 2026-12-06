@@ -121,8 +121,8 @@ public sealed class ContentPackEditorRecord
             Element.Element(nameof(CapitalShip.Model)) ?? new XElement(nameof(CapitalShip.Model));
         XElement detail = model.Element(level) ?? new XElement(level);
         XElement paths =
-            detail.Element(nameof(ShipModelDetail.SpritePaths))
-            ?? new XElement(nameof(ShipModelDetail.SpritePaths));
+            detail.Element(nameof(ShipSpriteDetail.SpritePaths))
+            ?? new XElement(nameof(ShipSpriteDetail.SpritePaths));
         return new ContentPackEditorField(
             this,
             paths,
@@ -140,7 +140,7 @@ public sealed class ContentPackEditorRecord
             itemNameOverride: "String",
             groupOverride: nameof(CapitalShip.Model),
             parentOverride: detail,
-            containerTypeOverride: typeof(ShipModelDetail)
+            containerTypeOverride: typeof(ShipSpriteDetail)
         );
     }
 

@@ -521,16 +521,16 @@ public sealed class ContentEditorModelPreview
     /// <param name="second">The requested preview artwork.</param>
     /// <returns>Whether the sprite lists agree at all three levels.</returns>
     private static bool SameSprites(ShipModel first, ShipModel second) =>
-        Paths(first?.HighDetail).SequenceEqual(Paths(second?.HighDetail))
-        && Paths(first?.MediumDetail).SequenceEqual(Paths(second?.MediumDetail))
-        && Paths(first?.LowDetail).SequenceEqual(Paths(second?.LowDetail));
+        Paths(first?.HighDetailSprites).SequenceEqual(Paths(second?.HighDetailSprites))
+        && Paths(first?.MediumDetailSprites).SequenceEqual(Paths(second?.MediumDetailSprites))
+        && Paths(first?.LowDetailSprites).SequenceEqual(Paths(second?.LowDetailSprites));
 
     /// <summary>
     /// Reads a detail level's ordered sprite paths.
     /// </summary>
     /// <param name="detail">The authored detail level.</param>
     /// <returns>The supplied paths, or an empty sequence.</returns>
-    private static IEnumerable<string> Paths(ShipModelDetail detail) =>
+    private static IEnumerable<string> Paths(ShipSpriteDetail detail) =>
         detail?.SpritePaths ?? Enumerable.Empty<string>();
 
     /// <summary>
