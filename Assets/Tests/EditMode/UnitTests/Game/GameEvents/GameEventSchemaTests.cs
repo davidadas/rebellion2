@@ -92,6 +92,30 @@ namespace Rebellion.Tests.Game.GameEvents
         }
 
         [Test]
+        public void Validate_DeprecatedMissionParticipantFields_AcceptsDocument()
+        {
+            const string xml =
+                @"
+<GameEvents>
+  <GameEvent>
+    <InstanceID>LEGACY_PARTICIPANTS</InstanceID>
+    <Triggers>
+      <MissionStarted>
+        <Participants Match=""All"">
+          <Units>
+            <Unit UnitInstanceID=""FIRST""/>
+            <Unit UnitInstanceID=""SECOND""/>
+          </Units>
+        </Participants>
+      </MissionStarted>
+    </Triggers>
+  </GameEvent>
+</GameEvents>";
+
+            Assert.DoesNotThrow(() => Validate(xml));
+        }
+
+        [Test]
         public void Validate_LegacyFixedDuelPair_AcceptsDocument()
         {
             const string xml =

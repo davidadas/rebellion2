@@ -59,10 +59,13 @@ namespace Rebellion.Tests.Game.Scripting
                 {
                     new MissionCompletedTrigger
                     {
-                        Participants = new List<GameSelector>
+                        Participants = new MissionParticipantFilter
                         {
-                            new SelectOfficers { InstanceID = "LUKE_SKYWALKER" },
-                            new SelectSpecialForces { OwnerFactionInstanceID = "FNALL1" },
+                            Selectors = new List<GameSelector>
+                            {
+                                new SelectOfficers { InstanceID = "LUKE_SKYWALKER" },
+                                new SelectSpecialForces { OwnerFactionInstanceID = "FNALL1" },
+                            },
                         },
                     },
                 },
@@ -73,11 +76,37 @@ namespace Rebellion.Tests.Game.Scripting
 
             MissionCompletedTrigger trigger = restored.Triggers.Single() as MissionCompletedTrigger;
             Assert.IsNotNull(trigger);
-            Assert.AreEqual("LUKE_SKYWALKER", ((SelectOfficers)trigger.Participants[0]).InstanceID);
+            Assert.AreEqual(
+                "LUKE_SKYWALKER",
+                ((SelectOfficers)trigger.Participants.Selectors[0]).InstanceID
+            );
             Assert.AreEqual(
                 "FNALL1",
-                ((SelectSpecialForces)trigger.Participants[1]).OwnerFactionInstanceID
+                ((SelectSpecialForces)trigger.Participants.Selectors[1]).OwnerFactionInstanceID
             );
+            StringAssert.DoesNotContain("Match=", xml);
+            StringAssert.DoesNotContain("<Units>", xml);
+        }
+
+        [Test]
+        public void Triggers_DeprecatedMissionParticipantFields_ReadWithoutBeingWritten()
+        {
+            const string xml =
+                @"<GameEvent><Triggers><MissionStarted><Participants Match=""All""><Units><Unit UnitInstanceID=""FIRST""/><Unit UnitInstanceID=""SECOND""/></Units></Participants></MissionStarted></Triggers></GameEvent>";
+
+            GameEvent restored = SerializationHelper.Deserialize<GameEvent>(xml);
+
+            MissionStartedTrigger trigger = restored.Triggers.Single() as MissionStartedTrigger;
+            Assert.IsNotNull(trigger);
+            Assert.AreEqual(ParticipantMatch.All, trigger.Participants.LegacyMatch);
+            CollectionAssert.AreEqual(
+                new[] { "FIRST", "SECOND" },
+                trigger.Participants.LegacyUnits.Select(unit => unit.UnitInstanceID)
+            );
+
+            string restoredXml = SerializationHelper.Serialize(restored);
+            StringAssert.DoesNotContain("Match=", restoredXml);
+            StringAssert.DoesNotContain("<Units>", restoredXml);
         }
     }
 }

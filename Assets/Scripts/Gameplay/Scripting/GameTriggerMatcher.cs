@@ -245,19 +245,39 @@ namespace Rebellion.Gameplay.Scripting
             && MatchesSource(definition.SourceEventInstanceID, advanced);
 
         /// <summary>
-        /// Checks whether a mission contains at least one participant selected by the authored
-        /// participant selectors.
+        /// Checks whether a mission satisfies the authored participant filter.
         /// </summary>
-        /// <param name="selectors">The authored participant selectors.</param>
+        /// <param name="definition">The authored participant filter.</param>
         /// <param name="participants">The mission's actual participants.</param>
         /// <param name="location">The mission location captured by the triggering result.</param>
         /// <returns>True when no filter is authored or at least one participant is selected.</returns>
         private static bool Matches(
-            IReadOnlyCollection<GameSelector> selectors,
+            MissionParticipantFilter definition,
             IReadOnlyCollection<IMissionParticipant> participants,
             Planet location
         )
         {
+            if (definition == null)
+                return true;
+
+            if (definition.LegacyUnits.Count > 0)
+            {
+                HashSet<string> participantIDs = (
+                    participants ?? Array.Empty<IMissionParticipant>()
+                )
+                    .Where(participant => participant != null)
+                    .Select(participant => participant.GetInstanceID())
+                    .ToHashSet(StringComparer.Ordinal);
+                return definition.LegacyMatch == ParticipantMatch.All
+                    ? definition.LegacyUnits.All(unit =>
+                        participantIDs.Contains(unit.UnitInstanceID)
+                    )
+                    : definition.LegacyUnits.Any(unit =>
+                        participantIDs.Contains(unit.UnitInstanceID)
+                    );
+            }
+
+            IReadOnlyCollection<GameSelector> selectors = definition.Selectors;
             if (selectors == null || selectors.Count == 0)
                 return true;
             return (participants ?? Array.Empty<IMissionParticipant>()).Any(participant =>
@@ -289,7 +309,6 @@ namespace Rebellion.Gameplay.Scripting
                 )
                 && (
                     definition.Participants == null
-                    || definition.Participants.Count == 0
                     || Matches(definition.Participants, completed.Participants, completed.Location)
                 );
         }
@@ -311,7 +330,6 @@ namespace Rebellion.Gameplay.Scripting
                 )
                 && (
                     definition.Participants == null
-                    || definition.Participants.Count == 0
                     || Matches(definition.Participants, started.Participants, started.Location)
                 );
         }

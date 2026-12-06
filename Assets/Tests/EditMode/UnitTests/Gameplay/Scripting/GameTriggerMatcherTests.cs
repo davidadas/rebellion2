@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using NUnit.Framework;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
+using Rebellion.Game.GameEvents;
 using Rebellion.Game.Missions;
 using Rebellion.Game.Results;
 using Rebellion.Game.Scripting;
@@ -79,9 +81,12 @@ namespace Rebellion.Tests.Gameplay.Scripting
             MissionStartedTrigger trigger = new MissionStartedTrigger
             {
                 MissionTypeID = DiplomacyMission.MissionTypeID,
-                Participants = new List<GameSelector>
+                Participants = new MissionParticipantFilter
                 {
-                    new SelectOfficers { InstanceID = officer.InstanceID },
+                    Selectors = new List<GameSelector>
+                    {
+                        new SelectOfficers { InstanceID = officer.InstanceID },
+                    },
                 },
             };
             MissionStartedResult result = new MissionStartedResult
@@ -105,9 +110,12 @@ namespace Rebellion.Tests.Gameplay.Scripting
             };
             MissionStartedTrigger trigger = new MissionStartedTrigger
             {
-                Participants = new List<GameSelector>
+                Participants = new MissionParticipantFilter
                 {
-                    new SelectSpecialForces { InstanceID = specialForces.InstanceID },
+                    Selectors = new List<GameSelector>
+                    {
+                        new SelectSpecialForces { InstanceID = specialForces.InstanceID },
+                    },
                 },
             };
             MissionStartedResult result = new MissionStartedResult
@@ -117,14 +125,36 @@ namespace Rebellion.Tests.Gameplay.Scripting
             };
 
             Assert.IsTrue(GameTriggerMatcher.Matches(trigger, result));
-            trigger.Participants[0] = new SelectSpecialForces
+            trigger.Participants.Selectors[0] = new SelectSpecialForces
             {
                 InstanceID = specialForces.InstanceID,
                 PlanetInstanceID = "planet",
             };
             Assert.IsTrue(GameTriggerMatcher.Matches(trigger, result));
-            trigger.Participants[0] = new SelectSpecialForces { InstanceID = "other" };
+            trigger.Participants.Selectors[0] = new SelectSpecialForces { InstanceID = "other" };
             Assert.IsFalse(GameTriggerMatcher.Matches(trigger, result));
+        }
+
+        [Test]
+        public void Matches_MissionStartedDeprecatedAllParticipantFilter_RequiresEveryParticipant()
+        {
+            const string xml =
+                @"<GameEvent><Triggers><MissionStarted><Participants Match=""All""><Units><Unit UnitInstanceID=""FIRST""/><Unit UnitInstanceID=""SECOND""/></Units></Participants></MissionStarted></Triggers></GameEvent>";
+            MissionStartedTrigger trigger = (
+                SerializationHelper.Deserialize<GameEvent>(xml).Triggers.Single()
+                as MissionStartedTrigger
+            );
+            MissionStartedResult result = new MissionStartedResult
+            {
+                Participants = new List<IMissionParticipant>
+                {
+                    new Officer { InstanceID = "FIRST" },
+                },
+            };
+
+            Assert.IsFalse(GameTriggerMatcher.Matches(trigger, result));
+            result.Participants.Add(new Officer { InstanceID = "SECOND" });
+            Assert.IsTrue(GameTriggerMatcher.Matches(trigger, result));
         }
 
         [Test]

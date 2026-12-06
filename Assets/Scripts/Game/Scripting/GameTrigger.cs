@@ -164,6 +164,39 @@ namespace Rebellion.Game.Scripting
     #region Mission
 
     /// <summary>
+    /// Determines how a legacy participant list qualifies a mission.
+    /// </summary>
+    public enum ParticipantMatch
+    {
+        Any,
+        All,
+    }
+
+    /// <summary>
+    /// Selects the participants that qualify a mission result.
+    /// </summary>
+    [PersistableObject(Name = "Participants")]
+    public sealed class MissionParticipantFilter
+    {
+        [PersistableIgnore]
+        [PersistableAttribute(Name = "LegacyMatch")]
+        [PersistableReadAlias("Match", Deprecated = true)]
+        private ParticipantMatch? _legacyMatch;
+
+        [PersistableIgnore]
+        [PersistableMember(Name = "LegacyUnits")]
+        [PersistableReadAlias("Units", Deprecated = true)]
+        private List<GameUnitReference> _legacyUnits = new List<GameUnitReference>();
+
+        [PersistableInlineCollection]
+        public List<GameSelector> Selectors { get; set; } = new List<GameSelector>();
+
+        internal ParticipantMatch LegacyMatch => _legacyMatch ?? ParticipantMatch.Any;
+
+        internal IReadOnlyList<GameUnitReference> LegacyUnits => _legacyUnits;
+    }
+
+    /// <summary>
     /// Activates when a completed mission satisfies the authored mission filters.
     /// </summary>
     [PersistableObject(Name = "MissionCompleted")]
@@ -181,8 +214,7 @@ namespace Rebellion.Game.Scripting
         [PersistableAttribute]
         public string SourceEventInstanceID { get; set; }
 
-        [PersistableMember(Name = "Participants")]
-        public List<GameSelector> Participants { get; set; } = new List<GameSelector>();
+        public MissionParticipantFilter Participants { get; set; }
     }
 
     /// <summary>
@@ -197,8 +229,7 @@ namespace Rebellion.Game.Scripting
         [PersistableAttribute]
         public string SourceEventInstanceID { get; set; }
 
-        [PersistableMember(Name = "Participants")]
-        public List<GameSelector> Participants { get; set; } = new List<GameSelector>();
+        public MissionParticipantFilter Participants { get; set; }
     }
 
     #endregion
