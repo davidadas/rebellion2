@@ -87,9 +87,13 @@ namespace Rebellion.Game.Combat
             [PersistableAttribute]
             public string ComponentID { get; set; }
 
+            [PersistableAttribute]
+            public string BankID { get; set; }
+
             internal TacticalWeaponArc Arc { get; set; }
             internal int HardpointIndex { get; set; }
             internal Hardpoint Mount { get; set; }
+            internal WeaponBank Bank { get; set; }
             public double ReadyAtMilliseconds { get; set; }
             public bool FiringBurst { get; set; }
         }
@@ -402,6 +406,7 @@ namespace Rebellion.Game.Combat
                 ),
             };
             components.AssignMissingComponentIDs();
+            components.AssignMissingBankIDs();
             _unit = (BaseSceneNode)sourceUnit.CreateCopy();
             _unit.InstanceID = sourceUnit.InstanceID;
             if (sourceUnit is Starfighter)
@@ -645,6 +650,7 @@ namespace Rebellion.Game.Combat
 
             if (_weaponTimers is { } saved)
             {
+                HashSet<(string ComponentID, string BankID)> identities = new();
                 foreach (WeaponTimer timer in saved)
                 {
                     (TacticalWeaponArc arc, int index) = GetHardpointLocation(timer.ComponentID);
@@ -653,34 +659,59 @@ namespace Rebellion.Game.Combat
                         throw new InvalidDataException(
                             $"Hardpoint '{timer.ComponentID}' on '{InstanceID}' has no scheduled firing group."
                         );
+                    WeaponBank bank = mount.Banks?.Find(candidate =>
+                        candidate.BankID == timer.BankID
+                    );
+                    if (
+                        string.IsNullOrWhiteSpace(timer.BankID)
+                        || bank == null
+                        || !identities.Add((timer.ComponentID, timer.BankID))
+                    )
+                        throw new InvalidDataException(
+                            $"Hardpoint '{timer.ComponentID}' on '{InstanceID}' has an empty, unknown, or repeated timer bank ID '{timer.BankID}'."
+                        );
                     timer.Arc = arc;
                     timer.HardpointIndex = index;
                     timer.Mount = mount;
+                    timer.Bank = bank;
                 }
                 _weaponTimersBound = true;
                 return saved;
             }
 
-            _weaponTimersBound = true;
+            List<WeaponTimer> timers = null;
             for (int arc = 0; arc < 4; arc++)
             {
                 IReadOnlyList<Hardpoint> hardpoints = GetHardpointsFacing((TacticalWeaponArc)arc);
                 for (int index = 0; index < hardpoints.Count; index++)
-                    if (hardpoints[index].UsesTimedFire || IsTimedGroupMember(hardpoints[index]))
+                {
+                    Hardpoint mount = hardpoints[index];
+                    if (
+                        mount.Banks is not { } banks
+                        || (!mount.UsesTimedFire && !IsTimedGroupMember(mount))
+                    )
+                        continue;
+
+                    foreach (WeaponBank bank in banks)
                     {
-                        _weaponTimers ??= new();
-                        _weaponTimers.Add(
+                        timers ??= new();
+                        timers.Add(
                             new()
                             {
-                                ComponentID = hardpoints[index].ComponentID,
+                                ComponentID = mount.ComponentID,
+                                BankID = bank.BankID,
                                 Arc = (TacticalWeaponArc)arc,
                                 HardpointIndex = index,
-                                Mount = hardpoints[index],
+                                Mount = mount,
+                                Bank = bank,
                             }
                         );
                     }
+                }
             }
-            return _weaponTimers is { } timers ? timers : Array.Empty<WeaponTimer>();
+            _weaponTimers = timers;
+            _weaponTimersBound = true;
+            return timers is not null ? timers : Array.Empty<WeaponTimer>();
         }
 
         /// <summary>

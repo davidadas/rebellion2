@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 using System.Xml.Linq;
 using NUnit.Framework;
@@ -260,6 +261,41 @@ namespace Rebellion.Tests.Game.Combat
             Assert.AreEqual(5, restoredShip.StarfighterCapacity);
             bays[1].CurrentHealth = 0;
             Assert.AreEqual(2, restoredShip.StarfighterCapacity);
+        }
+
+        [TestCase("port")]
+        [TestCase("missing")]
+        [TestCase(null)]
+        public void GameRootSerialization_InvalidBayReference_RejectsTheSave(string bayID)
+        {
+            ActiveBattle battle = CreateBattle();
+            CapitalShip carrier = new CapitalShip
+            {
+                InstanceID = "carrier",
+                OwnerInstanceID = "faction",
+                StarfighterBay = new StarfighterBay { ComponentID = "port", Capacity = 2 },
+            };
+            battle.AddCombatant(carrier);
+            battle.Resume = new ActiveBattle.ResumeState
+            {
+                Carriers =
+                {
+                    new() { UnitID = "carrier", Bays = { new() { ComponentID = "port" } } },
+                },
+            };
+            GameRoot game = new GameRoot { ActiveBattle = battle };
+            XElement xml = XElement.Parse(SerializationHelper.Serialize(game));
+            XElement invalidBay = new XElement("Bay");
+            invalidBay.SetAttributeValue("ComponentID", bayID);
+            xml.Descendants("Carrier").Single().Add(invalidBay);
+
+            Exception error = Assert.Catch(() =>
+                SerializationHelper.Deserialize<GameRoot>(xml.ToString())
+            );
+            Assert.That(
+                error.GetBaseException(),
+                Is.TypeOf<InvalidDataException>().With.Message.Contains("bay ID")
+            );
         }
 
         [Test]

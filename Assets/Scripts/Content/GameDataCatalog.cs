@@ -180,10 +180,16 @@ public sealed class GameDataCatalog
         {
             HashSet<string> routeNames = new(StringComparer.Ordinal);
             foreach (FlightPath path in paths ?? Enumerable.Empty<FlightPath>())
+            {
                 if (string.IsNullOrWhiteSpace(path.Name) || !routeNames.Add(path.Name))
                     throw new InvalidDataException(
                         $"Ship '{typeID}' has an empty or repeated flight path name '{path.Name}'."
                     );
+                if (path.Waypoints is not { Count: > 0 })
+                    throw new InvalidDataException(
+                        $"Ship '{typeID}' flight path '{path.Name}' needs a waypoint."
+                    );
+            }
 
             ValidateEffectAssets(model?.BurningEffect, $"Ship '{typeID}' burning effect");
             ValidateEffectAssets(model?.DestructionEffect, $"Ship '{typeID}' destruction effect");
@@ -221,7 +227,7 @@ public sealed class GameDataCatalog
                 string componentName = component.ComponentID;
                 if (
                     !double.IsFinite(component.Health)
-                    || component.Health < 0
+                    || component.Health <= 0
                     || component.CurrentHealth is double health
                         && (!double.IsFinite(health) || health < 0 || health > component.Health)
                 )
@@ -268,6 +274,17 @@ public sealed class GameDataCatalog
                             $"Ship '{typeID}' tractor beam '{componentName}' requires nonnegative Power and Range."
                         );
                     case StarfighterBay bay:
+                        if (bay.Capacity < 0)
+                            throw new InvalidDataException(
+                                $"Ship '{typeID}' bay '{componentName}' has a negative capacity."
+                            );
+                        if (
+                            bay.LaunchDelaySeconds is double delay
+                            && (!double.IsFinite(delay) || delay < 0)
+                        )
+                            throw new InvalidDataException(
+                                $"Ship '{typeID}' bay '{componentName}' needs a finite, nonnegative launch delay."
+                            );
                         ValidateRoutes(componentName, bay.LaunchPaths);
                         ValidateRoutes(componentName, bay.RecoveryPaths);
                         break;

@@ -63,14 +63,7 @@ namespace Rebellion.Game.ShipComponents
         /// </summary>
         internal WeaponBank FirstBank => Banks is { Count: > 0 } ? Banks[0] : null;
 
-        internal bool UsesTimedFire =>
-            FirstBank?.RandomCooldownSeconds is { Min: not null } or { Max: not null }
-            && FirstBank?.WeaponType
-                is HardpointWeaponType.LaserCannon
-                    or HardpointWeaponType.Turbolaser
-                    or HardpointWeaponType.IonCannon
-                    or HardpointWeaponType.MissileLauncher
-                    or HardpointWeaponType.TorpedoLauncher;
+        internal bool UsesTimedFire => Banks?.Exists(bank => bank?.UsesTimedFire == true) == true;
 
         /// <summary>
         /// The ship-relative battery selected by the mount's facing.
@@ -288,6 +281,15 @@ namespace Rebellion.Game.ShipComponents
         public int ShotsPerVolley { get; set; } = 1;
 
         public CooldownRange RandomCooldownSeconds { get; set; }
+
+        internal bool UsesTimedFire =>
+            RandomCooldownSeconds is { Min: not null } or { Max: not null }
+            && WeaponType
+                is HardpointWeaponType.LaserCannon
+                    or HardpointWeaponType.Turbolaser
+                    or HardpointWeaponType.IonCannon
+                    or HardpointWeaponType.MissileLauncher
+                    or HardpointWeaponType.TorpedoLauncher;
 
         /// <summary>
         /// The lower bound used by combat callers.

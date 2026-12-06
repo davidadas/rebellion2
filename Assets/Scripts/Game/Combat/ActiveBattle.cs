@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Numerics;
 using Rebellion.Game.Messages;
 using Rebellion.Game.Results;
@@ -589,6 +590,40 @@ namespace Rebellion.Game.Combat
                 if (string.Equals(combatant.InstanceID, instanceID, StringComparison.Ordinal))
                     return combatant;
             return null;
+        }
+
+        /// <summary>
+        /// Verifies that each saved carrier bay refers to a distinct installed component.
+        /// </summary>
+        internal void ValidateCarrierStates()
+        {
+            if (Resume?.Carriers is not { Count: > 0 } carriers)
+                return;
+
+            HashSet<string> carrierIDs = new(StringComparer.Ordinal);
+            foreach (CarrierState carrier in carriers)
+            {
+                if (
+                    GetCombatant(carrier.UnitID)?.Unit is not CapitalShip ship
+                    || !carrierIDs.Add(carrier.UnitID)
+                )
+                    throw new InvalidDataException(
+                        $"Battle state refers to an unknown or repeated carrier '{carrier.UnitID}'."
+                    );
+
+                HashSet<string> bayIDs = new(StringComparer.Ordinal);
+                foreach (BayState bay in carrier.Bays)
+                    if (
+                        string.IsNullOrWhiteSpace(bay.ComponentID)
+                        || !bayIDs.Add(bay.ComponentID)
+                        || !ship.Components.Items.Exists(component =>
+                            component is StarfighterBay && component.ComponentID == bay.ComponentID
+                        )
+                    )
+                        throw new InvalidDataException(
+                            $"Carrier '{carrier.UnitID}' has an empty, unknown, or repeated bay ID '{bay.ComponentID}'."
+                        );
+            }
         }
 
         internal enum CommandKind

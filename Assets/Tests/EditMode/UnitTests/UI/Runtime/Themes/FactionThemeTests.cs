@@ -10,8 +10,13 @@ namespace Rebellion.Tests.UI.Runtime.Themes
     [TestFixture]
     public class FactionThemeTests
     {
-        [Test]
-        public void GetCombatSounds_FighterSelection_UsesTheRequestedFactionTheme()
+        [TestCase("first-fleet", "Pack/first-selection")]
+        [TestCase("second-fleet", "Pack/second-selection")]
+        [TestCase("other-fleet", "Pack/default-selection")]
+        public void GetCombatSounds_FighterSelection_PrefersFactionAndFallsBackToNeutral(
+            string factionID,
+            string expectedPath
+        )
         {
             FactionThemes themes = FactionThemes.Read(
                 @"<FactionThemes>
@@ -27,25 +32,20 @@ namespace Rebellion.Tests.UI.Runtime.Themes
                         <Paths><Path>Pack/second-selection</Path></Paths>
                       </Cue></SoundEffects></SpaceCombat>
                     </FactionTheme>
+                    <FactionTheme>
+                      <FactionInstanceID>DEFAULT</FactionInstanceID>
+                      <SpaceCombat><SoundEffects>
+                        <Cue Name=""FighterSelection""><Paths><Path>Pack/default-selection</Path></Paths></Cue>
+                        <Cue Name=""SmallExplosion""><Paths><Path>Pack/explosion</Path></Paths></Cue>
+                      </SoundEffects></SpaceCombat>
+                    </FactionTheme>
                   </FactionThemes>"
             );
-            string cueName = nameof(TacticalCombatSound.FighterSelection);
-
-            Assert.AreEqual(
-                "Pack/first-selection",
-                themes
-                    .GetCombatSounds("first-fleet")
-                    .Single(cue => cue.Name == cueName)
-                    .Variants.Single()
-            );
-            Assert.AreEqual(
-                "Pack/second-selection",
-                themes
-                    .GetCombatSounds("second-fleet")
-                    .Single(cue => cue.Name == cueName)
-                    .Variants.Single()
-            );
-            Assert.That(themes.GetCombatSounds("other-fleet"), Is.Empty);
+            var cues = themes
+                .GetCombatSounds(factionID)
+                .ToDictionary(cue => cue.Name, cue => cue.Variants.Single());
+            Assert.AreEqual(expectedPath, cues[nameof(TacticalCombatSound.FighterSelection)]);
+            Assert.AreEqual("Pack/explosion", cues[nameof(TacticalCombatSound.SmallExplosion)]);
         }
 
         [Test]

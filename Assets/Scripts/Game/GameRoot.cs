@@ -153,17 +153,19 @@ namespace Rebellion.Game
             set => _gameSpeed = value;
         }
 
-        [PersistableMember(Name = nameof(ActiveBattle))]
         private ActiveBattle _activeBattle;
 
         /// <summary>
         /// Gets the independently persisted battle currently in progress.
         /// </summary>
-        [PersistableIgnore]
         public ActiveBattle ActiveBattle
         {
             get => _activeBattle;
-            set => _activeBattle = value;
+            set
+            {
+                value?.ValidateCarrierStates();
+                _activeBattle = value;
+            }
         }
 
         // Game events.

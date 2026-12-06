@@ -23,7 +23,7 @@ namespace Rebellion.Game.ShipComponents
 
         public bool Targetable { get; set; }
 
-        internal bool IsOperational => CurrentHealth is null or > 0;
+        internal bool IsOperational => (CurrentHealth ?? Health) > 0;
         internal bool NeedsRepair => CurrentHealth is { } currentHealth && currentHealth < Health;
 
         /// <summary>

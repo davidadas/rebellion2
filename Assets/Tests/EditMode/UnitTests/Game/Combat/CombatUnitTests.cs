@@ -1,4 +1,6 @@
 using System;
+using System.Linq;
+using System.Xml.Linq;
 using NUnit.Framework;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Results;
@@ -78,6 +80,70 @@ namespace Rebellion.Tests.Game.Combat
             );
 
             Assert.AreEqual(carrierID, loaded.CarrierID);
+        }
+
+        [TestCase("laser", "laser", true)]
+        [TestCase(null, "bank-1", false)]
+        public void GetWeaponTimers_MultipleBanks_RestoresEachTimerByBankID(
+            string firstBankID,
+            string expectedBankID,
+            bool firstBankHasCooldown
+        )
+        {
+            CapitalShip ship = new CapitalShip { InstanceID = "ship" };
+            ship.Components.Hardpoints.Add(
+                new Hardpoint
+                {
+                    ComponentID = "turret",
+                    Banks = new()
+                    {
+                        new WeaponBank
+                        {
+                            BankID = firstBankID,
+                            WeaponType = HardpointWeaponType.LaserCannon,
+                            RandomCooldownSeconds = firstBankHasCooldown
+                                ? new CooldownRange { Min = 2, Max = 3 }
+                                : null,
+                        },
+                        new WeaponBank
+                        {
+                            BankID = "ion",
+                            WeaponType = HardpointWeaponType.IonCannon,
+                            RandomCooldownSeconds = new CooldownRange { Min = 8, Max = 9 },
+                        },
+                    },
+                }
+            );
+            CombatUnit combatant = CombatUnit.Create(ship);
+            var timers = combatant.GetWeaponTimers();
+            Assert.AreEqual(2, timers.Count);
+            timers[0].ReadyAtMilliseconds = 123.25;
+            timers[0].FiringBurst = true;
+            timers[1].ReadyAtMilliseconds = 487.5;
+
+            XElement xml = XElement.Parse(SerializationHelper.Serialize(combatant));
+            XElement[] savedTimers = xml.Element("WeaponTimers").Elements().ToArray();
+            CollectionAssert.AreEqual(
+                new[] { expectedBankID, "ion" },
+                savedTimers.Select(timer => (string)timer.Attribute("BankID"))
+            );
+            Assert.That(
+                savedTimers.Select(timer => (string)timer.Attribute("ComponentID")),
+                Is.All.EqualTo("turret")
+            );
+            XElement[] banks = xml.Descendants("Banks").Single().Elements().ToArray();
+            banks[0].Remove();
+            banks[1].AddAfterSelf(banks[0]);
+
+            CombatUnit loaded = SerializationHelper.Deserialize<CombatUnit>(xml.ToString());
+            var loadedTimers = loaded.GetWeaponTimers().ToDictionary(timer => timer.BankID);
+            Hardpoint mount = ((CapitalShip)loaded.Unit).GetHardpoints().Single();
+            Assert.AreSame(mount.Banks[1], loadedTimers[expectedBankID].Bank);
+            Assert.AreEqual(123.25, loadedTimers[expectedBankID].ReadyAtMilliseconds);
+            Assert.IsTrue(loadedTimers[expectedBankID].FiringBurst);
+            Assert.AreSame(mount.Banks[0], loadedTimers["ion"].Bank);
+            Assert.AreEqual(487.5, loadedTimers["ion"].ReadyAtMilliseconds);
+            Assert.IsFalse(loadedTimers["ion"].FiringBurst);
         }
 
         [Test]

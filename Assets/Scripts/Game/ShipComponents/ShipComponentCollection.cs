@@ -123,17 +123,45 @@ namespace Rebellion.Game.ShipComponents
                 .Select(part => part.ComponentID)
                 .ToHashSet(StringComparer.Ordinal);
             for (int index = 0; index < parts.Length; index++)
+                if (string.IsNullOrWhiteSpace(parts[index].ComponentID))
+                    parts[index].ComponentID = ReserveID(usedIDs, "component", index + 1);
+        }
+
+        /// <summary>
+        /// Assigns keys to programmatically installed banks within each hardpoint.
+        /// </summary>
+        internal void AssignMissingBankIDs()
+        {
+            foreach (Hardpoint mount in EnumerateHardpoints())
             {
-                ShipComponent part = parts[index];
-                if (!string.IsNullOrWhiteSpace(part.ComponentID))
+                if (
+                    mount.Banks is not { } banks
+                    || !banks.Exists(bank => string.IsNullOrWhiteSpace(bank.BankID))
+                )
                     continue;
 
-                int suffix = index + 1;
-                string id;
-                do id = FormattableString.Invariant($"component-{suffix++}");
-                while (!usedIDs.Add(id));
-                part.ComponentID = id;
+                HashSet<string> usedIDs = banks
+                    .Select(bank => bank.BankID)
+                    .ToHashSet(StringComparer.Ordinal);
+                for (int index = 0; index < banks.Count; index++)
+                    if (string.IsNullOrWhiteSpace(banks[index].BankID))
+                        banks[index].BankID = ReserveID(usedIDs, "bank", index + 1);
             }
+        }
+
+        /// <summary>
+        /// Reserves an unused key within one ordered collection.
+        /// </summary>
+        /// <param name="usedIDs">The keys already assigned in the collection.</param>
+        /// <param name="prefix">The name used when generating the key.</param>
+        /// <param name="suffix">The initial number to try.</param>
+        /// <returns>The reserved key.</returns>
+        private static string ReserveID(HashSet<string> usedIDs, string prefix, int suffix)
+        {
+            string id;
+            do id = FormattableString.Invariant($"{prefix}-{suffix++}");
+            while (!usedIDs.Add(id));
+            return id;
         }
 
         /// <summary>

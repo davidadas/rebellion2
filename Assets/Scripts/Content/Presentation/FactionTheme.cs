@@ -279,16 +279,24 @@ public sealed class FactionArtworkDefaults
 public sealed class FactionThemes : List<FactionTheme>
 {
     /// <summary>
-    /// Gets shared sounds and any sounds supplied by the selected faction.
+    /// Gets the selected faction's sounds with shared defaults for missing cues.
     /// </summary>
     /// <param name="factionID">The faction's instance ID.</param>
     /// <returns>The shared and faction-specific sound cues.</returns>
-    internal IEnumerable<TacticalCombatCue> GetCombatSounds(string factionID) =>
-        this.Where(theme =>
-                theme.SpaceCombat != null
-                && (IsNeutral(theme.FactionInstanceID) || theme.FactionInstanceID == factionID)
-            )
-            .SelectMany(theme => theme.SpaceCombat.SoundEffects);
+    internal IEnumerable<TacticalCombatCue> GetCombatSounds(string factionID)
+    {
+        FactionThemeLibrary themes = new(this, requireDefault: false);
+        themes.TryGetTheme(null, out FactionTheme neutral);
+        themes.TryGetTheme(factionID, out FactionTheme faction);
+        IEnumerable<TacticalCombatCue> shared =
+            neutral?.SpaceCombat?.SoundEffects ?? Enumerable.Empty<TacticalCombatCue>();
+        if (faction == neutral || faction?.SpaceCombat?.SoundEffects is not { Count: > 0 } cues)
+            return shared;
+
+        HashSet<string> overriddenNames = cues.Select(cue => cue?.Name?.Trim())
+            .ToHashSet(StringComparer.Ordinal);
+        return shared.Where(cue => !overriddenNames.Contains(cue?.Name?.Trim())).Concat(cues);
+    }
 
     /// <summary>
     /// Gets the selected faction's voice lines.

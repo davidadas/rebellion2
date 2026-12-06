@@ -22,12 +22,28 @@ namespace Rebellion.Tests.Content
         )]
         [TestCase("<SublightEngine/>", "ComponentID")]
         [TestCase(
+            "<SublightEngine ComponentID='engine'><Health>0</Health></SublightEngine>",
+            "invalid health"
+        )]
+        [TestCase(
             "<Hyperdrive ComponentID='shared'/><SublightEngine ComponentID='shared'/>",
             "repeated ComponentID 'shared'"
         )]
         [TestCase(
             "<StarfighterBay ComponentID='ventral'><LaunchPaths><LaunchPath PathName='missing'/></LaunchPaths></StarfighterBay>",
             "unknown flight path 'missing'"
+        )]
+        [TestCase(
+            "<StarfighterBay ComponentID='ventral'><Capacity>-1</Capacity></StarfighterBay>",
+            "negative capacity"
+        )]
+        [TestCase(
+            "<StarfighterBay ComponentID='ventral'><LaunchDelaySeconds>-2</LaunchDelaySeconds></StarfighterBay>",
+            "nonnegative launch delay"
+        )]
+        [TestCase(
+            "<StarfighterBay ComponentID='ventral'><LaunchDelaySeconds>NaN</LaunchDelaySeconds></StarfighterBay>",
+            "finite, nonnegative launch delay"
         )]
         [TestCase(
             "<SublightEngine ComponentID='left'><DestructionEffect><DurationSeconds>1</DurationSeconds></DestructionEffect></SublightEngine>",
@@ -61,6 +77,21 @@ namespace Rebellion.Tests.Content
             );
             StringAssert.Contains("authored-ship", error.Message);
             StringAssert.Contains(expected, error.Message);
+        }
+
+        [Test]
+        public void Create_EmptyFlightPath_ReportsTheShipAndRoute()
+        {
+            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(
+                "<CapitalShip><TypeID>carrier</TypeID><FlightPaths><Path Name='empty'/></FlightPaths></CapitalShip>"
+            );
+
+            Assert.That(
+                () => TestGameData.Create(capitalShips: new[] { ship }),
+                Throws
+                    .TypeOf<InvalidDataException>()
+                    .With.Message.Contains("Ship 'carrier' flight path 'empty' needs a waypoint.")
+            );
         }
 
         [TestCase(false)]
