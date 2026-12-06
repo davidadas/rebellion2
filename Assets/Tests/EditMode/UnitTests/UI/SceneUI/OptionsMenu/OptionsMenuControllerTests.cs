@@ -321,16 +321,20 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             Assert.IsTrue(GetField<GameObject>(view, "_saveLoadPage").activeSelf);
         }
 
-        [TestCase(true, false)]
-        [TestCase(false, false)]
-        [TestCase(true, true)]
-        public void Open_MultiplePackReleases_RestoresSelectedReleaseMembership(
+        [TestCase(true, false, true)]
+        [TestCase(false, false, true)]
+        [TestCase(true, true, true)]
+        [TestCase(true, false, false)]
+        [TestCase(false, false, false)]
+        [TestCase(true, true, false)]
+        public void Open_SavedPackRelease_RestoresSelectedReleaseMembership(
             bool enabled,
-            bool retained
+            bool retained,
+            bool additionalRelease
         )
         {
             const string modID = "versioned-selection";
-            PrepareReleaseMembership(enabled, retained);
+            PrepareReleaseMembership(enabled, retained, additionalRelease);
 
             OptionsMenuView view = OpenAndRender(OptionsMenuTab.Mods);
 
@@ -340,6 +344,68 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
                 row.Trailing.GetComponentsInChildren<TMP_Text>().Select(label => label.text),
                 Does.Contain(enabled ? "ON" : "OFF")
             );
+        }
+
+        [Test]
+        public void HandleContentPackStep_BrowsingReleasesAndReturning_DoesNotCreateUnsavedChanges()
+        {
+            PrepareReleaseMembership(true);
+            string secondMod = _testModDirectoryPath + "-new";
+            try
+            {
+                var pack = _bootstrap.GetContentPack();
+                Directory.CreateDirectory(secondMod);
+                File.WriteAllText(
+                    Path.Combine(secondMod, "mod.xml"),
+                    $"<ContentModDefinition><ID>new-release-mod</ID><DisplayName>New release mod</DisplayName><Version>1.0.0</Version><BasePackID>{pack.Definition.ID}</BasePackID><BasePackVersion>9.0.0</BasePackVersion></ContentModDefinition>"
+                );
+                _bootstrap
+                    .GetUserSettingsManager()
+                    .Settings.Content.SetModLoadOrder(
+                        pack.Definition.ID,
+                        Array.Empty<string>(),
+                        Array.Empty<string>(),
+                        "9.0.0"
+                    );
+                _controller.Dispose();
+                _controller = CreateController(GetPrefab());
+                OptionsMenuView view = OpenAndRender(OptionsMenuTab.Mods);
+                TMP_Text caption = GetField<TextMeshProUGUI>(view, "_contentPackValueField");
+                string initial = caption.text;
+                Button next = GetField<Button>(view, "_contentPackNextButton");
+                int count = ContentPackLoader.DiscoverInstalledPacks(pack.ContentRootPath).Count;
+                for (
+                    int index = 0;
+                    index < count
+                        && !caption.text.StartsWith("Newer release", StringComparison.Ordinal);
+                    index++
+                )
+                {
+                    next.onClick.Invoke();
+                    _controller.RenderWindows();
+                }
+                Assert.That(caption.text, Does.StartWith("Newer release"));
+                for (int index = 0; index < count && caption.text != initial; index++)
+                {
+                    next.onClick.Invoke();
+                    _controller.RenderWindows();
+                }
+                Assert.That(caption.text, Is.EqualTo(initial));
+
+                GetField<Button[]>(view, "_tabButtons")[(int)OptionsMenuTab.Audio].onClick.Invoke();
+                _controller.RenderWindows();
+
+                Assert.That(GetField<GameObject>(view, "_audioPage").activeSelf, Is.True);
+                Assert.That(
+                    view.GetComponentInChildren<ConfirmationDialogView>(true).gameObject.activeSelf,
+                    Is.False
+                );
+            }
+            finally
+            {
+                if (Directory.Exists(secondMod))
+                    Directory.Delete(secondMod, true);
+            }
         }
 
         [TestCase(true, false)]
@@ -1767,7 +1833,12 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         /// </summary>
         /// <param name="enabled">Whether this release includes the installed add-on.</param>
         /// <param name="retained">Whether only an archived installation remains.</param>
-        private void PrepareReleaseMembership(bool enabled, bool retained = false)
+        /// <param name="additionalRelease">Whether another pack release is also installed.</param>
+        private void PrepareReleaseMembership(
+            bool enabled,
+            bool retained = false,
+            bool additionalRelease = true
+        )
         {
             ContentPack pack = _bootstrap.GetContentPack();
             const string modID = "versioned-selection";
@@ -1781,16 +1852,19 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
                 Path.Combine(_testModDirectoryPath, "pack.xml"),
                 $"<ContentPackage Type='Mod'><ID>{modID}</ID><Version>1.0.0</Version><DisplayName>Versioned selection</DisplayName><BasePackID>{pack.Definition.ID}</BasePackID><BasePackVersion>{pack.Definition.Version}</BasePackVersion></ContentPackage>"
             );
-            _testPackDirectoryPath = Path.Combine(
-                pack.ContentRootPath,
-                "Packs",
-                "newer-" + Guid.NewGuid().ToString("N")
-            );
-            Directory.CreateDirectory(_testPackDirectoryPath);
-            File.WriteAllText(
-                Path.Combine(_testPackDirectoryPath, "pack.xml"),
-                $"<ContentPack><ID>{pack.Definition.ID}</ID><Version>9.0.0</Version><DisplayName>Newer release</DisplayName></ContentPack>"
-            );
+            if (additionalRelease)
+            {
+                _testPackDirectoryPath = Path.Combine(
+                    pack.ContentRootPath,
+                    "Packs",
+                    "newer-" + Guid.NewGuid().ToString("N")
+                );
+                Directory.CreateDirectory(_testPackDirectoryPath);
+                File.WriteAllText(
+                    Path.Combine(_testPackDirectoryPath, "pack.xml"),
+                    $"<ContentPack><ID>{pack.Definition.ID}</ID><Version>9.0.0</Version><DisplayName>Newer release</DisplayName></ContentPack>"
+                );
+            }
             if (retained)
             {
                 string archive = Path.Combine(

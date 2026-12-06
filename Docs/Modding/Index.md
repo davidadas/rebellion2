@@ -175,13 +175,15 @@ removing a release required by another installed package. Its dependency error p
 to inspect that package. Uninstall the dependent package first if you want to remove its dependency.
 
 If a required game pack cannot be found, the editor searches recorded installations and the community
-catalog. **Install and continue** downloads a recorded source or a single matching candidate, verifies
-the required pack ID and content version before installing, and resumes opening the project. Other
-installed versions remain available. A community release number can differ from its content version;
-the downloaded pack definition determines whether it satisfies the requirement.
+catalog. When a recorded source provides the required content, **Install and continue** downloads that
+exact community release, verifies the required pack ID and content version before installing, and resumes
+opening the project. Other installed versions remain available.
 
-When several packages match, **Find required pack** opens focused results. Choose a package and release,
-then select **Install and continue**. You can also use **Import from file** for a local ZIP. ZIP imports
+For an unknown source, **Find required pack** opens focused results, including when only one listing
+matches. Choose a package and release, then select **Install and continue**. Community release numbers
+and content versions are independent; the editor does not infer one from the other. The downloaded pack
+definition determines whether the chosen release satisfies the requirement.
+You can also use **Import from file** for a local ZIP. ZIP imports
 resolve declared community dependencies using the cached catalog and recorded download sources.
 If those references are absent from the cache, installation refreshes the catalog once and retries.
 For a pack with an unversioned `BasePackID`, exact package dependencies also lock its native parent

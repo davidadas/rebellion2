@@ -316,7 +316,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 () => resumed = true
             );
             await WaitForIdleAsync();
-            ClickDialog("Install and continue");
+            ChooseRecoveryRelease("1.0.0");
             Assert.That(controller.IsBusy, Is.True);
 
             if (dispose)
@@ -356,7 +356,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 () => resumed = true
             );
             await WaitForIdleAsync();
-            ClickDialog("Install and continue");
+            ChooseRecoveryRelease("1.0.0");
             await WaitForIdleAsync();
             ClickDialog("Cancel");
 
@@ -598,6 +598,64 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [UnityTest]
+        public IEnumerator RecoverMissingPack_UnrecordedSource_KeepsNativeAndDistributionVersionsIndependent()
+        {
+            string root = Path.Combine(folder, "independent-versions", "Content");
+            TestPackFixture.Install(root);
+            ModPackageStore store = new(root, new ThunderstoreClient());
+            ThunderstorePackage older = CacheNativePack(
+                store,
+                "Example",
+                "example",
+                "1.0.7",
+                distributionVersion: "7.0.0"
+            );
+            ThunderstorePackage newer = CacheNativePack(
+                store,
+                "Example",
+                "example",
+                "1.0.8",
+                distributionVersion: "1.0.7"
+            );
+            older.versions = new[] { newer.Latest, older.Latest };
+            File.WriteAllText(
+                store.Catalog.CachePath,
+                "[" + UnityEngine.JsonUtility.ToJson(older) + "]"
+            );
+            yield return OpenCachedBrowse(root, store, cacheRelease: false);
+            bool resumed = false;
+
+            controller.RecoverMissingPack(
+                new ContentPackNotFoundException("example", "1.0.7", "Fixture"),
+                () => resumed = true
+            );
+            while (controller.IsBusy)
+                yield return null;
+
+            Assert.That(store.GetInstalled(), Is.Empty);
+            Assert.That(resumed, Is.False);
+            Assert.That(
+                view.GetComponentsInChildren<ActionDialogView>()
+                    .Where(dialog => dialog.name == "Confirmation")
+                    .SelectMany(dialog => dialog.GetComponentsInChildren<Button>())
+                    .Any(button =>
+                        button.GetComponentInChildren<TMP_Text>().text == "Install and continue"
+                    ),
+                Is.False
+            );
+            ChooseRecoveryRelease("7.0.0", older.full_name);
+            while (controller.IsBusy)
+                yield return null;
+
+            Assert.That(store.GetInstalled().Single().Version, Is.EqualTo("7.0.0"));
+            Assert.That(
+                store.GetInstalled().Single().Content.Single().Version,
+                Is.EqualTo("1.0.7")
+            );
+            Assert.That(resumed, Is.True);
+        }
+
+        [UnityTest]
         public IEnumerator RecoverMissingPack_NativeAndListingNamesDiffer_FindsDistinctiveName()
         {
             string root = Path.Combine(folder, "native-name", "Content");
@@ -622,7 +680,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
             while (controller.IsBusy)
                 yield return null;
-            ClickDialog("Install and continue");
+            ChooseRecoveryRelease("1.0.7", listing.full_name);
             while (controller.IsBusy)
                 yield return null;
 
@@ -689,7 +747,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [UnityTest]
-        public IEnumerator RecoverMissingPack_UnrecordedOlderVersion_PrefersTheMatchingRelease()
+        public IEnumerator RecoverMissingPack_UnrecordedOlderVersion_RequiresAnExplicitReleaseChoice()
         {
             string root = Path.Combine(folder, "recover-older", "Content");
             TestPackFixture.Install(root);
@@ -721,12 +779,8 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
             while (controller.IsBusy)
                 yield return null;
-            Assert.That(
-                view.GetComponentsInChildren<TMP_Text>()
-                    .Any(label => label.text.Contains("Duplicate 1.0.0")),
-                Is.True
-            );
-            ClickDialog("Install and continue");
+            Assert.That(store.GetInstalled(), Is.Empty);
+            ChooseRecoveryRelease("1.0.0");
             while (controller.IsBusy)
                 yield return null;
 
@@ -749,7 +803,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
             while (controller.IsBusy)
                 yield return null;
-            ClickDialog("Install and continue");
+            ChooseRecoveryRelease("1.0.0");
             while (controller.IsBusy)
                 yield return null;
 
@@ -805,7 +859,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
             while (controller.IsBusy)
                 yield return null;
-            ClickDialog("Install and continue");
+            ChooseRecoveryRelease("1.0.0");
             controller.Cancel();
             while (controller.IsBusy)
                 yield return null;
@@ -1347,6 +1401,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         /// <param name="version">The fixture release.</param>
         /// <param name="parent">The optional inherited pack ID.</param>
         /// <param name="parentVersion">The exact inherited release.</param>
+        /// <param name="distributionVersion">The independent community release version.</param>
         /// <returns>The downloadable release metadata corresponding to the cached archive.</returns>
         private static ThunderstorePackage CacheNativePack(
             ModPackageStore store,
@@ -1354,10 +1409,12 @@ namespace Rebellion.Tests.ContentEditor.UI
             string id,
             string version,
             string parent = null,
-            string parentVersion = null
+            string parentVersion = null,
+            string distributionVersion = null
         )
         {
-            string path = GetCachedArchivePath(store, "Fixture-" + name, version);
+            distributionVersion ??= version;
+            string path = GetCachedArchivePath(store, "Fixture-" + name, distributionVersion);
             using (ZipArchive archive = ZipFile.Open(path, ZipArchiveMode.Create))
             {
                 using (var writer = new StreamWriter(archive.CreateEntry("manifest.json").Open()))
@@ -1365,7 +1422,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                         "{\"name\":\""
                             + name
                             + "\",\"version_number\":\""
-                            + version
+                            + distributionVersion
                             + "\",\"dependencies\":[]}"
                     );
                 using var definition = new StreamWriter(archive.CreateEntry("pack.xml").Open());
@@ -1400,13 +1457,33 @@ namespace Rebellion.Tests.ContentEditor.UI
                 {
                     new ThunderstorePackageVersion
                     {
-                        version_number = version,
+                        version_number = distributionVersion,
                         file_size = new FileInfo(path).Length,
                         download_url = "https://thunderstore.io/fixture.zip",
                         dependencies = Array.Empty<string>(),
                     },
                 },
             };
+        }
+
+        /// <summary>
+        /// Chooses an unverified source and release explicitly through the recovery browser.
+        /// </summary>
+        /// <param name="version">The distribution release chosen by the user.</param>
+        /// <param name="packageID">The selected community listing.</param>
+        private void ChooseRecoveryRelease(string version, string packageID = "Fixture-Duplicate")
+        {
+            ClickDialog("Find required pack");
+            view.ModManager.SelectPackage(packageID);
+            TMP_Dropdown versions = view
+                .ModManager.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(dropdown => dropdown.name == "versions");
+            int index = versions.options.FindIndex(option => option.text == version);
+            Assert.That(index, Is.GreaterThanOrEqualTo(0));
+            versions.value = index;
+            view.ModManager.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "installButton")
+                .onClick.Invoke();
         }
 
         /// <summary>

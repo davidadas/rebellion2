@@ -16,11 +16,14 @@ namespace Rebellion.Tests.Managers
     [TestFixture]
     public sealed class UserSettingsManagerTests
     {
-        [TestCase("1.0.0", "old-only")]
-        [TestCase("2.0.0", "")]
+        [TestCase("1.0.0", "old-only", false)]
+        [TestCase("2.0.0", "", false)]
+        [TestCase("1.0.0", "old-only", true)]
+        [TestCase("2.0.0", "", true)]
         public void UpdateContentSelection_AddOnTargetsPackRelease_PreservesOnlyThatReleasesScenario(
             string version,
-            string expectedScenario
+            string expectedScenario,
+            bool legacyVersion
         )
         {
             string settings = Path.Combine(UserDataPaths.GameRoot, "user-settings.json");
@@ -72,7 +75,7 @@ namespace Rebellion.Tests.Managers
                 var preferences = new UserContentSettings
                 {
                     ActivePackID = pack.Definition.ID,
-                    ActivePackVersion = "1.0.0",
+                    ActivePackVersion = legacyVersion ? "" : "1.0.0",
                     ActiveScenarioID = "old-only",
                     HasModLoadOrderPreferences = true,
                 };
@@ -147,6 +150,99 @@ namespace Rebellion.Tests.Managers
                 if (Directory.Exists(directory))
                     Directory.Delete(directory, true);
             }
+        }
+
+        [TestCase(null)]
+        [TestCase("")]
+        public void UpdateContentSelection_ExistingModHasBlankVersion_UsesInstalledRelease(
+            string rememberedVersion
+        )
+        {
+            WithSettingsFile(path =>
+            {
+                string settings = Path.Combine(UserDataPaths.GameRoot, "user-settings.json");
+                string previous = File.Exists(settings) ? File.ReadAllText(settings) : null;
+                try
+                {
+                    string root = Path.Combine(Path.GetDirectoryName(path), "Content");
+                    ContentPack pack = TestPackFixture.Install(root);
+                    var preferences = new UserContentSettings
+                    {
+                        ActivePackID = pack.Definition.ID,
+                        ActivePackVersion = pack.Definition.Version,
+                    };
+                    preferences.SetModLoadOrder(
+                        pack.Definition.ID,
+                        new[] { "existing" },
+                        new[] { rememberedVersion },
+                        pack.Definition.Version
+                    );
+                    Directory.CreateDirectory(Path.GetDirectoryName(settings));
+                    File.WriteAllText(
+                        settings,
+                        JsonUtility.ToJson(new UserSettingsModel { Content = preferences })
+                    );
+                    foreach (string id in new[] { "existing", "new" })
+                    {
+                        string modRoot = Path.Combine(
+                            ContentFileResolver.ResolveModsRootPath(root),
+                            id
+                        );
+                        Directory.CreateDirectory(modRoot);
+                        File.WriteAllText(
+                            Path.Combine(modRoot, "mod.xml"),
+                            $"<ContentModDefinition><ID>{id}</ID><DisplayName>{id}</DisplayName><Version>1.0.0</Version><BasePackID>{pack.Definition.ID}</BasePackID><BasePackVersion>{pack.Definition.Version}</BasePackVersion></ContentModDefinition>"
+                        );
+                    }
+
+                    UserSettingsManager.UpdateContentSelection(
+                        root,
+                        null,
+                        null,
+                        new[]
+                        {
+                            new InstalledModContent
+                            {
+                                ID = "new",
+                                Version = "1.0.0",
+                                BasePackID = pack.Definition.ID,
+                                BasePackVersion = pack.Definition.Version,
+                            },
+                        },
+                        true
+                    );
+
+                    var saved = UserSettingsManager.ReadContentSelection();
+                    Assert.That(
+                        saved.GetModLoadOrder(pack.Definition.ID),
+                        Is.EqualTo(new[] { "existing", "new" })
+                    );
+                    Assert.That(
+                        saved.GetModVersions(pack.Definition.ID),
+                        Is.EqualTo(new[] { "1.0.0", "1.0.0" })
+                    );
+                    var recoveries = new List<string>();
+                    var loaded = ContentPackLoader.OpenActive(
+                        root,
+                        saved.ActivePackID,
+                        saved.ActiveScenarioID,
+                        saved.DisabledModIDs,
+                        saved.GetModLoadOrder,
+                        recoveries.Add,
+                        saved.GetModVersions,
+                        saved.GetPackVersion
+                    );
+                    Assert.That(recoveries, Is.Empty);
+                    Assert.That(loaded.FileResolver.Mods.Count, Is.EqualTo(2));
+                }
+                finally
+                {
+                    if (previous == null)
+                        File.Delete(settings);
+                    else
+                        File.WriteAllText(settings, previous);
+                }
+            });
         }
 
         [TestCase("2.0.0", false)]

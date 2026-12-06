@@ -25,7 +25,7 @@ public sealed class ModPackageStore
     private readonly string _modsRoot;
     private readonly string _stateRoot;
     private readonly IThunderstoreClient _client;
-    private string RegistryPath => Path.Combine(_stateRoot, "installed.json");
+    private string RegistryPath => ContentInstallationRegistry.GetPath(_contentRoot);
 
     public ThunderstoreCatalog Catalog { get; }
 
@@ -133,88 +133,20 @@ public sealed class ModPackageStore
         _contentRoot = Path.GetFullPath(contentRoot);
         _packsRoot = Path.Combine(_contentRoot, "Packs");
         _modsRoot = ContentFileResolver.ResolveModsRootPath(contentRoot);
-        _stateRoot = ResolveStateRoot(_modsRoot);
+        _stateRoot = ContentInstallationRegistry.GetStateRoot(_contentRoot);
         _client = client ?? throw new ArgumentNullException(nameof(client));
         Catalog = new ThunderstoreCatalog(_stateRoot, _client);
-    }
-
-    /// <summary>
-    /// Lists intact native releases retained by a completed manager transaction.
-    /// </summary>
-    /// <param name="contentRoot">The installation whose package history is needed.</param>
-    /// <returns>The folders available for exact-version loading.</returns>
-    internal static IEnumerable<string> GetRetainedReleaseFolders(string contentRoot)
-    {
-        string root = Path.Combine(
-            ResolveStateRoot(ContentFileResolver.ResolveModsRootPath(contentRoot)),
-            "retained"
-        );
-        return Directory.Exists(root)
-            ? Directory.EnumerateDirectories(root)
-            : Enumerable.Empty<string>();
-    }
-
-    /// <summary>
-    /// Gets the recorded parent releases for an installed pack whose authored manifest is unversioned.
-    /// </summary>
-    /// <param name="contentRoot">The shared installed content directory.</param>
-    /// <param name="id">The child pack's identifier.</param>
-    /// <param name="version">The child pack's release.</param>
-    /// <returns>The locked parents, or null before the installation has recorded them.</returns>
-    internal static IReadOnlyList<ContentPackDependency> GetPackDependencies(
-        string contentRoot,
-        string id,
-        string version
-    )
-    {
-        string path = Path.Combine(
-            ResolveStateRoot(ContentFileResolver.ResolveModsRootPath(contentRoot)),
-            "installed.json"
-        );
-        if (!File.Exists(path))
-            return null;
-        Registry registry = JsonUtility.FromJson<Registry>(AtomicTextFile.ReadAllText(path));
-        ValidatePackBindings(registry);
-        return registry
-            .PackBindings?.SingleOrDefault(binding =>
-                binding.ID == id && binding.Version == version
-            )
-            ?.Parents;
-    }
-
-    /// <summary>
-    /// Rejects unsupported or incomplete parent locks instead of changing a pack's resolved content.
-    /// </summary>
-    /// <param name="registry">The installation metadata being consumed.</param>
-    private static void ValidatePackBindings(Registry registry)
-    {
-        if (
-            registry == null
-            || registry.FormatVersion > 1
-            || registry.PackBindings?.Any(binding =>
-                string.IsNullOrEmpty(binding?.ID)
-                || string.IsNullOrEmpty(binding.Version)
-                || binding.Parents?.Any(parent =>
-                    string.IsNullOrEmpty(parent?.ID) || string.IsNullOrEmpty(parent.Version)
-                ) != false
-            ) == true
-            || registry
-                .PackBindings?.Select(binding => (binding.ID, binding.Version))
-                .Distinct()
-                .Count() != registry.PackBindings?.Length
-        )
-            throw new InvalidDataException(
-                "The mod manager's pack dependency records could not be read."
-            );
     }
 
     /// <summary>
     /// Records current parent choices before another installation or removal could change an implicit dependency.
     /// </summary>
     /// <param name="registry">The current distribution ownership and pack dependency records.</param>
-    private void PreservePackDependencies(Registry registry)
+    private void PreservePackDependencies(ContentInstallationRegistry registry)
     {
-        var bindings = new List<PackBinding>(registry.PackBindings ?? Array.Empty<PackBinding>());
+        var bindings = new List<ContentPackBinding>(
+            registry.PackBindings ?? Array.Empty<ContentPackBinding>()
+        );
         foreach (ContentPackDefinition pack in ContentPackLoader.DiscoverPackReleases(_contentRoot))
         {
             if (
@@ -231,7 +163,7 @@ public sealed class ModPackageStore
                     pack.Version
                 );
                 bindings.Add(
-                    new PackBinding
+                    new ContentPackBinding
                     {
                         ID = pack.ID,
                         Version = pack.Version,
@@ -270,14 +202,6 @@ public sealed class ModPackageStore
         registry.Revision = Guid.NewGuid().ToString("N");
         WriteRegistry(registry);
     }
-
-    /// <summary>
-    /// Locates the manager state beside the active Mods directory.
-    /// </summary>
-    /// <param name="modsRoot">The active Mods directory.</param>
-    /// <returns>The manager's state directory.</returns>
-    private static string ResolveStateRoot(string modsRoot) =>
-        Path.Combine(Directory.GetParent(modsRoot).FullName, ".mod-manager");
 
     /// <summary>
     /// Restores or completes an interrupted filesystem publication before presenting installed content.
@@ -494,7 +418,7 @@ public sealed class ModPackageStore
     )
     {
         using FileStream lease = AcquireLease();
-        Registry registry = ReadRegistry();
+        ContentInstallationRegistry registry = ReadRegistry();
         PreservePackDependencies(registry);
         List<(ThunderstorePackage Package, ThunderstorePackageVersion Version)> plan = BuildPlan(
             package,
@@ -561,7 +485,7 @@ public sealed class ModPackageStore
         List<InstalledModContent> Provided
     )> PreparePlanAsync(
         IEnumerable<(ThunderstorePackage Package, ThunderstorePackageVersion Version)> plan,
-        Registry registry,
+        ContentInstallationRegistry registry,
         string transaction,
         string reinstallRelease,
         Action<string, float> progress,
@@ -781,7 +705,7 @@ public sealed class ModPackageStore
     )
     {
         using FileStream lease = AcquireLease();
-        Registry registry = ReadRegistry();
+        ContentInstallationRegistry registry = ReadRegistry();
         PreservePackDependencies(registry);
         string transaction = CreateTransaction();
         try
@@ -900,7 +824,7 @@ public sealed class ModPackageStore
     )
     {
         using FileStream lease = AcquireLease();
-        Registry registry = ReadRegistry();
+        ContentInstallationRegistry registry = ReadRegistry();
         PreservePackDependencies(registry);
         IReadOnlyList<InstalledModPackage> installed = GetInstalled();
         InstalledModPackage current =
@@ -914,7 +838,7 @@ public sealed class ModPackageStore
         string transaction = CreateTransaction();
         try
         {
-            Registry replacement = new Registry
+            ContentInstallationRegistry replacement = new ContentInstallationRegistry
             {
                 PackBindings = registry.PackBindings,
                 Packages = registry
@@ -1249,7 +1173,7 @@ public sealed class ModPackageStore
     /// <param name="cancellationToken">The requested cancellation before publication.</param>
     /// <returns>The completion of the committed installation.</returns>
     private async Task CommitAsync(
-        Registry registry,
+        ContentInstallationRegistry registry,
         IEnumerable<(InstalledModPackage Receipt, string Payload)> prepared,
         IReadOnlyCollection<string> protectedIDs,
         string transaction,
@@ -1392,7 +1316,7 @@ public sealed class ModPackageStore
             packages.Select(item => item.Receipt.ReleaseID),
             StringComparer.Ordinal
         );
-        Registry replacement = new Registry
+        ContentInstallationRegistry replacement = new ContentInstallationRegistry
         {
             PackBindings = registry.PackBindings,
             Packages = registry
@@ -1455,7 +1379,7 @@ public sealed class ModPackageStore
     /// <param name="replacement">The prospective ownership registry.</param>
     /// <param name="prepared">The dependency-first staged package releases.</param>
     private void RecordPreparedPackDependencies(
-        Registry replacement,
+        ContentInstallationRegistry replacement,
         IReadOnlyList<(InstalledModPackage Receipt, string Payload)> prepared
     )
     {
@@ -1483,7 +1407,7 @@ public sealed class ModPackageStore
                     })
             )
             .ToArray();
-        var bindings = (replacement.PackBindings ?? Array.Empty<PackBinding>()).ToDictionary(
+        var bindings = (replacement.PackBindings ?? Array.Empty<ContentPackBinding>()).ToDictionary(
             binding => (binding.ID, binding.Version),
             binding => binding.Parents
         );
@@ -1570,7 +1494,7 @@ public sealed class ModPackageStore
         if (processed != packs.Length)
             throw new InvalidDataException("The prepared game packs contain an inheritance cycle.");
         replacement.PackBindings = bindings
-            .Select(binding => new PackBinding
+            .Select(binding => new ContentPackBinding
             {
                 ID = binding.Key.ID,
                 Version = binding.Key.Version,
@@ -1759,7 +1683,7 @@ public sealed class ModPackageStore
     /// <param name="retainPrevious">Whether removed content must remain available for manual recovery.</param>
     /// <param name="retainedReleases">Verified native releases needed for exact-version restoration.</param>
     private void PublishFolders(
-        Registry replacement,
+        ContentInstallationRegistry replacement,
         IEnumerable<(string Folder, string Source)> folders,
         string transaction,
         bool retainPrevious,
@@ -2267,7 +2191,9 @@ public sealed class ModPackageStore
                 );
                 IReadOnlyList<ContentPackDependency> parents = definition?.InheritedPacks;
                 if (parents is not { Count: > 0 })
-                    parents = GetPackDependencies(_contentRoot, dependent.ID, dependent.Version);
+                    parents = ContentInstallationRegistry
+                        .Read(_contentRoot)
+                        .GetPackDependencies(dependent.ID, dependent.Version);
                 ContentPackDependency requirement = parents?.FirstOrDefault(parent =>
                     parent.ID == content.ID
                 );
@@ -2323,14 +2249,9 @@ public sealed class ModPackageStore
     /// Reads the ownership registry without treating damaged metadata as an empty installation.
     /// </summary>
     /// <returns>The recorded packages.</returns>
-    private Registry ReadRegistry()
+    private ContentInstallationRegistry ReadRegistry()
     {
-        if (!File.Exists(RegistryPath))
-            return new Registry();
-        Registry registry = JsonUtility.FromJson<Registry>(
-            AtomicTextFile.ReadAllText(RegistryPath)
-        );
-        ValidatePackBindings(registry);
+        ContentInstallationRegistry registry = ContentInstallationRegistry.Read(_contentRoot);
         if (
             registry?.Packages == null
             || registry.FormatVersion > 1
@@ -2421,8 +2342,8 @@ public sealed class ModPackageStore
     /// Atomically publishes the complete ownership registry.
     /// </summary>
     /// <param name="registry">The successfully installed package set.</param>
-    private void WriteRegistry(Registry registry) =>
-        AtomicTextFile.WriteAllText(RegistryPath, JsonUtility.ToJson(registry, true));
+    private void WriteRegistry(ContentInstallationRegistry registry) =>
+        registry.Write(_contentRoot);
 
     /// <summary>
     /// Acquires the installation lease shared by game and editor processes.
@@ -2585,29 +2506,6 @@ public sealed class ModPackageStore
         Intact,
         Missing,
         Modified,
-    }
-
-    /// <summary>
-    /// Stores installed distribution metadata separately from authored game definitions.
-    /// </summary>
-    [Serializable]
-    private sealed class Registry
-    {
-        public int FormatVersion = 1;
-        public PackBinding[] PackBindings = Array.Empty<PackBinding>();
-        public string Revision = string.Empty;
-        public InstalledModPackage[] Packages = Array.Empty<InstalledModPackage>();
-    }
-
-    /// <summary>
-    /// Locks the resolved parent releases of an installed pack independently of its authored manifest.
-    /// </summary>
-    [Serializable]
-    private sealed class PackBinding
-    {
-        public string ID;
-        public string Version;
-        public ContentPackDependency[] Parents;
     }
 
     /// <summary>

@@ -279,16 +279,8 @@ internal sealed class ContentEditorModManagerController : IDisposable
             missing.PackID,
             out string query
         );
-        listing ??= candidates.Count == 1 ? candidates[0].Listing : null;
-        bool direct = listing != null;
-        string sourceVersion =
-            source?.Version
-            ?? listing
-                ?.versions.FirstOrDefault(version =>
-                    version.version_number == missing.RequiredVersion
-                )
-                ?.version_number
-            ?? listing?.Latest.version_number;
+        bool direct = source != null && listing != null;
+        string sourceVersion = source?.Version;
         string requirement =
             missing.PackID
             + (
@@ -332,6 +324,8 @@ internal sealed class ContentEditorModManagerController : IDisposable
                 {
                     view.SearchForDependency(query);
                     RenderRows(true);
+                    if (candidates.Count == 1)
+                        view.SelectPackage(candidates[0].ID);
                     RenderDetails();
                     view.SetStatus(
                         candidates.Count == 0
@@ -351,7 +345,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
                 Import();
             },
             direct
-                ? (source == null ? "Possible source: " : "Downloading ")
+                ? "Downloading "
                     + listing.name
                     + " "
                     + sourceVersion

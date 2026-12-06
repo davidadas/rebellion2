@@ -294,14 +294,25 @@ public static class ContentPackLoader
     {
         if (definition == null)
             throw new ArgumentNullException(nameof(definition));
+        IReadOnlyList<ContentPackDependency> inheritedPacks = definition.InheritedPacks;
+        if (
+            !string.IsNullOrWhiteSpace(definition.BasePackID)
+            && inheritedPacks is not { Count: > 0 }
+        )
+        {
+            var recorded = ContentInstallationRegistry
+                .Read(contentRootPath)
+                .GetPackDependencies(definition.ID, definition.Version);
+            if (recorded?.FirstOrDefault()?.ID == definition.BasePackID)
+                inheritedPacks = recorded;
+        }
         IReadOnlyList<string> inheritedRoots =
-            string.IsNullOrWhiteSpace(definition.BasePackID)
-            && definition.InheritedPacks is not { Count: > 0 }
+            string.IsNullOrWhiteSpace(definition.BasePackID) && inheritedPacks is not { Count: > 0 }
                 ? Array.Empty<string>()
                 : ResolvePackRoots(
                     contentRootPath,
                     definition.BasePackID,
-                    inheritedPacks: definition.InheritedPacks
+                    inheritedPacks: inheritedPacks
                 );
         foreach (string inheritedRoot in inheritedRoots)
         {
@@ -1645,16 +1656,6 @@ public static class ContentPackLoader
         IReadOnlyDictionary<string, string> requiredVersions = null
     )
     {
-        string packsRootPath = Path.Combine(Path.GetFullPath(contentRootPath), _packsDirectoryName);
-        if (
-            !Directory.Exists(packsRootPath)
-            && !Directory.Exists(ContentFileResolver.ResolveModsRootPath(contentRootPath))
-            && preparedRoots is not { Count: > 0 }
-        )
-            throw new DirectoryNotFoundException(
-                $"Game packs directory not found: {packsRootPath}"
-            );
-
         Dictionary<string, List<(string Root, ContentPackDefinition Definition)>> packs =
             new Dictionary<string, List<(string Root, ContentPackDefinition Definition)>>(
                 StringComparer.Ordinal
@@ -1786,7 +1787,7 @@ public static class ContentPackLoader
             }
             roots.Add(currentPack.Root);
             IReadOnlyList<ContentPackDependency> parentPins = currentPack.Definition.InheritedPacks;
-            if (parentPins is not { Count: > 0 })
+            if (parentPins is not { Count: > 0 } && inheritedPacks is not { Count: > 0 })
                 parentPins =
                     parentBindings != null
                     && parentBindings.TryGetValue(
@@ -1794,11 +1795,12 @@ public static class ContentPackLoader
                         out var preparedParents
                     )
                         ? preparedParents
-                        : ModPackageStore.GetPackDependencies(
-                            contentRootPath,
-                            currentPack.Definition.ID,
-                            currentPack.Definition.Version
-                        );
+                        : ContentInstallationRegistry
+                            .Read(contentRootPath)
+                            .GetPackDependencies(
+                                currentPack.Definition.ID,
+                                currentPack.Definition.Version
+                            );
             if (parentPins is { Count: > 0 })
             {
                 if (inheritedPacks is not { Count: > 0 })
@@ -1923,7 +1925,7 @@ public static class ContentPackLoader
             IEnumerable<string> archives in new[]
             {
                 ContentFileResolver.GetArchivedPackageFolders(contentRootPath),
-                ModPackageStore.GetRetainedReleaseFolders(contentRootPath),
+                ContentInstallationRegistry.GetRetainedReleaseFolders(contentRootPath),
             }
         )
         {

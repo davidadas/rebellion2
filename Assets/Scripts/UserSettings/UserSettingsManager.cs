@@ -444,7 +444,7 @@ public sealed class UserSettingsManager
         if (enabled && selection.ActivePackID == packID)
         {
             string nextVersion = packVersion ?? string.Empty;
-            if (selection.ActivePackVersion != nextVersion)
+            if ((selection.GetPackVersion(packID) ?? string.Empty) != nextVersion)
                 selection.ActiveScenarioID = string.Empty;
             selection.ActivePackVersion = nextVersion;
         }
@@ -472,7 +472,7 @@ public sealed class UserSettingsManager
                 versions[mod.ID] = mod.Version;
         string[] requestedVersions = requested
             .Select(id =>
-                versions.TryGetValue(id, out string version)
+                versions.TryGetValue(id, out string version) && !string.IsNullOrEmpty(version)
                     ? version
                     : installed.AvailableMods.FirstOrDefault(mod => mod.ID == id)?.Version
             )

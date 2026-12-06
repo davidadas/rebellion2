@@ -5,6 +5,56 @@ namespace Rebellion.Tests.UserSettings
     [TestFixture]
     public sealed class UserContentSettingsTests
     {
+        [TestCase("1.0.7", "other")]
+        [TestCase("1.0.8", "fotg")]
+        public void GetDisabledModsForPack_SavedRelease_OverridesConflictingGlobalFlags(
+            string version,
+            string disabled
+        )
+        {
+            UserContentSettings settings = new() { DisabledModIDs = new[] { "fotg", "unrelated" } };
+            settings.SetModLoadOrder("anniversary", new[] { "fotg" }, new[] { "1.0.0" }, "1.0.7");
+            settings.SetModLoadOrder("anniversary", new[] { "other" }, new[] { "1.0.0" }, "1.0.8");
+
+            var result = settings.GetDisabledModsForPack(
+                "anniversary",
+                version,
+                new[] { "fotg", "other", "new" }
+            );
+
+            Assert.That(result, Is.EquivalentTo(new[] { disabled, "new" }));
+            Assert.That(settings.DisabledModIDs, Is.EqualTo(new[] { "fotg", "unrelated" }));
+        }
+
+        [Test]
+        public void GetDisabledModsForPack_LegacySelection_UsesOnlyCompatibleGlobalFlags()
+        {
+            UserContentSettings settings = new()
+            {
+                DisabledModIDs = new[] { "disabled", "unrelated" },
+            };
+
+            var result = settings.GetDisabledModsForPack(
+                "pack",
+                "1.0.0",
+                new[] { "enabled", "disabled", "disabled" }
+            );
+
+            Assert.That(result, Is.EqualTo(new[] { "disabled" }));
+        }
+
+        [Test]
+        public void GetDisabledModsForPack_EmptySavedSelection_LeavesNewlyInstalledModsDisabled()
+        {
+            UserContentSettings settings = new();
+            settings.SetModLoadOrder("pack", System.Array.Empty<string>(), packVersion: "1.0.0");
+
+            Assert.That(
+                settings.GetDisabledModsForPack("pack", "1.0.0", new[] { "new" }),
+                Is.EqualTo(new[] { "new" })
+            );
+        }
+
         [Test]
         public void SetModLoadOrder_DifferentPackReleases_PreservesIndependentSelections()
         {

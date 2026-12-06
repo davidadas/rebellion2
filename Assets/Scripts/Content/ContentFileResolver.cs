@@ -870,7 +870,7 @@ public sealed class ContentFileResolver
         var archived = GetArchivedPackageFolders(contentRootPath)
             .Select(path => (Path: path, Managed: false))
             .Concat(
-                ModPackageStore
+                ContentInstallationRegistry
                     .GetRetainedReleaseFolders(contentRootPath)
                     .Select(path => (Path: path, Managed: true))
             );

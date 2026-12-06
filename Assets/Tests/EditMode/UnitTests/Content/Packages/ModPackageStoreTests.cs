@@ -61,7 +61,9 @@ namespace Rebellion.Tests.Content.Packages
             SetArchiveDependencies(archive, older.full_name + "-" + older.Latest.version_number);
             await InstallChildArchiveAsync(archive, older, localImport);
 
-            var parents = ModPackageStore.GetPackDependencies(contentRoot, "Child", "1.0.0");
+            var parents = ContentInstallationRegistry
+                .Read(contentRoot)
+                .GetPackDependencies("Child", "1.0.0");
             Assert.That(
                 parents.Select(parent => (parent.ID, parent.Version)),
                 Is.EqualTo(new[] { ("Base", "1.0.0") })
@@ -113,12 +115,17 @@ namespace Rebellion.Tests.Content.Packages
             await InstallAsync(child, older, newer, helper);
 
             Assert.That(
-                ModPackageStore.GetPackDependencies(contentRoot, "Child", "1.0.0").Single().Version,
+                ContentInstallationRegistry
+                    .Read(contentRoot)
+                    .GetPackDependencies("Child", "1.0.0")
+                    .Single()
+                    .Version,
                 Is.EqualTo("1.0.0")
             );
             Assert.That(
-                ModPackageStore
-                    .GetPackDependencies(contentRoot, "Helper", "1.0.0")
+                ContentInstallationRegistry
+                    .Read(contentRoot)
+                    .GetPackDependencies("Helper", "1.0.0")
                     .Single()
                     .Version,
                 Is.EqualTo("2.0.0")
@@ -150,7 +157,7 @@ namespace Rebellion.Tests.Content.Packages
                 Is.EquivalentTo(new[] { "Base", "Base" })
             );
             Assert.That(
-                ModPackageStore.GetPackDependencies(contentRoot, "Child", "1.0.0"),
+                ContentInstallationRegistry.Read(contentRoot).GetPackDependencies("Child", "1.0.0"),
                 Is.Null
             );
         }
@@ -196,8 +203,9 @@ namespace Rebellion.Tests.Content.Packages
             );
 
             Assert.That(
-                ModPackageStore
-                    .GetPackDependencies(contentRoot, "Child", "1.0.0")
+                ContentInstallationRegistry
+                    .Read(contentRoot)
+                    .GetPackDependencies("Child", "1.0.0")
                     .Select(pack => (pack.ID, pack.Version)),
                 Is.EqualTo(new[] { ("Parent", "1.0.0"), ("Base", "1.0.0") })
             );
@@ -233,8 +241,9 @@ namespace Rebellion.Tests.Content.Packages
             await InstallAsync(child, parent, ancestor);
 
             Assert.That(
-                ModPackageStore
-                    .GetPackDependencies(contentRoot, "Child", "1.0.0")
+                ContentInstallationRegistry
+                    .Read(contentRoot)
+                    .GetPackDependencies("Child", "1.0.0")
                     .Select(pack => (pack.ID, pack.Version)),
                 Is.EqualTo(new[] { ("Parent", "1.0.0"), ("Ancestor", "1.0.0") })
             );
@@ -285,7 +294,7 @@ namespace Rebellion.Tests.Content.Packages
             store.RecoverInterruptedInstallations();
             Assert.That(store.GetInstalled().Any(package => package.Name == "Child"), Is.False);
             Assert.That(
-                ModPackageStore.GetPackDependencies(contentRoot, "Child", "1.0.0"),
+                ContentInstallationRegistry.Read(contentRoot).GetPackDependencies("Child", "1.0.0"),
                 Is.Null
             );
         }

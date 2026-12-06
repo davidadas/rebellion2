@@ -456,6 +456,201 @@ namespace Rebellion.Tests.Content
             }
         }
 
+        [TestCase(null)]
+        [TestCase("1.0.7")]
+        public void CreatePackResolver_EmptyInstallation_ReportsRecoverableMissingPack(
+            string version
+        )
+        {
+            WithEmptyInstallation(contentRoot =>
+            {
+                var failure = Assert.Throws<ContentPackNotFoundException>(() =>
+                    ContentPackLoader.CreatePackResolver(contentRoot, "missing", version)
+                );
+
+                Assert.That(failure.PackID, Is.EqualTo("missing"));
+                Assert.That(failure.RequiredVersion, Is.EqualTo(version));
+                Assert.That(failure.DiagnosticDetails, Does.Contain(contentRoot));
+            });
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void CreateFolderResolver_RecordedParent_UsesTheRecordedReleaseUnlessParentChanges(
+            bool changeParent
+        )
+        {
+            WithEmptyInstallation(contentRoot =>
+            {
+                string older = WritePackDefinition(contentRoot, "BaseOld", "base", null);
+                WritePackRelease(contentRoot, "BaseNew", "base", null, "2.0.0");
+                string other = WritePackDefinition(contentRoot, "Other", "other", null);
+                string child = WritePackDefinition(contentRoot, "Child", "child", "base");
+                var definition = ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(
+                    Path.Combine(child, "pack.xml")
+                );
+                new ContentInstallationRegistry
+                {
+                    PackBindings = new[]
+                    {
+                        new ContentPackBinding
+                        {
+                            ID = "child",
+                            Version = "1.0.0",
+                            Parents = new[]
+                            {
+                                new ContentPackDependency { ID = "base", Version = "1.0.0" },
+                            },
+                        },
+                    },
+                }.Write(contentRoot);
+                if (changeParent)
+                    definition.BasePackID = "other";
+
+                var resolver = ContentPackLoader.CreateFolderResolver(
+                    contentRoot,
+                    child,
+                    definition
+                );
+
+                Assert.That(
+                    resolver.PackRootPaths,
+                    Is.EqualTo(new[] { child, changeParent ? other : older })
+                );
+                if (!changeParent)
+                    Assert.That(
+                        resolver.PackRootPaths,
+                        Is.EqualTo(
+                            ContentPackLoader.CreatePackResolver(contentRoot, "child").PackRootPaths
+                        )
+                    );
+            });
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void CreateFolderResolver_EmptyInstallation_ReportsKnownParentVersion(
+            bool explicitVersion
+        )
+        {
+            WithEmptyInstallation(contentRoot =>
+            {
+                var definition = new ContentPackDefinition
+                {
+                    ID = "child",
+                    Version = "1.0.0",
+                    BasePackID = "parent",
+                };
+                if (explicitVersion)
+                    definition.InheritedPacks = new()
+                    {
+                        new ContentPackDependency { ID = "parent", Version = "1.0.7" },
+                    };
+
+                var failure = Assert.Throws<ContentPackNotFoundException>(() =>
+                    ContentPackLoader.CreateFolderResolver(
+                        contentRoot,
+                        Path.Combine(contentRoot, "Draft"),
+                        definition
+                    )
+                );
+
+                Assert.That(failure.PackID, Is.EqualTo("parent"));
+                Assert.That(failure.RequiredVersion, Is.EqualTo(explicitVersion ? "1.0.7" : null));
+            });
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void CreatePackResolver_ExplicitChain_OverridesImplicitAncestorBinding(
+            bool workingFolder
+        )
+        {
+            WithEmptyInstallation(contentRoot =>
+            {
+                string grandparent = WritePackDefinition(
+                    contentRoot,
+                    "GrandparentOld",
+                    "grandparent",
+                    null
+                );
+                WritePackRelease(contentRoot, "GrandparentNew", "grandparent", null, "2.0.0");
+                string parent = WritePackDefinition(contentRoot, "Parent", "parent", "grandparent");
+                string child = WritePackDefinition(contentRoot, "Child", "child", "parent");
+                var definition = ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(
+                    Path.Combine(child, "pack.xml")
+                );
+                definition.InheritedPacks = new()
+                {
+                    new ContentPackDependency { ID = "parent", Version = "1.0.0" },
+                    new ContentPackDependency { ID = "grandparent", Version = "1.0.0" },
+                };
+                ContentDefinitionSerializer.Serialize(Path.Combine(child, "pack.xml"), definition);
+                new ContentInstallationRegistry
+                {
+                    PackBindings = new[]
+                    {
+                        new ContentPackBinding
+                        {
+                            ID = "parent",
+                            Version = "1.0.0",
+                            Parents = new[]
+                            {
+                                new ContentPackDependency { ID = "grandparent", Version = "2.0.0" },
+                            },
+                        },
+                    },
+                }.Write(contentRoot);
+
+                var resolver = workingFolder
+                    ? ContentPackLoader.CreateFolderResolver(contentRoot, child, definition)
+                    : ContentPackLoader.CreatePackResolver(contentRoot, "child");
+
+                Assert.That(
+                    resolver.PackRootPaths,
+                    Is.EqualTo(new[] { child, parent, grandparent })
+                );
+            });
+        }
+
+        [Test]
+        public void CreatePackResolver_ExplicitParentDisagreesWithChild_RejectsTheConflictingChain()
+        {
+            WithEmptyInstallation(contentRoot =>
+            {
+                WritePackDefinition(contentRoot, "GrandparentOld", "grandparent", null);
+                WritePackRelease(contentRoot, "GrandparentNew", "grandparent", null, "2.0.0");
+                string parent = WritePackDefinition(contentRoot, "Parent", "parent", "grandparent");
+                string child = WritePackDefinition(contentRoot, "Child", "child", "parent");
+                var definition = ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(
+                    Path.Combine(child, "pack.xml")
+                );
+                definition.InheritedPacks = new()
+                {
+                    new ContentPackDependency { ID = "parent", Version = "1.0.0" },
+                    new ContentPackDependency { ID = "grandparent", Version = "1.0.0" },
+                };
+                ContentDefinitionSerializer.Serialize(Path.Combine(child, "pack.xml"), definition);
+                var parentDefinition =
+                    ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(
+                        Path.Combine(parent, "pack.xml")
+                    );
+                parentDefinition.InheritedPacks = new()
+                {
+                    new ContentPackDependency { ID = "grandparent", Version = "2.0.0" },
+                };
+                ContentDefinitionSerializer.Serialize(
+                    Path.Combine(parent, "pack.xml"),
+                    parentDefinition
+                );
+
+                Assert.That(
+                    () => ContentPackLoader.CreatePackResolver(contentRoot, "child"),
+                    Throws.InstanceOf<InvalidDataException>().With.Message.Contains("disagrees")
+                );
+            });
+        }
+
         [Test]
         public void CreatePackResolver_PublishedGrandparentVersion_UsesRetainedRelease()
         {
@@ -1297,6 +1492,51 @@ namespace Rebellion.Tests.Content
                 "base-pack"
             );
             return contentRoot;
+        }
+
+        /// <summary>
+        /// Runs a pack-resolution check with neither Packs nor Mods initially present.
+        /// </summary>
+        /// <param name="scenario">The operation using the isolated content root.</param>
+        private static void WithEmptyInstallation(Action<string> scenario)
+        {
+            string directory = Path.Combine(
+                Path.GetTempPath(),
+                "pack-resolution-" + Guid.NewGuid().ToString("N")
+            );
+            string contentRoot = Path.Combine(directory, "Content");
+            Directory.CreateDirectory(contentRoot);
+            try
+            {
+                scenario(contentRoot);
+            }
+            finally
+            {
+                Directory.Delete(directory, true);
+            }
+        }
+
+        /// <summary>
+        /// Writes one native pack release using the ordinary manifest format.
+        /// </summary>
+        /// <param name="contentRoot">The isolated content directory.</param>
+        /// <param name="folder">The distinct release folder.</param>
+        /// <param name="id">The pack identifier.</param>
+        /// <param name="parent">The optional parent identifier.</param>
+        /// <param name="version">The authored release.</param>
+        private static void WritePackRelease(
+            string contentRoot,
+            string folder,
+            string id,
+            string parent,
+            string version
+        )
+        {
+            string root = WritePackDefinition(contentRoot, folder, id, parent);
+            string path = Path.Combine(root, "pack.xml");
+            var definition = ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(path);
+            definition.Version = version;
+            ContentDefinitionSerializer.Serialize(path, definition);
         }
 
         /// <summary>

@@ -468,36 +468,34 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     {
         _pendingModOrder = null;
         _selectedPackIndex = index;
+        _selectedDisabledModIDs.Clear();
+        _selectedDisabledModIDs.UnionWith(
+            _bootstrap.GetUserSettingsManager().Settings.Content.DisabledModIDs
+                ?? Array.Empty<string>()
+        );
         RefreshSelectedModResolver();
         RestoreAppliedModSelection();
         MarkDirty();
     }
 
     /// <summary>
-    /// Restores a release's applied membership independently of another installed release's disabled list.
+    /// Loads the selected release's pending choices from the shared content preferences.
     /// </summary>
     private void RestoreAppliedModSelection()
     {
         InstalledContentPack selected = GetSelectedPack();
-        if (
-            selected?.Definition == null
-            || !_availablePacks.Any(pack =>
-                pack.ID == selected.ID
-                && pack.Definition != null
-                && pack.Definition.Version != selected.Definition.Version
-            )
-        )
+        if (selected?.Definition == null || _selectedModResolver == null)
             return;
-        IReadOnlyList<string> applied = _bootstrap
+        string[] available = _selectedModResolver.AvailableMods.Select(mod => mod.ID).ToArray();
+        string[] disabled = _bootstrap
             .GetUserSettingsManager()
-            .Settings.Content.GetModLoadOrder(selected.ID, selected.Definition.Version);
-        if (applied == null || _selectedModResolver == null)
-            return;
-        foreach (ContentModDefinition mod in _selectedModResolver.AvailableMods)
-            if (applied.Contains(mod.ID))
-                _selectedDisabledModIDs.Remove(mod.ID);
-            else
-                _selectedDisabledModIDs.Add(mod.ID);
+            .Settings.Content.GetDisabledModsForPack(
+                selected.ID,
+                selected.Definition.Version,
+                available
+            );
+        _selectedDisabledModIDs.ExceptWith(available);
+        _selectedDisabledModIDs.UnionWith(disabled);
         RefreshSelectedModResolver();
     }
 

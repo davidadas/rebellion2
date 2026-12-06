@@ -143,6 +143,31 @@ public sealed class UserContentSettings
     }
 
     /// <summary>
+    /// Gets disabled choices for an available mod set, preferring the saved pack-release selection over legacy global flags.
+    /// </summary>
+    /// <param name="packID">The selected base pack.</param>
+    /// <param name="packVersion">The selected base pack release.</param>
+    /// <param name="availableModIDs">The compatible mods shown for this release.</param>
+    /// <returns>The compatible mod IDs that are disabled for the selected release.</returns>
+    public string[] GetDisabledModsForPack(
+        string packID,
+        string packVersion,
+        IEnumerable<string> availableModIDs
+    )
+    {
+        IReadOnlyList<string> applied = GetModLoadOrder(packID, packVersion);
+        var enabled = applied?.ToHashSet(StringComparer.Ordinal);
+        var legacyDisabled = new HashSet<string>(
+            DisabledModIDs ?? Array.Empty<string>(),
+            StringComparer.Ordinal
+        );
+        return availableModIDs
+            .Where(id => enabled == null ? legacyDisabled.Contains(id) : !enabled.Contains(id))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+    }
+
+    /// <summary>
     /// Replaces disabled-mod settings for one content pack while retaining settings belonging to
     /// other packs.
     /// </summary>
