@@ -11,10 +11,18 @@ namespace Rebellion.Content
     /// </summary>
     public static class ShipModelArtwork
     {
+        private static readonly (string MemberName, string SceneName)[] _detailLevels =
+        {
+            (nameof(ShipModel.HighDetail), "Near"),
+            (nameof(ShipModel.MediumDetail), "Middle"),
+            (nameof(ShipModel.LowDetail), "Far"),
+        };
+
+        /// <summary>
+        /// Lists the serialized detail fields from highest to lowest detail.
+        /// </summary>
         public static IReadOnlyList<string> DetailNames { get; } =
-            Array.AsReadOnly(
-                new[] { nameof(ShipModel.Near), nameof(ShipModel.Middle), nameof(ShipModel.Far) }
-            );
+            Array.AsReadOnly(Array.ConvertAll(_detailLevels, level => level.MemberName));
 
         /// <summary>
         /// Selects the authored scene or sprites for each distance level, filling any missing levels.
@@ -31,7 +39,7 @@ namespace Rebellion.Content
             CancellationToken cancellationToken
         )
         {
-            int?[] scenes = new int?[DetailNames.Count];
+            int?[] scenes = new int?[_detailLevels.Length];
             if (!string.IsNullOrWhiteSpace(model?.ModelPath))
             {
                 var (names, defaultIndex) = await models.GetScenesAsync(
@@ -51,7 +59,7 @@ namespace Rebellion.Content
                         if (
                             !string.Equals(
                                 names[scene],
-                                DetailNames[level],
+                                _detailLevels[level].SceneName,
                                 StringComparison.OrdinalIgnoreCase
                             )
                         )
@@ -65,14 +73,14 @@ namespace Rebellion.Content
                     scenes[0] = defaultIndex ?? 0;
             }
 
-            var near = (SceneIndex: scenes[0], Sprites: SpritesFor(model?.Near));
-            var middle = (SceneIndex: scenes[1], Sprites: SpritesFor(model?.Middle));
-            var far = (SceneIndex: scenes[2], Sprites: SpritesFor(model?.Far));
+            var high = (SceneIndex: scenes[0], Sprites: SpritesFor(model?.HighDetail));
+            var medium = (SceneIndex: scenes[1], Sprites: SpritesFor(model?.MediumDetail));
+            var low = (SceneIndex: scenes[2], Sprites: SpritesFor(model?.LowDetail));
             return new[]
             {
-                Choose(near, middle, far),
-                Choose(middle, near, far),
-                Choose(far, middle, near),
+                Choose(high, medium, low),
+                Choose(medium, high, low),
+                Choose(low, medium, high),
             };
 
             ShipModelDetail SpritesFor(ShipModelDetail detail) =>

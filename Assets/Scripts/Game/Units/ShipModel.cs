@@ -10,9 +10,9 @@ namespace Rebellion.Game.Units
     public sealed class ShipModel
     {
         public string ModelPath { get; set; }
-        public ShipModelDetail Near { get; set; }
-        public ShipModelDetail Middle { get; set; }
-        public ShipModelDetail Far { get; set; }
+        public ShipModelDetail HighDetail { get; set; }
+        public ShipModelDetail MediumDetail { get; set; }
+        public ShipModelDetail LowDetail { get; set; }
         public float Scale { get; set; } = 1;
 
         public string BillboardImagePath { get; set; }
@@ -28,9 +28,9 @@ namespace Rebellion.Game.Units
         internal ShipModel CreateCopy()
         {
             ShipModel copy = (ShipModel)MemberwiseClone();
-            copy.Near = Near?.CreateCopy();
-            copy.Middle = Middle?.CreateCopy();
-            copy.Far = Far?.CreateCopy();
+            copy.HighDetail = HighDetail?.CreateCopy();
+            copy.MediumDetail = MediumDetail?.CreateCopy();
+            copy.LowDetail = LowDetail?.CreateCopy();
             return copy;
         }
     }
