@@ -24,7 +24,6 @@ namespace Rebellion.Tactical.Rendering
             TacticalCombatShot Shot,
             WeaponData Weapon,
             int Faction,
-            bool Split,
             int Remaining,
             float Delay
         )> _bursts = new();
@@ -74,11 +73,10 @@ namespace Rebellion.Tactical.Rendering
         /// </summary>
         /// <param name="shot">The applied discharge.</param>
         /// <param name="factionIndex">The firing faction's authored color index.</param>
-        /// <param name="split">Whether to use the split beam variant for a heavy turbolaser shot.</param>
-        public void ShowShot(TacticalCombatShot shot, int factionIndex, bool split)
+        public void ShowShot(TacticalCombatShot shot, int factionIndex)
         {
             WeaponData weapon = shot.MountedWeapon;
-            ShowProjectile(shot, weapon?.Projectile, factionIndex, split);
+            ShowProjectile(shot, weapon?.Projectile, factionIndex);
             if (
                 !shot.IsTimedFire
                 && weapon is { ShotsPerVolley: > 1, FireIntervalSeconds: > 0 }
@@ -89,7 +87,6 @@ namespace Rebellion.Tactical.Rendering
                         shot,
                         weapon,
                         factionIndex,
-                        split,
                         weapon.ShotsPerVolley - 1,
                         weapon.FireIntervalSeconds
                     )
@@ -102,12 +99,10 @@ namespace Rebellion.Tactical.Rendering
         /// <param name="shot">The applied discharge.</param>
         /// <param name="projectile">The weapon's authored projectile settings, when available.</param>
         /// <param name="factionIndex">The firing faction's color index.</param>
-        /// <param name="split">Whether to use the split turbolaser beam geometry.</param>
         private void ShowProjectile(
             TacticalCombatShot shot,
             ProjectileData projectile,
-            int factionIndex,
-            bool split
+            int factionIndex
         )
         {
             int variant = 0;
@@ -126,8 +121,8 @@ namespace Rebellion.Tactical.Rendering
                 case HardpointWeaponType.Turbolaser:
                     if (shot.Strength >= 34.666668f)
                     {
-                        length = split ? 0.75f : 1;
-                        variant = split ? 1 : 2;
+                        length = 1;
+                        variant = 2;
                     }
                     else
                         length = 0.65f;
@@ -209,7 +204,7 @@ namespace Rebellion.Tactical.Rendering
                 float interval = burst.Weapon.FireIntervalSeconds;
                 while (burst.Remaining > 0 && burst.Delay <= 0)
                 {
-                    ShowProjectile(burst.Shot, burst.Weapon.Projectile, burst.Faction, burst.Split);
+                    ShowProjectile(burst.Shot, burst.Weapon.Projectile, burst.Faction);
                     burst.Remaining--;
                     burst.Delay += interval;
                 }

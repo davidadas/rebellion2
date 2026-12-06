@@ -55,7 +55,7 @@ namespace Rebellion.Tests.Tactical.Rendering
         public void Advance_Torpedo_RemainsVisibleUntilTwoSecondLifetimeExpires()
         {
             TacticalCombatShot shot = CreateShot(HardpointWeaponType.TorpedoLauncher);
-            _effects.ShowShot(shot, 0, false);
+            _effects.ShowShot(shot, 0);
             _effects.Advance(1.5f);
             Assert.AreEqual(1, _root.GetComponentsInChildren<MeshRenderer>().Length);
             _effects.Advance(0.51f);
@@ -66,10 +66,10 @@ namespace Rebellion.Tests.Tactical.Rendering
         public void ShowShot_ExpiredEffect_ReusesItsRendererAndGeometry()
         {
             TacticalCombatShot shot = CreateShot(HardpointWeaponType.LaserCannon);
-            _effects.ShowShot(shot, 0, false);
+            _effects.ShowShot(shot, 0);
             MeshRenderer first = _root.GetComponentInChildren<MeshRenderer>();
             _effects.Advance(1.01f);
-            _effects.ShowShot(shot, 0, false);
+            _effects.ShowShot(shot, 0);
             Assert.AreSame(first, _root.GetComponentInChildren<MeshRenderer>());
             Assert.AreEqual(1, _root.transform.childCount);
         }
@@ -86,7 +86,7 @@ namespace Rebellion.Tests.Tactical.Rendering
             float blue
         )
         {
-            _effects.ShowShot(CreateShot(weapon), faction, false);
+            _effects.ShowShot(CreateShot(weapon), faction);
             Assert.AreEqual(
                 new Color(red, green, blue),
                 _root.GetComponentInChildren<MeshRenderer>().sharedMaterial.color
@@ -129,8 +129,8 @@ namespace Rebellion.Tests.Tactical.Rendering
                 }
             );
             _positions[shot.Target] = new Vector3(20, 0, 0);
-            _effects.ShowShot(new(shot.Source, shot.Target, shot.Weapon, 6, arc, 0), 0, false);
-            _effects.ShowShot(new(shot.Source, shot.Target, shot.Weapon, 4, arc, 1), 0, false);
+            _effects.ShowShot(new(shot.Source, shot.Target, shot.Weapon, 6, arc, 0), 0);
+            _effects.ShowShot(new(shot.Source, shot.Target, shot.Weapon, 4, arc, 1), 0);
             Assert.AreEqual(2, _root.GetComponentsInChildren<MeshRenderer>().Length);
             Transform beam = _root.transform.GetChild(0);
             MeshRenderer renderer = beam.GetComponentInChildren<MeshRenderer>();
@@ -186,7 +186,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 0
             );
 
-            _effects.ShowShot(shot, 0, false);
+            _effects.ShowShot(shot, 0);
             _effects.Advance(0.25f);
 
             Assert.AreEqual(1, _root.GetComponentsInChildren<MeshRenderer>().Length);
@@ -215,7 +215,7 @@ namespace Rebellion.Tests.Tactical.Rendering
             _positions[shot.Source] = origin;
             _positions[shot.Target] = new Vector3(10, 6, 20);
 
-            _effects.ShowShot(shot, 0, false);
+            _effects.ShowShot(shot, 0);
             Transform beam = _root.transform.GetChild(0);
             Assert.AreEqual(origin, beam.localPosition);
             _effects.Advance(.5f);
@@ -288,7 +288,7 @@ namespace Rebellion.Tests.Tactical.Rendering
         [UnityTest]
         public IEnumerator Dispose_ActiveEffect_ReleasesOwnedMeshMaterialAndObjects()
         {
-            _effects.ShowShot(CreateShot(HardpointWeaponType.Turbolaser), 1, false);
+            _effects.ShowShot(CreateShot(HardpointWeaponType.Turbolaser), 1);
             MeshRenderer renderer = _root.GetComponentInChildren<MeshRenderer>();
             Material material = renderer.sharedMaterial;
             Mesh mesh = renderer.GetComponent<MeshFilter>().sharedMesh;

@@ -17,7 +17,6 @@ namespace Rebellion.Game.Units
 
         public string BillboardImagePath { get; set; }
         public string ConstructionBillboardImagePath { get; set; }
-        public bool SplitTurbolaserBeams { get; set; }
         public string BurningEffect { get; set; }
         public string BreakupModelPath { get; set; }
         public string DestructionEffect { get; set; }
