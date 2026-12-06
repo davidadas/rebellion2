@@ -53,6 +53,7 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     private readonly HashSet<string> _selectedDisabledModIDs = new HashSet<string>(
         StringComparer.Ordinal
     );
+    private readonly HashSet<string> _initialDisabledModIDs = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Returns whether the Options menu is open.
@@ -551,6 +552,8 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
             _selectedDisabledModIDs.Add(disabledModID);
         RefreshSelectedModResolver();
         RestoreAppliedModSelection();
+        _initialDisabledModIDs.Clear();
+        _initialDisabledModIDs.UnionWith(_selectedDisabledModIDs);
     }
 
     /// <summary>
@@ -607,7 +610,7 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     {
         UserContentSettings content = _bootstrap.GetUserSettingsManager().Settings.Content;
         return _selectedPackIndex != ResolveSavedPackIndex(content)
-            || !_selectedDisabledModIDs.SetEquals(content.DisabledModIDs ?? Array.Empty<string>())
+            || !_selectedDisabledModIDs.SetEquals(_initialDisabledModIDs)
             || IsModOrderDirty(content);
     }
 

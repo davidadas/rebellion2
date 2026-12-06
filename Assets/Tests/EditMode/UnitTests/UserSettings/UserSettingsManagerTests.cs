@@ -149,6 +149,105 @@ namespace Rebellion.Tests.Managers
             }
         }
 
+        [TestCase("2.0.0", false)]
+        [TestCase("1.0.0", true)]
+        [TestCase(null, true)]
+        [TestCase("", true)]
+        public void UpdateContentSelection_RemovingModRelease_DisablesOnlyMatchingOrLegacySelections(
+            string selectedVersion,
+            bool disabled
+        )
+        {
+            WithSettingsFile(path =>
+            {
+                string settings = Path.Combine(UserDataPaths.GameRoot, "user-settings.json");
+                string previous = File.Exists(settings) ? File.ReadAllText(settings) : null;
+                try
+                {
+                    string root = Path.Combine(Path.GetDirectoryName(path), "Content");
+                    ContentPack pack = TestPackFixture.Install(root);
+                    var preferences = new UserContentSettings
+                    {
+                        ActivePackID = pack.Definition.ID,
+                        ActivePackVersion = pack.Definition.Version,
+                        DisabledModIDs = new[] { "unrelated" },
+                    };
+                    preferences.SetModLoadOrder(
+                        pack.Definition.ID,
+                        new[] { "example" },
+                        selectedVersion == null ? null : new[] { selectedVersion },
+                        pack.Definition.Version
+                    );
+                    Directory.CreateDirectory(Path.GetDirectoryName(settings));
+                    File.WriteAllText(
+                        settings,
+                        JsonUtility.ToJson(new UserSettingsModel { Content = preferences })
+                    );
+                    string modRoot = Path.Combine(
+                        ContentFileResolver.ResolveModsRootPath(root),
+                        "newer"
+                    );
+                    Directory.CreateDirectory(modRoot);
+                    File.WriteAllText(
+                        Path.Combine(modRoot, "mod.xml"),
+                        $"<ContentModDefinition><ID>example</ID><DisplayName>Example</DisplayName><Version>2.0.0</Version><BasePackID>{pack.Definition.ID}</BasePackID><BasePackVersion>{pack.Definition.Version}</BasePackVersion></ContentModDefinition>"
+                    );
+
+                    UserSettingsManager.UpdateContentSelection(
+                        root,
+                        null,
+                        null,
+                        new[]
+                        {
+                            new InstalledModContent
+                            {
+                                ID = "example",
+                                Version = "1.0.0",
+                                BasePackID = pack.Definition.ID,
+                                BasePackVersion = pack.Definition.Version,
+                            },
+                        },
+                        false
+                    );
+
+                    UserContentSettings saved = UserSettingsManager.ReadContentSelection();
+                    Assert.That(
+                        saved.DisabledModIDs,
+                        Is.EquivalentTo(
+                            disabled ? new[] { "unrelated", "example" } : new[] { "unrelated" }
+                        )
+                    );
+                    Assert.That(
+                        saved.GetModLoadOrder(pack.Definition.ID),
+                        Is.EqualTo(disabled ? Array.Empty<string>() : new[] { "example" })
+                    );
+                    var recoveries = new List<string>();
+                    ContentPack loaded = ContentPackLoader.OpenActive(
+                        root,
+                        saved.ActivePackID,
+                        saved.ActiveScenarioID,
+                        saved.DisabledModIDs,
+                        saved.GetModLoadOrder,
+                        recoveries.Add,
+                        saved.GetModVersions,
+                        saved.GetPackVersion
+                    );
+                    Assert.That(recoveries, Is.Empty);
+                    Assert.That(
+                        loaded.FileResolver.Mods.Select(mod => mod.Version),
+                        Is.EqualTo(disabled ? Array.Empty<string>() : new[] { "2.0.0" })
+                    );
+                }
+                finally
+                {
+                    if (previous == null)
+                        File.Delete(settings);
+                    else
+                        File.WriteAllText(settings, previous);
+                }
+            });
+        }
+
         [Test]
         public void Save_ConcurrentPackReleaseSelections_PreservesBothOrders()
         {

@@ -362,9 +362,40 @@ public sealed class ContentFileResolver
         }
 
         var appliedIDs = appliedModIDs?.ToHashSet(StringComparer.Ordinal);
+        var preferredVersions = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (workingMod == null && saved == null && appliedModVersions == null)
+            for (int index = 0; index < (preferredModOrder?.Count ?? 0); index++)
+            {
+                string id = preferredModOrder[index];
+                string version = preferredModVersions?.ElementAtOrDefault(index);
+                if (!string.IsNullOrEmpty(version))
+                    preferredVersions.TryAdd(id, version);
+            }
+        var availableInstallations =
+            preferredVersions.Count == 0
+                ? installations
+                : GetCompatibleModReleases(
+                        contentRootPath,
+                        basePackID,
+                        basePackVersion,
+                        installations
+                    )
+                    .Where(entry =>
+                        installations.Contains(entry)
+                        || (
+                            preferredVersions.TryGetValue(entry.Mod.ID, out string version)
+                            && entry.Mod.Version == version
+                        )
+                    )
+                    .ToList();
         var availableDefinitions = new List<ContentModDefinition>();
         var rootsByID = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var group in installations.GroupBy(entry => entry.Mod.ID, StringComparer.Ordinal))
+        foreach (
+            var group in availableInstallations.GroupBy(
+                entry => entry.Mod.ID,
+                StringComparer.Ordinal
+            )
+        )
         {
             var copies = group.ToArray();
             if (
@@ -392,11 +423,9 @@ public sealed class ContentFileResolver
                 GameLogger.Warning(message);
                 continue;
             }
-            int preferredIndex = preferredModOrder?.ToList().IndexOf(group.Key) ?? -1;
-            string preferredVersion =
-                preferredIndex < 0
-                    ? null
-                    : preferredModVersions?.ElementAtOrDefault(preferredIndex);
+            preferredVersions.TryGetValue(group.Key, out string preferredVersion);
+            if (disabledIDs.Contains(group.Key) || appliedIDs?.Contains(group.Key) == false)
+                preferredVersion = null;
             var choices = string.IsNullOrEmpty(preferredVersion)
                 ? copies
                 : copies.Where(copy => copy.Mod.Version == preferredVersion).ToArray();
@@ -771,40 +800,12 @@ public sealed class ContentFileResolver
         if (ids.Count == 0)
             return Array.Empty<ContentModDefinition>();
 
-        var releases = new List<(ContentModDefinition Mod, string Root)>(installations);
-        var knownReleases = installations
-            .Select(entry => (entry.Mod.ID, entry.Mod.Version))
-            .ToHashSet();
-        var archived = GetArchivedPackageFolders(contentRootPath)
-            .Select(path => (Path: path, Managed: false))
-            .Concat(
-                ModPackageStore
-                    .GetRetainedReleaseFolders(contentRootPath)
-                    .Select(path => (Path: path, Managed: true))
-            );
-        foreach (var (folder, managed) in archived)
-        {
-            if (!ContentPackageManifest.Exists(folder))
-                continue;
-            try
-            {
-                string path = ContentPackageManifest.Find(folder, ContentPackageType.Mod);
-                if (ContentPackageManifest.ReadType(path) == ContentPackageType.GamePack)
-                    continue;
-                ContentModDefinition mod = ReadModDefinition(path);
-                ValidateDefinition(mod);
-                if (mod.BasePackID == basePackID && mod.BasePackVersion == basePackVersion)
-                {
-                    bool newRelease = knownReleases.Add((mod.ID, mod.Version));
-                    if (!managed || newRelease)
-                        releases.Add((mod, folder));
-                }
-            }
-            catch (Exception exception) when (IsInvalidModDefinitionException(exception))
-            {
-                GameLogger.Warning($"Skipping retained mod at '{folder}': {exception.Message}");
-            }
-        }
+        var releases = GetCompatibleModReleases(
+            contentRootPath,
+            basePackID,
+            basePackVersion,
+            installations
+        );
         var selected = new List<ContentModDefinition>(ids.Count);
         var byID = releases.ToLookup(entry => entry.Mod.ID, StringComparer.Ordinal);
         for (int index = 0; index < ids.Count; index++)
@@ -845,6 +846,58 @@ public sealed class ContentFileResolver
             rootsByID[id] = Path.Combine(entry.Root, _modContentDirectoryName);
         }
         return selected;
+    }
+
+    /// <summary>
+    /// Finds compatible installed and retained releases without enabling archived mods.
+    /// </summary>
+    /// <param name="contentRootPath">The installation containing retained packages.</param>
+    /// <param name="basePackID">The selected base pack.</param>
+    /// <param name="basePackVersion">The selected base pack release.</param>
+    /// <param name="installations">The compatible top-level installations.</param>
+    /// <returns>The compatible releases and their package roots.</returns>
+    private static IReadOnlyList<(ContentModDefinition Mod, string Root)> GetCompatibleModReleases(
+        string contentRootPath,
+        string basePackID,
+        string basePackVersion,
+        IReadOnlyList<(ContentModDefinition Mod, string Root)> installations
+    )
+    {
+        var releases = new List<(ContentModDefinition Mod, string Root)>(installations);
+        var knownReleases = installations
+            .Select(entry => (entry.Mod.ID, entry.Mod.Version))
+            .ToHashSet();
+        var archived = GetArchivedPackageFolders(contentRootPath)
+            .Select(path => (Path: path, Managed: false))
+            .Concat(
+                ModPackageStore
+                    .GetRetainedReleaseFolders(contentRootPath)
+                    .Select(path => (Path: path, Managed: true))
+            );
+        foreach (var (folder, managed) in archived)
+        {
+            if (!ContentPackageManifest.Exists(folder))
+                continue;
+            try
+            {
+                string path = ContentPackageManifest.Find(folder, ContentPackageType.Mod);
+                if (ContentPackageManifest.ReadType(path) == ContentPackageType.GamePack)
+                    continue;
+                ContentModDefinition mod = ReadModDefinition(path);
+                ValidateDefinition(mod);
+                if (mod.BasePackID == basePackID && mod.BasePackVersion == basePackVersion)
+                {
+                    bool newRelease = knownReleases.Add((mod.ID, mod.Version));
+                    if (!managed || newRelease)
+                        releases.Add((mod, folder));
+                }
+            }
+            catch (Exception exception) when (IsInvalidModDefinitionException(exception))
+            {
+                GameLogger.Warning($"Skipping retained mod at '{folder}': {exception.Message}");
+            }
+        }
+        return releases;
     }
 
     /// <summary>

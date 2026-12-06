@@ -212,6 +212,110 @@ namespace Rebellion.Tests.Content
             Assert.That(resolver.ModIssues, Is.Empty);
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void Discover_UnselectedModHasUnavailablePin_IgnoresThePin(bool disabled)
+        {
+            WriteMod("new", "example", "");
+            string manifest = Path.Combine(_root, "Mods", "new", "mod.xml");
+            File.WriteAllText(
+                manifest,
+                File.ReadAllText(manifest)
+                    .Replace("<Version>1.0.0</Version>", "<Version>2.0.0</Version>")
+            );
+
+            var resolver = ContentFileResolver.Discover(
+                _contentRoot,
+                _packRoot,
+                "base-pack",
+                "1.0.0",
+                disabledModIDs: disabled ? new[] { "example" } : Array.Empty<string>(),
+                preferredModOrder: new[] { "example" },
+                preferredModVersions: new[] { "1.0.0" },
+                appliedModIDs: disabled ? null : Array.Empty<string>()
+            );
+
+            Assert.That(resolver.Mods, Is.Empty);
+            Assert.That(resolver.AvailableMods.Single().Version, Is.EqualTo("2.0.0"));
+        }
+
+        [Test]
+        public void Discover_EnabledModHasUnavailablePin_ReportsTheMissingRelease()
+        {
+            WriteMod("new", "example", "");
+
+            Assert.That(
+                () =>
+                    ContentFileResolver.Discover(
+                        _contentRoot,
+                        _packRoot,
+                        "base-pack",
+                        "1.0.0",
+                        preferredModOrder: new[] { "example" },
+                        preferredModVersions: new[] { "2.0.0" }
+                    ),
+                Throws.InvalidOperationException.With.Message.Contains(
+                    "version '2.0.0' is not installed"
+                )
+            );
+        }
+
+        [TestCase(false, false)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        [TestCase(true, true)]
+        public void Discover_PreferredReleaseRetained_LoadsOnlySelectedArchivedMods(
+            bool managed,
+            bool hasUpdate
+        )
+        {
+            WriteMod("old", "example", "");
+            WriteMod("unselected", "unselected", "");
+            WriteFile(
+                Path.Combine(_root, "Mods", "old", "Content"),
+                "Pack/Data/ships.xml",
+                "old release"
+            );
+            string archive = managed
+                ? Path.Combine(_root, ".mod-manager", "retained")
+                : Path.Combine(_root, "Mods", ".versions");
+            Directory.CreateDirectory(archive);
+            foreach (string folder in new[] { "old", "unselected" })
+                Directory.Move(Path.Combine(_root, "Mods", folder), Path.Combine(archive, folder));
+            if (hasUpdate)
+            {
+                WriteMod("new", "example", "");
+                string manifest = Path.Combine(_root, "Mods", "new", "mod.xml");
+                File.WriteAllText(
+                    manifest,
+                    File.ReadAllText(manifest)
+                        .Replace("<Version>1.0.0</Version>", "<Version>2.0.0</Version>")
+                );
+            }
+
+            var resolver = ContentFileResolver.Discover(
+                _contentRoot,
+                _packRoot,
+                "base-pack",
+                "1.0.0",
+                preferredModOrder: new[] { "example" },
+                preferredModVersions: new[] { "1.0.0" }
+            );
+
+            Assert.That(
+                resolver.Mods.Select(mod => (mod.ID, mod.Version)),
+                Is.EqualTo(new[] { ("example", "1.0.0") })
+            );
+            Assert.That(
+                resolver.AvailableMods.Select(mod => mod.ID),
+                Is.EqualTo(new[] { "example" })
+            );
+            Assert.That(
+                File.ReadAllText(resolver.ResolveFile("Pack/Data/ships.xml")),
+                Is.EqualTo("old release")
+            );
+        }
+
         [Test]
         public void Discover_RequiredOlderReleaseInstalled_LoadsCompatibleSelection()
         {

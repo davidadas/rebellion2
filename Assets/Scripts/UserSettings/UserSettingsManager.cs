@@ -429,8 +429,18 @@ public sealed class UserSettingsManager
             throw new InvalidOperationException(
                 "These add-ons require different versions of the same mod. Choose a compatible set for this campaign."
             );
-        string[] ids = mods.Select(mod => mod.ID).Distinct(StringComparer.Ordinal).ToArray();
         packVersion ??= selection.GetPackVersion(packID);
+        IReadOnlyList<string> previous = selection.GetModLoadOrder(packID, packVersion);
+        IReadOnlyList<string> priorVersions = selection.GetModVersions(packID, packVersion);
+        if (!enabled && previous != null && priorVersions?.Count == previous.Count)
+            mods = mods.Where(mod =>
+            {
+                int index = previous.ToList().IndexOf(mod.ID);
+                return index < 0
+                    || string.IsNullOrEmpty(priorVersions[index])
+                    || priorVersions[index] == mod.Version;
+            });
+        string[] ids = mods.Select(mod => mod.ID).Distinct(StringComparer.Ordinal).ToArray();
         if (enabled && selection.ActivePackID == packID)
         {
             string nextVersion = packVersion ?? string.Empty;
@@ -438,7 +448,6 @@ public sealed class UserSettingsManager
                 selection.ActiveScenarioID = string.Empty;
             selection.ActivePackVersion = nextVersion;
         }
-        IReadOnlyList<string> previous = selection.GetModLoadOrder(packID, packVersion);
         selection.SetDisabledModsForPack(ids, enabled ? Array.Empty<string>() : ids);
         if (previous == null)
             return;
@@ -454,7 +463,6 @@ public sealed class UserSettingsManager
             selection.DisabledModIDs,
             packVersion: packVersion
         );
-        IReadOnlyList<string> priorVersions = selection.GetModVersions(packID, packVersion);
         Dictionary<string, string> versions = new(StringComparer.Ordinal);
         if (priorVersions?.Count == previous.Count)
             for (int index = 0; index < previous.Count; index++)
