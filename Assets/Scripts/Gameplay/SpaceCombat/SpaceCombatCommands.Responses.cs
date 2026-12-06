@@ -27,6 +27,7 @@ namespace Rebellion.Gameplay
             SpaceCombatDecision decision = _pendingDecision;
             if (
                 decision == null
+                || _tacticalEncounter.HasValue
                 || (
                     factionID != decision.AttackerOwnerInstanceID
                     && factionID != decision.DefenderOwnerInstanceID

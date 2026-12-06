@@ -4052,13 +4052,18 @@ namespace Rebellion.Tests.Gameplay
                 ShieldRechargeRate = 0,
                 WeaponRecharge = Math.Max(weaponPower, 0),
                 ManufacturingStatus = ManufacturingStatus.Complete,
+                Hyperdrive = 1,
             };
 
             if (weaponPower > 0)
             {
                 ship.SetPrimaryWeapon(
                     HardpointWeaponType.Turbolaser,
-                    new int[] { weaponPower, weaponPower, weaponPower, weaponPower, 100 }
+                    weaponPower,
+                    weaponPower,
+                    weaponPower,
+                    weaponPower,
+                    100
                 );
             }
 

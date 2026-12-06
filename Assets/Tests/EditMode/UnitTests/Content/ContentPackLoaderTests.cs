@@ -7,6 +7,7 @@ using NUnit.Framework;
 using Rebellion.Content;
 using Rebellion.Game;
 using Rebellion.Game.Galaxy;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Util.Serialization;
 using UnityEngine;
@@ -81,6 +82,134 @@ namespace Rebellion.Tests.Content
             + "<DetectionRatingMultiplier>1.375</DetectionRatingMultiplier>"
             + "<MaintenanceCapacityPercent>150</MaintenanceCapacityPercent>"
             + "</GameModifier></Value></Entry></DifficultyModifiers></GameConfig>";
+
+        [Test]
+        [Category("RequiresMedia")]
+        public void OpenActive_TacticalAssetAddresses_ResolveEveryDeclaredResource()
+        {
+            ContentPack pack = TestContent.Pack;
+            GameDataCatalog data = pack.GameData;
+            SpaceCombatTheme[] themes = data
+                .FactionThemes.Select(theme => theme.SpaceCombat)
+                .Where(theme => theme != null)
+                .ToArray();
+            string[] addresses = themes
+                .SelectMany(theme =>
+                    theme
+                        .Hud.Select(image => image.Path)
+                        .Append(theme.BackgroundImagePath)
+                        .Concat(
+                            theme.Effects.SelectMany(effect =>
+                                (effect.FramePaths ?? Enumerable.Empty<string>()).Append(
+                                    effect.ModelPath
+                                )
+                            )
+                        )
+                        .Concat(
+                            theme
+                                .SoundEffects.Concat(theme.VoiceSet)
+                                .SelectMany(cue => cue.Variants)
+                        )
+                        .Append(theme.AttackRunSuccessMoviePath)
+                        .Append(theme.AttackRunFailureMoviePath)
+                )
+                .Concat(
+                    data.PlanetSectors.SelectMany(sector =>
+                        sector.GetChildren<Planet>().Select(planet => planet.SpaceCombatImagePath)
+                    )
+                )
+                .Concat(data.CapitalShips.SelectMany(ship => ModelPaths(ship.Model)))
+                .Concat(data.Starfighters.SelectMany(fighter => ModelPaths(fighter.Model)))
+                .Concat(
+                    data.CapitalShips.SelectMany(ship => ship.GetHardpoints())
+                        .Concat(data.Starfighters.SelectMany(fighter => fighter.GetHardpoints()))
+                        .SelectMany(mount => mount.Banks)
+                        .SelectMany(WeaponPaths)
+                )
+                .Where(address => !string.IsNullOrWhiteSpace(address))
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+
+            Assert.IsNotEmpty(addresses);
+            foreach (string address in addresses)
+                Assert.IsNotNull(
+                    pack.FileResolver.ResolveFile(address, ".png", ".glb", ".wav", ".mp4"),
+                    $"Missing tactical combat resource: {address}"
+                );
+
+            static System.Collections.Generic.IEnumerable<string> WeaponPaths(WeaponData bank) =>
+                (bank.FiringSoundPaths ?? Enumerable.Empty<string>())
+                    .Concat(bank.Projectile?.ShieldImpactSoundPaths ?? Enumerable.Empty<string>())
+                    .Concat(bank.Projectile?.HullImpactSoundPaths ?? Enumerable.Empty<string>())
+                    .Append(bank.Projectile?.ModelPath)
+                    .Concat(
+                        new[]
+                        {
+                            bank.Projectile?.TrailEffect,
+                            bank.Projectile?.ShieldImpactEffect,
+                            bank.Projectile?.HullImpactEffect,
+                        }
+                            .Where(effect => effect != null)
+                            .SelectMany(effect =>
+                                (effect.FramePaths ?? Enumerable.Empty<string>()).Append(
+                                    effect.ModelPath
+                                )
+                            )
+                    );
+
+            static System.Collections.Generic.IEnumerable<string> ModelPaths(ShipModel model) =>
+                model == null
+                    ? Enumerable.Empty<string>()
+                    : new[]
+                    {
+                        model.HighDetailSprites,
+                        model.MediumDetailSprites,
+                        model.LowDetailSprites,
+                    }
+                        .Where(detail => detail != null)
+                        .SelectMany(detail => detail.SpritePaths)
+                        .Append(model.ModelPath)
+                        .Append(model.BillboardImagePath)
+                        .Append(model.ConstructionBillboardImagePath);
+        }
+
+        [Test]
+        [Category("RequiresMedia")]
+        public void OpenActive_TacticalRoster_ContainsEveryAuthoredShipAndFighter()
+        {
+            GameDataCatalog data = TestContent.Pack.GameData;
+            string[] authoredTypeIDs = data
+                .CapitalShips.Select(ship => ship.TypeID)
+                .Concat(data.Starfighters.Select(fighter => fighter.TypeID))
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+            string[] tacticalTypeIDs = data
+                .CapitalShips.Where(ship =>
+                    !string.IsNullOrWhiteSpace(ship.Model?.ModelPath)
+                    || ship.Model?.BillboardImagePath != null
+                )
+                .Select(ship => ship.TypeID)
+                .Concat(
+                    data.Starfighters.Where(fighter =>
+                            fighter.Model is { } artwork
+                            && (
+                                !string.IsNullOrWhiteSpace(artwork.ModelPath)
+                                || new[]
+                                {
+                                    artwork.HighDetailSprites,
+                                    artwork.MediumDetailSprites,
+                                    artwork.LowDetailSprites,
+                                }.Any(level => level?.SpritePaths is { Count: > 0 })
+                            )
+                        )
+                        .Select(fighter => fighter.TypeID)
+                )
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+
+            Assert.IsNotEmpty(authoredTypeIDs);
+            CollectionAssert.AreEquivalent(authoredTypeIDs, tacticalTypeIDs);
+        }
 
         /// <summary>
         /// Verifies that stock ship suppression is loaded independently from destruction capability.
