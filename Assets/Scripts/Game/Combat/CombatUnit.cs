@@ -450,7 +450,7 @@ namespace Rebellion.Game.Combat
                     {
                         (facings[(int)mount.BatteryArc] ??= new()).Add(mount);
                         _hasCustomWeaponAim |=
-                            mount.FirstBank is { VolleyDamage: > 0 }
+                            mount.Banks?.Exists(bank => bank is { VolleyDamage: > 0 }) == true
                             && (
                                 mount.HasCustomFiringArc
                                 || mount.UsesTimedFire
@@ -870,12 +870,17 @@ namespace Rebellion.Game.Combat
         {
             double strength = 0;
             for (int index = 0; index < mounts.Count; index++)
+            {
+                Hardpoint mount = mounts[index];
                 if (
-                    mounts[index] is { IsOperational: true, FirstBank: { } weapon } mount
-                    && weapon.WeaponType == type
-                    && (!batteryOnly || !mount.UsesTimedFire)
+                    mount is not { IsOperational: true, Banks: { } banks }
+                    || batteryOnly && mount.UsesTimedFire
                 )
-                    strength += weapon.VolleyDamage;
+                    continue;
+                foreach (WeaponBank bank in banks)
+                    if (bank?.WeaponType == type)
+                        strength += bank.VolleyDamage;
+            }
             return strength;
         }
 
@@ -907,12 +912,17 @@ namespace Rebellion.Game.Combat
         {
             double? range = null;
             for (int index = 0; index < mounts.Count; index++)
+            {
+                Hardpoint mount = mounts[index];
                 if (
-                    mounts[index] is { IsOperational: true, FirstBank: { } weapon } mount
-                    && weapon.WeaponType == type
-                    && (!batteryOnly || !mount.UsesTimedFire)
+                    mount is not { IsOperational: true, Banks: { } banks }
+                    || batteryOnly && mount.UsesTimedFire
                 )
-                    range = range.HasValue ? Math.Max(range.Value, weapon.Range) : weapon.Range;
+                    continue;
+                foreach (WeaponBank bank in banks)
+                    if (bank?.WeaponType == type)
+                        range = range.HasValue ? Math.Max(range.Value, bank.Range) : bank.Range;
+            }
             return (float)range.GetValueOrDefault();
         }
 

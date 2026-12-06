@@ -61,6 +61,10 @@ namespace Rebellion.Tests.Content
             "<Hardpoints><Hardpoint ComponentID='bow'><Banks><Bank BankID='laser'/><Bank BankID='laser'/></Banks></Hardpoint></Hardpoints>",
             "repeated BankID 'laser'"
         )]
+        [TestCase(
+            "<Hardpoints><Hardpoint ComponentID='bow'><Banks><Bank BankID='laser'><RandomCooldownSeconds Min='9' Max='1'/></Bank></Banks></Hardpoint></Hardpoints>",
+            "hardpoint 'bow' bank 'laser' requires RandomCooldownSeconds Min to be at most Max"
+        )]
         public void Create_InvalidCombatEquipment_ReportsTheShipAndInvalidSetting(
             string equipment,
             string expected
@@ -77,6 +81,21 @@ namespace Rebellion.Tests.Content
             );
             StringAssert.Contains("authored-ship", error.Message);
             StringAssert.Contains(expected, error.Message);
+        }
+
+        [TestCase("Min='1'")]
+        [TestCase("Max='1'")]
+        [TestCase("Min='1' Max='1'")]
+        public void Create_BankCooldown_AllowsSingleBoundsAndFixedDelay(string attributes)
+        {
+            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(
+                "<CapitalShip><TypeID>authored-ship</TypeID><Components><Hardpoints>"
+                    + "<Hardpoint ComponentID='bow'><Banks><Bank BankID='laser'>"
+                    + $"<RandomCooldownSeconds {attributes}/>"
+                    + "</Bank></Banks></Hardpoint></Hardpoints></Components></CapitalShip>"
+            );
+
+            Assert.DoesNotThrow(() => TestGameData.Create(capitalShips: new[] { ship }));
         }
 
         [Test]

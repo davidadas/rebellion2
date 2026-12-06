@@ -82,6 +82,48 @@ namespace Rebellion.Tests.Game.Combat
             Assert.AreEqual(carrierID, loaded.CarrierID);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void GetWeaponRatings_MultipleBanks_UseEveryEligibleBank(bool reverse)
+        {
+            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(
+                @"<CapitalShip><Components><Hardpoints>
+                    <HardpointGroup GroupID=""bow"">
+                      <Hardpoint ComponentID=""turret"">
+                        <FiringArcs><Arc><SweepDegrees>45</SweepDegrees></Arc></FiringArcs>
+                        <Banks>
+                          <Bank BankID=""empty"" />
+                          <Bank BankID=""short""><WeaponType>LaserCannon</WeaponType><Range>100</Range><Projectile><Damage>3</Damage></Projectile></Bank>
+                          <Bank BankID=""long""><WeaponType>LaserCannon</WeaponType><Range>500</Range><Projectile><Damage>9</Damage></Projectile></Bank>
+                          <Bank BankID=""ion""><WeaponType>IonCannon</WeaponType><Range>900</Range><Projectile><Damage>5</Damage></Projectile></Bank>
+                        </Banks>
+                      </Hardpoint>
+                    </HardpointGroup>
+                    <Hardpoint ComponentID=""timed""><Banks>
+                      <Bank BankID=""rapid""><WeaponType>LaserCannon</WeaponType><Range>700</Range>
+                        <RandomCooldownSeconds Min=""1"" Max=""2"" /><Projectile><Damage>7</Damage></Projectile>
+                      </Bank>
+                    </Banks></Hardpoint>
+                    <Hardpoint ComponentID=""disabled""><CurrentHealth>0</CurrentHealth><Banks>
+                      <Bank BankID=""offline""><WeaponType>LaserCannon</WeaponType><Range>1000</Range><Projectile><Damage>50</Damage></Projectile></Bank>
+                    </Banks></Hardpoint>
+                  </Hardpoints></Components></CapitalShip>"
+            );
+            if (reverse)
+                ship.GetHardpoints()[0].Banks.Reverse();
+
+            CombatUnit unit = CombatUnit.Create(ship);
+            const TacticalWeaponArc facing = TacticalWeaponArc.Forward;
+            const HardpointWeaponType weapon = HardpointWeaponType.LaserCannon;
+
+            Assert.That(unit.GetWeaponStrength(facing, weapon), Is.EqualTo(19d));
+            Assert.That(unit.GetWeaponRange(facing, weapon), Is.EqualTo(700f));
+            Assert.That(unit.GetBatteryWeaponStrength(facing, weapon), Is.EqualTo(12d));
+            Assert.That(unit.GetBatteryWeaponRange(facing, weapon), Is.EqualTo(500f));
+            Assert.That(unit.GetBatteryCapacity(facing), Is.EqualTo(17f));
+            Assert.IsTrue(unit.HasCustomWeaponAim);
+        }
+
         [TestCase("laser", "laser", true)]
         [TestCase(null, "bank-1", false)]
         public void GetWeaponTimers_MultipleBanks_RestoresEachTimerByBankID(

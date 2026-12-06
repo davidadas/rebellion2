@@ -10,6 +10,13 @@ namespace Rebellion.Tests.Content
     [TestFixture]
     public sealed class ContentXmlOverridesTests
     {
+        private const string _shipWithBanks =
+            "<CapitalShips><CapitalShip><TypeID>frigate</TypeID><Components>"
+            + "<Hardpoints><Hardpoint ComponentID='turret'><Banks>"
+            + "<Bank BankID='short'><Projectile><Damage>3</Damage></Projectile></Bank>"
+            + "<Bank BankID='long'><Projectile><Damage>9</Damage></Projectile></Bank>"
+            + "</Banks></Hardpoint></Hardpoints></Components></CapitalShip></CapitalShips>";
+
         private string folder;
 
         /// <summary>
@@ -58,6 +65,140 @@ namespace Rebellion.Tests.Content
             Assert.AreEqual(
                 "160",
                 (string)groups[1].Element("Hardpoint")?.Element("FacingDegrees")
+            );
+        }
+
+        [TestCase(0)]
+        [TestCase(1)]
+        [TestCase(2)]
+        public void Update_AddedBank_InheritsOtherBanksInTheirAuthoredOrder(int index)
+        {
+            XElement edited = XElement.Parse(_shipWithBanks);
+            XElement banks = edited.Descendants("Banks").Single();
+            XElement extra = new XElement("Bank", new XAttribute("BankID", "extra"));
+            if (index == 2)
+                banks.Add(extra);
+            else
+                banks.Elements().ElementAt(index).AddBeforeSelf(extra);
+
+            string overlay = ContentXmlOverrides.Update(_shipWithBanks, edited.ToString(), null);
+            XElement patched = XElement.Parse(_shipWithBanks);
+            patched.Descendants("Damage").First().SetValue(11);
+            XElement merged = XElement.Parse(
+                ContentXmlOverrides.Merge(patched.ToString(), overlay)
+            );
+
+            Assert.That(
+                XElement.Parse(overlay).Descendants("Banks").Single().Attribute("Inherit"),
+                Is.Null
+            );
+            Assert.That(XElement.Parse(overlay).Descendants("Damage"), Is.Empty);
+            Assert.That(
+                merged.Descendants("Bank").Select(bank => (string)bank.Attribute("BankID")),
+                Is.EqualTo(banks.Elements().Select(bank => (string)bank.Attribute("BankID")))
+            );
+            Assert.That(
+                merged.Descendants("Damage").Select(damage => (int)damage),
+                Is.EqualTo(new[] { 11, 9 })
+            );
+        }
+
+        [Test]
+        public void Update_AppendBankAndRemoveAnother_KeepsTheRemainingBankFirst()
+        {
+            XElement edited = XElement.Parse(_shipWithBanks);
+            XElement banks = edited.Descendants("Banks").Single();
+            banks.Elements().First().Remove();
+            banks.Add(new XElement("Bank", new XAttribute("BankID", "extra")));
+
+            string overlay = ContentXmlOverrides.Update(_shipWithBanks, edited.ToString(), null);
+            XElement merged = XElement.Parse(ContentXmlOverrides.Merge(_shipWithBanks, overlay));
+
+            Assert.That(
+                XElement
+                    .Parse(overlay)
+                    .Descendants("Bank")
+                    .First(bank => (string)bank.Attribute("BankID") == "short")
+                    .Attribute("Remove")
+                    ?.Value,
+                Is.EqualTo("true")
+            );
+            Assert.That(
+                merged.Descendants("Bank").Select(bank => (string)bank.Attribute("BankID")),
+                Is.EqualTo(new[] { "long", "extra" })
+            );
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Merge_InsertedBankWhenBaseDropsAnchor_DoesNotRestoreRemovedBanks(
+            bool removeCollection
+        )
+        {
+            XElement edited = XElement.Parse(_shipWithBanks);
+            edited
+                .Descendants("Bank")
+                .Last()
+                .AddBeforeSelf(new XElement("Bank", new XAttribute("BankID", "extra")));
+            string overlay = ContentXmlOverrides.Update(_shipWithBanks, edited.ToString(), null);
+            XElement patched = XElement.Parse(_shipWithBanks);
+            if (removeCollection)
+                patched.Descendants("Banks").Single().Remove();
+            else
+                patched.Descendants("Bank").Last().Remove();
+
+            XElement merged = XElement.Parse(
+                ContentXmlOverrides.Merge(patched.ToString(), overlay)
+            );
+
+            Assert.That(
+                merged.Descendants("Bank").Select(bank => (string)bank.Attribute("BankID")),
+                Is.EqualTo(removeCollection ? new[] { "extra" } : new[] { "short", "extra" })
+            );
+        }
+
+        [Test]
+        public void Reset_InsertedBankNeighborRating_KeepsTheInsertionPosition()
+        {
+            XElement edited = XElement.Parse(_shipWithBanks);
+            XElement neighbor = edited.Descendants("Bank").Last();
+            neighbor.AddBeforeSelf(new XElement("Bank", new XAttribute("BankID", "extra")));
+            XElement damage = neighbor.Descendants("Damage").Single();
+            damage.SetValue(15);
+            string overlay = ContentXmlOverrides.Update(_shipWithBanks, edited.ToString(), null);
+
+            string reset = ContentXmlOverrides.Reset(overlay, damage);
+            XElement merged = XElement.Parse(ContentXmlOverrides.Merge(_shipWithBanks, reset));
+
+            Assert.That(
+                merged.Descendants("Bank").Select(bank => (string)bank.Attribute("BankID")),
+                Is.EqualTo(new[] { "short", "extra", "long" })
+            );
+            Assert.That(
+                merged.Descendants("Damage").Select(value => (int)value),
+                Is.EqualTo(new[] { 3, 9 })
+            );
+        }
+
+        [Test]
+        public void Update_ReorderedInheritedBanks_KeepsTheExplicitOrder()
+        {
+            XElement edited = XElement.Parse(_shipWithBanks);
+            XElement banks = edited.Descendants("Banks").Single();
+            XElement first = banks.Elements().First();
+            first.Remove();
+            banks.Add(first);
+
+            string overlay = ContentXmlOverrides.Update(_shipWithBanks, edited.ToString(), null);
+            XElement merged = XElement.Parse(ContentXmlOverrides.Merge(_shipWithBanks, overlay));
+
+            Assert.That(
+                (bool?)XElement.Parse(overlay).Descendants("Banks").Single().Attribute("Inherit"),
+                Is.False
+            );
+            Assert.That(
+                merged.Descendants("Bank").Select(bank => (string)bank.Attribute("BankID")),
+                Is.EqualTo(new[] { "long", "short" })
             );
         }
 

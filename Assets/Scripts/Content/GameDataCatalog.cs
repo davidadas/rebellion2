@@ -318,6 +318,13 @@ public sealed class GameDataCatalog
                                         );
                             string address =
                                 $"Ship '{typeID}' hardpoint '{componentName}' bank '{bank.BankID}'";
+                            if (
+                                bank.RandomCooldownSeconds is { Min: double min, Max: double max }
+                                && min > max
+                            )
+                                throw new InvalidDataException(
+                                    $"{address} requires RandomCooldownSeconds Min to be at most Max."
+                                );
                             ValidateSoundPaths(bank.FiringSoundPaths, $"{address} firing sound");
                             if (bank.Projectile is { } projectile)
                             {

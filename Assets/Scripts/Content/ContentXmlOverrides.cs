@@ -119,6 +119,11 @@ public static class ContentXmlOverrides
             return defaults;
         ValidateComponentOverrides(source);
         MergeElement(target, source);
+        target
+            .Descendants(nameof(Hardpoint.Banks))
+            .Elements("Bank")
+            .Where(bank => IsInheritedBank(bank) || (bool?)bank.Attribute(_remove) == true)
+            .Remove();
         return target.ToString();
     }
 
@@ -183,7 +188,7 @@ public static class ContentXmlOverrides
         result.SetAttributeValue(_inherit, true);
         if (baseline.Name.LocalName == "MessageDefinitions")
         {
-            AddMessageInsertionAnchors(baseline, edited, result);
+            AddInsertionAnchors(baseline, edited, result);
             XElement merged = XElement.Parse(Merge(defaults, result.ToString()));
             if (
                 !merged
@@ -281,6 +286,7 @@ public static class ContentXmlOverrides
         XElement value = FindEquivalent(element, root);
         return !IsSelector(element, attribute)
             && value != null
+            && !(IsInheritedBank(value) && HasOnlyIdentity(value))
             && (
                 attribute == null
                 || value.Attribute(attribute) != null
@@ -305,7 +311,16 @@ public static class ContentXmlOverrides
             return text;
         XElement parent = target.Parent;
         if (attribute == null)
-            target.Remove();
+        {
+            if (IsInheritedBank(target))
+            {
+                XElement anchor = IdentityElement(target);
+                anchor.SetAttributeValue(_inherit, true);
+                target.ReplaceWith(anchor);
+            }
+            else
+                target.Remove();
+        }
         else
         {
             target.Attribute(attribute)?.Remove();
@@ -320,7 +335,9 @@ public static class ContentXmlOverrides
             );
             parent = target;
         }
-        while (parent != null && parent != root && HasOnlyIdentity(parent))
+        while (
+            parent != null && parent != root && HasOnlyIdentity(parent) && !IsInheritedBank(parent)
+        )
         {
             XElement next = parent.Parent;
             parent.Remove();
@@ -383,6 +400,7 @@ public static class ContentXmlOverrides
             return;
         }
         bool isMountLayout = type == typeof(List<IHardpointEntry>);
+        bool isBankList = type == typeof(List<WeaponBank>);
         if (
             IsOrderedEquipmentCollection(type) && (bool?)source.Attribute(_inherit) == false
             || IsAtomicCollection(target)
@@ -414,12 +432,14 @@ public static class ContentXmlOverrides
             }
             if (existing == null)
             {
-                if (target.Name.LocalName == "MessageDefinitions" && Identity(child) != null)
+                bool isMessage = target.Name.LocalName == "MessageDefinitions";
+                if ((isMessage || isBankList) && Identity(child) != null)
                 {
-                    if (HasOnlyIdentity(child))
+                    if (isMessage && HasOnlyIdentity(child) || IsInheritedBank(child))
                         continue;
                     XElement following = child
                         .ElementsAfterSelf()
+                        .Where(next => !isBankList || (bool?)next.Attribute(_remove) != true)
                         .Select(next => FindChild(target, next))
                         .FirstOrDefault(next => next != null);
                     if (following != null)
@@ -519,16 +539,7 @@ public static class ContentXmlOverrides
             isEquipmentCollection
             && (
                 (bool?)previous?.Attribute(_inherit) == false
-                || (
-                    type == typeof(ShipComponentCollection)
-                        ? !CanMergeComponentOrder(baseline, edited)
-                        : !HasSameItemOrder(baseline, edited)
-                )
-                || type == typeof(List<IHardpointEntry>)
-                    && baseline
-                        .Elements("HardpointGroup")
-                        .Zip(edited.Elements("HardpointGroup"), HasSameItemOrder)
-                        .Any(sameOrder => !sameOrder)
+                || !CanMergeEquipmentOrder(type, baseline, edited)
             );
         if (
             IsAtomicCollection(baseline)
@@ -575,6 +586,8 @@ public static class ContentXmlOverrides
                 result.Add(Difference(child, null, null));
         WithAttributeRemovals(baseline, edited, previous, result);
         WithElementRemovals(edited, previous, result);
+        if (type == typeof(List<WeaponBank>))
+            AddInsertionAnchors(baseline, edited, result, inheritAnchors: true);
         return HasOnlyIdentity(result) ? null : result;
     }
 
@@ -591,13 +604,33 @@ public static class ContentXmlOverrides
             .SequenceEqual(edited.Elements().Select(item => (item.Name, Identity(item))));
 
     /// <summary>
-    /// Checks whether matching existing components and appending new ones preserves their order.
+    /// Checks whether keyed edits can express the requested equipment order.
     /// </summary>
+    /// <param name="type">The declared equipment collection type.</param>
     /// <param name="baseline">The inherited equipment.</param>
     /// <param name="edited">The equipment in its requested order.</param>
-    /// <returns>True when a sparse edit can preserve component order.</returns>
-    private static bool CanMergeComponentOrder(XElement baseline, XElement edited)
+    /// <returns>True when a sparse edit can preserve the order.</returns>
+    private static bool CanMergeEquipmentOrder(Type type, XElement baseline, XElement edited)
     {
+        if (type == typeof(List<WeaponBank>))
+            return baseline
+                .Elements()
+                .Where(bank => FindChild(edited, bank) != null)
+                .Select(Identity)
+                .SequenceEqual(
+                    edited
+                        .Elements()
+                        .Where(bank => FindChild(baseline, bank) != null)
+                        .Select(Identity)
+                );
+
+        if (type == typeof(List<IHardpointEntry>))
+            return HasSameItemOrder(baseline, edited)
+                && baseline
+                    .Elements("HardpointGroup")
+                    .Zip(edited.Elements("HardpointGroup"), HasSameItemOrder)
+                    .All(sameOrder => sameOrder);
+
         var original = baseline
             .Elements()
             .Where(item => item.Name != "Hardpoints")
@@ -720,15 +753,17 @@ public static class ContentXmlOverrides
     }
 
     /// <summary>
-    /// Retains insertion positions using identity-only neighbors without copying their settings.
+    /// Retains insertion positions by referencing the next inherited record.
     /// </summary>
-    /// <param name="baseline">The inherited message definitions.</param>
-    /// <param name="edited">The definitions in the author's requested order.</param>
+    /// <param name="baseline">The inherited collection.</param>
+    /// <param name="edited">The records in the author's requested order.</param>
     /// <param name="result">The sparse settings and removals being saved.</param>
-    private static void AddMessageInsertionAnchors(
+    /// <param name="inheritAnchors">Whether the reference explicitly requires an inherited record.</param>
+    private static void AddInsertionAnchors(
         XElement baseline,
         XElement edited,
-        XElement result
+        XElement result,
+        bool inheritAnchors = false
     )
     {
         HashSet<string> anchors = edited
@@ -749,17 +784,28 @@ public static class ContentXmlOverrides
         foreach (XElement record in edited.Elements())
         {
             string key = Identity(record);
-            if (changes.TryGetValue(key, out XElement change))
-            {
-                changes.Remove(key);
-                ordered.Add(new XElement(change));
-            }
-            else if (anchors.Contains(key))
-                ordered.Add(IdentityElement(record));
+            bool anchor = anchors.Contains(key);
+            bool changed = changes.Remove(key, out XElement change);
+            if (!changed && !anchor)
+                continue;
+            XElement entry = changed ? new XElement(change) : IdentityElement(record);
+            if (anchor && inheritAnchors)
+                entry.SetAttributeValue(_inherit, true);
+            ordered.Add(entry);
         }
         ordered.AddRange(changes.Values.Select(record => new XElement(record)));
         result.ReplaceNodes(ordered);
     }
+
+    /// <summary>
+    /// Checks whether a bank entry requires an existing bank to supply its settings.
+    /// </summary>
+    /// <param name="element">The authored entry.</param>
+    /// <returns>Whether the entry references a bank in the inherited layer.</returns>
+    private static bool IsInheritedBank(XElement element) =>
+        element.Name.LocalName == "Bank"
+        && element.Parent?.Name.LocalName == nameof(Hardpoint.Banks)
+        && (bool?)element.Attribute(_inherit) == true;
 
     /// <summary>
     /// Recognizes the stable identities already used by content catalogs.
@@ -858,6 +904,9 @@ public static class ContentXmlOverrides
         string parent
     )
     {
+        if (IsInheritedBank(element) && HasOnlyIdentity(element))
+            yield break;
+
         string key = Identity(element);
         string path = parent + "/" + element.Name.LocalName;
         if (key != null)

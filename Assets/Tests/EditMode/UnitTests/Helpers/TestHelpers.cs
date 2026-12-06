@@ -533,9 +533,9 @@ public static class TestGameData
     /// <param name="ship">The ship to disarm.</param>
     internal static void ClearPrimaryWeaponDamage(this CapitalShip ship)
     {
-        foreach (Hardpoint mount in ship.GetHardpoints())
-            if (mount.FirstBank is { } bank)
-                bank.Projectile.Damage = 0;
+        foreach (var (_, bank) in ship.Components.EnumerateWeaponBanks(operationalOnly: false))
+            if (bank.Projectile is { } projectile)
+                projectile.Damage = 0;
     }
 
     /// <summary>
@@ -552,9 +552,9 @@ public static class TestGameData
     )
     {
         WeaponBank weaponData = ship
-            .Components.EnumerateHardpoints()
-            .FirstOrDefault(item => item.BatteryArc == arc && item.FirstBank?.WeaponType == weapon)
-            ?.FirstBank;
+            .Components.EnumerateWeaponBanks(arc, operationalOnly: false)
+            .FirstOrDefault(item => item.Bank.WeaponType == weapon)
+            .Bank;
         if (weaponData == null)
         {
             weaponData = new WeaponBank { BankID = "bank", WeaponType = weapon };

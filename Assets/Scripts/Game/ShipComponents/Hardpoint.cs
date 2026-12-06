@@ -58,11 +58,6 @@ namespace Rebellion.Game.ShipComponents
         [PersistableCollectionItem(Name = "Bank")]
         public List<WeaponBank> Banks { get; set; }
 
-        /// <summary>
-        /// The first authored firing bank, when installed.
-        /// </summary>
-        internal WeaponBank FirstBank => Banks is { Count: > 0 } ? Banks[0] : null;
-
         internal bool UsesTimedFire => Banks?.Exists(bank => bank?.UsesTimedFire == true) == true;
 
         /// <summary>
