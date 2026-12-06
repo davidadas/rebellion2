@@ -267,10 +267,7 @@ namespace Rebellion.Tests.Tactical
 
             Assert.AreEqual(TacticalCombatImpactKind.Destroyed, result);
             Assert.AreEqual(0, systems.Hull);
-            CollectionAssert.AreEqual(
-                new[] { "HeavyHullHit", "report", "effect", "SmallExplosion" },
-                events
-            );
+            CollectionAssert.AreEqual(new[] { "Hull", "report", "effect", "Destroyed" }, events);
         }
 
         [Test]

@@ -5,6 +5,7 @@ using Rebellion.Game.Combat;
 using Rebellion.Gameplay;
 using Rebellion.Tactical;
 using Rebellion.Util.Random;
+using CueKind = Rebellion.Game.Combat.ActiveBattle.NotificationKind;
 
 namespace Rebellion.Tests.Tactical.Audio
 {
@@ -28,15 +29,14 @@ namespace Rebellion.Tests.Tactical.Audio
             _played.Clear();
             _random = new SystemRandomProvider(42);
             _notifications = new TacticalCombatNotifications(
+                new[] { Message("TargetLocked", 4), Message("SmallExplosion", 1) },
                 new[]
                 {
-                    Message(0, 4),
-                    Message(1, 1),
-                    Message(32, 1),
-                    Message(33, 1),
-                    Message(286, 1),
-                    Message(287, 1),
-                    Message(34, 1, true),
+                    Message("FleetReady", 1),
+                    Message("ManeuverAcknowledged", 1),
+                    Message("AttackRunAllWingsReportIn", 1),
+                    Message("AttackRunAttackSpeed", 1),
+                    Message("SilentCommand", 1, true),
                 },
                 _random,
                 () => _clock,
@@ -54,16 +54,16 @@ namespace Rebellion.Tests.Tactical.Audio
         [Test]
         public void Enqueue_FirstMessage_ReturnsIncrementedQueueHandle()
         {
-            Assert.AreEqual(2u, _notifications.Enqueue(32));
+            Assert.AreEqual(2u, _notifications.Enqueue("FleetReady", CueKind.Voice));
         }
 
         [Test]
         public void Enqueue_IndependentGroups_UsesSeparateActiveCapacities()
         {
             for (int index = 0; index < 5; index++)
-                _notifications.Enqueue(0);
-            _notifications.Enqueue(32);
-            _notifications.Enqueue(286);
+                _notifications.Enqueue("TargetLocked");
+            _notifications.Enqueue("FleetReady", CueKind.Voice);
+            _notifications.Enqueue("AttackRunAllWingsReportIn", CueKind.AttackRunVoice);
             Assert.AreEqual(7, _played.Count);
         }
 
@@ -71,7 +71,7 @@ namespace Rebellion.Tests.Tactical.Audio
         public void Enqueue_FullEffectCapacity_DrawsVariantBeforeDeferring()
         {
             for (int index = 0; index < 6; index++)
-                _notifications.Enqueue(0);
+                _notifications.Enqueue("TargetLocked");
             Assert.AreEqual(6, _random.CallCount);
             Assert.AreEqual(5, _played.Count);
         }
@@ -80,7 +80,7 @@ namespace Rebellion.Tests.Tactical.Audio
         public void Update_DeferredEffectStarts_DrawsAnotherVariant()
         {
             for (int index = 0; index < 6; index++)
-                _notifications.Enqueue(0);
+                _notifications.Enqueue("TargetLocked");
             _played[0].IsPlaying = false;
             _notifications.Update();
             Assert.AreEqual(7, _random.CallCount);
@@ -92,7 +92,7 @@ namespace Rebellion.Tests.Tactical.Audio
         public void Update_EffectPendingLifetime_UsesStrictExpiry(uint elapsed, bool shouldStart)
         {
             for (int index = 0; index < 6; index++)
-                _notifications.Enqueue(1);
+                _notifications.Enqueue("SmallExplosion");
             _clock = elapsed;
             _played[0].IsPlaying = false;
             _notifications.Update();
@@ -109,8 +109,8 @@ namespace Rebellion.Tests.Tactical.Audio
             bool shouldStart
         )
         {
-            _notifications.Enqueue(32);
-            _notifications.Enqueue(33);
+            _notifications.Enqueue("FleetReady", CueKind.Voice);
+            _notifications.Enqueue("ManeuverAcknowledged", CueKind.Voice);
             _clock = elapsed;
             _paused = paused;
             _played[0].IsPlaying = false;
@@ -125,8 +125,8 @@ namespace Rebellion.Tests.Tactical.Audio
             bool shouldStart
         )
         {
-            _notifications.Enqueue(286);
-            _notifications.Enqueue(287);
+            _notifications.Enqueue("AttackRunAllWingsReportIn", CueKind.AttackRunVoice);
+            _notifications.Enqueue("AttackRunAttackSpeed", CueKind.AttackRunVoice);
             _clock = elapsed;
             _paused = true;
             _played[0].IsPlaying = false;
@@ -137,8 +137,8 @@ namespace Rebellion.Tests.Tactical.Audio
         [Test]
         public void Update_DisabledScheduling_RemovesFinishedActiveWithoutStartingPending()
         {
-            _notifications.Enqueue(32);
-            _notifications.Enqueue(33);
+            _notifications.Enqueue("FleetReady", CueKind.Voice);
+            _notifications.Enqueue("ManeuverAcknowledged", CueKind.Voice);
             _notifications.Enabled = false;
             _played[0].IsPlaying = false;
             _notifications.Update();
@@ -152,16 +152,16 @@ namespace Rebellion.Tests.Tactical.Audio
         public void Enqueue_DisabledScheduling_ReturnsZeroAndDoesNotSelectVariant()
         {
             _notifications.Enabled = false;
-            Assert.AreEqual(0u, _notifications.Enqueue(0));
+            Assert.AreEqual(0u, _notifications.Enqueue("TargetLocked"));
             Assert.AreEqual(0, _random.CallCount);
             _notifications.Enabled = true;
-            Assert.AreEqual(3u, _notifications.Enqueue(0));
+            Assert.AreEqual(3u, _notifications.Enqueue("TargetLocked"));
         }
 
         [Test]
         public void Enqueue_LoopWithAvailableCapacity_PassesLoopToPlaybackOwner()
         {
-            uint queueID = _notifications.Enqueue(32, true);
+            uint queueID = _notifications.Enqueue("FleetReady", CueKind.Voice, true);
             Assert.IsTrue(_played[0].Loop);
             _notifications.Stop(queueID);
             Assert.AreEqual(1, _played[0].StopCount);
@@ -170,8 +170,11 @@ namespace Rebellion.Tests.Tactical.Audio
         [Test]
         public void Enqueue_LoopWithFullCapacity_DropsInsteadOfDeferring()
         {
-            _notifications.Enqueue(32);
-            Assert.AreEqual(0u, _notifications.Enqueue(33, true));
+            _notifications.Enqueue("FleetReady", CueKind.Voice);
+            Assert.AreEqual(
+                0u,
+                _notifications.Enqueue("ManeuverAcknowledged", CueKind.Voice, true)
+            );
             _played[0].IsPlaying = false;
             _notifications.Update();
             Assert.AreEqual(1, _played.Count);
@@ -180,8 +183,8 @@ namespace Rebellion.Tests.Tactical.Audio
         [Test]
         public void Stop_PendingHandle_LeavesPendingRequestOwnedByQueue()
         {
-            _notifications.Enqueue(32);
-            uint pending = _notifications.Enqueue(33);
+            _notifications.Enqueue("FleetReady", CueKind.Voice);
+            uint pending = _notifications.Enqueue("ManeuverAcknowledged", CueKind.Voice);
             _notifications.Stop(pending);
             _played[0].IsPlaying = false;
             _notifications.Update();
@@ -191,26 +194,26 @@ namespace Rebellion.Tests.Tactical.Audio
         [Test]
         public void Update_MultiplePendingMessages_PreservesAscendingQueueHandleOrder()
         {
-            _notifications.Enqueue(32);
-            _notifications.Enqueue(33);
-            _notifications.Enqueue(32);
+            _notifications.Enqueue("FleetReady", CueKind.Voice);
+            _notifications.Enqueue("ManeuverAcknowledged", CueKind.Voice);
+            _notifications.Enqueue("FleetReady", CueKind.Voice);
             _played[0].IsPlaying = false;
             _notifications.Update();
             _played[1].IsPlaying = false;
             _notifications.Update();
             Assert.That(
                 _played.ConvertAll(playback => playback.Path),
-                Is.EqualTo(new[] { "32-0", "33-0", "32-0" })
+                Is.EqualTo(new[] { "FleetReady-0", "ManeuverAcknowledged-0", "FleetReady-0" })
             );
         }
 
         [Test]
         public void Update_MissingResourceSlot_ReleasesFailedStartBeforeNextRequest()
         {
-            uint missing = _notifications.Enqueue(34);
+            uint missing = _notifications.Enqueue("SilentCommand", CueKind.Voice);
             Assert.AreEqual(2u, missing);
             Assert.IsEmpty(_played);
-            _notifications.Enqueue(32);
+            _notifications.Enqueue("FleetReady", CueKind.Voice);
             Assert.AreEqual(1, _played.Count);
         }
 
@@ -218,8 +221,8 @@ namespace Rebellion.Tests.Tactical.Audio
         public void Update_UnsignedClockWrap_PreservesElapsedPendingLifetime()
         {
             _clock = uint.MaxValue - 100;
-            _notifications.Enqueue(32);
-            _notifications.Enqueue(33);
+            _notifications.Enqueue("FleetReady", CueKind.Voice);
+            _notifications.Enqueue("ManeuverAcknowledged", CueKind.Voice);
             _clock = 100;
             _played[0].IsPlaying = false;
             _notifications.Update();
@@ -229,8 +232,8 @@ namespace Rebellion.Tests.Tactical.Audio
         [Test]
         public void Dispose_ActiveAndPendingMessages_StopsOnlyActiveOwnedPlayback()
         {
-            _notifications.Enqueue(32);
-            _notifications.Enqueue(33);
+            _notifications.Enqueue("FleetReady", CueKind.Voice);
+            _notifications.Enqueue("ManeuverAcknowledged", CueKind.Voice);
             _notifications.Dispose();
             Assert.AreEqual(1, _played.Count);
             Assert.AreEqual(1, _played[0].StopCount);
@@ -239,9 +242,12 @@ namespace Rebellion.Tests.Tactical.Audio
         [Test]
         public void ReleasePlaybacks_ActiveGroups_StopsResourcesBeforeRemovingQueueRecords()
         {
-            uint effect = _notifications.Enqueue(0);
-            uint advisor = _notifications.Enqueue(32);
-            uint message = _notifications.Enqueue(286);
+            uint effect = _notifications.Enqueue("TargetLocked");
+            uint advisor = _notifications.Enqueue("FleetReady", CueKind.Voice);
+            uint message = _notifications.Enqueue(
+                "AttackRunAllWingsReportIn",
+                CueKind.AttackRunVoice
+            );
 
             _notifications.ReleasePlaybacks();
 
@@ -263,7 +269,7 @@ namespace Rebellion.Tests.Tactical.Audio
         [Test]
         public void ReleasePlaybacks_RepeatedRelease_DoesNotStopReleasedHandleTwice()
         {
-            _notifications.Enqueue(32);
+            _notifications.Enqueue("FleetReady", CueKind.Voice);
 
             _notifications.ReleasePlaybacks();
             _notifications.ReleasePlaybacks();
@@ -275,8 +281,8 @@ namespace Rebellion.Tests.Tactical.Audio
         [Test]
         public void ReleasePlaybacks_DeferredRequest_PreservesPendingQueueAndSchedulingState()
         {
-            _notifications.Enqueue(32);
-            uint pending = _notifications.Enqueue(33);
+            _notifications.Enqueue("FleetReady", CueKind.Voice);
+            uint pending = _notifications.Enqueue("ManeuverAcknowledged", CueKind.Voice);
             _notifications.Enabled = false;
 
             _notifications.ReleasePlaybacks();
@@ -289,17 +295,18 @@ namespace Rebellion.Tests.Tactical.Audio
             _notifications.Update();
             Assert.AreEqual(2, _played.Count);
             Assert.IsTrue(_notifications.IsActive(pending));
-            StringAssert.StartsWith("33-", _played[1].Path);
+            StringAssert.StartsWith("ManeuverAcknowledged-", _played[1].Path);
         }
 
         [Test]
         public void Update_ReloadedQueue_PreservesActiveVariantsAndPendingDraws()
         {
             _clock = 500;
-            uint first = _notifications.Enqueue(0);
+            List<string> clips = Message("weapon-discharge", 4).Variants;
+            uint first = _notifications.EnqueueClips(clips);
             for (int index = 1; index < 5; index++)
-                _notifications.Enqueue(0);
-            uint pending = _notifications.Enqueue(0);
+                _notifications.EnqueueClips(clips);
+            uint pending = _notifications.EnqueueClips(clips);
             _played[0].PositionSamples = 1234;
             string variant = _played[0].Path;
             ActiveBattle.NotificationQueue saved =
@@ -311,7 +318,8 @@ namespace Rebellion.Tests.Tactical.Audio
 
             _clock = 35000;
             _notifications = new TacticalCombatNotifications(
-                new[] { Message(0, 4) },
+                System.Array.Empty<TacticalCombatCue>(),
+                System.Array.Empty<TacticalCombatCue>(),
                 _random,
                 () => _clock,
                 () => _paused,
@@ -348,17 +356,17 @@ namespace Rebellion.Tests.Tactical.Audio
         }
 
         /// <summary>
-        /// Creates a bounded message with explicit ordered variant slots.
+        /// Creates a cue with ordered clip variants.
         /// </summary>
-        /// <param name="id">The notification ID.</param>
+        /// <param name="name">The cue name.</param>
         /// <param name="count">The number of variants.</param>
         /// <param name="missing">Whether the source bank contains no resource in those slots.</param>
         /// <returns>The addressed message bank.</returns>
-        private static TacticalCombatCue Message(int id, int count, bool missing = false)
+        private static TacticalCombatCue Message(string name, int count, bool missing = false)
         {
-            TacticalCombatCue result = new() { MessageID = id };
+            TacticalCombatCue result = new() { Name = name };
             for (int index = 0; index < count; index++)
-                result.Variants.Add(missing ? null : id + "-" + index);
+                result.Variants.Add(missing ? null : name + "-" + index);
             return result;
         }
 

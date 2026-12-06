@@ -52,9 +52,9 @@ namespace Rebellion.Tactical
         /// <param name="recipient">The faction side receiving the terminal notification.</param>
         private void AnnounceEnding(CombatSide recipient)
         {
-            int? message = _ending.GetTerminalNotification(GetSide(recipient).FactionIndex);
-            if (message.HasValue)
-                EnqueueFactionNotification(recipient, message.Value);
+            string cue = _ending.GetTerminalVoice(GetSide(recipient).FactionIndex);
+            if (cue != null)
+                EnqueueFactionVoice(recipient, cue);
         }
 
         /// <summary>

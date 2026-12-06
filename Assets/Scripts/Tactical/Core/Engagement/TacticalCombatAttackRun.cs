@@ -4,6 +4,7 @@ using System.Linq;
 using System.Numerics;
 using Rebellion.Game.Combat;
 using Rebellion.Util.Random;
+using CueKind = Rebellion.Game.Combat.ActiveBattle.NotificationKind;
 
 namespace Rebellion.Tactical
 {
@@ -38,7 +39,7 @@ namespace Rebellion.Tactical
         public event Action<CombatUnit> UnitDestroyed;
         public event Action<CombatUnit> UnitParticipationChanged;
         public event Action<TacticalCombatAttackRun, int> ProgressChanged;
-        public event Action<int> NotificationRequested;
+        public event Action<string, CueKind> VoiceRequested;
         public event Action<TacticalCombatAttackRun> MovieRequested;
         public event Action<TacticalCombatGroup, TacticalCombatOrder> OrderRequested;
 
@@ -46,11 +47,12 @@ namespace Rebellion.Tactical
         /// Emits one faction's authored cue without changing the attack's random decisions.
         /// </summary>
         /// <param name="faction">The authored recipient faction index.</param>
-        /// <param name="message">The authored message identity.</param>
-        private void NotifyFaction(int faction, int message)
+        /// <param name="cue">The authored voice cue name.</param>
+        /// <param name="kind">The kind of voice playback.</param>
+        private void NotifyFaction(int faction, string cue, CueKind kind = CueKind.Voice)
         {
             if (_playerFactionIndex == faction)
-                NotificationRequested?.Invoke(message);
+                VoiceRequested?.Invoke(cue, kind);
         }
 
         /// <summary>
@@ -58,9 +60,9 @@ namespace Rebellion.Tactical
         /// </summary>
         /// <param name="alliance">The Alliance message.</param>
         /// <param name="empire">The Empire message.</param>
-        private void NotifyFactions(int alliance, int empire)
+        private void NotifyFactions(string alliance, string empire)
         {
-            NotifyFaction(0, alliance);
+            NotifyFaction(0, alliance, CueKind.AttackRunVoice);
             NotifyFaction(1, empire);
         }
 
@@ -167,9 +169,9 @@ namespace Rebellion.Tactical
             if (_progressNotice < 9 && RemainingMilliseconds <= 120000 - _progressNotice * 12000)
             {
                 int notice = _progressNotice++;
-                int? message = GetProgressMessage(notice);
-                if (message.HasValue)
-                    NotifyFaction(0, message.Value);
+                string cue = GetProgressVoice(notice);
+                if (cue != null)
+                    NotifyFaction(0, cue, CueKind.AttackRunVoice);
                 ProgressChanged?.Invoke(this, notice);
             }
             RemainingMilliseconds -= elapsedMilliseconds;
@@ -205,7 +207,10 @@ namespace Rebellion.Tactical
                 }
                 RemainingMilliseconds = 120000;
                 _progressNotice = 0;
-                NotifyFactions(GetCategoryMessage(314, 302, 306, 310), 285);
+                NotifyFactions(
+                    GetGroupVoice("DeathStarAttackCommencing"),
+                    "DeathStarAttackContinuing"
+                );
                 SelectSurvivor();
             }
             else if (state == TacticalCombatAttackRunState.Succeeded)
@@ -230,7 +235,7 @@ namespace Rebellion.Tactical
             }
             else if (state == TacticalCombatAttackRunState.Failed)
             {
-                NotifyFaction(0, GetCategoryMessage(315, 303, 307, 311));
+                NotifyFaction(0, GetGroupVoice("DeathStarAttackFailed"), CueKind.AttackRunVoice);
                 MovieRequested?.Invoke(this);
                 foreach (CombatUnit member in new List<CombatUnit>(Group.Members))
                     UnitDestroyed?.Invoke(member);
@@ -302,25 +307,11 @@ namespace Rebellion.Tactical
             if (_approachAnnounced)
                 return;
             _approachAnnounced = true;
-            NotifyFactions(GetCategoryMessage(313, 301, 305, 309), 277);
+            NotifyFactions(GetGroupVoice("DeathStarAttackApproach"), "DeathStarUnderAttack");
         }
 
-        /// <summary>
-        /// Resolves the fighter category's command message while retaining its registration label.
-        /// </summary>
-        /// <param name="first">The first category's message.</param>
-        /// <param name="second">The second category's message.</param>
-        /// <param name="third">The third category's message.</param>
-        /// <param name="fourth">The fourth category's message.</param>
-        /// <returns>The addressed category's message.</returns>
-        private int GetCategoryMessage(int first, int second, int third, int fourth) =>
-            Group.FighterCategory switch
-            {
-                0 => first,
-                1 => second,
-                2 => third,
-                _ => fourth,
-            };
+        private string GetGroupVoice(string cue) =>
+            TacticalCombatAudio.GetGroupVoiceCue(cue, Group.FighterCategory, fighterGroup: true);
 
         /// <summary>
         /// Selects a timed Alliance progress cue from the chosen outcome and candidate-loss sequence.
@@ -328,20 +319,20 @@ namespace Rebellion.Tactical
         /// </summary>
         /// <param name="index">The due progress threshold, from zero through eight.</param>
         /// <returns>The progress message, or null for a silent threshold.</returns>
-        private int? GetProgressMessage(int index)
+        private string GetProgressVoice(int index)
         {
             bool losses = _candidateDecayed || State == TacticalCombatAttackRunState.Failing;
             return index switch
             {
-                0 => 286,
-                1 => losses ? 291 : 287,
-                2 => losses ? 292 : 288,
-                3 => losses ? 293 : 296,
-                4 => losses ? 298 : 289,
-                5 => losses ? 299 : 290,
-                6 => losses ? 294 : 297,
-                7 => State == TacticalCombatAttackRunState.Failing ? 300 : null,
-                8 => State == TacticalCombatAttackRunState.Failing ? 295 : null,
+                0 => "AttackRunAllWingsReportIn",
+                1 => losses ? "AttackRunWatchYourBack" : "AttackRunAttackSpeed",
+                2 => losses ? "AttackRunStabilizeRearDeflectors" : "AttackRunStayLow",
+                3 => losses ? "AttackRunEnemyOnYourTail" : "AttackRunExhaustPortNotVisible",
+                4 => losses ? "AttackRunCannotShakePursuer" : "AttackRunExhaustPortLocked",
+                5 => losses ? "AttackRunCannotManeuver" : "AttackRunSwitchToTargetingComputer",
+                6 => losses ? "AttackRunStayOnTarget" : "AttackRunTargetingComputerLocked",
+                7 => State == TacticalCombatAttackRunState.Failing ? "AttackRunPilotHit" : null,
+                8 => State == TacticalCombatAttackRunState.Failing ? "AttackRunEject" : null,
                 _ => null,
             };
         }

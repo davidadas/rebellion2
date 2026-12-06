@@ -1,5 +1,4 @@
 using System;
-using Rebellion.Content;
 using Rebellion.Game.Combat;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Util.Random;
@@ -227,7 +226,7 @@ namespace Rebellion.Tactical
             float attackerTurnBudget,
             IRandomNumberProvider random,
             string attackerInstanceID,
-            Action<TacticalCombatSound> playSound = null,
+            Action<TacticalCombatImpactKind> playSound = null,
             TacticalWeaponArc impactArc = TacticalWeaponArc.Forward,
             bool useAuthoredDamage = false,
             TacticalCombatShot shot = default
@@ -262,7 +261,7 @@ namespace Rebellion.Tactical
             {
                 if (weapon == HardpointWeaponType.IonCannon)
                 {
-                    playSound?.Invoke(TacticalCombatAudio.GetImpactSound(weapon, true));
+                    playSound?.Invoke(TacticalCombatImpactKind.Hull);
                     ImpactApplied?.Invoke(unit, weapon, TacticalCombatImpactKind.Hull, shot);
                     if (!unit.IsFighter)
                         RequestIonDisruption(unit, (float)-remainingShields, random);
@@ -271,13 +270,13 @@ namespace Rebellion.Tactical
 
                 float remainingHull = (float)(remainingShields + previousHull);
                 unit.Hull = remainingHull;
-                playSound?.Invoke(TacticalCombatAudio.GetImpactSound(weapon, true));
+                playSound?.Invoke(TacticalCombatImpactKind.Hull);
                 if (!unit.IsAlive)
                 {
                     LethalHit?.Invoke(unit, attackerInstanceID);
                     unit.Hull = 0;
                     ImpactApplied?.Invoke(unit, weapon, TacticalCombatImpactKind.Destroyed, shot);
-                    playSound?.Invoke(TacticalCombatAudio.GetExplosionSound(unit));
+                    playSound?.Invoke(TacticalCombatImpactKind.Destroyed);
                     return TacticalCombatImpactKind.Destroyed;
                 }
 
@@ -287,7 +286,7 @@ namespace Rebellion.Tactical
                 return TacticalCombatImpactKind.Hull;
             }
 
-            playSound?.Invoke(TacticalCombatAudio.GetImpactSound(weapon, false));
+            playSound?.Invoke(TacticalCombatImpactKind.Shield);
             if (!unit.IsFighter)
             {
                 double progress =

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using Rebellion.Content;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Results;
 using Rebellion.Tactical;
@@ -100,7 +101,7 @@ namespace Rebellion.UI
         private readonly IReadOnlyList<TacticalCombatArrivalMember> _members;
         private readonly Vector3 _lane;
         private readonly ITacticalCombatArrivalPresentation _presentation;
-        private readonly Action<int> _requestNotification;
+        private readonly Action<TacticalCombatSound> _requestNotification;
         private bool _initialized;
 
         public float ElapsedMilliseconds { get; private set; }
@@ -147,7 +148,7 @@ namespace Rebellion.UI
                 members,
                 session.GetSide(playerSide).Forward,
                 presentation,
-                messageID => session.Audio.EnqueueNotification(messageID)
+                sound => session.Audio.Enqueue(sound)
             );
         }
 
@@ -164,7 +165,7 @@ namespace Rebellion.UI
             IReadOnlyList<TacticalCombatArrivalMember> members,
             Vector3 lane,
             ITacticalCombatArrivalPresentation presentation,
-            Action<int> requestNotification
+            Action<TacticalCombatSound> requestNotification
         )
         {
             if (enteringSide is not CombatSide.Attacker and not CombatSide.Defender)
@@ -198,7 +199,11 @@ namespace Rebellion.UI
                 if (!Includes(member))
                     continue;
                 if (ElapsedMilliseconds == 0 || float.IsNaN(ElapsedMilliseconds))
-                    _requestNotification(member.IsFighter ? 28 : 30);
+                    _requestNotification(
+                        member.IsFighter
+                            ? TacticalCombatSound.FighterArrival
+                            : TacticalCombatSound.CapitalShipArrival
+                    );
                 Present(member, GetAnimatedPosition(member, delta));
             }
 

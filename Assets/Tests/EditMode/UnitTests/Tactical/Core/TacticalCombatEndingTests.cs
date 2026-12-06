@@ -27,52 +27,52 @@ namespace Rebellion.Tests.Tactical
         {
             TacticalCombatEnding ending = new();
             Assert.IsTrue(ending.TryBegin(Force(0), Force(1), true, false));
-            Assert.AreEqual(153, ending.GetTerminalNotification(0));
+            Assert.AreEqual("FleetDestroyed", ending.GetTerminalVoice(0));
         }
 
-        [TestCase(0, 152)]
-        [TestCase(1, 283)]
+        [TestCase(0, "EnemyFleetDestroyed")]
+        [TestCase(1, "FleetDestroyed")]
         public void TryBegin_EmpireDestroyed_SelectsPlayerFactionTerminalCue(
             int faction,
-            int message
+            string message
         )
         {
             TacticalCombatEnding ending = new();
             ending.TryBegin(Force(1), Force(0), false, false);
-            Assert.AreEqual(message, ending.GetTerminalNotification(faction));
+            Assert.AreEqual(message, ending.GetTerminalVoice(faction));
         }
 
-        [TestCase(0, 153)]
-        [TestCase(1, 282)]
+        [TestCase(0, "FleetDestroyed")]
+        [TestCase(1, "EnemyFleetDestroyed")]
         public void TryBegin_AllianceDestroyed_SelectsPlayerFactionTerminalCue(
             int faction,
-            int message
+            string message
         )
         {
             TacticalCombatEnding ending = new();
             ending.TryBegin(Force(0), Force(1), false, false);
-            Assert.AreEqual(message, ending.GetTerminalNotification(faction));
+            Assert.AreEqual(message, ending.GetTerminalVoice(faction));
         }
 
-        [TestCase(0, 150)]
-        [TestCase(1, 281)]
-        public void TryBegin_AllianceDeparted_PrioritizesWithdrawalCue(int faction, int message)
+        [TestCase(0, "WithdrawalComplete")]
+        [TestCase(1, "EnemyFleetWithdrawing")]
+        public void TryBegin_AllianceDeparted_PrioritizesWithdrawalCue(int faction, string message)
         {
             TacticalCombatEnding ending = new();
             ending.TryBegin(Force(0, 3, departed: true), Force(1), false, false);
-            Assert.AreEqual(message, ending.GetTerminalNotification(faction));
+            Assert.AreEqual(message, ending.GetTerminalVoice(faction));
         }
 
-        [TestCase(0, 151)]
-        [TestCase(1, 280)]
+        [TestCase(0, "EnemyFleetWithdrawing")]
+        [TestCase(1, "WithdrawalComplete")]
         public void TryBegin_EmpireShipDepartedWithoutStation_PrioritizesWithdrawalCue(
             int faction,
-            int message
+            string message
         )
         {
             TacticalCombatEnding ending = new();
             ending.TryBegin(Force(1), Force(0, 4, departed: true), false, false);
-            Assert.AreEqual(message, ending.GetTerminalNotification(faction));
+            Assert.AreEqual(message, ending.GetTerminalVoice(faction));
         }
 
         [Test]
@@ -80,8 +80,8 @@ namespace Rebellion.Tests.Tactical
         {
             TacticalCombatEnding ending = new();
             ending.TryBegin(Force(1), Force(0, 5), false, true);
-            Assert.AreEqual(151, ending.GetTerminalNotification(0));
-            Assert.AreEqual(280, ending.GetTerminalNotification(1));
+            Assert.AreEqual("EnemyFleetWithdrawing", ending.GetTerminalVoice(0));
+            Assert.AreEqual("WithdrawalComplete", ending.GetTerminalVoice(1));
         }
 
         [TestCase(0, false)]
@@ -98,7 +98,10 @@ namespace Rebellion.Tests.Tactical
         {
             TacticalCombatEnding ending = new();
             ending.TryBegin(Force(0, state, departed: true), Force(1), false, false);
-            Assert.AreEqual(expected ? 150 : 153, ending.GetTerminalNotification(0));
+            Assert.AreEqual(
+                expected ? "WithdrawalComplete" : "FleetDestroyed",
+                ending.GetTerminalVoice(0)
+            );
         }
 
         [Test]
@@ -106,7 +109,7 @@ namespace Rebellion.Tests.Tactical
         {
             TacticalCombatEnding ending = new();
             ending.TryBegin(Force(0, 3, stillActive: true, departed: true), Force(1), false, false);
-            Assert.AreEqual(153, ending.GetTerminalNotification(0));
+            Assert.AreEqual("FleetDestroyed", ending.GetTerminalVoice(0));
         }
 
         [Test]
@@ -114,7 +117,7 @@ namespace Rebellion.Tests.Tactical
         {
             TacticalCombatEnding ending = new();
             ending.TryBegin(Force(0, 3), Force(1), false, false);
-            Assert.AreEqual(153, ending.GetTerminalNotification(0));
+            Assert.AreEqual("FleetDestroyed", ending.GetTerminalVoice(0));
         }
 
         [Test]
@@ -122,8 +125,8 @@ namespace Rebellion.Tests.Tactical
         {
             TacticalCombatEnding ending = new();
             ending.TryBegin(Force(0), Force(0), false, false);
-            Assert.IsNull(ending.GetTerminalNotification(0));
-            Assert.IsNull(ending.GetTerminalNotification(1));
+            Assert.IsNull(ending.GetTerminalVoice(0));
+            Assert.IsNull(ending.GetTerminalVoice(1));
         }
 
         [Test]
@@ -132,8 +135,8 @@ namespace Rebellion.Tests.Tactical
             TacticalCombatEnding ending = new();
             Assert.IsTrue(ending.TryBegin(Force(1), Force(0), false, false));
             Assert.IsFalse(ending.TryBegin(Force(0), Force(1), false, false));
-            Assert.AreEqual(152, ending.GetTerminalNotification(0));
-            Assert.AreEqual(283, ending.GetTerminalNotification(1));
+            Assert.AreEqual("EnemyFleetDestroyed", ending.GetTerminalVoice(0));
+            Assert.AreEqual("FleetDestroyed", ending.GetTerminalVoice(1));
         }
 
         [Test]
@@ -172,7 +175,7 @@ namespace Rebellion.Tests.Tactical
             TacticalCombatEnding ending = new();
             ending.TryBegin(Force(1), Force(0), false, false);
             ending.FinishWithoutAssessment();
-            Assert.AreEqual(152, ending.GetTerminalNotification(0));
+            Assert.AreEqual("EnemyFleetDestroyed", ending.GetTerminalVoice(0));
             Assert.IsTrue(ending.ImmediateResultRequested);
         }
 

@@ -307,7 +307,7 @@ namespace Rebellion.Tests.Tactical
             encounter.Selection.ProcessPendingCommands();
 
             Playback playback = encounter.Playbacks.Single();
-            Assert.AreEqual("22", playback.Path);
+            Assert.AreEqual("AllianceFighterSelection", playback.Path);
             Assert.IsTrue(playback.Loop);
         }
 
@@ -416,13 +416,13 @@ namespace Rebellion.Tests.Tactical
             Assert.AreEqual(TacticalCombatSelectionKind.MultipleObjects, encounter.Selection.Kind);
         }
 
-        [TestCase(1099, 25)]
-        [TestCase(1100, 24)]
-        [TestCase(1999, 24)]
-        [TestCase(2000, 23)]
-        public void ProcessPendingCommands_SelectedCapital_UsesMaximumHullLoopCode(
+        [TestCase(1099, "SmallCapitalShipSelection")]
+        [TestCase(1100, "MediumCapitalShipSelection")]
+        [TestCase(1999, "MediumCapitalShipSelection")]
+        [TestCase(2000, "LargeCapitalShipSelection")]
+        public void ProcessPendingCommands_SelectedCapital_UsesMaximumHullSelectionSound(
             int maximumHull,
-            int message
+            string sound
         )
         {
             Encounter encounter = Create(maximumHull: maximumHull, currentHull: 100);
@@ -431,7 +431,7 @@ namespace Rebellion.Tests.Tactical
             encounter.Selection.ProcessPendingCommands();
 
             Playback playback = encounter.Playbacks.Single();
-            Assert.AreEqual(message.ToString(), playback.Path);
+            Assert.AreEqual(sound, playback.Path);
             Assert.IsTrue(playback.Loop);
         }
 
@@ -805,14 +805,30 @@ namespace Rebellion.Tests.Tactical
                     );
                 }
                 SpaceCombatTheme theme = new();
-                for (int message = 21; message < 286; message++)
+                foreach (
+                    TacticalCombatSound sound in new[]
+                    {
+                        TacticalCombatSound.EmpireFighterSelection,
+                        TacticalCombatSound.AllianceFighterSelection,
+                        TacticalCombatSound.LargeCapitalShipSelection,
+                        TacticalCombatSound.MediumCapitalShipSelection,
+                        TacticalCombatSound.SmallCapitalShipSelection,
+                    }
+                )
                     theme.SoundEffects.Add(
-                        new TacticalCombatCue
+                        new()
                         {
-                            MessageID = message,
-                            Variants = new() { message.ToString() },
+                            Name = sound.ToString(),
+                            Variants = new() { sound.ToString() },
                         }
                     );
+                theme.VoiceSet.Add(
+                    new()
+                    {
+                        Name = "MissionAcknowledged",
+                        Variants = new() { "MissionAcknowledged" },
+                    }
+                );
                 Session = new TacticalCombatSession(
                     units,
                     groups,
@@ -822,7 +838,7 @@ namespace Rebellion.Tests.Tactical
                     100,
                     Random,
                     TacticalCombatPlanner.Attach,
-                    TacticalTestData.CreateAudioTheme(theme).GetCombatCues,
+                    TacticalTestData.CreateAudioTheme(theme),
                     presentationClock: () => 0
                 );
                 Session.Audio.Playback = (clip, loop) =>

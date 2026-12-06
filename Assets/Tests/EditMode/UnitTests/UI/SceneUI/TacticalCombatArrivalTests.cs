@@ -62,10 +62,10 @@ namespace Rebellion.Tests.UI.SceneUI
                     "reset:5",
                     "pose:5",
                     "refresh:5",
-                    "sound:30",
+                    "sound:CapitalShipArrival",
                     "pose:4",
                     "refresh:4",
-                    "sound:28",
+                    "sound:FighterArrival",
                     "pose:5",
                     "refresh:5",
                 },
@@ -138,7 +138,10 @@ namespace Rebellion.Tests.UI.SceneUI
             TacticalCombatArrival arrival = Create(presentation, CombatSide.Attacker, Member(4));
             arrival.Advance(0);
             arrival.Advance(0);
-            Assert.AreEqual(2, presentation.Events.Count(value => value == "sound:30"));
+            Assert.AreEqual(
+                2,
+                presentation.Events.Count(value => value == "sound:CapitalShipArrival")
+            );
         }
 
         [Test]
@@ -148,7 +151,10 @@ namespace Rebellion.Tests.UI.SceneUI
             TacticalCombatArrival arrival = Create(presentation, CombatSide.Attacker, Member(4));
             arrival.Advance(1);
             arrival.Advance(1);
-            Assert.AreEqual(1, presentation.Events.Count(value => value == "sound:30"));
+            Assert.AreEqual(
+                1,
+                presentation.Events.Count(value => value == "sound:CapitalShipArrival")
+            );
         }
 
         [Test]

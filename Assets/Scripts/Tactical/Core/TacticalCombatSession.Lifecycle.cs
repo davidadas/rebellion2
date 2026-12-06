@@ -1,6 +1,7 @@
 using System;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Results;
+using CueKind = Rebellion.Game.Combat.ActiveBattle.NotificationKind;
 
 namespace Rebellion.Tactical
 {
@@ -56,11 +57,12 @@ namespace Rebellion.Tactical
         /// Queues a notification for the player controlling the battle.
         /// </summary>
         /// <param name="side">The side addressed by the notification.</param>
-        /// <param name="message">The authored notification identity.</param>
-        internal void EnqueueFactionNotification(CombatSide side, int message)
+        /// <param name="cue">The authored voice cue name.</param>
+        /// <param name="kind">The kind of voice playback.</param>
+        internal void EnqueueFactionVoice(CombatSide side, string cue, CueKind kind = CueKind.Voice)
         {
             if (side == PlayerSide)
-                Audio.EnqueueNotification(message);
+                Audio.EnqueueCue(cue, kind);
         }
 
         /// <summary>

@@ -38,8 +38,7 @@ namespace Rebellion.Tactical
         {
             bool credited = attacker.Side == side;
             CombatUnit actor = credited ? attacker : victim;
-            int bank = GetSide(side).FactionIndex == 0 ? 0 : 122;
-            int message = credited ? 85 : 98;
+            string cue = credited ? "ShipTargetDestroyed" : "ShipDestroyed";
             if (GetGroup(actor) is TacticalCombatGroup group)
             {
                 if (actor.IsFighter)
@@ -47,7 +46,12 @@ namespace Rebellion.Tactical
                     int category = GetReportFighterCategory(group, side);
                     if (category < 0)
                         return;
-                    message = (credited ? 94 : 107) + category;
+                    if (category < 4)
+                        cue = TacticalCombatAudio.GetGroupVoiceCue(
+                            credited ? "TargetDestroyed" : "TakingLosses",
+                            category,
+                            fighterGroup: true
+                        );
                 }
                 else
                 {
@@ -56,13 +60,17 @@ namespace Rebellion.Tactical
                         && _personnelHostCounts.TryGetValue(victim.InstanceID, out int count)
                     )
                         for (int index = 0; index < count; index++)
-                            EnqueueFactionNotification(side, bank == 0 ? 134 : 260);
+                            EnqueueFactionVoice(side, "CrewAbandoningShip");
                     int category = GetReportObjectCategory(group, side);
                     if (category >= 0)
-                        message += 1 + category;
+                        cue = TacticalCombatAudio.GetGroupVoiceCue(
+                            credited ? "TargetDestroyed" : "ShipLost",
+                            category,
+                            fighterGroup: false
+                        );
                 }
             }
-            EnqueueFactionNotification(side, message + bank);
+            EnqueueFactionVoice(side, cue);
         }
 
         /// <summary>
