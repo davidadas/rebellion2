@@ -2131,6 +2131,33 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         confirmation.Show(message, label, action, noteText: note);
 
     /// <summary>
+    /// Offers the installed-content recovery route while preserving the open project and publishing draft.
+    /// </summary>
+    /// <param name="message">The concise missing-pack explanation.</param>
+    internal void ShowMissingPack(string message)
+    {
+        HideNotice();
+        confirmation.Show(
+            message,
+            "Open mod manager",
+            () =>
+            {
+                if (publishing.IsOpen)
+                {
+                    publishing.TryCancel();
+                    if (publishing.IsOpen)
+                        return;
+                }
+                packDialog.Hide();
+                if (connection.IsOpen)
+                    connection.Hide();
+                RequestBrowse();
+            },
+            cancelText: "Close"
+        );
+    }
+
+    /// <summary>
     /// Presents the one-time alpha compatibility notice with an explicit acknowledgement.
     /// </summary>
     /// <param name="confirmed">Persists the user's acknowledgement.</param>

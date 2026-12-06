@@ -1712,12 +1712,16 @@ public static class ContentPackLoader
                             $"'{Path.Combine(pack.Root, _packFileName)}' declares '{pack.Definition.ID}'"
                         )
                 );
-                throw new InvalidDataException(
+                var failure = new ContentPackNotFoundException(
+                    currentPackID,
+                    null,
                     $"No installed game pack declares ID '{currentPackID}'. "
                         + $"Content root: '{Path.GetFullPath(contentRootPath)}'. "
                         + $"Readable pack definitions: {(discovered.Length == 0 ? "none" : discovered)}. "
                         + $"Pack definition issues: {(definitionIssues.Count == 0 ? "none" : string.Join("; ", definitionIssues))}."
                 );
+                GameLogger.Warning(failure.DiagnosticDetails);
+                throw failure;
             }
             if (matches.Count > 1)
             {
@@ -1797,9 +1801,24 @@ public static class ContentPackLoader
         if (matches == null || matches.Count == 0)
             matches = ReadRetainedPack(contentRootPath, packID, version);
         if (matches.Count == 0)
-            throw new InvalidOperationException(
-                $"Required game pack '{packID}' version '{version}' is not installed."
+        {
+            string discovered = string.Join(
+                "; ",
+                (installed ?? new List<(string Root, ContentPackDefinition Definition)>()).Select(
+                    pack =>
+                        $"'{Path.Combine(pack.Root, _packFileName)}' declares '{pack.Definition.ID}' version '{pack.Definition.Version}'"
+                )
             );
+            var failure = new ContentPackNotFoundException(
+                packID,
+                version,
+                $"Required game pack '{packID}' version '{version}' is not installed. "
+                    + $"Content root: '{Path.GetFullPath(contentRootPath)}'. "
+                    + $"Readable pack definitions: {(discovered.Length == 0 ? "none" : discovered)}."
+            );
+            GameLogger.Warning(failure.DiagnosticDetails);
+            throw failure;
+        }
         return matches;
     }
 

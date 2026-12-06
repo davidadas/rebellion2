@@ -173,6 +173,9 @@ Existing content folders stay in place. The manager protects locally edited file
 removing a release required by another installed package. Its dependency error provides a button
 to inspect that package. Uninstall the dependent package first if you want to remove its dependency.
 
+If a required game pack cannot be found, the editor offers **Open mod manager** beside a short
+explanation. The normal game log retains the searched installation paths and discovered pack definitions.
+
 ### 4. Enable the mod
 
 Launch Rebellion 2 and open **Options > Mods**. A compatible definition appears by its

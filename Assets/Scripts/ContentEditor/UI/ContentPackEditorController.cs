@@ -3353,6 +3353,13 @@ public sealed class ContentPackEditorController : MonoBehaviour
     /// <param name="message">An optional user-facing explanation of the failure.</param>
     private void ReportError(Exception exception, string message = null)
     {
+        for (Exception detail = exception; detail != null; detail = detail.InnerException)
+        {
+            if (detail is not ContentPackNotFoundException missing)
+                continue;
+            view.ShowMissingPack(missing.Message);
+            return;
+        }
         if (
             ContentPackEditorFileConflict.FromException(exception)
                 is { Document: not null } conflict

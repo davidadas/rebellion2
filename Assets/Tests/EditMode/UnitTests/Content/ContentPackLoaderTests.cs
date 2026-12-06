@@ -554,6 +554,65 @@ namespace Rebellion.Tests.Content
         }
 
         [Test]
+        public void CreatePackResolver_MissingPack_ShowsConciseMessageAndKeepsDetailedDiagnostics()
+        {
+            string root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            string installed = WritePackDefinition(root, "Classic", "classic", null);
+            try
+            {
+                var failure = Assert.Throws<ContentPackNotFoundException>(() =>
+                    ContentPackLoader.CreatePackResolver(root, "fotg")
+                );
+
+                Assert.That(
+                    failure.Message,
+                    Is.EqualTo("Game pack 'fotg' couldn't be found in this installation.")
+                );
+                Assert.That(failure.PackID, Is.EqualTo("fotg"));
+                Assert.That(failure.RequiredVersion, Is.Null);
+                Assert.That(
+                    failure.DiagnosticDetails,
+                    Does.Contain(root)
+                        .And.Contain(Path.Combine(installed, "pack.xml"))
+                        .And.Contain("declares 'classic'")
+                );
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
+        }
+
+        [Test]
+        public void CreatePackResolver_MissingRequiredRelease_IdentifiesTheVersionWithoutExposingPaths()
+        {
+            string root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            WritePackDefinition(root, "Installed", "example", null);
+            try
+            {
+                var failure = Assert.Throws<ContentPackNotFoundException>(() =>
+                    ContentPackLoader.CreatePackResolver(root, "example", "2.0.0")
+                );
+
+                Assert.That(
+                    failure.Message,
+                    Is.EqualTo(
+                        "Game pack 'example' version '2.0.0' couldn't be found in this installation."
+                    )
+                );
+                Assert.That(failure.RequiredVersion, Is.EqualTo("2.0.0"));
+                Assert.That(
+                    failure.DiagnosticDetails,
+                    Does.Contain(root).And.Contain("version '1.0.0'")
+                );
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
+        }
+
+        [Test]
         public void CreatePackResolver_MalformedRequiredDefinition_ReportsPathAndReadFailure()
         {
             string contentRoot = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
@@ -569,12 +628,16 @@ namespace Rebellion.Tests.Content
                         )
                 );
 
-                InvalidDataException failure = Assert.Throws<InvalidDataException>(() =>
-                    ContentPackLoader.CreatePackResolver(contentRoot, "base")
+                ContentPackNotFoundException failure = Assert.Throws<ContentPackNotFoundException>(
+                    () =>
+                        ContentPackLoader.CreatePackResolver(contentRoot, "base")
                 );
 
-                StringAssert.Contains(definitionPath, failure.Message);
-                StringAssert.Contains(readFailure.GetBaseException().Message, failure.Message);
+                StringAssert.Contains(definitionPath, failure.DiagnosticDetails);
+                StringAssert.Contains(
+                    readFailure.GetBaseException().Message,
+                    failure.DiagnosticDetails
+                );
             }
             finally
             {
@@ -590,12 +653,16 @@ namespace Rebellion.Tests.Content
             string packRoot = WritePackDefinition(contentRoot, "Base", declaredID, null);
             try
             {
-                InvalidDataException failure = Assert.Throws<InvalidDataException>(() =>
-                    ContentPackLoader.CreatePackResolver(contentRoot, "base")
+                ContentPackNotFoundException failure = Assert.Throws<ContentPackNotFoundException>(
+                    () =>
+                        ContentPackLoader.CreatePackResolver(contentRoot, "base")
                 );
 
-                StringAssert.Contains($"declares '{declaredID}'", failure.Message);
-                StringAssert.Contains(Path.Combine(packRoot, "pack.xml"), failure.Message);
+                StringAssert.Contains($"declares '{declaredID}'", failure.DiagnosticDetails);
+                StringAssert.Contains(
+                    Path.Combine(packRoot, "pack.xml"),
+                    failure.DiagnosticDetails
+                );
             }
             finally
             {
@@ -611,11 +678,12 @@ namespace Rebellion.Tests.Content
             File.Delete(Path.Combine(packRoot, "pack.xml"));
             try
             {
-                InvalidDataException failure = Assert.Throws<InvalidDataException>(() =>
-                    ContentPackLoader.CreatePackResolver(contentRoot, "base")
+                ContentPackNotFoundException failure = Assert.Throws<ContentPackNotFoundException>(
+                    () =>
+                        ContentPackLoader.CreatePackResolver(contentRoot, "base")
                 );
 
-                StringAssert.Contains(contentRoot, failure.Message);
+                StringAssert.Contains(contentRoot, failure.DiagnosticDetails);
             }
             finally
             {
