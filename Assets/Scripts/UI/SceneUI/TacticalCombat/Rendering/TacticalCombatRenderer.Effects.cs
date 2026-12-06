@@ -1,6 +1,5 @@
 using Rebellion.Game.Combat;
 using Rebellion.Game.ShipComponents;
-using Rebellion.Game.Units;
 using Rebellion.UI;
 using UnityEngine;
 using TacticalCombatEffectKind = global::Rebellion.Content.TacticalCombatEffectKind;
@@ -38,11 +37,7 @@ namespace Rebellion.Tactical.Rendering
         /// <param name="shot">The applied discharge.</param>
         /// <param name="factionIndex">The firing faction's color index.</param>
         public void ShowShot(TacticalCombatShot shot, int factionIndex) =>
-            _effects.ShowShot(
-                shot,
-                factionIndex,
-                shot.Target.Unit is CapitalShip { Model.SplitTurbolaserBeams: true }
-            );
+            _effects.ShowShot(shot, factionIndex);
 
         /// <summary>
         /// Advances visual effect timers independently of campaign and tactical simulation ticks.
