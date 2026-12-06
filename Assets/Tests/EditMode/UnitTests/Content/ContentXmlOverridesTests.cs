@@ -98,14 +98,14 @@ namespace Rebellion.Tests.Content
             Assert.DoesNotThrow(() => TestGameData.Create(capitalShips: new[] { ship }));
         }
 
-        [TestCase("<SublightEngine><Thrust>30</Thrust></SublightEngine>")]
+        [TestCase("<SublightEngine><Health>30</Health></SublightEngine>")]
         [TestCase("<SublightEngine ComponentID='port'/><SublightEngine ComponentID='port'/>")]
         public void Merge_AmbiguousComponentSelector_RejectsTheOverride(string componentXml)
         {
             const string baseline =
                 "<CapitalShip><TypeID>ship</TypeID><Components>"
-                + "<SublightEngine ComponentID='port'><Thrust>10</Thrust></SublightEngine>"
-                + "<SublightEngine ComponentID='starboard'><Thrust>20</Thrust></SublightEngine>"
+                + "<SublightEngine ComponentID='port'><Health>10</Health></SublightEngine>"
+                + "<SublightEngine ComponentID='starboard'><Health>20</Health></SublightEngine>"
                 + "</Components></CapitalShip>";
             string overlay =
                 "<CapitalShip Inherit='true'><Components>"

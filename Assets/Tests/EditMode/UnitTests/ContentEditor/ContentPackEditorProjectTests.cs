@@ -35,7 +35,7 @@ namespace Rebellion.Tests.ContentEditor
                 "<CapitalShips><CapitalShip><TypeID>SHIP</TypeID><Components>"
                     + "<Hyperdrive ComponentID='first'><Rating>50</Rating></Hyperdrive>"
                     + "<Hyperdrive ComponentID='second'><Rating>100</Rating></Hyperdrive>"
-                    + "<SublightEngine ComponentID='engine'><Thrust>10</Thrust></SublightEngine>"
+                    + "<SublightEngine ComponentID='engine'><Health>10</Health></SublightEngine>"
                     + "</Components><FlightPaths>"
                     + "<Path Name='launch'><Waypoint X='0' Y='0' Z='1'/></Path>"
                     + "<Path Name='recover'><Waypoint X='0' Y='0' Z='2'/></Path>"
@@ -56,7 +56,7 @@ namespace Rebellion.Tests.ContentEditor
             components.Element("Hyperdrive").AddAfterSelf(first);
             components.Add(
                 new XElement(components.Element("SublightEngine")),
-                new XElement("SublightEngine", new XElement("Thrust", 30))
+                new XElement("SublightEngine", new XElement("Health", 30))
             );
             edited
                 .Element("FlightPaths")
@@ -89,7 +89,7 @@ namespace Rebellion.Tests.ContentEditor
             );
             XElement[] engines = saved.Element("Components").Elements("SublightEngine").ToArray();
             Assert.That(
-                engines.Select(engine => (int)engine.Element("Thrust")),
+                engines.Select(engine => (int)engine.Element("Health")),
                 Is.EqualTo(new[] { 10, 10, 30 })
             );
             string[] ids = engines

@@ -191,7 +191,6 @@ internal static class ContentEditorInspectorLayout
                 is nameof(ShieldGenerator.Capacity)
                     or nameof(ShieldGenerator.RechargeRate)
                     or nameof(ShieldArc.Facing),
-            nameof(SublightEngine) => field.MemberName == nameof(SublightEngine.Thrust),
             nameof(Hyperdrive) => field.MemberName == nameof(Hyperdrive.Rating),
             nameof(StarfighterBay) => field.MemberName == nameof(StarfighterBay.Capacity),
             nameof(TractorBeam) => field.MemberName

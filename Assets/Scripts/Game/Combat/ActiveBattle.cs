@@ -333,14 +333,26 @@ namespace Rebellion.Game.Combat
         }
 
         /// <summary>
-        /// Records a ship's ordered fighter queues and distinct occupied and reserved berth counts.
+        /// Records fighter operations for the bays installed on one carrier.
         /// </summary>
         [PersistableObject]
         internal sealed class CarrierState
         {
             public string UnitID { get; set; }
-            public int Occupied { get; set; }
-            public int Reserved { get; set; }
+
+            [PersistableInlineCollection]
+            public List<BayState> Bays { get; set; } = new();
+        }
+
+        /// <summary>
+        /// Records the launch timer, docked squadrons, and recovery assignments for one bay.
+        /// </summary>
+        [PersistableObject(Name = "Bay")]
+        internal sealed class BayState
+        {
+            [PersistableAttribute]
+            public string ComponentID { get; set; }
+
             public float NextLaunch { get; set; }
 
             [PersistableCollectionItem(Name = "UnitID")]
@@ -504,6 +516,7 @@ namespace Rebellion.Game.Combat
         {
             public uint QueueID { get; set; }
             public string CueName { get; set; }
+            public string FactionInstanceID { get; set; }
             public NotificationKind Kind { get; set; }
 
             [PersistableCollectionItem(Name = "Path")]

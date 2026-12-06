@@ -5,6 +5,7 @@ using NUnit.Framework;
 using Rebellion.Game;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Results;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 
 namespace Rebellion.Tests.Game.Combat
@@ -108,6 +109,15 @@ namespace Rebellion.Tests.Game.Combat
                     BatteryComponentIDs = new[] { "bow-turbolaser-1", "bow-turbolaser-2" },
                 }
             );
+            battle.Resume.Notifications = new ActiveBattle.NotificationQueue();
+            battle.Resume.Notifications.Pending.Add(
+                new ActiveBattle.NotificationState
+                {
+                    CueName = "FighterSelection",
+                    FactionInstanceID = "faction",
+                    Kind = ActiveBattle.NotificationKind.Sound,
+                }
+            );
 
             string xml = SerializationHelper.Serialize(battle);
             Assert.That(xml, Does.Contain("<Combatants>").And.Not.Contain("<Participants>"));
@@ -129,6 +139,127 @@ namespace Rebellion.Tests.Game.Combat
                 new[] { "bow-turbolaser-1", "bow-turbolaser-2" },
                 restored.Resume.Commands[0].BatteryComponentIDs
             );
+            ActiveBattle.NotificationState cue = restored.Resume.Notifications.Pending.Single();
+            Assert.AreEqual("FighterSelection", cue.CueName);
+            Assert.AreEqual("faction", cue.FactionInstanceID);
+        }
+
+        [Test]
+        public void GameRootSerialization_CarrierWithTwoBays_KeepsEachBaysQueueAndRoute()
+        {
+            CapitalShip carrier = SerializationHelper.Deserialize<CapitalShip>(
+                @"<CapitalShip>
+                    <Components>
+                      <StarfighterBay ComponentID=""port"">
+                        <Capacity>2</Capacity>
+                        <LaunchDelaySeconds>3</LaunchDelaySeconds>
+                        <RecoveryPaths><RecoveryPath PathName=""land-port"" /></RecoveryPaths>
+                      </StarfighterBay>
+                      <StarfighterBay ComponentID=""starboard"">
+                        <Capacity>3</Capacity>
+                        <LaunchDelaySeconds>7</LaunchDelaySeconds>
+                        <RecoveryPaths><RecoveryPath PathName=""land-starboard"" /></RecoveryPaths>
+                      </StarfighterBay>
+                    </Components>
+                    <FlightPaths>
+                      <Path Name=""land-port""><Waypoint X=""-5"" /></Path>
+                      <Path Name=""land-starboard""><Waypoint X=""5"" /></Path>
+                    </FlightPaths>
+                  </CapitalShip>"
+            );
+            carrier.InstanceID = "carrier";
+            carrier.OwnerInstanceID = "faction";
+            GameRoot game = new GameRoot { ActiveBattle = CreateBattle() };
+            ActiveBattle battle = game.ActiveBattle;
+            battle.AddCombatant(carrier);
+            foreach (string fighterID in new[] { "first", "second", "returning", "landed" })
+                battle.AddCombatant(
+                    new Starfighter
+                    {
+                        InstanceID = fighterID,
+                        OwnerInstanceID = "faction",
+                        CurrentSquadronSize = 1,
+                    }
+                );
+
+            battle.Resume = new ActiveBattle.ResumeState();
+            battle.Resume.Carriers.Add(
+                new ActiveBattle.CarrierState
+                {
+                    UnitID = "carrier",
+                    Bays =
+                    {
+                        new()
+                        {
+                            ComponentID = "port",
+                            NextLaunch = 12.5f,
+                            LaunchQueue = { "first", "second" },
+                        },
+                        new()
+                        {
+                            ComponentID = "starboard",
+                            NextLaunch = 18f,
+                            Recovered = { "landed" },
+                            Recoveries =
+                            {
+                                new()
+                                {
+                                    FighterID = "returning",
+                                    Phase = ActiveBattle.RecoveryPhase.Approaching,
+                                    HoldsReservation = true,
+                                },
+                            },
+                        },
+                    },
+                }
+            );
+
+            string xml = SerializationHelper.Serialize(game);
+            XElement savedCarrier = XElement.Parse(xml).Descendants("Carrier").Single();
+            CollectionAssert.AreEqual(
+                new[] { "port", "starboard" },
+                savedCarrier.Elements("Bay").Select(bay => (string)bay.Attribute("ComponentID"))
+            );
+            Assert.That(savedCarrier.Descendants("Occupied"), Is.Empty);
+            Assert.That(savedCarrier.Descendants("Reserved"), Is.Empty);
+            Assert.That(XElement.Parse(xml).Descendants("FighterCapacity"), Is.Empty);
+
+            ActiveBattle restored = SerializationHelper.Deserialize<GameRoot>(xml).ActiveBattle;
+            ActiveBattle.CarrierState carrierState = restored.Resume.Carriers.Single();
+            CapitalShip restoredShip = (CapitalShip)restored.GetCombatant(carrierState.UnitID).Unit;
+            ActiveBattle.BayState port = carrierState.Bays[0];
+            ActiveBattle.BayState starboard = carrierState.Bays[1];
+            Assert.AreEqual(12.5f, port.NextLaunch);
+            CollectionAssert.AreEqual(new[] { "first", "second" }, port.LaunchQueue);
+            Assert.That(port.Recoveries, Is.Empty);
+            Assert.AreEqual(18f, starboard.NextLaunch);
+            Assert.That(starboard.LaunchQueue, Is.Empty);
+            Assert.AreEqual("landed", starboard.Recovered.Single());
+            ActiveBattle.RecoveryState recovery = starboard.Recoveries.Single();
+            Assert.AreEqual("returning", recovery.FighterID);
+            Assert.AreEqual(ActiveBattle.RecoveryPhase.Approaching, recovery.Phase);
+            Assert.IsTrue(recovery.HoldsReservation);
+
+            StarfighterBay[] bays = restoredShip.GetComponents().OfType<StarfighterBay>().ToArray();
+            CollectionAssert.AreEqual(
+                carrierState.Bays.Select(bay => bay.ComponentID),
+                bays.Select(bay => bay.ComponentID)
+            );
+            CollectionAssert.AreEqual(new[] { 3d, 7d }, bays.Select(bay => bay.LaunchDelaySeconds));
+            CollectionAssert.AreEqual(
+                new[] { -5f, 5f },
+                bays.Select(bay =>
+                    restoredShip
+                        .FlightPaths.Single(path =>
+                            path.Name == bay.RecoveryPaths.Single().PathName
+                        )
+                        .Waypoints.Single()
+                        .X
+                )
+            );
+            Assert.AreEqual(5, restoredShip.StarfighterCapacity);
+            bays[1].CurrentHealth = 0;
+            Assert.AreEqual(2, restoredShip.StarfighterCapacity);
         }
 
         [Test]

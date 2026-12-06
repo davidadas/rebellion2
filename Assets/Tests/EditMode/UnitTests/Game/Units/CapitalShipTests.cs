@@ -827,18 +827,16 @@ namespace Rebellion.Tests.Game.Units
         }
 
         [Test]
-        public void Deserialize_MultipleComponents_UsesEveryWorkingComponentInEitherOrder()
+        public void Deserialize_MultipleComponents_UsesHullSpeedAndWorkingBayCapacityInEitherOrder()
         {
-            const string engine =
-                "<SublightEngine ComponentID='aft-engine'><Thrust>4</Thrust></SublightEngine>";
-            const string otherEngine =
-                "<SublightEngine ComponentID='bow-engine'><Thrust>3</Thrust></SublightEngine>";
+            const string engine = "<SublightEngine ComponentID='aft-engine'/>";
+            const string otherEngine = "<SublightEngine ComponentID='bow-engine'/>";
             const string bay =
                 "<StarfighterBay ComponentID='ventral'><Capacity>2</Capacity><LaunchDelaySeconds>3</LaunchDelaySeconds></StarfighterBay>";
             const string otherBay =
                 "<StarfighterBay ComponentID='dorsal'><Capacity>5</Capacity><LaunchDelaySeconds>7</LaunchDelaySeconds></StarfighterBay>";
             const string damaged =
-                "<SublightEngine ComponentID='damaged'><CurrentHealth>0</CurrentHealth><Thrust>30</Thrust></SublightEngine>";
+                "<SublightEngine ComponentID='damaged'><CurrentHealth>0</CurrentHealth></SublightEngine>";
             foreach (
                 string equipment in new[]
                 {
@@ -853,10 +851,15 @@ namespace Rebellion.Tests.Game.Units
                         + damaged
                         + "</Components></CapitalShip>"
                 );
-                Assert.AreEqual(7, ship.SublightSpeed);
+                Assert.AreEqual(9, ship.SublightSpeed);
                 Assert.AreEqual(7, ship.StarfighterCapacity);
                 ship.SublightSpeed = 6;
                 Assert.AreEqual(6, ship.SublightSpeed);
+                SublightEngine[] engines = ship.GetComponents().OfType<SublightEngine>().ToArray();
+                engines[0].CurrentHealth = 0;
+                Assert.AreEqual(6, ship.SublightSpeed);
+                engines[1].CurrentHealth = 0;
+                Assert.AreEqual(0, ship.SublightSpeed);
                 Assert.That(
                     ship.GetComponents()
                         .OfType<StarfighterBay>()

@@ -103,7 +103,6 @@ namespace Rebellion.Game.Combat
 
         public bool HasPlanetaryProtection { get; internal set; }
         public int PayloadCount { get; internal set; }
-        public int FighterCapacity { get; internal set; }
 
         [PersistableIgnore]
         public BaseSceneNode Unit => _unit;
@@ -407,8 +406,6 @@ namespace Rebellion.Game.Combat
             _unit.InstanceID = sourceUnit.InstanceID;
             if (sourceUnit is Starfighter)
                 CarrierID = (sourceUnit.ParentNode as CapitalShip)?.InstanceID;
-            else if (sourceUnit is CapitalShip ship)
-                FighterCapacity = ship.StarfighterCapacity;
         }
 
         /// <summary>

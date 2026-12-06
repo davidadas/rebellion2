@@ -150,31 +150,22 @@ namespace Rebellion.Game.ShipComponents
         }
 
         /// <summary>
-        /// Combines working engine thrust under the hull speed cap.
+        /// Gets the hull's forward speed while an installed engine can run.
         /// </summary>
-        /// <param name="limit">The ship-wide forward speed limit.</param>
+        /// <param name="forwardSpeed">The hull's authored forward speed.</param>
         /// <returns>The current forward sublight rating.</returns>
-        internal float GetSublightSpeed(float limit)
+        internal float GetSublightSpeed(float forwardSpeed)
         {
-            float available = 0;
-            bool hasRatedEngines = false;
             bool hasEngine = false;
-            bool hasWorkingEngine = false;
             foreach (ShipComponent component in Items)
             {
                 if (component is not SublightEngine engine)
                     continue;
-                hasEngine = true;
-                hasWorkingEngine |= engine.IsOperational;
-                if (engine.Thrust is not float thrust)
-                    continue;
-                hasRatedEngines = true;
                 if (engine.IsOperational)
-                    available += thrust;
+                    return forwardSpeed;
+                hasEngine = true;
             }
-            if (hasRatedEngines)
-                return Math.Min(limit, available);
-            return hasEngine && !hasWorkingEngine ? 0 : limit;
+            return hasEngine ? 0 : forwardSpeed;
         }
     }
 

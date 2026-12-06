@@ -96,11 +96,6 @@ namespace Rebellion.Game.ShipComponents
     [PersistableObject]
     public sealed class SublightEngine : ShipComponent
     {
-        /// <summary>
-        /// This engine's contribution in sublight speed units, limited by the ship's maximum velocity.
-        /// </summary>
-        public float? Thrust { get; set; }
-
         [PersistableCollectionItem(Name = "Nozzle")]
         public List<ExhaustNozzle> ExhaustNozzles { get; set; }
 
@@ -112,7 +107,6 @@ namespace Rebellion.Game.ShipComponents
         {
             SublightEngine copy = new SublightEngine
             {
-                Thrust = Thrust,
                 ExhaustNozzles = ExhaustNozzles?.ConvertAll(nozzle => nozzle.CreateCopy()),
             };
             CopyComponentStateTo(copy);

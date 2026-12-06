@@ -1,5 +1,7 @@
 using System.IO;
+using System.Linq;
 using NUnit.Framework;
+using Rebellion.Content;
 using Rebellion.Util.Serialization;
 using UnityEngine;
 
@@ -8,6 +10,44 @@ namespace Rebellion.Tests.UI.Runtime.Themes
     [TestFixture]
     public class FactionThemeTests
     {
+        [Test]
+        public void GetCombatSounds_FighterSelection_UsesTheRequestedFactionTheme()
+        {
+            FactionThemes themes = FactionThemes.Read(
+                @"<FactionThemes>
+                    <FactionTheme>
+                      <FactionInstanceID>first-fleet</FactionInstanceID>
+                      <SpaceCombat><SoundEffects><Cue Name=""FighterSelection"">
+                        <Paths><Path>Pack/first-selection</Path></Paths>
+                      </Cue></SoundEffects></SpaceCombat>
+                    </FactionTheme>
+                    <FactionTheme>
+                      <FactionInstanceID>second-fleet</FactionInstanceID>
+                      <SpaceCombat><SoundEffects><Cue Name=""FighterSelection"">
+                        <Paths><Path>Pack/second-selection</Path></Paths>
+                      </Cue></SoundEffects></SpaceCombat>
+                    </FactionTheme>
+                  </FactionThemes>"
+            );
+            string cueName = nameof(TacticalCombatSound.FighterSelection);
+
+            Assert.AreEqual(
+                "Pack/first-selection",
+                themes
+                    .GetCombatSounds("first-fleet")
+                    .Single(cue => cue.Name == cueName)
+                    .Variants.Single()
+            );
+            Assert.AreEqual(
+                "Pack/second-selection",
+                themes
+                    .GetCombatSounds("second-fleet")
+                    .Single(cue => cue.Name == cueName)
+                    .Variants.Single()
+            );
+            Assert.That(themes.GetCombatSounds("other-fleet"), Is.Empty);
+        }
+
         [Test]
         public void Deserialize_ShipSpecificCutscenes_ReadsAttributeMappings()
         {

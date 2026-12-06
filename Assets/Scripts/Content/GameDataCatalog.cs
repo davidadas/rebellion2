@@ -256,10 +256,6 @@ public sealed class GameDataCatalog
                             );
                         break;
                     case SublightEngine engine:
-                        if (engine.Thrust is { } thrust && (!float.IsFinite(thrust) || thrust < 0))
-                            throw new InvalidDataException(
-                                $"Ship '{typeID}' engine '{componentName}' has invalid thrust."
-                            );
                         if (engine.ExhaustNozzles != null)
                             foreach (ExhaustNozzle nozzle in engine.ExhaustNozzles)
                                 ValidateEffectAssets(
