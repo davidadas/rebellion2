@@ -2388,15 +2388,10 @@ namespace Rebellion.Tests.ContentEditor
             Assert.That(project.IsDirty, Is.False);
         }
 
-        [TestCase(nameof(WeaponData.FiringSound), "broadside")]
-        [TestCase(nameof(ProjectileData.ShieldImpactSound), "IonHullHit")]
-        [TestCase(nameof(ProjectileData.HullImpactSound), "IonHullHit")]
-        [TestCase(nameof(ProjectileData.ShieldImpactEffect), "customImpact")]
-        [TestCase(nameof(ProjectileData.HullImpactEffect), "customImpact")]
-        public void GetReferenceOptions_HardpointPresentation_UsesNamedNeutralAssets(
-            string member,
-            string choice
-        )
+        [TestCase(nameof(WeaponData.FiringSoundPaths))]
+        [TestCase(nameof(ProjectileData.ShieldImpactSoundPaths))]
+        [TestCase(nameof(ProjectileData.HullImpactSoundPaths))]
+        public void HardpointFields_Sounds_EditOrderedAssetPaths(string member)
         {
             using ContentPackEditorProject project = CreateSpaceCombatProject();
             ContentPackEditorRecord ship = project
@@ -2408,11 +2403,48 @@ namespace Rebellion.Tests.ContentEditor
                 .HardpointFields(ship, mount.Element, mount.Component)
                 .Single(item => item.MemberName == member);
 
-            var options = project.GetReferenceOptions(field);
-
-            Assert.That(options.Keys, Does.Contain(choice));
-            Assert.That(options.Keys, Does.Contain(string.Empty));
+            Assert.That(project.GetReferenceOptions(field), Is.Null);
+            Assert.That(field.MediaType, Is.EqualTo(ContentPackEditorMediaType.Audio));
+            Assert.That(field.IsList, Is.True);
             Assert.That(project.IsDirty, Is.False);
+
+            field.SetListValues(new[] { "Pack/Audio/discharge-a", "Pack/Audio/discharge-b" });
+
+            CollectionAssert.AreEqual(
+                new[] { "Pack/Audio/discharge-a", "Pack/Audio/discharge-b" },
+                mount.Element.Descendants(member).Single().Elements("Path").Select(item => item.Value)
+            );
+        }
+
+        [Test]
+        public void HardpointFields_ImpactArt_ReplacesFramesWithModelAndCanClearTheEffect()
+        {
+            using ContentPackEditorProject project = CreateSpaceCombatProject();
+            ContentPackEditorRecord ship = project
+                .GetCatalogs()
+                .First(catalog => catalog.Name == "Capital ships")
+                .Records.First();
+            var mount = ContentEditorContentSections.ReadShipHardpoints(ship).First();
+            var fields = ContentEditorContentSections.HardpointFields(ship, mount.Element, mount.Component);
+            ContentPackEditorField frames = fields.Single(field =>
+                field.MemberName == nameof(CombatEffect.FramePaths)
+                && field.SectionPath.Last() == "Shield impact"
+            );
+            ContentPackEditorField model = fields.Single(field =>
+                field.MemberName == nameof(CombatEffect.ModelPath)
+                && field.SectionPath.Last() == "Shield impact"
+            );
+            Assert.That(frames.MediaType, Is.EqualTo(ContentPackEditorMediaType.Image));
+            Assert.That(model.MediaType, Is.EqualTo(ContentPackEditorMediaType.Model));
+            frames.SetListValues(new[] { "Pack/Effects/shield-flash" });
+            model.SetValue("Pack/Effects/shield-ripple");
+            XElement effect = mount.Element.Descendants(nameof(ProjectileData.ShieldImpactEffect)).Single();
+            Assert.That(effect.Element(nameof(CombatEffect.FramePaths)), Is.Null);
+            Assert.That(effect.Element(nameof(CombatEffect.ModelPath))?.Value, Is.EqualTo("Pack/Effects/shield-ripple"));
+
+            model.SetValue(string.Empty);
+
+            Assert.That(mount.Element.Descendants(nameof(ProjectileData.ShieldImpactEffect)), Is.Empty);
         }
 
         [Test]

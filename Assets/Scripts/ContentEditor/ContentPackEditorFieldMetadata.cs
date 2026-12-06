@@ -664,8 +664,18 @@ internal static class ContentPackEditorFieldMetadata
     /// <returns>The editor media type, or None for ordinary values.</returns>
     internal static ContentPackEditorMediaType GetMediaType(ContentPackEditorField field)
     {
-        if (IsShipModelPath(field))
+        if (
+            IsShipModelPath(field)
+            || field.ContainerType == typeof(CombatEffect)
+                && field.MemberName == nameof(CombatEffect.ModelPath)
+        )
             return ContentPackEditorMediaType.Model;
+        if (field.MemberName is nameof(WeaponData.FiringSoundPaths)
+            or nameof(ProjectileData.ShieldImpactSoundPaths) or nameof(ProjectileData.HullImpactSoundPaths))
+            return ContentPackEditorMediaType.Audio;
+        if (field.ContainerType is { } type && typeof(CombatEffect).IsAssignableFrom(type)
+            && field.MemberName == nameof(CombatEffect.FramePaths))
+            return ContentPackEditorMediaType.Image;
         if (
             IsMapMarker(field)
             || field.ContainerType == typeof(ShipSpriteDetail)

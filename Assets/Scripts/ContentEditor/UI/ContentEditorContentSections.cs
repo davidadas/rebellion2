@@ -204,7 +204,7 @@ internal static class ContentEditorContentSections
             "Weapon type"
         );
         Add(bank, typeof(WeaponData), nameof(WeaponData.Range), weaponSection, "0");
-        Add(bank, typeof(WeaponData), nameof(WeaponData.FiringSound), weaponSection, "");
+        Add(bank, typeof(WeaponData), nameof(WeaponData.FiringSoundPaths), timingSection, "", "Firing sounds");
         Add(bank, typeof(WeaponData), nameof(WeaponData.ShotsPerVolley), timingSection, "1");
         Add(
             cooldown,
@@ -257,40 +257,30 @@ internal static class ContentEditorContentSections
                 "0"
             );
         }
-        string[] impactSection = weaponSection.Append("Impact").ToArray();
-        Add(
-            projectile,
-            typeof(ProjectileData),
-            nameof(ProjectileData.ShieldImpactSound),
-            impactSection,
-            "",
-            "Shield sound"
-        );
-        Add(
-            projectile,
-            typeof(ProjectileData),
-            nameof(ProjectileData.HullImpactSound),
-            impactSection,
-            "",
-            "Hull sound"
-        );
-        Add(
-            projectile,
-            typeof(ProjectileData),
-            nameof(ProjectileData.ShieldImpactEffect),
-            impactSection,
-            "",
-            "Shield effect"
-        );
-        Add(
-            projectile,
-            typeof(ProjectileData),
-            nameof(ProjectileData.HullImpactEffect),
-            impactSection,
-            "",
-            "Hull effect"
-        );
+        AddImpact("Shield impact", nameof(ProjectileData.ShieldImpactSoundPaths), nameof(ProjectileData.ShieldImpactEffect));
+        AddImpact("Hull impact", nameof(ProjectileData.HullImpactSoundPaths), nameof(ProjectileData.HullImpactEffect));
         return fields;
+
+        void AddImpact(string label, string soundMember, string effectMember)
+        {
+            string[] section = weaponSection.Append(label).ToArray();
+            XElement effect = projectile.Element(effectMember) ?? new XElement(effectMember);
+            Add(projectile, typeof(ProjectileData), soundMember, section, "", "Sounds");
+            Add(effect, typeof(CombatEffect), nameof(CombatEffect.FramePaths), section, "", "Animation frames");
+            Add(effect, typeof(CombatEffect), nameof(CombatEffect.ModelPath), section, "", "Effect model");
+            bool hasFrames = effect.Element(nameof(CombatEffect.FramePaths))?.HasElements == true;
+            if (!hasFrames && effect.Element(nameof(CombatEffect.ModelPath)) == null)
+                return;
+
+            Add(effect, typeof(CombatEffect), nameof(CombatEffect.Size), section, "1");
+            Add(effect, typeof(CombatEffect), nameof(CombatEffect.DurationSeconds), section, "", "Duration (s)");
+            if (hasFrames)
+            {
+                Add(effect, typeof(CombatEffect), nameof(CombatEffect.OriginX), section, "0", "Horizontal anchor");
+                Add(effect, typeof(CombatEffect), nameof(CombatEffect.OriginY), section, "0", "Vertical anchor");
+            }
+            Add(effect, typeof(CombatEffect), nameof(CombatEffect.CapitalShipsOnly), section, "false", "Capital ships only");
+        }
 
         void Add(
             XElement owner,
@@ -302,6 +292,10 @@ internal static class ContentEditorContentSections
         )
         {
             Type attributeType = SerializationMetadata.GetAttributeType(type, member);
+            Type valueType = attributeType ?? SerializationMetadata.GetElementType(type, member);
+            bool effectAsset = type == typeof(CombatEffect)
+                && member is nameof(CombatEffect.FramePaths) or nameof(CombatEffect.ModelPath);
+
             XAttribute attribute =
                 attributeType == null
                     ? null
@@ -325,13 +319,25 @@ internal static class ContentEditorContentSections
                         }
                         if (owner == projectile || owner == cooldown)
                             Attach(bank, owner);
+                        if (type == typeof(CombatEffect))
+                        {
+                            Attach(bank, projectile);
+                            Attach(projectile, owner);
+                            if (effectAsset)
+                            {
+                                string alternate = member == nameof(CombatEffect.ModelPath)
+                                    ? nameof(CombatEffect.FramePaths)
+                                    : nameof(CombatEffect.ModelPath);
+                                owner.Element(alternate)?.Remove();
+                            }
+                        }
                         if (attribute == null)
                             Attach(owner, element);
                         else if (attribute.Parent == null)
                             owner.Add(attribute);
                     },
-                    valueTypeOverride: attributeType
-                        ?? SerializationMetadata.GetElementType(type, member),
+                    valueTypeOverride: valueType,
+                    itemNameOverride: valueType == typeof(List<string>) ? "Path" : null,
                     groupOverride: HardpointsSection,
                     caption: caption ?? ContentPackEditorField.FormatName(member),
                     sectionPath: section,
@@ -347,6 +353,10 @@ internal static class ContentEditorContentSections
                 {
                     if (element.Parent != null)
                         element.Remove();
+                    if (effectAsset && owner.Parent != null
+                        && owner.Element(nameof(CombatEffect.FramePaths)) == null
+                        && owner.Element(nameof(CombatEffect.ModelPath)) == null)
+                        owner.Remove();
                 }
                 else if (attribute.Parent != null)
                 {

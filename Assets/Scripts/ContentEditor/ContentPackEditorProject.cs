@@ -785,27 +785,6 @@ public sealed class ContentPackEditorProject : IDisposable
             return null;
         if (field.Record.Kind == nameof(CapitalShip) && field.Group == "Hardpoints")
         {
-            if (
-                field.MemberName
-                is nameof(WeaponData.FiringSound)
-                    or nameof(ProjectileData.ShieldImpactSound)
-                    or nameof(ProjectileData.HullImpactSound)
-            )
-                return GetCombatPresentationOptions(
-                    nameof(SpaceCombatTheme.SoundEffects),
-                    "Cue",
-                    nameof(TacticalCombatCue.Name)
-                );
-            if (
-                field.MemberName
-                is nameof(ProjectileData.ShieldImpactEffect)
-                    or nameof(ProjectileData.HullImpactEffect)
-            )
-                return GetCombatPresentationOptions(
-                    nameof(SpaceCombatTheme.Effects),
-                    "Effect",
-                    nameof(TacticalCombatEffectDefinition.EffectID)
-                );
             if (field.MemberName == nameof(ProjectileData.DeliveryMode))
                 return field
                     .Choices.Prepend(string.Empty)
@@ -928,38 +907,6 @@ public sealed class ContentPackEditorProject : IDisposable
         )
             result[GameGenerationConfig.FactionHqSentinel] = "Faction headquarters";
         return result;
-    }
-
-    /// <summary>
-    /// Lists named sounds or visual effects in the effective Neutral theme.
-    /// </summary>
-    /// <param name="collection">The theme collection holding the assets.</param>
-    /// <param name="item">The serialized element name of an entry.</param>
-    /// <param name="identity">The attribute identifying the asset.</param>
-    /// <returns>Asset names and display captions, including the automatic choice.</returns>
-    private IReadOnlyDictionary<string, string> GetCombatPresentationOptions(
-        string collection,
-        string item,
-        string identity
-    )
-    {
-        XElement entries = ContentEditorPresentation
-            .GetNeutralThemeRecord(GetCatalogs())
-            ?.Element.Element(nameof(FactionTheme.SpaceCombat))
-            ?.Element(collection);
-        var names = new Dictionary<string, string>(StringComparer.Ordinal)
-        {
-            [string.Empty] = "Automatic",
-        };
-        foreach (
-            string name in (entries?.Elements(item) ?? Enumerable.Empty<XElement>())
-                .Select(element => (string)element.Attribute(identity))
-                .Where(name => !string.IsNullOrWhiteSpace(name))
-                .Select(name => name.Trim())
-                .OrderBy(name => name, StringComparer.Ordinal)
-        )
-            names.TryAdd(name, ContentPackEditorField.FormatName(name));
-        return names;
     }
 
     /// <summary>
