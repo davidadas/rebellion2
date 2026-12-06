@@ -214,6 +214,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     private ContentEditorXmlView xml;
 
     [SerializeField]
+    private ContentEventEditorView eventEditor;
+
+    [SerializeField]
     private ContextMenuView menu;
 
     [SerializeField]
@@ -2516,6 +2519,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         tabRoot.gameObject.SetActive(record != null);
         form.gameObject.SetActive(record != null && !advanced);
         resetSectionButton.gameObject.SetActive(false);
+        if (eventEditor != null)
+            eventEditor.Hide();
         duplicateButton.interactable =
             page?.IsMissionPresentation != true
             && record?.Element.Parent != null
@@ -3072,6 +3077,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         tabRoot.gameObject.SetActive(false);
         resetSectionButton.gameObject.SetActive(false);
         xml.Show(eventConfiguration: true);
+        if (eventEditor != null)
+            eventEditor.Show(xml.Text);
     }
 
     /// <summary>

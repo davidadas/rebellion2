@@ -154,6 +154,23 @@ public sealed class ContentEditorXmlView : MonoBehaviour
     }
 
     /// <summary>
+    /// Replaces the draft text from an external authoring surface, routing through the normal
+    /// change path so apply and discard stay in sync.
+    /// </summary>
+    /// <param name="text">The new XML draft text.</param>
+    internal void SetDraftText(string text) => input.text = text;
+
+    /// <summary>
+    /// Commits the current draft through the shared apply pipeline.
+    /// </summary>
+    internal void ApplyDraft() => RequestApply();
+
+    /// <summary>
+    /// Discards the current draft through the shared pipeline.
+    /// </summary>
+    internal void DiscardDraft() => RequestDiscard();
+
+    /// <summary>
     /// Hides the editing surface without changing its committed XML.
     /// </summary>
     public void Hide() => gameObject.SetActive(false);
