@@ -2386,7 +2386,20 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .GetCatalogs()
                 .SelectMany(catalog => catalog.Records)
                 .First(record => record.Kind == nameof(Starfighter));
-            XElement model = fighter.Element.Element(nameof(Starfighter.Model));
+            ShipModel artwork = TestContent
+                .Pack.GameData.Starfighters.First(unit =>
+                    unit.Model
+                        is {
+                            HighDetailSprites: not null,
+                            MediumDetailSprites: not null,
+                            LowDetailSprites: not null,
+                        }
+                )
+                .Model;
+            XElement model = XElement.Parse(SerializationHelper.Serialize(artwork));
+            model.Name = nameof(Starfighter.Model);
+            fighter.Element.Elements(model.Name).Remove();
+            fighter.Element.Add(model);
             SelectRecord(fighter);
             RenderSection(ContentEditorContentSections.ModelSection);
             TMP_Dropdown detail = view.GetComponentsInChildren<TMP_Dropdown>()
