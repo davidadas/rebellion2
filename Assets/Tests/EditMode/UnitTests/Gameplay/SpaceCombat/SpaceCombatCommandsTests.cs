@@ -59,8 +59,7 @@ namespace Rebellion.Tests.Gameplay
                 {
                     Assert.Greater(damage.Ship.NextRepairTick, game.CurrentTick);
                     foreach (
-                        var change in damage.ComponentDamage
-                            ?? Array.Empty<TacticalCombatOutcome.ComponentDamage>()
+                        var change in damage.ComponentDamage ?? Array.Empty<ComponentDamageResult>()
                     )
                     {
                         ShipComponent part = damage

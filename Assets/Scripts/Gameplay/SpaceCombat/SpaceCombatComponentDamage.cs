@@ -105,9 +105,9 @@ namespace Rebellion.Gameplay
         /// Returns the new conditions of the parts damaged during the encounter.
         /// </summary>
         /// <returns>The changed component health, or null when every part retained its condition.</returns>
-        internal TacticalCombatOutcome.ComponentDamage[] CaptureChanges()
+        internal ComponentDamageResult[] CaptureChanges()
         {
-            List<TacticalCombatOutcome.ComponentDamage> changes = null;
+            List<ComponentDamageResult> changes = null;
             foreach ((ShipComponent installed, ShipComponent state) in _captured)
             {
                 if (state.CurrentHealth == installed.CurrentHealth)

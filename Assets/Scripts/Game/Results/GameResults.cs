@@ -702,7 +702,7 @@ namespace Rebellion.Game.Results
     }
 
     /// <summary>
-    /// Hull damage sustained by a single capital ship during space combat (nested in SpaceCombatResult).
+    /// Hull and component damage sustained by a capital ship during space combat.
     /// </summary>
     public class ShipDamageResult
     {
@@ -710,7 +710,16 @@ namespace Rebellion.Game.Results
         public int HullBefore { get; set; }
         public int HullAfter { get; set; }
 
-        public TacticalCombatOutcome.ComponentDamage[] ComponentDamage { get; set; }
+        public ComponentDamageResult[] ComponentDamage { get; set; }
+    }
+
+    /// <summary>
+    /// Records the remaining health of a component by its ship-local identity.
+    /// </summary>
+    public sealed class ComponentDamageResult
+    {
+        public string ComponentID { get; set; }
+        public double CurrentHealth { get; set; }
     }
 
     /// <summary>

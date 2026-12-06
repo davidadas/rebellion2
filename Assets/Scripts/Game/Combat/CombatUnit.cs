@@ -101,7 +101,6 @@ namespace Rebellion.Game.Combat
         private HashSet<Hardpoint> _timedGroupMembers;
         private bool _hasCustomWeaponAim;
 
-        public string SourceUnitInstanceID { get; set; }
         public bool HasPlanetaryProtection { get; internal set; }
         public int PayloadCount { get; internal set; }
         public int FighterCapacity { get; internal set; }
@@ -120,7 +119,7 @@ namespace Rebellion.Game.Combat
             {
                 CapitalShip ship => ship.HyperdriveSlotCount,
                 Starfighter fighter => fighter.HyperdriveSlotCount,
-                _ => 2, // Older positional damage can be read before the unit.
+                _ => 0,
             };
         public bool IsBattleStation => Unit is CapitalShip { CanDestroyPlanets: true };
         public int InitialSquadronSize => (Unit as Starfighter)?.CurrentSquadronSize ?? 0;
@@ -395,7 +394,6 @@ namespace Rebellion.Game.Combat
                     nameof(sourceUnit)
                 );
 
-            SourceUnitInstanceID = sourceUnit.InstanceID;
             ShipComponentCollection components = sourceUnit switch
             {
                 CapitalShip capital => capital.Components,
@@ -406,6 +404,7 @@ namespace Rebellion.Game.Combat
             };
             components.AssignMissingComponentIDs();
             _unit = (BaseSceneNode)sourceUnit.CreateCopy();
+            _unit.InstanceID = sourceUnit.InstanceID;
             if (sourceUnit is Starfighter)
                 CarrierID = (sourceUnit.ParentNode as CapitalShip)?.InstanceID;
             else if (sourceUnit is CapitalShip ship)

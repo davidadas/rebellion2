@@ -27,7 +27,7 @@ namespace Rebellion.Tests.Game.Combat
             battleShip.CurrentHullStrength = 20;
             battleShip.SublightEngine.CurrentHealth = 25;
 
-            Assert.AreEqual("ship", combatant.SourceUnitInstanceID);
+            Assert.AreEqual("ship", combatant.InstanceID);
             Assert.AreEqual("Entry name", source.DisplayName);
             Assert.AreEqual(80, source.CurrentHullStrength);
             Assert.AreEqual(75, source.SublightEngine.CurrentHealth);
@@ -39,8 +39,12 @@ namespace Rebellion.Tests.Game.Combat
             CapitalShip source = new();
             CombatUnit combatant = CombatUnit.Create(source);
 
-            Assert.AreEqual(source.InstanceID, combatant.SourceUnitInstanceID);
-            Assert.AreEqual(source.InstanceID, combatant.Unit.InstanceID);
+            string saved = SerializationHelper.Serialize(combatant);
+            CombatUnit loaded = SerializationHelper.Deserialize<CombatUnit>(saved);
+
+            Assert.AreEqual(source.InstanceID, combatant.InstanceID);
+            Assert.AreEqual(source.InstanceID, loaded.InstanceID);
+            StringAssert.DoesNotContain("SourceUnitInstanceID", saved);
         }
 
         [Test]
@@ -57,7 +61,7 @@ namespace Rebellion.Tests.Game.Combat
 
             CombatUnit combatant = CombatUnit.Create(fighter);
 
-            Assert.AreEqual("fighter", combatant.SourceUnitInstanceID);
+            Assert.AreEqual("fighter", combatant.InstanceID);
             Assert.AreEqual("carrier", combatant.CarrierID);
             Assert.IsNull(combatant.Unit.ParentNode);
         }

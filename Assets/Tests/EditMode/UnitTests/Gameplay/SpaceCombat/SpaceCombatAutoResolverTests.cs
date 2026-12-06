@@ -51,7 +51,7 @@ namespace Rebellion.Tests.Gameplay
 
             ShipDamageResult damage = result.ShipDamage.Single(item => item.Ship == target);
             Assert.That(damage.HullAfter, Is.GreaterThan(980).And.LessThan(1000));
-            TacticalCombatOutcome.ComponentDamage change = damage.ComponentDamage.Single(part =>
+            ComponentDamageResult change = damage.ComponentDamage.Single(part =>
                 part.ComponentID == "turret"
             );
             Assert.That(

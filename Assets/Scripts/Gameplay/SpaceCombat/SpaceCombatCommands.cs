@@ -1232,7 +1232,7 @@ namespace Rebellion.Gameplay
                     var installed = ship.GetInstalledComponents()
                         .Where(part => !string.IsNullOrEmpty(part.ComponentID))
                         .ToDictionary(part => part.ComponentID, StringComparer.Ordinal);
-                    foreach (TacticalCombatOutcome.ComponentDamage change in changes)
+                    foreach (ComponentDamageResult change in changes)
                     {
                         ShipComponent part = installed[change.ComponentID];
                         part.CurrentHealth =

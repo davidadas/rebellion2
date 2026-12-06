@@ -566,20 +566,14 @@ namespace Rebellion.Game.Combat
         /// <summary>
         /// Finds a detached combatant by the stable campaign unit that produced it.
         /// </summary>
-        /// <param name="sourceUnitInstanceID">The campaign unit identity.</param>
+        /// <param name="instanceID">The campaign unit identity.</param>
         /// <returns>The matching combatant, or null when it is not in this battle.</returns>
-        public CombatUnit GetCombatant(string sourceUnitInstanceID)
+        public CombatUnit GetCombatant(string instanceID)
         {
-            if (string.IsNullOrEmpty(sourceUnitInstanceID))
+            if (string.IsNullOrEmpty(instanceID))
                 return null;
             foreach (CombatUnit combatant in _combatants)
-                if (
-                    string.Equals(
-                        combatant.SourceUnitInstanceID,
-                        sourceUnitInstanceID,
-                        StringComparison.Ordinal
-                    )
-                )
+                if (string.Equals(combatant.InstanceID, instanceID, StringComparison.Ordinal))
                     return combatant;
             return null;
         }

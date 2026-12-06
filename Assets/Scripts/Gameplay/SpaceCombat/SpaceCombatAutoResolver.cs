@@ -732,8 +732,7 @@ namespace Rebellion.Gameplay
             foreach (CapitalShipState ship in ships)
             {
                 int hullAfter = GetCommittedHullStrength(ship);
-                TacticalCombatOutcome.ComponentDamage[] damage =
-                    ship.ComponentDamage.CaptureChanges();
+                ComponentDamageResult[] damage = ship.ComponentDamage.CaptureChanges();
                 if (hullAfter >= ship.InitialHull && damage == null)
                     continue;
 
