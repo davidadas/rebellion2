@@ -2121,13 +2121,14 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     private void CancelPackageOperation() => CancelPackageOperationRequested?.Invoke();
 
     /// <summary>
-    /// Confirms removal using the toolkit's existing action dialog.
+    /// Presents a package operation or corrective action using the toolkit's existing dialog.
     /// </summary>
-    /// <param name="message">The selected package and consequences.</param>
+    /// <param name="message">The package operation and available action.</param>
     /// <param name="label">The action named on the confirmation button.</param>
-    /// <param name="remove">The confirmed operation.</param>
-    internal void ConfirmModRemoval(string message, string label, Action remove) =>
-        confirmation.Show(message, label, remove, noteText: "Saves will not be deleted.");
+    /// <param name="action">The selected operation.</param>
+    /// <param name="note">Optional emphasis below the explanation.</param>
+    internal void ShowPackageAction(string message, string label, Action action, string note) =>
+        confirmation.Show(message, label, action, noteText: note);
 
     /// <summary>
     /// Presents the one-time alpha compatibility notice with an explicit acknowledgement.

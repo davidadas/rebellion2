@@ -51,7 +51,15 @@ internal static class ContentEditorTravelReference
             ? project.Definition.ID
             : project.Definition.BasePackID;
         return ContentPackLoader.DiscoverPacks(project.ContentRootPath).Any(pack => pack.ID == id)
-            ? ContentPackLoader.CreatePackResolver(project.ContentRootPath, id)
+            ? ContentPackLoader.CreatePackResolver(
+                project.ContentRootPath,
+                id,
+                project.Mod?.BasePackID == id ? project.Mod.BasePackVersion
+                    : project.Definition.ID == id ? project.Definition.Version
+                    : project
+                        .Definition.InheritedPacks?.FirstOrDefault(pack => pack.ID == id)
+                        ?.Version
+            )
             : null;
     }
 }

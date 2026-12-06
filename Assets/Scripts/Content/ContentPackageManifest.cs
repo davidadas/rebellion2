@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Xml;
@@ -19,11 +20,25 @@ public enum ContentPackageType
 /// </summary>
 public static class ContentPackageManifest
 {
+    public static IComparer<string> VersionComparer { get; } =
+        Comparer<string>.Create(CompareVersions);
+
     public const string FileName = "pack.xml";
     public const string RootName = "ContentPackage";
     internal const string LegacyPackRoot = "ContentPack";
     private const string _legacyModFileName = "mod.xml";
     private const string _typeAttribute = "Type";
+
+    /// <summary>
+    /// Orders numeric releases numerically and retains a stable order for authored version labels.
+    /// </summary>
+    /// <param name="left">The first version.</param>
+    /// <param name="right">The second version.</param>
+    /// <returns>The relative version order.</returns>
+    private static int CompareVersions(string left, string right) =>
+        Version.TryParse(left, out Version first) && Version.TryParse(right, out Version second)
+            ? first.CompareTo(second)
+            : StringComparer.Ordinal.Compare(left, right);
 
     /// <summary>
     /// Checks a native package identifier without changing its authored spelling or case.

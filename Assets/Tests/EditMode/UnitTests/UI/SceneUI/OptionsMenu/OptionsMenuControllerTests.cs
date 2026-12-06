@@ -321,6 +321,55 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             Assert.IsTrue(GetField<GameObject>(view, "_saveLoadPage").activeSelf);
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void Open_MultiplePackReleases_RestoresSelectedReleaseMembership(bool enabled)
+        {
+            ContentPack pack = _bootstrap.GetContentPack();
+            const string modID = "versioned-selection";
+            _testModDirectoryPath = Path.Combine(
+                Directory.GetParent(pack.ContentRootPath).FullName,
+                "Mods",
+                "selection-" + Guid.NewGuid().ToString("N")
+            );
+            Directory.CreateDirectory(_testModDirectoryPath);
+            File.WriteAllText(
+                Path.Combine(_testModDirectoryPath, "pack.xml"),
+                $"<ContentPackage Type='Mod'><ID>{modID}</ID><Version>1.0.0</Version><DisplayName>Versioned selection</DisplayName><BasePackID>{pack.Definition.ID}</BasePackID><BasePackVersion>{pack.Definition.Version}</BasePackVersion></ContentPackage>"
+            );
+            _testPackDirectoryPath = Path.Combine(
+                pack.ContentRootPath,
+                "Packs",
+                "newer-" + Guid.NewGuid().ToString("N")
+            );
+            Directory.CreateDirectory(_testPackDirectoryPath);
+            File.WriteAllText(
+                Path.Combine(_testPackDirectoryPath, "pack.xml"),
+                $"<ContentPack><ID>{pack.Definition.ID}</ID><Version>9.0.0</Version><DisplayName>Newer release</DisplayName></ContentPack>"
+            );
+            UserContentSettings preferences = _bootstrap.GetUserSettingsManager().Settings.Content;
+            preferences.ActivePackID = pack.Definition.ID;
+            preferences.ActivePackVersion = pack.Definition.Version;
+            preferences.SetModLoadOrder(
+                pack.Definition.ID,
+                enabled ? new[] { modID } : Array.Empty<string>(),
+                enabled ? new[] { "1.0.0" } : Array.Empty<string>(),
+                pack.Definition.Version
+            );
+            preferences.DisabledModIDs = enabled ? new[] { modID } : Array.Empty<string>();
+            _controller.Dispose();
+            _controller = CreateController(GetPrefab());
+
+            OptionsMenuView view = OpenAndRender(OptionsMenuTab.Mods);
+
+            SortableRowView row = view.GetComponentsInChildren<SortableRowView>()
+                .Single(candidate => candidate.ItemID == modID);
+            Assert.That(
+                row.Trailing.GetComponentsInChildren<TMP_Text>().Select(label => label.text),
+                Does.Contain(enabled ? "ON" : "OFF")
+            );
+        }
+
         [Test]
         public void HandleModToggle_CompatibleMod_PreservesDisabledModsForOtherPacks()
         {

@@ -157,6 +157,22 @@ Custom games expose **World generation > AI behavior > AI decision interval (tic
 value overrides the selected difficulty for that campaign and is retained in custom presets and
 saves. Use a positive whole number; 1 evaluates new assignments every tick.
 
+### Installed versions
+
+The mod manager keeps multiple releases of a package installed together. Installing an update
+also installs its exact dependencies; it does not replace another release or change the applied
+campaign selection. Select a release in the package details to enable it, use its game pack as
+the default, or uninstall that release.
+
+For example, a mod requiring 25th Anniversary 1.0.7 can keep using it after 1.0.8 is installed.
+Each game-pack release remembers its own applied mod versions and load order. Saves continue
+to request their recorded releases, and multiplayer still requires matching gameplay versions.
+Incompatible releases cannot be enabled together in one campaign.
+
+Existing content folders stay in place. The manager protects locally edited files and prevents
+removing a release required by another installed package. Its dependency error provides a button
+to inspect that package. Uninstall the dependent package first if you want to remove its dependency.
+
 ### 4. Enable the mod
 
 Launch Rebellion 2 and open **Options > Mods**. A compatible definition appears by its

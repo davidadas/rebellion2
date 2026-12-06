@@ -596,9 +596,14 @@ namespace Rebellion.Tests.ContentEditor.Integration
         }
 
         [Test]
-        public void ConfirmModRemoval_InstalledContent_ShowsBoldSavesNote()
+        public void ShowPackageAction_PackageRemoval_ShowsBoldSavesNote()
         {
-            view.ConfirmModRemoval("Delete this copy?", "Delete", () => { });
+            view.ShowPackageAction(
+                "Delete this copy?",
+                "Delete",
+                () => { },
+                "Saves will not be deleted."
+            );
 
             TMP_Text note = view.GetComponentInChildren<ActionDialogView>()
                 .GetComponentsInChildren<TMP_Text>()

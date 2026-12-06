@@ -78,6 +78,8 @@ public sealed class ThunderstorePackageVersion
 [Serializable]
 public sealed class InstalledModPackage
 {
+    public string ReleaseID => PackageID + "-" + Version;
+
     public string PackageID;
     public string Name;
     public string Author;

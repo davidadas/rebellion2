@@ -27,12 +27,25 @@ namespace Rebellion.Tests.ContentEditor.UI
             "<ContentPack><ID>duplicate</ID><DisplayName>Duplicate</DisplayName><Version>0.9.0</Version></ContentPack>";
 
         /// <summary>
+        /// Isolates shared application preferences before exercising installation actions.
+        /// </summary>
+        [SetUp]
+        public void SavePreferences()
+        {
+            settingsPath = Path.Combine(UserDataPaths.GameRoot, "user-settings.json");
+            previousSettings = File.Exists(settingsPath) ? File.ReadAllText(settingsPath) : null;
+            Directory.CreateDirectory(Path.GetDirectoryName(settingsPath));
+            File.WriteAllText(settingsPath, "{\"Content\":{\"HasModLoadOrderPreferences\":true}}");
+        }
+
+        /// <summary>
         /// Releases the controller and restores settings before the shared view fixture is removed.
         /// </summary>
         [TearDown]
         public void RestoreLibrary()
         {
             controller?.Dispose();
+            controller = null;
             if (settingsPath == null)
                 return;
             if (previousSettings == null)
@@ -146,13 +159,118 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [UnityTest]
+        public IEnumerator InstallLatest_PinnedDependency_RetainsBothInstalledVersions()
+        {
+            string root = Path.Combine(folder, "pinned-update", "Content");
+            TestPackFixture.Install(root);
+            ModPackageStore store = new(root, new ThunderstoreClient());
+            Task setup = PreparePinnedUpdateAsync(store);
+            while (!setup.IsCompleted)
+                yield return null;
+            setup.GetAwaiter().GetResult();
+            UserSettingsManager.UpdateContentSelection(
+                root,
+                "duplicate",
+                null,
+                Array.Empty<InstalledModContent>(),
+                true,
+                "1.0.0"
+            );
+            view.ClearProject();
+            view.SetWorkspaceNavigation(ContentEditorPage.Browse);
+            yield return OpenCachedBrowse(root, store, cacheRelease: false);
+            ContentEditorModCardView card = view
+                .ModManager.GetComponentsInChildren<ContentEditorModCardView>()
+                .Single(item => item.Entry?.ID == "Fixture-Duplicate");
+
+            card.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "PrimaryAction")
+                .onClick.Invoke();
+            while (controller.IsBusy)
+                yield return null;
+
+            Assert.That(
+                UserSettingsManager.ReadContentSelection().ActivePackVersion,
+                Is.EqualTo("1.0.0")
+            );
+            Assert.That(
+                store.GetInstalled().Count(item => item.Name == "Duplicate"),
+                Is.EqualTo(2)
+            );
+            Assert.That(
+                store
+                    .GetRequiredPackages(store.GetInstalled().Single(item => item.Name == "FotG"))
+                    .Single(item => item.Name == "Duplicate")
+                    .Version,
+                Is.EqualTo("1.0.0")
+            );
+        }
+
+        [UnityTest]
+        public IEnumerator Install_RequiredLegacyPack_OpensBlockingContentFromExplanation()
+        {
+            string root = Path.Combine(folder, "pinned-legacy-copy", "Content");
+            TestPackFixture.Install(root);
+            string existing = Path.Combine(root, "Packs", "ExistingFolder");
+            Directory.CreateDirectory(existing);
+            File.WriteAllText(
+                Path.Combine(existing, "pack.xml"),
+                _duplicateDefinition.Replace("0.9.0", "1.0.0")
+            );
+            string dependent = Path.Combine(ContentFileResolver.ResolveModsRootPath(root), "fotg");
+            Directory.CreateDirectory(dependent);
+            File.WriteAllText(
+                Path.Combine(dependent, "pack.xml"),
+                "<ContentPackage Type=\"Mod\"><ID>fotg</ID><DisplayName>FotG</DisplayName><Version>1.0.0</Version>"
+                    + "<BasePackID>duplicate</BasePackID><BasePackVersion>1.0.0</BasePackVersion></ContentPackage>"
+            );
+            ModPackageStore store = new(root, new ThunderstoreClient());
+            yield return OpenCachedBrowse(root, store);
+            ContentEditorModCardView card = view
+                .ModManager.GetComponentsInChildren<ContentEditorModCardView>()
+                .Single(item => item.Entry?.ID == "Fixture-Duplicate");
+
+            card.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "PrimaryAction")
+                .onClick.Invoke();
+            while (controller.IsBusy)
+                yield return null;
+
+            ActionDialogView dialog = view.GetComponentsInChildren<ActionDialogView>(true)
+                .Single(item => item.name == "Confirmation");
+            Assert.That(
+                dialog.GetComponentsInChildren<TMP_Text>().Select(label => label.text),
+                Does.Contain(
+                    "Cannot remove Duplicate: FotG requires Duplicate 1.0.0. Update or uninstall FotG first."
+                )
+            );
+            dialog
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.GetComponentInChildren<TMP_Text>().text == "View FotG")
+                .onClick.Invoke();
+
+            var details = view
+                .ModManager.GetComponentsInChildren<UnityEngine.Transform>(true)
+                .Single(item => item.name == "PackageDetailsOverlay");
+            Assert.That(details.gameObject.activeInHierarchy, Is.True);
+            Assert.That(
+                details.GetComponentsInChildren<TMP_Text>().Select(label => label.text),
+                Does.Contain("FotG")
+            );
+            Assert.That(Directory.Exists(existing), Is.True);
+        }
+
+        [UnityTest]
         public IEnumerator Install_ExistingPackCopy_RequiresExplicitDeletion()
         {
             string root = Path.Combine(folder, "duplicate-library", "Content");
             TestPackFixture.Install(root);
             string existing = Path.Combine(root, "Packs", "ExistingFolder");
             Directory.CreateDirectory(existing);
-            File.WriteAllText(Path.Combine(existing, "pack.xml"), _duplicateDefinition);
+            File.WriteAllText(
+                Path.Combine(existing, "pack.xml"),
+                _duplicateDefinition.Replace("0.9.0", "1.0.0")
+            );
             ModPackageStore store = new(root, new ThunderstoreClient());
             yield return OpenCachedBrowse(root, store);
             ContentEditorModCardView card = view
@@ -182,7 +300,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(dialog.TryCancel(), Is.True);
             Assert.That(
                 File.ReadAllText(Path.Combine(existing, "pack.xml")),
-                Is.EqualTo(_duplicateDefinition)
+                Is.EqualTo(_duplicateDefinition.Replace("0.9.0", "1.0.0"))
             );
         }
 
@@ -192,19 +310,22 @@ namespace Rebellion.Tests.ContentEditor.UI
         /// <param name="root">The fixture content root.</param>
         /// <param name="store">The fixture package store.</param>
         /// <param name="contentChanged">The optional installation callback.</param>
+        /// <param name="cacheRelease">Whether to create the default single-release catalog.</param>
         /// <returns>The asynchronous fixture setup.</returns>
         private IEnumerator OpenCachedBrowse(
             string root,
             ModPackageStore store,
-            Action contentChanged = null
+            Action contentChanged = null,
+            bool cacheRelease = true
         )
         {
-            CacheDuplicateRelease(store);
+            if (cacheRelease)
+                CacheDuplicateRelease(store);
             controller = new ContentEditorModManagerController(
                 view.ModManager,
                 root,
                 () => Array.Empty<string>(),
-                view.ConfirmModRemoval,
+                view.ShowPackageAction,
                 contentChanged ?? (() => { }),
                 store
             );
@@ -215,19 +336,101 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         /// <summary>
+        /// Installs a package pinned by FotG and advertises an incompatible update without downloading it.
+        /// </summary>
+        /// <param name="store">The isolated installation and catalog cache.</param>
+        /// <returns>The preparation of both installed receipts and the update listing.</returns>
+        private async Task PreparePinnedUpdateAsync(ModPackageStore store)
+        {
+            CacheDuplicateRelease(store);
+            ThunderstorePackage dependency = store.Catalog.Read().Single();
+            await store.InstallAsync(
+                dependency,
+                dependency.Latest,
+                new[] { dependency },
+                Array.Empty<string>(),
+                null,
+                CancellationToken.None
+            );
+            string path = GetCachedArchivePath(store, "Fixture-FotG", "1.0.0");
+            using (ZipArchive archive = ZipFile.Open(path, ZipArchiveMode.Create))
+            {
+                using (var manifest = new StreamWriter(archive.CreateEntry("manifest.json").Open()))
+                    manifest.Write("{\"name\":\"FotG\",\"version_number\":\"1.0.0\"}");
+                using (var definition = new StreamWriter(archive.CreateEntry("pack.xml").Open()))
+                    definition.Write(
+                        _duplicateDefinition
+                            .Replace("<ID>duplicate</ID>", "<ID>fotg</ID>")
+                            .Replace("Duplicate", "FotG")
+                            .Replace("0.9.0", "1.0.0")
+                    );
+            }
+            ThunderstorePackage dependent = new()
+            {
+                name = "FotG",
+                owner = "Fixture",
+                full_name = "Fixture-FotG",
+                versions = new[]
+                {
+                    new ThunderstorePackageVersion
+                    {
+                        version_number = "1.0.0",
+                        file_size = new FileInfo(path).Length,
+                        download_url = "https://thunderstore.io/fotg.zip",
+                        dependencies = new[] { dependency.full_name + "-1.0.0" },
+                    },
+                },
+            };
+            Assert.That(store.GetInstalled().Single().PackageID, Is.EqualTo(dependency.full_name));
+            Assert.That(store.GetInstalled().Single().Version, Is.EqualTo("1.0.0"));
+            Assert.That(dependent.full_name, Is.EqualTo("Fixture-FotG"));
+            await store.InstallAsync(
+                dependent,
+                dependent.Latest,
+                new[] { dependency, dependent },
+                Array.Empty<string>(),
+                null,
+                CancellationToken.None
+            );
+            string update = GetCachedArchivePath(store, dependency.full_name, "1.0.1");
+            using (ZipArchive archive = ZipFile.Open(update, ZipArchiveMode.Create))
+            {
+                using (var manifest = new StreamWriter(archive.CreateEntry("manifest.json").Open()))
+                    manifest.Write("{\"name\":\"Duplicate\",\"version_number\":\"1.0.1\"}");
+                using var native = new StreamWriter(archive.CreateEntry("pack.xml").Open());
+                native.Write(_duplicateDefinition.Replace("0.9.0", "1.0.1"));
+            }
+            dependency.versions = new[]
+            {
+                new ThunderstorePackageVersion
+                {
+                    version_number = "1.0.1",
+                    file_size = new FileInfo(update).Length,
+                    download_url = "https://thunderstore.io/not-downloaded.zip",
+                    dependencies = Array.Empty<string>(),
+                },
+                dependency.Latest,
+            };
+            File.WriteAllText(
+                store.Catalog.CachePath,
+                "["
+                    + string.Join(
+                        ",",
+                        new[] { dependency, dependent }.Select(package =>
+                            UnityEngine.JsonUtility.ToJson(package)
+                        )
+                    )
+                    + "]"
+            );
+        }
+
+        /// <summary>
         /// Writes a cached release that conflicts with the local fixture.
         /// </summary>
         /// <param name="store">The fixture package store.</param>
         private static void CacheDuplicateRelease(ModPackageStore store)
         {
-            string state = Path.GetDirectoryName(store.Catalog.CachePath);
-            string archives = Path.Combine(state, "archives");
-            Directory.CreateDirectory(archives);
-            using SHA256 hash = SHA256.Create();
-            string key = BitConverter
-                .ToString(hash.ComputeHash(Encoding.UTF8.GetBytes("Fixture-Duplicate\0" + "1.0.0")))
-                .Replace("-", string.Empty);
-            string path = Path.Combine(archives, key + ".zip");
+            string path = GetCachedArchivePath(store, "Fixture-Duplicate", "1.0.0");
             using (ZipArchive archive = ZipFile.Open(path, ZipArchiveMode.Create))
             {
                 using (var manifest = new StreamWriter(archive.CreateEntry("manifest.json").Open()))
@@ -245,13 +448,36 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         /// <summary>
+        /// Locates the archive cache for an exact fixture release without using a remote download.
+        /// </summary>
+        /// <param name="store">The fixture's package store.</param>
+        /// <param name="packageID">The distribution package identity.</param>
+        /// <param name="version">The exact distribution version.</param>
+        /// <returns>The cache path with its parent directory created.</returns>
+        private static string GetCachedArchivePath(
+            ModPackageStore store,
+            string packageID,
+            string version
+        )
+        {
+            string archives = Path.Combine(
+                Path.GetDirectoryName(store.Catalog.CachePath),
+                "archives"
+            );
+            Directory.CreateDirectory(archives);
+            using SHA256 hash = SHA256.Create();
+            string key = BitConverter
+                .ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(packageID + "\0" + version)))
+                .Replace("-", string.Empty);
+            return Path.Combine(archives, key + ".zip");
+        }
+
+        /// <summary>
         /// Installs a dependent add-on pair in an isolated content root and opens its library.
         /// </summary>
         /// <returns>The asynchronous fixture preparation.</returns>
         private IEnumerator PrepareLibrary()
         {
-            settingsPath = Path.Combine(UserDataPaths.GameRoot, "user-settings.json");
-            previousSettings = File.Exists(settingsPath) ? File.ReadAllText(settingsPath) : null;
             string root = Path.Combine(folder, "library", "Content");
             ContentPack fixture = TestPackFixture.Install(root);
             Directory.CreateDirectory(Path.GetDirectoryName(settingsPath));
@@ -272,7 +498,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 view.ModManager,
                 root,
                 () => Array.Empty<string>(),
-                (_, _, action) => action(),
+                (_, _, action, _) => action(),
                 () => { },
                 store
             );

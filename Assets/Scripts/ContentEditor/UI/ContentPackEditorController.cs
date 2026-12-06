@@ -68,7 +68,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
             view.ModManager,
             contentRootPath,
             GetProtectedContentIDs,
-            view.ConfirmModRemoval,
+            view.ShowPackageAction,
             () =>
                 view.Initialize(ContentPackLoader.DiscoverPacks(contentRootPath), contentRootPath),
             packageStore
@@ -2550,7 +2550,11 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 _ => throw new ArgumentOutOfRangeException(nameof(rule)),
             };
             var choices = ContentPackLoader
-                .DiscoverCompatibleMods(contentRootPath, project.Mod.BasePackID)
+                .DiscoverCompatibleMods(
+                    contentRootPath,
+                    project.Mod.BasePackID,
+                    project.Mod.BasePackVersion
+                )
                 .Where(mod => mod.ID != project.ID)
                 .ToDictionary(mod => mod.ID, mod => mod.DisplayName, StringComparer.Ordinal);
             IReadOnlyList<string> current = ContentPackEditorStorage.GetModRuleIDs(

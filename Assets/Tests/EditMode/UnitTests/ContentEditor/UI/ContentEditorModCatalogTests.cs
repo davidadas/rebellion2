@@ -6,6 +6,30 @@ namespace Rebellion.Tests.ContentEditor.UI
     [TestFixture]
     public sealed class ContentEditorModCatalogTests
     {
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Find_MultipleInstalledReleases_ShowsOnePackageWithLatestInstallation(
+            bool installedOnly
+        )
+        {
+            InstalledModPackage first = Installation("Team-Remote", false);
+            InstalledModPackage latest = Installation("Team-Remote", false);
+            first.Version = "1.0.9";
+            latest.Version = "1.0.10";
+
+            var result = ContentEditorModCatalog.Find(
+                new[] { Listing("Remote") },
+                new[] { first, latest },
+                installedOnly,
+                "",
+                new ContentEditorModFilterOptions(),
+                ContentEditorModSort.Name
+            );
+
+            Assert.That(result.Count, Is.EqualTo(1));
+            Assert.That(result.Single().Installation, Is.SameAs(latest));
+        }
+
         [Test]
         public void Find_LocalFilter_IncludesInstallationsWithoutPublicListings()
         {

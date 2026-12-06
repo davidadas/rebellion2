@@ -62,7 +62,10 @@ internal static class ContentPackEditorExporter
             ContentFileResolver original = project.CreateResolver(campaign);
             ContentFileResolver baseline = ContentPackLoader.CreatePackResolver(
                 project.ContentRootPath,
-                campaign.BasePackID
+                campaign.BasePackID,
+                campaign
+                    .InheritedPacks?.FirstOrDefault(pack => pack.ID == campaign.BasePackID)
+                    ?.Version
             );
             if (!original.PackRootPaths.Skip(1).SequenceEqual(baseline.PackRootPaths))
                 throw new InvalidDataException(

@@ -299,6 +299,7 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
         ContentPack activePack = _bootstrap.GetContentPack();
         var loadedReleases =
             activePack.Definition.ID == GetSelectedPack()?.ID
+            && activePack.Definition.Version == GetSelectedPack()?.Definition?.Version
                 ? activePack.FileResolver.Mods.Select(mod => (mod.ID, mod.Version)).ToHashSet()
                 : new HashSet<(string, string)>();
         var selectedOrder = resolver
@@ -418,7 +419,9 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     private IReadOnlyList<string> GetPendingModOrder(string packID)
     {
         return _pendingModOrder
-            ?? _bootstrap.GetUserSettingsManager().Settings.Content.GetModLoadOrder(packID);
+            ?? _bootstrap
+                .GetUserSettingsManager()
+                .Settings.Content.GetModLoadOrder(packID, GetSelectedPack()?.Definition?.Version);
     }
 
     /// <summary>
@@ -465,7 +468,36 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
         _pendingModOrder = null;
         _selectedPackIndex = index;
         RefreshSelectedModResolver();
+        RestoreAppliedModSelection();
         MarkDirty();
+    }
+
+    /// <summary>
+    /// Restores a release's applied membership independently of another installed release's disabled list.
+    /// </summary>
+    private void RestoreAppliedModSelection()
+    {
+        InstalledContentPack selected = GetSelectedPack();
+        if (
+            selected?.Definition == null
+            || !_availablePacks.Any(pack =>
+                pack.ID == selected.ID
+                && pack.Definition != null
+                && pack.Definition.Version != selected.Definition.Version
+            )
+        )
+            return;
+        IReadOnlyList<string> applied = _bootstrap
+            .GetUserSettingsManager()
+            .Settings.Content.GetModLoadOrder(selected.ID, selected.Definition.Version);
+        if (applied == null || _selectedModResolver == null)
+            return;
+        foreach (ContentModDefinition mod in _selectedModResolver.AvailableMods)
+            if (applied.Contains(mod.ID))
+                _selectedDisabledModIDs.Remove(mod.ID);
+            else
+                _selectedDisabledModIDs.Add(mod.ID);
+        RefreshSelectedModResolver();
     }
 
     /// <summary>
@@ -494,7 +526,15 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
             _selectedDisabledModIDs,
             out _selectedModResolver,
             out _selectedPackError,
-            GetPendingModOrder(selectedPack.ID)
+            GetPendingModOrder(selectedPack.ID),
+            selectedPack.Definition?.Version,
+            _bootstrap
+                .GetUserSettingsManager()
+                .Settings.Content.GetModVersions(
+                    selectedPack.ID,
+                    selectedPack.Definition?.Version,
+                    GetPendingModOrder(selectedPack.ID)
+                )
         );
     }
 
@@ -510,6 +550,7 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
         foreach (string disabledModID in content.DisabledModIDs ?? Array.Empty<string>())
             _selectedDisabledModIDs.Add(disabledModID);
         RefreshSelectedModResolver();
+        RestoreAppliedModSelection();
     }
 
     /// <summary>
@@ -519,10 +560,16 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     /// <returns>The selected installed-pack index.</returns>
     private int ResolveSavedPackIndex(UserContentSettings content)
     {
-        int savedPackIndex = ResolvePackIndex(content.ActivePackID);
+        int savedPackIndex = ResolvePackIndex(
+            content.ActivePackID,
+            content.GetPackVersion(content.ActivePackID)
+        );
         return savedPackIndex >= 0
             ? savedPackIndex
-            : ResolvePackIndex(_bootstrap.GetContentPack().Definition.ID);
+            : ResolvePackIndex(
+                _bootstrap.GetContentPack().Definition.ID,
+                _bootstrap.GetContentPack().Definition.Version
+            );
     }
 
     /// <summary>
@@ -530,14 +577,17 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     /// an error entry that uses its directory name as a fallback ID.
     /// </summary>
     /// <param name="packID">The persisted or catalog-selected pack ID.</param>
+    /// <param name="packVersion">The selected release, when recorded.</param>
     /// <returns>The selected installed-pack index, or -1 when no installation matches.</returns>
-    private int ResolvePackIndex(string packID)
+    private int ResolvePackIndex(string packID, string packVersion = null)
     {
         int firstMatch = -1;
         for (int index = 0; index < _availablePacks.Count; index++)
         {
             InstalledContentPack pack = _availablePacks[index];
             if (!string.Equals(pack.ID, packID, StringComparison.Ordinal))
+                continue;
+            if (!string.IsNullOrEmpty(packVersion) && pack.Definition?.Version != packVersion)
                 continue;
 
             if (firstMatch < 0)
@@ -568,7 +618,8 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     /// <returns>True when the staged mod IDs differ from the applied order.</returns>
     private bool IsModOrderDirty(UserContentSettings content) =>
         _pendingModOrder?.SequenceEqual(
-            content.GetModLoadOrder(GetSelectedPack()?.ID) ?? Array.Empty<string>()
+            content.GetModLoadOrder(GetSelectedPack()?.ID, GetSelectedPack()?.Definition?.Version)
+                ?? Array.Empty<string>()
         ) == false;
 
     /// <summary>
@@ -597,7 +648,8 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
             && _bootstrap.ReloadContent(
                 selectedPack.ID,
                 _selectedDisabledModIDs.ToArray(),
-                GetPendingModOrder(selectedPack.ID)
+                GetPendingModOrder(selectedPack.ID),
+                selectedPack.Definition?.Version
             )
         )
             Close();
