@@ -3051,8 +3051,8 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 Triggers = EncounterTrigger(),
                 Conditionals = new List<GameConditional>
                 {
-                    BindingEquals("firstOfficerInstanceID", luke.InstanceID),
-                    BindingEquals("secondOfficerInstanceID", vader.InstanceID),
+                    BindingEquals("encounteredParticipantInstanceID", luke.InstanceID),
+                    BindingEquals("opposingParticipantInstanceID", vader.InstanceID),
                 },
                 Actions = new List<GameAction>
                 {
@@ -3910,8 +3910,8 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 Triggers = EncounterTrigger(),
                 Conditionals = new List<GameConditional>
                 {
-                    BindingEquals("firstOfficerInstanceID", luke.InstanceID),
-                    BindingEquals("secondOfficerInstanceID", vader.InstanceID),
+                    BindingEquals("encounteredParticipantInstanceID", luke.InstanceID),
+                    BindingEquals("opposingParticipantInstanceID", vader.InstanceID),
                 },
                 Actions = new List<GameAction>
                 {
@@ -4172,6 +4172,95 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             RunAuthoredAction(game, action);
 
             Assert.AreEqual(1, game.EventRuntime.GetVariable("duel-completed"));
+        }
+
+        [Test]
+        public void ProcessScheduledEvents_SelectedDuelCombatants_EngagesEveryCombatant()
+        {
+            GameRoot game = BuildGame(out Planet planet, out _);
+            game.Config.DuelResolution.CombatCaptureAvoidance = new Dictionary<int, int>
+            {
+                { 0, 100 },
+            };
+            game.Config.DuelResolution.CaptureEvasionInjuryBaseChance = 0;
+            game.Config.DuelResolution.MinimumInjuryChance = 0;
+            Officer first = EntityFactory.CreateOfficer("first", "empire");
+            Officer second = EntityFactory.CreateOfficer("second", "empire");
+            Officer third = EntityFactory.CreateOfficer("third", "empire");
+            Officer defender = EntityFactory.CreateOfficer("defender", "rebels");
+            game.AttachNode(first, planet);
+            game.AttachNode(second, planet);
+            game.AttachNode(third, planet);
+            defender.IsCaptured = true;
+            game.AttachNode(defender, planet);
+            defender.IsCaptured = false;
+            game.GetEventPool()
+                .Add(
+                    new GameEvent
+                    {
+                        InstanceID = "count-duels",
+                        Triggers = new List<GameTrigger> { new DuelCompletedTrigger() },
+                        Actions = new List<GameAction>
+                        {
+                            new SetEventVariableAction
+                            {
+                                Key = "duel-count",
+                                Operation = EventVariableOperation.Add,
+                                Operand = 1,
+                            },
+                        },
+                    }
+                );
+
+            RunAuthoredAction(
+                game,
+                new TriggerDuelAction
+                {
+                    Combatants = new List<GameSelector>
+                    {
+                        new SelectOfficers { InstanceID = first.InstanceID },
+                        new SelectOfficers { InstanceID = second.InstanceID },
+                        new SelectOfficers { InstanceID = third.InstanceID },
+                        new SelectOfficers { InstanceID = defender.InstanceID },
+                    },
+                },
+                random: new FixedRNG()
+            );
+
+            Assert.AreEqual(3, game.EventRuntime.GetVariable("duel-count"));
+        }
+
+        [Test]
+        public void ProcessTriggeredEvents_SelectedDuelCombatants_PrioritizesMissionParticipant()
+        {
+            GameRoot game = BuildGame(out Planet planet, out _);
+            Officer first = EntityFactory.CreateOfficer("first", "empire");
+            Officer participant = EntityFactory.CreateOfficer("participant", "rebels");
+            game.AttachNode(first, planet);
+            participant.IsCaptured = true;
+            game.AttachNode(participant, planet);
+            participant.IsCaptured = false;
+
+            RunAuthoredAction(
+                game,
+                new TriggerDuelAction
+                {
+                    Combatants = new List<GameSelector>
+                    {
+                        new SelectOfficers { InstanceID = first.InstanceID },
+                        new SelectOfficers { InstanceID = participant.InstanceID },
+                    },
+                },
+                random: new FixedRandomProvider(new[] { 0.99 }),
+                triggerResult: new MissionCompletedResult
+                {
+                    Participants = new List<IMissionParticipant> { participant },
+                },
+                trigger: new MissionCompletedTrigger()
+            );
+
+            Assert.IsTrue(participant.IsCaptured);
+            Assert.IsFalse(first.IsCaptured);
         }
 
         [Test]
@@ -5065,10 +5154,10 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 new DuelCompletedTrigger
                 {
                     Bindings = TriggerBindings(
-                        ("FirstOfficer", "firstOfficer"),
-                        ("SecondOfficer", "secondOfficer"),
-                        ("FirstOfficerInstanceID", "firstOfficerInstanceID"),
-                        ("SecondOfficerInstanceID", "secondOfficerInstanceID")
+                        ("EncounteredParticipant", "encounteredParticipant"),
+                        ("OpposingParticipant", "opposingParticipant"),
+                        ("EncounteredParticipantInstanceID", "encounteredParticipantInstanceID"),
+                        ("OpposingParticipantInstanceID", "opposingParticipantInstanceID")
                     ),
                 },
             };

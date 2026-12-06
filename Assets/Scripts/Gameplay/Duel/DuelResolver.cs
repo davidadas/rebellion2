@@ -5,6 +5,7 @@ using Rebellion.Game.Galaxy;
 using Rebellion.Game.Missions;
 using Rebellion.Game.Results;
 using Rebellion.Game.Units;
+using Rebellion.SceneGraph;
 using Rebellion.Util.Random;
 
 namespace Rebellion.Gameplay
@@ -55,49 +56,61 @@ namespace Rebellion.Gameplay
                 )
             );
             List<GameResult> results = new List<GameResult>();
-            ApplyInjury(officer, injury, null, null, results);
+            ApplyDamage(officer, injury, null, null, results);
             return results;
         }
 
         /// <summary>
-        /// Returns whether both officers remain eligible opponents at the same planet.
+        /// Returns whether both participants remain eligible opponents at the same planet.
         /// </summary>
-        /// <param name="encountered">The officer facing capture or evasion.</param>
-        /// <param name="opposing">The opposing officer.</param>
+        /// <param name="encountered">The participant facing capture, destruction, or evasion.</param>
+        /// <param name="opposing">The opposing participant.</param>
         /// <returns>True when authoritative duel resolution may proceed.</returns>
-        private static bool CanResolveDuel(Officer encountered, Officer opposing)
+        private static bool CanResolveDuel(
+            IMissionParticipant encountered,
+            IMissionParticipant opposing
+        )
         {
             if (encountered == null || opposing == null)
                 return false;
             if (encountered == opposing)
                 return false;
-            if (encountered.IsKilled || opposing.IsKilled)
+            if (!IsEligible(encountered) || !IsEligible(opposing))
                 return false;
-            if (encountered.IsCaptured || opposing.IsCaptured)
+            if (encountered.GetTransitMovement() != null || opposing.GetTransitMovement() != null)
                 return false;
-            if (
-                ((IMovable)encountered).GetTransitMovement() != null
-                || ((IMovable)opposing).GetTransitMovement() != null
-            )
-                return false;
-            if (encountered.OwnerInstanceID == opposing.OwnerInstanceID)
+            if (encountered.GetOwnerInstanceID() == opposing.GetOwnerInstanceID())
                 return false;
             Planet location = encountered.GetParentOfType<Planet>();
             return location != null && opposing.GetParentOfType<Planet>() == location;
         }
 
         /// <summary>
+        /// Returns whether one selected participant can still enter another duel.
+        /// </summary>
+        /// <param name="participant">The selected participant.</param>
+        /// <returns>True when the participant remains active and free.</returns>
+        internal static bool IsEligible(IMissionParticipant participant) =>
+            participant switch
+            {
+                Officer officer => !officer.IsKilled && !officer.IsCaptured,
+                SpecialForces specialForces => specialForces.GetParent() != null
+                    && specialForces.IsActive(),
+                _ => false,
+            };
+
+        /// <summary>
         /// Applies capture, injury, and advancement outcomes for one encounter.
         /// </summary>
-        /// <param name="encountered">The officer facing capture or evasion.</param>
-        /// <param name="opposing">The opposing officer.</param>
+        /// <param name="encountered">The participant facing capture, destruction, or evasion.</param>
+        /// <param name="opposing">The opposing participant.</param>
         /// <param name="imagePath">The image accompanying the duel report.</param>
         /// <param name="audioPath">The audio accompanying the duel report.</param>
         /// <param name="sourceEventInstanceID">The authored event initiating the encounter, when applicable.</param>
         /// <returns>The ordered capture, injury, and duel results; empty when the opponents are ineligible.</returns>
         public List<GameResult> Resolve(
-            Officer encountered,
-            Officer opposing,
+            IMissionParticipant encountered,
+            IMissionParticipant opposing,
             string imagePath = null,
             string audioPath = null,
             string sourceEventInstanceID = null
@@ -108,10 +121,10 @@ namespace Rebellion.Gameplay
                 return reactions;
 
             Planet location = encountered.GetParentOfType<Planet>();
-            int injuryBefore = encountered.InjuryPoints;
+            int injuryBefore = (encountered as Officer)?.InjuryPoints ?? 0;
             int encounteredCombat = encountered.GetEffectiveRating(SkillRating.Combat);
             int opposingCombat = opposing.GetEffectiveRating(SkillRating.Combat);
-            bool captured = TryCaptureEncounteredOfficer(
+            bool captured = TryDefeatEncounteredParticipant(
                 encountered,
                 opposing,
                 location,
@@ -121,19 +134,19 @@ namespace Rebellion.Gameplay
                 reactions,
                 out bool evadedCapture
             );
-            if (evadedCapture)
+            if (evadedCapture && encountered is Officer encounteredForceUser)
             {
                 ForceExperienceResult growth = _jediCommands.ApplyCaptureEvasionGrowth(
-                    encountered,
+                    encounteredForceUser,
                     sourceEventInstanceID
                 );
                 if (growth != null)
                     reactions.Add(growth);
             }
-            int encounteredInjury = encountered.InjuryPoints - injuryBefore;
+            int encounteredInjury = (encountered as Officer)?.InjuryPoints - injuryBefore ?? 0;
             encounteredCombat = encountered.GetEffectiveRating(SkillRating.Combat);
             opposingCombat = opposing.GetEffectiveRating(SkillRating.Combat);
-            if (encounteredInjury == 0)
+            if (encounteredInjury == 0 && IsEligible(encountered))
             {
                 encounteredInjury = TryRollInjury(
                     Math.Max(
@@ -141,7 +154,7 @@ namespace Rebellion.Gameplay
                         opposingCombat - encounteredCombat
                     )
                 );
-                ApplyInjury(
+                ApplyDamage(
                     encountered,
                     encounteredInjury,
                     opposing,
@@ -149,16 +162,19 @@ namespace Rebellion.Gameplay
                     reactions
                 );
             }
-            int opposingInjury = CalculateOpposingOfficerInjury(encounteredCombat, opposingCombat);
+            int opposingInjury = CalculateOpposingParticipantDamage(
+                encounteredCombat,
+                opposingCombat
+            );
 
-            ApplyInjury(opposing, opposingInjury, encountered, sourceEventInstanceID, reactions);
-            if (opposingInjury > 0)
-                encountered.IncrementBaseRating(
+            ApplyDamage(opposing, opposingInjury, encountered, sourceEventInstanceID, reactions);
+            if (opposingInjury > 0 && encountered is Officer encounteredOfficer)
+                encounteredOfficer.IncrementBaseRating(
                     SkillRating.Combat,
                     _game.Config.DuelResolution.CombatReward
                 );
-            if (encounteredInjury > 0)
-                opposing.IncrementBaseRating(
+            if (encounteredInjury > 0 && opposing is Officer opposingOfficer)
+                opposingOfficer.IncrementBaseRating(
                     SkillRating.Combat,
                     _game.Config.DuelResolution.CombatReward
                 );
@@ -166,10 +182,13 @@ namespace Rebellion.Gameplay
                 Stamp(
                     new DuelResult
                     {
-                        EncounteredOfficer = encountered,
-                        OpposingOfficer = opposing,
+                        EncounteredParticipant = encountered,
+                        OpposingParticipant = opposing,
                         Location = location,
-                        EncounteredOfficerCaptured = captured && !encountered.IsKilled,
+                        EncounteredParticipantDefeated = !IsEligible(encountered),
+                        OpposingParticipantDefeated = !IsEligible(opposing),
+                        EncounteredOfficerCaptured =
+                            captured && encountered is Officer { IsKilled: false },
                         EncounteredOfficerInjury = encounteredInjury,
                         OpposingOfficerInjury = opposingInjury,
                         ImagePath = imagePath,
@@ -183,8 +202,8 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Resolves whether the encountered officer avoids capture and records capture state when
-        /// the opposing officer succeeds.
+        /// Resolves whether the encountered participant avoids defeat and records capture or
+        /// destruction when the opposing participant succeeds.
         /// </summary>
         /// <param name="encountered">The encountered.</param>
         /// <param name="opposing">The opposing.</param>
@@ -193,11 +212,11 @@ namespace Rebellion.Gameplay
         /// <param name="opposingCombat">The opposing combat.</param>
         /// <param name="sourceEventInstanceID">The authored event initiating the encounter, when applicable.</param>
         /// <param name="reactions">The reactions.</param>
-        /// <param name="evadedCapture">Whether the encountered officer passed the capture-avoidance roll.</param>
+        /// <param name="evadedCapture">Whether the encountered participant passed the avoidance roll.</param>
         /// <returns>True when the encountered officer is captured; otherwise false.</returns>
-        private bool TryCaptureEncounteredOfficer(
-            Officer encountered,
-            Officer opposing,
+        private bool TryDefeatEncounteredParticipant(
+            IMissionParticipant encountered,
+            IMissionParticipant opposing,
             Planet location,
             int encounteredCombat,
             int opposingCombat,
@@ -215,13 +234,28 @@ namespace Rebellion.Gameplay
                     config.CaptureEvasionInjuryBaseChance - encounteredCombat
                 )
             );
-            ApplyInjury(encountered, injury, opposing, sourceEventInstanceID, reactions);
-            if (evadedCapture || encountered.IsKilled)
+            ApplyDamage(encountered, injury, opposing, sourceEventInstanceID, reactions);
+            if (evadedCapture || !IsEligible(encountered))
+                return false;
+
+            if (encountered is SpecialForces specialForces)
+            {
+                DestroySpecialForces(
+                    specialForces,
+                    opposing,
+                    location,
+                    sourceEventInstanceID,
+                    reactions
+                );
+                return false;
+            }
+
+            if (encountered is not Officer encounteredOfficer)
                 return false;
 
             if (
-                !encountered.TryCapture(
-                    opposing.OwnerInstanceID,
+                !encounteredOfficer.TryCapture(
+                    opposing.GetOwnerInstanceID(),
                     _game.Config?.Captive?.EscapeAttemptInterval,
                     _game.CurrentTick,
                     _random
@@ -233,13 +267,13 @@ namespace Rebellion.Gameplay
                 Stamp(
                     new OfficerCaptureStateResult
                     {
-                        TargetOfficer = encountered,
+                        TargetOfficer = encounteredOfficer,
                         IsCaptured = true,
                         ParentAtCapture = encountered.GetParent(),
-                        MissionInstanceID = (encountered.GetParent() as Mission)?.InstanceID,
+                        MissionInstanceID = (encounteredOfficer.GetParent() as Mission)?.InstanceID,
                         CapturingUnit = opposing,
-                        CapturedOfficer = encountered,
-                        LinkedOfficer = opposing,
+                        CapturedOfficer = encounteredOfficer,
+                        LinkedOfficer = opposing as Officer,
                         Context = location,
                         Tick = _game.CurrentTick,
                     },
@@ -250,12 +284,12 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Resolves injury to the opposing officer from the encountered officer's combat advantage.
+        /// Resolves damage to the opposing participant from the encountered participant's combat advantage.
         /// </summary>
         /// <param name="encounteredCombat">The encountered combat.</param>
         /// <param name="opposingCombat">The opposing combat.</param>
         /// <returns>The calculated opposing officer injury.</returns>
-        private int CalculateOpposingOfficerInjury(int encounteredCombat, int opposingCombat) =>
+        private int CalculateOpposingParticipantDamage(int encounteredCombat, int opposingCombat) =>
             TryRollInjury(
                 Math.Max(
                     _game.Config.DuelResolution.MinimumInjuryChance,
@@ -290,17 +324,17 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Applies positive injury and resolves the injured minor officer's survival.
+        /// Applies positive damage as officer injury or special-forces destruction.
         /// </summary>
-        /// <param name="injured">The officer receiving the injury.</param>
+        /// <param name="injured">The participant receiving the damage.</param>
         /// <param name="injury">The resolved injury severity.</param>
-        /// <param name="beneficiary">The opposing officer responsible for the injury.</param>
+        /// <param name="beneficiary">The opposing participant responsible for the damage.</param>
         /// <param name="sourceEventInstanceID">The authored event initiating the encounter, when applicable.</param>
         /// <param name="reactions">The result collection receiving the injury report.</param>
-        private void ApplyInjury(
-            Officer injured,
+        private void ApplyDamage(
+            IMissionParticipant injured,
             int injury,
-            Officer beneficiary,
+            IMissionParticipant beneficiary,
             string sourceEventInstanceID,
             List<GameResult> reactions
         )
@@ -308,36 +342,88 @@ namespace Rebellion.Gameplay
             if (injury <= 0)
                 return;
 
-            injured.ApplyInjury(injury, _game.Config.Recovery.MaxInjuryPoints);
+            if (injured is SpecialForces specialForces)
+            {
+                DestroySpecialForces(
+                    specialForces,
+                    beneficiary,
+                    specialForces.GetParentOfType<Planet>(),
+                    sourceEventInstanceID,
+                    reactions
+                );
+                return;
+            }
+
+            if (injured is not Officer injuredOfficer)
+                return;
+
+            injuredOfficer.ApplyInjury(injury, _game.Config.Recovery.MaxInjuryPoints);
             reactions.Add(
                 Stamp(
                     new OfficerInjuredResult
                     {
-                        Officer = injured,
-                        ParentAtInjury = injured.GetParent(),
-                        MissionInstanceID = (injured.GetParent() as Mission)?.InstanceID,
+                        Officer = injuredOfficer,
+                        ParentAtInjury = injuredOfficer.GetParent(),
+                        MissionInstanceID = (injuredOfficer.GetParent() as Mission)?.InstanceID,
                         Severity = injury,
                         Tick = _game.CurrentTick,
                     },
                     sourceEventInstanceID
                 )
             );
-            if (!injured.IsMain && RollPercent(_game.Config.Assassination.KillProbability))
+            if (!injuredOfficer.IsMain && RollPercent(_game.Config.Assassination.KillProbability))
             {
                 OfficerKilledResult killed = Stamp(
                     new OfficerKilledResult
                     {
-                        TargetOfficer = injured,
-                        ParentAtDeath = injured.GetParent(),
-                        Assassin = beneficiary,
-                        Context = injured.GetParentOfType<Planet>(),
+                        TargetOfficer = injuredOfficer,
+                        ParentAtDeath = injuredOfficer.GetParent(),
+                        Assassin = beneficiary as IGameEntity,
+                        Context = injuredOfficer.GetParentOfType<Planet>(),
                         Tick = _game.CurrentTick,
                     },
                     sourceEventInstanceID
                 );
-                new PersonnelCommands(_game, new PersonnelQueries(_game)).KillOfficer(injured);
+                new PersonnelCommands(_game, new PersonnelQueries(_game)).KillOfficer(
+                    injuredOfficer
+                );
                 reactions.Add(killed);
             }
+        }
+
+        /// <summary>
+        /// Removes a defeated special-forces participant and records the combat loss.
+        /// </summary>
+        /// <param name="specialForces">The defeated participant.</param>
+        /// <param name="opponent">The opposing participant responsible for the loss.</param>
+        /// <param name="location">The encounter location.</param>
+        /// <param name="sourceEventInstanceID">The authored event initiating the encounter.</param>
+        /// <param name="reactions">The result collection receiving the destruction result.</param>
+        private void DestroySpecialForces(
+            SpecialForces specialForces,
+            IMissionParticipant opponent,
+            Planet location,
+            string sourceEventInstanceID,
+            List<GameResult> reactions
+        )
+        {
+            if (specialForces?.GetParent() == null)
+                return;
+
+            _game.DeleteNode(specialForces);
+            reactions.Add(
+                Stamp(
+                    new GameObjectDestroyedResult
+                    {
+                        DestroyedObject = specialForces,
+                        DestroyedBy = opponent as IGameEntity,
+                        Context = location,
+                        Reason = UnitDestructionReason.Combat,
+                        Tick = _game.CurrentTick,
+                    },
+                    sourceEventInstanceID
+                )
+            );
         }
 
         /// <summary>

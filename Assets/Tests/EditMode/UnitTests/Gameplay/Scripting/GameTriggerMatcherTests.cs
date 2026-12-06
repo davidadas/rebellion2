@@ -79,12 +79,9 @@ namespace Rebellion.Tests.Gameplay.Scripting
             MissionStartedTrigger trigger = new MissionStartedTrigger
             {
                 MissionTypeID = DiplomacyMission.MissionTypeID,
-                Participants = new MissionParticipantFilter
+                Participants = new List<GameSelector>
                 {
-                    Units = new List<GameUnitReference>
-                    {
-                        new GameUnitReference { UnitInstanceID = officer.InstanceID },
-                    },
+                    new SelectOfficers { InstanceID = officer.InstanceID },
                 },
             };
             MissionStartedResult result = new MissionStartedResult
@@ -95,6 +92,38 @@ namespace Rebellion.Tests.Gameplay.Scripting
 
             Assert.IsTrue(GameTriggerMatcher.Matches(trigger, result));
             result.Participants.Clear();
+            Assert.IsFalse(GameTriggerMatcher.Matches(trigger, result));
+        }
+
+        [Test]
+        public void Matches_MissionStartedSpecialForcesSelector_AppliesActualParticipantFilter()
+        {
+            SpecialForces specialForces = new SpecialForces
+            {
+                InstanceID = "special-forces",
+                OwnerInstanceID = "alliance",
+            };
+            MissionStartedTrigger trigger = new MissionStartedTrigger
+            {
+                Participants = new List<GameSelector>
+                {
+                    new SelectSpecialForces { InstanceID = specialForces.InstanceID },
+                },
+            };
+            MissionStartedResult result = new MissionStartedResult
+            {
+                Location = new Planet { InstanceID = "planet" },
+                Participants = new List<IMissionParticipant> { specialForces },
+            };
+
+            Assert.IsTrue(GameTriggerMatcher.Matches(trigger, result));
+            trigger.Participants[0] = new SelectSpecialForces
+            {
+                InstanceID = specialForces.InstanceID,
+                PlanetInstanceID = "planet",
+            };
+            Assert.IsTrue(GameTriggerMatcher.Matches(trigger, result));
+            trigger.Participants[0] = new SelectSpecialForces { InstanceID = "other" };
             Assert.IsFalse(GameTriggerMatcher.Matches(trigger, result));
         }
 

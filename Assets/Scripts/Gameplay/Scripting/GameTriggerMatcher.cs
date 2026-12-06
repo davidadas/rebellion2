@@ -245,26 +245,26 @@ namespace Rebellion.Gameplay.Scripting
             && MatchesSource(definition.SourceEventInstanceID, advanced);
 
         /// <summary>
-        /// Checks whether a completed mission contains the authored participants.
+        /// Checks whether a mission contains at least one participant selected by the authored
+        /// participant selectors.
         /// </summary>
-        /// <param name="definition">The authored trigger or participant filter.</param>
-        /// <param name="participants">The completed mission's participants.</param>
-        /// <returns>True when the participant filter is satisfied.</returns>
+        /// <param name="selectors">The authored participant selectors.</param>
+        /// <param name="participants">The mission's actual participants.</param>
+        /// <param name="location">The mission location captured by the triggering result.</param>
+        /// <returns>True when no filter is authored or at least one participant is selected.</returns>
         private static bool Matches(
-            MissionParticipantFilter definition,
-            IReadOnlyCollection<IMissionParticipant> participants
+            IReadOnlyCollection<GameSelector> selectors,
+            IReadOnlyCollection<IMissionParticipant> participants,
+            Planet location
         )
         {
-            if (definition.Units.Count == 0)
+            if (selectors == null || selectors.Count == 0)
                 return true;
-
-            HashSet<string> participantIDs = (participants ?? Array.Empty<IMissionParticipant>())
-                .Where(participant => participant != null)
-                .Select(participant => participant.GetInstanceID())
-                .ToHashSet(StringComparer.Ordinal);
-            return definition.Match == ParticipantMatch.All
-                ? definition.Units.All(unit => participantIDs.Contains(unit.UnitInstanceID))
-                : definition.Units.Any(unit => participantIDs.Contains(unit.UnitInstanceID));
+            return (participants ?? Array.Empty<IMissionParticipant>()).Any(participant =>
+                selectors.Any(selector =>
+                    GameSelectorResolver.MatchesMissionParticipant(selector, participant, location)
+                )
+            );
         }
 
         /// <summary>
@@ -289,7 +289,8 @@ namespace Rebellion.Gameplay.Scripting
                 )
                 && (
                     definition.Participants == null
-                    || Matches(definition.Participants, completed.Participants)
+                    || definition.Participants.Count == 0
+                    || Matches(definition.Participants, completed.Participants, completed.Location)
                 );
         }
 
@@ -310,7 +311,8 @@ namespace Rebellion.Gameplay.Scripting
                 )
                 && (
                     definition.Participants == null
-                    || Matches(definition.Participants, started.Participants)
+                    || definition.Participants.Count == 0
+                    || Matches(definition.Participants, started.Participants, started.Location)
                 );
         }
 
@@ -877,6 +879,46 @@ namespace Rebellion.Gameplay.Scripting
                 result => result.EncounteredOfficer
             );
             Add<DuelResult, Officer>(arguments, "SecondOfficer", result => result.OpposingOfficer);
+            Add<DuelResult, IMissionParticipant>(
+                arguments,
+                "EncounteredParticipant",
+                result => result.EncounteredParticipant
+            );
+            Add<DuelResult, IMissionParticipant>(
+                arguments,
+                "OpposingParticipant",
+                result => result.OpposingParticipant
+            );
+            Add<DuelResult, string>(
+                arguments,
+                "EncounteredParticipantInstanceID",
+                result => result.EncounteredParticipant?.InstanceID
+            );
+            Add<DuelResult, string>(
+                arguments,
+                "OpposingParticipantInstanceID",
+                result => result.OpposingParticipant?.InstanceID
+            );
+            Add<DuelResult, string>(
+                arguments,
+                "EncounteredParticipantOwnerInstanceID",
+                result => result.EncounteredParticipant?.OwnerInstanceID
+            );
+            Add<DuelResult, string>(
+                arguments,
+                "OpposingParticipantOwnerInstanceID",
+                result => result.OpposingParticipant?.OwnerInstanceID
+            );
+            Add<DuelResult, bool>(
+                arguments,
+                "EncounteredParticipantDefeated",
+                result => result.EncounteredParticipantDefeated
+            );
+            Add<DuelResult, bool>(
+                arguments,
+                "OpposingParticipantDefeated",
+                result => result.OpposingParticipantDefeated
+            );
             Add<DuelResult, string>(
                 arguments,
                 "FirstOfficerInstanceID",
