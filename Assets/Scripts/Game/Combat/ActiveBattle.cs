@@ -209,7 +209,6 @@ namespace Rebellion.Game.Combat
         internal sealed class SideState
         {
             public CombatSide Side { get; set; }
-            public int FactionIndex { get; set; }
             public Vector3 Forward { get; set; }
             public bool HasWithdrawalDestination { get; set; }
             public float InitialWithdrawalMilliseconds { get; set; }

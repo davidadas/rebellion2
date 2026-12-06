@@ -309,6 +309,14 @@ namespace Rebellion.Tests.Game.Combat
                     PlanetInstanceID = "planet",
                     AttackingFactionIDs = { "attacker", "other-attacker" },
                     DefendingFactionIDs = { "defender", "other-defender" },
+                    Resume = new ActiveBattle.ResumeState
+                    {
+                        Sides =
+                        {
+                            new() { Side = CombatSide.Attacker },
+                            new() { Side = CombatSide.Defender },
+                        },
+                    },
                 },
             };
             game.ActiveBattle.AddCombatant(
@@ -327,6 +335,7 @@ namespace Rebellion.Tests.Game.Combat
             );
             Assert.IsNull(battle.Element("AttackerOwnerInstanceID"));
             Assert.IsNull(battle.Element("DefenderOwnerInstanceID"));
+            Assert.That(battle.Descendants("FactionIndex"), Is.Empty);
 
             ActiveBattle restored = SerializationHelper.Deserialize<GameRoot>(xml).ActiveBattle;
             Assert.AreEqual("planet", restored.PlanetInstanceID);
@@ -338,6 +347,10 @@ namespace Rebellion.Tests.Game.Combat
             CollectionAssert.AreEqual(
                 game.ActiveBattle.DefendingFactionIDs,
                 restored.DefendingFactionIDs
+            );
+            CollectionAssert.AreEqual(
+                new[] { CombatSide.Attacker, CombatSide.Defender },
+                restored.Resume.Sides.Select(side => side.Side)
             );
             Assert.AreEqual("attacker", restored.Combatants.Single().Unit.OwnerInstanceID);
         }
