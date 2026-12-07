@@ -5,7 +5,6 @@ using System.Linq;
 using System.Xml.Linq;
 using Rebellion.Game;
 using Rebellion.Game.Messages;
-using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
 using Rebellion.Util.Logging;
 using Rebellion.Util.Serialization;
