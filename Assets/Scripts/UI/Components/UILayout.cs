@@ -138,6 +138,26 @@ public static class UILayout
     }
 
     /// <summary>
+    /// Offsets an image from its authored position without changing its size or anchors.
+    /// </summary>
+    /// <param name="image">The visual to position, when present.</param>
+    /// <param name="offset">The optional displacement in source coordinates.</param>
+    /// <param name="defaults">The original positions captured by the owning view.</param>
+    internal static void ApplyImageOffset(
+        RawImage image,
+        SourcePointLayout offset,
+        IDictionary<RectTransform, Vector2> defaults
+    )
+    {
+        if (image == null)
+            return;
+        RectTransform rect = image.rectTransform;
+        if (!defaults.TryGetValue(rect, out Vector2 original))
+            defaults.Add(rect, original = rect.anchoredPosition);
+        rect.anchoredPosition = original + new Vector2(offset?.X ?? 0, -(offset?.Y ?? 0));
+    }
+
+    /// <summary>
     /// Reads an editable control's bounds and its authored image from the same object.
     /// </summary>
     /// <param name="control">The authored control.</param>

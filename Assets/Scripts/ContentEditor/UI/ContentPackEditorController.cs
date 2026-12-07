@@ -325,7 +325,20 @@ public sealed class ContentPackEditorController : MonoBehaviour
                     throw new FileNotFoundException(
                         "Image could not be opened. Check the file or use Import."
                     );
-                view.ShowImagePreview(texture, address);
+                view.ShowImagePreview(
+                    texture,
+                    address,
+                    OpenAssetLocation(ResolveArtworkAddress(address))
+                );
+            }
+            else if (field.MediaType == ContentPackEditorMediaType.Model)
+            {
+                string model =
+                    assets.ResolveFile(address, ".glb")
+                    ?? throw new FileNotFoundException(
+                        "Model could not be opened. Check the file or use Import."
+                    );
+                await view.ShowModelPreviewAsync(assets, address, OpenAssetLocation(model));
             }
             else if (field.MediaType == ContentPackEditorMediaType.Video && resolution is { } size)
             {
@@ -377,6 +390,16 @@ public sealed class ContentPackEditorController : MonoBehaviour
             }
         }
     }
+
+    /// <summary>
+    /// Creates the file-location action for a resolved content file.
+    /// </summary>
+    /// <param name="file">The effective image or model file, including inherited content.</param>
+    /// <returns>The action that opens its containing folder, when known.</returns>
+    private static Action OpenAssetLocation(string file) =>
+        file == null
+            ? null
+            : () => Application.OpenURL(new Uri(Path.GetDirectoryName(file)).AbsoluteUri);
 
     /// <summary>
     /// Invalidates an outstanding preview when its UI is stopped, rebound, or destroyed.

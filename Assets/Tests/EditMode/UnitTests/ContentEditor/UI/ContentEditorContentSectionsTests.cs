@@ -355,6 +355,23 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public void FactionSection_SavedGameSlotIcon_UsesAdvancedTab()
+        {
+            ContentPackEditorRecord theme = Catalog(
+                "theme",
+                "<FactionThemes><FactionTheme><FactionInstanceID>FNTEST</FactionInstanceID>"
+                    + "<SavedGameSlotIconImagePath>Pack/Factions/Alliance/save-icon</SavedGameSlotIconImagePath>"
+                    + "</FactionTheme></FactionThemes>"
+            )
+                .Records.Single();
+            ContentPackEditorField field = theme.GetField(
+                nameof(FactionTheme.SavedGameSlotIconImagePath)
+            );
+
+            Assert.That(ContentEditorContentSections.FactionSection(field), Is.EqualTo("Advanced"));
+        }
+
+        [Test]
         public void FactionArtworkFields_InterfaceStateImages_IncludesAndCategorizesEveryState()
         {
             ContentPackEditorCatalog themes = Catalog(
@@ -467,9 +484,8 @@ namespace Rebellion.Tests.ContentEditor.UI
                     fields.Single(field => field.Value == "Pack/Factions/Alliance/context-check")
                 )
             );
-            Assert.AreEqual(
-                "Common controls",
-                ContentEditorContentSections.FactionArtworkCategory(
+            Assert.IsFalse(
+                ContentEditorContentSections.IsFactionInterfaceField(
                     fields.Single(field => field.Value == "Pack/Factions/Alliance/save-icon")
                 )
             );

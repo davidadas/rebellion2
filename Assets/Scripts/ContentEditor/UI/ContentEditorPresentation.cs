@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using Rebellion.Game.Messages;
 using Rebellion.Util.Serialization;
 
 /// <summary>
@@ -9,6 +10,41 @@ using Rebellion.Util.Serialization;
 /// </summary>
 internal static class ContentEditorPresentation
 {
+    /// <summary>
+    /// Resolves one message-definition thumbnail from its configured background and faction themes.
+    /// </summary>
+    /// <param name="record">The effective message definition.</param>
+    /// <param name="themes">The available playable faction themes.</param>
+    /// <returns>The scoped illustration address, or null when no default is configured.</returns>
+    internal static string GetMessageDefinitionThumbnail(
+        ContentPackEditorRecord record,
+        IReadOnlyList<FactionTheme> themes
+    )
+    {
+        using StringReader reader = new(record.Element.ToString());
+        MessageDefinition definition = (MessageDefinition)
+            new GameSerializer(
+                typeof(MessageDefinition),
+                new GameSerializerSettings { RootName = nameof(MessageDefinition) }
+            ).Deserialize(reader);
+        string faction = definition.FactionInstanceID;
+        string key = definition.BackgroundImage?.Key;
+        if (string.IsNullOrEmpty(key) && definition.MessageType == MessageType.Advice)
+            key = "advice";
+
+        foreach (FactionTheme theme in themes)
+        {
+            if (!string.IsNullOrEmpty(faction) && faction != theme.FactionInstanceID)
+                continue;
+            string address = definition.GetDefaultImagePath(theme.FactionInstanceID);
+            if (string.IsNullOrEmpty(address))
+                address = theme.StrategyWindows?.Messages?.GetDetailImagePath(key);
+            if (!string.IsNullOrEmpty(address))
+                return address;
+        }
+        return definition.GetDefaultImagePath(faction);
+    }
+
     /// <summary>
     /// Reads the working pack's effective neutral theme through its normal catalog inheritance.
     /// </summary>

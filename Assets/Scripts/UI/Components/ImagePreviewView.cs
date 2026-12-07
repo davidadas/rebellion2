@@ -28,6 +28,9 @@ public sealed partial class ImagePreviewView
     private Button closeButton;
 
     [SerializeField]
+    private Button fileLocationButton;
+
+    [SerializeField]
     private RectTransform artworkSlot;
 
     [SerializeField]
@@ -48,6 +51,7 @@ public sealed partial class ImagePreviewView
     private int draggedCut = -1;
     private Action<int, Vector2> moveCut;
     private bool bound;
+    private Action releaseSurface;
     private readonly List<(RectTransform Card, RawImage Image, RawImage Background)> cutCards =
         new();
 
@@ -56,15 +60,51 @@ public sealed partial class ImagePreviewView
     /// </summary>
     /// <param name="texture">The resolved artwork.</param>
     /// <param name="address">Its content address.</param>
-    public void Show(Texture2D texture, string address)
+    /// <param name="openLocation">Opens the source file's containing folder, when available.</param>
+    public void Show(Texture2D texture, string address, Action openLocation = null)
     {
         if (texture == null)
             throw new ArgumentNullException(nameof(texture));
+        ShowSurface(
+            texture,
+            address + "  /  " + texture.width + " x " + texture.height,
+            openLocation
+        );
+    }
+
+    /// <summary>
+    /// Displays a source texture or an interactive render target in the same viewer.
+    /// </summary>
+    /// <param name="texture">The surface to display.</param>
+    /// <param name="title">The visible preview caption.</param>
+    /// <param name="openLocation">Opens the source file's containing folder.</param>
+    /// <param name="release">Releases resources owned by an interactive preview.</param>
+    public void ShowSurface(
+        Texture texture,
+        string title,
+        Action openLocation,
+        Action release = null
+    )
+    {
         VerifyReferences();
         StopVideo();
         ClearCuts();
-        Present(texture, address + "  /  " + texture.width + " x " + texture.height);
+        releaseSurface = release;
+        Present(texture, title);
+        SetAction(
+            fileLocationButton,
+            openLocation != null,
+            openLocation == null ? null : () => openLocation()
+        );
+        if (openLocation != null && artworkSlot != null)
+            artworkSlot.offsetMin = new Vector2(artworkSlot.offsetMin.x, 64);
     }
+
+    /// <summary>
+    /// Updates the visible caption after an interactive surface finishes loading.
+    /// </summary>
+    /// <param name="title">The visible preview caption.</param>
+    public void SetCaption(string title) => caption.text = title;
 
     /// <summary>
     /// Returns to the editor when the fullscreen playback surface is clicked.
@@ -435,6 +475,9 @@ public sealed partial class ImagePreviewView
     /// </summary>
     private void ClearCuts()
     {
+        releaseSurface?.Invoke();
+        releaseSurface = null;
+        SetAction(fileLocationButton, false, null);
         bool restorePanel = cutCards.Count > 0;
         foreach (var card in cutCards)
         {

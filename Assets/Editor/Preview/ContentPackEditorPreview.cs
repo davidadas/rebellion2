@@ -144,7 +144,7 @@ public static class ContentPackEditorPreview
                 "Encyclopedia",
                 ContentEditorContentSections.FacilitiesCategory,
                 ContentEditorContentSections.ConstructionCategory,
-                "Common controls",
+                "Window title bars",
                 "Planet sector",
                 "Status window",
                 "Missions",
@@ -163,15 +163,7 @@ public static class ContentPackEditorPreview
                 ContentEditorContentSections.InterfaceName(category),
                 ContentEditorContentSections.GetInterfacePageKey(category)
             );
-            if (category == ContentEditorContentSections.PlanetSectorCategory)
-                view.GetComponentsInChildren<Button>()
-                    .Single(button =>
-                        button.GetComponentInChildren<TMP_Text>()?.text == "Faction artwork"
-                    )
-                    .onClick.Invoke();
-            TMP_Dropdown scope = view.GetComponentsInChildren<TMP_Dropdown>()
-                .Single(control => control.name == "InterfaceScope");
-            scope.value = scope.options.FindIndex(option => option.text == "Empire");
+            SelectDropdownOption(view, "InterfaceScope", "Empire");
             search.text = string.Empty;
             search.onValueChanged.Invoke(string.Empty);
             string region = category switch
@@ -185,18 +177,10 @@ public static class ContentPackEditorPreview
                 "Encyclopedia" => "Search area",
                 ContentEditorContentSections.FacilitiesCategory => "Shipyard tab area",
                 ContentEditorContentSections.ConstructionCategory => "Count input area",
-                "Strategy view" => "Galaxy background",
                 _ => null,
             };
             if (region != null)
-            {
-                TMP_Dropdown regions = view.GetComponentsInChildren<TMP_Dropdown>()
-                    .Single(control => control.name == "InterfaceElement");
-                int index = regions.options.FindIndex(option => option.text == region);
-                if (index < 0)
-                    throw new InvalidOperationException("Missing interface region: " + region);
-                regions.value = index;
-            }
+                SelectDropdownOption(view, "InterfaceElement", region);
             SavePreview(
                 preview,
                 root,
@@ -211,12 +195,7 @@ public static class ContentPackEditorPreview
             };
             if (extra != null)
             {
-                TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
-                    .Single(control => control.name == "InterfaceElement");
-                int index = elements.options.FindIndex(option => option.text == extra);
-                if (index < 0)
-                    throw new InvalidOperationException("Missing interface control: " + extra);
-                elements.value = index;
+                SelectDropdownOption(view, "InterfaceElement", extra);
                 SavePreview(
                     preview,
                     root,
@@ -227,19 +206,13 @@ public static class ContentPackEditorPreview
             }
             if (category == "Encyclopedia")
             {
-                TMP_Dropdown panels = view.GetComponentsInChildren<TMP_Dropdown>()
-                    .Single(control => control.name == "InterfacePanel");
-                panels.value = panels.options.FindIndex(option => option.text == "Article");
+                SelectDropdownOption(view, "InterfacePanel", "Article");
                 SavePreview(
                     preview,
                     root,
                     "_screenshots/ContentEditor/Interfaces-Encyclopedia-article.png"
                 );
-                TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
-                    .Single(control => control.name == "InterfaceElement");
-                elements.value = elements.options.FindIndex(option =>
-                    option.text == "Next button (shared)"
-                );
+                SelectDropdownOption(view, "InterfaceElement", "Next button (shared)");
                 SavePreview(
                     preview,
                     root,
