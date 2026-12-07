@@ -5,6 +5,7 @@ using System.Linq;
 using Rebellion.Game;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Missions;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
 using Rebellion.Util.Mathematics;
@@ -730,11 +731,12 @@ namespace Rebellion.Gameplay
                 return false;
 
             bool fleetsAreMoving = fleets[0].Movement != null;
+            Planet firstDestination = destinations[0];
             if (
                 fleets.Any(fleet =>
                     fleet.IsInCombat
                     || !fleet.HasOperationalCapitalShips()
-                    || !fleetsAreMoving && !CanStartTravel(fleet, destinations[0])
+                    || !fleetsAreMoving && !CanStartTravel(fleet, firstDestination)
                     || fleet.HasWaypoints()
                     || fleet.Movement != null != fleetsAreMoving
                     || fleet.GetParentOfType<Planet>() == null
@@ -742,7 +744,6 @@ namespace Rebellion.Gameplay
             )
                 return false;
 
-            Planet firstDestination = destinations[0];
             if (
                 fleetsAreMoving
                 && fleets.Any(fleet =>
