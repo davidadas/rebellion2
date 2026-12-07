@@ -161,6 +161,45 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
+        public void SetDocumentText_MovedHardpoint_SavesOnlyItsNewGroup()
+        {
+            const string path = "Data/capital-ships.xml";
+            const string baseline =
+                "<CapitalShips><CapitalShip><TypeID>SHIP</TypeID><Components><Hardpoints>"
+                + "<Hardpoint ComponentID='turret'><Health>19</Health></Hardpoint>"
+                + "<HardpointGroup GroupID='aft'>"
+                + "<Hardpoint ComponentID='aft'><Health>13</Health></Hardpoint>"
+                + "</HardpointGroup></Hardpoints></Components></CapitalShip></CapitalShips>";
+            WriteFixtureFile(path, baseline);
+            UpdateBaseFactionDefinition(faction => faction.CapitalShipsPath = path);
+            using ContentPackEditorProject project = ContentPackEditorStorage.CreateInFolder(
+                contentRoot,
+                "base-pack",
+                Path.Combine(Directory.GetParent(contentRoot).FullName, "move-mount"),
+                "move-mount",
+                "move-mount",
+                "1.0.0",
+                asMod: true
+            );
+            ContentPackEditorDocument document = project.Documents.Single(doc =>
+                doc.Address == "Pack/" + path
+            );
+            XElement edited = XElement.Parse(document.Text);
+            XElement mount = edited.Descendants("Hardpoint").First();
+            mount.Remove();
+            edited.Descendants("HardpointGroup").Single().Add(mount);
+            project.SetDocumentText(document, edited.ToString());
+            ContentPackEditorStorage.Save(project);
+
+            XElement authored = XElement.Load(document.TargetPath);
+            XElement moved = authored.Descendants("Hardpoint").Single();
+            Assert.That((string)moved.Attribute("ComponentID"), Is.EqualTo("turret"));
+            Assert.That((bool?)moved.Attribute("Move"), Is.True);
+            Assert.That((string)moved.Parent.Attribute("GroupID"), Is.EqualTo("aft"));
+            Assert.That(authored.Descendants("Health"), Is.Empty);
+        }
+
+        [Test]
         public void SetField_StarfighterRole_KeepsFormationOrderAcrossHistory()
         {
             WriteFixtureFile(

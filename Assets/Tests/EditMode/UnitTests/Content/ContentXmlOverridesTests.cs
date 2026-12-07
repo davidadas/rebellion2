@@ -166,6 +166,18 @@ namespace Rebellion.Tests.Content
                 edited.ToString(),
                 null
             );
+            XElement authoredPort = XElement.Parse(overlay).Descendants("DockingPort").Single();
+            Assert.That((bool?)authoredPort.Attribute("Move"), Is.True);
+            Assert.That(authoredPort.Element("Health"), Is.Null);
+
+            XElement adjusted = new(baseline);
+            adjusted.Descendants("Health").Single().SetValue(37);
+            string adjustment = ContentXmlOverrides.Update(
+                baseline.ToString(),
+                adjusted.ToString(),
+                null
+            );
+            baseline.Descendants("Health").Single().SetValue(89);
             XElement merged = XElement.Parse(
                 ContentXmlOverrides.Merge(baseline.ToString(), overlay)
             );
@@ -174,9 +186,128 @@ namespace Rebellion.Tests.Content
                 dockInBay ? "DockingPorts" : "Components",
                 transferred.Parent.Name.LocalName
             );
-            Assert.AreEqual("20", transferred.Element("Health")?.Value);
+            Assert.AreEqual("89", transferred.Element("Health")?.Value);
+            Assert.That(transferred.Attribute("Move"), Is.Null);
             CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(merged.ToString());
             Assert.DoesNotThrow(() => TestGameData.Create(capitalShips: new[] { ship }));
+
+            Assert.That(
+                ContentXmlOverrides.Merge(merged.ToString(), adjustment),
+                Is.EqualTo(
+                    ContentXmlOverrides.Merge(
+                        ContentXmlOverrides.Merge(baseline.ToString(), adjustment),
+                        overlay
+                    )
+                )
+            );
+            Assert.That(
+                (int)
+                    XElement
+                        .Parse(ContentXmlOverrides.Merge(merged.ToString(), adjustment))
+                        .Descendants("Health")
+                        .Single(),
+                Is.EqualTo(37)
+            );
+
+            XElement health = transferred.Element("Health");
+            Assert.That(ContentXmlOverrides.IsOverridden(adjustment, health), Is.True);
+            string reset = ContentXmlOverrides.Reset(adjustment, health);
+            Assert.That(
+                ContentXmlOverrides.Merge(merged.ToString(), reset),
+                Is.EqualTo(merged.ToString())
+            );
+
+            adjusted.Descendants("DockingPort").Remove();
+            string removal = ContentXmlOverrides.Update(
+                baseline.ToString(),
+                adjusted.ToString(),
+                null
+            );
+            Assert.That(
+                XElement
+                    .Parse(ContentXmlOverrides.Merge(merged.ToString(), removal))
+                    .Descendants("DockingPort"),
+                Is.Empty
+            );
+            string withoutPort = ContentXmlOverrides.Merge(baseline.ToString(), removal);
+            Assert.That(
+                XElement
+                    .Parse(ContentXmlOverrides.Merge(withoutPort, overlay))
+                    .Descendants("DockingPort"),
+                Is.Empty
+            );
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Update_RegroupedHardpoint_InheritsOtherGunsAndFollowsThePart(bool newGroup)
+        {
+            const string baseline =
+                "<CapitalShip><TypeID>ship</TypeID><Components><Hardpoints>"
+                + "<HardpointGroup GroupID='fore'><Hardpoint ComponentID='bow'><Health>30</Health>"
+                + "<Banks><Bank BankID='main'><Projectile><Damage>2</Damage></Projectile></Bank></Banks>"
+                + "</Hardpoint></HardpointGroup>"
+                + "<HardpointGroup GroupID='aft'><Hardpoint ComponentID='aft'><Health>20</Health></Hardpoint></HardpointGroup>"
+                + "</Hardpoints></Components></CapitalShip>";
+            XElement edited = XElement.Parse(baseline);
+            XElement bow = edited.Descendants("Hardpoint").First();
+            XElement oldGroup = bow.Parent;
+            bow.Remove();
+            oldGroup.Remove();
+            XElement aft = edited.Descendants("Hardpoint").Single();
+            if (newGroup)
+                aft.Parent.AddBeforeSelf(
+                    new XElement("HardpointGroup", new XAttribute("GroupID", "new"), bow)
+                );
+            else
+                aft.AddBeforeSelf(bow);
+
+            string overlay = ContentXmlOverrides.Update(baseline, edited.ToString(), null);
+            XElement authored = XElement.Parse(overlay);
+            Assert.That(authored.Descendants("Health"), Is.Empty);
+            Assert.That(authored.Descendants("Banks"), Is.Empty);
+            Assert.That(
+                (bool?)
+                    authored
+                        .Descendants("Hardpoint")
+                        .Single(part => (string)part.Attribute("ComponentID") == "bow")
+                        .Attribute("Move"),
+                Is.True
+            );
+
+            XElement patched = XElement.Parse(baseline);
+            patched.Descendants("Health").Last().SetValue(55);
+            XElement adjusted = XElement.Parse(baseline);
+            adjusted.Descendants("Damage").Single().SetValue(6);
+            string adjustment = ContentXmlOverrides.Update(baseline, adjusted.ToString(), null);
+            string moved = ContentXmlOverrides.Merge(patched.ToString(), overlay);
+            string merged = ContentXmlOverrides.Merge(moved, adjustment);
+            Assert.That(
+                merged,
+                Is.EqualTo(
+                    ContentXmlOverrides.Merge(
+                        ContentXmlOverrides.Merge(patched.ToString(), adjustment),
+                        overlay
+                    )
+                )
+            );
+            XElement ship = XElement.Parse(merged);
+            XElement[] mounts = ship.Descendants("Hardpoint").ToArray();
+            Assert.That(
+                mounts.Select(part => (string)part.Attribute("ComponentID")),
+                Is.EqualTo(new[] { "bow", "aft" })
+            );
+            Assert.That(
+                (string)mounts[0].Parent.Attribute("GroupID"),
+                Is.EqualTo(newGroup ? "new" : "aft")
+            );
+            Assert.That((int)mounts[0].Descendants("Damage").Single(), Is.EqualTo(6));
+            Assert.That((int)mounts[1].Element("Health"), Is.EqualTo(55));
+            Assert.That(
+                ship.Descendants("HardpointGroup")
+                    .Any(group => (string)group.Attribute("GroupID") == "fore"),
+                Is.False
+            );
         }
 
         [TestCase(

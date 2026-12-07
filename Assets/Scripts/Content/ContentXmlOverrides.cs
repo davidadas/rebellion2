@@ -18,6 +18,7 @@ using Rebellion.Util.Serialization;
 public static class ContentXmlOverrides
 {
     private const string _inherit = "Inherit";
+    private const string _move = "Move";
     private const string _remove = "Remove";
     private const string _removeAttributes = "RemoveAttributes";
 
@@ -148,8 +149,7 @@ public static class ContentXmlOverrides
         {
             if (ship.Element("Components") is not { } components)
                 continue;
-            Dictionary<string, XElement> partsByID = new(StringComparer.Ordinal);
-            HashSet<string> movedPorts = new(StringComparer.Ordinal);
+            HashSet<string> partsByID = new(StringComparer.Ordinal);
             HashSet<(XElement Owner, XName Kind)> unnamed = new();
             HashSet<string> groups = new(StringComparer.Ordinal);
             HashSet<(XElement Mount, string ID)> banks = new();
@@ -161,7 +161,10 @@ public static class ContentXmlOverrides
                 string id = Identity(part);
                 bool valid = selector switch
                 {
-                    nameof(ShipComponent.ComponentID) => ValidatePart(part, id),
+                    nameof(ShipComponent.ComponentID) => string.IsNullOrWhiteSpace(id)
+                        ? !ShipComponent.RequiresComponentID(ElementType(part))
+                            && unnamed.Add((part.Parent, part.Name))
+                        : partsByID.Add(id),
                     nameof(HardpointGroup.GroupID) => !string.IsNullOrWhiteSpace(id)
                         && groups.Add(id),
                     nameof(WeaponBank.BankID) => !string.IsNullOrWhiteSpace(id)
@@ -172,32 +175,19 @@ public static class ContentXmlOverrides
                     throw new InvalidDataException(
                         $"Ship '{Identity(ship)}' has an empty or repeated {selector} '{id}' on {part.Name}."
                     );
-            }
-
-            bool ValidatePart(XElement part, string id)
-            {
-                if (string.IsNullOrWhiteSpace(id))
-                    return !ShipComponent.RequiresComponentID(ElementType(part))
-                        && unnamed.Add((part.Parent, part.Name));
-                if (partsByID.TryAdd(id, part))
-                    return true;
-
-                XElement existing = partsByID[id];
-                // A move removes the old port and adds the same port under its new owner.
-                return part.Name == nameof(DockingPort)
-                    && existing.Name == part.Name
-                    && IsRemoval(existing) != IsRemoval(part)
-                    && PortOwner(existing) != PortOwner(part)
-                    && movedPorts.Add(id);
+                if (
+                    IsMove(part)
+                    && (
+                        !IsNamedMovablePart(part)
+                        || (bool?)part.Attribute(_remove) == true
+                        || part.Ancestors().Any(owner => (bool?)owner.Attribute(_inherit) == false)
+                    )
+                )
+                    throw new InvalidDataException(
+                        $"Ship '{Identity(ship)}' cannot move {part.Name} '{id}' in this override."
+                    );
             }
         }
-
-        static bool IsRemoval(XElement element) => (bool?)element.Attribute(_remove) == true;
-
-        static string PortOwner(XElement element) =>
-            element.Parent.Name == nameof(StarfighterBay.DockingPorts)
-                ? Identity(element.Parent.Parent)
-                : null;
     }
 
     /// <summary>
@@ -297,14 +287,28 @@ public static class ContentXmlOverrides
         XElement[] path = source.AncestorsAndSelf().Reverse().ToArray();
         if (path[0].Name != root.Name)
             return null;
-        XElement current = root;
-        foreach (XElement step in path.Skip(1))
+
+        XElement current = FollowPath(root, 1, path.Length);
+        if (current != null)
+            return current;
+
+        int partIndex = Array.FindIndex(path, IsNamedMovablePart);
+        if (partIndex < 0)
+            return null;
+        int equipmentIndex = Array.FindIndex(path, IsShipComponents);
+        if (equipmentIndex < 0 || equipmentIndex >= partIndex)
+            return null;
+
+        XElement equipment = FollowPath(root, 1, equipmentIndex + 1);
+        XElement part = FindMovablePart(IndexMovableParts(equipment), path[partIndex]);
+        return FollowPath(part, partIndex + 1, path.Length);
+
+        XElement FollowPath(XElement parent, int start, int end)
         {
-            current = FindChild(current, step);
-            if (current == null)
-                break;
+            for (int index = start; index < end && parent != null; index++)
+                parent = FindChild(parent, path[index]);
+            return parent;
         }
-        return current;
     }
 
     /// <summary>
@@ -397,8 +401,15 @@ public static class ContentXmlOverrides
     /// </summary>
     /// <param name="target">The inherited branch to update.</param>
     /// <param name="source">The explicit authored branch.</param>
-    private static void MergeElement(XElement target, XElement source)
+    /// <param name="parts">The original movable parts of the ship being merged.</param>
+    private static void MergeElement(
+        XElement target,
+        XElement source,
+        IReadOnlyDictionary<string, XElement> parts = null
+    )
     {
+        if (IsShipComponents(source))
+            parts = IndexMovableParts(target);
         Type type = ElementType(target);
         if (type == typeof(MovementCollision))
             MergeMovementCollisionShapes(target, source);
@@ -445,10 +456,9 @@ public static class ContentXmlOverrides
             target.ReplaceNodes(source.Nodes().Select(CloneNode));
             return;
         }
-        bool isMountLayout = type == typeof(List<IHardpointEntry>);
         bool keepsEquipmentOrder = KeepsEquipmentInsertionOrder(type);
         if (
-            IsOrderedEquipmentCollection(type) && (bool?)source.Attribute(_inherit) == false
+            keepsEquipmentOrder && (bool?)source.Attribute(_inherit) == false
             || IsAtomicCollection(target)
             || target.Name.LocalName == "MessageDefinitions" && IsAtomicCollection(source)
         )
@@ -470,37 +480,82 @@ public static class ContentXmlOverrides
                         .ToArray()
                 )
                     attribute.Remove();
-            XElement existing = FindChild(target, child, isMountLayout);
+            bool move = parts != null && IsMove(child);
+            XElement inheritedPart = FindMovablePart(parts, child);
+            XElement existing =
+                inheritedPart != null && (move || inheritedPart.Ancestors().Any(IsShipComponents))
+                    ? inheritedPart
+                    : FindChild(target, child);
             if ((bool?)child.Attribute(_remove) == true)
             {
                 existing?.Remove();
                 continue;
             }
+            if (move)
+            {
+                if (existing == null)
+                    continue;
+                if (existing.Parent != null)
+                    existing.Remove();
+                InsertChild(target, child, existing, keepsEquipmentOrder);
+                MergeElement(existing, child, parts);
+                continue;
+            }
             if (existing == null)
             {
                 bool isMessage = target.Name.LocalName == "MessageDefinitions";
-                if ((isMessage || keepsEquipmentOrder) && Identity(child) != null)
+                if (isMessage && Identity(child) != null && HasOnlyIdentity(child))
+                    continue;
+                if (IsInheritedEquipment(child))
+                    continue;
+                bool hasPartReferences =
+                    (parts != null || IsShipComponents(child))
+                    && child
+                        .Descendants()
+                        .Any(part =>
+                            IsMove(part)
+                            || FindMovablePart(parts, part) != null
+                            || IsNamedMovablePart(part) && IsInheritedEquipment(part)
+                        );
+                XElement added = hasPartReferences ? IdentityElement(child) : new XElement(child);
+                InsertChild(
+                    target,
+                    child,
+                    added,
+                    keepsEquipmentOrder || isMessage && Identity(child) != null
+                );
+                if (hasPartReferences)
                 {
-                    if (isMessage && HasOnlyIdentity(child) || IsInheritedEquipment(child))
-                        continue;
-                    XElement following = child
-                        .ElementsAfterSelf()
-                        .Where(next =>
-                            !keepsEquipmentOrder || (bool?)next.Attribute(_remove) != true
-                        )
-                        .Select(next => FindChild(target, next))
-                        .FirstOrDefault(next => next != null);
-                    if (following != null)
-                    {
-                        following.AddBeforeSelf(new XElement(child));
-                        continue;
-                    }
+                    MergeElement(added, child, parts);
+                    if (HasOnlyIdentity(added))
+                        added.Remove();
                 }
-                target.Add(new XElement(child));
             }
             else
-                MergeElement(existing, child);
+                MergeElement(existing, child, parts);
         }
+    }
+
+    /// <summary>
+    /// Inserts an authored child before the next retained sibling when order matters.
+    /// </summary>
+    /// <param name="target">The receiving element.</param>
+    /// <param name="source">The authored child and its sibling order.</param>
+    /// <param name="child">The new or relocated child.</param>
+    /// <param name="ordered">Whether the collection preserves authored order.</param>
+    private static void InsertChild(XElement target, XElement source, XElement child, bool ordered)
+    {
+        XElement following = ordered
+            ? source
+                .ElementsAfterSelf()
+                .Where(next => (bool?)next.Attribute(_remove) != true && !IsMove(next))
+                .Select(next => FindChild(target, next))
+                .FirstOrDefault(next => next != null)
+            : null;
+        if (following == null)
+            target.Add(child);
+        else
+            following.AddBeforeSelf(child);
     }
 
     /// <summary>
@@ -570,29 +625,65 @@ public static class ContentXmlOverrides
     /// <param name="baseline">The inherited branch.</param>
     /// <param name="edited">The displayed edited branch.</param>
     /// <param name="previous">The preceding authored branch.</param>
+    /// <param name="parts">The movable parts of the ship being compared.</param>
     /// <returns>The authored branch, or null for an entirely inherited branch.</returns>
-    private static XElement Difference(XElement baseline, XElement edited, XElement previous)
+    private static XElement Difference(
+        XElement baseline,
+        XElement edited,
+        XElement previous,
+        (
+            IReadOnlyDictionary<string, XElement> Baseline,
+            IReadOnlyDictionary<string, XElement> Edited,
+            IReadOnlyDictionary<string, XElement> Previous
+        ) parts = default
+    )
     {
-        if (baseline == null)
-            return new XElement(edited);
         if (edited == null)
         {
+            if (FindMovablePart(parts.Edited, baseline) != null)
+                return null;
             XElement removed = IdentityElement(baseline);
             removed.SetAttributeValue(_remove, true);
             return removed;
         }
-        Type type = ElementType(baseline);
-        bool isEquipmentCollection = IsOrderedEquipmentCollection(type);
+
+        if (IsShipComponents(edited))
+            parts = (
+                IndexMovableParts(baseline),
+                IndexMovableParts(edited),
+                IndexMovableParts(previous)
+            );
+        XElement inheritedPart = FindMovablePart(parts.Baseline, edited);
+        bool move =
+            inheritedPart != null
+            && (
+                inheritedPart.Parent.Name != edited.Parent.Name
+                || PartOwner(inheritedPart) != PartOwner(edited)
+            );
+        if (inheritedPart != null)
+        {
+            baseline = inheritedPart;
+            previous = FindMovablePart(parts.Previous, edited);
+        }
+        if (baseline == null)
+        {
+            if (!edited.Descendants().Any(child => FindMovablePart(parts.Baseline, child) != null))
+                return new XElement(edited);
+            baseline = IdentityElement(edited);
+        }
+
+        Type type = ElementType(edited);
+        bool isEquipmentCollection = KeepsEquipmentInsertionOrder(type);
         bool replaceEquipmentCollection =
             isEquipmentCollection
             && (
                 (bool?)previous?.Attribute(_inherit) == false
-                || !CanMergeEquipmentOrder(type, baseline, edited)
+                || !KeepsEquipmentOrder(baseline, edited)
             );
         if (
             IsAtomicCollection(baseline)
             || replaceEquipmentCollection
-            || !baseline.HasElements && !edited.HasElements
+            || inheritedPart == null && !baseline.HasElements && !edited.HasElements
         )
         {
             if (XNode.DeepEquals(baseline, edited) && previous == null)
@@ -611,6 +702,8 @@ public static class ContentXmlOverrides
         }
 
         XElement result = IdentityElement(edited);
+        if (move)
+            result.SetAttributeValue(_move, true);
         foreach (XAttribute attribute in edited.Attributes().Where(IsValueAttribute))
             if (
                 attribute.Value != (string)baseline.Attribute(attribute.Name)
@@ -624,98 +717,43 @@ public static class ContentXmlOverrides
             XElement difference = Difference(
                 FindChild(baseline, child),
                 child,
-                previous == null ? null : FindChild(previous, child)
+                previous == null ? null : FindChild(previous, child),
+                parts
             );
             if (difference != null)
                 result.Add(difference);
         }
         foreach (XElement child in baseline.Elements())
             if (FindChild(edited, child) == null)
-                result.Add(Difference(child, null, null));
+                result.Add(Difference(child, null, null, parts));
         WithAttributeRemovals(baseline, edited, previous, result);
         WithElementRemovals(edited, previous, result);
         if (KeepsEquipmentInsertionOrder(type))
             AddInsertionAnchors(baseline, edited, result, inheritAnchors: true);
-        return HasOnlyIdentity(result) ? null : result;
+        if (HasOnlyIdentity(result))
+            return null;
+        if (inheritedPart != null && !move)
+            result.SetAttributeValue(_inherit, true);
+        return result;
     }
 
     /// <summary>
     /// Checks whether keyed edits can express the requested equipment order.
     /// </summary>
-    /// <param name="type">The declared equipment collection type.</param>
     /// <param name="baseline">The inherited equipment.</param>
     /// <param name="edited">The equipment in its requested order.</param>
     /// <returns>True when a sparse edit can preserve the order.</returns>
-    private static bool CanMergeEquipmentOrder(Type type, XElement baseline, XElement edited)
-    {
-        if (KeepsEquipmentInsertionOrder(type))
-        {
-            bool keepsOrder = baseline
-                .Elements()
-                .Where(part => FindChild(edited, part) != null)
-                .Select(part => (part.Name, Identity(part)))
-                .SequenceEqual(
-                    edited
-                        .Elements()
-                        .Where(part => FindChild(baseline, part) != null)
-                        .Select(part => (part.Name, Identity(part)))
-                );
-            return keepsOrder
-                && (
-                    type != typeof(List<IHardpointEntry>) || KeepsHardpointGroups(baseline, edited)
-                );
-        }
-
-        var original = baseline
+    private static bool KeepsEquipmentOrder(XElement baseline, XElement edited) =>
+        baseline
             .Elements()
-            .Where(item => item.Name != "Hardpoints")
-            .Select(item => (item.Name, ID: Identity(item)))
-            .ToArray();
-        var desired = edited
-            .Elements()
-            .Where(item => item.Name != "Hardpoints")
-            .Select(item => (item.Name, ID: Identity(item)))
-            .ToArray();
-        return original
-            .Where(desired.Contains)
-            .Concat(desired.Where(item => !original.Contains(item)))
-            .SequenceEqual(desired);
-    }
-
-    /// <summary>
-    /// Checks that retained mounts stay with their inherited group.
-    /// </summary>
-    /// <param name="baseline">The inherited hardpoint layout.</param>
-    /// <param name="edited">The requested hardpoint layout.</param>
-    /// <returns>True when a sparse merge can leave retained mounts in their existing group.</returns>
-    private static bool KeepsHardpointGroups(XElement baseline, XElement edited)
-    {
-        Dictionary<string, string> groups = new(StringComparer.Ordinal);
-        foreach (XElement mount in baseline.Descendants(nameof(Hardpoint)))
-        {
-            string id = Identity(mount);
-            if (string.IsNullOrWhiteSpace(id) || !groups.TryAdd(id, Identity(mount.Parent)))
-                return false;
-        }
-        foreach (XElement mount in edited.Descendants(nameof(Hardpoint)))
-        {
-            string id = Identity(mount);
-            if (
-                string.IsNullOrWhiteSpace(id)
-                || groups.TryGetValue(id, out string group) && group != Identity(mount.Parent)
-            )
-                return false;
-        }
-        return true;
-    }
-
-    /// <summary>
-    /// Identifies equipment lists that can explicitly replace their inherited order.
-    /// </summary>
-    /// <param name="type">The declared XML value type.</param>
-    /// <returns>True when the equipment may replace its inherited order.</returns>
-    private static bool IsOrderedEquipmentCollection(Type type) =>
-        type == typeof(ShipComponentCollection) || KeepsEquipmentInsertionOrder(type);
+            .Where(part => FindChild(edited, part) != null)
+            .Select(part => (part.Name, Identity(part)))
+            .SequenceEqual(
+                edited
+                    .Elements()
+                    .Where(part => FindChild(baseline, part) != null)
+                    .Select(part => (part.Name, Identity(part)))
+            );
 
     /// <summary>
     /// Identifies equipment lists that can reference inherited neighbors for insertions.
@@ -723,7 +761,9 @@ public static class ContentXmlOverrides
     /// <param name="type">The declared XML value type.</param>
     /// <returns>True for hardpoint layouts, groups, and weapon banks.</returns>
     private static bool KeepsEquipmentInsertionOrder(Type type) =>
-        type == typeof(List<IHardpointEntry>)
+        type == typeof(ShipComponentCollection)
+        || type == typeof(List<DockingPort>)
+        || type == typeof(List<IHardpointEntry>)
         || type == typeof(HardpointGroup)
         || type == typeof(List<WeaponBank>);
 
@@ -792,13 +832,8 @@ public static class ContentXmlOverrides
     /// </summary>
     /// <param name="parent">The branch to search.</param>
     /// <param name="source">The requested member or record.</param>
-    /// <param name="includeGroupedMounts">Whether a keyed edit can match a mount within a group.</param>
     /// <returns>The matching child, or null.</returns>
-    private static XElement FindChild(
-        XElement parent,
-        XElement source,
-        bool includeGroupedMounts = false
-    )
+    private static XElement FindChild(XElement parent, XElement source)
     {
         string key = Identity(source);
         bool isComponent = IdentityMemberName(source) == nameof(ShipComponent.ComponentID);
@@ -812,13 +847,7 @@ public static class ContentXmlOverrides
                     && SerializationMetadata.GetMemberIdentity(type, child.Name.LocalName) == member
             );
         if (key != null && (!isComponent || !string.IsNullOrWhiteSpace(key)))
-        {
-            if (includeGroupedMounts && source.Name == "Hardpoint")
-                candidates = candidates.Concat(
-                    parent.Elements("HardpointGroup").Elements("Hardpoint")
-                );
             return candidates.SingleOrDefault(child => Identity(child) == key);
-        }
         if (isComponent)
             return candidates.SingleOrDefault(child => string.IsNullOrWhiteSpace(Identity(child)));
         int index = source.ElementsBeforeSelf(source.Name).Count();
@@ -879,6 +908,80 @@ public static class ContentXmlOverrides
         (bool?)element.Attribute(_inherit) == true
         && element.Parent != null
         && KeepsEquipmentInsertionOrder(ElementType(element.Parent));
+
+    /// <summary>
+    /// Recognizes the equipment owned by a single authored ship.
+    /// </summary>
+    /// <param name="element">The equipment element to inspect.</param>
+    /// <returns>True for the Components member of a ship.</returns>
+    private static bool IsShipComponents(XElement element) =>
+        element.Name == "Components"
+        && element.Parent?.Name.LocalName is nameof(CapitalShip) or nameof(Starfighter);
+
+    /// <summary>
+    /// Identifies parts that can retain their ID when their owning collection changes.
+    /// </summary>
+    /// <param name="element">The possible part.</param>
+    /// <returns>True for a movable part with a component ID.</returns>
+    private static bool IsNamedMovablePart(XElement element) =>
+        element != null && IsMovablePart(element) && !string.IsNullOrWhiteSpace(Identity(element));
+
+    /// <summary>
+    /// Identifies records that support the overlay move directive.
+    /// </summary>
+    /// <param name="element">The part to inspect.</param>
+    /// <returns>True for a hardpoint or docking port.</returns>
+    private static bool IsMovablePart(XElement element) =>
+        element.Name.LocalName is nameof(Hardpoint) or nameof(DockingPort);
+
+    /// <summary>
+    /// Checks whether the overlay requests a new location for an inherited part.
+    /// </summary>
+    /// <param name="element">The authored part.</param>
+    /// <returns>True for an explicit move.</returns>
+    private static bool IsMove(XElement element) =>
+        IsMovablePart(element) && (bool?)element.Attribute(_move) == true;
+
+    /// <summary>
+    /// Reads the group or fighter bay that owns a movable part, when present.
+    /// </summary>
+    /// <param name="part">The installed part.</param>
+    /// <returns>The owner ID, or null for a part installed directly on the hull.</returns>
+    private static string PartOwner(XElement part) =>
+        part.Parent.Name.LocalName switch
+        {
+            nameof(HardpointGroup) => Identity(part.Parent),
+            nameof(StarfighterBay.DockingPorts) => Identity(part.Parent.Parent),
+            _ => null,
+        };
+
+    /// <summary>
+    /// Indexes the movable parts by their existing ship-wide component IDs.
+    /// </summary>
+    /// <param name="components">The ship's equipment branch.</param>
+    /// <returns>The indexed parts, or null when the branch is absent.</returns>
+    private static IReadOnlyDictionary<string, XElement> IndexMovableParts(XElement components) =>
+        components
+            ?.Descendants()
+            .Where(IsNamedMovablePart)
+            .ToDictionary(Identity, StringComparer.Ordinal);
+
+    /// <summary>
+    /// Resolves a movable part even when a lower layer installed it under a different owner.
+    /// </summary>
+    /// <param name="parts">The ship's movable parts by component ID.</param>
+    /// <param name="selector">The authored part with the requested ID and type.</param>
+    /// <returns>The matching part, or null when the layer does not supply it.</returns>
+    private static XElement FindMovablePart(
+        IReadOnlyDictionary<string, XElement> parts,
+        XElement selector
+    ) =>
+        parts != null
+        && IsNamedMovablePart(selector)
+        && parts.TryGetValue(Identity(selector), out XElement part)
+        && part.Name == selector.Name
+            ? part
+            : null;
 
     /// <summary>
     /// Recognizes the stable identities already used by content catalogs.
@@ -1089,7 +1192,7 @@ public static class ContentXmlOverrides
     private static bool IsAtomicCollection(XElement element)
     {
         Type type = ElementType(element);
-        if (IsOrderedEquipmentCollection(type))
+        if (KeepsEquipmentInsertionOrder(type))
             return (bool?)element.Attribute(_inherit) == false;
         if (type == typeof(FlightPath))
             return true;
@@ -1164,6 +1267,7 @@ public static class ContentXmlOverrides
     private static bool IsValueAttribute(XAttribute attribute) =>
         !attribute.IsNamespaceDeclaration
         && attribute.Name != _inherit
+        && (attribute.Name != _move || !IsMovablePart(attribute.Parent))
         && attribute.Name != _remove
         && attribute.Name != _removeAttributes;
 
