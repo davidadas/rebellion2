@@ -1,5 +1,4 @@
 using System.IO;
-using System.Linq;
 using System.Xml.Linq;
 
 /// <summary>
@@ -48,15 +47,12 @@ internal static class ContentEditorTravelReference
     /// <returns>The relevant installed resolver, if one exists.</returns>
     private static ContentFileResolver ResolveReference(ContentPackEditorProject project)
     {
-        string id = string.IsNullOrWhiteSpace(project.Definition.BasePackID)
-            ? project.Definition.ID
-            : project.Definition.BasePackID;
-        string version =
-            project.Mod?.BasePackID == id ? project.Mod.BasePackVersion
-            : project.Definition.ID == id ? project.Definition.Version
-            : project.Definition.InheritedPacks?.FirstOrDefault(pack => pack.ID == id)?.Version;
         try
         {
+            if (!string.IsNullOrWhiteSpace(project.Definition.BasePackID) && project.Mod == null)
+                return project.CreateResolver().CreateInheritedResolver();
+            string id = project.Mod?.BasePackID ?? project.Definition.ID;
+            string version = project.Mod?.BasePackVersion ?? project.Definition.Version;
             return ContentPackLoader.CreatePackResolver(project.ContentRootPath, id, version);
         }
         catch (ContentPackNotFoundException)

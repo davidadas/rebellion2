@@ -6,6 +6,48 @@ namespace Rebellion.Tests.ContentEditor.UI
     [TestFixture]
     public sealed class ContentEditorModCatalogTests
     {
+        [TestCase(null, "1.0.10")]
+        [TestCase("1.0.9", "1.0.9")]
+        [TestCase("2.0.0", null)]
+        public void SelectPackRelease_MultipleVersions_SelectsExactOrNewestRelease(
+            string requested,
+            string expected
+        )
+        {
+            var releases = new[]
+            {
+                new ContentPackDefinition { ID = "example", Version = "1.0.9" },
+                new ContentPackDefinition { ID = "example", Version = "1.0.10" },
+                new ContentPackDefinition { ID = "another", Version = "9.0.0" },
+            };
+
+            Assert.That(
+                ContentEditorModCatalog.SelectPackRelease(releases, "example", requested)?.Version,
+                Is.EqualTo(expected)
+            );
+        }
+
+        [TestCase("1.0.9", true)]
+        [TestCase("1.0.10", false)]
+        public void HasUpdate_DisplayingOlderActiveRelease_ComparesWithNewestInstallation(
+            string newestInstalled,
+            bool expected
+        )
+        {
+            var listing = Listing("Remote");
+            listing.versions[0].version_number = "1.0.10";
+            var active = Installation("Team-Remote", false);
+            active.Version = "1.0.9";
+            var entry = new ContentEditorModEntry(
+                listing,
+                active,
+                latestInstalledVersion: newestInstalled
+            );
+
+            Assert.That(entry.HasUpdate, Is.EqualTo(expected));
+            Assert.That(entry.Version, Is.EqualTo("1.0.9"));
+        }
+
         [Test]
         public void Find_PackAcronym_ReturnsTheFullPackageName()
         {

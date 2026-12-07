@@ -309,27 +309,21 @@ public sealed class ModPackageStore
     /// Returns missing or incompatible base-pack requirements without hiding installed content.
     /// </summary>
     /// <param name="package">The installed package.</param>
-    /// <param name="packs">The inventory already discovered for this refresh, when available.</param>
     /// <returns>The requirement preventing activation, or an empty string.</returns>
-    public string GetCompatibilityIssue(
-        InstalledModPackage package,
-        IReadOnlyList<ContentPackDefinition> packs = null
-    ) => GetCompatibilityError(package, packs)?.Message ?? string.Empty;
+    public string GetCompatibilityIssue(InstalledModPackage package) =>
+        GetCompatibilityError(package)?.Message ?? string.Empty;
 
     /// <summary>
     /// Identifies missing packs separately from damaged files so the editor can offer the appropriate repair.
     /// </summary>
     /// <param name="package">The installed release to check.</param>
-    /// <param name="packs">The already discovered native pack releases, when available.</param>
     /// <param name="installed">The caller's already validated inventory snapshot, when available.</param>
     /// <returns>The compatibility failure, or null for compatible content.</returns>
     public Exception GetCompatibilityError(
         InstalledModPackage package,
-        IReadOnlyList<ContentPackDefinition> packs = null,
         IReadOnlyList<InstalledModPackage> installed = null
     )
     {
-        packs ??= ContentPackLoader.DiscoverPackReleases(_contentRoot);
         IReadOnlyList<InstalledModPackage> requirements;
         try
         {
@@ -357,22 +351,6 @@ public sealed class ModPackageStore
                 )
                     return new InvalidDataException(
                         "The installed content definition differs from its package record. Reinstall or import the edited content again."
-                    );
-                if (
-                    !actual.IsPack
-                    && !packs.Any(pack =>
-                        pack.ID == actual.BasePackID && pack.Version == actual.BasePackVersion
-                    )
-                )
-                    return new ContentPackNotFoundException(
-                        actual.BasePackID,
-                        actual.BasePackVersion,
-                        "Required by "
-                            + package.Name
-                            + " "
-                            + package.Version
-                            + ". Content root: "
-                            + _contentRoot
                     );
                 string packID = actual.IsPack ? actual.ID : actual.BasePackID;
                 ContentPackLoader.CreatePackResolver(
@@ -2189,11 +2167,15 @@ public sealed class ModPackageStore
                 ContentPackDefinition definition = definitions.FirstOrDefault(pack =>
                     pack.ID == dependent.ID && pack.Version == dependent.Version
                 );
-                IReadOnlyList<ContentPackDependency> parents = definition?.InheritedPacks;
-                if (parents is not { Count: > 0 })
-                    parents = ContentInstallationRegistry
-                        .Read(_contentRoot)
-                        .GetPackDependencies(dependent.ID, dependent.Version);
+                IReadOnlyList<ContentPackDependency> parents =
+                    definition == null
+                        ? null
+                        : ContentPackLoader.GetInheritedPacks(_contentRoot, definition);
+                if (definition != null)
+                {
+                    requiresPack = definition.BasePackID == content.ID;
+                    requiredVersion = null;
+                }
                 ContentPackDependency requirement = parents?.FirstOrDefault(parent =>
                     parent.ID == content.ID
                 );

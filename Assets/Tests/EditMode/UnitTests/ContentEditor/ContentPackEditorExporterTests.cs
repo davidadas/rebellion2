@@ -14,23 +14,45 @@ namespace Rebellion.Tests.ContentEditor
     [TestFixture]
     public sealed class ContentPackEditorExporterTests : ContentPackEditorTestBase
     {
-        [Test]
-        public async Task ConvertToModAsync_OlderBaseReleasePinned_KeepsManifestAndOverlayOnThatReleaseAsync()
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task ConvertToModAsync_OlderBaseReleasePinned_KeepsManifestAndOverlayOnThatReleaseAsync(
+            bool recorded
+        )
         {
             using ContentPackEditorProject source = CreateLoadableProject();
             var manifest = source.Documents.Single(document => document.Address == "Pack/pack.xml");
             XElement authored = XElement.Parse(manifest.Text);
-            authored.Add(
-                new XElement(
-                    "InheritedPacks",
+            if (recorded)
+                new ContentInstallationRegistry
+                {
+                    PackBindings = new[]
+                    {
+                        new ContentPackBinding
+                        {
+                            ID = source.ID,
+                            Version = source.Version,
+                            Parents = new[]
+                            {
+                                new ContentPackDependency { ID = "base-pack", Version = "1.0.0" },
+                            },
+                        },
+                    },
+                }.Write(contentRoot);
+            else
+            {
+                authored.Add(
                     new XElement(
-                        "Pack",
-                        new XAttribute("ID", "base-pack"),
-                        new XAttribute("Version", "1.0.0")
+                        "InheritedPacks",
+                        new XElement(
+                            "Pack",
+                            new XAttribute("ID", "base-pack"),
+                            new XAttribute("Version", "1.0.0")
+                        )
                     )
-                )
-            );
-            source.SetDocumentText(manifest, authored.ToString());
+                );
+                source.SetDocumentText(manifest, authored.ToString());
+            }
             string installed = Path.Combine(contentRoot, "Packs", "BasePack");
             string newer = Path.Combine(contentRoot, "Packs", "NewerBase");
             foreach (

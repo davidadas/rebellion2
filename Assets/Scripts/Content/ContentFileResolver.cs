@@ -60,6 +60,21 @@ public sealed class ContentFileResolver
         overrideWarnings ??= ContentModOverrides.Describe(Mods, modContentRoots);
 
     /// <summary>
+    /// Creates an unmodified resolver over the selected pack's already resolved parent chain.
+    /// </summary>
+    /// <returns>The immediate parent and its inherited content layers.</returns>
+    public ContentFileResolver CreateInheritedResolver()
+    {
+        if (packRoots.Count < 2)
+            throw new InvalidOperationException("The selected pack has no inherited content.");
+        return new ContentFileResolver(
+            ContentRootPath,
+            packRoots[1],
+            fallbackPackRootPaths: packRoots.Skip(2)
+        );
+    }
+
+    /// <summary>
     /// Reads and validates the manifest at the root of a mod project.
     /// </summary>
     /// <param name="modRoot">The directory containing the mod manifest.</param>
@@ -372,7 +387,7 @@ public sealed class ContentFileResolver
                     preferredVersions.TryAdd(id, version);
             }
         var availableInstallations =
-            preferredVersions.Count == 0
+            preferredVersions.Count == 0 && workingMod == null
                 ? installations
                 : GetCompatibleModReleases(
                         contentRootPath,
@@ -381,13 +396,32 @@ public sealed class ContentFileResolver
                         installations
                     )
                     .Where(entry =>
-                        installations.Contains(entry)
-                        || (
-                            preferredVersions.TryGetValue(entry.Mod.ID, out string version)
-                            && entry.Mod.Version == version
+                        (
+                            workingMod == null
+                            || entry.Mod.ID != workingMod.ID
+                            || entry.Root == workingModRoot
+                        )
+                        && (
+                            workingMod != null
+                            || installations.Contains(entry)
+                            || (
+                                preferredVersions.TryGetValue(entry.Mod.ID, out string version)
+                                && entry.Mod.Version == version
+                            )
                         )
                     )
                     .ToList();
+        foreach (var preferred in preferredVersions)
+            if (
+                !disabledIDs.Contains(preferred.Key)
+                && appliedIDs?.Contains(preferred.Key) != false
+                && !availableInstallations.Any(entry =>
+                    entry.Mod.ID == preferred.Key && entry.Mod.Version == preferred.Value
+                )
+            )
+                throw new InvalidOperationException(
+                    $"Mod '{preferred.Key}' version '{preferred.Value}' is not installed. Install that release or choose another version in the mod manager."
+                );
         var availableDefinitions = new List<ContentModDefinition>();
         var rootsByID = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (
@@ -452,7 +486,7 @@ public sealed class ContentFileResolver
                         .ToArray()
                     : SelectWorkingMods(
                         workingMod,
-                        installations
+                        availableInstallations
                             .Where(entry =>
                                 !issues.Any(issue => issue.IsDuplicate && issue.ID == entry.Mod.ID)
                             )

@@ -38,6 +38,41 @@ namespace Rebellion.Tests.Content
                 Directory.Delete(_root, true);
         }
 
+        [Test]
+        public void CreateInheritedResolver_DerivedPack_UsesOnlyItsResolvedParentLayers()
+        {
+            string parent = Path.Combine(_root, "old-parent");
+            string ancestor = Path.Combine(_root, "ancestor");
+            WriteFile(_packRoot, "Data/value.xml", "child override");
+            WriteFile(parent, "Data/value.xml", "old parent");
+            WriteFile(ancestor, "Data/ancestor.xml", "ancestor");
+            var original = new ContentFileResolver(
+                _contentRoot,
+                _packRoot,
+                fallbackPackRootPaths: new[] { parent, ancestor }
+            );
+
+            var inherited = original.CreateInheritedResolver();
+
+            Assert.That(inherited.PackRootPaths, Is.EqualTo(new[] { parent, ancestor }));
+            Assert.That(
+                File.ReadAllText(inherited.ResolveFile("Pack/Data/value.xml")),
+                Is.EqualTo("old parent")
+            );
+            Assert.That(
+                File.ReadAllText(inherited.ResolveFile("Pack/Data/ancestor.xml")),
+                Is.EqualTo("ancestor")
+            );
+        }
+
+        [Test]
+        public void CreateInheritedResolver_NoParent_RejectsTheInvalidRequest()
+        {
+            var resolver = new ContentFileResolver(_contentRoot, _packRoot);
+
+            Assert.That(() => resolver.CreateInheritedResolver(), Throws.InvalidOperationException);
+        }
+
         [TestCase("<IncompatibleWith><ModID>working</ModID></IncompatibleWith>")]
         [TestCase("<LoadAfter><ModID>working</ModID></LoadAfter>")]
         public void Discover_NewestRequirementCannotLoad_UsesAnOlderCompatibleRelease(string rules)
@@ -151,8 +186,16 @@ namespace Rebellion.Tests.Content
             Assert.That(resolver.Mods.First().Version, Is.EqualTo("1.0.0"));
         }
 
-        [Test]
-        public void Discover_WorkingModRequiresOlderRelease_UsesItsExactRequirement()
+        [TestCase(false, false, false)]
+        [TestCase(true, false, false)]
+        [TestCase(true, true, false)]
+        [TestCase(true, false, true)]
+        [TestCase(true, true, true)]
+        public void Discover_WorkingModRequiresOlderRelease_UsesItsExactRequirement(
+            bool retained,
+            bool managed,
+            bool archivedProject
+        )
         {
             WriteMod("old", "dependency", "");
             WriteMod("new", "dependency", "");
@@ -167,6 +210,24 @@ namespace Rebellion.Tests.Content
                 File.ReadAllText(manifest)
                     .Replace("<Version>1.0.0</Version>", "<Version>2.0.0</Version>")
             );
+
+            if (retained)
+            {
+                string archive = managed
+                    ? Path.Combine(_root, ".mod-manager", "retained")
+                    : Path.Combine(_root, "Mods", ".versions");
+                Directory.CreateDirectory(archive);
+                Directory.Move(Path.Combine(_root, "Mods", "old"), Path.Combine(archive, "old"));
+                if (archivedProject)
+                {
+                    string projectCopy = Path.Combine(archive, "project-copy");
+                    Directory.CreateDirectory(projectCopy);
+                    File.Copy(
+                        Path.Combine(_root, "Mods", "working", "mod.xml"),
+                        Path.Combine(projectCopy, "mod.xml")
+                    );
+                }
+            }
 
             ContentFileResolver resolver = ContentFileResolver.Discover(
                 _contentRoot,
@@ -239,10 +300,12 @@ namespace Rebellion.Tests.Content
             Assert.That(resolver.AvailableMods.Single().Version, Is.EqualTo("2.0.0"));
         }
 
-        [Test]
-        public void Discover_EnabledModHasUnavailablePin_ReportsTheMissingRelease()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Discover_EnabledModHasUnavailablePin_ReportsTheMissingRelease(bool absent)
         {
-            WriteMod("new", "example", "");
+            if (!absent)
+                WriteMod("new", "example", "");
 
             Assert.That(
                 () =>

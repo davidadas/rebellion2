@@ -64,6 +64,55 @@ namespace Rebellion.Tests.Content
                 Directory.Delete(_directory, true);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task PrepareContentReloadAsync_SelectedPackRetained_LoadsThatExactReleaseAsync(
+            bool managed
+        )
+        {
+            string original = _fixturePack.PackRootPath;
+            string newer = original + "-new";
+            foreach (
+                string file in Directory.EnumerateFiles(original, "*", SearchOption.AllDirectories)
+            )
+            {
+                string target = Path.Combine(newer, Path.GetRelativePath(original, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(target));
+                File.Copy(file, target);
+            }
+            var definition = ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(
+                Path.Combine(newer, "pack.xml")
+            );
+            definition.Version = "2.0.0";
+            ContentDefinitionSerializer.Serialize(Path.Combine(newer, "pack.xml"), definition);
+            string archive = managed
+                ? Path.Combine(
+                    ContentInstallationRegistry.GetStateRoot(_fixturePack.ContentRootPath),
+                    "retained",
+                    "old"
+                )
+                : Path.Combine(
+                    ContentFileResolver.ResolveModsRootPath(_fixturePack.ContentRootPath),
+                    ".versions",
+                    "old"
+                );
+            Directory.CreateDirectory(Path.GetDirectoryName(archive));
+            Directory.Move(original, archive);
+            ContentLoadOperation operation = CreateOperation();
+
+            await operation.PrepareContentReloadAsync(
+                _fixturePack.Definition.ID,
+                Array.Empty<string>(),
+                packVersion: _fixturePack.Definition.Version
+            );
+
+            Assert.That(
+                operation.Pack.Definition.Version,
+                Is.EqualTo(_fixturePack.Definition.Version)
+            );
+            Assert.That(operation.Pack.PackRootPath, Is.EqualTo(archive));
+        }
+
         [Test]
         public async Task PrepareContentReloadAsync_NewerModInstalled_KeepsAppliedReleaseAsync()
         {

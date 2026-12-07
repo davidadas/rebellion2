@@ -107,8 +107,24 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
         _contentAssets = _bootstrap.GetContentAssets();
         ContentPack contentPack = _bootstrap.GetContentPack();
         _contentPack = contentPack;
+        UserContentSettings contentSelection = _bootstrap.GetUserSettingsManager().Settings.Content;
         _availablePacks = _showModsTab
-            ? ContentPackLoader.DiscoverInstalledPacks(contentPack.ContentRootPath)
+            ? ContentPackLoader.DiscoverInstalledPacks(
+                contentPack.ContentRootPath,
+                new[]
+                {
+                    new ContentPackDependency
+                    {
+                        ID = contentSelection.ActivePackID,
+                        Version = contentSelection.GetPackVersion(contentSelection.ActivePackID),
+                    },
+                    new ContentPackDependency
+                    {
+                        ID = contentPack.Definition.ID,
+                        Version = contentPack.Definition.Version,
+                    },
+                }
+            )
             : new[]
             {
                 new InstalledContentPack(

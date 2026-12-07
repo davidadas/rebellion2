@@ -108,6 +108,71 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             GameLaunchContext.Reset(TestContent.Pack);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Open_SelectedPackRetained_ShowsItsMods(bool managed)
+        {
+            _controller.Dispose();
+            ContentPack pack = _bootstrap.GetContentPack();
+            string originalVersion = pack.Definition.Version;
+            string selectedVersion = "8.0.0";
+            string modID = "retained-selection-" + Guid.NewGuid().ToString("N");
+            try
+            {
+                pack.Definition.Version = selectedVersion;
+                _testPackDirectoryPath = managed
+                    ? Path.Combine(
+                        ContentInstallationRegistry.GetStateRoot(pack.ContentRootPath),
+                        "retained",
+                        modID
+                    )
+                    : Path.Combine(
+                        ContentFileResolver.ResolveModsRootPath(pack.ContentRootPath),
+                        ".versions",
+                        modID
+                    );
+                Directory.CreateDirectory(_testPackDirectoryPath);
+                ContentDefinitionSerializer.Serialize(
+                    Path.Combine(_testPackDirectoryPath, "pack.xml"),
+                    pack.Definition
+                );
+                _testModDirectoryPath = Path.Combine(
+                    ContentFileResolver.ResolveModsRootPath(pack.ContentRootPath),
+                    modID
+                );
+                Directory.CreateDirectory(_testModDirectoryPath);
+                File.WriteAllText(
+                    Path.Combine(_testModDirectoryPath, "mod.xml"),
+                    $"<ContentModDefinition><ID>{modID}</ID><DisplayName>Retained selection</DisplayName><Version>1.0.0</Version><BasePackID>{pack.Definition.ID}</BasePackID><BasePackVersion>{selectedVersion}</BasePackVersion></ContentModDefinition>"
+                );
+                var selection = _bootstrap.GetUserSettingsManager().Settings.Content;
+                selection.ActivePackID = pack.Definition.ID;
+                selection.ActivePackVersion = selectedVersion;
+                selection.SetModLoadOrder(
+                    pack.Definition.ID,
+                    new[] { modID },
+                    new[] { "1.0.0" },
+                    selectedVersion
+                );
+                _controller = CreateController(GetPrefab());
+
+                OptionsMenuView view = OpenAndRender(OptionsMenuTab.Mods);
+
+                Assert.That(
+                    GetField<TextMeshProUGUI>(view, "_contentPackValueField").text,
+                    Does.Contain(selectedVersion)
+                );
+                Assert.That(
+                    view.GetComponentsInChildren<SortableRowView>().Select(row => row.ItemID),
+                    Does.Contain(modID)
+                );
+            }
+            finally
+            {
+                pack.Definition.Version = originalVersion;
+            }
+        }
+
         [Test]
         public void RenderWindows_FailedRebind_ShowsRecoveryMessageAndAllowsRetry()
         {

@@ -17,6 +17,7 @@ internal sealed class ContentEditorModEntry
     internal bool IsGamePack =>
         IncludedPack != null || Installation?.Content.Any(content => content.IsPack) == true;
     internal string CompatibilityIssue { get; }
+    private string LatestInstalledVersion { get; }
     internal string ID => Listing?.full_name ?? Installation?.PackageID ?? IncludedPack.ID;
     internal string Name => Listing?.name ?? Installation?.Name ?? IncludedPack.DisplayName;
     internal string Author => Listing?.owner ?? Installation?.Author ?? string.Empty;
@@ -45,7 +46,7 @@ internal sealed class ContentEditorModEntry
         Listing != null
         && Installation != null
         && System.Version.TryParse(Listing.Latest.version_number, out System.Version latest)
-        && System.Version.TryParse(Installation.Version, out System.Version installed)
+        && System.Version.TryParse(LatestInstalledVersion, out System.Version installed)
         && latest > installed;
     internal string State =>
         !string.IsNullOrEmpty(CompatibilityIssue) ? "Needs attention"
@@ -66,12 +67,14 @@ internal sealed class ContentEditorModEntry
     /// <param name="compatibilityIssue">The assessed installation requirement, when available.</param>
     /// <param name="includedPack">A pack supplied by the game outside managed mod folders.</param>
     /// <param name="isActivePack">Whether this package contains the selected default pack.</param>
+    /// <param name="latestInstalledVersion">The newest installed release when displaying an older active release.</param>
     internal ContentEditorModEntry(
         ThunderstorePackage listing,
         InstalledModPackage installation,
         string compatibilityIssue = null,
         ContentPackDefinition includedPack = null,
-        bool isActivePack = false
+        bool isActivePack = false,
+        string latestInstalledVersion = null
     )
     {
         Listing = listing;
@@ -79,6 +82,7 @@ internal sealed class ContentEditorModEntry
         CompatibilityIssue = compatibilityIssue;
         IncludedPack = includedPack;
         IsActivePack = isActivePack;
+        LatestInstalledVersion = latestInstalledVersion ?? installation?.Version;
     }
 
     /// <summary>
@@ -191,6 +195,25 @@ internal static class ContentEditorModCatalog
             .Select(item => item.Entry)
             .ToArray();
     }
+
+    /// <summary>
+    /// Selects an exact native release or the newest available release when no version was selected.
+    /// </summary>
+    /// <param name="packs">The installed native pack releases.</param>
+    /// <param name="id">The selected native identifier.</param>
+    /// <param name="version">The selected native version, or null for the newest release.</param>
+    /// <returns>The matching release, or null when that selection is unavailable.</returns>
+    internal static ContentPackDefinition SelectPackRelease(
+        IReadOnlyList<ContentPackDefinition> packs,
+        string id,
+        string version = null
+    ) =>
+        packs
+            .Where(pack =>
+                pack.ID == id && (string.IsNullOrEmpty(version) || pack.Version == version)
+            )
+            .OrderByDescending(pack => pack.Version, ContentPackageManifest.VersionComparer)
+            .FirstOrDefault();
 
     /// <summary>
     /// Evaluates a package's recorded installation and publication state.

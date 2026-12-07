@@ -67,10 +67,14 @@ public static class ContentPackLoader
     /// Lists all installed pack releases while retaining their authored identifiers and versions.
     /// </summary>
     /// <param name="contentRootPath">The installed content directory.</param>
+    /// <param name="selectedReleases">Exact selected releases to include when retained outside the ordinary inventory.</param>
     /// <returns>The readable pack releases in stable directory order.</returns>
-    public static IReadOnlyList<ContentPackDefinition> DiscoverPackReleases(string contentRootPath)
+    public static IReadOnlyList<ContentPackDefinition> DiscoverPackReleases(
+        string contentRootPath,
+        IEnumerable<ContentPackDependency> selectedReleases = null
+    )
     {
-        return DiscoverInstalledPacks(contentRootPath)
+        return DiscoverInstalledPacks(contentRootPath, selectedReleases)
             .Where(pack => pack.Definition != null)
             .Select(pack => pack.Definition)
             .ToArray();
@@ -80,9 +84,11 @@ public static class ContentPackLoader
     /// Discovers every installed content-pack directory and preserves per-pack read failures.
     /// </summary>
     /// <param name="contentRootPath">The external content root to inspect.</param>
+    /// <param name="selectedReleases">Exact selected releases to include when retained outside the ordinary inventory.</param>
     /// <returns>The installed packs in stable directory order.</returns>
     internal static IReadOnlyList<InstalledContentPack> DiscoverInstalledPacks(
-        string contentRootPath
+        string contentRootPath,
+        IEnumerable<ContentPackDependency> selectedReleases = null
     )
     {
         string packsRoot = Path.Combine(Path.GetFullPath(contentRootPath), _packsDirectoryName);
@@ -104,6 +110,23 @@ public static class ContentPackLoader
             .Select(DiscoverInstalledPack)
             .Where(pack => pack != null)
             .ToArray();
+        foreach (var selected in selectedReleases ?? Array.Empty<ContentPackDependency>())
+        {
+            if (
+                string.IsNullOrEmpty(selected?.ID)
+                || string.IsNullOrEmpty(selected.Version)
+                || installed.Any(pack =>
+                    pack.ID == selected.ID && pack.Definition?.Version == selected.Version
+                )
+            )
+                continue;
+            installed = installed
+                .Concat(
+                    ReadRetainedPack(contentRootPath, selected.ID, selected.Version)
+                        .Select(pack => DiscoverInstalledPack(pack.Root))
+                )
+                .ToArray();
+        }
         HashSet<string> versioned = installed
             .Where(pack => pack.Definition != null)
             .GroupBy(pack => pack.ID, StringComparer.Ordinal)
@@ -294,18 +317,10 @@ public static class ContentPackLoader
     {
         if (definition == null)
             throw new ArgumentNullException(nameof(definition));
-        IReadOnlyList<ContentPackDependency> inheritedPacks = definition.InheritedPacks;
-        if (
-            !string.IsNullOrWhiteSpace(definition.BasePackID)
-            && inheritedPacks is not { Count: > 0 }
-        )
-        {
-            var recorded = ContentInstallationRegistry
-                .Read(contentRootPath)
-                .GetPackDependencies(definition.ID, definition.Version);
-            if (recorded?.FirstOrDefault()?.ID == definition.BasePackID)
-                inheritedPacks = recorded;
-        }
+        IReadOnlyList<ContentPackDependency> inheritedPacks = GetInheritedPacks(
+            contentRootPath,
+            definition
+        );
         IReadOnlyList<string> inheritedRoots =
             string.IsNullOrWhiteSpace(definition.BasePackID) && inheritedPacks is not { Count: > 0 }
                 ? Array.Empty<string>()
@@ -1788,19 +1803,11 @@ public static class ContentPackLoader
             roots.Add(currentPack.Root);
             IReadOnlyList<ContentPackDependency> parentPins = currentPack.Definition.InheritedPacks;
             if (parentPins is not { Count: > 0 } && inheritedPacks is not { Count: > 0 })
-                parentPins =
-                    parentBindings != null
-                    && parentBindings.TryGetValue(
-                        (currentPack.Definition.ID, currentPack.Definition.Version),
-                        out var preparedParents
-                    )
-                        ? preparedParents
-                        : ContentInstallationRegistry
-                            .Read(contentRootPath)
-                            .GetPackDependencies(
-                                currentPack.Definition.ID,
-                                currentPack.Definition.Version
-                            );
+                parentPins = GetInheritedPacks(
+                    contentRootPath,
+                    currentPack.Definition,
+                    parentBindings
+                );
             if (parentPins is { Count: > 0 })
             {
                 if (inheritedPacks is not { Count: > 0 })
@@ -1824,6 +1831,34 @@ public static class ContentPackLoader
         if (inheritedPacks != null && inheritedIndex != inheritedPacks.Count)
             throw new InvalidDataException("The published inheritance chain has unused entries.");
         return roots;
+    }
+
+    /// <summary>
+    /// Uses authored parent pins or a recorded chain that still matches the declared parent.
+    /// </summary>
+    /// <param name="contentRootPath">The shared installed content directory.</param>
+    /// <param name="definition">The manifest whose parent is being resolved.</param>
+    /// <param name="parentBindings">Optional parent chains prepared by an installation.</param>
+    /// <returns>The authoritative parent chain, or null for an unpinned parent.</returns>
+    internal static IReadOnlyList<ContentPackDependency> GetInheritedPacks(
+        string contentRootPath,
+        ContentPackDefinition definition,
+        IReadOnlyDictionary<(string ID, string Version), ContentPackDependency[]> parentBindings =
+            null
+    )
+    {
+        if (definition.InheritedPacks is { Count: > 0 })
+            return definition.InheritedPacks;
+        if (string.IsNullOrWhiteSpace(definition.BasePackID))
+            return null;
+        IReadOnlyList<ContentPackDependency> recorded =
+            parentBindings != null
+            && parentBindings.TryGetValue((definition.ID, definition.Version), out var prepared)
+                ? prepared
+                : ContentInstallationRegistry
+                    .Read(contentRootPath)
+                    .GetPackDependencies(definition.ID, definition.Version);
+        return recorded?.FirstOrDefault()?.ID == definition.BasePackID ? recorded : null;
     }
 
     /// <summary>

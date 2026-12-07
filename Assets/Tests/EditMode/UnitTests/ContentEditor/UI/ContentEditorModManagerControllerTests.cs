@@ -55,6 +55,139 @@ namespace Rebellion.Tests.ContentEditor.UI
                 File.WriteAllText(settingsPath, previousSettings);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Show_DefaultPackRetained_ShowsTheSelectedRelease(bool managed)
+        {
+            string root = Path.Combine(folder, "retained-selection", "Content");
+            ContentPack pack = TestPackFixture.Install(root);
+            string archive = managed
+                ? Path.Combine(ContentInstallationRegistry.GetStateRoot(root), "retained", "old")
+                : Path.Combine(ContentFileResolver.ResolveModsRootPath(root), ".versions", "old");
+            Directory.CreateDirectory(Path.GetDirectoryName(archive));
+            Directory.Move(pack.PackRootPath, archive);
+            string newer = Path.Combine(root, "Packs", "newer");
+            Directory.CreateDirectory(newer);
+            var definition = ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(
+                Path.Combine(archive, "pack.xml")
+            );
+            definition.Version = "2.0.0";
+            ContentDefinitionSerializer.Serialize(Path.Combine(newer, "pack.xml"), definition);
+            UserSettingsManager.UpdateContentSelection(
+                root,
+                pack.Definition.ID,
+                null,
+                Array.Empty<InstalledModContent>(),
+                true,
+                pack.Definition.Version
+            );
+            OpenSelectionLibrary(root, new ModPackageStore(root, new ThunderstoreClient()));
+            view.ModManager.SelectPackage(pack.Definition.ID);
+
+            var card = view
+                .ModManager.GetComponentsInChildren<ContentEditorModCardView>()
+                .Single(item => item.Entry.ID == pack.Definition.ID);
+            var versions = view
+                .ModManager.GetComponentsInChildren<TMP_Dropdown>(true)
+                .Single(item => item.name == "versions");
+            Assert.That(card.Entry.Version, Is.EqualTo(pack.Definition.Version));
+            Assert.That(card.Entry.IsActivePack, Is.True);
+            Assert.That(versions.options[versions.value].text, Is.EqualTo(pack.Definition.Version));
+        }
+
+        [Test]
+        public void Show_MultipleUnmanagedPackReleases_KeepsCardDetailsAndActivationConsistent()
+        {
+            string root = Path.Combine(folder, "native-releases", "Content");
+            ContentPack pack = TestPackFixture.Install(root);
+            string newer = Path.Combine(root, "Packs", "newer");
+            Directory.CreateDirectory(newer);
+            var definition = ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(
+                Path.Combine(pack.FileResolver.PackRootPath, "pack.xml")
+            );
+            definition.Version = "2.0.0";
+            ContentDefinitionSerializer.Serialize(Path.Combine(newer, "pack.xml"), definition);
+            OpenSelectionLibrary(root, new ModPackageStore(root, new ThunderstoreClient()));
+            view.ModManager.SelectPackage(definition.ID);
+            var card = view
+                .ModManager.GetComponentsInChildren<ContentEditorModCardView>()
+                .Single(item => item.Entry.ID == definition.ID);
+            var versions = view
+                .ModManager.GetComponentsInChildren<TMP_Dropdown>(true)
+                .Single(item => item.name == "versions");
+
+            Assert.That(card.Entry.Version, Is.EqualTo("2.0.0"));
+            Assert.That(versions.options[versions.value].text, Does.Contain("2.0.0"));
+            versions.value = 1;
+            view.ModManager.GetComponentsInChildren<Button>(true)
+                .Single(item => item.name == "activateButton")
+                .onClick.Invoke();
+
+            Assert.That(
+                UserSettingsManager.ReadContentSelection().ActivePackVersion,
+                Is.EqualTo("1.0.0")
+            );
+            card = view
+                .ModManager.GetComponentsInChildren<ContentEditorModCardView>()
+                .Single(item => item.Entry.ID == definition.ID);
+            Assert.That(card.Entry.Version, Is.EqualTo("1.0.0"));
+            Assert.That(card.Entry.IsActivePack, Is.True);
+            versions.value = 0;
+            Assert.That(
+                view.ModManager.GetComponentsInChildren<Button>(true)
+                    .Single(item => item.name == "activateButton")
+                    .interactable,
+                Is.True
+            );
+        }
+
+        [TestCase(false, true)]
+        [TestCase(true, true)]
+        [TestCase(true, false)]
+        public async Task Show_OlderManagedReleaseIsActive_OpensThatReleaseAsync(
+            bool gamePack,
+            bool remembered
+        )
+        {
+            string root = Path.Combine(folder, "active-release", "Content");
+            ContentPack pack = TestPackFixture.Install(root);
+            ModPackageStore store = new(root, new ThunderstoreClient());
+            var older = await InstallSelectionFixtureAsync(
+                store,
+                pack.Definition,
+                "1.0.0",
+                "1.0.0",
+                gamePack
+            );
+            await InstallSelectionFixtureAsync(store, pack.Definition, "2.0.0", "2.0.0", gamePack);
+            if (remembered)
+                UserSettingsManager.UpdateContentSelection(
+                    root,
+                    gamePack ? "example" : pack.Definition.ID,
+                    null,
+                    gamePack ? Array.Empty<InstalledModContent>() : older.Content,
+                    true,
+                    "1.0.0"
+                );
+            else
+                File.WriteAllText(settingsPath, "{\"Content\":{\"ActivePackID\":\"example\"}}");
+            OpenSelectionLibrary(root, store);
+            view.ModManager.SelectPackage(older.PackageID);
+
+            var card = view
+                .ModManager.GetComponentsInChildren<ContentEditorModCardView>()
+                .Single(item => item.Entry.ID == older.PackageID);
+            var versions = view
+                .ModManager.GetComponentsInChildren<TMP_Dropdown>(true)
+                .Single(item => item.name == "versions");
+            Assert.That(card.Entry.Version, Is.EqualTo(remembered ? "1.0.0" : "2.0.0"));
+            Assert.That(card.Entry.IsActivePack, Is.EqualTo(gamePack));
+            Assert.That(
+                versions.options[versions.value].text,
+                Does.Contain(remembered ? "1.0.0" : "2.0.0")
+            );
+        }
+
         [TestCase("1.0.0", "2.0.0")]
         [TestCase("2.0.0", "1.0.0")]
         public async Task Uninstall_UnusedModRelease_PreservesTheAppliedReleaseAsync(
@@ -909,15 +1042,24 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [UnityTest]
-        public IEnumerator Activate_InvalidSavedSettings_LeavesDocumentUntouched()
+        public IEnumerator Activate_InvalidSavedSettings_OffersTheSettingsFolderWithoutChangingTheFile()
         {
             yield return PrepareLibrary();
             const string invalid = "{broken";
             File.WriteAllText(settingsPath, invalid);
+            string actionLabel = null;
+            Action correction = null;
+            view.ModManager.FailureRequested += (_, label, action, _) =>
+            {
+                actionLabel = label;
+                correction = action;
+            };
 
             Toggle("Parent");
 
             Assert.That(File.ReadAllText(settingsPath), Is.EqualTo(invalid));
+            Assert.That(actionLabel, Is.EqualTo("Open settings folder"));
+            Assert.That(correction, Is.Not.Null);
         }
 
         [UnityTest]

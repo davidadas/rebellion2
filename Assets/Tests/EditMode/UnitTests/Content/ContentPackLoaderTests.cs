@@ -474,10 +474,13 @@ namespace Rebellion.Tests.Content
             });
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
+        [TestCase(false, false)]
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        [TestCase(true, true)]
         public void CreateFolderResolver_RecordedParent_UsesTheRecordedReleaseUnlessParentChanges(
-            bool changeParent
+            bool changeParent,
+            bool installed
         )
         {
             WithEmptyInstallation(contentRoot =>
@@ -507,11 +510,10 @@ namespace Rebellion.Tests.Content
                 if (changeParent)
                     definition.BasePackID = "other";
 
-                var resolver = ContentPackLoader.CreateFolderResolver(
-                    contentRoot,
-                    child,
-                    definition
-                );
+                ContentDefinitionSerializer.Serialize(Path.Combine(child, "pack.xml"), definition);
+                var resolver = installed
+                    ? ContentPackLoader.CreatePackResolver(contentRoot, "child")
+                    : ContentPackLoader.CreateFolderResolver(contentRoot, child, definition);
 
                 Assert.That(
                     resolver.PackRootPaths,

@@ -130,13 +130,12 @@ internal sealed class ContentLoadOperation
         )?.ToArray();
         ContentPack candidate = await Task.Run(() =>
             {
-                ContentPackDefinition definition = ContentPackLoader
-                    .DiscoverPackReleases(_previousPack.ContentRootPath)
-                    .FirstOrDefault(pack =>
-                        string.Equals(pack.ID, packID, StringComparison.Ordinal)
-                        && (string.IsNullOrEmpty(packVersion) || pack.Version == packVersion)
-                    );
-                if (definition == null)
+                if (
+                    string.IsNullOrEmpty(packVersion)
+                    && !ContentPackLoader
+                        .DiscoverPackReleases(_previousPack.ContentRootPath)
+                        .Any(pack => string.Equals(pack.ID, packID, StringComparison.Ordinal))
+                )
                     throw new InvalidOperationException($"Game pack '{packID}' is not installed.");
 
                 return OpenValidatedPack(packID, disabled, order, packVersion);

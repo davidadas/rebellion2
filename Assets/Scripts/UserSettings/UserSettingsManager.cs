@@ -144,26 +144,43 @@ public sealed class UserSettingsManager
     /// <returns>The persisted preferences, or new-installation defaults.</returns>
     public static UserContentSettings ReadContentSelection()
     {
+        if (TryReadContentSelection(out UserContentSettings selection, out Exception error))
+            return selection;
+        GameLogger.Warning($"Failed to read content settings: {error.Message}");
+        return new UserContentSettings { HasModLoadOrderPreferences = true };
+    }
+
+    /// <summary>
+    /// Reads content preferences while preserving the failure needed by corrective UI actions.
+    /// </summary>
+    /// <param name="selection">The normalized selection when reading succeeds.</param>
+    /// <param name="error">The read or parse failure, or null on success.</param>
+    /// <returns>Whether the saved preferences could be read, including a missing settings file.</returns>
+    public static bool TryReadContentSelection(
+        out UserContentSettings selection,
+        out Exception error
+    )
+    {
         try
         {
             string path = Path.Combine(UserDataPaths.GameRoot, _settingsFileName);
-            if (File.Exists(path))
-            {
-                UserSettings settings = JsonUtility.FromJson<UserSettings>(
-                    AtomicTextFile.ReadAllText(path)
-                );
-                if (settings?.Content != null)
-                {
-                    settings.Content.Normalize();
-                    return settings.Content;
-                }
-            }
+            selection = File.Exists(path)
+                ? (
+                    DeserializeSettings(AtomicTextFile.ReadAllText(path))
+                    ?? throw new InvalidDataException("The user settings could not be read.")
+                ).Content
+                : null;
+            selection ??= new UserContentSettings { HasModLoadOrderPreferences = true };
+            selection.Normalize();
+            error = null;
+            return true;
         }
         catch (Exception exception)
         {
-            GameLogger.Warning($"Failed to read content settings: {exception.Message}");
+            selection = null;
+            error = exception;
+            return false;
         }
-        return new UserContentSettings { HasModLoadOrderPreferences = true };
     }
 
     /// <summary>
@@ -246,6 +263,7 @@ public sealed class UserSettingsManager
             {
                 UserSettings settings = ReadSettingsForUpdate(path);
                 UserContentSettings selected = settings.Content;
+                bool legacy = !selected.HasModLoadOrderPreferences;
                 string id = string.IsNullOrWhiteSpace(selected.ActivePackID)
                     ? ContentPackLoader.GetDefaultPackID(contentRoot)
                     : selected.ActivePackID;
@@ -253,32 +271,54 @@ public sealed class UserSettingsManager
                     ContentPackDefinition definition in ContentPackLoader.DiscoverPacks(contentRoot)
                 )
                 {
-                    if (!string.IsNullOrEmpty(selected.GetPackVersion(definition.ID)))
+                    string rememberedVersion = selected.GetPackVersion(definition.ID);
+                    string version = rememberedVersion ?? definition.Version;
+                    IReadOnlyList<string> order = legacy
+                        ? null
+                        : selected.GetModLoadOrder(definition.ID, version);
+                    IReadOnlyList<string> versions = legacy
+                        ? null
+                        : selected.GetModVersions(definition.ID, version);
+                    if (
+                        !string.IsNullOrEmpty(rememberedVersion)
+                        && order != null
+                        && versions?.Count == order.Count
+                        && versions.All(value => !string.IsNullOrEmpty(value))
+                    )
                         continue;
                     if (
                         definition.ID != id
                         && !selected.ModLoadOrders.Any(order => order?.PackID == definition.ID)
                     )
                         continue;
-                    ContentFileResolver resolver = ContentPackLoader.DiscoverModResolver(
-                        contentRoot,
-                        definition.ID,
-                        selected.DisabledModIDs,
-                        selected.GetModLoadOrder(definition.ID),
-                        selected.GetModLoadOrder(definition.ID),
-                        selected.GetModVersions(definition.ID),
-                        definition.Version
-                    );
+                    ContentFileResolver resolver;
+                    try
+                    {
+                        resolver = ContentPackLoader.DiscoverModResolver(
+                            contentRoot,
+                            definition.ID,
+                            selected.DisabledModIDs,
+                            preferredModOrder: order,
+                            appliedModIDs: order,
+                            packVersion: version,
+                            preferredModVersions: versions
+                        );
+                    }
+                    catch (ContentPackNotFoundException)
+                    {
+                        // Installation may be repairing this unresolved parent; preserve its selection unchanged.
+                        continue;
+                    }
                     if (definition.ID == id)
                     {
                         selected.ActivePackID = id;
-                        selected.ActivePackVersion = definition.Version;
+                        selected.ActivePackVersion = version;
                     }
                     selected.SetModLoadOrder(
                         definition.ID,
                         resolver.Mods.Select(mod => mod.ID),
                         resolver.Mods.Select(mod => mod.Version),
-                        definition.Version
+                        version
                     );
                 }
                 return JsonUtility.ToJson(settings, true);
@@ -432,6 +472,17 @@ public sealed class UserSettingsManager
         packVersion ??= selection.GetPackVersion(packID);
         IReadOnlyList<string> previous = selection.GetModLoadOrder(packID, packVersion);
         IReadOnlyList<string> priorVersions = selection.GetModVersions(packID, packVersion);
+        if (previous == null)
+        {
+            ContentFileResolver legacy = ContentPackLoader.DiscoverModResolver(
+                contentRoot,
+                packID,
+                selection.DisabledModIDs,
+                packVersion: packVersion
+            );
+            previous = legacy.Mods.Select(mod => mod.ID).ToArray();
+            priorVersions = legacy.Mods.Select(mod => mod.Version).ToArray();
+        }
         if (!enabled && previous != null && priorVersions?.Count == previous.Count)
             mods = mods.Where(mod =>
             {
@@ -449,9 +500,6 @@ public sealed class UserSettingsManager
             selection.ActivePackVersion = nextVersion;
         }
         selection.SetDisabledModsForPack(ids, enabled ? Array.Empty<string>() : ids);
-        if (previous == null)
-            return;
-
         string[] requested = enabled
             ? previous.Union(ids, StringComparer.Ordinal).ToArray()
             : previous.Except(ids, StringComparer.Ordinal).ToArray();

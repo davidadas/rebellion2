@@ -250,6 +250,42 @@ namespace Rebellion.Tests.Content.Packages
         }
 
         [Test]
+        public async Task Uninstall_ChildParentChanged_UsesTheLiveParentDeclarationAsync()
+        {
+            await ImportAsync("Base");
+            await ImportAsync("Other");
+            string archive = CreateArchive("Child");
+            SetNativeParent(archive, "Base");
+            InstalledModPackage child = await store.InstallLocalAsync(
+                archive,
+                Array.Empty<string>(),
+                null,
+                CancellationToken.None
+            );
+            string manifest = Path.Combine(
+                ContentFileResolver.ResolveModsRootPath(contentRoot),
+                child.Content.Single().Folder,
+                "pack.xml"
+            );
+            var definition = ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(
+                manifest
+            );
+            definition.BasePackID = "Other";
+            ContentDefinitionSerializer.Serialize(manifest, definition);
+            InstalledModPackage oldParent = store
+                .GetInstalled()
+                .Single(package => package.Name == "Base");
+
+            store.Uninstall(oldParent, Array.Empty<string>());
+
+            Assert.That(store.GetInstalled().Any(package => package.Name == "Base"), Is.False);
+            Assert.That(
+                ContentPackLoader.CreatePackResolver(contentRoot, "Child").PackRootPaths.Last(),
+                Does.Contain("Other")
+            );
+        }
+
+        [Test]
         public async Task InstallAsync_ParentBindingPreparedButPublishFails_RetainsOnlyPreviousBindingsAsync()
         {
             ThunderstorePackage older = await ImportAsync("Base", "1.0.0");
@@ -658,6 +694,44 @@ namespace Rebellion.Tests.Content.Packages
             Assert.That(store.GetInstalled(), Is.Empty);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void GetCompatibilityError_BaseReleaseRetained_UsesTheSameAvailabilityAsTheLoader(
+            bool managed
+        )
+        {
+            string parent = WritePackCopy("Base", "base", "1.0.0");
+            string retained = managed
+                ? Path.Combine(
+                    ContentInstallationRegistry.GetStateRoot(contentRoot),
+                    "retained",
+                    "base"
+                )
+                : Path.Combine(
+                    ContentFileResolver.ResolveModsRootPath(contentRoot),
+                    ".versions",
+                    "base"
+                );
+            Directory.CreateDirectory(Path.GetDirectoryName(retained));
+            Directory.Move(parent, retained);
+            string mod = Path.Combine(
+                ContentFileResolver.ResolveModsRootPath(contentRoot),
+                "dependent"
+            );
+            Directory.CreateDirectory(mod);
+            File.WriteAllText(
+                Path.Combine(mod, "mod.xml"),
+                "<ContentModDefinition><ID>dependent</ID><DisplayName>Dependent</DisplayName><Version>1.0.0</Version><BasePackID>base</BasePackID><BasePackVersion>1.0.0</BasePackVersion></ContentModDefinition>"
+            );
+            var installed = store.GetInstalled().Single();
+
+            Assert.That(
+                ContentPackLoader.CreatePackResolver(contentRoot, "base", "1.0.0").PackRootPath,
+                Is.EqualTo(retained)
+            );
+            Assert.That(store.GetCompatibilityError(installed), Is.Null);
+        }
+
         [Test]
         public void GetCompatibilityError_MissingNativeParent_IdentifiesRequiredRelease()
         {
@@ -858,10 +932,7 @@ namespace Rebellion.Tests.Content.Packages
                 },
             };
 
-            Assert.That(
-                store.GetCompatibilityIssue(package, System.Array.Empty<ContentPackDefinition>()),
-                Is.Not.Empty
-            );
+            Assert.That(store.GetCompatibilityIssue(package), Is.Not.Empty);
         }
 
         [Test]

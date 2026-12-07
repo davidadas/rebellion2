@@ -60,17 +60,7 @@ internal static class ContentPackEditorExporter
             ContentPackDefinition campaign =
                 ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(campaignPath);
             ContentFileResolver original = project.CreateResolver(campaign);
-            ContentFileResolver baseline = ContentPackLoader.CreatePackResolver(
-                project.ContentRootPath,
-                campaign.BasePackID,
-                campaign
-                    .InheritedPacks?.FirstOrDefault(pack => pack.ID == campaign.BasePackID)
-                    ?.Version
-            );
-            if (!original.PackRootPaths.Skip(1).SequenceEqual(baseline.PackRootPaths))
-                throw new InvalidDataException(
-                    "Install the game pack releases this project inherits before converting it."
-                );
+            ContentFileResolver baseline = original.CreateInheritedResolver();
 
             ContentPackDefinition baselineDefinition =
                 ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(
