@@ -403,16 +403,6 @@ namespace Rebellion.Tests.ContentEditor.UI
                     + "<ActiveImagePath>Pack/Factions/Alliance/personnel-active</ActiveImagePath>"
                     + "<InactiveImagePath>Pack/Factions/Alliance/personnel-inactive</InactiveImagePath>"
                     + "</PersonnelTab></Defense></StrategyWindows>"
-                    + "<PlanetWindowTheme><BuildingsPane><BuildingsTabs><Production>"
-                    + "<NormalImagePath>Pack/Factions/Alliance/buildings-production</NormalImagePath>"
-                    + "</Production></BuildingsTabs></BuildingsPane>"
-                    + "<FleetsPane><FleetsImagePath>Pack/Factions/Alliance/fleets-pane</FleetsImagePath>"
-                    + "</FleetsPane><GarrisonPanel><Officers>"
-                    + "<NormalImagePath>Pack/Factions/Alliance/garrison-officers</NormalImagePath>"
-                    + "</Officers></GarrisonPanel><MissionsPane><MissionTabs>"
-                    + "<PrimaryParticipants>"
-                    + "<NormalImagePath>Pack/Factions/Alliance/mission-primary</NormalImagePath>"
-                    + "</PrimaryParticipants></MissionTabs></MissionsPane></PlanetWindowTheme>"
                     + "</FactionTheme></FactionThemes>"
             );
             ContentPackEditorField[] fields = ContentEditorContentSections
@@ -424,18 +414,6 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
             ContentPackEditorField defenseInactive = fields.Single(field =>
                 field.Value == "Pack/Factions/Alliance/personnel-inactive"
-            );
-            ContentPackEditorField buildingsProduction = fields.Single(field =>
-                field.Value == "Pack/Factions/Alliance/buildings-production"
-            );
-            ContentPackEditorField fleetsPane = fields.Single(field =>
-                field.Value == "Pack/Factions/Alliance/fleets-pane"
-            );
-            ContentPackEditorField garrisonOfficers = fields.Single(field =>
-                field.Value == "Pack/Factions/Alliance/garrison-officers"
-            );
-            ContentPackEditorField missionPrimary = fields.Single(field =>
-                field.Value == "Pack/Factions/Alliance/mission-primary"
             );
             Assert.AreEqual(
                 "Galaxy map icons",
@@ -531,22 +509,6 @@ namespace Rebellion.Tests.ContentEditor.UI
                 ContentEditorContentSections.FactionArtworkSections(defenseInactive),
                 "Defense tab states should share one view heading."
             );
-            Assert.AreEqual(
-                ContentEditorContentSections.FacilitiesCategory,
-                ContentEditorContentSections.FactionArtworkCategory(buildingsProduction)
-            );
-            Assert.AreEqual(
-                "Fleet window",
-                ContentEditorContentSections.FactionArtworkCategory(fleetsPane)
-            );
-            Assert.AreEqual(
-                "Defense window",
-                ContentEditorContentSections.FactionArtworkCategory(garrisonOfficers)
-            );
-            Assert.AreEqual(
-                "Missions",
-                ContentEditorContentSections.FactionArtworkCategory(missionPrimary)
-            );
             CollectionAssert.DoesNotContain(
                 ContentEditorContentSections.FactionArtworkCategories,
                 "Planet window"
@@ -571,12 +533,52 @@ namespace Rebellion.Tests.ContentEditor.UI
                 ContentEditorContentSections.FactionArtworkCategories,
                 "Interface surfaces should be presented in a stable alphabetical order."
             );
-            CollectionAssert.AreEqual(
-                new[] { "Buildings pane: Production" },
-                ContentEditorContentSections.FactionArtworkSections(buildingsProduction),
-                "Planet-window containers should collapse into one view heading."
-            );
             Assert.IsFalse(themes.Document.IsDirty);
+        }
+
+        [TestCase("FNTEST", false)]
+        [TestCase("DEFAULT", true)]
+        public void IsFactionInterfaceField_PlanetWindowTheme_ExposesOnlyManufacturingLaneArtwork(
+            string faction,
+            bool neutral
+        )
+        {
+            ContentPackEditorRecord theme = Catalog(
+                "themes",
+                "<FactionThemes><FactionTheme><FactionInstanceID>"
+                    + faction
+                    + "</FactionInstanceID><PlanetWindowTheme>"
+                    + "<BuildingsPane><BuildingsTabs><Production>"
+                    + "<NormalImagePath>Pack/production</NormalImagePath>"
+                    + "<SelectedImagePath>Pack/production-selected</SelectedImagePath>"
+                    + "</Production></BuildingsTabs>"
+                    + "<ConstructionHeader><ImagePath>Pack/construction-header</ImagePath></ConstructionHeader>"
+                    + "<ManufacturingLaneState>"
+                    + "<ActiveImagePath>Pack/lane-active</ActiveImagePath>"
+                    + "<InactiveImagePath>Pack/lane-inactive</InactiveImagePath>"
+                    + "</ManufacturingLaneState></BuildingsPane>"
+                    + "<FleetsPane><FleetsImagePath>Pack/fleets-pane</FleetsImagePath></FleetsPane>"
+                    + "<GarrisonPanel><Weapons>"
+                    + "<NormalImagePath>Pack/weapons</NormalImagePath>"
+                    + "<SelectedImagePath>Pack/weapons-selected</SelectedImagePath>"
+                    + "</Weapons></GarrisonPanel>"
+                    + "<MissionsPane><MissionTabs><PrimaryParticipants>"
+                    + "<NormalImagePath>Pack/participants</NormalImagePath>"
+                    + "<SelectedImagePath>Pack/participants-selected</SelectedImagePath>"
+                    + "</PrimaryParticipants></MissionTabs></MissionsPane>"
+                    + "</PlanetWindowTheme></FactionTheme></FactionThemes>"
+            )
+                .Records.Single();
+
+            Assert.That(
+                theme
+                    .GetFields()
+                    .Where(field =>
+                        ContentEditorContentSections.IsFactionInterfaceField(field, neutral)
+                    )
+                    .Select(field => field.Value),
+                Is.EquivalentTo(new[] { "Pack/lane-active", "Pack/lane-inactive" })
+            );
         }
 
         [Test]
