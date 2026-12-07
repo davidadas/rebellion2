@@ -1533,10 +1533,7 @@ public sealed class ContentPackEditorProject : IDisposable
         XElement replacement = XElement.Parse(text);
         if (replacement.Name != "GameEvent")
             throw new InvalidDataException("Enter one GameEvent element.");
-        XmlSchemaSet schemas = new XmlSchemaSet();
-        string schema = Path.Combine(ContentRootPath, "Application", "Schemas", "game-events.xsd");
-        using (XmlReader reader = XmlReader.Create(schema))
-            schemas.Add(null, reader);
+        XmlSchemaSet schemas = EventScriptCatalog.LoadSchemas(ContentRootPath);
         using StringReader document = new StringReader("<GameEvents>\n" + text + "\n</GameEvents>");
         GameEvent[] definitions = (GameEvent[])
             new GameSerializer(

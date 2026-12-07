@@ -1,0 +1,157 @@
+using System.IO;
+using System.Linq;
+using System.Xml.Linq;
+using System.Xml.Schema;
+using NUnit.Framework;
+using Rebellion.Game.GameEvents;
+using Rebellion.Game.Scripting;
+using Rebellion.Gameplay.GameEvents;
+using Rebellion.Util.Serialization;
+
+namespace Rebellion.Tests.ContentEditor.EventScript
+{
+    [TestFixture]
+    [Category("RequiresMedia")]
+    public sealed class EventScriptAuthoringTests
+    {
+        private XmlSchemaSet schemas;
+        private EventScriptCatalog catalog;
+
+        /// <summary>
+        /// Loads the event definitions used to validate authored drafts.
+        /// </summary>
+        [SetUp]
+        public void SetUp()
+        {
+            schemas = EventScriptCatalog.LoadSchemas(TestContent.Pack.ContentRootPath);
+            catalog = new EventScriptCatalog(schemas);
+        }
+
+        [Test]
+        public void Add_IfBranchesAuthoredInReverseOrder_WritesTheRequiredSchemaOrder()
+        {
+            EventScriptAuthoring draft = MakeDraft(
+                "<Schedule><At Tick='10'/></Schedule><Actions><If/></Actions>"
+            );
+            XElement branch = draft.Event.Element("Actions").Element("If");
+            Add(draft, branch, "Else", "SetNodeState")
+                .ReplaceAttributes(
+                    new XAttribute("State", "Active"),
+                    new XAttribute("InstanceID", "OFFICER")
+                );
+            Add(draft, branch, "Actions", "SetNodeState")
+                .ReplaceAttributes(
+                    new XAttribute("State", "Inactive"),
+                    new XAttribute("InstanceID", "OFFICER")
+                );
+            Add(draft, branch, "Conditionals", "IsActive")
+                .SetAttributeValue("NodeInstanceID", "OFFICER");
+
+            IfAction result = (IfAction)Deserialize(draft).Actions.Single();
+            Assert.That(result.Actions.Single(), Is.TypeOf<SetNodeStateAction>());
+        }
+
+        [Test]
+        public void SetActivation_ScopedScheduleSwitchedToTriggers_PreservesBindingsInSchemaOrder()
+        {
+            EventScriptAuthoring draft = MakeDraft(
+                "<ForEach As='planet'><From><SelectPlanets/></From></ForEach>"
+                    + "<Bindings><Bind As='roll'><RollInteger Minimum='1' Maximum='2'/></Bind></Bindings>"
+                    + "<Schedule><Every Ticks='5'/></Schedule><Actions/>"
+            );
+            EventScriptField triggers = catalog.Child(catalog.EventType, "Triggers");
+            draft.SetActivation(triggers, catalog.Child(triggers.Type, "UnitArrived"));
+            draft.SetActivation(triggers, catalog.Child(triggers.Type, "UnitCreated"));
+
+            GameEvent result = Deserialize(draft);
+            Assert.That(
+                result.Triggers.Select(item => item.GetType()),
+                Is.EqualTo(new[] { typeof(UnitArrivedTrigger), typeof(UnitCreatedTrigger) })
+            );
+            Assert.That(result.Bindings.Single().As, Is.EqualTo("roll"));
+        }
+
+        [Test]
+        public void Remove_LastInlineCondition_KeepsTheOwningConditionGroup()
+        {
+            EventScriptAuthoring draft = MakeDraft(
+                "<Schedule><At Tick='10'/></Schedule><Conditionals><Not><Any/></Not></Conditionals>"
+            );
+            XElement group = draft.Event.Element("Conditionals").Element("Not");
+
+            draft.Remove(group.Element("Any"));
+
+            Assert.That(draft.Event.Element("Conditionals").Element("Not"), Is.SameAs(group));
+        }
+
+        [Test]
+        public void Add_SelectorSlotWithOneConfiguredChoice_RejectsASecondSelector()
+        {
+            EventScriptAuthoring draft = MakeDraft(
+                "<ForEach As='target'><From><SelectPlanets/></From></ForEach>"
+                    + "<Schedule><Every Ticks='5'/></Schedule>"
+            );
+
+            XElement added = Add(draft, draft.Event.Element("ForEach"), "From", "SelectOfficers");
+
+            Assert.That(added, Is.Null);
+        }
+
+        [Test]
+        public void Move_SecondActionEarlier_ReordersTheActionsInTheDraft()
+        {
+            EventScriptAuthoring draft = MakeDraft(
+                "<Schedule><At Tick='10'/></Schedule>"
+                    + "<Actions><SendMessage/><SetNodeState InstanceID='OFFICER' State='Inactive'/></Actions>"
+            );
+
+            draft.Move(draft.Event.Element("Actions").Element("SetNodeState"), -1);
+
+            Assert.That(Deserialize(draft).Actions.First(), Is.TypeOf<SetNodeStateAction>());
+        }
+
+        /// <summary>
+        /// Creates an independent draft with the supplied event sections.
+        /// </summary>
+        /// <param name="elements">The initial schedule, conditions, or actions.</param>
+        /// <returns>The detached editable event.</returns>
+        private EventScriptAuthoring MakeDraft(string elements) =>
+            new(
+                catalog,
+                XElement.Parse(
+                    "<GameEvent><InstanceID>EDITOR_EVENT</InstanceID>" + elements + "</GameEvent>"
+                )
+            );
+
+        /// <summary>
+        /// Inserts a block into a named slot on its owner.
+        /// </summary>
+        /// <param name="draft">The event being authored.</param>
+        /// <param name="owner">The block containing the slot.</param>
+        /// <param name="slot">The wrapper element name.</param>
+        /// <param name="block">The element to insert.</param>
+        /// <returns>The added element, or null when the slot is full.</returns>
+        private XElement Add(EventScriptAuthoring draft, XElement owner, string slot, string block)
+        {
+            EventScriptField container = catalog.Child(draft.TypeOf(owner), slot);
+            return draft.Add(owner, container, catalog.Child(container.Type, block));
+        }
+
+        /// <summary>
+        /// Exercises the schema and runtime validator on an authored draft.
+        /// </summary>
+        /// <param name="draft">The authored event to validate.</param>
+        /// <returns>The accepted event definition.</returns>
+        private GameEvent Deserialize(EventScriptAuthoring draft)
+        {
+            using StringReader xml = new("<GameEvents>" + draft.Event + "</GameEvents>");
+            GameEvent[] events = (GameEvent[])
+                new GameSerializer(
+                    typeof(GameEvent[]),
+                    new GameSerializerSettings { RootName = "GameEvents", Schemas = schemas }
+                ).Deserialize(xml);
+            GameEventCommands.ValidateDefinition(events[0]);
+            return events[0];
+        }
+    }
+}

@@ -731,6 +731,9 @@ public static class ContentPackEditorPrefabBuilder
         discardXml.gameObject.SetActive(false);
         Assign(xmlView, "discardButton", discardXml);
         xmlRoot.gameObject.SetActive(false);
+        ContentEventEditorView eventEditor = ContentEventEditorPanelBuilder.Build(editor, xmlView);
+        eventEditor.gameObject.SetActive(false);
+        Assign(view, "eventEditor", eventEditor);
         BuildMap(editor, view);
 
         Image transfers = Surface("Downloads", canvasRoot, ContentEditorColorRole.Background);

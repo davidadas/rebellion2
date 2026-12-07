@@ -1,168 +1,284 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Xml.Linq;
+using System.Xml.Schema;
 
 /// <summary>
-/// Creates and mutates the serialized elements behind an event so the editor can author correct
-/// XML from palette choices without the author reading or writing any markup.
+/// Edits a detached event draft using the declarations for each XML position.
 /// </summary>
-internal static class EventScriptAuthoring
+internal sealed class EventScriptAuthoring
 {
+    internal EventScriptCatalog Catalog { get; }
+    internal XElement Event { get; }
+
     /// <summary>
-    /// Creates a new, empty element for a palette block.
+    /// Binds the detached draft to the active content schema.
     /// </summary>
-    /// <param name="block">The palette block to instantiate.</param>
-    /// <returns>A new element named for the block.</returns>
-    internal static XElement CreateBlock(EventScriptBlock block)
+    /// <param name="catalog">The declarations used to edit the draft.</param>
+    /// <param name="element">The parsed event draft.</param>
+    internal EventScriptAuthoring(EventScriptCatalog catalog, XElement element)
     {
-        if (block == null)
-            throw new ArgumentNullException(nameof(block));
-        return new XElement(block.ElementName);
+        Catalog = catalog;
+        Event = element;
     }
 
     /// <summary>
-    /// Reads the current value of a scalar field from a node.
+    /// Resolves a draft element's type through its parents to distinguish context-dependent blocks.
     /// </summary>
-    /// <param name="node">The element holding the field.</param>
-    /// <param name="field">The field to read.</param>
-    /// <returns>The current value, or an empty string when unset.</returns>
-    internal static string GetField(XElement node, EventScriptField field)
-    {
-        if (node == null || field == null)
-            return string.Empty;
-        if (field.IsAttribute)
-            return (string)node.Attribute(field.SerializedName) ?? string.Empty;
-        return node.Element(field.SerializedName)?.Value ?? string.Empty;
-    }
+    /// <param name="node">The element in this draft.</param>
+    /// <returns>The element's schema type, or null for an unrecognized element.</returns>
+    internal XmlSchemaType TypeOf(XElement node) =>
+        node == Event ? Catalog.EventType
+        : node?.Parent == null ? null
+        : Catalog.Child(TypeOf(node.Parent), node.Name.LocalName)?.Type;
 
     /// <summary>
-    /// Sets or clears a scalar field value on a node.
+    /// Reads the authored value without materializing schema or runtime defaults.
     /// </summary>
-    /// <param name="node">The element holding the field.</param>
-    /// <param name="field">The scalar field to write.</param>
-    /// <param name="value">The new value; a null or empty value clears the field.</param>
-    internal static void SetField(XElement node, EventScriptField field, string value)
-    {
-        if (node == null || field == null)
-            throw new ArgumentNullException(node == null ? nameof(node) : nameof(field));
-        if (IsChildField(field))
-            throw new InvalidOperationException(
-                $"Field '{field.MemberName}' holds child blocks and cannot be set as a scalar value."
-            );
+    /// <param name="node">The owning block.</param>
+    /// <param name="field">Its scalar field.</param>
+    /// <returns>The stored value, or null if omitted.</returns>
+    internal static string ReadValue(XElement node, EventScriptField field) =>
+        field.IsAttribute ? (string)node.Attribute(field.Name) : (string)node.Element(field.Name);
 
-        bool clear = string.IsNullOrEmpty(value);
+    /// <summary>
+    /// Edits or clears one scalar without reserializing surrounding blocks.
+    /// </summary>
+    /// <param name="node">The owning block.</param>
+    /// <param name="field">The field to edit.</param>
+    /// <param name="value">The new value, or empty to clear it.</param>
+    /// <returns>Whether this changed the draft.</returns>
+    internal bool SetValue(XElement node, EventScriptField field, string value)
+    {
+        string current = ReadValue(node, field);
+        if (string.Equals(current ?? string.Empty, value ?? string.Empty, StringComparison.Ordinal))
+            return false;
+        value = string.IsNullOrEmpty(value) ? null : value;
         if (field.IsAttribute)
         {
-            node.SetAttributeValue(field.SerializedName, clear ? null : value);
-            return;
+            node.SetAttributeValue(field.Name, value);
+            return true;
         }
 
-        XElement child = node.Element(field.SerializedName);
-        if (clear)
-        {
+        XElement child = node.Element(field.Name);
+        if (value == null)
             child?.Remove();
-            return;
-        }
-        if (child == null)
-        {
-            child = new XElement(field.SerializedName);
-            node.Add(child);
-        }
-        child.Value = value;
-    }
-
-    /// <summary>
-    /// Appends a child block within a container field, creating the container when required.
-    /// </summary>
-    /// <param name="parent">The element that owns the container field.</param>
-    /// <param name="containerField">The child-block field to add into.</param>
-    /// <param name="itemBlock">The palette block to append.</param>
-    /// <returns>The newly created child element.</returns>
-    internal static XElement AddChild(
-        XElement parent,
-        EventScriptField containerField,
-        EventScriptBlock itemBlock
-    )
-    {
-        if (parent == null || containerField == null || itemBlock == null)
-            throw new ArgumentNullException(
-                parent == null ? nameof(parent)
-                : containerField == null ? nameof(containerField)
-                : nameof(itemBlock)
-            );
-        if (!IsChildField(containerField))
-            throw new InvalidOperationException(
-                $"Field '{containerField.MemberName}' does not hold child blocks."
-            );
-
-        XElement container = parent.Element(containerField.SerializedName);
-        if (container == null)
-        {
-            container = new XElement(containerField.SerializedName);
-            parent.Add(container);
-        }
-
-        XElement item = CreateBlock(itemBlock);
-        container.Add(item);
-        return item;
-    }
-
-    /// <summary>
-    /// Removes a child block and prunes its container when it becomes empty.
-    /// </summary>
-    /// <param name="item">The child element to remove.</param>
-    internal static void RemoveChild(XElement item)
-    {
-        if (item == null)
-            return;
-        XElement container = item.Parent;
-        item.Remove();
-        if (container != null && !container.Elements().Any())
-            container.Remove();
-    }
-
-    /// <summary>
-    /// Reorders a child block among its sibling blocks.
-    /// </summary>
-    /// <param name="item">The child element to move.</param>
-    /// <param name="offset">The number of positions to move; negative moves earlier.</param>
-    /// <returns>True when the element moved.</returns>
-    internal static bool MoveChild(XElement item, int offset)
-    {
-        if (item == null || item.Parent == null || offset == 0)
-            return false;
-
-        XElement[] siblings = item.Parent.Elements().ToArray();
-        int current = Array.IndexOf(siblings, item);
-        int target = current + offset;
-        if (target < 0 || target >= siblings.Length)
-            return false;
-
-        item.Remove();
-        if (target == 0)
-            siblings[0].AddBeforeSelf(item);
+        else if (child != null)
+            child.Value = value;
+        else if (CanAdd(node, TypeOf(node), field))
+            Insert(node, field, new XElement(field.Name, value));
         else
-            siblings[target > current ? target : target - 1].AddAfterSelf(item);
+            return false;
         return true;
     }
 
     /// <summary>
-    /// Determines whether a field holds nested child blocks rather than a scalar value.
+    /// Checks cardinality and exclusive sibling choices before inserting a field.
     /// </summary>
-    /// <param name="field">The field to test.</param>
-    /// <returns>True when the field holds child blocks.</returns>
-    private static bool IsChildField(EventScriptField field)
+    /// <param name="owner">The existing owning element, if any.</param>
+    /// <param name="type">The owner's schema type.</param>
+    /// <param name="field">The proposed element declaration.</param>
+    /// <returns>Whether another instance of the field can be added.</returns>
+    internal bool CanAdd(XElement owner, XmlSchemaType type, EventScriptField field)
     {
-        switch (field.Kind)
+        if (field == null)
+            return false;
+        if (owner == null || field.Repeats)
+            return true;
+        if (owner.Element(field.Name) != null)
+            return false;
+        return field.Choice == null
+            || !owner
+                .Elements()
+                .Any(element =>
+                    Catalog.Child(type, element.Name.LocalName)?.Choice == field.Choice
+                );
+    }
+
+    /// <summary>
+    /// Appends a block in a direct or wrapped slot, creating its wrapper on the first insertion.
+    /// </summary>
+    /// <param name="owner">The block containing the target slot.</param>
+    /// <param name="container">The slot wrapper, or null for direct children.</param>
+    /// <param name="field">The child declaration selected by the author.</param>
+    /// <returns>The inserted child, or null if the slot cannot accept it.</returns>
+    internal XElement Add(XElement owner, EventScriptField container, EventScriptField field)
+    {
+        XmlSchemaType ownerType = TypeOf(owner);
+        XElement parent = container == null ? owner : owner.Element(container.Name);
+        XmlSchemaType parentType = container?.Type ?? ownerType;
+        if (!CanAdd(parent, parentType, field))
+            return null;
+        if (parent == null)
         {
-            case EventScriptFieldKind.ChildConditionals:
-            case EventScriptFieldKind.ChildActions:
-            case EventScriptFieldKind.ChildSelectors:
-            case EventScriptFieldKind.ChildBindings:
-            case EventScriptFieldKind.ChildObjects:
-                return true;
-            default:
-                return false;
+            if (!CanAdd(owner, ownerType, container))
+                return null;
+            parent = Insert(owner, container, new XElement(container.Name));
         }
+        return Insert(parent, field, new XElement(field.Name));
+    }
+
+    /// <summary>
+    /// Lists the authored activation and scope elements that changing activation would replace.
+    /// </summary>
+    /// <param name="container">The schedule or trigger collection being edited.</param>
+    /// <param name="field">The chosen activation.</param>
+    /// <returns>The authored elements that would be removed.</returns>
+    internal IReadOnlyList<XElement> ReplacedByActivation(
+        EventScriptField container,
+        EventScriptField field
+    )
+    {
+        bool schedule = container.Name == "Schedule";
+        return Event
+            .Elements()
+            .Where(element =>
+                schedule
+                    ? element.Name == "Triggers"
+                        || element.Name == "Schedule"
+                        || element.Name == "ForEach" && !SupportsScope(field.Name)
+                    : element.Name == "Schedule" || element.Name == "ForEach"
+            )
+            .ToArray();
+    }
+
+    /// <summary>
+    /// Changes the activation selection or appends a trigger to the current trigger collection.
+    /// </summary>
+    /// <param name="container">The schedule or trigger collection being edited.</param>
+    /// <param name="field">The chosen activation declaration.</param>
+    /// <returns>The new activation block.</returns>
+    internal XElement SetActivation(EventScriptField container, EventScriptField field)
+    {
+        foreach (XElement replaced in ReplacedByActivation(container, field))
+            replaced.Remove();
+        return Add(Event, container, field);
+    }
+
+    /// <summary>
+    /// Checks the runtime's recurring modes for per-target schedules.
+    /// </summary>
+    /// <param name="scheduleName">The authored schedule mode.</param>
+    /// <returns>Whether the mode admits a target scope.</returns>
+    internal static bool SupportsScope(string scheduleName) =>
+        scheduleName is "Every" or "RandomInterval";
+
+    /// <summary>
+    /// Removes a block and prunes an empty optional collection wrapper.
+    /// </summary>
+    /// <param name="node">The block to remove.</param>
+    internal void Remove(XElement node)
+    {
+        XElement parent = node.Parent;
+        if (parent == null)
+            return;
+        node.Remove();
+        if (
+            !parent.HasElements
+            && !parent.HasAttributes
+            && EventScriptNaming.IsSection(parent.Name.LocalName)
+            && (
+                Catalog.Child(TypeOf(parent.Parent), parent.Name.LocalName) is { IsRequired: false }
+                || parent.Parent == Event && parent.Name.LocalName is ("Schedule" or "Triggers")
+            )
+        )
+        {
+            foreach (XNode annotation in parent.Nodes().ToArray())
+            {
+                annotation.Remove();
+                parent.AddBeforeSelf(annotation);
+            }
+            parent.Remove();
+        }
+    }
+
+    /// <summary>
+    /// Finds an adjacent block in the same ordered schema slot.
+    /// </summary>
+    /// <param name="node">The block the author wants to move.</param>
+    /// <param name="offset">The direction, negative for earlier and positive for later.</param>
+    /// <returns>The adjacent block, or null at a slot boundary.</returns>
+    internal XElement MoveTarget(XElement node, int offset)
+    {
+        XElement neighbor =
+            offset < 0
+                ? node.ElementsBeforeSelf().LastOrDefault()
+                : node.ElementsAfterSelf().FirstOrDefault();
+        if (neighbor == null)
+            return null;
+        XmlSchemaType parentType = TypeOf(node.Parent);
+        EventScriptField field = Catalog.Child(parentType, node.Name.LocalName);
+        return
+            field is { Repeats: true }
+            && Catalog.Child(parentType, neighbor.Name.LocalName) is { Repeats: true } other
+            && other.Order == field.Order
+            ? neighbor
+            : null;
+    }
+
+    /// <summary>
+    /// Moves a block within its authored sequence.
+    /// </summary>
+    /// <param name="node">The block to move.</param>
+    /// <param name="offset">The direction, negative for earlier and positive for later.</param>
+    /// <returns>Whether the position changed.</returns>
+    internal bool Move(XElement node, int offset)
+    {
+        XElement neighbor = MoveTarget(node, offset);
+        if (neighbor == null)
+            return false;
+        node.Remove();
+        if (offset < 0)
+            neighbor.AddBeforeSelf(node);
+        else
+            neighbor.AddAfterSelf(node);
+        return true;
+    }
+
+    /// <summary>
+    /// Inserts a child before the first later slot while preserving authored sibling order.
+    /// </summary>
+    /// <param name="parent">The owning XML element.</param>
+    /// <param name="field">The child's declaration.</param>
+    /// <param name="child">The element to attach.</param>
+    /// <returns>The attached element.</returns>
+    private XElement Insert(XElement parent, EventScriptField field, XElement child)
+    {
+        XmlSchemaType type = TypeOf(parent);
+        int order = Order(parent, field);
+        XElement next = parent
+            .Elements()
+            .FirstOrDefault(element =>
+                Catalog.Child(type, element.Name.LocalName) is { } candidate
+                && Order(parent, candidate) > order
+            );
+        if (next == null)
+            parent.Add(child);
+        else
+            next.AddBeforeSelf(child);
+        return child;
+    }
+
+    /// <summary>
+    /// Places shared bindings after triggers or before a schedule according to the event schema.
+    /// </summary>
+    /// <param name="parent">The owning XML element.</param>
+    /// <param name="field">The slot whose order is needed.</param>
+    /// <returns>The child's position relative to sibling slots.</returns>
+    private int Order(XElement parent, EventScriptField field)
+    {
+        if (parent != Event)
+            return field.Order;
+        return field.Name switch
+        {
+            "InstanceID" => 0,
+            "ForEach" or "Triggers" => 1,
+            "Bindings" => 2,
+            "Schedule" => 3,
+            "Conditionals" => 4,
+            "Actions" => 5,
+            _ => 6,
+        };
     }
 }

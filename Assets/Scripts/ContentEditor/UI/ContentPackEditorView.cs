@@ -829,6 +829,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             || form.HasOpenChoice
             || xml.HasOpenChoice
             || map.HasOpenChoice
+            || eventEditor?.HasOpenChoice == true
         )
             return false;
         if (
@@ -839,6 +840,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             || publishing.TryCancel()
             || artworkWorkspace.TryCancel()
             || packDialog.TryCancel()
+            || eventEditor?.TryCancel() == true
         )
             return true;
         TMP_InputField focused = FocusedTextInput();
@@ -1090,6 +1092,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <returns>True when the current form contains no rejected drafts.</returns>
     public bool CommitFields()
     {
+        eventEditor?.CommitFocused();
         if (selectedRecord != null && xml.HasDraft)
         {
             if (!ApplyXml())
@@ -2491,6 +2494,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         ContentPackEditorRecord record = data.Record;
         ContentEditorTreeNode page = data.Page;
         ContentPackEditorRecord sector = data.Sector;
+        eventEditor?.Hide();
         selectedRecord = record;
         selectedPage = data.Page;
         section = data.Section;
@@ -2519,8 +2523,6 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         tabRoot.gameObject.SetActive(record != null);
         form.gameObject.SetActive(record != null && !advanced);
         resetSectionButton.gameObject.SetActive(false);
-        if (eventEditor != null)
-            eventEditor.Hide();
         duplicateButton.interactable =
             page?.IsMissionPresentation != true
             && record?.Element.Parent != null
@@ -3002,6 +3004,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     {
         if (selectedRecord == null)
             return false;
+        eventEditor?.CommitFocused();
         try
         {
             XmlSubmitted?.Invoke(xml.Scope, xml.Text, xml.ScopeIndex);
@@ -3030,10 +3033,11 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <returns>Whether navigation can proceed immediately.</returns>
     private bool ResolveXmlDraft(Action next)
     {
+        eventEditor?.CommitFocused();
         if (!xml.HasDraft)
             return true;
         confirmation.Show(
-            "Discard XML changes?",
+            selectedRecord?.Kind == "GameEvent" ? "Discard event changes?" : "Discard XML changes?",
             "Discard",
             () =>
             {
@@ -3065,7 +3069,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     }
 
     /// <summary>
-    /// Shows a complete event configuration instead of an incomplete generated action form.
+    /// Opens the selected event's flow and XML draft.
     /// </summary>
     private void ShowEventConfiguration()
     {
@@ -3077,8 +3081,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         tabRoot.gameObject.SetActive(false);
         resetSectionButton.gameObject.SetActive(false);
         xml.Show(eventConfiguration: true);
-        if (eventEditor != null)
-            eventEditor.Show(xml.Text);
+        eventEditor?.Show(project, selectedRecord, assets, confirmation);
     }
 
     /// <summary>

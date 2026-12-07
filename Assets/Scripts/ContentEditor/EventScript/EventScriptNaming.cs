@@ -1,211 +1,214 @@
-using System;
-using System.Collections.Generic;
-using System.Text;
+using System.Text.RegularExpressions;
 
 /// <summary>
-/// Converts serialized event element and member names into author-friendly labels and groupings
-/// so the editor never surfaces raw XML identifiers.
+/// Names event controls and groups choices by what they do in their current slot.
 /// </summary>
 internal static class EventScriptNaming
 {
+    private static readonly Regex WordBoundary = new(
+        @"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-rt-z])"
+    );
+
     /// <summary>
-    /// Converts a serialized identifier into a spaced, sentence-cased label.
+    /// Converts Pascal case into a readable caption while retaining acronyms.
     /// </summary>
-    /// <param name="name">The serialized element or member name, such as "PlanetInstanceID".</param>
-    /// <returns>A readable label such as "Planet instance ID".</returns>
+    /// <param name="name">The serialized name.</param>
+    /// <returns>The readable caption.</returns>
     internal static string Humanize(string name)
     {
-        if (string.IsNullOrEmpty(name))
-            return name;
-
-        List<string> words = SplitWords(name);
-        for (int index = 0; index < words.Count; index++)
-            if (!IsAcronym(words[index]))
-                words[index] = words[index].ToLowerInvariant();
-
-        string joined = string.Join(" ", words);
-        return char.ToUpperInvariant(joined[0]) + joined.Substring(1);
-    }
-
-    /// <summary>
-    /// Determines whether a string member reads as a reference to another content entity.
-    /// </summary>
-    /// <param name="memberName">The serialized member name.</param>
-    /// <returns>True when the member should be edited with an entity picker.</returns>
-    internal static bool LooksLikeReference(string memberName)
-    {
-        if (string.IsNullOrEmpty(memberName))
-            return false;
-        return memberName.EndsWith("InstanceID", StringComparison.Ordinal)
-            || memberName.EndsWith("InstanceIDs", StringComparison.Ordinal)
-            || memberName.EndsWith("TypeID", StringComparison.Ordinal)
-            || memberName.EndsWith("TraitID", StringComparison.Ordinal)
-            || memberName.EndsWith("Binding", StringComparison.Ordinal);
-    }
-
-    /// <summary>
-    /// Assigns a block to a palette grouping based on its role and the subject in its name.
-    /// </summary>
-    /// <param name="kind">The block's authoring role.</param>
-    /// <param name="elementName">The serialized element name.</param>
-    /// <returns>A grouping label used to organize the palette.</returns>
-    internal static string Categorize(EventScriptBlockKind kind, string elementName)
-    {
-        if (kind == EventScriptBlockKind.Schedule)
-            return "Timing";
-
-        string name = elementName ?? string.Empty;
-
-        if (IsFlowBlock(name))
-            return "Logic & flow";
-        if (ContainsAny(name, "Event", "Variable", "Binding"))
-            return "Event memory";
-        if (ContainsAny(name, "Officer", "Force", "Duel", "Skill", "Trait", "Injury"))
-            return "Officers";
-        if (ContainsAny(name, "Combat", "Bombardment", "Assault"))
-            return "Combat";
-        if (ContainsAny(name, "Mission"))
-            return "Missions";
-        if (ContainsAny(name, "Research", "Technology"))
-            return "Research";
-        if (
-            ContainsAny(
-                name,
-                "Message",
-                "DisplayName",
-                "DisplayStatus",
-                "Reveal",
-                "Notification",
-                "Image",
-                "Voice"
-            )
-        )
-            return "Messaging & presentation";
-        if (
-            ContainsAny(
-                name,
-                "Planet",
-                "Resource",
-                "Energy",
-                "PopularSupport",
-                "Building",
-                "Blockade",
-                "Uprising"
-            )
-        )
-            return "Planets";
-        if (
-            ContainsAny(
-                name,
-                "Unit",
-                "Fleet",
-                "Ship",
-                "Regiment",
-                "SpecialForces",
-                "Spawn",
-                "Destroy",
-                "Send",
-                "Place",
-                "Owner",
-                "Escort",
-                "Node",
-                "Location"
-            )
-        )
-            return "Units & locations";
-        return "General";
-    }
-
-    /// <summary>
-    /// Determines whether a block controls branching, iteration, or random flow.
-    /// </summary>
-    /// <param name="name">The serialized element name.</param>
-    /// <returns>True when the block is a logic or flow construct.</returns>
-    private static bool IsFlowBlock(string name)
-    {
-        switch (name)
+        string[] words = WordBoundary.Split(name);
+        for (int index = 0; index < words.Length; index++)
         {
-            case "If":
-            case "Any":
-            case "All":
-            case "Not":
-            case "Xor":
-            case "ForEach":
-            case "RollOutcome":
-            case "RollChance":
-                return true;
-            default:
-                return false;
+            string word = words[index];
+            if (word != word.ToUpperInvariant() && word is not "IDs")
+                words[index] = word.ToLowerInvariant();
         }
+        string caption = string.Join(" ", words);
+        return caption.Length == 0
+            ? caption
+            : char.ToUpperInvariant(caption[0]) + caption.Substring(1);
     }
 
     /// <summary>
-    /// Splits a camel or Pascal identifier into its component words, keeping acronyms whole.
+    /// Describes the behavior of a block in the vocabulary of the flow editor.
     /// </summary>
-    /// <param name="name">The identifier to split.</param>
-    /// <returns>The component words in order.</returns>
-    private static List<string> SplitWords(string name)
-    {
-        List<string> words = new List<string>();
-        StringBuilder current = new StringBuilder();
-        for (int index = 0; index < name.Length; index++)
+    /// <param name="name">The event element name.</param>
+    /// <returns>The visible block title.</returns>
+    internal static string Block(string name) =>
+        name switch
         {
-            char character = name[index];
-            bool loneTrailingS =
-                index + 1 < name.Length
-                && name[index + 1] == 's'
-                && (index + 2 == name.Length || char.IsUpper(name[index + 2]));
-            bool acronymBoundary =
-                index > 0
-                && index + 1 < name.Length
-                && char.IsLower(name[index + 1])
-                && char.IsUpper(name[index - 1])
-                && !loneTrailingS;
-            bool boundary =
-                index > 0
-                && char.IsUpper(character)
-                && (char.IsLower(name[index - 1]) || acronymBoundary);
-            if (boundary && current.Length > 0)
+            "At" => "At a specific tick",
+            "Every" => "At a fixed interval",
+            "RandomDelay" => "After a random delay",
+            "RandomInterval" => "At random intervals",
+            "After" => "After another event activates",
+            "AfterAll" => "After all selected events activate",
+            "AfterAny" => "After any selected event activates",
+            "UnitArrived" => "Unit arrives",
+            "UnitCreated" => "Unit is created",
+            "UnitDestroyed" => "Unit is destroyed",
+            "UnitOwnershipChanged" => "Unit changes owner",
+            "OfficerCaptureChanged" => "Officer capture status changes",
+            "ForceDiscoveryChanged" => "Force discovery changes",
+            "PlanetOwnershipChanged" => "Planet changes owner",
+            "PlanetStatChanged" => "Planet stat changes",
+            "All" => "All of these conditions",
+            "Any" => "Any of these conditions",
+            "Not" => "None of these conditions",
+            "Xor" => "Exactly one of these conditions",
+            "IsOwned" => "Planet is owned by a faction",
+            "IsActive" => "Entity is active",
+            "HasParent" => "Has direct parent",
+            "ShareParent" => "Share a direct parent",
+            "EvaluateEventVariable" => "Compare an event variable",
+            "EvaluateBinding" => "Compare a binding",
+            "If" => "If / else branch",
+            "RollOutcome" => "Choose a weighted outcome",
+            "RollChance" => "Roll a chance",
+            "ForEach" => "Run separately for each target",
+            "Bind" => "Define a binding",
+            "SetEventVariable" => "Set an event variable",
+            "SendMessage" => "Send a message",
+            "SendUnits" => "Send units to a destination",
+            "CreateOffMapLocation" => "Create off-map location",
+            "ChangeOwner" => "Change ownership",
+            _ => Humanize(name),
+        };
+
+    /// <summary>
+    /// Identifies wrappers that organize related child blocks in the flow.
+    /// </summary>
+    /// <param name="name">The serialized child element name.</param>
+    /// <returns>Whether to render the wrapper as a section heading.</returns>
+    internal static bool IsSection(string name) =>
+        name
+            is "Schedule"
+                or "Triggers"
+                or "Bindings"
+                or "Conditionals"
+                or "Actions"
+                or "Else"
+                or "OnSuccess"
+                or "OnFailure"
+                or "Until"
+                or "From"
+                or "Targets"
+                or "Planets"
+                or "Units"
+                or "Officers"
+                or "Outcomes"
+                or "Events"
+                or "BodySections";
+
+    /// <summary>
+    /// Gives a nested section a title appropriate to its owning block.
+    /// </summary>
+    /// <param name="owner">The block containing the section.</param>
+    /// <param name="name">The serialized section name.</param>
+    /// <returns>The displayed title.</returns>
+    internal static string Section(string owner, string name) =>
+        (owner, name) switch
+        {
+            ("If", "Actions") => "If true",
+            ("If", "Else") => "Otherwise",
+            (_, "Conditionals") => "Conditions",
+            (_, "Until") => "Stop when all pass",
+            (_, "From") => "Select from",
+            (_, "Events") => "Event dependencies",
+            _ => Humanize(name),
+        };
+
+    /// <summary>
+    /// Groups a choice according to its subject and the slot in which it will be used.
+    /// </summary>
+    /// <param name="slot">The collection receiving the new block.</param>
+    /// <param name="name">The serialized block name.</param>
+    /// <returns>The choice group, or null for a short ungrouped list.</returns>
+    internal static string Group(string slot, string name) =>
+        slot switch
+        {
+            "Schedule" => name switch
             {
-                words.Add(current.ToString());
-                current.Clear();
-            }
-            current.Append(character);
-        }
-        if (current.Length > 0)
-            words.Add(current.ToString());
-        return words;
-    }
+                "Every" or "RandomInterval" => "Recurring",
+                "After" or "AfterAll" or "AfterAny" => "After another event",
+                _ => "Based on game time",
+            },
+            "Triggers" => name switch
+            {
+                "PlanetOwnershipChanged"
+                or "PlanetStatChanged"
+                or "BlockadeChanged"
+                or "UprisingStarted"
+                or "UprisingEnded" => "Planets",
+                "OfficerCaptureChanged"
+                or "OfficerKilled"
+                or "OfficerInjured"
+                or "OfficerRecruited"
+                or "ForceDiscoveryChanged" => "Officers",
+                "SpaceCombatCompleted"
+                or "BombardmentCompleted"
+                or "PlanetaryAssaultCompleted"
+                or "DuelCompleted" => "Combat",
+                "MissionStarted" or "MissionCompleted" => "Missions",
+                "UnitOwnershipChanged" or "UnitCreated" or "UnitDestroyed" or "UnitArrived" =>
+                    "Units",
+                _ => "Intelligence, research & production",
+            },
+            "Conditionals" or "Until" or "All" or "Any" or "Not" or "Xor" => name switch
+            {
+                "All" or "Any" or "Not" or "Xor" => "Combine conditions",
+                "IsCaptured" or "IsKilled" or "IsInjured" or "HasForceRank" or "IsForceEligible" =>
+                    "Officers",
+                "TickCount"
+                or "HasEventActivated"
+                or "IsEventComplete"
+                or "EvaluateEventVariable" => "Time & event state",
+                "EvaluateBinding" or "BindingIncludesUnit" => "Bindings",
+                "HasBuildingType" or "IsOwned" or "RollAgainstPopularSupport" => "Planets",
+                _ => "Units & locations",
+            },
+            "Actions" or "Else" or "OnSuccess" or "OnFailure" => name switch
+            {
+                "If" or "RollOutcome" or "RollChance" or "PerformSkillCheck" => "Branches & chance",
+                "SetEventVariable" => "Event state",
+                "SendMessage" or "SetDisplayName" or "SetDisplayStatus" or "ClearDisplayStatus" =>
+                    "Messages & display",
+                "RevealToFaction"
+                or "ChangeRawResourceNodes"
+                or "ChangeEnergyCapacity"
+                or "ChangePopularSupport"
+                or "SetPopularSupport"
+                or "DamagePlanetResources"
+                or "ChangeOwner" => "Planets, ownership & intel",
+                "DestroyUnits"
+                or "PlaceUnits"
+                or "SendUnits"
+                or "CreateOffMapLocation"
+                or "EscortCaptives"
+                or "SetNodeState" => "Units & locations",
+                _ => "Officers",
+            },
+            _ => null,
+        };
 
     /// <summary>
-    /// Determines whether a word is an all-uppercase acronym that should keep its casing.
+    /// Labels message controls by their use in the message rather than their XML spelling.
     /// </summary>
-    /// <param name="word">The word to test.</param>
-    /// <returns>True when the word is a multi-letter acronym.</returns>
-    private static bool IsAcronym(string word)
-    {
-        if (word.Length < 2)
-            return false;
-        int upperLength = word[word.Length - 1] == 's' ? word.Length - 1 : word.Length;
-        if (upperLength < 2)
-            return false;
-        for (int index = 0; index < upperLength; index++)
-            if (!char.IsUpper(word[index]))
-                return false;
-        return true;
-    }
-
-    /// <summary>
-    /// Determines whether a name contains any of the supplied substrings.
-    /// </summary>
-    /// <param name="name">The name to search.</param>
-    /// <param name="fragments">The substrings to look for.</param>
-    /// <returns>True when any fragment is present.</returns>
-    private static bool ContainsAny(string name, params string[] fragments)
-    {
-        foreach (string fragment in fragments)
-            if (name.IndexOf(fragment, StringComparison.Ordinal) >= 0)
-                return true;
-        return false;
-    }
+    /// <param name="owner">The block containing the field.</param>
+    /// <param name="name">The field's serialized name.</param>
+    /// <returns>The displayed field label.</returns>
+    internal static string Field(string owner, string name) =>
+        (owner, name) switch
+        {
+            ("GameEvent", "InstanceID") => "Event ID",
+            ("GameEvent", "MaximumActivations") => "Activation limit",
+            ("SendMessage", "Type") => "Message type",
+            ("SendMessage", "RecipientFactionInstanceID") => "Recipient faction",
+            ("SendMessage", "SubjectInstanceID") => "Message subject entity",
+            ("SendMessage", "RelatedSubjectInstanceID") => "Related entity",
+            ("SendMessage", "Subject") => "Message title",
+            ("SendMessage", "Body") => "Message body",
+            ("Bind" or "ForEach", "As") => "Binding name",
+            _ => Humanize(name),
+        };
 }

@@ -28,6 +28,7 @@ public sealed class ContentEditorXmlView : MonoBehaviour
     public event Action ApplyRequested;
     public event Action DiscardRequested;
     public event Action<int> ScopeRequested;
+    internal event Action DraftChanged;
     public int ScopeIndex { get; private set; }
     public int ScopeCount => scopes.Count;
     public ContentEditorXmlScope Scope => scopes.ElementAtOrDefault(ScopeIndex);
@@ -151,6 +152,7 @@ public sealed class ContentEditorXmlView : MonoBehaviour
         bool changed = text != (Scope?.Text ?? string.Empty);
         applyButton.interactable = changed;
         discardButton.interactable = changed;
+        DraftChanged?.Invoke();
     }
 
     /// <summary>
@@ -158,7 +160,20 @@ public sealed class ContentEditorXmlView : MonoBehaviour
     /// change path so apply and discard stay in sync.
     /// </summary>
     /// <param name="text">The new XML draft text.</param>
-    internal void SetDraftText(string text) => input.text = text;
+    internal void SetDraftText(string text) => input.GetComponent<TextInputHistory>().Replace(text);
+
+    /// <summary>
+    /// Shows the raw event input while the event toolbar owns its draft commands.
+    /// </summary>
+    /// <param name="visible">Whether to show the editable XML.</param>
+    /// <param name="top">The space reserved above the raw XML.</param>
+    internal void SetEventTextVisible(bool visible, float top)
+    {
+        ((RectTransform)input.transform).offsetMax = new Vector2(0, -top);
+        input.gameObject.SetActive(visible);
+        applyButton.gameObject.SetActive(false);
+        discardButton.gameObject.SetActive(false);
+    }
 
     /// <summary>
     /// Commits the current draft through the shared apply pipeline.

@@ -4,160 +4,482 @@ using UnityEngine.UI;
 using static ContentEditorControlBuilder;
 
 /// <summary>
-/// Authors the visual game-event editor using the shared content-editor controls so it matches the
-/// rest of the workspace instead of introducing its own styling.
+/// Builds the event canvas, its palette and inspector, and the shared draft toolbar.
 /// </summary>
 internal static class ContentEventEditorPanelBuilder
 {
     /// <summary>
-    /// Builds the event editor beside the XML draft and binds it to the shared draft view.
+    /// Authors the event workspace beneath the normal record header.
     /// </summary>
-    /// <param name="editor">The inspector container the panel fills.</param>
-    /// <param name="xmlView">The shared XML draft owner the editor commits through.</param>
-    /// <returns>The authored event editor view.</returns>
+    /// <param name="editor">The workbench's record area.</param>
+    /// <param name="xmlView">The shared raw draft editor.</param>
+    /// <returns>The configured event workspace.</returns>
     internal static ContentEventEditorView Build(RectTransform editor, ContentEditorXmlView xmlView)
     {
         RectTransform root = Layer("EventEditor", editor);
-        Stretch(root);
+        Stretch(root, 0, 80);
         ContentEventEditorView view = root.gameObject.AddComponent<ContentEventEditorView>();
-        Image background = Surface("Background", root, ContentEditorColorRole.Background);
-        Stretch(background.rectTransform);
         Assign(view, "xml", xmlView);
+        BuildToolbar(root, view);
 
-        Rect(Label("Title", root, "Event", 17).rectTransform, 16, 12, 400, 26);
+        RectTransform flow = Layer("EventWorkspace", root);
+        Stretch(flow, 0, 54, 0, 10);
+        Assign(view, "flow", flow);
 
-        RectTransform content = Column(Layer("Content", root), 8);
-        content.anchorMin = new Vector2(0, 0);
-        content.anchorMax = new Vector2(1, 1);
-        content.pivot = new Vector2(0.5f, 1);
-        content.offsetMin = new Vector2(20, 56);
-        content.offsetMax = new Vector2(-20, -48);
+        Assign(view, "canvas", BuildCanvas(flow));
+        BuildPalette(flow, view);
 
-        Section(content, "WHEN");
-        TMP_Dropdown schedule = Dropdown("Schedule", content);
-        Height((RectTransform)schedule.transform, 34);
-        Assign(view, "scheduleDropdown", schedule);
-
-        Section(content, "ONLY IF");
-        RectTransform conditions = Column(Layer("Conditions", content), 4);
-        Height(conditions, 0);
-        Assign(view, "conditionsRoot", conditions);
-        Button addCondition = Button("AddCondition", content, "Add condition");
-        Height((RectTransform)addCondition.transform, 32);
-        Assign(view, "addConditionButton", addCondition);
-
-        Section(content, "THEN");
-        RectTransform actions = Column(Layer("Actions", content), 4);
-        Height(actions, 0);
-        Assign(view, "actionsRoot", actions);
-        Button addAction = Button("AddAction", content, "Add action");
-        Height((RectTransform)addAction.transform, 32);
-        Assign(view, "addActionButton", addAction);
-
-        Section(content, "IN PLAIN ENGLISH");
-        TextMeshProUGUI outline = Label("Outline", content, string.Empty, 14, muted: true);
-        outline.textWrappingMode = TextWrappingModes.Normal;
-        outline.alignment = TextAlignmentOptions.TopLeft;
-        outline.overflowMode = TextOverflowModes.Overflow;
-        Height(outline.rectTransform, 160);
-        Assign(view, "outline", outline);
-
-        Button apply = Button("ApplyEvent", root, "Apply");
-        Rect((RectTransform)apply.transform, 8, 0, 120, 36);
-        ((RectTransform)apply.transform).anchorMin = ((RectTransform)apply.transform).anchorMax =
-            Vector2.zero;
-        ((RectTransform)apply.transform).pivot = Vector2.zero;
-        ((RectTransform)apply.transform).anchoredPosition = new Vector2(8, 8);
-        Assign(view, "applyButton", apply);
-
-        Button revert = PlainButton("RevertEvent", root, "Revert");
-        Rect((RectTransform)revert.transform, 136, 0, 120, 36);
-        ((RectTransform)revert.transform).anchorMin = ((RectTransform)revert.transform).anchorMax =
-            Vector2.zero;
-        ((RectTransform)revert.transform).pivot = Vector2.zero;
-        ((RectTransform)revert.transform).anchoredPosition = new Vector2(136, 8);
-        Assign(view, "revertButton", revert);
+        RectTransform drawer = Layer("BlockDetails", flow);
+        drawer.anchorMin = new Vector2(0.62f, 0);
+        drawer.anchorMax = Vector2.one;
+        drawer.offsetMin = drawer.offsetMax = Vector2.zero;
+        Assign(view, "drawer", drawer);
+        Image panel = Surface("Panel", drawer, ContentEditorColorRole.Panel);
+        Stretch(panel.rectTransform);
+        BuildInspector(drawer, view);
+        BuildPicker(drawer, view);
 
         Assign(view, "rowTemplate", BuildRowTemplate(root));
+        Assign(view, "fieldTemplate", BuildFieldTemplate(root));
+        Assign(view, "previewTemplate", BuildPreviewTemplate(root));
         return view;
     }
 
     /// <summary>
-    /// Builds the inactive row template cloned once per condition or action.
+    /// Places view switches and draft commands above both editing surfaces.
     /// </summary>
-    /// <param name="parent">The panel root that stores the template.</param>
-    /// <returns>The row component bound to its controls.</returns>
-    private static ContentEventEditorRow BuildRowTemplate(Transform parent)
+    /// <param name="root">The event workspace.</param>
+    /// <param name="view">The view receiving the controls.</param>
+    private static void BuildToolbar(RectTransform root, ContentEventEditorView view)
     {
-        Image surface = Surface("EventRowTemplate", parent, ContentEditorColorRole.Panel);
-        Rect(surface.rectTransform, 0, 0, 480, 40);
-        Height(surface.rectTransform, 40);
-        ContentEventEditorRow row = surface.gameObject.AddComponent<ContentEventEditorRow>();
+        Image toolbar = Surface("EventToolbar", root, ContentEditorColorRole.Panel);
+        Top(toolbar.rectTransform, 0, 42);
+        Assign(view, "toolbar", toolbar.rectTransform);
+        Button flow = PlainButton("EventFlowTab", toolbar.transform, "Canvas");
+        Rect((RectTransform)flow.transform, 6, 4, 68, 34);
+        Assign(view, "activeFlowTab", TabUnderline(flow));
+        Button xml = PlainButton("EventXmlTab", toolbar.transform, "XML");
+        Rect((RectTransform)xml.transform, 77, 4, 65, 34);
+        Assign(view, "activeXmlTab", TabUnderline(xml));
+        Button settings = Button("EventSettings", toolbar.transform, "Event settings");
+        Rect((RectTransform)settings.transform, 150, 5, 125, 32);
+        Button palette = PlainButton("EventPaletteToggle", toolbar.transform, "Blocks");
+        Rect((RectTransform)palette.transform, 280, 4, 70, 34);
+        Button apply = Button("ApplyEvent", toolbar.transform, "Apply event");
+        UILayout.SetTopRightRect((RectTransform)apply.transform, 6, 5, 118, 32);
+        Button discard = PlainButton("DiscardEvent", toolbar.transform, "Discard");
+        UILayout.SetTopRightRect((RectTransform)discard.transform, 132, 4, 92, 34);
+        TextMeshProUGUI status = Label("EventDraftState", toolbar.transform, "", 14);
+        UILayout.SetTopRightRect(status.rectTransform, 230, 4, 165, 34);
+        status.alignment = TextAlignmentOptions.MidlineRight;
+        BindColor(status, ContentEditorColorRole.Accent);
+        Assign(view, "flowButton", flow);
+        Assign(view, "xmlButton", xml);
+        Assign(view, "settingsButton", settings);
+        Assign(view, "paletteButton", palette);
+        Assign(view, "applyButton", apply);
+        Assign(view, "discardButton", discard);
+        Assign(view, "draftStatus", status);
+    }
 
-        TMP_Dropdown type = Dropdown("Type", surface.transform);
-        Rect((RectTransform)type.transform, 8, 4, 200, 32);
-        Assign(row, "typeDropdown", type);
+    /// <summary>
+    /// Builds the clipped canvas surface, graph layer, and zoom controls.
+    /// </summary>
+    /// <param name="parent">The event workspace.</param>
+    /// <returns>The interactive event canvas.</returns>
+    private static ContentEventCanvasView BuildCanvas(RectTransform parent)
+    {
+        Image background = Surface("EventCanvas", parent, ContentEditorColorRole.Background);
+        RectTransform rect = background.rectTransform;
+        Stretch(rect);
+        background.raycastTarget = true;
+        rect.gameObject.AddComponent<RectMask2D>();
+        ContentEventCanvasView canvas = rect.gameObject.AddComponent<ContentEventCanvasView>();
+        ContentEventCanvasViewport viewport =
+            rect.gameObject.AddComponent<ContentEventCanvasViewport>();
 
-        TextMeshProUGUI detail = Label("Detail", surface.transform, string.Empty, 13, muted: true);
-        detail.rectTransform.anchorMin = new Vector2(0, 0);
-        detail.rectTransform.anchorMax = new Vector2(1, 1);
-        detail.rectTransform.offsetMin = new Vector2(216, 0);
-        detail.rectTransform.offsetMax = new Vector2(-96, 0);
-        detail.overflowMode = TextOverflowModes.Ellipsis;
+        RectTransform grid = Layer("Grid", rect);
+        Stretch(grid);
+        ContentEventGrid dots = grid.gameObject.AddComponent<ContentEventGrid>();
+        dots.raycastTarget = false;
+        dots.color = new Color32(122, 128, 147, 42);
+
+        RectTransform content = Layer("Graph", rect);
+        Rect(content, 0, 0, 0, 0);
+        RectTransform connections = Layer("Connections", content);
+        Rect(connections, 0, 0, 0, 0);
+        ContentEventConnector connector =
+            connections.gameObject.AddComponent<ContentEventConnector>();
+        connector.color = new Color32(137, 145, 165, 255);
+        connector.raycastTarget = false;
+
+        TextMeshProUGUI notice = Label("CanvasNotice", rect, "", 15, muted: true);
+        Top(notice.rectTransform, 12, 32, 18, 18);
+        notice.raycastTarget = false;
+        BuildCanvasZoom(rect, viewport);
+        Assign(viewport, "content", content);
+        Assign(canvas, "viewport", viewport);
+        Assign(canvas, "content", content);
+        Assign(canvas, "connector", connector);
+        Assign(canvas, "cardTemplate", BuildCanvasCard(content));
+        Assign(canvas, "notice", notice);
+        return canvas;
+    }
+
+    /// <summary>
+    /// Places zoom and fitting commands over the bottom of the canvas.
+    /// </summary>
+    /// <param name="parent">The canvas surface.</param>
+    /// <param name="viewport">The pan and zoom controller.</param>
+    private static void BuildCanvasZoom(RectTransform parent, ContentEventCanvasViewport viewport)
+    {
+        RectTransform zoom = Layer("CanvasZoom", parent);
+        zoom.anchorMin = zoom.anchorMax = zoom.pivot = Vector2.zero;
+        zoom.anchoredPosition = new Vector2(12, 12);
+        zoom.sizeDelta = new Vector2(124, 34);
+        Image background = Surface("Background", zoom, ContentEditorColorRole.Panel);
+        Stretch(background.rectTransform);
+        Button minus = Button("CanvasZoomOut", zoom, "-");
+        Rect((RectTransform)minus.transform, 3, 3, 31, 28);
+        Button plus = Button("CanvasZoomIn", zoom, "+");
+        Rect((RectTransform)plus.transform, 38, 3, 31, 28);
+        Button fit = Button("CanvasFit", zoom, "Fit");
+        Rect((RectTransform)fit.transform, 73, 3, 48, 28);
+        Assign(viewport, "zoomInButton", plus);
+        Assign(viewport, "zoomOutButton", minus);
+        Assign(viewport, "fitButton", fit);
+    }
+
+    /// <summary>
+    /// Builds the canvas card with phase color, readable summaries, and optional artwork.
+    /// </summary>
+    /// <param name="parent">The graph layer.</param>
+    /// <returns>The inactive card template.</returns>
+    private static ContentEventCard BuildCanvasCard(RectTransform parent)
+    {
+        Image frame = Surface("EventCardTemplate", parent, ContentEditorColorRole.Panel);
+        Rect(frame.rectTransform, 0, 0, 280, 88);
+        frame.raycastTarget = true;
+        Outline outline = frame.gameObject.AddComponent<Outline>();
+        ContentEventCard card = frame.gameObject.AddComponent<ContentEventCard>();
+        Image stripe = Surface("Phase", frame.transform, Color.white);
+        RectTransform accentRect = stripe.rectTransform;
+        accentRect.anchorMin = Vector2.zero;
+        accentRect.anchorMax = Vector2.up;
+        accentRect.offsetMin = Vector2.zero;
+        accentRect.offsetMax = new Vector2(4, 0);
+
+        TextMeshProUGUI kind = Label("Kind", frame.transform, "", 10, muted: true);
+        Top(kind.rectTransform, 8, 16, 14, 36);
+        TextMeshProUGUI title = Label("Title", frame.transform, "", 16);
+        Top(title.rectTransform, 25, 24, 14, 36);
+        TextMeshProUGUI summary = Label("Summary", frame.transform, "", 13, muted: true);
+        Top(summary.rectTransform, 49, 33, 14, 13);
+        summary.textWrappingMode = TextWrappingModes.Normal;
+        summary.alignment = TextAlignmentOptions.TopLeft;
+        kind.raycastTarget = title.raycastTarget = summary.raycastTarget = false;
+
+        Button disclosure = PlainButton("ToggleNestedBlocks", frame.transform, "+");
+        UILayout.SetTopRightRect((RectTransform)disclosure.transform, 5, 7, 29, 28);
+        RectTransform mediaFrame = Layer("ArtworkFrame", frame.transform);
+        Top(mediaFrame, 86, 94, 12, 12);
+        RawImage media = Layer("Artwork", mediaFrame).gameObject.AddComponent<RawImage>();
+        Stretch(media.rectTransform);
+        media.raycastTarget = false;
+        AspectRatioFitter fitter = media.gameObject.AddComponent<AspectRatioFitter>();
+        fitter.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+        media.gameObject.SetActive(false);
+
+        Assign(card, "kindLabel", kind);
+        Assign(card, "nameLabel", title);
+        Assign(card, "detailLabel", summary);
+        Assign(card, "accent", stripe);
+        Assign(card, "frameOutline", outline);
+        Assign(card, "media", media);
+        Assign(card, "disclosure", disclosure);
+        frame.gameObject.SetActive(false);
+        return card;
+    }
+
+    /// <summary>
+    /// Builds the catalog of draggable blocks beside the canvas.
+    /// </summary>
+    /// <param name="parent">The event workspace.</param>
+    /// <param name="view">The view receiving the palette controls.</param>
+    private static void BuildPalette(RectTransform parent, ContentEventEditorView view)
+    {
+        Image panel = Surface("EventPalette", parent, ContentEditorColorRole.Panel);
+        Stretch(panel.rectTransform);
+        TextMeshProUGUI title = Label("PaletteTitle", panel.transform, "Add block", 18);
+        Top(title.rectTransform, 8, 28, 12, 12);
+        TMP_Dropdown section = Dropdown("EventPaletteSection", panel.transform);
+        Top((RectTransform)section.transform, 43, 32, 12, 12);
+        TMP_InputField search = Input("SearchPaletteBlocks", panel.transform, "Search blocks…");
+        Top((RectTransform)search.transform, 83, 32, 12, 12);
+        ScrollAreaLayout list = List("PaletteBlocks", panel.transform, 5);
+        Stretch((RectTransform)list.transform, 10, 125, 6, 10);
+        Assign(view, "palette", panel.rectTransform);
+        Assign(view, "paletteSection", section);
+        Assign(view, "paletteSearch", search);
+        Assign(view, "paletteScroll", list);
+        Assign(view, "paletteTemplate", BuildPaletteEntry(panel.rectTransform));
+    }
+
+    /// <summary>
+    /// Builds one palette button that supports both clicking and dragging a block.
+    /// </summary>
+    /// <param name="parent">The palette storing its inactive entry template.</param>
+    /// <returns>The draggable palette entry.</returns>
+    private static ContentEventPaletteButton BuildPaletteEntry(RectTransform parent)
+    {
+        Button button = Button("PaletteBlockTemplate", parent, "");
+        TextMeshProUGUI label = button.GetComponentInChildren<TextMeshProUGUI>();
+        label.alignment = TextAlignmentOptions.MidlineLeft;
+        label.textWrappingMode = TextWrappingModes.NoWrap;
+        Stretch(label.rectTransform, 10, 2, 6, 2);
+        LayoutElement layout = button.gameObject.AddComponent<LayoutElement>();
+        layout.minHeight = layout.preferredHeight = 33;
+        Image stripe = Surface("Phase", button.transform, Color.white);
+        stripe.rectTransform.anchorMin = Vector2.zero;
+        stripe.rectTransform.anchorMax = Vector2.up;
+        stripe.rectTransform.offsetMin = Vector2.zero;
+        stripe.rectTransform.offsetMax = new Vector2(3, 0);
+        ContentEventPaletteButton entry =
+            button.gameObject.AddComponent<ContentEventPaletteButton>();
+        Assign(entry, "label", label);
+        Assign(entry, "stripe", stripe);
+        Assign(entry, "button", button);
+        button.gameObject.SetActive(false);
+        return entry;
+    }
+
+    /// <summary>
+    /// Marks the active authoring surface below its tab label.
+    /// </summary>
+    /// <param name="tab">The owning tab.</param>
+    /// <returns>The selection underline.</returns>
+    private static Image TabUnderline(Button tab)
+    {
+        Image underline = Surface("Active", tab.transform, ContentEditorColorRole.Accent);
+        RectTransform rect = underline.rectTransform;
+        rect.anchorMin = Vector2.zero;
+        rect.anchorMax = Vector2.right;
+        rect.offsetMin = new Vector2(9, 0);
+        rect.offsetMax = new Vector2(-9, 2);
+        return underline;
+    }
+
+    /// <summary>
+    /// Builds the independently scrolling properties and block commands.
+    /// </summary>
+    /// <param name="drawer">The right-hand event pane.</param>
+    /// <param name="view">The view receiving the controls.</param>
+    private static void BuildInspector(RectTransform drawer, ContentEventEditorView view)
+    {
+        RectTransform inspector = Layer("Inspector", drawer);
+        Stretch(inspector);
+        TextMeshProUGUI title = Label("InspectorTitle", inspector, "Event settings", 19);
+        Top(title.rectTransform, 8, 35, 14, 14);
+
+        Button earlier = PlainButton("MoveEventBlockUp", inspector, "Move up");
+        Rect((RectTransform)earlier.transform, 7, 43, 93, 28);
+        Button later = PlainButton("MoveEventBlockDown", inspector, "Move down");
+        Rect((RectTransform)later.transform, 100, 43, 108, 28);
+        Button remove = PlainButton("RemoveEventBlock", inspector, "Remove");
+        UILayout.SetTopRightRect((RectTransform)remove.transform, 10, 43, 90, 28);
+
+        ScrollAreaLayout scroll = List("BlockFields", inspector, 7);
+        Stretch((RectTransform)scroll.transform, 14, 80, 9, 12);
+        Assign(view, "inspector", inspector);
+        Assign(view, "inspectorScroll", scroll);
+        Assign(view, "inspectorTitle", title);
+        Assign(view, "earlierButton", earlier);
+        Assign(view, "laterButton", later);
+        Assign(view, "removeButton", remove);
+    }
+
+    /// <summary>
+    /// Builds a searchable replacement for the inspector while an insertion choice is open.
+    /// </summary>
+    /// <param name="drawer">The right-hand event pane.</param>
+    /// <param name="view">The view owning the insertion context.</param>
+    private static void BuildPicker(RectTransform drawer, ContentEventEditorView view)
+    {
+        RectTransform picker = Layer("BlockPicker", drawer);
+        Stretch(picker);
+        TextMeshProUGUI title = Label("PickerTitle", picker, "", 19);
+        Top(title.rectTransform, 8, 35, 14, 88);
+
+        Button back = PlainButton("CloseBlockPicker", picker, "Back");
+        UILayout.SetTopRightRect((RectTransform)back.transform, 8, 9, 70, 32);
+        TMP_InputField search = Input("SearchEventBlocks", picker, "Search blocks…");
+        Top((RectTransform)search.transform, 50, 32, 14, 14);
+        ScrollAreaLayout scroll = List("BlockChoices", picker, 5);
+        Stretch((RectTransform)scroll.transform, 14, 92, 9, 12);
+
+        Assign(view, "picker", picker);
+        Assign(view, "pickerTitle", title);
+        Assign(view, "pickerBack", back);
+        Assign(view, "pickerSearch", search);
+        Assign(view, "pickerScroll", scroll);
+        picker.gameObject.SetActive(false);
+    }
+
+    /// <summary>
+    /// Builds the clonable row shared by phases, choices and nested blocks.
+    /// </summary>
+    /// <param name="root">The workspace storing the inactive template.</param>
+    /// <returns>The authored row.</returns>
+    private static ContentEventEditorRow BuildRowTemplate(RectTransform root)
+    {
+        RectTransform rect = Layer("EventRowTemplate", root);
+        LayoutElement layout = rect.gameObject.AddComponent<LayoutElement>();
+        ContentEventEditorRow row = rect.gameObject.AddComponent<ContentEventEditorRow>();
+        Image surface = Surface("RowSurface", rect, ContentEditorColorRole.Panel);
+        Stretch(surface.rectTransform);
+        Button select = surface.gameObject.AddComponent<Button>();
+        select.targetGraphic = surface;
+        BindColor(surface, ContentEditorColorRole.Panel, select);
+        Image accent = Surface("Accent", surface.transform, ContentEditorColorRole.Accent);
+        RectTransform strip = accent.rectTransform;
+        strip.anchorMin = Vector2.zero;
+        strip.anchorMax = Vector2.up;
+        strip.offsetMin = Vector2.zero;
+        strip.offsetMax = new Vector2(3, 0);
+
+        TextMeshProUGUI title = Label("Title", surface.transform, "", 15);
+        Stretch(title.rectTransform, 12, 2, 14, 2);
+        title.textWrappingMode = TextWrappingModes.NoWrap;
+        title.raycastTarget = false;
+        TextMeshProUGUI detail = Label("Summary", surface.transform, "", 13, muted: true);
+        RectTransform summary = detail.rectTransform;
+        summary.anchorMin = Vector2.zero;
+        summary.anchorMax = Vector2.right;
+        summary.offsetMin = new Vector2(12, 3);
+        summary.offsetMax = new Vector2(-14, 23);
+        detail.textWrappingMode = TextWrappingModes.NoWrap;
+        detail.raycastTarget = false;
+
+        Button primary = Button("Add", surface.transform, "");
+        CenterRight((RectTransform)primary.transform, 8, 116);
+        Assign(row, "layout", layout);
+        Assign(row, "select", select);
+        Assign(row, "primary", primary);
+        Assign(row, "title", title);
         Assign(row, "detail", detail);
-
-        Button remove = PlainButton("Remove", surface.transform, "Remove");
-        RectTransform removeRect = (RectTransform)remove.transform;
-        removeRect.anchorMin = removeRect.anchorMax = removeRect.pivot = Vector2.one;
-        removeRect.anchoredPosition = new Vector2(-4, -4);
-        removeRect.sizeDelta = new Vector2(84, 32);
-        Assign(row, "removeButton", remove);
-
-        surface.gameObject.SetActive(false);
+        Assign(row, "fill", surface.GetComponent<ContentEditorColorBinding>());
+        rect.gameObject.SetActive(false);
         return row;
     }
 
     /// <summary>
-    /// Adds a vertical stacking layout that controls child height for scroll content.
+    /// Builds a bounded image preview for authored message artwork.
     /// </summary>
-    /// <param name="root">The container to lay out.</param>
-    /// <param name="spacing">The gap between stacked children.</param>
-    /// <returns>The laid-out container.</returns>
-    private static RectTransform Column(RectTransform root, int spacing)
+    /// <param name="root">The workspace storing the inactive template.</param>
+    /// <returns>The image graphic inside its layout frame.</returns>
+    private static RawImage BuildPreviewTemplate(RectTransform root)
     {
-        VerticalLayoutGroup layout = root.gameObject.AddComponent<VerticalLayoutGroup>();
+        RectTransform frame = Layer("EventImagePreview", root);
+        LayoutElement layout = frame.gameObject.AddComponent<LayoutElement>();
+        layout.minHeight = layout.preferredHeight = 146;
+        RawImage preview = Layer("Image", frame).gameObject.AddComponent<RawImage>();
+        preview.raycastTarget = false;
+        AspectRatioFitter fitter = preview.gameObject.AddComponent<AspectRatioFitter>();
+        fitter.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+        frame.gameObject.SetActive(false);
+        return preview;
+    }
+
+    /// <summary>
+    /// Builds the clonable scalar-field controls.
+    /// </summary>
+    /// <param name="root">The workspace storing the inactive template.</param>
+    /// <returns>The authored field row.</returns>
+    private static ContentEventFieldRow BuildFieldTemplate(RectTransform root)
+    {
+        RectTransform rect = Layer("EventFieldTemplate", root);
+        LayoutElement layout = rect.gameObject.AddComponent<LayoutElement>();
+        ContentEventFieldRow row = rect.gameObject.AddComponent<ContentEventFieldRow>();
+
+        TextMeshProUGUI label = Label("Label", rect, "", 14, muted: true);
+        Top(label.rectTransform, 0, 18);
+        TMP_Dropdown dropdown = Dropdown("Choice", rect);
+        Top((RectTransform)dropdown.transform, 20, 32);
+        TMP_InputField input = Input("Value", rect, "");
+        Top((RectTransform)input.transform, 20, 32);
+        TMP_InputField multiline = Input("MultilineValue", rect, "");
+        Top((RectTransform)multiline.transform, 20, 94);
+        multiline.lineType = TMP_InputField.LineType.MultiLineNewline;
+        multiline.textComponent.alignment = TextAlignmentOptions.TopLeft;
+        multiline.textComponent.textWrappingMode = TextWrappingModes.Normal;
+        ((TMP_Text)multiline.placeholder).alignment = TextAlignmentOptions.TopLeft;
+        AddInputScrollbar(multiline);
+        Button mode = PlainButton("ReferenceMode", rect, "Edit ID");
+        UILayout.SetTopRightRect((RectTransform)mode.transform, 0, 20, 77, 32);
+
+        Assign(row, "label", label);
+        Assign(row, "dropdown", dropdown);
+        Assign(row, "input", input);
+        Assign(row, "multiline", multiline);
+        Assign(row, "mode", mode);
+        Assign(row, "layout", layout);
+        rect.gameObject.SetActive(false);
+        return row;
+    }
+
+    /// <summary>
+    /// Creates one responsive scrolling column with fixed-height authored controls.
+    /// </summary>
+    /// <param name="name">The column's object name.</param>
+    /// <param name="parent">The surrounding pane.</param>
+    /// <param name="spacing">The gap between rows in editor units.</param>
+    /// <returns>The scroll layout.</returns>
+    private static ScrollAreaLayout List(string name, Transform parent, int spacing)
+    {
+        ScrollAreaLayout scroll = Scroll(name, parent, 12, 8);
+        VerticalLayoutGroup layout =
+            scroll.ScrollArea.ContentRoot.gameObject.AddComponent<VerticalLayoutGroup>();
         layout.spacing = spacing;
+        layout.padding = new RectOffset(1, 1, 1, 2);
         layout.childControlWidth = layout.childControlHeight = true;
         layout.childForceExpandWidth = true;
         layout.childForceExpandHeight = false;
-        return root;
+        return scroll;
     }
 
     /// <summary>
-    /// Adds an accent section heading to the stacked content.
+    /// Stretches a control horizontally at a fixed offset from the top.
     /// </summary>
-    /// <param name="content">The vertical content container.</param>
-    /// <param name="text">The heading caption.</param>
-    private static void Section(RectTransform content, string text)
+    /// <param name="rect">The control rectangle.</param>
+    /// <param name="top">The top inset.</param>
+    /// <param name="height">The reserved height.</param>
+    /// <param name="left">The left inset.</param>
+    /// <param name="right">The right inset.</param>
+    private static void Top(
+        RectTransform rect,
+        float top,
+        float height,
+        float left = 0,
+        float right = 0
+    )
     {
-        TextMeshProUGUI header = Label(text, content, text, 13);
-        header.color = new Color32(218, 178, 111, 255);
-        BindColor(header, ContentEditorColorRole.Accent);
-        Height(header.rectTransform, 24);
+        rect.anchorMin = Vector2.up;
+        rect.anchorMax = Vector2.one;
+        rect.pivot = new Vector2(0.5f, 1);
+        rect.offsetMin = new Vector2(left, -top - height);
+        rect.offsetMax = new Vector2(-right, -top);
     }
 
     /// <summary>
-    /// Gives a stacked child an explicit preferred height for the layout group.
+    /// Places a command at the right edge of a variable height flow row.
     /// </summary>
-    /// <param name="rect">The child rectangle.</param>
-    /// <param name="height">The preferred height, or zero to size from nested content.</param>
-    private static void Height(RectTransform rect, int height)
+    /// <param name="rect">The command button rectangle.</param>
+    /// <param name="right">The right inset.</param>
+    /// <param name="width">The button width.</param>
+    private static void CenterRight(RectTransform rect, float right, float width)
     {
-        LayoutElement element = rect.gameObject.AddComponent<LayoutElement>();
-        if (height > 0)
-        {
-            element.preferredHeight = height;
-            element.minHeight = height;
-        }
+        rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(1, 0.5f);
+        rect.anchoredPosition = new Vector2(-right, 0);
+        rect.sizeDelta = new Vector2(width, 27);
     }
 }

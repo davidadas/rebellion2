@@ -162,6 +162,24 @@ public sealed class TextInputHistory : MonoBehaviour
     }
 
     /// <summary>
+    /// Records one authoring operation supplied by a companion editor.
+    /// </summary>
+    /// <param name="text">The complete replacement text.</param>
+    public void Replace(string text)
+    {
+        BindControls();
+        if (text == input.text)
+            return;
+        undo.Push(Capture());
+        redo.Clear();
+        input.SetTextWithoutNotify(text);
+        current = Capture();
+        lastDelta = 0;
+        lastWordEdit = false;
+        input.onValueChanged.Invoke(text);
+    }
+
+    /// <summary>
     /// Restores the preceding text change without altering unrelated document edits.
     /// </summary>
     /// <returns>Whether a text change was undone.</returns>
