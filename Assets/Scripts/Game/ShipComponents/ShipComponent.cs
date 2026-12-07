@@ -78,12 +78,6 @@ namespace Rebellion.Game.ShipComponents
         /// </summary>
         /// <returns>The copied component.</returns>
         public abstract ShipComponent CreateCopy();
-
-        /// <summary>
-        /// Copies the component for a calculation that only modifies its health.
-        /// </summary>
-        /// <returns>The component with independent condition and shared authored details.</returns>
-        internal ShipComponent CopyForDamage() => (ShipComponent)MemberwiseClone();
     }
 
     /// <summary>

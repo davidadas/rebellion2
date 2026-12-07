@@ -17,18 +17,29 @@ namespace Rebellion.Gameplay
         private const int _driveSystem = (int)TacticalShipSystem.Hyperdrive;
         private readonly List<ShipComponent>[] _parts = new List<ShipComponent>[_driveSystem + 1];
         private readonly int[] _levels = new int[_driveSystem];
-        private readonly List<(ShipComponent Installed, ShipComponent State)> _captured;
+        private readonly ShipComponentCollection _detachedParts;
+        private Dictionary<ShipComponent, double?> _changedHealth;
 
         /// <summary>
         /// Checks whether any installed drive remains operational.
         /// </summary>
-        internal bool HasWorkingDrive =>
-            _parts[_driveSystem]?.Exists(part => part.IsOperational) == true;
+        internal bool HasWorkingDrive
+        {
+            get
+            {
+                if (_parts[_driveSystem] is not { } drives)
+                    return false;
+                foreach (ShipComponent drive in drives)
+                    if ((GetHealth(drive) ?? drive.Health) > 0)
+                        return true;
+                return false;
+            }
+        }
 
         /// <summary>
         /// Checks whether the detached encounter left any of its tracked parts damaged.
         /// </summary>
-        internal bool HasDamage => _captured.Exists(part => part.State.NeedsRepair);
+        internal bool HasDamage => _changedHealth is { Count: > 0 };
 
         /// <summary>
         /// Binds the installed parts in order, with detached health for an automatic encounter.
@@ -40,7 +51,7 @@ namespace Rebellion.Gameplay
             if (detached)
             {
                 components.AssignMissingComponentIDs();
-                _captured = new();
+                _detachedParts = components;
             }
 
             // A component already disabled when battle starts is excluded from the initial ratings.
@@ -63,13 +74,7 @@ namespace Rebellion.Gameplay
                 if (system < _driveSystem && operational[system] && !part.IsOperational)
                     continue;
 
-                ShipComponent state = part;
-                if (detached)
-                {
-                    state = part.CopyForDamage();
-                    _captured.Add((part, state));
-                }
-                (_parts[system] ??= new()).Add(state);
+                (_parts[system] ??= new()).Add(part);
             }
 
             for (int system = 0; system < _levels.Length; system++)
@@ -93,8 +98,13 @@ namespace Rebellion.Gameplay
             List<ShipComponent> parts = _parts[index];
             if (index == _driveSystem)
             {
-                if (parts?.Find(part => part.IsOperational) is { } drive)
-                    drive.CurrentHealth = 0;
+                if (parts != null)
+                    foreach (ShipComponent drive in parts)
+                        if ((GetHealth(drive) ?? drive.Health) > 0)
+                        {
+                            SetHealth(drive, 0);
+                            break;
+                        }
                 return;
             }
 
@@ -116,20 +126,22 @@ namespace Rebellion.Gameplay
         /// <returns>The changed component health, or null when every part retained its condition.</returns>
         internal ComponentDamageResult[] CaptureChanges()
         {
-            List<ComponentDamageResult> changes = null;
-            foreach ((ShipComponent installed, ShipComponent state) in _captured)
+            if (!HasDamage)
+                return null;
+
+            ComponentDamageResult[] changes = new ComponentDamageResult[_changedHealth.Count];
+            int index = 0;
+            foreach (ShipComponent part in _detachedParts.EnumerateComponents())
             {
-                if (state.CurrentHealth == installed.CurrentHealth)
+                if (!_changedHealth.TryGetValue(part, out double? health))
                     continue;
-                (changes ??= new()).Add(
-                    new()
-                    {
-                        ComponentID = installed.ComponentID,
-                        CurrentHealth = state.CurrentHealth ?? state.Health,
-                    }
-                );
+                changes[index++] = new()
+                {
+                    ComponentID = part.ComponentID,
+                    CurrentHealth = health ?? part.Health,
+                };
             }
-            return changes?.ToArray();
+            return changes;
         }
 
         /// <summary>
@@ -167,7 +179,7 @@ namespace Rebellion.Gameplay
                     )
                 )
                 {
-                    ChangeHealth(part, repairAmount);
+                    damage.ChangeHealth(part, repairAmount);
                     break;
                 }
             }
@@ -202,13 +214,13 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="parts">The parts supplying that system.</param>
         /// <returns>The number of damage levels represented by their condition.</returns>
-        private static int GetLevel(List<ShipComponent> parts)
+        private int GetLevel(List<ShipComponent> parts)
         {
             if (parts is not { Count: > 0 })
                 return 0;
             double loss = 0;
             foreach (ShipComponent part in parts)
-                loss += 1 - (part.CurrentHealth ?? part.Health) / part.Health;
+                loss += 1 - (GetHealth(part) ?? part.Health) / part.Health;
             return Math.Clamp(
                 (int)Math.Round(loss * _maximumLevel / parts.Count),
                 0,
@@ -221,7 +233,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="parts">The parts supplying the system.</param>
         /// <param name="fraction">The change as a fraction of each part's full health.</param>
-        private static void ChangeHealth(List<ShipComponent> parts, double fraction)
+        private void ChangeHealth(List<ShipComponent> parts, double fraction)
         {
             foreach (ShipComponent part in parts)
                 ChangeHealth(part, part.Health * fraction);
@@ -232,14 +244,35 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="part">The affected part.</param>
         /// <param name="change">The signed health change.</param>
-        private static void ChangeHealth(ShipComponent part, double change)
+        private void ChangeHealth(ShipComponent part, double change)
         {
-            double health = Math.Clamp(
-                (part.CurrentHealth ?? part.Health) + change,
-                0,
-                part.Health
-            );
-            part.CurrentHealth = health == part.Health ? null : health;
+            double health = Math.Clamp((GetHealth(part) ?? part.Health) + change, 0, part.Health);
+            SetHealth(part, health == part.Health ? null : health);
+        }
+
+        /// <summary>
+        /// Reads the simulated condition of an installed part.
+        /// </summary>
+        /// <param name="part">The installed component.</param>
+        /// <returns>The current condition, or null for full health.</returns>
+        private double? GetHealth(ShipComponent part) =>
+            _changedHealth != null && _changedHealth.TryGetValue(part, out double? health)
+                ? health
+                : part.CurrentHealth;
+
+        /// <summary>
+        /// Applies repairs directly and records only changed health during automatic battles.
+        /// </summary>
+        /// <param name="part">The installed component.</param>
+        /// <param name="health">The current condition, or null for full health.</param>
+        private void SetHealth(ShipComponent part, double? health)
+        {
+            if (_detachedParts == null)
+                part.CurrentHealth = health;
+            else if (part.CurrentHealth == health)
+                _changedHealth?.Remove(part);
+            else
+                (_changedHealth ??= new())[part] = health;
         }
 
         /// <summary>

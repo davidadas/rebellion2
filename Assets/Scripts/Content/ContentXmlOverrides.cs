@@ -115,6 +115,7 @@ public static class ContentXmlOverrides
         XElement source = XElement.Parse(overlay);
         if (target.Name != source.Name)
             throw new InvalidDataException("A setting override must keep its inherited root name.");
+        ValidateShipOverrides(target);
         if (IsEmpty(overlay))
             return defaults;
         ValidateShipOverrides(source);

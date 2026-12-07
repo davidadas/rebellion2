@@ -734,7 +734,7 @@ namespace Rebellion.Gameplay
                 fleets.Any(fleet =>
                     fleet.IsInCombat
                     || !fleet.HasOperationalCapitalShips()
-                    || !fleetsAreMoving && !CanTravelBetweenPlanets(fleet)
+                    || !fleetsAreMoving && !CanStartTravel(fleet, destinations[0])
                     || fleet.HasWaypoints()
                     || fleet.Movement != null != fleetsAreMoving
                     || fleet.GetParentOfType<Planet>() == null
@@ -1282,8 +1282,7 @@ namespace Rebellion.Gameplay
                 Fleet fleet => fleet
                     .GetOperationalCapitalShips()
                     .Any(ship =>
-                        (ship.MaxHullStrength <= 0 || ship.CurrentHullStrength > 0)
-                        && ship.GetOperationalHyperdrive() > 0
+                        ship.CurrentHullStrength > 0 && ship.GetOperationalHyperdrive() > 0
                     ),
                 _ => unit != null,
             };
@@ -1295,12 +1294,33 @@ namespace Rebellion.Gameplay
         /// <param name="unit">The unit receiving the move.</param>
         /// <param name="destination">The requested destination planet.</param>
         /// <returns>True when the move can start.</returns>
-        internal static bool CanStartTravel(IMovable unit, Planet destination) =>
-            unit is not (CapitalShip or Fleet)
-            || unit.GetParentOfType<Planet>() == destination
-            || IsManufacturingDestinationChange(unit)
-            || unit.GetTransitMovement() != null
-            || CanTravelBetweenPlanets(unit);
+        internal static bool CanStartTravel(IMovable unit, Planet destination)
+        {
+            if (
+                unit is not (CapitalShip or Fleet)
+                || unit.GetParentOfType<Planet>() == destination
+                || IsManufacturingDestinationChange(unit)
+                || unit.GetTransitMovement() != null
+            )
+                return true;
+
+            if (unit is CapitalShip ship)
+                return !HasDisabledDrives(ship);
+
+            bool hasShips = false;
+            foreach (CapitalShip member in ((Fleet)unit).GetOperationalCapitalShips())
+            {
+                hasShips = true;
+                if (!HasDisabledDrives(member))
+                    return true;
+            }
+            return !hasShips;
+
+            // Ships designed without a drive rating retain the strategic travel fallback.
+            static bool HasDisabledDrives(CapitalShip ship) =>
+                ship.GetOperationalHyperdrive() == 0
+                && ship.Components.Items.Exists(part => part is Hyperdrive { Rating: > 0 });
+        }
 
         /// <summary>
         /// Finds all safe carriers and planets controlled by the unit's movement owner, ordered

@@ -115,13 +115,11 @@ namespace Rebellion.Tests.Content
                     + settings
                     + "</Bank></Banks></Hardpoint></Hardpoints></Components></CapitalShip>"
             );
-            Assert.That(
-                () => TestGameData.Create(capitalShips: new[] { ship }),
-                Throws
-                    .TypeOf<InvalidDataException>()
-                    .With.Message.Contains("bank 'main'")
-                    .And.Contains(field)
+            InvalidDataException error = Assert.Throws<InvalidDataException>(() =>
+                TestGameData.Create(capitalShips: new[] { ship })
             );
+            StringAssert.Contains("bank 'main'", error.Message);
+            StringAssert.Contains(field, error.Message);
         }
 
         [Test]
