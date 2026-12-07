@@ -677,9 +677,9 @@ namespace Rebellion.Game.Combat
                         );
 
                     foreach (string fighterID in bay.LaunchQueue)
-                        RegisterFighter(fighterID);
+                        RegisterFighter(fighterID, ship);
                     foreach (string fighterID in bay.Recovered)
-                        RegisterFighter(fighterID);
+                        RegisterFighter(fighterID, ship);
                     foreach (RecoveryState recovery in bay.Recoveries)
                     {
                         if (!recoveryIDs.Add(recovery.FighterID))
@@ -691,16 +691,20 @@ namespace Rebellion.Game.Combat
                         if (
                             recovery.HoldsReservation || !bay.Recovered.Contains(recovery.FighterID)
                         )
-                            RegisterFighter(recovery.FighterID);
+                            RegisterFighter(recovery.FighterID, ship);
                     }
                 }
             }
 
-            void RegisterFighter(string fighterID)
+            void RegisterFighter(string fighterID, CapitalShip ship)
             {
-                if (GetCombatant(fighterID)?.Unit is not Starfighter)
+                if (GetCombatant(fighterID)?.Unit is not Starfighter fighter)
                     throw new InvalidDataException(
                         $"Saved bay state refers to unknown fighter '{fighterID}'."
+                    );
+                if (fighter.OwnerInstanceID != ship.OwnerInstanceID)
+                    throw new InvalidDataException(
+                        $"Saved bay state assigns fighter '{fighterID}' to carrier '{ship.InstanceID}' of another faction."
                     );
                 if (!fighterIDs.Add(fighterID))
                     throw new InvalidDataException(

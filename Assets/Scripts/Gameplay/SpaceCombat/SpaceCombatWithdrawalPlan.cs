@@ -195,7 +195,7 @@ namespace Rebellion.Gameplay
         )
         {
             List<CapitalShip> mobileShips = (eligibleShips ?? Array.Empty<CapitalShip>())
-                .Where(ship => ship.Hyperdrive > 0)
+                .Where(ship => MovementQueries.CanTravelBetweenPlanets(ship))
                 .ToList();
             List<Fleet> mobileFleets = (fleets ?? Array.Empty<Fleet>())
                 .Where(fleet =>

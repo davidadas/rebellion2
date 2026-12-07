@@ -853,12 +853,14 @@ namespace Rebellion.Gameplay
         /// Returns whether a resolved tactical unit sustained damage.
         /// </summary>
         /// <param name="unit">The resolved tactical unit.</param>
-        /// <returns>True when the unit lost hull or squadron strength.</returns>
+        /// <returns>True when the unit has hull, component, or squadron damage.</returns>
         private static bool IsDamaged(TacticalUnit unit)
         {
             return unit switch
             {
-                CapitalShipState ship => ship.CurrentHull < ship.Ship.MaxHullStrength,
+                CapitalShipState ship => ship.CurrentHull < ship.Ship.MaxHullStrength
+                    || ship.ComponentDamage.HasDamage
+                    || ship.Ship.HasDamagedComponents,
                 StarfighterState fighter => fighter.CurrentSquadronSize
                     < fighter.InitialSquadronSize,
                 _ => false,

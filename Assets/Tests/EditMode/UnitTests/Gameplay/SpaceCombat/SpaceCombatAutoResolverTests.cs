@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
 using Rebellion.Game;
+using Rebellion.Game.Messages;
 using Rebellion.Game.Results;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
@@ -61,6 +62,30 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(75, change.CurrentHealth);
             Assert.IsNull(mountUnderFire.CurrentHealth);
             Assert.AreEqual(75, tractor.CurrentHealth);
+        }
+
+        [Test]
+        public void Resolve_ShieldGeneratorDamageWithFullHull_MarksReportUnitDamaged()
+        {
+            CapitalShip attacker = CreateShip("attacker", 100, 100);
+            attacker.WeaponRecharge = 20;
+            CapitalShip target = CreatePassiveTarget("target", 1000);
+            target.MaxShieldStrength = 100;
+
+            SpaceCombatResult result = ResolveSingleStep(
+                CreateConfig(),
+                new[] { attacker },
+                Array.Empty<Starfighter>(),
+                new[] { target },
+                Array.Empty<Starfighter>(),
+                random: new FixedCombatRNG(0)
+            );
+
+            ShipDamageResult damage = result.ShipDamage.Single(item => item.Ship == target);
+            Assert.AreEqual(damage.HullBefore, damage.HullAfter);
+            Assert.IsNotEmpty(damage.ComponentDamage);
+            CombatReport report = CombatReport.Capture(result, null, null, null);
+            Assert.IsTrue(report.DefendingUnits.Single().Damaged);
         }
 
         [TestCase(false, 0, false)]

@@ -68,6 +68,144 @@ namespace Rebellion.Tests.Content
             );
         }
 
+        [TestCase(false, 1)]
+        [TestCase(false, 2)]
+        [TestCase(true, 1)]
+        [TestCase(true, 2)]
+        public void Update_AddedHardpoint_PreservesInheritedRatingsAndOrder(bool grouped, int index)
+        {
+            const string baseline =
+                "<CapitalShip><TypeID>ship</TypeID><Components><Hardpoints>"
+                + "<Hardpoint ComponentID='aft'><Health>7</Health></Hardpoint>"
+                + "<HardpointGroup GroupID='aft'><Hardpoint ComponentID='a'><Health>8</Health></Hardpoint>"
+                + "<Hardpoint ComponentID='b'><Health>9</Health></Hardpoint></HardpointGroup>"
+                + "</Hardpoints></Components></CapitalShip>";
+            XElement edited = XElement.Parse(baseline);
+            string collectionName = grouped ? "HardpointGroup" : "Hardpoints";
+            XElement collection = edited.Descendants(collectionName).Single();
+            XElement added = XElement.Parse(
+                "<Hardpoint ComponentID='extra'><Health>11</Health></Hardpoint>"
+            );
+            if (index == collection.Elements().Count())
+                collection.Add(added);
+            else
+                collection.Elements().ElementAt(index).AddBeforeSelf(added);
+
+            string overlay = ContentXmlOverrides.Update(baseline, edited.ToString(), null);
+            XElement patched = XElement.Parse(baseline);
+            patched.Descendants("Health").First().SetValue(19);
+            XElement merged = XElement.Parse(
+                ContentXmlOverrides.Merge(patched.ToString(), overlay)
+            );
+
+            Assert.That(
+                XElement.Parse(overlay).Descendants("Health").Select(value => (int)value),
+                Is.EqualTo(new[] { 11 })
+            );
+            Assert.That(
+                merged
+                    .Descendants("Hardpoint")
+                    .Select(mount => (string)mount.Attribute("ComponentID")),
+                Is.EqualTo(
+                    edited
+                        .Descendants("Hardpoint")
+                        .Select(mount => (string)mount.Attribute("ComponentID"))
+                )
+            );
+            Assert.That((int)merged.Descendants("Health").First(), Is.EqualTo(19));
+        }
+
+        [TestCase("DockingPort")]
+        [TestCase("GravityWellGenerator")]
+        public void Update_UnnamedPart_UsesItsElementNameAndKeepsNamedSiblings(string kind)
+        {
+            string baseline =
+                "<CapitalShip><TypeID>ship</TypeID><Components>"
+                + $"<{kind} ComponentID='other'><Health>50</Health></{kind}>"
+                + $"<{kind}><Health>10</Health></{kind}>"
+                + "</Components></CapitalShip>";
+            XElement edited = XElement.Parse(baseline);
+            XElement unnamed = edited.Descendants(kind).Last();
+            unnamed.Element("Health").SetValue(30);
+            unnamed.Add(new XElement("Targetable", true));
+
+            string overlay = ContentXmlOverrides.Update(baseline, edited.ToString(), null);
+            XElement part = XElement.Parse(overlay).Descendants(kind).Single();
+            Assert.That(part.Attribute("ComponentID"), Is.Null);
+            XElement merged = XElement.Parse(ContentXmlOverrides.Merge(baseline, overlay));
+            Assert.That(
+                merged.Descendants("Health").Select(value => (int)value),
+                Is.EqualTo(new[] { 50, 30 })
+            );
+            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(merged.ToString());
+            Assert.DoesNotThrow(() => TestGameData.Create(capitalShips: new[] { ship }));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Update_NamedDockingPortMove_TransfersTheExistingPort(bool dockInBay)
+        {
+            XElement baseline = XElement.Parse(
+                "<CapitalShip><TypeID>ship</TypeID><Components>"
+                    + "<StarfighterBay ComponentID='bay'><DockingPorts/></StarfighterBay>"
+                    + "</Components></CapitalShip>"
+            );
+            XElement edited = new(baseline);
+            const string port = "<DockingPort ComponentID='port'><Health>20</Health></DockingPort>";
+            baseline
+                .Descendants(dockInBay ? "Components" : "DockingPorts")
+                .Single()
+                .Add(XElement.Parse(port));
+            edited
+                .Descendants(dockInBay ? "DockingPorts" : "Components")
+                .Single()
+                .Add(XElement.Parse(port));
+
+            string overlay = ContentXmlOverrides.Update(
+                baseline.ToString(),
+                edited.ToString(),
+                null
+            );
+            XElement merged = XElement.Parse(
+                ContentXmlOverrides.Merge(baseline.ToString(), overlay)
+            );
+            XElement transferred = merged.Descendants("DockingPort").Single();
+            Assert.AreEqual(
+                dockInBay ? "DockingPorts" : "Components",
+                transferred.Parent.Name.LocalName
+            );
+            Assert.AreEqual("20", transferred.Element("Health")?.Value);
+            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(merged.ToString());
+            Assert.DoesNotThrow(() => TestGameData.Create(capitalShips: new[] { ship }));
+        }
+
+        [TestCase(
+            "<Hardpoints><HardpointGroup GroupID='aft'/><HardpointGroup GroupID='aft'/></Hardpoints>",
+            "GroupID 'aft'"
+        )]
+        [TestCase(
+            "<Hardpoints><Hardpoint ComponentID='turret'><Banks><Bank BankID='short'/><Bank BankID='short'/></Banks></Hardpoint></Hardpoints>",
+            "BankID 'short'"
+        )]
+        [TestCase(
+            "<DockingPort ComponentID='port'/><StarfighterBay ComponentID='bay'><DockingPorts><DockingPort ComponentID='port'/></DockingPorts></StarfighterBay>",
+            "ComponentID 'port'"
+        )]
+        public void Merge_DuplicateSelectorsInOneLayer_RejectsTheLayer(
+            string components,
+            string error
+        )
+        {
+            string overlay =
+                "<CapitalShips Inherit='true'><CapitalShip><TypeID>frigate</TypeID><Components>"
+                + components
+                + "</Components></CapitalShip></CapitalShips>";
+            Assert.That(
+                () => ContentXmlOverrides.Merge(_shipWithBanks, overlay),
+                Throws.TypeOf<InvalidDataException>().With.Message.Contains(error)
+            );
+        }
+
         [TestCase(0)]
         [TestCase(1)]
         [TestCase(2)]

@@ -111,11 +111,17 @@ namespace Rebellion.Game.ShipComponents
         }
 
         /// <summary>
-        /// Assigns keys to programmatically installed equipment as it enters an encounter.
+        /// Gives programmatically installed equipment the identities needed by combat.
         /// </summary>
         internal void AssignMissingComponentIDs()
         {
-            if (!EnumerateComponents().Any(part => string.IsNullOrWhiteSpace(part.ComponentID)))
+            if (
+                !EnumerateComponents()
+                    .Any(part =>
+                        string.IsNullOrWhiteSpace(part.ComponentID)
+                        && ShipComponent.RequiresComponentID(part.GetType())
+                    )
+            )
                 return;
 
             ShipComponent[] parts = EnumerateComponents().ToArray();
@@ -123,8 +129,14 @@ namespace Rebellion.Game.ShipComponents
                 .Select(part => part.ComponentID)
                 .ToHashSet(StringComparer.Ordinal);
             for (int index = 0; index < parts.Length; index++)
-                if (string.IsNullOrWhiteSpace(parts[index].ComponentID))
-                    parts[index].ComponentID = ReserveID(usedIDs, "component", index + 1);
+            {
+                ShipComponent part = parts[index];
+                if (
+                    string.IsNullOrWhiteSpace(part.ComponentID)
+                    && ShipComponent.RequiresComponentID(part.GetType())
+                )
+                    part.ComponentID = ReserveID(usedIDs, "component", index + 1);
+            }
         }
 
         /// <summary>

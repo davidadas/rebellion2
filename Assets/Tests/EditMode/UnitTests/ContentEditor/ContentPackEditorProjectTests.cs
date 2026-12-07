@@ -101,6 +101,66 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
+        public void SetDocumentText_IndependentMountAdditions_ComposeWithUpdatedBaseShip()
+        {
+            const string path = "Data/capital-ships.xml";
+            const string baseline =
+                "<CapitalShips><CapitalShip><TypeID>SHIP</TypeID><Components>"
+                + "<GravityWellGenerator/><DockingPort/>"
+                + "<Hardpoints><Hardpoint ComponentID='base'><Health>7</Health></Hardpoint></Hardpoints>"
+                + "</Components></CapitalShip></CapitalShips>";
+            WriteFixtureFile(path, baseline);
+            UpdateBaseFactionDefinition(faction => faction.CapitalShipsPath = path);
+            XElement updatedBase = XElement.Parse(baseline);
+            updatedBase.Descendants("Health").Single().SetValue(19);
+            string effective = updatedBase.ToString();
+            foreach (string modID in new[] { "first-mount", "second-mount" })
+            {
+                using ContentPackEditorProject project = ContentPackEditorStorage.CreateInFolder(
+                    contentRoot,
+                    "base-pack",
+                    Path.Combine(Directory.GetParent(contentRoot).FullName, modID),
+                    modID,
+                    modID,
+                    "1.0.0",
+                    asMod: true
+                );
+                ContentPackEditorDocument document = project.Documents.Single(doc =>
+                    doc.Address == "Pack/" + path
+                );
+                XElement edited = XElement.Parse(document.Text);
+                edited
+                    .Descendants("Hardpoints")
+                    .Single()
+                    .Add(XElement.Parse("<Hardpoint><Health>11</Health></Hardpoint>"));
+                project.SetDocumentText(document, edited.ToString());
+                ContentPackEditorStorage.Save(project);
+
+                string patch = File.ReadAllText(document.TargetPath);
+                XElement mount = XElement.Parse(patch).Descendants("Hardpoint").Single();
+                Assert.That(
+                    (string)mount.Attribute("ComponentID"),
+                    Is.EqualTo(modID + "-component-1")
+                );
+                Assert.That(XElement.Parse(patch).Descendants("GravityWellGenerator"), Is.Empty);
+                Assert.That(XElement.Parse(patch).Descendants("DockingPort"), Is.Empty);
+                effective = ContentXmlOverrides.Merge(effective, patch);
+            }
+
+            XElement merged = XElement.Parse(effective);
+            Assert.That(
+                merged
+                    .Descendants("Hardpoint")
+                    .Select(mount => (string)mount.Attribute("ComponentID")),
+                Is.EqualTo(new[] { "base", "first-mount-component-1", "second-mount-component-1" })
+            );
+            Assert.That(
+                merged.Descendants("Health").Select(health => (int)health),
+                Is.EqualTo(new[] { 19, 11, 11 })
+            );
+        }
+
+        [Test]
         public void SetField_StarfighterRole_KeepsFormationOrderAcrossHistory()
         {
             WriteFixtureFile(

@@ -13,8 +13,10 @@ namespace Rebellion.Gameplay
         private static readonly int[] DamageLaneOrder = { 1, 0, 2 };
 
         private readonly GameConfig.SpaceCombatConfig _config;
-        private readonly double[][] _banks;
+        private readonly double[] _capitalTargetBank;
+        private readonly double[] _fighterTargetBank;
         private readonly bool _isStarfighter;
+        private readonly bool _hasFractionalFighterStrength;
         private readonly float _recharge;
         private readonly double _torpedoes;
         private readonly float _maximumHull;
@@ -44,41 +46,41 @@ namespace Rebellion.Gameplay
         {
             _config = config;
             _maximumHull = Math.Max(ship.MaxHullStrength, 1);
-            _banks = new double[4][];
-            for (int arc = 0; arc < _banks.Length; arc++)
+            var banks = new double[CapitalShip.WeaponArcs.Count][];
+            for (int arc = 0; arc < banks.Length; arc++)
+                banks[arc] = new double[3];
+
+            Span<double> ranges = stackalloc double[3];
+            ranges.Clear();
+            foreach (var (mount, bank) in ship.Components.EnumerateWeaponBanks())
             {
-                TacticalWeaponArc direction = CapitalShip.WeaponArcs[arc];
-                _banks[arc] = new double[]
+                int lane = bank.WeaponType switch
                 {
-                    GetWeaponCount(ship, HardpointWeaponType.LaserCannon, direction),
-                    GetWeaponCount(ship, HardpointWeaponType.IonCannon, direction),
-                    GetWeaponCount(ship, HardpointWeaponType.Turbolaser, direction),
+                    HardpointWeaponType.LaserCannon => 0,
+                    HardpointWeaponType.IonCannon => 1,
+                    HardpointWeaponType.Turbolaser => 2,
+                    _ => -1,
                 };
-                if (_banks[arc][0] > 0)
-                {
-                    HasLasers = true;
-                    MaximumActiveRange = Math.Max(
-                        MaximumActiveRange,
-                        GetWeaponRange(ship, HardpointWeaponType.LaserCannon)
-                    );
-                }
-                if (_banks[arc][1] > 0)
-                {
-                    MaximumActiveRange = Math.Max(
-                        MaximumActiveRange,
-                        GetWeaponRange(ship, HardpointWeaponType.IonCannon)
-                    );
-                }
-                if (_banks[arc][2] > 0)
-                {
-                    MaximumActiveRange = Math.Max(
-                        MaximumActiveRange,
-                        GetWeaponRange(ship, HardpointWeaponType.Turbolaser)
-                    );
-                }
-                if (_banks[arc][0] + _banks[arc][1] + _banks[arc][2] > 0)
-                    HasWeapons = true;
+                if (lane < 0)
+                    continue;
+
+                banks[(int)mount.BatteryArc][lane] += bank.VolleyDamage;
+                ranges[lane] = Math.Max(ranges[lane], bank.Range);
             }
+            foreach (double[] arc in banks)
+            {
+                HasLasers |= arc[0] > 0;
+                for (int lane = 0; lane < arc.Length; lane++)
+                {
+                    arc[lane] = Math.Max(arc[lane], 0);
+                    if (arc[lane] <= 0)
+                        continue;
+                    HasWeapons = true;
+                    MaximumActiveRange = Math.Max(MaximumActiveRange, ranges[lane]);
+                }
+            }
+            _capitalTargetBank = SelectStrongestBank(banks, targetsFighters: false);
+            _fighterTargetBank = SelectStrongestBank(banks, targetsFighters: true);
             _recharge = (float)(
                 Math.Max(ship.WeaponRecharge, 0)
                 * (double)(float)Math.Max(config.AutoResolveCapitalWeaponRechargeMultiplier, 0)
@@ -100,22 +102,47 @@ namespace Rebellion.Gameplay
             int maximumCraft = Math.Max(fighter.MaxSquadronSize, 0);
             _hullPerCraft = (float)Math.Max(config.AutoResolveFighterHullPerCraft, 1);
             _maximumHull = (float)(maximumCraft * (double)_hullPerCraft);
-            _banks = new[]
+            double laser = 0;
+            double ion = 0;
+            double torpedo = 0;
+            double laserRange = 0;
+            double ionRange = 0;
+            foreach (var (_, bank) in fighter.Components.EnumerateWeaponBanks())
+            {
+                switch (bank.WeaponType)
+                {
+                    case HardpointWeaponType.LaserCannon:
+                        laser += bank.VolleyDamage;
+                        laserRange = Math.Max(laserRange, bank.Range);
+                        break;
+                    case HardpointWeaponType.IonCannon:
+                        ion += bank.VolleyDamage;
+                        ionRange = Math.Max(ionRange, bank.Range);
+                        break;
+                    case HardpointWeaponType.TorpedoLauncher:
+                        torpedo += bank.VolleyDamage;
+                        break;
+                }
+            }
+            _hasFractionalFighterStrength = laser % 1 != 0 || ion % 1 != 0;
+            var banks = new[]
             {
                 new double[]
                 {
-                    (double)Math.Max(fighter.LaserCannon, 0) * maximumCraft,
-                    (double)Math.Max(fighter.IonCannon, 0) * maximumCraft,
+                    Math.Max(laser, 0) * maximumCraft,
+                    Math.Max(ion, 0) * maximumCraft,
                     0,
                 },
             };
-            HasLasers = _banks[0][0] > 0;
-            HasWeapons = _banks[0][0] + _banks[0][1] > 0;
+            HasLasers = banks[0][0] > 0;
+            HasWeapons = banks[0][0] + banks[0][1] > 0;
             MaximumActiveRange = Math.Max(
-                HasLasers ? Math.Max(fighter.LaserRange, 0) : 0,
-                _banks[0][1] > 0 ? Math.Max(fighter.IonRange, 0) : 0
+                HasLasers ? laserRange : 0,
+                banks[0][1] > 0 ? ionRange : 0
             );
-            _torpedoes = (double)Math.Max(fighter.Torpedoes, 0) * maximumCraft;
+            _capitalTargetBank = SelectStrongestBank(banks, targetsFighters: false);
+            _fighterTargetBank = SelectStrongestBank(banks, targetsFighters: true);
+            _torpedoes = Math.Max(torpedo, 0) * maximumCraft;
             _recharge = (float)Math.Max(config.AutoResolveFighterWeaponRechargeMultiplier, 0);
         }
 
@@ -140,7 +167,7 @@ namespace Rebellion.Gameplay
             if (recharge <= 0 || hullFraction <= 0 || _maximumHull <= 0)
                 return 0;
 
-            double[] bank = SelectStrongestBank(targetsFighters);
+            double[] bank = targetsFighters ? _fighterTargetBank : _capitalTargetBank;
             if (bank == null)
                 return 0;
 
@@ -148,7 +175,10 @@ namespace Rebellion.Gameplay
             double bankSize = bank[0] + bank[1] + bank[2];
             if (_isStarfighter)
             {
-                bankSize = Math.Truncate(ScaleForHull((float)bankSize, hull));
+                bankSize = ScaleForHull((float)bankSize, hull);
+                // The original resolver scales whole weapon counts in stock squadrons.
+                if (!_hasFractionalFighterStrength)
+                    bankSize = Math.Truncate(bankSize);
             }
 
             float normalizedCount = (float)(bankSize / recharge);
@@ -209,14 +239,16 @@ namespace Rebellion.Gameplay
         /// <summary>
         /// Selects the first arc with the greatest weighted output for the target category.
         /// </summary>
+        /// <param name="banks">The captured bank strength for each arc.</param>
         /// <param name="targetsFighters">Whether the target is a squadron.</param>
         /// <returns>The selected bank, or null when no bank can damage this target category.</returns>
-        private double[] SelectStrongestBank(bool targetsFighters)
+        private double[] SelectStrongestBank(double[][] banks, bool targetsFighters)
         {
             double[] selected = null;
             float maximum = 0;
-            foreach (double[] bank in _banks)
+            for (int index = 0; index < banks.Length; index++)
             {
+                double[] bank = banks[(int)CapitalShip.WeaponArcs[index]];
                 double damage =
                     (double)GetLaneDamage(bank, 2, targetsFighters)
                     + GetLaneDamage(bank, 1, targetsFighters)
@@ -262,27 +294,5 @@ namespace Rebellion.Gameplay
         {
             return hull * value / _maximumHull;
         }
-
-        /// <summary>
-        /// Reads the number of weapons in one firing arc.
-        /// </summary>
-        /// <param name="ship">The firing ship.</param>
-        /// <param name="weapon">The weapon category.</param>
-        /// <param name="arc">The firing arc.</param>
-        /// <returns>The nonnegative weapon count.</returns>
-        private static int GetWeaponCount(
-            CapitalShip ship,
-            HardpointWeaponType weapon,
-            TacticalWeaponArc arc
-        ) => Math.Max(ship.GetWeaponStrength(weapon, arc), 0);
-
-        /// <summary>
-        /// Reads the nonnegative range of one capital-ship weapon category.
-        /// </summary>
-        /// <param name="ship">The firing ship.</param>
-        /// <param name="weapon">The weapon category.</param>
-        /// <returns>The category's configured range.</returns>
-        private static int GetWeaponRange(CapitalShip ship, HardpointWeaponType weapon) =>
-            Math.Max(ship.GetWeaponRange(weapon), 0);
     }
 }

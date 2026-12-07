@@ -417,6 +417,12 @@ namespace Rebellion.Tests.Game.Combat
             "unknown fighter"
         )]
         [TestCase("<LaunchQueue><UnitID>carrier</UnitID></LaunchQueue>", "unknown fighter")]
+        [TestCase("<LaunchQueue><UnitID>opposing</UnitID></LaunchQueue>", "another faction")]
+        [TestCase("<Recovered><UnitID>opposing</UnitID></Recovered>", "another faction")]
+        [TestCase(
+            "<Recoveries><Recovery><FighterID>opposing</FighterID></Recovery></Recoveries>",
+            "another faction"
+        )]
         public void GameRootSerialization_InvalidFighterAssignment_RejectsTheSave(
             string assignment,
             string expectedError
@@ -438,6 +444,14 @@ namespace Rebellion.Tests.Game.Combat
                 {
                     InstanceID = "docked",
                     OwnerInstanceID = "faction",
+                    CurrentSquadronSize = 1,
+                }
+            );
+            battle.AddCombatant(
+                new Starfighter
+                {
+                    InstanceID = "opposing",
+                    OwnerInstanceID = "opponent",
                     CurrentSquadronSize = 1,
                 }
             );

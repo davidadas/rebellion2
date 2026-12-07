@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -11,6 +12,9 @@ namespace Rebellion.Game.ShipComponents
     [PersistableObject]
     public abstract class ShipComponent
     {
+        /// <summary>
+        /// Identifies an individual part within the ship when addressed by combat or content.
+        /// </summary>
         [PersistableAttribute]
         public string ComponentID { get; set; }
 
@@ -41,6 +45,14 @@ namespace Rebellion.Game.ShipComponents
         /// The optional unscaled position, with positive X to starboard and positive Z forward.
         /// </summary>
         public Vector3? Position { get; set; }
+
+        /// <summary>
+        /// Determines whether the part's combat state requires an explicit identity.
+        /// </summary>
+        /// <param name="componentType">The installed component type.</param>
+        /// <returns>True when combat needs to address the part by ID.</returns>
+        public static bool RequiresComponentID(Type componentType) =>
+            componentType != typeof(DockingPort) && componentType != typeof(GravityWellGenerator);
 
         /// <summary>
         /// Copies state shared by every ship component.

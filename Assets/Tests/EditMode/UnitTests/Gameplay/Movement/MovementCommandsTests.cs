@@ -10,6 +10,7 @@ using Rebellion.Game.FogOfWar;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Missions;
 using Rebellion.Game.Results;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.SceneGraph;
@@ -22,6 +23,49 @@ namespace Rebellion.Tests.Gameplay
     [TestFixture]
     public class MovementCommandsTests
     {
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TryRequestMove_DamagedHyperdrive_RequiresBackupAndUsesItsRating(bool moveFleet)
+        {
+            (
+                GameRoot game,
+                Planet origin,
+                Planet destination,
+                _,
+                Fleet fleet,
+                MovementCommands movement
+            ) = BuildWaypointScene();
+            CapitalShip ship = fleet.GetChildren<CapitalShip>().Single();
+            ship.Hyperdrives = new[]
+            {
+                new Hyperdrive { Rating = 100, CurrentHealth = 0 },
+                new Hyperdrive { Rating = 200, CurrentHealth = 0 },
+            };
+            IMovable unit = moveFleet ? fleet : ship;
+            ISceneNode[] selection = { unit };
+            MovementQueries queries = new(game);
+
+            Assert.IsFalse(queries.TryGetTransitTicks(new[] { unit }, destination, out _));
+            CaptureWarnings(() =>
+                Assert.IsFalse(movement.TryRequestMove(selection, destination, "empire"))
+            );
+            Assert.IsNull(unit.Movement);
+            Assert.AreSame(origin, unit.GetParentOfType<Planet>());
+
+            ship.Hyperdrives[1].CurrentHealth = null;
+            Assert.IsTrue(
+                queries.TryGetTransitTicks(new[] { unit }, destination, out int backupTicks)
+            );
+            ship.Hyperdrives[0].CurrentHealth = null;
+            Assert.IsTrue(
+                queries.TryGetTransitTicks(new[] { unit }, destination, out int primaryTicks)
+            );
+            Assert.Greater(backupTicks, primaryTicks);
+            ship.Hyperdrives[0].CurrentHealth = 0;
+            Assert.IsTrue(movement.TryRequestMove(selection, destination, "empire"));
+            Assert.AreEqual(backupTicks, unit.Movement.TransitTicks);
+        }
+
         [Test]
         public void RequestMove_DeterministicPeerGames_AssignsSameMovementGroupWithoutRandomDraws()
         {

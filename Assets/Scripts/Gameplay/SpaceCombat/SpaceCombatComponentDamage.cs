@@ -26,6 +26,11 @@ namespace Rebellion.Gameplay
             _parts[_driveSystem]?.Exists(part => part.IsOperational) == true;
 
         /// <summary>
+        /// Checks whether the detached encounter left any of its tracked parts damaged.
+        /// </summary>
+        internal bool HasDamage => _captured.Exists(part => part.State.NeedsRepair);
+
+        /// <summary>
         /// Binds the installed parts in order, with detached health for an automatic encounter.
         /// </summary>
         /// <param name="components">The unit's installed components.</param>

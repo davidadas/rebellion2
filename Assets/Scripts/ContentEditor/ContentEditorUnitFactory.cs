@@ -29,11 +29,12 @@ internal static class ContentEditorUnitFactory
     }
 
     /// <summary>
-    /// Assigns ship-local identities to new parts and identical copies in an edited ship.
+    /// Assigns identities to the edited ship's addressed parts and repeated parts.
     /// </summary>
     /// <param name="ship">The complete edited ship record.</param>
+    /// <param name="modID">The owning mod's stable identity, when editing a mod.</param>
     /// <returns>True when the editor assigned any component IDs.</returns>
-    internal static bool AssignComponentIDs(XElement ship)
+    internal static bool AssignComponentIDs(XElement ship, string modID)
     {
         if (
             ship.Name.LocalName is not (nameof(CapitalShip) or nameof(Starfighter))
@@ -42,6 +43,7 @@ internal static class ContentEditorUnitFactory
             return false;
 
         Dictionary<string, XElement> identified = new(StringComparer.Ordinal);
+        HashSet<(XElement Owner, XName Kind)> unnamed = new();
         List<XElement> newParts = new();
         foreach (XElement part in components.Descendants())
         {
@@ -50,7 +52,15 @@ internal static class ContentEditorUnitFactory
                 continue;
 
             string id = (string)part.Attribute(nameof(ShipComponent.ComponentID));
-            if (!string.IsNullOrWhiteSpace(id))
+            if (string.IsNullOrWhiteSpace(id))
+            {
+                if (
+                    !ShipComponent.RequiresComponentID(type)
+                    && unnamed.Add((part.Parent, part.Name))
+                )
+                    continue;
+            }
+            else
             {
                 if (identified.TryAdd(id, part))
                     continue;
@@ -63,11 +73,12 @@ internal static class ContentEditorUnitFactory
         }
 
         HashSet<string> used = new(identified.Keys, StringComparer.Ordinal);
+        string prefix = modID == null ? "component" : modID + "-component";
         int suffix = 1;
         foreach (XElement part in newParts)
         {
             string id;
-            do id = FormattableString.Invariant($"component-{suffix++}");
+            do id = FormattableString.Invariant($"{prefix}-{suffix++}");
             while (!used.Add(id));
             part.SetAttributeValue(nameof(ShipComponent.ComponentID), id);
         }

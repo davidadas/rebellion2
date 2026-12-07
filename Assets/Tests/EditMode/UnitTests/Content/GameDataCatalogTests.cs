@@ -21,6 +21,7 @@ namespace Rebellion.Tests.Content
             "ComponentID"
         )]
         [TestCase("<SublightEngine/>", "ComponentID")]
+        [TestCase("<DockingPort/><DockingPort/>", "ComponentID")]
         [TestCase(
             "<SublightEngine ComponentID='engine'><Health>0</Health></SublightEngine>",
             "invalid health"
@@ -84,6 +85,7 @@ namespace Rebellion.Tests.Content
         }
 
         [TestCase("Min='1'")]
+        [TestCase("Min='1.0345' Max='1.037'")]
         [TestCase("Max='1'")]
         [TestCase("Min='1' Max='1'")]
         public void Create_BankCooldown_AllowsSingleBoundsAndFixedDelay(string attributes)
@@ -96,6 +98,30 @@ namespace Rebellion.Tests.Content
             );
 
             Assert.DoesNotThrow(() => TestGameData.Create(capitalShips: new[] { ship }));
+        }
+
+        [TestCase("<Projectile><Damage>NaN</Damage></Projectile>", "projectile damage")]
+        [TestCase("<Projectile><Damage>-999</Damage></Projectile>", "projectile damage")]
+        [TestCase("<Range>NaN</Range>", "Range")]
+        [TestCase("<Range>-1.5</Range>", "Range")]
+        [TestCase("<RandomCooldownSeconds Min='-1'/>", "RandomCooldownSeconds")]
+        [TestCase("<RandomCooldownSeconds Max='NaN'/>", "RandomCooldownSeconds")]
+        [TestCase("<FireIntervalSeconds>-0.5</FireIntervalSeconds>", "FireIntervalSeconds")]
+        public void Create_InvalidBankNumber_RejectsTheBank(string settings, string field)
+        {
+            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(
+                "<CapitalShip><TypeID>frigate</TypeID><Components><Hardpoints>"
+                    + "<Hardpoint ComponentID='bow'><Banks><Bank BankID='main'>"
+                    + settings
+                    + "</Bank></Banks></Hardpoint></Hardpoints></Components></CapitalShip>"
+            );
+            Assert.That(
+                () => TestGameData.Create(capitalShips: new[] { ship }),
+                Throws
+                    .TypeOf<InvalidDataException>()
+                    .With.Message.Contains("bank 'main'")
+                    .And.Contains(field)
+            );
         }
 
         [Test]

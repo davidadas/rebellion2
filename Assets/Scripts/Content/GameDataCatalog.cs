@@ -211,20 +211,33 @@ public sealed class GameDataCatalog
                     );
 
             HashSet<string> componentIDs = new(StringComparer.Ordinal);
-            foreach (ShipComponent component in components.EnumerateComponents())
-                ValidateComponent(component);
+            ValidateComponents(components.Items.Concat(components.EnumerateHardpoints()));
+            foreach (StarfighterBay bay in components.Items.OfType<StarfighterBay>())
+                if (bay.DockingPorts != null)
+                    ValidateComponents(bay.DockingPorts);
+
+            void ValidateComponents(IEnumerable<ShipComponent> parts)
+            {
+                HashSet<Type> unnamed = new();
+                foreach (ShipComponent component in parts)
+                {
+                    Type type = component.GetType();
+                    bool valid = string.IsNullOrWhiteSpace(component.ComponentID)
+                        ? !ShipComponent.RequiresComponentID(type) && unnamed.Add(type)
+                        : componentIDs.Add(component.ComponentID);
+                    if (!valid)
+                        throw new InvalidDataException(
+                            $"Ship '{typeID}' has an empty or repeated ComponentID '{component.ComponentID}' on {type.Name}."
+                        );
+                    ValidateComponent(component);
+                }
+            }
 
             void ValidateComponent(ShipComponent component)
             {
-                if (
-                    string.IsNullOrWhiteSpace(component.ComponentID)
-                    || !componentIDs.Add(component.ComponentID)
-                )
-                    throw new InvalidDataException(
-                        $"Ship '{typeID}' has an empty or repeated ComponentID '{component.ComponentID}' on {component.GetType().Name}."
-                    );
-
-                string componentName = component.ComponentID;
+                string componentName = string.IsNullOrWhiteSpace(component.ComponentID)
+                    ? component.GetType().Name
+                    : component.ComponentID;
                 if (
                     !double.IsFinite(component.Health)
                     || component.Health <= 0
@@ -318,6 +331,30 @@ public sealed class GameDataCatalog
                                         );
                             string address =
                                 $"Ship '{typeID}' hardpoint '{componentName}' bank '{bank.BankID}'";
+                            if (!double.IsFinite(bank.Range) || bank.Range < 0)
+                                throw new InvalidDataException(
+                                    $"{address} needs a finite, nonnegative Range."
+                                );
+                            if (
+                                !float.IsFinite(bank.FireIntervalSeconds)
+                                || bank.FireIntervalSeconds < 0
+                            )
+                                throw new InvalidDataException(
+                                    $"{address} needs a finite, nonnegative FireIntervalSeconds."
+                                );
+                            if (!double.IsFinite(bank.VolleyDamage) || bank.VolleyDamage < 0)
+                                throw new InvalidDataException(
+                                    $"{address} needs finite, nonnegative projectile damage."
+                                );
+                            if (
+                                bank.MinCooldownSeconds is double lower
+                                    && (!double.IsFinite(lower) || lower < 0)
+                                || bank.MaxCooldownSeconds is double upper
+                                    && (!double.IsFinite(upper) || upper < 0)
+                            )
+                                throw new InvalidDataException(
+                                    $"{address} needs finite, nonnegative RandomCooldownSeconds bounds."
+                                );
                             if (
                                 bank.RandomCooldownSeconds is { Min: double min, Max: double max }
                                 && min > max

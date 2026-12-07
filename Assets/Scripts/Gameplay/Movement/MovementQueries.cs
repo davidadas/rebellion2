@@ -412,7 +412,7 @@ namespace Rebellion.Gameplay
             if (unit is CapitalShip && destination is Planet planet)
             {
                 destinationPlanet = planet;
-                return true;
+                return CanStartTravel(unit, planet);
             }
 
             if (TryResolveAcceptedDestination(unit, destination, out ContainerNode accepted, out _))
@@ -734,6 +734,7 @@ namespace Rebellion.Gameplay
                 fleets.Any(fleet =>
                     fleet.IsInCombat
                     || !fleet.HasOperationalCapitalShips()
+                    || !fleetsAreMoving && !CanTravelBetweenPlanets(fleet)
                     || fleet.HasWaypoints()
                     || fleet.Movement != null != fleetsAreMoving
                     || fleet.GetParentOfType<Planet>() == null
@@ -1277,18 +1278,29 @@ namespace Rebellion.Gameplay
             return unit switch
             {
                 Starfighter fighter => fighter.Hyperdrive > 0,
-                CapitalShip capitalShip => capitalShip.Hyperdrive > 0,
+                CapitalShip capitalShip => capitalShip.GetOperationalHyperdrive() > 0,
                 Fleet fleet => fleet
-                    .GetChildren<CapitalShip>()
+                    .GetOperationalCapitalShips()
                     .Any(ship =>
-                        ship.ManufacturingStatus == ManufacturingStatus.Complete
-                        && ship.Movement == null
-                        && ship.CurrentHullStrength > 0
-                        && ship.Hyperdrive > 0
+                        (ship.MaxHullStrength <= 0 || ship.CurrentHullStrength > 0)
+                        && ship.GetOperationalHyperdrive() > 0
                     ),
                 _ => unit != null,
             };
         }
+
+        /// <summary>
+        /// Checks whether a ship or fleet can start a new journey under its own power.
+        /// </summary>
+        /// <param name="unit">The unit receiving the move.</param>
+        /// <param name="destination">The requested destination planet.</param>
+        /// <returns>True when the move can start.</returns>
+        internal static bool CanStartTravel(IMovable unit, Planet destination) =>
+            unit is not (CapitalShip or Fleet)
+            || unit.GetParentOfType<Planet>() == destination
+            || IsManufacturingDestinationChange(unit)
+            || unit.GetTransitMovement() != null
+            || CanTravelBetweenPlanets(unit);
 
         /// <summary>
         /// Finds all safe carriers and planets controlled by the unit's movement owner, ordered
@@ -1589,12 +1601,14 @@ namespace Rebellion.Gameplay
         /// <param name="destination">The requested destination.</param>
         /// <param name="resolvedDestination">The resolved destination when accepted.</param>
         /// <param name="rejectionReason">The reason the destination is rejected, or null when accepted.</param>
+        /// <param name="forceInterplanetaryTravel">Whether the caller supplies transportation.</param>
         /// <returns>True if the destination can receive the unit.</returns>
         internal bool TryResolveAcceptedDestination(
             IMovable unit,
             ContainerNode destination,
             out ContainerNode resolvedDestination,
-            out string rejectionReason
+            out string rejectionReason,
+            bool forceInterplanetaryTravel = false
         )
         {
             return TryResolveAcceptedDestination(
@@ -1602,7 +1616,8 @@ namespace Rebellion.Gameplay
                 destination,
                 null,
                 out resolvedDestination,
-                out rejectionReason
+                out rejectionReason,
+                forceInterplanetaryTravel
             );
         }
 
@@ -1614,13 +1629,15 @@ namespace Rebellion.Gameplay
         /// <param name="reservedChildren">The children already reserved by the movement group.</param>
         /// <param name="resolvedDestination">The resolved destination when accepted.</param>
         /// <param name="rejectionReason">The reason the destination is rejected, or null when accepted.</param>
+        /// <param name="forceInterplanetaryTravel">Whether the caller supplies transportation.</param>
         /// <returns>True when the destination can receive the unit.</returns>
         internal bool TryResolveAcceptedDestination(
             IMovable unit,
             ContainerNode destination,
             IReadOnlyDictionary<ContainerNode, List<ISceneNode>> reservedChildren,
             out ContainerNode resolvedDestination,
-            out string rejectionReason
+            out string rejectionReason,
+            bool forceInterplanetaryTravel = false
         )
         {
             rejectionReason = null;
@@ -1651,6 +1668,11 @@ namespace Rebellion.Gameplay
             }
 
             Planet destinationPlanet = RequireDestinationPlanet(resolvedDestination);
+            if (!forceInterplanetaryTravel && !CanStartTravel(unit, destinationPlanet))
+            {
+                rejectionReason = $"{unit.GetDisplayName()} has no working hyperdrive.";
+                return false;
+            }
             if (IsBlockedFromDestinationByBlockade(unit, destinationPlanet, _game))
             {
                 rejectionReason =
@@ -2074,7 +2096,7 @@ namespace Rebellion.Gameplay
                 if (completedShips.Count > 0)
                 {
                     return completedShips
-                        .Select(ship => ship.Hyperdrive)
+                        .Select(ship => ship.GetOperationalHyperdrive())
                         .Where(hyperdrive => hyperdrive > 0)
                         .DefaultIfEmpty(1)
                         .Max();
@@ -2082,7 +2104,7 @@ namespace Rebellion.Gameplay
             }
 
             if (unit is CapitalShip capitalShip)
-                return Math.Max(capitalShip.Hyperdrive, 1);
+                return Math.Max(capitalShip.GetOperationalHyperdrive(), 1);
 
             if (unit is Starfighter starfighter && starfighter.Hyperdrive > 0)
                 return starfighter.Hyperdrive;

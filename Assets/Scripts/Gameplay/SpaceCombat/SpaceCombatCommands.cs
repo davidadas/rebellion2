@@ -996,7 +996,7 @@ namespace Rebellion.Gameplay
                 .Select(unit => new CombatUnitSnapshot(unit))
                 .ToList();
             IEnumerable<ISceneNode> damagedUnits = ships
-                .Where(ship => ship.CurrentHullStrength < ship.MaxHullStrength)
+                .Where(ShipRecoveryRules.HasRepairableDamage)
                 .Cast<ISceneNode>()
                 .Concat(
                     fighters
@@ -1051,14 +1051,17 @@ namespace Rebellion.Gameplay
                 .Select(destruction => destruction.DestroyedObject)
                 .OfType<ISceneNode>()
                 .ToList();
+            IEnumerable<CapitalShip> damagedComponents = result
+                .ShipDamage.Where(damage => damage.ComponentDamage is { Length: > 0 })
+                .Select(damage => damage.Ship);
             CombatUnitSnapshot.RecordOutcomes(
                 result.AttackingUnits,
-                Enumerable.Empty<ISceneNode>(),
+                damagedComponents,
                 destroyedUnits
             );
             CombatUnitSnapshot.RecordOutcomes(
                 result.DefendingUnits,
-                Enumerable.Empty<ISceneNode>(),
+                damagedComponents,
                 destroyedUnits
             );
             return events;

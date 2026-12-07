@@ -9,6 +9,30 @@ namespace Rebellion.Tests.Gameplay
     [TestFixture]
     public class SpaceCombatDamageCalculatorTests
     {
+        [TestCase(false)]
+        [TestCase(true)]
+        public void GetDamageRate_FractionalBank_PreservesStrengthAndRange(bool isFighter)
+        {
+            CapitalShip ship = CreateShip(1, recharge: 20);
+            Starfighter fighter = CreateFighter(1);
+            if (isFighter)
+                fighter.LaserRange = 10;
+            var components = isFighter ? fighter.Components : ship.Components;
+            foreach (var (_, bank) in components.EnumerateWeaponBanks())
+            {
+                bank.Projectile.Damage = 0.75;
+                bank.Range = 1.75;
+            }
+            GameConfig.SpaceCombatConfig config = CreateConfig();
+            var calculator = isFighter
+                ? new SpaceCombatDamageCalculator(fighter, config)
+                : new SpaceCombatDamageCalculator(ship, config);
+
+            Assert.IsTrue(calculator.HasWeapons);
+            Assert.AreEqual(1.75, calculator.MaximumActiveRange);
+            Assert.Greater(calculator.GetDamageRate(0.5, false, 1, true), 0);
+        }
+
         [TestCase(10)]
         [TestCase(100)]
         [TestCase(1000)]

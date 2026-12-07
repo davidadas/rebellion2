@@ -1223,7 +1223,7 @@ public sealed class ContentPackEditorProject : IDisposable
         {
             bool assignedComponentIDs = false;
             foreach (XElement ship in candidate.Root.Elements())
-                assignedComponentIDs |= ContentEditorUnitFactory.AssignComponentIDs(ship);
+                assignedComponentIDs |= ContentEditorUnitFactory.AssignComponentIDs(ship, Mod?.ID);
             if (assignedComponentIDs)
                 text = candidate.ToString();
         }
