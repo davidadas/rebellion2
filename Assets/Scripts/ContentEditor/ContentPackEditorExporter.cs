@@ -66,6 +66,15 @@ internal static class ContentPackEditorExporter
                 ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(
                     Path.Combine(baseline.PackRootPath, ContentPackageManifest.FileName)
                 );
+            ContentFileResolver reopened = ContentPackLoader.CreatePackResolver(
+                project.ContentRootPath,
+                baselineDefinition.ID,
+                baselineDefinition.Version
+            );
+            if (!baseline.PackRootPaths.SequenceEqual(reopened.PackRootPaths))
+                throw new InvalidDataException(
+                    "This project's inherited releases differ from the selected base pack. Align the inherited releases before converting it."
+                );
             using (
                 ContentPackEditorStorage.CreateInFolder(
                     project.ContentRootPath,

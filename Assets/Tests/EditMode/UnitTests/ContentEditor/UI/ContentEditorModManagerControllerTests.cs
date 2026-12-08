@@ -55,6 +55,219 @@ namespace Rebellion.Tests.ContentEditor.UI
                 File.WriteAllText(settingsPath, previousSettings);
         }
 
+        [Test]
+        public async Task Uninstall_ActiveCatalogDefaultRelease_SelectsAnAvailableFallbackAsync()
+        {
+            string root = Path.Combine(folder, "default-removal", "Content");
+            var pack = TestPackFixture.Install(root);
+            ModPackageStore store = new(root, new ThunderstoreClient());
+            var older = await InstallSelectionFixtureAsync(
+                store,
+                pack.Definition,
+                "1.0.0",
+                "1.0.0",
+                true
+            );
+            await InstallSelectionFixtureAsync(store, pack.Definition, "2.0.0", "2.0.0", true);
+            var catalog = ContentDefinitionSerializer.Deserialize<ContentCatalogDefinition>(
+                Path.Combine(root, "catalog.xml")
+            );
+            catalog.ActivePackID = "example";
+            ContentDefinitionSerializer.Serialize(Path.Combine(root, "catalog.xml"), catalog);
+            UserSettingsManager.UpdateContentSelection(
+                root,
+                "example",
+                null,
+                Array.Empty<InstalledModContent>(),
+                true,
+                "1.0.0"
+            );
+            OpenSelectionLibrary(root, store);
+            view.ModManager.SelectPackage(older.PackageID);
+            view.ModManager.GetComponentsInChildren<Button>(true)
+                .Single(button => button.name == "uninstallButton")
+                .onClick.Invoke();
+            ClickDialog("Uninstall");
+            await WaitForIdleAsync();
+
+            var saved = UserSettingsManager.ReadContentSelection();
+            Assert.That(saved.ActivePackID, Is.EqualTo("example"));
+            Assert.That(saved.ActivePackVersion, Is.EqualTo("2.0.0"));
+            Assert.That(
+                ContentPackLoader
+                    .CreatePackResolver(root, "example", saved.GetPackVersion("example"))
+                    .PackRootPath,
+                Does.Not.Contain("retained")
+            );
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task RecoverMissingPack_RecordedReleaseChangesAfterCatalogRead_FallsBackToSourceSelectionAsync(
+            bool automatic
+        )
+        {
+            var (store, _) = await OpenDownloadFixtureAsync();
+            ClickInstall();
+            await WaitForIdleAsync();
+            string root = Path.Combine(folder, "downloads", "Content");
+            bool changed = false;
+            controller.OperationChanged += (_, _, busy) =>
+            {
+                if (busy || changed)
+                    return;
+                changed = true;
+                var registry = ContentInstallationRegistry.Read(root);
+                registry.Packages.Single().Version = "2.0.0";
+                registry.Write(root);
+            };
+
+            controller.RecoverMissingPack(
+                new ContentPackNotFoundException("duplicate", "0.9.0", "Fixture"),
+                automatic: automatic
+            );
+            await WaitForIdleAsync();
+
+            var dialog = view.GetComponentsInChildren<ActionDialogView>(true)
+                .Single(item => item.name == "Confirmation");
+            Assert.That(
+                dialog.GetComponentsInChildren<TMP_Text>().Select(item => item.text),
+                Does.Contain("Find required pack")
+            );
+        }
+
+        [TestCase(null)]
+        [TestCase("")]
+        public async Task Install_RememberedMissingModHasNoVersion_FillsItsVersionAfterRepairAsync(
+            string version
+        )
+        {
+            var (store, transport) = await OpenDownloadFixtureAsync();
+            string archive = GetCachedArchivePath(store, "Fixture-Duplicate", "1.0.0");
+            File.Delete(archive);
+            using (var zip = ZipFile.Open(archive, ZipArchiveMode.Create))
+            {
+                using (var manifest = new StreamWriter(zip.CreateEntry("manifest.json").Open()))
+                    manifest.Write("{\"name\":\"Duplicate\",\"version_number\":\"1.0.0\"}");
+                using var definition = new StreamWriter(zip.CreateEntry("pack.xml").Open());
+                definition.Write(
+                    "<ContentPackage Type=\"Mod\"><ID>missing</ID><DisplayName>Missing</DisplayName><Version>1.0.0</Version><BasePackID>editor-fixture</BasePackID><BasePackVersion>1.0.0</BasePackVersion></ContentPackage>"
+                );
+            }
+            transport.Archive = File.ReadAllBytes(archive);
+            transport.Packages.Single().Latest.file_size = transport.Archive.Length;
+            File.Delete(archive);
+            File.WriteAllText(
+                store.Catalog.CachePath,
+                "[" + UnityEngine.JsonUtility.ToJson(transport.Packages.Single()) + "]"
+            );
+            controller.Show(false, refresh: false);
+            var selection = new UserContentSettings { ActivePackID = "editor-fixture" };
+            selection.SetModLoadOrder(
+                "editor-fixture",
+                new[] { "missing" },
+                version == null ? null : new[] { version }
+            );
+            File.WriteAllText(
+                settingsPath,
+                UnityEngine.JsonUtility.ToJson(new global::UserSettings { Content = selection })
+            );
+
+            ClickInstall();
+            await WaitForIdleAsync();
+
+            Assert.That(store.GetInstalled().Single().Content.Single().ID, Is.EqualTo("missing"));
+            var saved = UserSettingsManager.ReadContentSelection();
+            Assert.That(saved.GetModLoadOrder("editor-fixture"), Is.EqualTo(new[] { "missing" }));
+            Assert.That(saved.GetModVersions("editor-fixture"), Is.EqualTo(new[] { "1.0.0" }));
+        }
+
+        [Test]
+        public async Task RecoverMissingPack_QuickInstallRequested_OpensReleaseDetailsWithoutDownloadingAsync()
+        {
+            var (store, transport) = await OpenDownloadFixtureAsync();
+            controller.RecoverMissingPack(
+                new ContentPackNotFoundException("duplicate", "0.9.0", "Fixture")
+            );
+            await WaitForIdleAsync();
+            ClickDialog("Find required pack");
+            var card = view
+                .ModManager.GetComponentsInChildren<ContentEditorModCardView>()
+                .Single(item => item.Entry.ID == "Fixture-Duplicate");
+
+            card.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "PrimaryAction")
+                .onClick.Invoke();
+            await WaitForIdleAsync();
+
+            Assert.That(store.GetInstalled(), Is.Empty);
+            Assert.That(transport.Downloads, Is.Empty);
+            Assert.That(
+                view.ModManager.GetComponentsInChildren<UnityEngine.Transform>(true)
+                    .Single(item => item.name == "PackageDetailsOverlay")
+                    .gameObject.activeSelf,
+                Is.True
+            );
+        }
+
+        [TestCase("null")]
+        [TestCase("{broken")]
+        public async Task RecoverMissingPack_UnreadableSettings_OffersSettingsCorrectionInsteadOfAnotherReleaseAsync(
+            string invalid
+        )
+        {
+            var (store, _) = await OpenDownloadFixtureAsync();
+            controller.RecoverMissingPack(
+                new ContentPackNotFoundException("duplicate", "0.9.0", "Fixture")
+            );
+            await WaitForIdleAsync();
+            ClickDialog("Find required pack");
+            string action = null;
+            view.ModManager.FailureRequested += (_, label, _, _) => action = label;
+            File.WriteAllText(settingsPath, invalid);
+
+            view.ModManager.GetComponentsInChildren<Button>(true)
+                .Single(button => button.name == "installButton")
+                .onClick.Invoke();
+            await WaitForIdleAsync();
+
+            Assert.That(action, Is.EqualTo("Open settings folder"));
+            Assert.That(store.GetInstalled(), Is.Empty);
+            Assert.That(File.ReadAllText(settingsPath), Is.EqualTo(invalid));
+        }
+
+        [Test]
+        public async Task RecoverMissingPack_AdultListingHidden_LeavesTheFocusedBrowserConsistentAsync()
+        {
+            var (store, transport) = await OpenDownloadFixtureAsync();
+            transport.Packages.Single().has_nsfw_content = true;
+            File.WriteAllText(
+                store.Catalog.CachePath,
+                "[" + UnityEngine.JsonUtility.ToJson(transport.Packages.Single()) + "]"
+            );
+            controller.Show(false, refresh: false);
+
+            controller.RecoverMissingPack(
+                new ContentPackNotFoundException("duplicate", "0.9.0", "Fixture")
+            );
+            await WaitForIdleAsync();
+            ClickDialog("Find required pack");
+
+            Assert.That(view.ModManager.Filters.Read().ShowNsfw, Is.False);
+            Assert.That(
+                view.ModManager.GetComponentsInChildren<ContentEditorModCardView>()
+                    .Where(card => card.gameObject.activeInHierarchy)
+                    .Select(card => card.Entry.ID),
+                Does.Not.Contain("Fixture-Duplicate")
+            );
+            Assert.That(
+                view.ModManager.GetComponentsInChildren<UnityEngine.Transform>(true)
+                    .Single(item => item.name == "PackageDetailsOverlay")
+                    .gameObject.activeSelf,
+                Is.False
+            );
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void Show_DefaultPackRetained_ShowsTheSelectedRelease(bool managed)

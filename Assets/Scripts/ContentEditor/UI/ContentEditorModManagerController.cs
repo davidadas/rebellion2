@@ -739,7 +739,6 @@ internal sealed class ContentEditorModManagerController : IDisposable
         recovery.Run(
             async token =>
             {
-                UserSettingsManager.PreserveContentSelection(contentRoot);
                 await InstallWithCatalogRefreshAsync(
                     next =>
                         store.InstallAsync(
@@ -828,7 +827,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
     }
 
     /// <summary>
-    /// Refreshes missing distribution references once before reporting an actionable installation failure.
+    /// Preserves selections around installation and refreshes missing distribution references once.
     /// </summary>
     /// <param name="install">The transactional install or import to attempt.</param>
     /// <param name="token">The operation's cancellation lifetime.</param>
@@ -838,6 +837,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
         CancellationToken token
     )
     {
+        UserSettingsManager.PreserveContentSelection(contentRoot);
         try
         {
             await install(token);
@@ -849,6 +849,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
             catalog = store.GetAvailablePackages().ToArray();
             await install(token);
         }
+        UserSettingsManager.PreserveContentSelection(contentRoot);
     }
 
     /// <summary>
@@ -859,6 +860,11 @@ internal sealed class ContentEditorModManagerController : IDisposable
     {
         if (IsBusy || disposed)
             return;
+        if (recovery.Requirement != null)
+        {
+            view.SelectPackage(id);
+            return;
+        }
         selection = id;
         versionIndex = Mathf.Max(
             0,
@@ -919,7 +925,6 @@ internal sealed class ContentEditorModManagerController : IDisposable
         recovery.Run(
             async token =>
             {
-                UserSettingsManager.PreserveContentSelection(contentRoot);
                 await InstallWithCatalogRefreshAsync(
                     async next =>
                     {

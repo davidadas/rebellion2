@@ -419,9 +419,7 @@ public sealed class ContentFileResolver
                     entry.Mod.ID == preferred.Key && entry.Mod.Version == preferred.Value
                 )
             )
-                throw new InvalidOperationException(
-                    $"Mod '{preferred.Key}' version '{preferred.Value}' is not installed. Install that release or choose another version in the mod manager."
-                );
+                throw new ContentModNotFoundException(preferred.Key, preferred.Value);
         var availableDefinitions = new List<ContentModDefinition>();
         var rootsByID = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (
@@ -464,9 +462,7 @@ public sealed class ContentFileResolver
                 ? copies
                 : copies.Where(copy => copy.Mod.Version == preferredVersion).ToArray();
             if (choices.Length == 0)
-                throw new InvalidOperationException(
-                    $"Mod '{group.Key}' version '{preferredVersion}' is not installed. Install that release or choose another version in the mod manager."
-                );
+                throw new ContentModNotFoundException(group.Key, preferredVersion);
             var entry = choices
                 .OrderByDescending(copy => copy.Mod.Version, ContentPackageManifest.VersionComparer)
                 .First();
@@ -870,7 +866,9 @@ public sealed class ContentFileResolver
                         )
                         + "."
                     : string.Empty;
-                throw new InvalidOperationException(
+                throw new ContentModNotFoundException(
+                    id,
+                    version,
                     $"The selection requires mod '{id}' version '{version}', which is not installed."
                         + found
                 );

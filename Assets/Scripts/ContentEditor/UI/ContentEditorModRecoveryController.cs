@@ -146,7 +146,7 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
     private IReadOnlyList<ContentEditorModEntry> FindRecoveryCandidates(string id, out string query)
     {
         query = id;
-        var filters = new ContentEditorModFilterOptions { ShowDeprecated = true, ShowNsfw = true };
+        var filters = new ContentEditorModFilterOptions { ShowDeprecated = true };
         var results = ContentEditorModCatalog.Find(
             catalog,
             Array.Empty<InstalledModPackage>(),
@@ -204,8 +204,11 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
             missing.PackID,
             out string query
         );
-        bool direct = source != null && listing != null;
         string sourceVersion = source?.Version;
+        ThunderstorePackageVersion release = listing?.versions.FirstOrDefault(version =>
+            version.version_number == sourceVersion
+        );
+        bool direct = release != null;
         string requirement =
             missing.PackID
             + (
@@ -213,7 +216,7 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
                     ? string.Empty
                     : " " + missing.RequiredVersion
             );
-        if (automatic && source != null && listing != null)
+        if (automatic && direct)
         {
             recoveryPack = new ContentPackDependency
             {
@@ -221,12 +224,7 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
                 Version = missing.RequiredVersion,
             };
             recoveryCompleted = continued;
-            InstallRequested?.Invoke(
-                listing,
-                listing.versions.Single(version => version.version_number == sourceVersion),
-                recoveryPack,
-                continued
-            );
+            InstallRequested?.Invoke(listing, release, recoveryPack, continued);
             return;
         }
         recoveryDialog(
@@ -244,12 +242,7 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
                 recoveryCompleted = continued;
                 if (direct)
                 {
-                    InstallRequested?.Invoke(
-                        listing,
-                        listing.versions.Single(version => version.version_number == sourceVersion),
-                        recoveryPack,
-                        continued
-                    );
+                    InstallRequested?.Invoke(listing, release, recoveryPack, continued);
                 }
                 else
                 {
@@ -511,6 +504,16 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
         {
             Clear();
             DependencyConflictRequested?.Invoke(dependencyConflict);
+        }
+        else if (
+            failure != null
+            && !disposed
+            && installConflict == null
+            && !UserSettingsManager.TryReadContentSelection(out _, out Exception settingsError)
+        )
+        {
+            Clear();
+            ShowSelectionError(settingsError, retry);
         }
         else if (
             failure is InvalidDataException

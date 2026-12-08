@@ -209,6 +209,18 @@ public sealed class UserSettingsManager
                 UserSettings settings = ReadSettingsForUpdate(path);
                 if (!File.Exists(path))
                     settings.Content.HasModLoadOrderPreferences = true;
+                if (!settings.Content.HasModLoadOrderPreferences && mods.Count > 0)
+                    PreserveModSelections(contentRoot, settings.Content, allowUnresolved: false);
+                if (packID == string.Empty)
+                {
+                    var available = ContentPackLoader.DiscoverPacks(contentRoot);
+                    string defaultID = ContentPackLoader.GetDefaultPackID(contentRoot);
+                    ContentPackDefinition fallback =
+                        available.FirstOrDefault(pack => pack.ID == defaultID)
+                        ?? available.FirstOrDefault();
+                    packID = fallback?.ID ?? string.Empty;
+                    packVersion = fallback?.Version ?? string.Empty;
+                }
                 if (packID != null)
                 {
                     string selectedVersion =
@@ -262,68 +274,118 @@ public sealed class UserSettingsManager
             () =>
             {
                 UserSettings settings = ReadSettingsForUpdate(path);
-                UserContentSettings selected = settings.Content;
-                bool legacy = !selected.HasModLoadOrderPreferences;
-                string id = string.IsNullOrWhiteSpace(selected.ActivePackID)
-                    ? ContentPackLoader.GetDefaultPackID(contentRoot)
-                    : selected.ActivePackID;
-                foreach (
-                    ContentPackDefinition definition in ContentPackLoader.DiscoverPacks(contentRoot)
-                )
-                {
-                    string rememberedVersion = selected.GetPackVersion(definition.ID);
-                    string version = rememberedVersion ?? definition.Version;
-                    IReadOnlyList<string> order = legacy
-                        ? null
-                        : selected.GetModLoadOrder(definition.ID, version);
-                    IReadOnlyList<string> versions = legacy
-                        ? null
-                        : selected.GetModVersions(definition.ID, version);
-                    if (
-                        !string.IsNullOrEmpty(rememberedVersion)
-                        && order != null
-                        && versions?.Count == order.Count
-                        && versions.All(value => !string.IsNullOrEmpty(value))
-                    )
-                        continue;
-                    if (
-                        definition.ID != id
-                        && !selected.ModLoadOrders.Any(order => order?.PackID == definition.ID)
-                    )
-                        continue;
-                    ContentFileResolver resolver;
-                    try
-                    {
-                        resolver = ContentPackLoader.DiscoverModResolver(
-                            contentRoot,
-                            definition.ID,
-                            selected.DisabledModIDs,
-                            preferredModOrder: order,
-                            appliedModIDs: order,
-                            packVersion: version,
-                            preferredModVersions: versions
-                        );
-                    }
-                    catch (ContentPackNotFoundException)
-                    {
-                        // Installation may be repairing this unresolved parent; preserve its selection unchanged.
-                        continue;
-                    }
-                    if (definition.ID == id)
-                    {
-                        selected.ActivePackID = id;
-                        selected.ActivePackVersion = version;
-                    }
-                    selected.SetModLoadOrder(
-                        definition.ID,
-                        resolver.Mods.Select(mod => mod.ID),
-                        resolver.Mods.Select(mod => mod.Version),
-                        version
-                    );
-                }
+                if (!File.Exists(path))
+                    settings.Content.HasModLoadOrderPreferences = true;
+                PreserveModSelections(contentRoot, settings.Content, allowUnresolved: true);
                 return JsonUtility.ToJson(settings, true);
             }
         );
+    }
+
+    /// <summary>
+    /// Resolves every affected selection before making legacy preferences explicit, retaining unavailable selections during repair.
+    /// </summary>
+    /// <param name="contentRoot">The installation containing the native releases.</param>
+    /// <param name="selected">The preferences held under the settings publication lock.</param>
+    /// <param name="allowUnresolved">Whether installation may proceed while an existing selection needs repair.</param>
+    private static void PreserveModSelections(
+        string contentRoot,
+        UserContentSettings selected,
+        bool allowUnresolved
+    )
+    {
+        bool legacy = !selected.HasModLoadOrderPreferences;
+        string active = string.IsNullOrWhiteSpace(selected.ActivePackID)
+            ? ContentPackLoader.GetDefaultPackID(contentRoot)
+            : selected.ActivePackID;
+        var resolved =
+            new List<(string ID, string Version, IReadOnlyList<ContentModDefinition> Mods)>();
+        var selectedReleases = selected
+            .ModLoadOrders.Where(order => order != null)
+            .Select(order => new ContentPackDependency
+            {
+                ID = order.PackID,
+                Version = order.PackVersion,
+            })
+            .Append(
+                new ContentPackDependency { ID = active, Version = selected.GetPackVersion(active) }
+            );
+        var definitions = ContentPackLoader
+            .DiscoverPackReleases(contentRoot, selectedReleases)
+            .GroupBy(pack => pack.ID, StringComparer.Ordinal)
+            .Select(group =>
+                group
+                    .OrderByDescending(pack => pack.Version, ContentPackageManifest.VersionComparer)
+                    .First()
+            );
+        foreach (ContentPackDefinition definition in definitions)
+        {
+            string rememberedVersion = selected.GetPackVersion(definition.ID);
+            string version = rememberedVersion ?? definition.Version;
+            IReadOnlyList<string> order = legacy
+                ? null
+                : selected.GetModLoadOrder(definition.ID, version);
+            IReadOnlyList<string> versions = legacy
+                ? null
+                : selected.GetModVersions(definition.ID, version);
+            if (
+                !legacy
+                && !string.IsNullOrEmpty(rememberedVersion)
+                && order != null
+                && versions?.Count == order.Count
+                && versions.All(value => !string.IsNullOrEmpty(value))
+            )
+                continue;
+            if (
+                !legacy
+                && definition.ID != active
+                && !selected.ModLoadOrders.Any(order => order?.PackID == definition.ID)
+            )
+                continue;
+            try
+            {
+                ContentFileResolver resolver = ContentPackLoader.DiscoverModResolver(
+                    contentRoot,
+                    definition.ID,
+                    order == null ? selected.DisabledModIDs : Array.Empty<string>(),
+                    preferredModOrder: order,
+                    appliedModIDs: order,
+                    packVersion: version,
+                    preferredModVersions: versions
+                );
+                string missing = order?.FirstOrDefault(id =>
+                    !resolver.Mods.Any(mod => mod.ID == id)
+                );
+                if (missing != null)
+                    throw new ContentModNotFoundException(
+                        missing,
+                        versions?.ElementAtOrDefault(order.ToList().IndexOf(missing))
+                    );
+                resolved.Add((definition.ID, version, resolver.Mods));
+            }
+            catch (Exception exception)
+                when (allowUnresolved
+                    && exception is ContentPackNotFoundException or ContentModNotFoundException
+                )
+            {
+                if (legacy)
+                    return;
+            }
+        }
+        foreach (var selection in resolved)
+        {
+            if (selection.ID == active)
+            {
+                selected.ActivePackID = active;
+                selected.ActivePackVersion = selection.Version;
+            }
+            selected.SetModLoadOrder(
+                selection.ID,
+                selection.Mods.Select(mod => mod.ID),
+                selection.Mods.Select(mod => mod.Version),
+                selection.Version
+            );
+        }
     }
 
     /// <summary>

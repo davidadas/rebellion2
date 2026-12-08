@@ -317,9 +317,9 @@ namespace Rebellion.Tests.Content
                         preferredModOrder: new[] { "example" },
                         preferredModVersions: new[] { "2.0.0" }
                     ),
-                Throws.InvalidOperationException.With.Message.Contains(
-                    "version '2.0.0' is not installed"
-                )
+                Throws
+                    .TypeOf<ContentModNotFoundException>()
+                    .With.Message.Contains("version '2.0.0' is not installed")
             );
         }
 

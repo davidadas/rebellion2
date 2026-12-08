@@ -16,6 +16,259 @@ namespace Rebellion.Tests.Managers
     [TestFixture]
     public sealed class UserSettingsManagerTests
     {
+        [TestCase(false)]
+        [TestCase(true)]
+        public void PreserveContentSelection_LegacySettings_MigratesInactivePacksToo(bool update)
+        {
+            WithInstalledSelection(
+                (path, pack) =>
+                {
+                    var active = WriteSelectionMod(pack, "active", "active", "1.0.0");
+                    string other = Path.Combine(pack.ContentRootPath, "Packs", "other");
+                    Directory.CreateDirectory(other);
+                    ContentDefinitionSerializer.Serialize(
+                        Path.Combine(other, "pack.xml"),
+                        new ContentPackDefinition
+                        {
+                            ID = "other-pack",
+                            Version = "1.0.0",
+                            DisplayName = "Other",
+                        }
+                    );
+                    WriteSelectionMod(pack, "inactive", "inactive", "1.0.0", "other-pack");
+                    File.WriteAllText(
+                        path,
+                        JsonUtility.ToJson(
+                            new UserSettingsModel
+                            {
+                                Content = new UserContentSettings
+                                {
+                                    ActivePackID = pack.Definition.ID,
+                                },
+                            }
+                        )
+                    );
+
+                    if (update)
+                        UserSettingsManager.UpdateContentSelection(
+                            pack.ContentRootPath,
+                            null,
+                            null,
+                            new[] { active },
+                            true
+                        );
+                    else
+                        UserSettingsManager.PreserveContentSelection(pack.ContentRootPath);
+
+                    var saved = UserSettingsManager.ReadContentSelection();
+                    Assert.That(
+                        saved.GetModLoadOrder("other-pack"),
+                        Is.EqualTo(new[] { "inactive" })
+                    );
+                    Assert.That(saved.GetModVersions("other-pack"), Is.EqualTo(new[] { "1.0.0" }));
+                    Assert.That(
+                        saved.GetModLoadOrder(pack.Definition.ID),
+                        Is.EqualTo(new[] { "active" })
+                    );
+                }
+            );
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void UpdateContentSelection_LegacyPackIsRetained_PreservesItsExistingMods(
+            bool anotherPack
+        )
+        {
+            WithInstalledSelection(
+                (path, pack) =>
+                {
+                    WriteSelectionMod(pack, "existing", "existing", "1.0.0");
+                    var enabled = WriteSelectionMod(pack, "enabled", "enabled", "1.0.0");
+                    string retained = Path.Combine(
+                        ContentFileResolver.ResolveModsRootPath(pack.ContentRootPath),
+                        ".versions",
+                        "old-pack"
+                    );
+                    Directory.CreateDirectory(Path.GetDirectoryName(retained));
+                    Directory.Move(pack.PackRootPath, retained);
+                    if (anotherPack)
+                    {
+                        string other = Path.Combine(pack.ContentRootPath, "Packs", "other");
+                        Directory.CreateDirectory(other);
+                        ContentDefinitionSerializer.Serialize(
+                            Path.Combine(other, "pack.xml"),
+                            new ContentPackDefinition
+                            {
+                                ID = "other",
+                                Version = "1.0.0",
+                                DisplayName = "Other",
+                            }
+                        );
+                    }
+                    File.WriteAllText(
+                        path,
+                        JsonUtility.ToJson(
+                            new UserSettingsModel
+                            {
+                                Content = new UserContentSettings
+                                {
+                                    ActivePackID = pack.Definition.ID,
+                                    ActivePackVersion = pack.Definition.Version,
+                                },
+                            }
+                        )
+                    );
+
+                    UserSettingsManager.UpdateContentSelection(
+                        pack.ContentRootPath,
+                        null,
+                        null,
+                        new[] { enabled },
+                        true
+                    );
+
+                    Assert.That(
+                        UserSettingsManager
+                            .ReadContentSelection()
+                            .GetModLoadOrder(pack.Definition.ID),
+                        Is.EquivalentTo(new[] { "existing", "enabled" })
+                    );
+                }
+            );
+        }
+
+        [Test]
+        public void UpdateContentSelection_LegacyBasePackMissing_ReportsTheRequiredPack()
+        {
+            WithInstalledSelection(
+                (path, pack) =>
+                {
+                    var mod = WriteSelectionMod(pack, "example", "example", "1.0.0");
+                    Directory.Delete(pack.PackRootPath, true);
+                    File.WriteAllText(
+                        path,
+                        JsonUtility.ToJson(
+                            new UserSettingsModel
+                            {
+                                Content = new UserContentSettings
+                                {
+                                    ActivePackID = pack.Definition.ID,
+                                },
+                            }
+                        )
+                    );
+
+                    var error = Assert.Throws<ContentPackNotFoundException>(() =>
+                        UserSettingsManager.UpdateContentSelection(
+                            pack.ContentRootPath,
+                            null,
+                            null,
+                            new[] { mod },
+                            true
+                        )
+                    );
+
+                    Assert.That(error.PackID, Is.EqualTo(pack.Definition.ID));
+                    Assert.That(
+                        UserSettingsManager.ReadContentSelection().HasModLoadOrderPreferences,
+                        Is.False
+                    );
+                }
+            );
+        }
+
+        [Test]
+        public void PreserveContentSelection_NoSettings_KeepsExistingModsDisabled()
+        {
+            WithInstalledSelection(
+                (path, pack) =>
+                {
+                    WriteSelectionMod(pack, "existing", "existing", "1.0.0");
+                    File.Delete(path);
+
+                    UserSettingsManager.PreserveContentSelection(pack.ContentRootPath);
+
+                    var saved = UserSettingsManager.ReadContentSelection();
+                    Assert.That(saved.HasModLoadOrderPreferences, Is.True);
+                    Assert.That(saved.GetModLoadOrder(pack.Definition.ID), Is.Empty);
+                }
+            );
+        }
+
+        [Test]
+        public void PreserveContentSelection_ExplicitOrderOverridesGlobalDisabledFlags_PreservesMembership()
+        {
+            WithInstalledSelection(
+                (path, pack) =>
+                {
+                    WriteSelectionMod(pack, "example", "example", "1.0.0");
+                    var selection = new UserContentSettings
+                    {
+                        ActivePackID = pack.Definition.ID,
+                        DisabledModIDs = new[] { "example" },
+                    };
+                    selection.SetModLoadOrder(
+                        pack.Definition.ID,
+                        new[] { "example" },
+                        packVersion: pack.Definition.Version
+                    );
+                    File.WriteAllText(
+                        path,
+                        JsonUtility.ToJson(new UserSettingsModel { Content = selection })
+                    );
+
+                    UserSettingsManager.PreserveContentSelection(pack.ContentRootPath);
+
+                    var saved = UserSettingsManager.ReadContentSelection();
+                    Assert.That(
+                        saved.GetModLoadOrder(pack.Definition.ID),
+                        Is.EqualTo(new[] { "example" })
+                    );
+                    Assert.That(
+                        saved.GetModVersions(pack.Definition.ID),
+                        Is.EqualTo(new[] { "1.0.0" })
+                    );
+                }
+            );
+        }
+
+        [TestCase(null)]
+        [TestCase("")]
+        [TestCase("1.0.0")]
+        public void PreserveContentSelection_RememberedModMissing_LeavesItsUnresolvedPreference(
+            string version
+        )
+        {
+            WithInstalledSelection(
+                (path, pack) =>
+                {
+                    var selection = new UserContentSettings { ActivePackID = pack.Definition.ID };
+                    selection.SetModLoadOrder(
+                        pack.Definition.ID,
+                        new[] { "missing" },
+                        version == null ? null : new[] { version }
+                    );
+                    File.WriteAllText(
+                        path,
+                        JsonUtility.ToJson(new UserSettingsModel { Content = selection })
+                    );
+
+                    var before = UserSettingsManager
+                        .ReadContentSelection()
+                        .GetModVersions(pack.Definition.ID);
+                    UserSettingsManager.PreserveContentSelection(pack.ContentRootPath);
+
+                    var saved = UserSettingsManager.ReadContentSelection();
+                    Assert.That(
+                        saved.GetModLoadOrder(pack.Definition.ID),
+                        Is.EqualTo(new[] { "missing" })
+                    );
+                    Assert.That(saved.GetModVersions(pack.Definition.ID), Is.EqualTo(before));
+                }
+            );
+        }
+
         [TestCase(false, false)]
         [TestCase(true, false)]
         [TestCase(true, true)]
@@ -1390,14 +1643,17 @@ namespace Rebellion.Tests.Managers
         /// <param name="folder">The distinct installation folder.</param>
         /// <param name="id">The add-on identity.</param>
         /// <param name="version">The add-on release.</param>
+        /// <param name="basePackID">An alternative installed pack for the add-on.</param>
         /// <returns>The native identity used by content-selection commands.</returns>
         private static InstalledModContent WriteSelectionMod(
             ContentPack pack,
             string folder,
             string id,
-            string version
+            string version,
+            string basePackID = null
         )
         {
+            basePackID ??= pack.Definition.ID;
             string root = Path.Combine(
                 ContentFileResolver.ResolveModsRootPath(pack.ContentRootPath),
                 folder
@@ -1405,13 +1661,13 @@ namespace Rebellion.Tests.Managers
             Directory.CreateDirectory(root);
             File.WriteAllText(
                 Path.Combine(root, "mod.xml"),
-                $"<ContentModDefinition><ID>{id}</ID><DisplayName>{id}</DisplayName><Version>{version}</Version><BasePackID>{pack.Definition.ID}</BasePackID><BasePackVersion>{pack.Definition.Version}</BasePackVersion></ContentModDefinition>"
+                $"<ContentModDefinition><ID>{id}</ID><DisplayName>{id}</DisplayName><Version>{version}</Version><BasePackID>{basePackID}</BasePackID><BasePackVersion>{pack.Definition.Version}</BasePackVersion></ContentModDefinition>"
             );
             return new InstalledModContent
             {
                 ID = id,
                 Version = version,
-                BasePackID = pack.Definition.ID,
+                BasePackID = basePackID,
                 BasePackVersion = pack.Definition.Version,
             };
         }

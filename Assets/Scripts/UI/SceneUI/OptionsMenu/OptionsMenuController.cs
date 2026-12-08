@@ -467,9 +467,12 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
                 : 0;
         int nextIndex =
             (currentIndex + Math.Sign(delta) + _availablePacks.Count) % _availablePacks.Count;
-        if (IsModOrderDirty(_bootstrap.GetUserSettingsManager().Settings.Content))
+        if (
+            IsModOrderDirty(_bootstrap.GetUserSettingsManager().Settings.Content)
+            || !_selectedDisabledModIDs.SetEquals(_initialDisabledModIDs)
+        )
             RequestConfirm(
-                "Discard the unapplied mod order for this pack?",
+                "Discard the unapplied mod changes for this pack?",
                 () => SelectPack(nextIndex)
             );
         else
@@ -491,6 +494,8 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
         );
         RefreshSelectedModResolver();
         RestoreAppliedModSelection();
+        _initialDisabledModIDs.Clear();
+        _initialDisabledModIDs.UnionWith(_selectedDisabledModIDs);
         MarkDirty();
     }
 

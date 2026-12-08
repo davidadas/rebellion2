@@ -495,18 +495,33 @@ public sealed class ContentPackEditorController : MonoBehaviour
     )
     {
         ContinueAfterChanges(() =>
-            OpenProject(
-                ContentPackEditorStorage.CreateInFolder(
-                    contentRootPath,
-                    basePackID,
-                    Path.Combine(folder, packID),
-                    packID,
-                    displayName,
-                    version,
-                    asMod: asMod
+        {
+            try
+            {
+                OpenProject(
+                    ContentPackEditorStorage.CreateInFolder(
+                        contentRootPath,
+                        basePackID,
+                        Path.Combine(folder, packID),
+                        packID,
+                        displayName,
+                        version,
+                        asMod: asMod
+                    )
+                );
+            }
+            catch (Exception exception)
+                when (!modManager.IsBusy
+                    && ContentPackNotFoundException.FromException(exception) != null
                 )
-            )
-        );
+            {
+                GameLogger.Warning(exception.ToString());
+                modManager.RecoverMissingPack(
+                    ContentPackNotFoundException.FromException(exception),
+                    () => CreatePack(basePackID, packID, displayName, version, folder, asMod)
+                );
+            }
+        });
     }
 
     /// <summary>
@@ -543,8 +558,11 @@ public sealed class ContentPackEditorController : MonoBehaviour
             OpenProject(ContentPackEditorStorage.OpenFolder(contentRootPath, folder));
         }
         catch (Exception exception)
-            when (ContentPackNotFoundException.FromException(exception) != null)
+            when (!modManager.IsBusy
+                && ContentPackNotFoundException.FromException(exception) != null
+            )
         {
+            GameLogger.Warning(exception.ToString());
             modManager.RecoverMissingPack(
                 ContentPackNotFoundException.FromException(exception),
                 () => ContinueAfterChanges(() => OpenWorkingFolder(folder, afterOpen))
@@ -2382,6 +2400,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
+                GameLogger.Warning(exception.ToString());
                 errors = new[]
                 {
                     ContentEditorValidationIssue.FromException(exception)
@@ -3405,8 +3424,9 @@ public sealed class ContentPackEditorController : MonoBehaviour
     {
         for (Exception detail = exception; detail != null; detail = detail.InnerException)
         {
-            if (detail is not ContentPackNotFoundException missing)
+            if (detail is not ContentPackNotFoundException missing || modManager.IsBusy)
                 continue;
+            GameLogger.Warning(exception.ToString());
             modManager.RecoverMissingPack(missing);
             return;
         }

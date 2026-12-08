@@ -411,6 +411,36 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             );
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void HandleContentPackStep_PendingModToggle_RequiresExplicitDiscard(bool discard)
+        {
+            PrepareReleaseMembership(true);
+            OptionsMenuView view = OpenAndRender(OptionsMenuTab.Mods);
+            var row = view.GetComponentsInChildren<SortableRowView>()
+                .Single(item => item.ItemID == "versioned-selection");
+            row.Trailing.GetComponentInChildren<Button>().onClick.Invoke();
+            string original = GetField<TextMeshProUGUI>(view, "_contentPackValueField").text;
+
+            GetField<Button>(view, "_contentPackNextButton").onClick.Invoke();
+            _controller.RenderWindows();
+
+            var dialog = view.GetComponentInChildren<ConfirmationDialogView>(true);
+            Assert.That(dialog.gameObject.activeSelf, Is.True);
+            if (discard)
+                dialog
+                    .GetComponentsInChildren<Button>()
+                    .Single(button => button.name == "ConfirmButtonImage")
+                    .onClick.Invoke();
+            else
+                dialog.TryCancel();
+            _controller.RenderWindows();
+            Assert.That(
+                GetField<TextMeshProUGUI>(view, "_contentPackValueField").text,
+                discard ? Is.Not.EqualTo(original) : Is.EqualTo(original)
+            );
+        }
+
         [Test]
         public void HandleContentPackStep_BrowsingReleasesAndReturning_DoesNotCreateUnsavedChanges()
         {
