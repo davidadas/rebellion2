@@ -13,6 +13,7 @@ internal sealed class EventScriptField
     internal bool IsAttribute { get; }
     internal bool IsRequired { get; }
     internal bool Repeats { get; }
+    internal decimal MinimumInSlot { get; }
     internal int Order { get; }
     internal XmlSchemaChoice Choice { get; }
     internal string DefaultValue { get; }
@@ -37,18 +38,21 @@ internal sealed class EventScriptField
     /// <param name="order">The element's position among siblings.</param>
     /// <param name="repeats">Whether the element can occur multiple times.</param>
     /// <param name="choice">The exclusive choice containing this element, if any.</param>
+    /// <param name="minimum">The minimum number of entries in this position.</param>
     internal EventScriptField(
         XmlSchemaElement element,
         int order,
         bool repeats,
-        XmlSchemaChoice choice
+        XmlSchemaChoice choice,
+        decimal minimum
     )
         : this(element.QualifiedName.Name, element.ElementSchemaType, element.DefaultValue)
     {
         Order = order;
         Repeats = repeats;
         Choice = choice;
-        IsRequired = choice == null && !repeats && element.MinOccurs > 0;
+        MinimumInSlot = minimum;
+        IsRequired = choice == null && !repeats && minimum > 0;
     }
 
     /// <summary>

@@ -27,8 +27,6 @@ public sealed class ContentEventFieldRow : MonoBehaviour
     [SerializeField]
     private LayoutElement layout;
 
-    internal bool HasOpenChoice => dropdown.gameObject.activeInHierarchy && dropdown.IsExpanded;
-
     /// <summary>
     /// Binds a field without treating the displayed value as a new edit.
     /// </summary>
@@ -72,8 +70,8 @@ public sealed class ContentEventFieldRow : MonoBehaviour
             new ContentEventReferences.Entry(string.Empty, placeholder),
         };
         options.AddRange(choices);
-        string current = value ?? string.Empty;
-        int index = options.FindIndex(option => option.Id == current);
+        string current = value;
+        int index = options.FindIndex(option => option.Id == (current ?? string.Empty));
         if (index < 0)
         {
             index = options.Count;
@@ -87,7 +85,7 @@ public sealed class ContentEventFieldRow : MonoBehaviour
             if (chosen < 0 || chosen >= options.Count)
                 return;
             current = options[chosen].Id;
-            text.SetTextWithoutNotify(current);
+            text.SetTextWithoutNotify(current ?? string.Empty);
             change(current);
         });
         text.onEndEdit.AddListener(edited =>
@@ -135,7 +133,7 @@ public sealed class ContentEventFieldRow : MonoBehaviour
             text.ActivateInputField();
             return;
         }
-        int index = options.FindIndex(option => option.Id == current);
+        int index = options.FindIndex(option => option.Id == (current ?? string.Empty));
         if (index < 0)
         {
             index = options.Count;

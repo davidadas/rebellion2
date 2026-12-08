@@ -1,4 +1,5 @@
 using TMPro;
+using UnityEditor;
 using UnityEngine;
 using UnityEngine.UI;
 using static ContentEditorControlBuilder;
@@ -37,8 +38,12 @@ internal static class ContentEventEditorPanelBuilder
         Image panel = Surface("Panel", drawer, ContentEditorColorRole.Panel);
         Stretch(panel.rectTransform);
         BuildInspector(drawer, view);
-        BuildPicker(drawer, view);
 
+        TMP_Dropdown activation = Dropdown("EventActivationType", root);
+        LayoutElement activationLayout = activation.gameObject.AddComponent<LayoutElement>();
+        activationLayout.minHeight = activationLayout.preferredHeight = 34;
+        activation.gameObject.SetActive(false);
+        Assign(view, "activationTemplate", activation);
         Assign(view, "rowTemplate", BuildRowTemplate(root));
         Assign(view, "fieldTemplate", BuildFieldTemplate(root));
         Assign(view, "previewTemplate", BuildPreviewTemplate(root));
@@ -113,6 +118,21 @@ internal static class ContentEventEditorPanelBuilder
         connector.color = new Color32(137, 145, 165, 255);
         connector.raycastTarget = false;
 
+        Image marquee = Surface("CardSelectionBox", content, ContentEditorColorRole.TextSelection);
+        Rect(marquee.rectTransform, 0, 0, 0, 0);
+        marquee.gameObject.AddComponent<CanvasGroup>().alpha = 0.32f;
+        marquee.gameObject.SetActive(false);
+
+        Image wireSurface = Surface("ConnectionSurface", rect, Color.clear);
+        Stretch(wireSurface.rectTransform);
+        wireSurface.raycastTarget = true;
+        wireSurface.canvasRenderer.cullTransparentMesh = false;
+        RectTransform wire = Layer("ConnectionPreview", wireSurface.rectTransform);
+        Stretch(wire);
+        ContentEventConnector wirePreview = wire.gameObject.AddComponent<ContentEventConnector>();
+        wirePreview.raycastTarget = false;
+        wireSurface.gameObject.SetActive(false);
+
         TextMeshProUGUI notice = Label("CanvasNotice", rect, "", 15, muted: true);
         Top(notice.rectTransform, 12, 32, 18, 18);
         notice.raycastTarget = false;
@@ -121,6 +141,9 @@ internal static class ContentEventEditorPanelBuilder
         Assign(canvas, "viewport", viewport);
         Assign(canvas, "content", content);
         Assign(canvas, "connector", connector);
+        Assign(canvas, "marquee", marquee.rectTransform);
+        Assign(canvas, "wireSurface", wireSurface);
+        Assign(canvas, "wirePreview", wirePreview);
         Assign(canvas, "cardTemplate", BuildCanvasCard(content));
         Assign(canvas, "notice", notice);
         return canvas;
@@ -197,8 +220,34 @@ internal static class ContentEventEditorPanelBuilder
         Assign(card, "frameOutline", outline);
         Assign(card, "media", media);
         Assign(card, "disclosure", disclosure);
+        Assign(card, "connectionSocket", BuildConnectionSocket(frame.transform));
         frame.gameObject.SetActive(false);
         return card;
+    }
+
+    /// <summary>
+    /// Places a round wiring socket at the top edge of an unconnected card.
+    /// </summary>
+    /// <param name="parent">The event card.</param>
+    /// <returns>The socket button with a larger pointer hit area.</returns>
+    private static Button BuildConnectionSocket(Transform parent)
+    {
+        Image hit = Surface("ConnectionSocket", parent, Color.clear);
+        RectTransform rect = hit.rectTransform;
+        rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 1f);
+        rect.anchoredPosition = Vector2.zero;
+        rect.sizeDelta = new Vector2(28f, 28f);
+        hit.raycastTarget = true;
+        hit.canvasRenderer.cullTransparentMesh = false;
+
+        Image dot = Surface("Dot", rect, Color.white);
+        dot.sprite = AssetDatabase.GetBuiltinExtraResource<Sprite>("UI/Skin/Knob.psd");
+        dot.rectTransform.sizeDelta = new Vector2(14f, 14f);
+        Button button = hit.gameObject.AddComponent<Button>();
+        button.targetGraphic = dot;
+        BindColor(dot, ContentEditorColorRole.Accent, button);
+        hit.gameObject.SetActive(false);
+        return button;
     }
 
     /// <summary>
@@ -210,11 +259,11 @@ internal static class ContentEventEditorPanelBuilder
     {
         Image panel = Surface("EventPalette", parent, ContentEditorColorRole.Panel);
         Stretch(panel.rectTransform);
-        TextMeshProUGUI title = Label("PaletteTitle", panel.transform, "Add block", 18);
+        TextMeshProUGUI title = Label("PaletteTitle", panel.transform, "Blocks", 17);
         Top(title.rectTransform, 8, 28, 12, 12);
         TMP_Dropdown section = Dropdown("EventPaletteSection", panel.transform);
         Top((RectTransform)section.transform, 43, 32, 12, 12);
-        TMP_InputField search = Input("SearchPaletteBlocks", panel.transform, "Search blocks…");
+        TMP_InputField search = Input("SearchPaletteBlocks", panel.transform, "Find a block…");
         Top((RectTransform)search.transform, 83, 32, 12, 12);
         ScrollAreaLayout list = List("PaletteBlocks", panel.transform, 5);
         Stretch((RectTransform)list.transform, 10, 125, 6, 10);
@@ -279,7 +328,12 @@ internal static class ContentEventEditorPanelBuilder
         RectTransform inspector = Layer("Inspector", drawer);
         Stretch(inspector);
         TextMeshProUGUI title = Label("InspectorTitle", inspector, "Event settings", 19);
-        Top(title.rectTransform, 8, 35, 14, 14);
+        Top(title.rectTransform, 8, 35, 14, 76);
+        Button back = PlainButton("EventInspectorBack", inspector, "Back");
+        UILayout.SetTopRightRect((RectTransform)back.transform, 10, 9, 58, 30);
+        TMP_InputField search = Input("SearchInspectorChoices", inspector, "Find a choice…");
+        Top((RectTransform)search.transform, 46, 32, 14, 14);
+        search.gameObject.SetActive(false);
 
         Button earlier = PlainButton("MoveEventBlockUp", inspector, "Move up");
         Rect((RectTransform)earlier.transform, 7, 43, 93, 28);
@@ -290,39 +344,13 @@ internal static class ContentEventEditorPanelBuilder
 
         ScrollAreaLayout scroll = List("BlockFields", inspector, 7);
         Stretch((RectTransform)scroll.transform, 14, 80, 9, 12);
-        Assign(view, "inspector", inspector);
         Assign(view, "inspectorScroll", scroll);
         Assign(view, "inspectorTitle", title);
+        Assign(view, "inspectorBack", back);
+        Assign(view, "inspectorSearch", search);
         Assign(view, "earlierButton", earlier);
         Assign(view, "laterButton", later);
         Assign(view, "removeButton", remove);
-    }
-
-    /// <summary>
-    /// Builds a searchable replacement for the inspector while an insertion choice is open.
-    /// </summary>
-    /// <param name="drawer">The right-hand event pane.</param>
-    /// <param name="view">The view owning the insertion context.</param>
-    private static void BuildPicker(RectTransform drawer, ContentEventEditorView view)
-    {
-        RectTransform picker = Layer("BlockPicker", drawer);
-        Stretch(picker);
-        TextMeshProUGUI title = Label("PickerTitle", picker, "", 19);
-        Top(title.rectTransform, 8, 35, 14, 88);
-
-        Button back = PlainButton("CloseBlockPicker", picker, "Back");
-        UILayout.SetTopRightRect((RectTransform)back.transform, 8, 9, 70, 32);
-        TMP_InputField search = Input("SearchEventBlocks", picker, "Search blocks…");
-        Top((RectTransform)search.transform, 50, 32, 14, 14);
-        ScrollAreaLayout scroll = List("BlockChoices", picker, 5);
-        Stretch((RectTransform)scroll.transform, 14, 92, 9, 12);
-
-        Assign(view, "picker", picker);
-        Assign(view, "pickerTitle", title);
-        Assign(view, "pickerBack", back);
-        Assign(view, "pickerSearch", search);
-        Assign(view, "pickerScroll", scroll);
-        picker.gameObject.SetActive(false);
     }
 
     /// <summary>

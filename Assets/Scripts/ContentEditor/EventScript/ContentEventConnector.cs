@@ -6,8 +6,16 @@ using UnityEngine.UI;
 /// Draws the flow lines between event canvas nodes as a single mesh, so connections follow the
 /// nodes without a separate object per link.
 /// </summary>
-public sealed class ContentEventConnector : Graphic
+[RequireComponent(typeof(CanvasRenderer))]
+public sealed class ContentEventConnector : MaskableGraphic
 {
+    internal enum Kind
+    {
+        Sequence,
+        Branch,
+        Member,
+    }
+
     /// <summary>
     /// One directed connection between two points in the connector's local space.
     /// </summary>
@@ -15,6 +23,7 @@ public sealed class ContentEventConnector : Graphic
     {
         public Vector2 From;
         public Vector2 To;
+        internal Kind Kind;
     }
 
     private readonly List<Link> _links = new List<Link>();
@@ -34,7 +43,21 @@ public sealed class ContentEventConnector : Graphic
     }
 
     /// <summary>
-    /// Emits a smooth curved ribbon and an arrowhead for each link, matching the canvas's flow feel.
+    /// Draws or clears the live wire on the canvas preview layer.
+    /// </summary>
+    /// <param name="link">The wire in local coordinates, or null to clear it.</param>
+    /// <param name="tint">The current connection color.</param>
+    internal void SetPreview(Link? link, Color tint)
+    {
+        _links.Clear();
+        if (link is { } preview)
+            _links.Add(preview);
+        color = tint;
+        SetVerticesDirty();
+    }
+
+    /// <summary>
+    /// Draws arrows for execution flow and dashed lines for owned configuration or predicates.
     /// </summary>
     /// <param name="vertexHelper">The mesh builder for this graphic.</param>
     protected override void OnPopulateMesh(VertexHelper vertexHelper)
@@ -45,10 +68,19 @@ public sealed class ContentEventConnector : Graphic
             if ((link.To - link.From).sqrMagnitude < 0.0001f)
                 continue;
 
-            float drop = Mathf.Abs(link.From.y - link.To.y);
-            float sway = Mathf.Max(30f, drop * 0.55f);
-            Vector2 c1 = link.From + new Vector2(0f, -sway);
-            Vector2 c2 = link.To + new Vector2(0f, sway);
+            Vector2 difference = link.To - link.From;
+            bool sequence = link.Kind == Kind.Sequence;
+            Vector2 handle = sequence
+                ? Vector2.down * Mathf.Max(24f, Mathf.Abs(difference.y) * 0.47f)
+                : Vector2.right
+                    * (
+                        Mathf.Sign(difference.x)
+                        * Mathf.Clamp(Mathf.Abs(difference.x) * 0.5f, 10f, 100f)
+                    );
+            Vector2 c1 = link.From + handle;
+            Vector2 c2 = link.To - handle;
+            bool member = link.Kind == Kind.Member;
+            Color tint = member ? new Color(color.r, color.g, color.b, color.a * 0.65f) : color;
 
             Vector2 previous = link.From;
             Vector2 last = link.From;
@@ -63,24 +95,31 @@ public sealed class ContentEventConnector : Graphic
                     * (_thickness * 0.5f);
                 if (step == 1)
                     priorNormal = normal;
-                AddQuad(
-                    vertexHelper,
-                    previous + priorNormal,
-                    point + normal,
-                    point - normal,
-                    previous - priorNormal
-                );
+                if (!member || step % 3 != 0)
+                    AddQuad(
+                        vertexHelper,
+                        previous + priorNormal,
+                        point + normal,
+                        point - normal,
+                        previous - priorNormal,
+                        tint
+                    );
                 last = previous;
                 previous = point;
             }
 
-            Vector2 tipDirection = (link.To - Bezier(link.From, c1, c2, link.To, 0.92f)).normalized;
-            AddArrow(
-                vertexHelper,
-                link.To,
-                tipDirection,
-                new Vector2(-tipDirection.y, tipDirection.x)
-            );
+            if (!member)
+            {
+                Vector2 tipDirection = (
+                    link.To - Bezier(link.From, c1, c2, link.To, 0.92f)
+                ).normalized;
+                AddArrow(
+                    vertexHelper,
+                    link.To,
+                    tipDirection,
+                    new Vector2(-tipDirection.y, tipDirection.x)
+                );
+            }
         }
     }
 
@@ -107,13 +146,21 @@ public sealed class ContentEventConnector : Graphic
     /// <param name="b">The second corner.</param>
     /// <param name="c">The third corner.</param>
     /// <param name="d">The fourth corner.</param>
-    private void AddQuad(VertexHelper vertexHelper, Vector2 a, Vector2 b, Vector2 c, Vector2 d)
+    /// <param name="tint">The color of the link.</param>
+    private static void AddQuad(
+        VertexHelper vertexHelper,
+        Vector2 a,
+        Vector2 b,
+        Vector2 c,
+        Vector2 d,
+        Color tint
+    )
     {
         int index = vertexHelper.currentVertCount;
-        vertexHelper.AddVert(a, color, Vector2.zero);
-        vertexHelper.AddVert(b, color, Vector2.zero);
-        vertexHelper.AddVert(c, color, Vector2.zero);
-        vertexHelper.AddVert(d, color, Vector2.zero);
+        vertexHelper.AddVert(a, tint, Vector2.zero);
+        vertexHelper.AddVert(b, tint, Vector2.zero);
+        vertexHelper.AddVert(c, tint, Vector2.zero);
+        vertexHelper.AddVert(d, tint, Vector2.zero);
         vertexHelper.AddTriangle(index, index + 1, index + 2);
         vertexHelper.AddTriangle(index + 2, index + 3, index);
     }

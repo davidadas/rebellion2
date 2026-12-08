@@ -6,13 +6,15 @@ using UnityEngine.UI;
 /// <summary>
 /// Pans and zooms the graph around the pointer and frames it with the Fit command.
 /// </summary>
-public sealed class ContentEventCanvasViewport : MonoBehaviour, IScrollHandler, IDragHandler
+public sealed class ContentEventCanvasViewport : MonoBehaviour, IScrollHandler
 {
     private const float _minZoom = 0.15f;
     private const float _maxZoom = 2.2f;
-    private const float _zoomStep = 1.15f;
+    private const float _wheelZoomFactor = 1.01f;
+    private const float _buttonZoomFactor = 1.10f;
     private const float _panSpeed = 900f;
-    private const float _smoothing = 16f;
+    private const float _defaultResponse = 16f;
+    private const float _wheelResponse = 11f;
 
     [SerializeField]
     private RectTransform content;
@@ -28,6 +30,7 @@ public sealed class ContentEventCanvasViewport : MonoBehaviour, IScrollHandler, 
 
     private Rect _bounds;
     private float _targetScale = 1f;
+    private float _zoomResponse = _defaultResponse;
     private Vector2 _targetPosition;
     private Vector2 _zoomScreen;
     private bool _framing;
@@ -38,8 +41,8 @@ public sealed class ContentEventCanvasViewport : MonoBehaviour, IScrollHandler, 
     /// </summary>
     private void Awake()
     {
-        zoomInButton.onClick.AddListener(() => ZoomAtCenter(_zoomStep));
-        zoomOutButton.onClick.AddListener(() => ZoomAtCenter(1f / _zoomStep));
+        zoomInButton.onClick.AddListener(() => ZoomAtCenter(_buttonZoomFactor));
+        zoomOutButton.onClick.AddListener(() => ZoomAtCenter(1f / _buttonZoomFactor));
         fitButton.onClick.AddListener(Fit);
     }
 
@@ -90,12 +93,16 @@ public sealed class ContentEventCanvasViewport : MonoBehaviour, IScrollHandler, 
         if (key != Vector2.zero)
         {
             content.anchoredPosition += key * (_panSpeed * Time.unscaledDeltaTime);
-            _framing = false;
+            CancelFraming();
         }
 
-        float step = Time.unscaledDeltaTime * _smoothing;
+        float response = _framing ? _defaultResponse : _zoomResponse;
+        float step = 1f - Mathf.Exp(-Time.unscaledDeltaTime * response);
         float scale = content.localScale.x;
-        float next = Mathf.Lerp(scale, _targetScale, step);
+        float next =
+            Mathf.Abs(scale - _targetScale) < 0.0005f
+                ? _targetScale
+                : scale * Mathf.Pow(_targetScale / scale, step);
         if (_framing)
         {
             content.localScale = GraphScale(next);
@@ -114,7 +121,7 @@ public sealed class ContentEventCanvasViewport : MonoBehaviour, IScrollHandler, 
                 _framing = false;
             }
         }
-        else if (Mathf.Abs(scale - _targetScale) > 0.0005f)
+        else if (scale != next)
         {
             RectTransformUtility.ScreenPointToLocalPointInRectangle(
                 content,
@@ -132,7 +139,7 @@ public sealed class ContentEventCanvasViewport : MonoBehaviour, IScrollHandler, 
     /// Pans from an empty canvas region in the viewport's scaled coordinates.
     /// </summary>
     /// <param name="eventData">The drag pointer event.</param>
-    public void OnDrag(PointerEventData eventData)
+    internal void Pan(PointerEventData eventData)
     {
         RectTransformUtility.ScreenPointToLocalPointInRectangle(
             Viewport,
@@ -147,7 +154,7 @@ public sealed class ContentEventCanvasViewport : MonoBehaviour, IScrollHandler, 
             out Vector2 before
         );
         content.anchoredPosition += now - before;
-        _framing = false;
+        CancelFraming();
     }
 
     /// <summary>
@@ -156,9 +163,13 @@ public sealed class ContentEventCanvasViewport : MonoBehaviour, IScrollHandler, 
     /// <param name="eventData">The scroll pointer event.</param>
     public void OnScroll(PointerEventData eventData)
     {
-        if (Mathf.Abs(eventData.scrollDelta.y) < 0.01f)
+        if (Mathf.Approximately(eventData.scrollDelta.y, 0f))
             return;
-        SetZoom(eventData.position, eventData.scrollDelta.y > 0f ? _zoomStep : 1f / _zoomStep);
+        SetZoom(
+            eventData.position,
+            Mathf.Pow(_wheelZoomFactor, eventData.scrollDelta.y),
+            _wheelResponse
+        );
     }
 
     /// <summary>
@@ -189,7 +200,8 @@ public sealed class ContentEventCanvasViewport : MonoBehaviour, IScrollHandler, 
                 CanvasCamera(),
                 Viewport.TransformPoint(Viewport.rect.center)
             ),
-            factor
+            factor,
+            _defaultResponse
         );
 
     /// <summary>
@@ -197,10 +209,23 @@ public sealed class ContentEventCanvasViewport : MonoBehaviour, IScrollHandler, 
     /// </summary>
     /// <param name="screen">The anchor on screen.</param>
     /// <param name="factor">The zoom multiplier.</param>
-    private void SetZoom(Vector2 screen, float factor)
+    /// <param name="response">The rate at which the view approaches the new scale.</param>
+    private void SetZoom(Vector2 screen, float factor, float response)
     {
+        CancelFraming();
         _zoomScreen = screen;
+        _zoomResponse = response;
         _targetScale = Mathf.Clamp(_targetScale * factor, _minZoom, _maxZoom);
+    }
+
+    /// <summary>
+    /// Starts a manual gesture at the displayed scale when it interrupts automatic framing.
+    /// </summary>
+    private void CancelFraming()
+    {
+        if (!_framing)
+            return;
+        _targetScale = content.localScale.x;
         _framing = false;
     }
 
@@ -210,8 +235,9 @@ public sealed class ContentEventCanvasViewport : MonoBehaviour, IScrollHandler, 
     /// <returns>The pan direction.</returns>
     private static Vector2 KeyboardPan()
     {
-        GameObject focused = EventSystem.current?.currentSelectedGameObject;
-        if (focused?.GetComponent<TMP_InputField>() != null)
+        EventSystem events = EventSystem.current;
+        GameObject focused = events ? events.currentSelectedGameObject : null;
+        if (focused && focused.TryGetComponent<TMP_InputField>(out _))
             return Vector2.zero;
         Vector2 move = Vector2.zero;
         if (Input.GetKey(KeyCode.A) || Input.GetKey(KeyCode.LeftArrow))

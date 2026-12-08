@@ -110,6 +110,89 @@ namespace Rebellion.Tests.ContentEditor.EventScript
             Assert.That(Deserialize(draft).Actions.First(), Is.TypeOf<SetNodeStateAction>());
         }
 
+        [Test]
+        public void Choose_NewIfBlock_CreatesItsRequiredConditionAndActionCollections()
+        {
+            EventScriptAuthoring draft = MakeDraft("<Schedule><At Tick='10'/></Schedule>");
+            EventScriptSlot slot = draft.Slots(draft.Event).Single(item => item.Name == "Actions");
+
+            XElement branch = draft.Choose(
+                draft.Event,
+                slot,
+                slot.Options.Single(field => field.Name == "If")
+            );
+
+            Assert.That(
+                branch.Elements().Select(child => child.Name.LocalName),
+                Is.EqualTo(new[] { "Conditionals", "Actions" })
+            );
+        }
+
+        [Test]
+        public void Choose_FixedProbabilityChangedToRoll_ReplacesTheRuntimeSource()
+        {
+            EventScriptAuthoring draft = MakeDraft(
+                "<Schedule><At Tick='10'/></Schedule><Actions><RollChance Probability='0.5'><Actions/></RollChance></Actions>"
+            );
+            XElement chance = draft.Event.Descendants("RollChance").Single();
+            EventScriptSlot slot = draft.Slots(chance).Single(item => item.IsChoice);
+
+            XElement roll = draft.Choose(
+                chance,
+                slot,
+                slot.Options.Single(field => field.Name == "RollDouble")
+            );
+            roll.SetAttributeValue("Minimum", "0.1");
+            roll.SetAttributeValue("Maximum", "0.6");
+
+            RollChanceAction action = (RollChanceAction)Deserialize(draft).Actions.Single();
+            Assert.That(action.Probability, Is.Null);
+        }
+
+        [Test]
+        public void Choose_FixedOperandChangedToBinding_HasOneOperandInTheRuntimeAction()
+        {
+            EventScriptAuthoring draft = MakeDraft(
+                "<Bindings><Bind As='score'><RollInteger Minimum='1' Maximum='2'/></Bind></Bindings>"
+                    + "<Schedule><At Tick='10'/></Schedule><Actions><SetEventVariable><Key>score</Key><Operand>3</Operand></SetEventVariable></Actions>"
+            );
+            XElement action = draft.Event.Descendants("SetEventVariable").Single();
+            EventScriptSlot slot = draft.Slots(action).Single(item => item.Name == "Operand");
+            EventScriptField binding = slot.Options.Single(field => field.Name == "OperandBinding");
+
+            draft.Choose(action, slot, binding);
+            draft.SetValue(action, binding, "score");
+
+            Assert.That(
+                ((SetEventVariableAction)Deserialize(draft).Actions.Single()).OperandBinding,
+                Is.EqualTo("score")
+            );
+        }
+
+        [Test]
+        public void Slots_DestinationSelectors_UseTheDeclarationForTheSpecificTransferSlot()
+        {
+            EventScriptAuthoring draft = MakeDraft(
+                "<Schedule><At Tick='10'/></Schedule><Actions><PlaceUnits/><SendUnits/></Actions>"
+            );
+            XElement place = draft.Event.Descendants("PlaceUnits").Single();
+            XElement send = draft.Event.Descendants("SendUnits").Single();
+
+            Assert.That(
+                draft
+                    .Slots(place)
+                    .Single(slot => slot.Name == "Units")
+                    .Options.Select(field => field.Name)
+                    .Except(
+                        draft
+                            .Slots(send)
+                            .Single(slot => slot.Name == "Units")
+                            .Options.Select(field => field.Name)
+                    ),
+                Is.EqualTo(new[] { "SpawnUnits" })
+            );
+        }
+
         /// <summary>
         /// Creates an independent draft with the supplied event sections.
         /// </summary>

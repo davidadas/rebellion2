@@ -65,43 +65,23 @@ internal static class EventScriptNaming
             "If" => "If / else branch",
             "RollOutcome" => "Choose a weighted outcome",
             "RollChance" => "Roll a chance",
+            "RollInteger" => "Roll an integer",
+            "RollDouble" => "Roll a decimal",
+            "SelectFirst" => "First valid destination",
+            "SelectBinding" => "Select from a binding",
+            "SelectionCount" => "Count selected items",
             "ForEach" => "Run separately for each target",
             "Bind" => "Define a binding",
             "SetEventVariable" => "Set an event variable",
             "SendMessage" => "Send a message",
-            "SendUnits" => "Send units to a destination",
+            "SendUnits" => "Send units",
             "CreateOffMapLocation" => "Create off-map location",
             "ChangeOwner" => "Change ownership",
             _ => Humanize(name),
         };
 
     /// <summary>
-    /// Identifies wrappers that organize related child blocks in the flow.
-    /// </summary>
-    /// <param name="name">The serialized child element name.</param>
-    /// <returns>Whether to render the wrapper as a section heading.</returns>
-    internal static bool IsSection(string name) =>
-        name
-            is "Schedule"
-                or "Triggers"
-                or "Bindings"
-                or "Conditionals"
-                or "Actions"
-                or "Else"
-                or "OnSuccess"
-                or "OnFailure"
-                or "Until"
-                or "From"
-                or "Targets"
-                or "Planets"
-                or "Units"
-                or "Officers"
-                or "Outcomes"
-                or "Events"
-                or "BodySections";
-
-    /// <summary>
-    /// Gives a nested section a title appropriate to its owning block.
+    /// Gives a slot a title appropriate to its owning block.
     /// </summary>
     /// <param name="owner">The block containing the section.</param>
     /// <param name="name">The serialized section name.</param>
@@ -109,13 +89,112 @@ internal static class EventScriptNaming
     internal static string Section(string owner, string name) =>
         (owner, name) switch
         {
-            ("If", "Actions") => "If true",
-            ("If", "Else") => "Otherwise",
-            (_, "Conditionals") => "Conditions",
+            ("GameEvent", "Schedule") => "When · Schedule",
+            ("GameEvent", "Triggers") => "When · Gameplay triggers",
+            ("GameEvent", "ForEach") => "For each · Target scope",
+            ("GameEvent", "Bindings") => "Bind · Values",
+            ("GameEvent", "Conditionals") => "Only if · All conditions",
+            ("GameEvent", "Actions") => "Then · Actions in order",
+            ("If", "Conditionals") => "Test · All conditions",
+            ("If", "Actions") => "Then · If true",
+            ("If", "Else") => "Else · If false",
+            ("RollChance", "Actions") => "On a successful roll",
+            ("RollChance", "Probability" or "ProbabilityBinding" or "RollDouble") =>
+                "Probability source",
+            ("DamagePlanetResources", "LossProbabilityPerResource") => "Loss probability source",
+            ("EvaluateBinding" or "EvaluateEventVariable", "CompareTo") => "Compare with",
+            ("BackgroundImage", "Path") => "Image source",
+            ("BackgroundAudio", "Path") => "Audio source",
+            ("OfficerVoice", "Path") => "Voice source",
+            (_, "OnSuccess") => "On success",
+            (_, "OnFailure") => "On failure",
+            ("All" or "Any" or "Not" or "Xor", _) => "Conditions in this group",
+            (_, "Conditionals") => "Only if all conditions pass",
             (_, "Until") => "Stop when all pass",
+            (_, "Bindings") => "Bind result arguments",
+            ("Bind", "From") => "Binding source",
+            ("ForEach", "From") => "Target selector",
+            ("SelectFirst", "From") => "Destinations in priority order",
             (_, "From") => "Select from",
+            (_, "Outcomes") => "Weighted outcomes",
             (_, "Events") => "Event dependencies",
+            ("ChangeOwner", "Planets" or "Units") => "Ownership targets",
+            (_, "ProbabilityBinding") => "Probability source",
+            (_, "Amount" or "AmountBinding") => "Amount source",
+            (_, "Support" or "SupportBinding") => "Support value source",
+            (_, "Operand" or "OperandBinding") => "Operand source",
             _ => Humanize(name),
+        };
+
+    /// <summary>
+    /// Explains the evaluation rule for a slot where its title alone is ambiguous.
+    /// </summary>
+    /// <param name="owner">The owning element name.</param>
+    /// <param name="slot">The serialized slot name.</param>
+    /// <returns>The concise behavior shown next to the slot.</returns>
+    internal static string SlotHint(string owner, string slot) =>
+        (owner, slot) switch
+        {
+            ("GameEvent", "Schedule") => "Tick, interval, or event history",
+            ("GameEvent", "Triggers") => "Any matching gameplay result",
+            ("GameEvent", "ForEach") => "One schedule per selected target",
+            ("GameEvent", "Bindings") => "Before conditions, in order",
+            ("SendUnits" or "PlaceUnits", "Units") => "Add units by selector",
+            ("SendUnits" or "PlaceUnits", "Destination") => "Add candidate destinations",
+            ("GameEvent", "Conditionals") => "Every condition must pass",
+            ("GameEvent", "Actions") => "Run from first to last",
+            (_, "Bindings") => "Capture values from this result",
+            (_, "Outcomes") => "Pick one eligible outcome by weight",
+            ("AfterAll", "Events") => "Wait for every event to activate",
+            ("AfterAny", "Events") => "Wait for any event to activate",
+            ("SendMessage", "BodySections") => "Append matching sections in order",
+            ("ForEach", "From") => "The target is bound before event values",
+            ("SelectFirst", "From") => "Try each selector in order",
+            _ => string.Empty,
+        };
+
+    /// <summary>
+    /// Names a palette option by the value or block it authors in this position.
+    /// </summary>
+    /// <param name="owner">The owning block name.</param>
+    /// <param name="slot">The receiving slot.</param>
+    /// <param name="field">The declaration for the option.</param>
+    /// <returns>The option's visible name.</returns>
+    internal static string Option(string owner, string slot, EventScriptField field) =>
+        (owner, slot, field.Name) switch
+        {
+            ("GameEvent", "Bindings", "Bind") => "Define an event value",
+            (_, "Bindings", "Bind") => "Capture a result argument",
+            ("Bind", _, "From") => "Select a node",
+            (_, _, "Outcome") => "Add a weighted outcome",
+            (_, _, "Event") => "Add an event dependency",
+            (_, _, "Section") => "Add a body section",
+            (
+                _,
+                _,
+                "Operand"
+                    or "Amount"
+                    or "Support"
+                    or "Probability"
+                    or "LossProbabilityPerResource"
+                    or "CompareTo"
+            ) => "Enter a fixed value",
+            (
+                _,
+                _,
+                "OperandBinding"
+                    or "AmountBinding"
+                    or "SupportBinding"
+                    or "ProbabilityBinding"
+                    or "CompareToBinding"
+                    or "Binding"
+            ) => "Use a binding",
+            (_, _, "CompareToVariable") => "Use an event variable",
+            ("BackgroundImage" or "BackgroundAudio" or "OfficerVoice", _, "Path") =>
+                "Use an asset path",
+            ("BackgroundImage", _, "Key") => "Use an image key",
+            ("OfficerVoice", _, "Preset") => "Use the subject's voice preset",
+            _ => Block(field.Name),
         };
 
     /// <summary>
@@ -169,7 +248,7 @@ internal static class EventScriptNaming
             },
             "Actions" or "Else" or "OnSuccess" or "OnFailure" => name switch
             {
-                "If" or "RollOutcome" or "RollChance" or "PerformSkillCheck" => "Branches & chance",
+                "If" or "RollOutcome" or "RollChance" or "PerformSkillCheck" => "Control flow",
                 "SetEventVariable" => "Event state",
                 "SendMessage" or "SetDisplayName" or "SetDisplayStatus" or "ClearDisplayStatus" =>
                     "Messages & display",
@@ -208,6 +287,10 @@ internal static class EventScriptNaming
             ("SendMessage", "RelatedSubjectInstanceID") => "Related entity",
             ("SendMessage", "Subject") => "Message title",
             ("SendMessage", "Body") => "Message body",
+            ("Section", "Text") => "Section text",
+            ("Outcome", "Weight") => "Relative weight",
+            ("RollChance", "Probability") => "Probability (0 to 1)",
+            ("Bind", "Argument") => "Result argument",
             ("Bind" or "ForEach", "As") => "Binding name",
             _ => Humanize(name),
         };

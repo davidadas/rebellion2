@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Xml.Linq;
+using Rebellion.Game.Scripting;
+using Rebellion.Gameplay.Scripting;
+using Rebellion.Util.Serialization;
 
 /// <summary>
 /// Provides selectable, authored IDs for the event fields that reference known content.
@@ -29,6 +32,9 @@ internal sealed class ContentEventReferences
         StringComparer.Ordinal
     );
     private readonly Dictionary<string, string> names = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, IReadOnlyDictionary<string, Type>> triggerArguments = new(
+        StringComparer.Ordinal
+    );
 
     /// <summary>
     /// Indexes the current project's named definitions and authored off-map locations.
@@ -144,6 +150,111 @@ internal sealed class ContentEventReferences
     /// <returns>The name or the exact identifier if unnamed.</returns>
     internal string NameOf(string id) =>
         id != null && names.TryGetValue(id, out string name) ? name : id;
+
+    /// <summary>
+    /// Returns the exact serialized arguments exposed by the trigger that owns this binding.
+    /// </summary>
+    /// <param name="binding">The trigger's binding block.</param>
+    /// <param name="field">The schema declaration for its argument.</param>
+    /// <returns>The argument choices shared by the runtime contract and the schema.</returns>
+    internal IReadOnlyList<Entry> ForTriggerArgument(XElement binding, EventScriptField field) =>
+        Arguments(binding.Parent.Parent)
+            .Where(pair => field.Options.Contains(pair.Key))
+            .Select(pair => new Entry(
+                pair.Key,
+                EventScriptNaming.Humanize(pair.Key)
+                    + " · "
+                    + EventScriptNaming.Humanize(pair.Value.Name)
+            ))
+            .OrderBy(entry => entry.Caption, StringComparer.Ordinal)
+            .ToArray();
+
+    /// <summary>
+    /// Suggests existing aliases that are visible at the edited position.
+    /// </summary>
+    /// <param name="root">The event draft.</param>
+    /// <param name="node">The block that reads a binding.</param>
+    /// <returns>The available aliases in declaration order.</returns>
+    internal IReadOnlyList<Entry> ForBindings(XElement root, XElement node)
+    {
+        if (
+            node.AncestorsAndSelf()
+                .Any(element => element.Name == "ForEach" || element.Name == "Triggers")
+        )
+            return Array.Empty<Entry>();
+        List<string> aliases = new();
+        if ((string)root.Element("ForEach")?.Attribute("As") is { Length: > 0 } target)
+            aliases.Add(target);
+
+        Dictionary<string, Type> shared = null;
+        foreach (
+            XElement trigger in root.Element("Triggers")?.Elements() ?? Enumerable.Empty<XElement>()
+        )
+        {
+            IReadOnlyDictionary<string, Type> arguments = Arguments(trigger);
+            Dictionary<string, Type> current = new(StringComparer.Ordinal);
+            foreach (
+                XElement binding in trigger.Element("Bindings")?.Elements("Bind")
+                    ?? Enumerable.Empty<XElement>()
+            )
+                if (
+                    (string)binding.Attribute("As") is { Length: > 0 } alias
+                    && (string)binding.Attribute("Argument") is { Length: > 0 } argument
+                    && arguments.TryGetValue(argument, out Type valueType)
+                )
+                    current.TryAdd(alias, valueType);
+            shared =
+                shared == null
+                    ? current
+                    : shared
+                        .Where(pair =>
+                            current.TryGetValue(pair.Key, out Type type) && type == pair.Value
+                        )
+                        .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+        }
+        if (shared != null)
+            aliases.AddRange(shared.Keys);
+
+        foreach (
+            XElement binding in root.Element("Bindings")?.Elements("Bind")
+                ?? Enumerable.Empty<XElement>()
+        )
+        {
+            if (node.AncestorsAndSelf().Contains(binding))
+                break;
+            if ((string)binding.Attribute("As") is { Length: > 0 } alias)
+                aliases.Add(alias);
+        }
+        return aliases
+            .Distinct(StringComparer.Ordinal)
+            .Select(alias => new Entry(alias, alias))
+            .ToArray();
+    }
+
+    /// <summary>
+    /// Reads a trigger's argument definitions from the registered serialized type and runtime matcher.
+    /// </summary>
+    /// <param name="trigger">The authored trigger.</param>
+    /// <returns>The exported argument names and types.</returns>
+    private IReadOnlyDictionary<string, Type> Arguments(XElement trigger)
+    {
+        string name = trigger.Name.LocalName;
+        if (triggerArguments.TryGetValue(name, out IReadOnlyDictionary<string, Type> arguments))
+            return arguments;
+        Type type = SerializationMetadata
+            .GetTypes(name)
+            .FirstOrDefault(candidate =>
+                !candidate.IsAbstract && typeof(GameTrigger).IsAssignableFrom(candidate)
+            );
+        arguments =
+            type == null
+                ? new Dictionary<string, Type>()
+                : GameTriggerMatcher.GetBindingArguments(
+                    (GameTrigger)Activator.CreateInstance(type)
+                );
+        triggerArguments.Add(name, arguments);
+        return arguments;
+    }
 
     /// <summary>
     /// Records one authored identity under its reference kind.

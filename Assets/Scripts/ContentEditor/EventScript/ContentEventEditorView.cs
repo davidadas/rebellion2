@@ -15,20 +15,13 @@ using UnityEngine.UI;
 /// </summary>
 public sealed class ContentEventEditorView : UIBehaviour
 {
-    private const float _sideBySideWidth = 930;
-    private const float _paletteWidth = 220;
+    private const float _sideBySideWidth = 970;
+    private const float _paletteWidth = 254;
     private const float _drawerWidth = 350;
     private const float _toolbarTop = 80;
     private const float _wideBodyTop = 54;
     private const float _narrowBodyTop = 87;
-    private static readonly string[] _paletteSlots =
-    {
-        "Schedule",
-        "Triggers",
-        "Conditionals",
-        "Actions",
-        "Bindings",
-    };
+    private static readonly string[] _bodySections = { "Bindings", "Conditionals", "Actions" };
 
     [SerializeField]
     private ContentEditorXmlView xml;
@@ -64,13 +57,16 @@ public sealed class ContentEventEditorView : UIBehaviour
     private ContentEventPaletteButton paletteTemplate;
 
     [SerializeField]
-    private RectTransform inspector;
-
-    [SerializeField]
     private ScrollAreaLayout inspectorScroll;
 
     [SerializeField]
     private TextMeshProUGUI inspectorTitle;
+
+    [SerializeField]
+    private Button inspectorBack;
+
+    [SerializeField]
+    private TMP_InputField inspectorSearch;
 
     [SerializeField]
     private Button settingsButton;
@@ -106,22 +102,10 @@ public sealed class ContentEventEditorView : UIBehaviour
     private Button removeButton;
 
     [SerializeField]
-    private RectTransform picker;
-
-    [SerializeField]
-    private TextMeshProUGUI pickerTitle;
-
-    [SerializeField]
-    private TMP_InputField pickerSearch;
-
-    [SerializeField]
-    private Button pickerBack;
-
-    [SerializeField]
-    private ScrollAreaLayout pickerScroll;
-
-    [SerializeField]
     private ContentEventEditorRow rowTemplate;
+
+    [SerializeField]
+    private TMP_Dropdown activationTemplate;
 
     [SerializeField]
     private ContentEventFieldRow fieldTemplate;
@@ -131,22 +115,23 @@ public sealed class ContentEventEditorView : UIBehaviour
 
     private readonly Dictionary<XElement, bool> expansion = new();
     private EventScriptCatalog catalog;
+    private EventScriptCatalog paletteCatalog;
     private ContentEventReferences references;
     private ContentAssets assets;
     private EventScriptAuthoring draft;
     private XElement selection;
     private ActionDialogView confirmation;
     private string contentRoot;
+    private string projectRoot;
     private string recordKey;
-    private string pickerSlot;
-    private IReadOnlyList<EventScriptField> pickerFields;
-    private Action<EventScriptField> pick;
+    private ContentEventCanvasLayout layout;
+    private (XElement Owner, EventScriptSlot Slot, string Title)? inspectorChoice;
+    private EventScriptConnection[] connectionChoices;
     private bool wired;
     private bool showingXml;
     private bool writingDraft;
     private bool narrow;
     private bool inspecting;
-    private bool paletteHidden;
     private bool compactPaletteOpen;
 
     internal bool HasOpenChoice =>
@@ -154,8 +139,8 @@ public sealed class ContentEventEditorView : UIBehaviour
         && (
             paletteSection.IsExpanded
             || inspectorScroll
-                .ScrollArea.ContentRoot.GetComponentsInChildren<ContentEventFieldRow>()
-                .Any(row => row.HasOpenChoice)
+                .ScrollArea.ContentRoot.GetComponentsInChildren<TMP_Dropdown>()
+                .Any(dropdown => dropdown.IsExpanded)
         );
 
     /// <summary>
@@ -192,12 +177,15 @@ public sealed class ContentEventEditorView : UIBehaviour
             }
         }
 
-        bool sameEvent = record.Key == recordKey;
+        bool sameEvent = record.Key == recordKey && project.ProjectRootPath == projectRoot;
         recordKey = record.Key;
         if (!sameEvent)
         {
+            projectRoot = project.ProjectRootPath;
+            layout = new ContentEventCanvasLayout(projectRoot, recordKey);
             selection = null;
             draft = null;
+            inspectorChoice = null;
             inspecting = false;
             compactPaletteOpen = false;
         }
@@ -212,8 +200,6 @@ public sealed class ContentEventEditorView : UIBehaviour
     /// </summary>
     internal void Hide()
     {
-        if (wired)
-            ClosePicker();
         gameObject.SetActive(false);
     }
 
@@ -224,22 +210,26 @@ public sealed class ContentEventEditorView : UIBehaviour
     {
         if (!isActiveAndEnabled || showingXml)
             return;
-        GameObject focused = EventSystem.current?.currentSelectedGameObject;
-        if (focused?.transform.IsChildOf(transform) == true)
+        EventSystem events = EventSystem.current;
+        GameObject focused = events ? events.currentSelectedGameObject : null;
+        if (focused && focused.transform.IsChildOf(transform))
             focused.GetComponentInParent<ContentEventFieldRow>()?.CommitFocused();
     }
 
     /// <summary>
-    /// Closes an open block picker when the workspace handles Escape.
+    /// Returns to the compact canvas when the workspace handles Escape.
     /// </summary>
-    /// <returns>Whether a picker was dismissed.</returns>
+    /// <returns>Whether an open pane was dismissed.</returns>
     internal bool TryCancel()
     {
         if (!isActiveAndEnabled)
             return false;
-        if (picker.gameObject.activeSelf)
+        if (
+            !showingXml
+            && (inspectorChoice != null || canvas.IsConnecting || connectionChoices != null)
+        )
         {
-            ClosePicker();
+            BackFromInspector();
             return true;
         }
         if (narrow && !showingXml && (inspecting || compactPaletteOpen))
@@ -251,7 +241,7 @@ public sealed class ContentEventEditorView : UIBehaviour
     }
 
     /// <summary>
-    /// Connects the toolbar, draft and picker before they are used.
+    /// Connects the toolbar, draft and palette before they are used.
     /// </summary>
     private void Wire()
     {
@@ -264,22 +254,20 @@ public sealed class ContentEventEditorView : UIBehaviour
             if (!showingXml)
                 ShowMode(true);
         });
-        settingsButton.onClick.AddListener(() => Inspect(draft?.Event));
+        settingsButton.onClick.AddListener(() => Inspect(null));
         paletteButton.onClick.AddListener(TogglePalette);
         paletteSection.ClearOptions();
-        paletteSection.AddOptions(
-            new List<string> { "Schedules", "Triggers", "Conditions", "Actions", "Bindings" }
-        );
-        paletteSection.SetValueWithoutNotify(3);
+        paletteSection.AddOptions(new List<string> { "Bindings", "Conditions", "Actions" });
+        paletteSection.SetValueWithoutNotify(2);
         paletteSection.onValueChanged.AddListener(_ => RenderPalette());
         paletteSearch.onValueChanged.AddListener(_ => RenderPalette());
+        inspectorBack.onClick.AddListener(BackFromInspector);
+        inspectorSearch.onValueChanged.AddListener(_ => RenderInspector());
         applyButton.onClick.AddListener(xml.ApplyDraft);
         discardButton.onClick.AddListener(xml.DiscardDraft);
         earlierButton.onClick.AddListener(() => Move(-1));
         laterButton.onClick.AddListener(() => Move(1));
         removeButton.onClick.AddListener(RemoveSelection);
-        pickerSearch.onValueChanged.AddListener(_ => RenderPicker());
-        pickerBack.onClick.AddListener(ClosePicker);
         xml.DraftChanged += DraftChanged;
     }
 
@@ -351,9 +339,8 @@ public sealed class ContentEventEditorView : UIBehaviour
     /// </summary>
     private void UpdatePanes()
     {
-        bool picking = picker.gameObject.activeSelf;
-        bool details = inspecting || picking;
-        bool showPalette = narrow ? compactPaletteOpen : !paletteHidden;
+        bool details = inspecting;
+        bool showPalette = !narrow || compactPaletteOpen;
         bool showCanvas = !narrow || !details && !showPalette;
         bool paletteWasOpen = palette.gameObject.activeInHierarchy;
         bool inspectorWasOpen = inspectorScroll.gameObject.activeInHierarchy;
@@ -364,13 +351,19 @@ public sealed class ContentEventEditorView : UIBehaviour
         canvasRect.offsetMax = new Vector2(narrow ? 0f : -_drawerWidth - 8f, 0f);
         drawer.gameObject.SetActive(!narrow || details && !showPalette);
         if (!paletteWasOpen && palette.gameObject.activeInHierarchy)
-            Fit(paletteScroll, false);
+        {
+            if (paletteCatalog != catalog)
+                RenderPalette();
+            else
+                Fit(paletteScroll, false);
+        }
         if (!inspectorWasOpen && inspectorScroll.gameObject.activeInHierarchy)
             Fit(inspectorScroll, false);
         flowButton.GetComponentInChildren<TMP_Text>().text =
             !showCanvas && !showingXml ? "Back" : "Canvas";
         settingsButton.interactable =
-            draft != null && (selection != draft.Event || narrow && (!details || showPalette));
+            draft != null && (selection != null || narrow && (!details || showPalette));
+        paletteButton.gameObject.SetActive(!showingXml && narrow);
     }
 
     /// <summary>
@@ -378,20 +371,10 @@ public sealed class ContentEventEditorView : UIBehaviour
     /// </summary>
     private void TogglePalette()
     {
-        if (narrow)
-        {
-            compactPaletteOpen = !compactPaletteOpen;
-            if (compactPaletteOpen)
-                inspecting = false;
-            ClosePicker();
-        }
-        else
-        {
-            paletteHidden = !paletteHidden;
-            UpdatePanes();
-        }
-        if (palette.gameObject.activeInHierarchy)
-            RenderPalette();
+        compactPaletteOpen = !compactPaletteOpen;
+        if (compactPaletteOpen)
+            inspecting = false;
+        UpdatePanes();
     }
 
     /// <summary>
@@ -415,16 +398,22 @@ public sealed class ContentEventEditorView : UIBehaviour
     {
         CommitFocused();
         showingXml = raw;
-        ClosePicker();
+        inspectorChoice = null;
+        canvas.CancelConnection();
+        connectionChoices = null;
+        UpdatePanes();
         flow.gameObject.SetActive(!raw);
         xml.SetEventTextVisible(raw, _toolbarTop + (narrow ? _narrowBodyTop : _wideBodyTop));
         flowButton.interactable = catalog != null;
         activeFlowTab.gameObject.SetActive(!raw);
         activeXmlTab.gameObject.SetActive(raw);
         settingsButton.gameObject.SetActive(!raw);
-        paletteButton.gameObject.SetActive(!raw);
         if (!raw)
+        {
             ReloadFlow(reset);
+            if (paletteCatalog != catalog)
+                RenderPalette();
+        }
     }
 
     /// <summary>
@@ -459,12 +448,15 @@ public sealed class ContentEventEditorView : UIBehaviour
         if (draft?.Event.ToString() == xml.Text)
         {
             RenderFlow(reset);
-            RenderPalette();
             RenderInspector();
             return;
         }
         expansion.Clear();
         XElement previous = selection;
+        bool settings = previous == null && draft != null;
+        bool staged = previous != null && layout.Staged.ContainsKey(previous);
+        inspectorChoice = null;
+        connectionChoices = null;
         int[] path = previous
             ?.AncestorsAndSelf()
             .Reverse()
@@ -485,20 +477,28 @@ public sealed class ContentEventEditorView : UIBehaviour
         XElement candidate = draft?.Event;
         foreach (int index in path ?? Array.Empty<int>())
             candidate = candidate?.Elements().ElementAtOrDefault(index);
-        selection = candidate?.Name == previous?.Name ? candidate : draft?.Event;
-        ClosePicker();
+        selection =
+            settings ? null
+            : staged && draft != null ? previous
+            : candidate?.Name == previous?.Name ? candidate
+            : draft?.Event;
         RenderFlow(reset);
-        RenderPalette();
         RenderInspector();
     }
 
     /// <summary>
-    /// Lays out the activation paths, shared conditions, and ordered actions.
+    /// Lays out activation, then the event bindings, condition gate, and action sequence.
     /// </summary>
     /// <param name="reset">Whether to frame the beginning of a new event.</param>
     private void RenderFlow(bool reset)
     {
-        canvas.Begin(draft?.Event, reset, draft == null ? "Open XML to repair this event." : null);
+        layout.Bind(draft);
+        canvas.Begin(
+            layout.Positions,
+            layout.Save,
+            (node, open) => Inspect(node, keepGroup: true, openInspector: open),
+            draft == null ? "Open XML to repair this event." : null
+        );
         if (draft == null)
         {
             canvas.End(null, reset);
@@ -506,34 +506,49 @@ public sealed class ContentEventEditorView : UIBehaviour
         }
 
         XElement root = draft.Event;
-        List<XElement> activation = new();
-        foreach (string slot in new[] { "Schedule", "Triggers" })
-        foreach (XElement block in root.Element(slot)?.Elements() ?? Enumerable.Empty<XElement>())
-        {
-            RenderBlock(block, 0, slot, slot == "Triggers" ? "WHEN ANY TRIGGER MATCHES" : "WHEN");
-            activation.Add(block);
-        }
+        canvas.Place(
+            root,
+            "WHEN",
+            "Activation",
+            ActivationSummary(),
+            0,
+            PhaseColor("Schedule"),
+            null,
+            default,
+            fixedPosition: true
+        );
 
-        if (root.Element("ForEach") is { } scope)
+        XElement previous = root;
+        foreach (string slot in _bodySections)
         {
-            RenderBlock(scope, 1, "ForEach", "TARGET SCOPE");
-            canvas.Connect(activation.FirstOrDefault(), scope);
-        }
-
-        XElement previous = null;
-        foreach (string slot in new[] { "Bindings", "Conditionals", "Actions" })
-        foreach (XElement block in root.Element(slot)?.Elements() ?? Enumerable.Empty<XElement>())
-        {
-            RenderBlock(block, 0, slot);
-            if (previous != null)
+            XElement group = root.Element(slot);
+            if (group == null)
+                continue;
+            IEnumerable<XElement> blocks =
+                slot == "Conditionals" ? new[] { group } : group.Elements();
+            foreach (XElement block in blocks)
+            {
+                RenderBlock(block, 0, slot);
                 canvas.Connect(previous, block);
-            else
-                foreach (XElement start in activation)
-                    canvas.Connect(start, block);
-            previous = block;
+                previous = block;
+            }
         }
 
-        canvas.End(selection, reset);
+        foreach (var (block, section) in layout.Staged)
+        {
+            canvas.Place(
+                block,
+                "UNCONNECTED",
+                StagedCaption(block, section),
+                string.Empty,
+                0,
+                PhaseColor(section),
+                null,
+                default
+            );
+            canvas.OfferConnection(block, () => PickConnection(block));
+        }
+        canvas.End(CanvasSelection(selection), reset);
     }
 
     /// <summary>
@@ -553,19 +568,27 @@ public sealed class ContentEventEditorView : UIBehaviour
             )
             .ToArray();
 
-        (Action Toggle, bool Expanded) disclosure =
-            children.Length == 0 ? default : Expansion(node, depth == 0 && name != "SendMessage");
-        string path = (string)node.Element("BackgroundImage")?.Attribute("Path");
+        (Action Toggle, bool Expanded) disclosure = children.Any(child =>
+            catalog.Child(type, child.Name.LocalName) is not { } field
+            || !catalog.IsSlotWrapper(field)
+            || child.HasElements
+        )
+            ? Expansion(
+                node,
+                (depth == 0 || node.Parent?.Parent == draft.Event) && name != "SendMessage"
+            )
+            : default;
+        XElement image = node.Element("BackgroundImage");
+        string path = (string)image?.Attribute("Path") ?? (string)image?.Element("Path");
         Texture media = string.IsNullOrEmpty(path) ? null : assets?.GetTexture(path);
         canvas.Place(
             node,
             label ?? PhaseLabel(slot),
-            EventScriptNaming.Block(name),
+            BlockCaption(node),
             Summary(node, type),
             depth,
             PhaseColor(slot),
             media,
-            Inspect,
             disclosure
         );
         if (disclosure.Toggle != null && !disclosure.Expanded)
@@ -574,9 +597,10 @@ public sealed class ContentEventEditorView : UIBehaviour
         foreach (XElement child in children)
         {
             EventScriptField field = catalog.Child(type, child.Name.LocalName);
-            if (field != null && EventScriptNaming.IsSection(field.Name))
+            if (field != null && catalog.IsSlotWrapper(field))
             {
                 XElement parent = node;
+                bool runsActions = field.Type.Name == "ActionsType";
                 foreach (XElement block in child.Elements())
                 {
                     RenderBlock(
@@ -585,19 +609,26 @@ public sealed class ContentEventEditorView : UIBehaviour
                         field.Name,
                         EventScriptNaming.Section(name, field.Name).ToUpperInvariant()
                     );
-                    canvas.Connect(parent, block);
-                    if (field.Name is "Actions" or "Else" or "OnSuccess" or "OnFailure")
+                    canvas.Connect(
+                        parent,
+                        block,
+                        !runsActions ? ContentEventConnector.Kind.Member
+                            : parent == node ? ContentEventConnector.Kind.Branch
+                            : ContentEventConnector.Kind.Sequence
+                    );
+                    if (runsActions)
                         parent = block;
                 }
             }
             else
             {
-                RenderBlock(
-                    child,
-                    depth + 1,
-                    name is "All" or "Any" or "Not" or "Xor" ? "Conditionals" : child.Name.LocalName
-                );
-                canvas.Connect(node, child);
+                string childRole = name switch
+                {
+                    "All" or "Any" or "Not" or "Xor" or "Conditionals" => "Conditionals",
+                    _ => child.Name.LocalName,
+                };
+                RenderBlock(child, depth + 1, childRole, PhaseLabel(childRole));
+                canvas.Connect(node, child, ContentEventConnector.Kind.Member);
             }
         }
     }
@@ -635,11 +666,26 @@ public sealed class ContentEventEditorView : UIBehaviour
     private static string PhaseLabel(string slot) =>
         slot switch
         {
-            "Schedule" or "Triggers" => "WHEN",
-            "Conditionals" or "Until" => "ONLY IF",
+            "Conditionals" => "ONLY IF",
+            "Until" => "STOP WHEN",
             "Actions" or "Else" or "OnSuccess" or "OnFailure" => "THEN",
             "Bindings" => "BIND",
-            _ => string.Empty,
+            _ => "",
+        };
+
+    /// <summary>
+    /// Identifies the block using the meaning of its concrete declaration.
+    /// </summary>
+    /// <param name="node">The authored block.</param>
+    /// <returns>The card and inspector caption.</returns>
+    private string BlockCaption(XElement node) =>
+        node.Name.LocalName switch
+        {
+            "Bind" when draft.TypeOf(node)?.Name == "TriggerArgumentBindingType" =>
+                "Capture result argument",
+            "Triggers" => "Any trigger may match",
+            "Conditionals" when node.Parent == draft.Event => "All event conditions must pass",
+            _ => EventScriptNaming.Block(node.Name.LocalName),
         };
 
     /// <summary>
@@ -658,42 +704,35 @@ public sealed class ContentEventEditorView : UIBehaviour
         };
 
     /// <summary>
-    /// Populates the draggable palette from the selected event section and current search.
+    /// Lists the root binding, condition, or action blocks selected by the palette controls.
     /// </summary>
     private void RenderPalette()
     {
         if (!palette.gameObject.activeInHierarchy)
+        {
+            paletteCatalog = null;
             return;
+        }
+        paletteCatalog = catalog;
         Clear(paletteScroll);
-        string slot = _paletteSlots[paletteSection.value];
-        EventScriptField container = draft == null ? null : catalog.Child(catalog.EventType, slot);
+        string name = _bodySections[paletteSection.value];
+        EventScriptField container = catalog?.Child(catalog.EventType, name);
         if (container == null)
         {
             Fit(paletteScroll, true);
             return;
         }
-        XElement parent = draft.Event.Element(slot);
-        string current =
-            slot == "Schedule" ? parent?.Elements().FirstOrDefault()?.Name.LocalName : null;
+
+        EventScriptSlot slot = new(container, catalog.Fields(container.Type));
         string query = paletteSearch.text.Trim();
-        IGrouping<string, EventScriptField>[] groups = catalog
-            .Fields(container.Type)
-            .Where(field =>
-                !field.IsAttribute && field.Name != current && MatchesSearch(field, slot, query)
-            )
-            .GroupBy(field => EventScriptNaming.Group(slot, field.Name))
-            .OrderBy(group => group.Key, StringComparer.OrdinalIgnoreCase)
+        var groups = MatchingOptions("GameEvent", slot, query)
+            .GroupBy(field => EventScriptNaming.Group(name, field.Name))
             .ToArray();
-        foreach (IGrouping<string, EventScriptField> group in groups)
+        foreach (var group in groups)
         {
             if (group.Key != null)
-                Row(paletteScroll, group.Key, string.Empty, 30);
-            foreach (
-                EventScriptField field in group.OrderBy(
-                    field => EventScriptNaming.Block(field.Name),
-                    StringComparer.OrdinalIgnoreCase
-                )
-            )
+                Row(paletteScroll, group.Key, string.Empty, 27);
+            foreach (EventScriptField field in group)
             {
                 ContentEventPaletteButton item = Instantiate(
                     paletteTemplate,
@@ -701,74 +740,222 @@ public sealed class ContentEventEditorView : UIBehaviour
                 );
                 item.name = "Palette-" + field.Name;
                 item.gameObject.SetActive(true);
+                string title = EventScriptNaming.Option("GameEvent", name, field);
+                Color color = PhaseColor(name);
                 item.Configure(
-                    field.Name,
-                    EventScriptNaming.Block(field.Name),
-                    PhaseColor(slot),
-                    _ => InsertPaletteBlock(container, field),
-                    (_, pointer) =>
+                    title,
+                    color,
+                    () => InsertBlock(draft?.Event, slot, field),
+                    pointer => canvas.PreviewPaletteCard(title, color, pointer),
+                    pointer =>
                     {
                         if (canvas.TryDrop(pointer, out Vector2 point))
-                            InsertPaletteBlock(container, field, point);
-                    }
+                            StageBlock(name, field, point);
+                    },
+                    canvas.ClearPalettePreview
                 );
             }
         }
         if (groups.Length == 0)
-            Row(paletteScroll, "No matching blocks", string.Empty, 38);
+            Row(paletteScroll, "No matching blocks", string.Empty, 40);
         Fit(paletteScroll, true);
     }
 
     /// <summary>
-    /// Matches a block's caption, serialized name, or category against a search.
+    /// Places a palette card on the canvas before choosing where it belongs in the event.
     /// </summary>
-    /// <param name="field">The block declaration.</param>
-    /// <param name="slot">The collection being searched.</param>
-    /// <param name="query">The entered search text.</param>
-    /// <returns>Whether to display the block.</returns>
-    private static bool MatchesSearch(EventScriptField field, string slot, string query) =>
-        EventScriptNaming.Block(field.Name).Contains(query, StringComparison.OrdinalIgnoreCase)
-        || field.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
-        || EventScriptNaming
-            .Group(slot, field.Name)
-            ?.Contains(query, StringComparison.OrdinalIgnoreCase) == true;
-
-    /// <summary>
-    /// Adds a palette block through the event authoring rules and confirms activation replacements.
-    /// </summary>
-    /// <param name="container">The top-level event section receiving the block.</param>
-    /// <param name="field">Its schema declaration.</param>
-    /// <param name="point">The optional drop position on the canvas.</param>
-    private void InsertPaletteBlock(
-        EventScriptField container,
-        EventScriptField field,
-        Vector2? point = null
-    )
+    /// <param name="section">The palette section the card came from.</param>
+    /// <param name="field">The exact schema declaration of the block.</param>
+    /// <param name="point">The position where the card was dropped.</param>
+    private void StageBlock(string section, EventScriptField field, Vector2 point)
     {
         CommitFocused();
-        if (container.Name is not ("Schedule" or "Triggers"))
-        {
-            RefreshAfterEdit(draft.Add(draft.Event, container, field), point);
+        if (draft == null)
             return;
-        }
+        XElement block = draft.CreateBlock(field);
+        layout.Staged.Add(block, section);
+        RevealBlock(block, bringIntoView: false);
+        canvas.MoveToDrop(block, point);
+    }
 
-        IReadOnlyList<XElement> replaced = draft.ReplacedByActivation(container, field);
+    /// <summary>
+    /// Finds a staged block's definition in the palette collection it came from.
+    /// </summary>
+    /// <param name="block">The staged block.</param>
+    /// <param name="section">Its palette collection.</param>
+    /// <returns>The schema field associated with the card.</returns>
+    private EventScriptField StagedField(XElement block, string section) =>
+        catalog.Child(catalog.Child(catalog.EventType, section)?.Type, block.Name.LocalName);
+
+    /// <summary>
+    /// Displays the palette name for a staged block on the canvas and in the inspector.
+    /// </summary>
+    /// <param name="block">The staged block.</param>
+    /// <param name="section">Its palette collection.</param>
+    /// <returns>The card's human-readable title.</returns>
+    private string StagedCaption(XElement block, string section) =>
+        EventScriptNaming.Option("GameEvent", section, StagedField(block, section));
+
+    /// <summary>
+    /// Lets the author connect a staged block by clicking its destination card.
+    /// </summary>
+    /// <param name="block">The staged block to wire.</param>
+    private void PickConnection(XElement block)
+    {
+        if (canvas.IsConnecting)
+            return;
+        CommitFocused();
+        if (draft == null || !layout.Staged.TryGetValue(block, out string section))
+            return;
+        SelectBlock(block);
+        connectionChoices = null;
+        if (narrow)
+            inspecting = false;
+        EventScriptField source = StagedField(block, section);
+        canvas.StartConnection(
+            block,
+            target => draft.Connections(target, source).Any(),
+            target => ConnectTo(block, target)
+        );
+        RenderInspector();
+    }
+
+    /// <summary>
+    /// Connects a staged block to a destination or offers its available slots.
+    /// </summary>
+    /// <param name="block">The staged block to wire.</param>
+    /// <param name="target">The card the author clicked while holding the wire.</param>
+    private void ConnectTo(XElement block, XElement target)
+    {
+        if (draft == null || !layout.Staged.TryGetValue(block, out string section))
+            return;
+        EventScriptConnection[] choices = draft
+            .Connections(target, StagedField(block, section))
+            .ToArray();
+        if (choices.Length == 0)
+            return;
+        canvas.CancelConnection();
+        SelectBlock(block);
+        connectionChoices = choices;
+        if (connectionChoices.Length == 1)
+            CompleteConnection(block, connectionChoices[0]);
+        else
+            RenderInspector();
+    }
+
+    /// <summary>
+    /// Attaches the staged element and keeps its placement as the event flow is redrawn.
+    /// </summary>
+    /// <param name="block">The staged element to attach.</param>
+    /// <param name="connection">The selected sequence position or slot.</param>
+    private void CompleteConnection(XElement block, EventScriptConnection connection)
+    {
+        if (!layout.Staged.ContainsKey(block) || draft.Connect(connection, block) == null)
+            return;
+        layout.Staged.Remove(block);
+        RefreshAfterEdit(block);
+    }
+
+    /// <summary>
+    /// Searches a slot by its block titles, serialized names, and available groups.
+    /// </summary>
+    /// <param name="owner">The type of block owning the slot.</param>
+    /// <param name="slot">The position whose options are displayed.</param>
+    /// <param name="query">The current search text.</param>
+    /// <returns>The matching declarations in schema order.</returns>
+    private static IEnumerable<EventScriptField> MatchingOptions(
+        string owner,
+        EventScriptSlot slot,
+        string query
+    ) =>
+        slot.Options.Where(field =>
+            EventScriptNaming
+                .Option(owner, slot.Name, field)
+                .Contains(query, StringComparison.OrdinalIgnoreCase)
+            || field.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
+            || EventScriptNaming
+                .Group(slot.Name, field.Name)
+                ?.Contains(query, StringComparison.OrdinalIgnoreCase) == true
+        );
+
+    /// <summary>
+    /// Describes a slot's evaluation rule or the number of entries it requires.
+    /// </summary>
+    /// <param name="owner">The block declaring the slot.</param>
+    /// <param name="slot">The position being described.</param>
+    /// <returns>The constraint or evaluation rule to display.</returns>
+    private string SlotDetail(XElement owner, EventScriptSlot slot)
+    {
+        if (!draft.CanOpenSlot(owner, slot))
+            return "Requires a recurring schedule";
+        string name = owner.Name.LocalName;
+        string hint = EventScriptNaming.SlotHint(name, slot.Name);
+        if (hint.Length > 0)
+            return hint;
+        if (slot.IsChoice)
+            return "Choose one source";
+        if (slot.Repeats && slot.Minimum > 0)
+        {
+            XElement parent = slot.Parent(owner);
+            int count =
+                parent
+                    ?.Elements()
+                    .Count(entry => slot.Options.Any(field => field.Name == entry.Name))
+                ?? 0;
+            if (count >= slot.Minimum)
+                return string.Empty;
+            string minimum =
+                slot.Minimum == 1
+                    ? "one"
+                    : slot.Minimum.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return parent == null && slot.Container is { IsRequired: false }
+                ? $"If used, add at least {minimum}"
+                : $"Add at least {minimum}";
+        }
+        return slot.Minimum > 0 ? "Required" : string.Empty;
+    }
+
+    /// <summary>
+    /// Adds a block through the receiving slot and confirms replacements.
+    /// </summary>
+    /// <param name="owner">The block receiving the addition.</param>
+    /// <param name="slot">The receiving schema position.</param>
+    /// <param name="field">Its schema declaration.</param>
+    private void InsertBlock(XElement owner, EventScriptSlot slot, EventScriptField field)
+    {
+        CommitFocused();
+        if (owner == null || draft == null || owner.AncestorsAndSelf().Last() != draft.Event)
+            return;
+        IReadOnlyList<XObject> replaced = draft.ReplacedByChoice(owner, slot, field);
+        Action insert = () =>
+        {
+            XElement added = draft?.Choose(owner, slot, field);
+            if (added != null)
+                RefreshAfterEdit(
+                    (owner == draft.Event && slot.Name == "ForEach")
+                    || owner == draft.Event.Element("ForEach")
+                        ? draft.Event
+                        : added
+                );
+        };
         if (replaced.Count == 0)
-            RefreshAfterEdit(draft.SetActivation(container, field), point);
+            insert();
         else
             confirmation.Show(
                 "Replace "
                     + string.Join(
                         " and ",
-                        replaced.Select(element =>
-                            element.Name == "ForEach"
-                                ? "the target scope"
-                                : "the current " + element.Name.LocalName.ToLowerInvariant()
+                        replaced.Select(entry =>
+                            EventScriptNaming.Block(
+                                entry is XElement element
+                                    ? element.Name.LocalName
+                                    : ((XAttribute)entry).Name.LocalName
+                            )
                         )
                     )
                     + "?",
                 "Replace",
-                () => RefreshAfterEdit(draft.SetActivation(container, field), point)
+                insert
             );
     }
 
@@ -782,6 +969,12 @@ public sealed class ContentEventEditorView : UIBehaviour
     {
         if (type?.Datatype != null)
             return node.Value;
+        if (node.Name == "Outcome" && (string)node.Attribute("Weight") is { } weight)
+            return "Weight " + weight;
+        if (node.Name == "Bind" && (string)node.Attribute("As") is { Length: > 0 } alias)
+            return (string)node.Attribute("Argument") is { Length: > 0 } argument
+                ? EventScriptNaming.Humanize(argument) + " → " + alias
+                : alias;
         string ticks = (string)node.Attribute("Ticks") ?? (string)node.Attribute("Tick");
         if (node.Name.LocalName is "At" or "Every" && !string.IsNullOrEmpty(ticks))
             return ticks + " ticks";
@@ -817,19 +1010,35 @@ public sealed class ContentEventEditorView : UIBehaviour
     /// <summary>
     /// Selects a block while keeping the flow at its current scroll position.
     /// </summary>
-    /// <param name="node">The inspected block or event root.</param>
-    private void Inspect(XElement node)
+    /// <param name="node">The inspected block, or null for the event settings.</param>
+    /// <param name="keepGroup">Whether to retain the selection already made on the canvas.</param>
+    /// <param name="openInspector">Whether to switch to details in the compact layout.</param>
+    private void Inspect(XElement node, bool keepGroup = false, bool openInspector = true)
     {
-        if (node == null)
+        if (draft == null)
             return;
         CommitFocused();
+        canvas.CancelConnection();
+        connectionChoices = null;
+        SelectBlock(node, keepGroup);
+        if (narrow && !openInspector)
+            inspecting = false;
+        RenderInspector();
+    }
+
+    /// <summary>
+    /// Changes the selected card and clears the inspector's schema picker.
+    /// </summary>
+    /// <param name="node">The inspected block, or null for event settings.</param>
+    /// <param name="keepGroup">Whether to retain the current canvas selection.</param>
+    private void SelectBlock(XElement node, bool keepGroup = false)
+    {
         inspecting = true;
         compactPaletteOpen = false;
-        ClosePicker();
-        canvas.SetSelected(selection, false);
+        inspectorChoice = null;
         selection = node;
-        canvas.SetSelected(node, true);
-        RenderInspector();
+        if (!keepGroup)
+            canvas.SetSelection(CanvasSelection(node));
     }
 
     /// <summary>
@@ -841,31 +1050,382 @@ public sealed class ContentEventEditorView : UIBehaviour
         earlierButton.gameObject.SetActive(false);
         laterButton.gameObject.SetActive(false);
         removeButton.gameObject.SetActive(false);
-        if (selection == null)
+        inspectorBack.gameObject.SetActive(
+            inspectorChoice != null
+                || canvas.IsConnecting
+                || connectionChoices != null
+                || IsActivationDetail(selection)
+        );
+        inspectorSearch.gameObject.SetActive(inspectorChoice != null);
+        UpdatePanes();
+        RectTransform scrollRect = (RectTransform)inspectorScroll.transform;
+        scrollRect.offsetMax = new Vector2(scrollRect.offsetMax.x, -54);
+        if (inspectorChoice is { } choice)
+        {
+            scrollRect.offsetMax = new Vector2(scrollRect.offsetMax.x, -90);
+            inspectorTitle.text = choice.Title;
+            RenderChoices(choice.Owner, choice.Slot);
+        }
+        else if (selection == null)
         {
             inspectorTitle.text = "Event settings";
-            Fit(inspectorScroll, true);
+            if (draft != null)
+                RenderFields(draft.Event, true);
+        }
+        else if (selection == draft.Event)
+        {
+            inspectorTitle.text = "Activation";
+            RenderActivationInspector();
+        }
+        else if (layout.Staged.TryGetValue(selection, out string section))
+        {
+            scrollRect.offsetMax = new Vector2(scrollRect.offsetMax.x, -80);
+            RenderStagedInspector(selection, section);
+        }
+        else
+        {
+            scrollRect.offsetMax = new Vector2(scrollRect.offsetMax.x, -80);
+            RenderBlockInspector(selection);
+        }
+        Fit(inspectorScroll, true);
+    }
+
+    /// <summary>
+    /// Gives a staged block instructions or an explicit choice of destination slot.
+    /// </summary>
+    /// <param name="block">The unconnected block.</param>
+    /// <param name="section">Its palette collection.</param>
+    private void RenderStagedInspector(XElement block, string section)
+    {
+        inspectorTitle.text = StagedCaption(block, section);
+        removeButton.gameObject.SetActive(true);
+        if (connectionChoices is { Length: > 0 })
+        {
+            foreach (EventScriptConnection connection in connectionChoices)
+            {
+                string caption =
+                    connection.After != null ? "After " + BlockCaption(connection.After)
+                    : connection.Container == null ? "Inside " + BlockCaption(connection.Owner)
+                    : EventScriptNaming.Section(
+                        connection.Owner.Name.LocalName,
+                        connection.Container.Name
+                    );
+                Row(
+                    inspectorScroll,
+                    caption,
+                    string.Empty,
+                    42,
+                    () => CompleteConnection(block, connection)
+                );
+            }
             return;
         }
-        XElement node = selection;
-        bool root = node == draft.Event;
-        RectTransform scrollRect = (RectTransform)inspectorScroll.transform;
-        scrollRect.offsetMax = new Vector2(scrollRect.offsetMax.x, root ? -54 : -80);
-        inspectorTitle.text = root
-            ? "Event settings"
-            : EventScriptNaming.Block(node.Name.LocalName);
-        UpdatePanes();
-        XmlSchemaType type = draft.TypeOf(node);
-        if (!root)
+        string hint = canvas.IsConnecting
+            ? "Click a compatible card. Esc cancels."
+            : "Click the dot to start a connection.";
+        Row(inspectorScroll, "Unconnected", hint, 56);
+    }
+
+    /// <summary>
+    /// Describes the configured activation on its fixed canvas card.
+    /// </summary>
+    /// <returns>The chosen schedule or the trigger list summary.</returns>
+    private string ActivationSummary()
+    {
+        XElement root = draft.Event;
+        if (root.Element("Triggers") is { } triggers)
         {
-            XmlSchemaType parent = draft.TypeOf(node.Parent);
-            bool ordered = catalog.Child(parent, node.Name.LocalName)?.Repeats == true;
-            earlierButton.gameObject.SetActive(ordered);
-            laterButton.gameObject.SetActive(ordered);
-            earlierButton.interactable = draft.MoveTarget(node, -1) != null;
-            laterButton.interactable = draft.MoveTarget(node, 1) != null;
-            removeButton.gameObject.SetActive(true);
+            XElement[] entries = triggers.Elements().ToArray();
+            return entries.Length switch
+            {
+                0 => "Add a gameplay trigger",
+                1 => BlockCaption(entries[0]),
+                _ => $"Any of {entries.Length} gameplay triggers",
+            };
         }
+        XElement schedule = root.Element("Schedule")?.Elements().FirstOrDefault();
+        if (schedule == null)
+            return "Choose a schedule or gameplay trigger";
+        string title = BlockCaption(schedule);
+        string values = Summary(schedule, draft.TypeOf(schedule));
+        if (!string.IsNullOrEmpty(values))
+            title += " · " + values;
+        if (root.Element("ForEach") != null)
+            title += "\nOne schedule per target";
+        return title;
+    }
+
+    /// <summary>
+    /// Shows the activation mode and its configured schedule or alternative triggers.
+    /// </summary>
+    private void RenderActivationInspector()
+    {
+        XElement root = draft.Event;
+        EventScriptSlot[] slots = draft.Slots(root).ToArray();
+        EventScriptSlot scheduleSlot = slots.FirstOrDefault(slot => slot.Name == "Schedule");
+        EventScriptSlot triggerSlot = slots.FirstOrDefault(slot => slot.Name == "Triggers");
+        XElement schedule = root.Element("Schedule")?.Elements().FirstOrDefault();
+        XElement triggers = root.Element("Triggers");
+        RenderActivationDropdown(root, scheduleSlot, triggerSlot, triggers ?? schedule);
+        if (triggers != null && triggerSlot != null)
+        {
+            Row(
+                inspectorScroll,
+                "Add trigger",
+                string.Empty,
+                38,
+                () => OpenChoices(root, triggerSlot, "Choose a gameplay trigger")
+            );
+            foreach (XElement trigger in triggers.Elements())
+                InspectRow(trigger);
+            return;
+        }
+        if (schedule == null)
+            return;
+        RenderFields(schedule, false);
+        RenderChildCommands(schedule);
+        EventScriptSlot scope = slots.FirstOrDefault(slot => slot.Name == "ForEach");
+        if (scope != null && draft.CanOpenSlot(root, scope))
+            RenderScope(root, scope);
+    }
+
+    /// <summary>
+    /// Offers the activation types directly above their settings.
+    /// </summary>
+    /// <param name="root">The event whose activation is being edited.</param>
+    /// <param name="schedules">The available schedule declarations.</param>
+    /// <param name="triggers">The gameplay trigger collection declaration.</param>
+    /// <param name="configured">The activation currently in the draft.</param>
+    private void RenderActivationDropdown(
+        XElement root,
+        EventScriptSlot schedules,
+        EventScriptSlot triggers,
+        XElement configured
+    )
+    {
+        List<EventScriptField> modes = schedules?.Options.ToList() ?? new List<EventScriptField>();
+        if (triggers != null)
+            modes.Add(triggers.Container);
+        int current = modes.FindIndex(field => field.Name == configured?.Name.LocalName);
+        if (current < 0)
+        {
+            modes.Insert(0, null);
+            current = 0;
+        }
+
+        TMP_Dropdown dropdown = Instantiate(
+            activationTemplate,
+            inspectorScroll.ScrollArea.ContentRoot
+        );
+        dropdown.name = activationTemplate.name;
+        dropdown.ClearOptions();
+        dropdown.AddOptions(
+            modes.ConvertAll(field =>
+                field == null ? "Choose activation"
+                : field == triggers?.Container ? "Gameplay triggers"
+                : EventScriptNaming.Block(field.Name)
+            )
+        );
+        dropdown.SetValueWithoutNotify(current);
+        dropdown.gameObject.SetActive(true);
+        dropdown.onValueChanged.AddListener(index =>
+        {
+            EventScriptField mode = modes[index];
+            if (mode == null || draft?.Event != root)
+                return;
+            CommitFocused();
+            XElement activation =
+                mode == triggers?.Container
+                    ? draft.SetActivation(mode, null)
+                    : draft.SetActivation(schedules.Container, mode);
+            if (activation != null)
+                RefreshAfterEdit(root);
+        });
+    }
+
+    /// <summary>
+    /// Configures the selector and alias for a per-target recurring schedule.
+    /// </summary>
+    /// <param name="root">The event whose activation is being configured.</param>
+    /// <param name="slot">The optional scope position.</param>
+    private void RenderScope(XElement root, EventScriptSlot slot)
+    {
+        XElement scope = root.Element(slot.Name);
+        Row(
+            inspectorScroll,
+            "Run for each",
+            "One timer per target",
+            52,
+            first: scope == null
+                ? ("Enable", () => InsertBlock(root, slot, slot.Options[0]))
+                : (
+                    "Remove",
+                    () =>
+                        confirmation.Show(
+                            "Remove this target scope?",
+                            "Remove",
+                            () =>
+                            {
+                                if (draft?.Event != root || scope.Parent != root)
+                                    return;
+                                draft.Remove(scope);
+                                RefreshAfterEdit(root);
+                            }
+                        )
+                )
+        );
+        if (scope == null)
+            return;
+
+        EventScriptSlot targets = draft.Slots(scope).FirstOrDefault(item => item.Name == "From");
+        if (targets == null)
+            return;
+        XElement selector = targets.Parent(scope)?.Elements().FirstOrDefault();
+        Row(
+            inspectorScroll,
+            "Target selector",
+            selector == null ? "Choose matching targets" : BlockCaption(selector),
+            52,
+            first: (
+                selector == null ? "Choose" : "Change",
+                () => OpenChoices(scope, targets, "Choose a target selector")
+            )
+        );
+        RenderFields(scope, false);
+        if (selector != null)
+            RenderFields(selector, false);
+    }
+
+    /// <summary>
+    /// Opens the valid choices for one nested slot in the right inspector.
+    /// </summary>
+    /// <param name="owner">The block receiving the new entry.</param>
+    /// <param name="slot">The receiving position.</param>
+    /// <param name="title">The choice panel's caption.</param>
+    private void OpenChoices(XElement owner, EventScriptSlot slot, string title)
+    {
+        CommitFocused();
+        inspectorChoice = (owner, slot, title);
+        inspectorSearch.SetTextWithoutNotify(string.Empty);
+        inspectorSearch.GetComponent<TextInputHistory>().ClearHistory();
+        RenderInspector();
+    }
+
+    /// <summary>
+    /// Lists the permitted additions or replacements for the selected inspector slot.
+    /// </summary>
+    /// <param name="owner">The block declaring the slot.</param>
+    /// <param name="slot">The requested position.</param>
+    private void RenderChoices(XElement owner, EventScriptSlot slot)
+    {
+        XElement parent = slot.Parent(owner);
+        EventScriptField[] options = MatchingOptions(
+                owner.Name.LocalName,
+                slot,
+                inspectorSearch.text.Trim()
+            )
+            .Where(field => slot.Repeats || !EventScriptSlot.HasEntry(parent, field))
+            .ToArray();
+        foreach (
+            var group in options.GroupBy(field => EventScriptNaming.Group(slot.Name, field.Name))
+        )
+        {
+            if (group.Key != null)
+                Row(inspectorScroll, group.Key, string.Empty, 28);
+            foreach (EventScriptField field in group)
+                Row(
+                    inspectorScroll,
+                    EventScriptNaming.Option(owner.Name.LocalName, slot.Name, field),
+                    string.Empty,
+                    38,
+                    () => InsertBlock(owner, slot, field)
+                );
+        }
+        if (options.Length == 0)
+            Row(
+                inspectorScroll,
+                string.IsNullOrWhiteSpace(inspectorSearch.text)
+                    ? "This slot is configured"
+                    : "No matching choices",
+                string.Empty,
+                40
+            );
+    }
+
+    /// <summary>
+    /// Returns from the right-side chooser or a nested activation setting.
+    /// </summary>
+    private void BackFromInspector()
+    {
+        if (canvas.IsConnecting || connectionChoices != null)
+        {
+            canvas.CancelConnection();
+            connectionChoices = null;
+            RenderInspector();
+        }
+        else if (inspectorChoice != null)
+        {
+            inspectorChoice = null;
+            RenderInspector();
+        }
+        else if (IsActivationDetail(selection))
+            Inspect(InspectorParent(selection));
+    }
+
+    /// <summary>
+    /// Finds the next visible inspector owner for a nested block.
+    /// </summary>
+    /// <param name="node">The currently inspected block.</param>
+    /// <returns>The owning block or the event's activation.</returns>
+    private XElement InspectorParent(XElement node)
+    {
+        XElement parent = node.Parent;
+        while (
+            parent != null
+            && catalog.Child(draft.TypeOf(parent.Parent), parent.Name.LocalName) is { } field
+            && catalog.IsSlotWrapper(field)
+        )
+            parent = parent.Parent;
+        return parent == null || parent.Parent == draft.Event.Element("Schedule")
+            ? draft.Event
+            : parent;
+    }
+
+    /// <summary>
+    /// Checks whether a block is configured through the activation inspector.
+    /// </summary>
+    /// <param name="node">The block being inspected.</param>
+    /// <returns>Whether the block belongs to the activation.</returns>
+    private bool IsActivationDetail(XElement node) =>
+        node?.AncestorsAndSelf()
+            .Any(entry =>
+                entry.Parent == draft?.Event
+                && entry.Name.LocalName is "Schedule" or "Triggers" or "ForEach"
+            ) == true;
+
+    /// <summary>
+    /// Finds the canvas card to highlight for the selected inspector content.
+    /// </summary>
+    /// <param name="node">The inspected block.</param>
+    /// <returns>The visible card's element.</returns>
+    private XElement CanvasSelection(XElement node) =>
+        IsActivationDetail(node) ? draft.Event : node;
+
+    /// <summary>
+    /// Renders a block's controls and its available structural edits.
+    /// </summary>
+    /// <param name="node">The block being inspected.</param>
+    private void RenderBlockInspector(XElement node)
+    {
+        inspectorTitle.text = BlockCaption(node);
+        XmlSchemaType parent = draft.TypeOf(node.Parent);
+        bool ordered = catalog.Child(parent, node.Name.LocalName)?.Repeats == true;
+        earlierButton.gameObject.SetActive(ordered);
+        laterButton.gameObject.SetActive(ordered);
+        earlierButton.interactable = draft.MoveTarget(node, -1) != null;
+        laterButton.interactable = draft.MoveTarget(node, 1) != null;
+        removeButton.gameObject.SetActive(true);
+        XmlSchemaType type = draft.TypeOf(node);
         if (type == null)
             Row(
                 inspectorScroll,
@@ -878,13 +1438,9 @@ public sealed class ContentEventEditorView : UIBehaviour
         else
         {
             RenderImagePreview(node);
-            RenderFields(node, type, root);
-            if (root)
-                RenderScopeCommand(node);
-            else
-                RenderChildCommands(node, type);
+            RenderFields(node, false);
+            RenderChildCommands(node);
         }
-        Fit(inspectorScroll, true);
     }
 
     /// <summary>
@@ -895,7 +1451,7 @@ public sealed class ContentEventEditorView : UIBehaviour
     {
         if (node.Name.LocalName is not ("BackgroundImage" or "OverlayImage"))
             return;
-        string path = (string)node.Attribute("Path");
+        string path = (string)node.Attribute("Path") ?? (string)node.Element("Path");
         Texture2D texture = assets?.GetTexture(path);
         if (texture == null)
             return;
@@ -913,22 +1469,12 @@ public sealed class ContentEventEditorView : UIBehaviour
     /// Creates controls for scalar fields available in the selected schema slot.
     /// </summary>
     /// <param name="node">The owning block.</param>
-    /// <param name="type">The owner's schema type.</param>
     /// <param name="eventSettings">Whether the owner is the event itself.</param>
-    private void RenderFields(XElement node, XmlSchemaType type, bool eventSettings)
+    private void RenderFields(XElement node, bool eventSettings)
     {
         string owner = node.Name.LocalName;
-        IEnumerable<EventScriptField> fields = catalog
-            .Fields(type)
-            .Where(field =>
-                field.IsScalar
-                && !field.Repeats
-                && (
-                    field.IsAttribute
-                    || node.Element(field.Name) != null
-                    || draft.CanAdd(node, type, field)
-                )
-            );
+        XmlSchemaType type = draft.TypeOf(node);
+        IEnumerable<EventScriptField> fields = draft.ScalarFields(node);
         if (eventSettings)
             fields = fields.OrderBy(field => field.Name == "InstanceID" ? 0 : 1);
         if (owner == "SendMessage")
@@ -947,14 +1493,18 @@ public sealed class ContentEventEditorView : UIBehaviour
         {
             string value = EventScriptAuthoring.ReadValue(node, field);
             IReadOnlyList<ContentEventReferences.Entry> known =
-                field.Options.Count > 0
+                field.Name == "Argument" && type.Name == "TriggerArgumentBindingType"
+                    ? references.ForTriggerArgument(node, field)
+                : field.Type.Name == "BindingNameType" && field.Name != "As"
+                    ? references.ForBindings(draft.Event, node)
+                : field.Options.Count > 0
                     ? field
                         .Options.Select(option => new ContentEventReferences.Entry(
                             option,
                             EventScriptNaming.Humanize(option)
                         ))
                         .ToArray()
-                    : references.For(owner, field.Name);
+                : references.For(owner, field.Name);
             if (field.Type.Datatype.TypeCode == XmlTypeCode.Boolean)
                 value =
                     value == "1" ? "true"
@@ -970,6 +1520,7 @@ public sealed class ContentEventEditorView : UIBehaviour
                 EventScriptNaming.Field(owner, field.Name),
                 value,
                 field.DefaultValue != null ? "Default (" + field.DefaultValue + ")"
+                    : value == string.Empty && field.Choice != null ? "Enter a value"
                     : field.IsRequired ? "Required"
                     : "Unset",
                 known,
@@ -980,12 +1531,24 @@ public sealed class ContentEventEditorView : UIBehaviour
                     if (!draft.SetValue(node, field, changed))
                         return;
                     WriteDraft();
-                    canvas.SetSummary(node, Summary(node, type));
-                    if (
-                        field.Choice != null
-                        || field.Name == "Path" && owner is ("BackgroundImage" or "OverlayImage")
-                    )
+                    if (IsActivationDetail(node))
+                        canvas.SetSummary(draft.Event, ActivationSummary());
+                    else
+                        canvas.SetSummary(node, Summary(node, type));
+                    if (owner is "BackgroundImage" or "OverlayImage")
+                    {
+                        RenderFlow(false);
                         RenderInspector();
+                    }
+                    if (
+                        string.IsNullOrEmpty(changed)
+                        && draft
+                            .Slots(node)
+                            .Any(slot => slot.IsChoice && slot.Options.Contains(field))
+                    )
+                    {
+                        RenderInspector();
+                    }
                 }
             );
         }
@@ -1019,228 +1582,51 @@ public sealed class ContentEventEditorView : UIBehaviour
     }
 
     /// <summary>
-    /// Makes per-target scheduling available for the supported recurring modes.
-    /// </summary>
-    /// <param name="node">The event draft.</param>
-    private void RenderScopeCommand(XElement node)
-    {
-        EventScriptField field = catalog.Child(catalog.EventType, "ForEach");
-        if (node.Element("ForEach") is { } scope)
-            Row(inspectorScroll, "Target scope", string.Empty, 40, () => RevealBlock(scope));
-        else if (
-            field != null
-            && node.Element("Triggers") == null
-            && node.Element("Schedule")
-                ?.Elements()
-                .Any(mode => EventScriptAuthoring.SupportsScope(mode.Name.LocalName)) == true
-        )
-            Row(
-                inspectorScroll,
-                "Set a target scope",
-                "Run this schedule separately for each selected target.",
-                54,
-                () => RefreshAfterEdit(draft.Add(node, null, field))
-            );
-    }
-
-    /// <summary>
-    /// Exposes schema-backed nested blocks and section additions in the inspector.
+    /// Shows the owning slots together with any configured child blocks.
     /// </summary>
     /// <param name="node">The inspected block.</param>
-    /// <param name="type">The block's schema type.</param>
-    private void RenderChildCommands(XElement node, XmlSchemaType type)
+    private void RenderChildCommands(XElement node)
     {
-        foreach (
-            IGrouping<int, EventScriptField> slot in catalog
-                .Fields(type)
-                .Where(field => !field.IsAttribute && (!field.IsScalar || field.Repeats))
-                .GroupBy(field => field.Order)
-        )
+        foreach (EventScriptSlot slot in draft.Slots(node))
         {
-            EventScriptField first = slot.First();
-            if (slot.Count() == 1 && EventScriptNaming.IsSection(first.Name) && !first.Repeats)
-            {
-                string caption = EventScriptNaming.Section(node.Name.LocalName, first.Name);
-                (string, Action) command = AddCommand(node, first, "Add…");
-                if (command.Item2 != null)
-                    Row(inspectorScroll, caption, string.Empty, 40, first: command);
+            string caption = EventScriptNaming.Section(node.Name.LocalName, slot.Name);
+            Row(
+                inspectorScroll,
+                caption,
+                SlotDetail(node, slot),
+                44,
+                () => OpenChoices(node, slot, caption)
+            );
+            XElement parent = slot.Parent(node);
+            if (parent == null)
                 continue;
-            }
-            if (slot.Count() == 1 && !first.Repeats && node.Element(first.Name) is { } child)
-            {
-                Row(
-                    inspectorScroll,
-                    EventScriptNaming.Block(first.Name),
-                    Summary(child, first.Type),
-                    42,
-                    () => RevealBlock(child)
-                );
-                continue;
-            }
-            EventScriptField[] available = slot.Where(field => draft.CanAdd(node, type, field))
-                .ToArray();
-            if (available.Length > 0)
-            {
-                string caption =
-                    available.Length == 1
-                        ? "Add " + EventScriptNaming.Block(available[0].Name)
-                        : "Add child block";
-                Row(
-                    inspectorScroll,
-                    caption,
-                    string.Empty,
-                    39,
-                    () =>
-                        ChooseOrAdd(
-                            caption,
-                            node.Name.LocalName,
-                            available,
-                            field => RefreshAfterEdit(draft.Add(node, null, field))
-                        )
-                );
-            }
-        }
-    }
-
-    /// <summary>
-    /// Creates a command to insert a child into the requested collection.
-    /// </summary>
-    /// <param name="owner">The block containing the collection.</param>
-    /// <param name="container">The collection declaration.</param>
-    /// <param name="caption">The visible command label.</param>
-    /// <returns>The available command, or an empty command for a full or unknown collection.</returns>
-    private (string, Action) AddCommand(XElement owner, EventScriptField container, string caption)
-    {
-        if (container == null)
-            return default;
-        XElement parent = owner.Element(container.Name);
-        if (parent == null && !draft.CanAdd(owner, draft.TypeOf(owner), container))
-            return default;
-        EventScriptField[] options = catalog
-            .Fields(container.Type)
-            .Where(field => !field.IsAttribute && draft.CanAdd(parent, container.Type, field))
-            .ToArray();
-        if (options.Length == 0)
-            return default;
-        string title =
-            "Add to "
-            + EventScriptNaming.Section(owner.Name.LocalName, container.Name).ToLowerInvariant();
-        return (
-            caption,
-            () =>
-                ChooseOrAdd(
-                    title,
-                    container.Name,
-                    options,
-                    option => RefreshAfterEdit(draft.Add(owner, container, option))
-                )
-        );
-    }
-
-    /// <summary>
-    /// Inserts an unambiguous choice or lets the author choose among alternatives.
-    /// </summary>
-    /// <param name="title">The picker caption.</param>
-    /// <param name="slot">The role of the child blocks.</param>
-    /// <param name="options">The permissible child declarations.</param>
-    /// <param name="add">The operation to perform on selection.</param>
-    private void ChooseOrAdd(
-        string title,
-        string slot,
-        IReadOnlyList<EventScriptField> options,
-        Action<EventScriptField> add
-    )
-    {
-        CommitFocused();
-        if (options.Count == 1)
-            add(options[0]);
-        else
-            OpenPicker(title, slot, options, add);
-    }
-
-    /// <summary>
-    /// Shows the searchable list of choices for a specific insertion point.
-    /// </summary>
-    /// <param name="title">The picker title.</param>
-    /// <param name="slot">The receiving slot.</param>
-    /// <param name="options">The available choices.</param>
-    /// <param name="selected">The insertion callback.</param>
-    private void OpenPicker(
-        string title,
-        string slot,
-        IReadOnlyList<EventScriptField> options,
-        Action<EventScriptField> selected
-    )
-    {
-        CommitFocused();
-        pickerTitle.text = title;
-        pickerSlot = slot;
-        pickerFields = options;
-        pick = selected;
-        pickerSearch.SetTextWithoutNotify(string.Empty);
-        pickerSearch.GetComponent<TextInputHistory>().ClearHistory();
-        compactPaletteOpen = false;
-        inspector.gameObject.SetActive(false);
-        picker.gameObject.SetActive(true);
-        UpdatePanes();
-        RenderPicker();
-    }
-
-    /// <summary>
-    /// Rebuilds the available choices for the current search.
-    /// </summary>
-    private void RenderPicker()
-    {
-        Clear(pickerScroll);
-        string query = pickerSearch.text.Trim();
-        IGrouping<string, (EventScriptField Field, string Caption, string Group)>[] groups =
-            pickerFields
-                .Select(field =>
-                    (
-                        Field: field,
-                        Caption: EventScriptNaming.Block(field.Name),
-                        Group: EventScriptNaming.Group(pickerSlot, field.Name)
-                    )
-                )
-                .Where(option =>
-                    option.Caption.Contains(query, StringComparison.OrdinalIgnoreCase)
-                    || option.Field.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
-                    || option.Group?.Contains(query, StringComparison.OrdinalIgnoreCase) == true
-                )
-                .GroupBy(option => option.Group)
-                .OrderBy(group => group.Key, StringComparer.OrdinalIgnoreCase)
-                .ToArray();
-        foreach (
-            IGrouping<
-                string,
-                (EventScriptField Field, string Caption, string Group)
-            > group in groups
-        )
-        {
-            if (group.Key != null)
-                Row(pickerScroll, group.Key, string.Empty, 32);
             foreach (
-                (EventScriptField Field, string Caption, string Group) option in group.OrderBy(
-                    item => item.Caption,
-                    StringComparer.OrdinalIgnoreCase
-                )
+                XElement entry in parent
+                    .Elements()
+                    .Where(entry =>
+                        slot.Options.Any(field =>
+                            field.Name == entry.Name && (!field.IsScalar || field.Repeats)
+                        )
+                    )
             )
-                Row(pickerScroll, option.Caption, string.Empty, 37, () => pick(option.Field));
+            {
+                InspectRow(entry);
+            }
         }
-        if (groups.Length == 0)
-            Row(pickerScroll, "No matching blocks", string.Empty, 44);
-        Fit(pickerScroll, true);
     }
 
     /// <summary>
-    /// Returns to the inspector without altering the current draft.
+    /// Displays an existing block as a link to its inspector.
     /// </summary>
-    private void ClosePicker()
-    {
-        picker.gameObject.SetActive(false);
-        inspector.gameObject.SetActive(true);
-        UpdatePanes();
-    }
+    /// <param name="node">The configured block.</param>
+    private void InspectRow(XElement node) =>
+        Row(
+            inspectorScroll,
+            BlockCaption(node),
+            Summary(node, draft.TypeOf(node)),
+            42,
+            () => RevealBlock(node)
+        );
 
     /// <summary>
     /// Moves the selected block within its ordered slot.
@@ -1260,13 +1646,24 @@ public sealed class ContentEventEditorView : UIBehaviour
         XElement node = selection;
         if (node == null || node == draft.Event)
             return;
-        XElement target =
-            node.ElementsAfterSelf().FirstOrDefault(canvas.Contains)
-            ?? node.ElementsBeforeSelf().LastOrDefault(canvas.Contains)
-            ?? node.Ancestors().FirstOrDefault(canvas.Contains)
-            ?? draft.Event;
+        if (layout.Staged.Remove(node))
+        {
+            layout.Positions.Remove(node);
+            layout.Save();
+            RevealBlock(draft.Event);
+            return;
+        }
+        XElement target = IsActivationDetail(node)
+            ? InspectorParent(node)
+            : node.ElementsAfterSelf().FirstOrDefault(canvas.Contains)
+                ?? node.ElementsBeforeSelf().LastOrDefault(canvas.Contains)
+                ?? node.Ancestors().FirstOrDefault(canvas.Contains)
+                ?? InspectorParent(node);
         foreach (XElement removed in node.DescendantsAndSelf())
+        {
             expansion.Remove(removed);
+            layout.Positions.Remove(removed);
+        }
         draft.Remove(node);
         RefreshAfterEdit(target);
     }
@@ -1275,34 +1672,31 @@ public sealed class ContentEventEditorView : UIBehaviour
     /// Synchronizes a structural edit and reveals the affected block in the flow.
     /// </summary>
     /// <param name="node">The block to inspect after the edit.</param>
-    /// <param name="point">The drop location, when the block was dragged from the palette.</param>
-    private void RefreshAfterEdit(XElement node, Vector2? point = null)
+    private void RefreshAfterEdit(XElement node)
     {
         if (node == null)
             return;
         WriteDraft();
-        RenderPalette();
-        RevealBlock(node, point);
+        RevealBlock(node);
     }
 
     /// <summary>
     /// Opens the containing branches and brings the selected card into view.
     /// </summary>
     /// <param name="node">The block to inspect.</param>
-    /// <param name="point">The drop location, when the block was dragged from the palette.</param>
-    private void RevealBlock(XElement node, Vector2? point = null)
+    /// <param name="bringIntoView">Whether to pan to the card if it is outside the view.</param>
+    private void RevealBlock(XElement node, bool bringIntoView = true)
     {
         selection = node;
         inspecting = true;
         compactPaletteOpen = false;
+        inspectorChoice = null;
+        connectionChoices = null;
         foreach (XElement ancestor in node.Ancestors())
             expansion[ancestor] = true;
-        ClosePicker();
         RenderFlow(false);
         RenderInspector();
-        if (point is Vector2 dropped)
-            canvas.MoveToDrop(node, dropped);
-        else
+        if (bringIntoView)
             canvas.Reveal(node);
     }
 
@@ -1315,6 +1709,7 @@ public sealed class ContentEventEditorView : UIBehaviour
         try
         {
             xml.SetDraftText(draft.Event.ToString());
+            layout.Save();
         }
         finally
         {
@@ -1323,7 +1718,7 @@ public sealed class ContentEventEditorView : UIBehaviour
     }
 
     /// <summary>
-    /// Instantiates a row in the palette, picker, or inspector.
+    /// Instantiates a row in the palette or inspector.
     /// </summary>
     /// <param name="scroll">The list receiving the row.</param>
     /// <param name="caption">The row title.</param>

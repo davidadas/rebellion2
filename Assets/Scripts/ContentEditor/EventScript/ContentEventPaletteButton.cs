@@ -6,7 +6,7 @@ using UnityEngine.UI;
 
 /// <summary>
 /// One add-block entry in the canvas palette: a labelled button with a role stripe. Clicking it adds
-/// its block to the event; dragging it onto the canvas adds the block at the drop.
+/// its block to the event. Dragging it places an unconnected card on the canvas.
 /// </summary>
 public sealed class ContentEventPaletteButton
     : MonoBehaviour,
@@ -23,32 +23,32 @@ public sealed class ContentEventPaletteButton
     [SerializeField]
     private Button button;
 
-    private string _element;
-    private Color _color;
-    private Action<string> _clicked;
-    private Action<string, PointerEventData> _dropped;
-    private GameObject _ghost;
+    private Action<PointerEventData> _preview;
+    private Action<PointerEventData> _dropped;
+    private Action _clearPreview;
+    private bool _dragging;
 
     /// <summary>
     /// Configures the entry with its block, display name, role color, and handlers.
     /// </summary>
-    /// <param name="element">The serialized element added by this entry.</param>
     /// <param name="display">The block's human-readable name.</param>
     /// <param name="stripeColor">The role color shown on the left stripe.</param>
-    /// <param name="clicked">Raised with the element when the entry is clicked.</param>
-    /// <param name="dropped">Raised with the element and pointer when dragged onto the canvas.</param>
+    /// <param name="clicked">Raised when the entry is clicked.</param>
+    /// <param name="preview">Positions the card preview during a drag.</param>
+    /// <param name="dropped">Receives the pointer at the end of a drag.</param>
+    /// <param name="clearPreview">Releases the preview when the drag ends.</param>
     internal void Configure(
-        string element,
         string display,
         Color stripeColor,
-        Action<string> clicked,
-        Action<string, PointerEventData> dropped
+        Action clicked,
+        Action<PointerEventData> preview,
+        Action<PointerEventData> dropped,
+        Action clearPreview
     )
     {
-        _element = element;
-        _color = stripeColor;
-        _clicked = clicked;
+        _preview = preview;
         _dropped = dropped;
+        _clearPreview = clearPreview;
         if (label != null)
             label.text = display;
         if (stripe != null)
@@ -56,66 +56,31 @@ public sealed class ContentEventPaletteButton
         if (button != null)
         {
             button.onClick.RemoveAllListeners();
-            button.onClick.AddListener(() => _clicked?.Invoke(_element));
+            button.onClick.AddListener(() => clicked());
         }
     }
 
     /// <summary>
-    /// Starts a drag by spawning a floating label that follows the pointer.
+    /// Starts a drag and shows the event card that will be placed.
     /// </summary>
     /// <param name="eventData">The drag pointer event.</param>
     public void OnBeginDrag(PointerEventData eventData)
     {
-        if (eventData.button != PointerEventData.InputButton.Left)
-            return;
-        Canvas canvas = GetComponentInParent<Canvas>();
-        if (canvas == null)
+        if (eventData.button != PointerEventData.InputButton.Left || _dropped == null)
             return;
         eventData.eligibleForClick = false;
-        _ghost = new GameObject("PaletteGhost", typeof(RectTransform), typeof(CanvasGroup));
-        _ghost.transform.SetParent(canvas.transform, false);
-        _ghost.transform.SetAsLastSibling();
-        _ghost.GetComponent<CanvasGroup>().blocksRaycasts = false;
-        RectTransform ghostRect = (RectTransform)_ghost.transform;
-        ghostRect.sizeDelta = new Vector2(190, 34);
-        Image background = _ghost.AddComponent<Image>();
-        background.color = new Color(0.12f, 0.12f, 0.14f, 0.94f);
-        RectTransform bar = new GameObject(
-            "Stripe",
-            typeof(RectTransform)
-        ).GetComponent<RectTransform>();
-        bar.SetParent(_ghost.transform, false);
-        bar.anchorMin = new Vector2(0, 0);
-        bar.anchorMax = new Vector2(0, 1);
-        bar.sizeDelta = new Vector2(3, 0);
-        bar.anchoredPosition = new Vector2(1.5f, 0);
-        bar.gameObject.AddComponent<Image>().color = _color;
-        TextMeshProUGUI ghostLabel = new GameObject(
-            "Label",
-            typeof(RectTransform)
-        ).AddComponent<TextMeshProUGUI>();
-        ghostLabel.transform.SetParent(_ghost.transform, false);
-        RectTransform labelRect = ghostLabel.rectTransform;
-        labelRect.anchorMin = Vector2.zero;
-        labelRect.anchorMax = Vector2.one;
-        labelRect.offsetMin = new Vector2(12, 0);
-        labelRect.offsetMax = new Vector2(-6, 0);
-        ghostLabel.text = label != null ? label.text : _element;
-        if (label != null)
-            ghostLabel.font = label.font;
-        ghostLabel.fontSize = 12;
-        ghostLabel.alignment = TextAlignmentOptions.Left;
-        ghostLabel.color = new Color(0.82f, 0.77f, 0.66f, 1f);
-        MoveGhost(eventData);
+        _dragging = true;
+        _preview(eventData);
     }
 
     /// <summary>
-    /// Moves the floating label with the pointer.
+    /// Moves the card preview with the pointer.
     /// </summary>
     /// <param name="eventData">The drag pointer event.</param>
     public void OnDrag(PointerEventData eventData)
     {
-        MoveGhost(eventData);
+        if (_dragging)
+            _preview(eventData);
     }
 
     /// <summary>
@@ -124,42 +89,25 @@ public sealed class ContentEventPaletteButton
     /// <param name="eventData">The drag pointer event.</param>
     public void OnEndDrag(PointerEventData eventData)
     {
-        if (_ghost == null)
+        if (!_dragging)
             return;
-        ClearGhost();
-        _dropped?.Invoke(_element, eventData);
+        EndPreview();
+        _dropped(eventData);
     }
 
     /// <summary>
     /// Removes the drag preview if the palette is hidden.
     /// </summary>
-    private void OnDisable() => ClearGhost();
+    private void OnDisable() => EndPreview();
 
     /// <summary>
-    /// Releases the floating preview at the end of the drag.
+    /// Ends the in-progress drag and releases its card preview.
     /// </summary>
-    private void ClearGhost()
+    private void EndPreview()
     {
-        if (_ghost != null)
-            Destroy(_ghost);
-        _ghost = null;
-    }
-
-    /// <summary>
-    /// Positions the floating label at the pointer.
-    /// </summary>
-    /// <param name="eventData">The drag pointer event.</param>
-    private void MoveGhost(PointerEventData eventData)
-    {
-        if (_ghost == null)
+        if (!_dragging)
             return;
-        Canvas canvas = GetComponentInParent<Canvas>();
-        RectTransformUtility.ScreenPointToLocalPointInRectangle(
-            (RectTransform)canvas.transform,
-            eventData.position,
-            canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera,
-            out Vector2 point
-        );
-        ((RectTransform)_ghost.transform).anchoredPosition = point + new Vector2(14, -10);
+        _dragging = false;
+        _clearPreview();
     }
 }

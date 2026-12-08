@@ -1,8 +1,83 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Xml;
 using System.Xml.Linq;
 using System.Xml.Schema;
+
+/// <summary>
+/// A position in a block that accepts any of the listed declarations.
+/// </summary>
+internal sealed class EventScriptSlot
+{
+    internal EventScriptField Container { get; }
+    internal IReadOnlyList<EventScriptField> Options { get; }
+    internal string Name => Container?.Name ?? Options[0].Name;
+    internal bool Repeats => Options[0].Repeats;
+    internal bool IsChoice => !Repeats && Options.Count > 1;
+    internal decimal Minimum => Options[0].MinimumInSlot;
+
+    /// <summary>
+    /// Describes the allowed entries for one direct or wrapped position.
+    /// </summary>
+    /// <param name="container">The optional XML wrapper.</param>
+    /// <param name="options">The permitted declarations at this position.</param>
+    internal EventScriptSlot(EventScriptField container, IReadOnlyList<EventScriptField> options)
+    {
+        Container = container;
+        Options = options;
+    }
+
+    /// <summary>
+    /// Finds the element that stores this slot's entries.
+    /// </summary>
+    /// <param name="owner">The block declaring the slot.</param>
+    /// <returns>The owner or the existing wrapper, if present.</returns>
+    internal XElement Parent(XElement owner) =>
+        Container == null ? owner : owner.Element(Container.Name);
+
+    /// <summary>
+    /// Tests whether a declaration has an authored entry in this slot.
+    /// </summary>
+    /// <param name="parent">The element storing the entries, if present.</param>
+    /// <param name="field">The declaration being checked.</param>
+    /// <returns>Whether an element or attribute is present.</returns>
+    internal static bool HasEntry(XElement parent, EventScriptField field) =>
+        field.IsAttribute
+            ? parent?.Attribute(field.Name) != null
+            : parent?.Element(field.Name) != null;
+}
+
+/// <summary>
+/// One schema slot or sequence position offered when wiring a card.
+/// </summary>
+internal readonly struct EventScriptConnection
+{
+    internal XElement Owner { get; }
+    internal EventScriptField Container { get; }
+    internal EventScriptField Field { get; }
+    internal XElement After { get; }
+
+    /// <summary>
+    /// Identifies the placement of an unconnected block relative to its target.
+    /// </summary>
+    /// <param name="owner">The owning element or an existing sequence wrapper.</param>
+    /// <param name="container">The child collection declaration when the owner wraps the slot.</param>
+    /// <param name="field">The receiving declaration of the block.</param>
+    /// <param name="after">A predecessor within the receiving collection.</param>
+    internal EventScriptConnection(
+        XElement owner,
+        EventScriptField container,
+        EventScriptField field,
+        XElement after = null
+    )
+    {
+        Owner = owner;
+        Container = container;
+        Field = field;
+        After = after;
+    }
+}
 
 /// <summary>
 /// Edits a detached event draft using the declarations for each XML position.
@@ -34,6 +109,183 @@ internal sealed class EventScriptAuthoring
         : Catalog.Child(TypeOf(node.Parent), node.Name.LocalName)?.Type;
 
     /// <summary>
+    /// Enumerates the block slots that can be filled from the canvas palette.
+    /// </summary>
+    /// <param name="owner">The selected block or event root.</param>
+    /// <returns>The available positions in authoring order.</returns>
+    internal IEnumerable<EventScriptSlot> Slots(XElement owner)
+    {
+        if (owner == Event)
+            return EventSlots();
+        XmlSchemaType type = TypeOf(owner);
+        IReadOnlyList<EventScriptField> fields = Catalog.Fields(type);
+        List<EventScriptSlot> slots = new();
+        string[] sourceNames = RuntimeChoice(type?.Name);
+        if (sourceNames.Length > 0)
+        {
+            EventScriptField[] sources = sourceNames
+                .Select(name =>
+                    fields
+                        .Where(field => field.Name == name)
+                        .OrderByDescending(field => EventScriptSlot.HasEntry(owner, field))
+                        .FirstOrDefault()
+                )
+                .Where(field => field != null)
+                .ToArray();
+            if (sources.Length > 1)
+                slots.Add(new EventScriptSlot(null, sources));
+        }
+        foreach (
+            IGrouping<int, EventScriptField> group in fields
+                .Where(field => !field.IsAttribute && !sourceNames.Contains(field.Name))
+                .GroupBy(field => field.Order)
+        )
+        {
+            EventScriptField[] options = group.ToArray();
+            EventScriptField first = options[0];
+            if (options.Length == 1 && Catalog.IsSlotWrapper(first))
+                slots.Add(new EventScriptSlot(first, Catalog.Fields(first.Type)));
+            else if (options.Length > 1 || first.Repeats || !first.IsScalar)
+                slots.Add(new EventScriptSlot(null, options));
+        }
+        return slots;
+    }
+
+    /// <summary>
+    /// Lists activation and execution stages in their authoring order.
+    /// </summary>
+    /// <returns>The positions available at the root of the current event.</returns>
+    private IEnumerable<EventScriptSlot> EventSlots()
+    {
+        foreach (
+            string name in new[]
+            {
+                "Schedule",
+                "Triggers",
+                "ForEach",
+                "Bindings",
+                "Conditionals",
+                "Actions",
+            }
+        )
+        {
+            EventScriptField field = Catalog.Child(Catalog.EventType, name);
+            if (field == null)
+                continue;
+            if (name == "ForEach")
+                yield return new EventScriptSlot(null, new[] { field });
+            else
+                yield return new EventScriptSlot(field, Catalog.Fields(field.Type));
+        }
+    }
+
+    /// <summary>
+    /// Finds the authored entry represented by an exclusive placement option.
+    /// </summary>
+    /// <param name="owner">The owning block.</param>
+    /// <param name="slot">The position receiving an entry.</param>
+    /// <param name="field">The option the author selected.</param>
+    /// <returns>The entries that will be replaced.</returns>
+    internal IReadOnlyList<XObject> ReplacedByChoice(
+        XElement owner,
+        EventScriptSlot slot,
+        EventScriptField field
+    )
+    {
+        if (owner == Event && slot.Name is "Schedule" or "Triggers")
+            return ReplacedByActivation(slot.Container, field);
+        XElement parent = slot.Parent(owner);
+        if (!slot.IsChoice || parent == null)
+            return Array.Empty<XObject>();
+        return slot
+            .Options.Where(option => option.Name != field.Name)
+            .SelectMany(option =>
+                new XObject[] { parent.Attribute(option.Name), parent.Element(option.Name) }
+            )
+            .Where(entry => entry != null)
+            .ToArray();
+    }
+
+    /// <summary>
+    /// Adds a slot entry or changes its exclusive choice through a single draft edit.
+    /// </summary>
+    /// <param name="owner">The owning block.</param>
+    /// <param name="slot">The schema position receiving the entry.</param>
+    /// <param name="field">The declaration chosen for that position.</param>
+    /// <returns>The added entry or its owner when the choice is edited as a field.</returns>
+    internal XElement Choose(XElement owner, EventScriptSlot slot, EventScriptField field)
+    {
+        if (
+            !slot.Options.Contains(field)
+            || owner.AncestorsAndSelf().Last() != Event
+            || !CanOpenSlot(owner, slot)
+        )
+            return null;
+        if (owner == Event && slot.Name is "Schedule" or "Triggers")
+            return SetActivation(slot.Container, field);
+        foreach (XObject replaced in ReplacedByChoice(owner, slot, field))
+        {
+            if (replaced is XAttribute attribute)
+                attribute.Remove();
+            else if (replaced is XElement element)
+                element.Remove();
+        }
+        if (field.IsAttribute)
+        {
+            owner.SetAttributeValue(field.Name, string.Empty);
+            return owner;
+        }
+        XElement child = Add(owner, slot.Container, field);
+        return field.IsScalar && !field.Repeats && child != null ? child.Parent : child;
+    }
+
+    /// <summary>
+    /// Identifies runtime source alternatives that the schema declares as independent fields.
+    /// </summary>
+    /// <param name="type">The authored block's schema type.</param>
+    /// <returns>The alternative member names, in presentation order.</returns>
+    private static string[] RuntimeChoice(string type) =>
+        type switch
+        {
+            "RollChanceActionType" => new[] { "Probability", "ProbabilityBinding", "RollDouble" },
+            "DamagePlanetResourcesActionType" => new[]
+            {
+                "LossProbabilityPerResource",
+                "ProbabilityBinding",
+                "RollDouble",
+            },
+            "EvaluateBindingConditionalType" => new[] { "CompareTo", "CompareToBinding" },
+            "EventVariableConditionalType" => new[] { "CompareTo", "CompareToVariable" },
+            "BackgroundImageType" => new[] { "Path", "Key", "Binding" },
+            "MessageAudioType" => new[] { "Path", "Binding" },
+            "OfficerVoiceType" => new[] { "Path", "Preset" },
+            _ => Array.Empty<string>(),
+        };
+
+    /// <summary>
+    /// Lists scalar controls and preserves the storage form used by the draft.
+    /// </summary>
+    /// <param name="node">The inspected block.</param>
+    /// <returns>The fields to show for its current source selections.</returns>
+    internal IEnumerable<EventScriptField> ScalarFields(XElement node)
+    {
+        string[] exclusive = Slots(node)
+            .Where(slot => slot.Container == null && slot.IsChoice)
+            .SelectMany(slot => slot.Options.Select(field => field.Name))
+            .ToArray();
+        return Catalog
+            .Fields(TypeOf(node))
+            .Where(field => field.IsScalar && !field.Repeats)
+            .GroupBy(field => field.Name)
+            .Select(group =>
+                group.OrderByDescending(field => EventScriptSlot.HasEntry(node, field)).First()
+            )
+            .Where(field =>
+                !exclusive.Contains(field.Name) || EventScriptSlot.HasEntry(node, field)
+            );
+    }
+
+    /// <summary>
     /// Reads the authored value without materializing schema or runtime defaults.
     /// </summary>
     /// <param name="node">The owning block.</param>
@@ -47,14 +299,21 @@ internal sealed class EventScriptAuthoring
     /// </summary>
     /// <param name="node">The owning block.</param>
     /// <param name="field">The field to edit.</param>
-    /// <param name="value">The new value, or empty to clear it.</param>
+    /// <param name="value">The new value, or empty to clear an optional or non-text field.</param>
     /// <returns>Whether this changed the draft.</returns>
     internal bool SetValue(XElement node, EventScriptField field, string value)
     {
         string current = ReadValue(node, field);
-        if (string.Equals(current ?? string.Empty, value ?? string.Empty, StringComparison.Ordinal))
+        if (
+            string.IsNullOrEmpty(value)
+            && !(
+                field.IsRequired
+                && field.Type.QualifiedName == new XmlQualifiedName("string", XmlSchema.Namespace)
+            )
+        )
+            value = null;
+        if (string.Equals(current, value, StringComparison.Ordinal))
             return false;
-        value = string.IsNullOrEmpty(value) ? null : value;
         if (field.IsAttribute)
         {
             node.SetAttributeValue(field.Name, value);
@@ -82,7 +341,7 @@ internal sealed class EventScriptAuthoring
     /// <returns>Whether another instance of the field can be added.</returns>
     internal bool CanAdd(XElement owner, XmlSchemaType type, EventScriptField field)
     {
-        if (field == null)
+        if (field is not { IsAttribute: false } || !Catalog.Fields(type).Contains(field))
             return false;
         if (owner == null || field.Repeats)
             return true;
@@ -103,12 +362,120 @@ internal sealed class EventScriptAuthoring
     /// <param name="container">The slot wrapper, or null for direct children.</param>
     /// <param name="field">The child declaration selected by the author.</param>
     /// <returns>The inserted child, or null if the slot cannot accept it.</returns>
-    internal XElement Add(XElement owner, EventScriptField container, EventScriptField field)
+    internal XElement Add(XElement owner, EventScriptField container, EventScriptField field) =>
+        owner == null || field == null
+            ? null
+            : Attach(new EventScriptConnection(owner, container, field), CreateBlock(field));
+
+    /// <summary>
+    /// Finds compatible child slots and ordered positions for a card connected to a target.
+    /// </summary>
+    /// <param name="target">The existing block chosen on the canvas.</param>
+    /// <param name="source">The disconnected block's declaration.</param>
+    /// <returns>The schema positions that can receive the block.</returns>
+    internal IEnumerable<EventScriptConnection> Connections(
+        XElement target,
+        EventScriptField source
+    )
     {
+        if (target?.AncestorsAndSelf().Last() != Event)
+            yield break;
+
+        foreach (EventScriptConnection connection in ChildConnections(target, source))
+            yield return connection;
+
+        XElement parent = target.Parent;
+        XmlSchemaType parentType = TypeOf(parent);
+        EventScriptField sibling = Catalog.Child(parentType, target.Name.LocalName);
+        EventScriptField field = Catalog.Child(parentType, source.Name);
+        if (
+            sibling is { Repeats: true }
+            && field is { Repeats: true }
+            && field.Type == source.Type
+            && field.Order == sibling.Order
+        )
+            yield return new EventScriptConnection(parent, null, field, target);
+
+        XElement gate = Event.Element("Conditionals");
+        XElement lastBinding = Event.Element("Bindings")?.Elements().LastOrDefault();
+        if (target == gate || target == lastBinding)
+        {
+            foreach (EventScriptConnection connection in ChildConnections(Event, source))
+            {
+                string section = connection.Container?.Name;
+                if (
+                    (target == lastBinding && section == "Conditionals")
+                    || ((target == gate || gate == null) && section == "Actions")
+                )
+                    yield return connection;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Finds slots the target itself owns that can accept the block.
+    /// </summary>
+    /// <param name="owner">The target block or activation.</param>
+    /// <param name="source">The declaration of the block being wired.</param>
+    /// <returns>The compatible and available child slots.</returns>
+    private IEnumerable<EventScriptConnection> ChildConnections(
+        XElement owner,
+        EventScriptField source
+    )
+    {
+        foreach (EventScriptSlot slot in Slots(owner))
+        {
+            EventScriptField field = slot.Options.FirstOrDefault(option =>
+                option.Name == source.Name && option.Type == source.Type && !option.IsAttribute
+            );
+            XElement parent = slot.Parent(owner);
+            XmlSchemaType type = TypeOf(owner);
+            if (
+                field != null
+                && CanOpenSlot(owner, slot)
+                && CanAdd(parent, slot.Container?.Type ?? type, field)
+                && (parent != null || CanAdd(owner, type, slot.Container))
+            )
+                yield return new EventScriptConnection(owner, slot.Container, field);
+        }
+    }
+
+    /// <summary>
+    /// Connects a detached block at the selected position in the event.
+    /// </summary>
+    /// <param name="connection">The chosen compatible connection.</param>
+    /// <param name="block">The detached block to attach.</param>
+    /// <returns>The attached block, or null if that position is no longer available.</returns>
+    internal XElement Connect(EventScriptConnection connection, XElement block) =>
+        Attach(connection, block, firstInSlot: true);
+
+    /// <summary>
+    /// Places a block in a direct or wrapped schema slot.
+    /// </summary>
+    /// <param name="connection">The declaration and position receiving the block.</param>
+    /// <param name="block">The detached block being inserted.</param>
+    /// <param name="firstInSlot">Whether an insertion without a predecessor leads the slot.</param>
+    /// <returns>The attached block, or null if insertion is unavailable.</returns>
+    private XElement Attach(
+        EventScriptConnection connection,
+        XElement block,
+        bool firstInSlot = false
+    )
+    {
+        XElement owner = connection.Owner;
+        EventScriptField container = connection.Container;
+        EventScriptField field = connection.Field;
+        XElement after = connection.After;
         XmlSchemaType ownerType = TypeOf(owner);
         XElement parent = container == null ? owner : owner.Element(container.Name);
         XmlSchemaType parentType = container?.Type ?? ownerType;
-        if (!CanAdd(parent, parentType, field))
+        if (
+            block.Parent != null
+            || block.Name != field.Name
+            || owner.AncestorsAndSelf().Last() != Event
+            || after != null && (parent == null || after.Parent != parent)
+            || !CanAdd(parent, parentType, field)
+        )
             return null;
         if (parent == null)
         {
@@ -116,14 +483,31 @@ internal sealed class EventScriptAuthoring
                 return null;
             parent = Insert(owner, container, new XElement(container.Name));
         }
-        return Insert(parent, field, new XElement(field.Name));
+        if (after == null)
+            return Insert(parent, field, block, firstInSlot);
+        after.AddAfterSelf(block);
+        return block;
     }
+
+    /// <summary>
+    /// Creates a block and opens its required collection positions without assigning values.
+    /// </summary>
+    /// <param name="field">The declaration for the new element.</param>
+    /// <returns>The detached block with its required wrappers.</returns>
+    internal XElement CreateBlock(EventScriptField field) =>
+        new(
+            field.Name,
+            Catalog
+                .Fields(field.Type)
+                .Where(child => child.IsRequired && Catalog.IsSlotWrapper(child))
+                .Select(child => new XElement(child.Name))
+        );
 
     /// <summary>
     /// Lists the authored activation and scope elements that changing activation would replace.
     /// </summary>
     /// <param name="container">The schedule or trigger collection being edited.</param>
-    /// <param name="field">The chosen activation.</param>
+    /// <param name="field">The chosen schedule or trigger, or null to open a trigger list.</param>
     /// <returns>The authored elements that would be removed.</returns>
     internal IReadOnlyList<XElement> ReplacedByActivation(
         EventScriptField container,
@@ -147,13 +531,17 @@ internal sealed class EventScriptAuthoring
     /// Changes the activation selection or appends a trigger to the current trigger collection.
     /// </summary>
     /// <param name="container">The schedule or trigger collection being edited.</param>
-    /// <param name="field">The chosen activation declaration.</param>
-    /// <returns>The new activation block.</returns>
+    /// <param name="field">The chosen schedule or trigger, or null to open a trigger list.</param>
+    /// <returns>The new activation block or trigger collection.</returns>
     internal XElement SetActivation(EventScriptField container, EventScriptField field)
     {
+        if (field == null && container.Name != "Triggers")
+            return null;
         foreach (XElement replaced in ReplacedByActivation(container, field))
             replaced.Remove();
-        return Add(Event, container, field);
+        return field == null
+            ? Event.Element(container.Name) ?? Add(Event, null, container)
+            : Add(Event, container, field);
     }
 
     /// <summary>
@@ -163,6 +551,22 @@ internal sealed class EventScriptAuthoring
     /// <returns>Whether the mode admits a target scope.</returns>
     internal static bool SupportsScope(string scheduleName) =>
         scheduleName is "Every" or "RandomInterval";
+
+    /// <summary>
+    /// Checks whether a slot is available for the current activation.
+    /// </summary>
+    /// <param name="owner">The block containing the slot.</param>
+    /// <param name="slot">The position that will receive an entry.</param>
+    /// <returns>Whether the slot can be configured.</returns>
+    internal bool CanOpenSlot(XElement owner, EventScriptSlot slot) =>
+        owner != Event
+        || slot.Name != "ForEach"
+        || Event.Element("ForEach") != null
+        || (
+            Event.Element("Triggers") == null
+            && Event.Element("Schedule")?.Elements().Any(mode => SupportsScope(mode.Name.LocalName))
+                == true
+        );
 
     /// <summary>
     /// Removes a block and prunes an empty optional collection wrapper.
@@ -177,9 +581,10 @@ internal sealed class EventScriptAuthoring
         if (
             !parent.HasElements
             && !parent.HasAttributes
-            && EventScriptNaming.IsSection(parent.Name.LocalName)
+            && Catalog.Child(TypeOf(parent.Parent), parent.Name.LocalName) is { } wrapper
+            && Catalog.IsSlotWrapper(wrapper)
             && (
-                Catalog.Child(TypeOf(parent.Parent), parent.Name.LocalName) is { IsRequired: false }
+                !wrapper.IsRequired
                 || parent.Parent == Event && parent.Name.LocalName is ("Schedule" or "Triggers")
             )
         )
@@ -242,8 +647,14 @@ internal sealed class EventScriptAuthoring
     /// <param name="parent">The owning XML element.</param>
     /// <param name="field">The child's declaration.</param>
     /// <param name="child">The element to attach.</param>
+    /// <param name="firstInSlot">Whether to place it before other entries in the same slot.</param>
     /// <returns>The attached element.</returns>
-    private XElement Insert(XElement parent, EventScriptField field, XElement child)
+    private XElement Insert(
+        XElement parent,
+        EventScriptField field,
+        XElement child,
+        bool firstInSlot = false
+    )
     {
         XmlSchemaType type = TypeOf(parent);
         int order = Order(parent, field);
@@ -251,7 +662,7 @@ internal sealed class EventScriptAuthoring
             .Elements()
             .FirstOrDefault(element =>
                 Catalog.Child(type, element.Name.LocalName) is { } candidate
-                && Order(parent, candidate) > order
+                && Order(parent, candidate) >= (firstInSlot ? order : order + 1)
             );
         if (next == null)
             parent.Add(child);

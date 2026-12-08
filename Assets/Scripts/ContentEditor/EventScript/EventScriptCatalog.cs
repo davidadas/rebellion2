@@ -74,6 +74,20 @@ internal sealed class EventScriptCatalog
         Fields(type).FirstOrDefault(field => !field.IsAttribute && field.Name == name);
 
     /// <summary>
+    /// Identifies a single XML wrapper whose entire content occupies one authoring slot.
+    /// </summary>
+    /// <param name="field">The declaration at the containing block's position.</param>
+    /// <returns>Whether to offer the wrapper's entries directly on its owning block.</returns>
+    internal bool IsSlotWrapper(EventScriptField field)
+    {
+        if (field.IsAttribute || field.IsScalar || field.Repeats || field.Choice != null)
+            return false;
+        IReadOnlyList<EventScriptField> children = Fields(field.Type);
+        return children.Count > 0
+            && children.All(child => !child.IsAttribute && child.Order == children[0].Order);
+    }
+
+    /// <summary>
     /// Reads particle order and cardinality, preserving shared positions for alternative elements.
     /// </summary>
     /// <param name="particle">The current schema particle.</param>
@@ -81,12 +95,14 @@ internal sealed class EventScriptCatalog
     /// <param name="order">The next child position.</param>
     /// <param name="repeated">Whether the particle is already in a repeating group.</param>
     /// <param name="choice">A single-selection group of sibling alternatives, if any.</param>
+    /// <param name="choiceMinimum">The leading minimum of an element-only choice.</param>
     private static void ReadChildren(
         XmlSchemaParticle particle,
         List<EventScriptField> result,
         ref int order,
         bool repeated,
-        XmlSchemaChoice choice = null
+        XmlSchemaChoice choice = null,
+        decimal? choiceMinimum = null
     )
     {
         repeated |= particle?.MaxOccurs > 1;
@@ -98,16 +114,22 @@ internal sealed class EventScriptCatalog
                         !field.IsAttribute && field.Name == element.QualifiedName.Name
                     )
                 )
-                    result.Add(new EventScriptField(element, order, repeated, choice));
+                    result.Add(
+                        new EventScriptField(
+                            element,
+                            order,
+                            repeated,
+                            choice,
+                            choiceMinimum ?? element.MinOccurs
+                        )
+                    );
                 order++;
                 break;
             case XmlSchemaChoice alternatives:
                 int nextOrder = order;
-                bool exclusive =
-                    !repeated
-                    && alternatives
-                        .Items.Cast<XmlSchemaObject>()
-                        .All(item => item is XmlSchemaElement);
+                bool elementChoice = alternatives
+                    .Items.Cast<XmlSchemaObject>()
+                    .All(item => item is XmlSchemaElement);
                 foreach (XmlSchemaParticle alternative in alternatives.Items)
                 {
                     int alternativeOrder = order;
@@ -116,7 +138,8 @@ internal sealed class EventScriptCatalog
                         result,
                         ref alternativeOrder,
                         repeated,
-                        exclusive ? alternatives : null
+                        elementChoice && !repeated ? alternatives : null,
+                        elementChoice ? alternatives.MinOccurs : null
                     );
                     nextOrder = Math.Max(nextOrder, alternativeOrder);
                 }
@@ -127,7 +150,14 @@ internal sealed class EventScriptCatalog
                     ReadChildren(child, result, ref order, repeated);
                 break;
             case XmlSchemaGroupRef reference:
-                ReadChildren(reference.Particle, result, ref order, repeated, choice);
+                ReadChildren(
+                    reference.Particle,
+                    result,
+                    ref order,
+                    repeated,
+                    choice,
+                    choiceMinimum
+                );
                 break;
         }
     }
