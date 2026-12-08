@@ -202,7 +202,7 @@ internal static class ContentEditorInspectorLayout
     }
 
     /// <summary>
-    /// Identifies the supported mounting, aiming, and first-bank settings.
+    /// Identifies the supported mounting, aiming, and bank settings.
     /// </summary>
     /// <param name="field">An authored field in the hardpoint layout.</param>
     /// <returns>Whether the setting contributes to an active mount.</returns>
@@ -212,9 +212,6 @@ internal static class ContentEditorInspectorLayout
         XElement bank = ancestry.FirstOrDefault(node => node.Name == "Bank");
         if (bank != null)
         {
-            if (bank.ElementsBeforeSelf(bank.Name).Any())
-                return false;
-
             XElement setting = ancestry.FirstOrDefault(node => node.Parent == bank);
             if (setting?.Name == nameof(WeaponBank.Projectile))
                 return ancestry.FirstOrDefault(node => node.Parent == setting)?.Name.LocalName

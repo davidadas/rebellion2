@@ -200,6 +200,70 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
+        public void SetXml_AuthoredShipCatalog_AssignsNewIDWithoutCopyingInheritedEquipment()
+        {
+            const string path = "Data/capital-ships.xml";
+            const string inheritedId = "ship-equipment-component-1";
+            WriteFixtureFile(
+                path,
+                "<CapitalShips><CapitalShip><TypeID>SHIP</TypeID><Components><Hardpoints>"
+                    + $"<Hardpoint ComponentID='{inheritedId}'><Health>19</Health></Hardpoint>"
+                    + "</Hardpoints></Components></CapitalShip></CapitalShips>"
+            );
+            UpdateBaseFactionDefinition(faction => faction.CapitalShipsPath = path);
+            using ContentPackEditorProject project = ContentPackEditorStorage.CreateInFolder(
+                contentRoot,
+                "base-pack",
+                Path.Combine(Directory.GetParent(contentRoot).FullName, "ship-equipment"),
+                "ship-equipment",
+                "Ship equipment",
+                "1.0.0",
+                asMod: true
+            );
+            ContentPackEditorCatalog catalog = project
+                .GetCatalogs()
+                .Single(item => item.Document.Address == "Pack/" + path);
+            ContentEditorXmlScope scope = new(
+                catalog.DocumentRecord,
+                XElement.Parse(catalog.Document.AuthoredText),
+                "Capital ships",
+                isAuthoredDocument: true
+            );
+
+            const string overlayStart =
+                "<CapitalShips Inherit='true'><CapitalShip><TypeID>SHIP</TypeID><Components><Hardpoints>";
+            const string overlayEnd = "</Hardpoints></Components></CapitalShip></CapitalShips>";
+            foreach (string directive in new[] { "Move", "Remove" })
+                Assert.Throws<InvalidDataException>(() =>
+                    project.SetXml(
+                        scope,
+                        overlayStart + $"<Hardpoint {directive}='true'/>" + overlayEnd
+                    )
+                );
+
+            ContentPackEditorRecord edited = project.SetXml(
+                scope,
+                overlayStart + "<Hardpoint><Health>11</Health></Hardpoint>" + overlayEnd
+            );
+            ContentPackEditorStorage.Save(project);
+
+            XElement authored = XElement.Load(catalog.Document.TargetPath);
+            Assert.That((bool)authored.Attribute("Inherit"), Is.True);
+            XElement authoredMount = authored.Descendants("Hardpoint").Single();
+            Assert.That(
+                (string)authoredMount.Attribute("ComponentID"),
+                Is.EqualTo("ship-equipment-component-2")
+            );
+            Assert.That((int)authoredMount.Element("Health"), Is.EqualTo(11));
+            Assert.That(
+                edited
+                    .Element.Descendants("Hardpoint")
+                    .Select(mount => (int)mount.Element("Health")),
+                Is.EqualTo(new[] { 19, 11 })
+            );
+        }
+
+        [Test]
         public void SetField_StarfighterRole_KeepsFormationOrderAcrossHistory()
         {
             WriteFixtureFile(

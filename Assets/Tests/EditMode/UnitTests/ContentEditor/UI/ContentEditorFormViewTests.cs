@@ -154,6 +154,49 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(definition.Element("ReverseSpeed").Value, Is.EqualTo("7"));
         }
 
+        [Test]
+        public void Render_ShipGeneral_ExposesEachBanksDamageRangeAndCooldown()
+        {
+            ContentPackEditorRecord ship = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.Kind == "CapitalShip");
+            XElement components = ship.Element.Element("Components");
+            components.Elements("Hardpoints").Remove();
+            components.Add(
+                XElement.Parse(
+                    "<Hardpoints><Hardpoint ComponentID='mount'><Banks>"
+                        + "<Bank BankID='laser'><WeaponType>Turbolaser</WeaponType><Range>100</Range>"
+                        + "<RandomCooldownSeconds Min='2' Max='3'/>"
+                        + "<Projectile><Damage>2</Damage></Projectile></Bank>"
+                        + "<Bank BankID='ion'><WeaponType>IonCannon</WeaponType><Range>200</Range>"
+                        + "<RandomCooldownSeconds Min='4' Max='5'/>"
+                        + "<Projectile><Damage>4</Damage></Projectile></Bank>"
+                        + "</Banks></Hardpoint></Hardpoints>"
+                )
+            );
+
+            SelectRecord(ship);
+            Canvas.ForceUpdateCanvases();
+            ContentPackEditorField[] fields = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Select(control => control.Field)
+                .ToArray();
+
+            foreach (string bankID in new[] { "laser", "ion" })
+                Assert.That(
+                    fields
+                        .Where(field =>
+                            (string)
+                                field
+                                    .XmlElement.Ancestors("Bank")
+                                    .FirstOrDefault()
+                                    ?.Attribute("BankID") == bankID
+                        )
+                        .Select(field => field.MemberName),
+                    Is.SupersetOf(new[] { "WeaponType", "Damage", "Range", "Min", "Max" })
+                );
+        }
+
         [TestCase("Officer")]
         [TestCase("SpecialForce")]
         [TestCase("Regiment")]

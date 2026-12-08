@@ -193,6 +193,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     private readonly Dictionary<string, Button> illustrationReuseButtons = new();
     private readonly Dictionary<string, Button> officerStatusApplyButtons = new();
     private Button artworkCutsButton;
+    private Button addShipEquipmentButton;
     private Button gameplayLayersButton;
     private UICheckboxView illustrationBackgroundToggle;
     private readonly Dictionary<string, int> setupTasks = new();
@@ -209,6 +210,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     public event Action<ContentPackEditorField> FieldValidationRequested;
     public event Action WidthChanged;
     public event Action<Button> AddMessageRequested;
+    internal event Action<Button> AddShipEquipmentRequested;
     internal event Action<
         ContentPackEditorRecord,
         ContentEditorMissionReport,
@@ -971,6 +973,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         ClearSetupControls();
         ClearArtworkViewControls();
         addMessageButton.gameObject.SetActive(false);
+        addShipEquipmentButton?.gameObject.SetActive(false);
         collectionDropdown.gameObject.SetActive(false);
         shipDesignDropdown.gameObject.SetActive(false);
         foreach (Button button in artworkStateSizeButtons)
@@ -6288,12 +6291,52 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 );
 
             if (identity)
+            {
                 y = Mathf.Max(y, top + _inspectorPadding + preview.y);
+                if (
+                    ContentEditorUnitFactory.GetShipEquipmentTypes(group.First().Record.Kind).Count
+                    > 0
+                )
+                    y = PlaceAddShipEquipment(x, y + 4, innerWidth);
+            }
             int bottom = Mathf.CeilToInt(y + _inspectorPadding);
             PlaceInspectorPanel(top, width, bottom - top);
             top = bottom + 12;
         }
         return top;
+    }
+
+    /// <summary>
+    /// Places the ship's equipment creation action with its identity controls.
+    /// </summary>
+    /// <param name="x">The left edge of the section.</param>
+    /// <param name="y">The position below the ship's identity fields.</param>
+    /// <param name="width">The available width for the button.</param>
+    /// <returns>The position below the action.</returns>
+    private float PlaceAddShipEquipment(float x, float y, float width)
+    {
+        if (addShipEquipmentButton == null)
+        {
+            addShipEquipmentButton = Instantiate(
+                setupUnitsTemplate,
+                fieldScroll.ScrollArea.ContentRoot
+            );
+            addShipEquipmentButton.name = "AddShipEquipment";
+            addShipEquipmentButton.GetComponentInChildren<TMP_Text>().text = "Add equipment";
+            addShipEquipmentButton.onClick.RemoveAllListeners();
+            addShipEquipmentButton.onClick.AddListener(() =>
+                AddShipEquipmentRequested?.Invoke(addShipEquipmentButton)
+            );
+        }
+        UILayout.SetSourceRect(
+            (RectTransform)addShipEquipmentButton.transform,
+            Mathf.RoundToInt(x),
+            Mathf.RoundToInt(y),
+            Mathf.RoundToInt(Mathf.Min(width, 160)),
+            34
+        );
+        addShipEquipmentButton.gameObject.SetActive(true);
+        return y + 34;
     }
 
     /// <summary>

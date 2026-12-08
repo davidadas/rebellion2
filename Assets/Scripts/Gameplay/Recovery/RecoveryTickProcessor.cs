@@ -144,6 +144,7 @@ namespace Rebellion.Gameplay
     internal static class ShipRecoveryRules
     {
         private const int _repairPulseDivisor = 10;
+        internal const double ComponentRepairFraction = 1d / _repairPulseDivisor;
 
         /// <summary>
         /// Checks whether a capital ship has hull or component damage left to repair.
@@ -472,7 +473,7 @@ namespace Rebellion.Gameplay
                         ship.Components,
                         game.Random,
                         ship.DamageControl,
-                        ShipRecoveryRules.GetRepairAmount(ship)
+                        ShipRecoveryRules.ComponentRepairFraction
                     );
 
                 if (ShipRecoveryRules.HasRepairableDamage(ship))

@@ -30,6 +30,7 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
         this.view = view ?? throw new ArgumentNullException(nameof(view));
         view.DuplicateRequested += DuplicateRecord;
         view.AddUnitRequested += AddUnit;
+        view.AddShipEquipmentRequested += AddShipEquipment;
         view.AddTraitRequested += AddTrait;
         view.AddEventRequested += AddEvent;
         view.AddFactionRequested += AddFaction;
@@ -405,6 +406,17 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
         RevealCreatedRecord(Project.AddUnit(catalog, factionInstanceID));
 
     /// <summary>
+    /// Installs equipment and rebinds the existing ship form.
+    /// </summary>
+    /// <param name="ship">The ship being edited.</param>
+    /// <param name="kind">The component selected from the equipment menu.</param>
+    private void AddShipEquipment(ContentPackEditorRecord ship, string kind)
+    {
+        Project.AddShipEquipment(ship, kind);
+        view.RenderProject(Project, assets);
+    }
+
+    /// <summary>
     /// Creates a new trait without using another definition as a template.
     /// </summary>
     /// <param name="catalog">The destination trait catalog.</param>
@@ -566,6 +578,7 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
     {
         view.DuplicateRequested -= DuplicateRecord;
         view.AddUnitRequested -= AddUnit;
+        view.AddShipEquipmentRequested -= AddShipEquipment;
         view.AddTraitRequested -= AddTrait;
         view.AddEventRequested -= AddEvent;
         view.AddFactionRequested -= AddFaction;

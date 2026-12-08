@@ -343,6 +343,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     public event Action PreviewCancelled;
     internal event Action<ContentPackEditorRecord> DuplicateRequested;
     internal event Action<ContentPackEditorCatalog, string> AddUnitRequested;
+    internal event Action<ContentPackEditorRecord, string> AddShipEquipmentRequested;
     internal event Action<ContentPackEditorCatalog> AddTraitRequested;
     internal event Action<ContentPackEditorCatalog> AddEventRequested;
     internal event Action AddFactionRequested;
@@ -622,6 +623,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             generationTabs[index].onClick.AddListener(() => ShowSection(caption));
         }
         form.AddMessageRequested += ShowAddMessageMenu;
+        form.AddShipEquipmentRequested += ShowAddShipEquipmentMenu;
         form.MissionReportOverrideRequested += ForwardMissionReportOverride;
         form.AddNamePoolRequested += RequestNamePool;
         form.RemoveMessageRequested += ConfirmRemoveMessage;
@@ -715,6 +717,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             xml.ScopeRequested -= RequestXmlScope;
             form.WidthChanged -= HandleFieldAreaResize;
             form.AddMessageRequested -= ShowAddMessageMenu;
+            form.AddShipEquipmentRequested -= ShowAddShipEquipmentMenu;
             form.MissionReportOverrideRequested -= ForwardMissionReportOverride;
             form.AddNamePoolRequested -= RequestNamePool;
             form.RemoveMessageRequested -= ConfirmRemoveMessage;
@@ -3626,6 +3629,27 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                 .Select(type => new ContentEditorMenuCommand(
                     ContentPackEditorField.FormatName(type.ToString()),
                     () => AddFactionMessage(type)
+                ))
+                .ToArray()
+        );
+    }
+
+    /// <summary>
+    /// Offers the components that can be authored for the selected ship.
+    /// </summary>
+    /// <param name="anchor">The ship form's equipment button.</param>
+    private void ShowAddShipEquipmentMenu(Button anchor)
+    {
+        if (!CommitFields())
+            return;
+        ContentPackEditorRecord ship = selectedRecord;
+        ShowMenu(
+            anchor,
+            ContentEditorUnitFactory
+                .GetShipEquipmentTypes(ship.Kind)
+                .Select(kind => new ContentEditorMenuCommand(
+                    ContentPackEditorField.FormatName(kind),
+                    () => AddShipEquipmentRequested?.Invoke(ship, kind)
                 ))
                 .ToArray()
         );

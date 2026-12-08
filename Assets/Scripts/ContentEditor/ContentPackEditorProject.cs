@@ -1219,14 +1219,8 @@ public sealed class ContentPackEditorProject : IDisposable
         if (document.IsModManifest)
             throw new InvalidOperationException("Edit the mod's name and version in Mod settings.");
         XDocument candidate = XDocument.Parse(text);
-        if (candidate.Root.Name.LocalName is "CapitalShips" or "Starfighters")
-        {
-            bool assignedComponentIDs = false;
-            foreach (XElement ship in candidate.Root.Elements())
-                assignedComponentIDs |= ContentEditorUnitFactory.AssignComponentIDs(ship, Mod?.ID);
-            if (assignedComponentIDs)
-                text = candidate.ToString();
-        }
+        if (ContentEditorUnitFactory.AssignCatalogComponentIDs(candidate.Root, Mod?.ID))
+            text = candidate.ToString();
         using (BeginEdit(document.DisplayName))
         {
             document.SetText(text);
@@ -1261,6 +1255,14 @@ public sealed class ContentPackEditorProject : IDisposable
         if (scope.IsAuthoredDocument)
         {
             ContentPackEditorDocument document = source.Catalog.Document;
+            if (
+                ContentEditorUnitFactory.AssignCatalogComponentIDs(
+                    replacement,
+                    Mod?.ID,
+                    document.LastValidText
+                )
+            )
+                text = replacement.ToString();
             using (BeginEdit(document.DisplayName))
             {
                 document.RestoreText(text);
@@ -1313,6 +1315,20 @@ public sealed class ContentPackEditorProject : IDisposable
             current,
             ContentEditorXmlScope.FindInCopy(owner, current.DocumentRecord.Element.Document)
         );
+    }
+
+    /// <summary>
+    /// Adds a component through the same validation and history as an XML edit to the ship.
+    /// </summary>
+    /// <param name="ship">The project-owned ship definition.</param>
+    /// <param name="kind">The equipment to install.</param>
+    /// <returns>The edited ship.</returns>
+    internal ContentPackEditorRecord AddShipEquipment(ContentPackEditorRecord ship, string kind)
+    {
+        RequireOwnedRecord(ship);
+        XElement edited = new(ship.Element);
+        ContentEditorUnitFactory.AddShipEquipment(edited, kind);
+        return SetXml(new ContentEditorXmlScope(ship, ship.Element, ship.Name), edited.ToString());
     }
 
     /// <summary>

@@ -150,12 +150,12 @@ namespace Rebellion.Gameplay
         /// <param name="components">The ship's installed components.</param>
         /// <param name="random">The campaign random stream.</param>
         /// <param name="damageControl">The chance to repair one level at this interval.</param>
-        /// <param name="repairAmount">The repair applied to parts without a classic damage level.</param>
+        /// <param name="repairFraction">The fraction of full health restored to a part without a classic damage level.</param>
         internal static void Repair(
             ShipComponentCollection components,
             IRandomNumberProvider random,
             int damageControl,
-            double repairAmount
+            double repairFraction
         )
         {
             var damage = new SpaceCombatComponentDamage(components, detached: false);
@@ -179,7 +179,7 @@ namespace Rebellion.Gameplay
                     )
                 )
                 {
-                    damage.ChangeHealth(part, repairAmount);
+                    damage.ChangeHealth(part, part.Health * repairFraction);
                     break;
                 }
             }

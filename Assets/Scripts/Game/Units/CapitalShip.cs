@@ -761,13 +761,22 @@ namespace Rebellion.Game.Units
         /// </summary>
         /// <param name="weapon">The installed weapon type.</param>
         /// <returns>The sum of the rounded directional strength values.</returns>
-        public int GetWeaponStrength(HardpointWeaponType weapon)
+        public int GetWeaponStrength(HardpointWeaponType weapon) =>
+            GetWeaponStrength(weapon, operationalOnly: false);
+
+        /// <summary>
+        /// Totals the ship's weapon ratings by their derived arcs.
+        /// </summary>
+        /// <param name="weapon">The installed weapon type.</param>
+        /// <param name="operationalOnly">Whether to exclude disabled mounts.</param>
+        /// <returns>The sum of the rounded directional strength values.</returns>
+        internal int GetWeaponStrength(HardpointWeaponType weapon, bool operationalOnly)
         {
             Span<double> strengths = stackalloc double[4];
             strengths.Clear();
             foreach (
                 (Hardpoint mount, WeaponBank bank) in Components.EnumerateWeaponBanks(
-                    operationalOnly: false
+                    operationalOnly: operationalOnly
                 )
             )
                 if (bank.WeaponType == weapon)

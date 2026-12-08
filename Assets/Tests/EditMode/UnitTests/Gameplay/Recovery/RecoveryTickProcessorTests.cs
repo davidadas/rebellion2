@@ -1201,6 +1201,36 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(0, ship.NextRepairTick);
         }
 
+        [TestCase(100, true)]
+        [TestCase(2000, true)]
+        [TestCase(100, false)]
+        [TestCase(2000, false)]
+        public void ProcessTick_PartialComponentRepair_UsesThePartsFullHealth(
+            int hull,
+            bool hyperdrive
+        )
+        {
+            (GameRoot game, Planet planet) = BuildScene();
+            CapitalShip ship = CreateSystemDamagedShip(game, planet);
+            ship.MaxHullStrength = hull;
+            ship.CurrentHullStrength = hull;
+            ship.SublightEngine.CurrentHealth = null;
+            ShipComponent part = hyperdrive
+                ? new Hyperdrive { Rating = 100 }
+                : new GravityWellGenerator();
+            part.Health = 50;
+            part.CurrentHealth = 20;
+            ship.Components.Items.Add(part);
+
+            RecoveryTickProcessor processor = new();
+            game.CurrentTick = 10;
+            processor.ProcessTick(game);
+            game.CurrentTick = 40;
+            processor.ProcessTick(game);
+
+            Assert.AreEqual(25, part.CurrentHealth);
+        }
+
         /// <summary>
         /// Creates a fully built ship with one damaged system.
         /// </summary>
