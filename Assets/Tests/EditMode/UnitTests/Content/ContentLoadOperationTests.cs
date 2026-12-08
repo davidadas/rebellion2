@@ -441,6 +441,28 @@ namespace Rebellion.Tests.Content
         }
 
         [Test]
+        public void PrepareSavedGameAsync_UnsupportedEmbeddedVersion_RejectsBeforePreparingContent()
+        {
+            SaveGame(_fixturePack);
+            string path = _saves.GetSaveFilePath("campaign");
+            XDocument xml = XDocument.Load(path);
+            int version = GameMetadata.CurrentSaveVersion - 1;
+            xml.Root.Element(nameof(GameRoot.Metadata))
+                .SetElementValue(nameof(GameMetadata.SaveVersion), version);
+            xml.Save(path);
+            File.SetLastWriteTimeUtc(
+                _saves.GetSaveMetadataFilePath("campaign"),
+                File.GetLastWriteTimeUtc(path).AddMinutes(1)
+            );
+            ContentLoadOperation operation = CreateOperation();
+
+            InvalidDataException error = Assert.ThrowsAsync<InvalidDataException>(() =>
+                operation.PrepareSavedGameAsync(_saves, "campaign")
+            );
+            StringAssert.Contains($"uses format version {version}", error.Message);
+        }
+
+        [Test]
         public async Task PrepareSavedGameAsync_DifferentModSelection_PreservesNewGamePreferencesAsync()
         {
             string modID = CreateMod();

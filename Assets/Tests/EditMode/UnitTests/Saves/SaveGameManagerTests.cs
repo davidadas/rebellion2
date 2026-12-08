@@ -701,23 +701,29 @@ namespace Rebellion.Tests.Managers
             );
         }
 
-        [Test]
-        public void LoadGameData_PreviousSaveVersion_RejectsTheCampaign()
+        [TestCase(-1)]
+        [TestCase(1)]
+        public void LoadGameData_UnsupportedVersion_RejectsBeforeDeserializingCampaign(
+            int versionOffset
+        )
         {
             _saveGameManager.SaveGameData(new GameRoot(), _saveFileName);
             string path = _saveGameManager.GetSaveFilePath(_saveFileName);
             XDocument xml = XDocument.Load(path);
+            int version = GameMetadata.CurrentSaveVersion + versionOffset;
             xml.Root.Element(nameof(GameRoot.Metadata))
-                .SetElementValue(
-                    nameof(GameMetadata.SaveVersion),
-                    GameMetadata.CurrentSaveVersion - 1
-                );
+                .SetElementValue(nameof(GameMetadata.SaveVersion), version);
+            xml.Root.SetElementValue(nameof(GameRoot.CurrentTick), "invalid");
             xml.Save(path);
 
             InvalidDataException error = Assert.Throws<InvalidDataException>(() =>
                 _saveGameManager.LoadGameData(_saveFileName)
             );
-            StringAssert.Contains("Start a new campaign", error.Message);
+            InvalidDataException asyncError = Assert.ThrowsAsync<InvalidDataException>(() =>
+                Task.Run(() => _saveGameManager.LoadGameDataAsync(_saveFileName))
+            );
+            StringAssert.Contains($"uses format version {version}", error.Message);
+            Assert.That(asyncError.Message, Is.EqualTo(error.Message));
         }
 
         [Test]
@@ -1316,35 +1322,6 @@ namespace Rebellion.Tests.Managers
             Assert.AreEqual(planetSector.InstanceID, loadedPlanet.GetParent().InstanceID);
             Assert.AreEqual(fleet.InstanceID, loadedCapitalShip.GetParent().InstanceID);
             Assert.AreEqual(capitalShip.InstanceID, loadedOfficer.GetParent().InstanceID);
-        }
-
-        [Test]
-        public void LoadGameData_SaveVersionMismatch_LoadsWithoutVersionGate()
-        {
-            GameSummary summary = new GameSummary
-            {
-                GalaxySize = GameSize.Medium,
-                Difficulty = GameDifficulty.Medium,
-                VictoryCondition = GameVictoryCondition.Headquarters,
-                ResourceAvailability = GameResourceAvailability.Normal,
-                PlayerFactionID = "FNALL1",
-            };
-
-            GameRoot game = new GameRoot { Summary = summary, Galaxy = new GalaxyMap() };
-            _saveGameManager.SaveGameData(game, _saveFileName);
-
-            string saveFilePath = _saveGameManager.GetSaveFilePath(_saveFileName);
-            string xml = File.ReadAllText(saveFilePath);
-            int futureVersion = GameMetadata.CurrentSaveVersion + 99;
-            string bumped = xml.Replace(
-                $"<SaveVersion>{GameMetadata.CurrentSaveVersion}</SaveVersion>",
-                $"<SaveVersion>{futureVersion}</SaveVersion>"
-            );
-            File.WriteAllText(saveFilePath, bumped);
-
-            GameRoot loadedGame = _saveGameManager.LoadGameData(_saveFileName);
-
-            Assert.AreEqual(futureVersion, loadedGame.Metadata.SaveVersion);
         }
 
         [Test]
