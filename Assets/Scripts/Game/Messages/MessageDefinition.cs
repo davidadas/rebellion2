@@ -157,6 +157,7 @@ namespace Rebellion.Game.Messages
         TargetLosses,
         AttackerLosses,
         TargetKilled,
+        Progress,
     }
 
     /// <summary>

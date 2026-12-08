@@ -296,19 +296,27 @@ namespace Rebellion.Gameplay
                 && killedOfficerIDs.Contains(GetMissionTargetOfficerInstanceID(result.Mission));
             string abductionResult = GetAbductionResultText(abductionTargetKilled, officerName);
             string assassinationResult = GetAssassinationResultText(result, killedOfficerIDs);
-            MessageDefinition definition = abductionTargetKilled
-                ? GetMissionDefinition(
-                    MessageResultType.MissionReport,
-                    MessageResultOutcome.TargetKilled,
-                    GetMissionTypeID(result),
-                    completionReason,
-                    faction?.InstanceID
-                )
-                : null;
+            MessageResultOutcome alternativeOutcome = MessageResultOutcome.None;
+            if (abductionTargetKilled)
+                alternativeOutcome = MessageResultOutcome.TargetKilled;
+            else if (result.ReducedEnemySupport)
+                alternativeOutcome = MessageResultOutcome.Progress;
+
+            string missionTypeID = GetMissionTypeID(result);
+            MessageDefinition definition =
+                alternativeOutcome != MessageResultOutcome.None
+                    ? GetMissionDefinition(
+                        MessageResultType.MissionReport,
+                        alternativeOutcome,
+                        missionTypeID,
+                        completionReason,
+                        faction?.InstanceID
+                    )
+                    : null;
             definition ??= GetMissionDefinition(
                 MessageResultType.MissionReport,
                 outcome,
-                GetMissionTypeID(result),
+                missionTypeID,
                 completionReason,
                 faction?.InstanceID
             );
@@ -324,6 +332,8 @@ namespace Rebellion.Gameplay
                 target?.GetOwnerInstanceID(),
                 targetOwnerName
             );
+            // Keep the voice selection roll in the game's random sequence.
+            string officerVoicePath = reporter?.GetVoicePath(voiceLineType, game?.Random);
 
             MessageDelivery message = WithEventLocation(
                 CreateMessage(
@@ -349,7 +359,9 @@ namespace Rebellion.Gameplay
                     overlayImagePath: reporter == null
                         ? GetMissionParticipantOverlayImagePath(result)
                         : GetMessageImagePath(reporter),
-                    officerVoicePath: reporter?.GetVoicePath(voiceLineType, game?.Random),
+                    officerVoicePath: definition?.Outcome == MessageResultOutcome.Progress
+                        ? null
+                        : officerVoicePath,
                     subjectTemplate: reporter == null ? definition?.UnattributedSubject : null,
                     bodyTemplate: reporter == null ? definition?.UnattributedBody : null
                 ),
