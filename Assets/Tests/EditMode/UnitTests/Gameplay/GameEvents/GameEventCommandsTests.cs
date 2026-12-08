@@ -1456,6 +1456,98 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             Assert.DoesNotThrow(() => _system.ValidateEvents(new[] { gameEvent }));
         }
 
+        [TestCase(null, null)]
+        [TestCase("first", null)]
+        [TestCase(null, "second")]
+        public void ValidateEvents_TriggerDuelWithoutCompleteParticipants_ThrowsInvalidOperationException(
+            string firstOfficerInstanceID,
+            string secondOfficerInstanceID
+        )
+        {
+            GameEvent gameEvent = new GameEvent
+            {
+                InstanceID = "INVALID_DUEL",
+                Schedule = new GameEventSchedule { At = new AtTick { Tick = 1 } },
+                Actions = new List<GameAction>
+                {
+                    new TriggerDuelAction
+                    {
+                        FirstOfficerInstanceID = firstOfficerInstanceID,
+                        SecondOfficerInstanceID = secondOfficerInstanceID,
+                    },
+                },
+            };
+
+            InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() =>
+                _system.ValidateEvents(new[] { gameEvent })
+            );
+
+            StringAssert.Contains(
+                "requires Combatants or both fixed officer IDs",
+                exception.Message
+            );
+        }
+
+        [Test]
+        public void ValidateEvents_NestedTriggerDuelWithBothParticipantForms_ThrowsInvalidOperationException()
+        {
+            GameEvent gameEvent = new GameEvent
+            {
+                InstanceID = "AMBIGUOUS_DUEL",
+                Schedule = new GameEventSchedule { At = new AtTick { Tick = 1 } },
+                Actions = new List<GameAction>
+                {
+                    new IfAction
+                    {
+                        Actions = new List<GameAction>
+                        {
+                            new TriggerDuelAction
+                            {
+                                FirstOfficerInstanceID = "first",
+                                SecondOfficerInstanceID = "second",
+                                Combatants = new List<GameSelector>
+                                {
+                                    new SelectOfficers { InstanceID = "selected" },
+                                },
+                            },
+                        },
+                    },
+                },
+            };
+
+            InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() =>
+                _system.ValidateEvents(new[] { gameEvent })
+            );
+
+            StringAssert.Contains(
+                "cannot combine Combatants with fixed officer IDs",
+                exception.Message
+            );
+        }
+
+        [Test]
+        public void ValidateEvents_TriggerDuelWithSelectedParticipants_DoesNotThrow()
+        {
+            GameEvent gameEvent = new GameEvent
+            {
+                InstanceID = "SELECTED_DUEL",
+                Schedule = new GameEventSchedule { At = new AtTick { Tick = 1 } },
+                Actions = new List<GameAction>
+                {
+                    new TriggerDuelAction
+                    {
+                        Combatants = new List<GameSelector>
+                        {
+                            new SelectOfficers { InstanceID = "first" },
+                            new SelectSpecialForces { InstanceID = "second" },
+                        },
+                    },
+                },
+            };
+
+            Assert.DoesNotThrow(() => _system.ValidateEvents(new[] { gameEvent }));
+        }
+
         [Test]
         public void ValidateEvents_DuplicateBindingAlias_ThrowsInvalidOperationException()
         {
@@ -4175,6 +4267,51 @@ namespace Rebellion.Tests.Gameplay.GameEvents
         }
 
         [Test]
+        public void ProcessScheduledEvents_DuelThenVideo_QueuesOutcomeVideoBeforeFollowingVideo()
+        {
+            GameRoot game = BuildGame(out Planet planet, out _);
+            Officer first = EntityFactory.CreateOfficer("first", "empire");
+            Officer second = EntityFactory.CreateOfficer("second", "rebels");
+            game.AttachNode(first, planet);
+            second.IsCaptured = true;
+            game.AttachNode(second, planet);
+            second.IsCaptured = false;
+            game.GetEventPool()
+                .Add(
+                    new GameEvent
+                    {
+                        InstanceID = "duel-outcome",
+                        Triggers = new List<GameTrigger> { new DuelCompletedTrigger() },
+                        Actions = new List<GameAction>
+                        {
+                            new PlayVideoAction { Path = "outcome.mp4" },
+                        },
+                    }
+                );
+
+            List<GameResult> results = RunAuthoredAction(
+                game,
+                new IfAction
+                {
+                    Actions = new List<GameAction>
+                    {
+                        new TriggerDuelAction
+                        {
+                            FirstOfficerInstanceID = first.InstanceID,
+                            SecondOfficerInstanceID = second.InstanceID,
+                        },
+                        new PlayVideoAction { Path = "following.mp4" },
+                    },
+                }
+            );
+
+            CollectionAssert.AreEqual(
+                new[] { "outcome.mp4", "following.mp4" },
+                results.OfType<VideoPlaybackRequestedResult>().Select(result => result.Path)
+            );
+        }
+
+        [Test]
         public void ProcessScheduledEvents_SelectedDuelCombatants_EngagesEveryCombatant()
         {
             GameRoot game = BuildGame(out Planet planet, out _);
@@ -4228,6 +4365,57 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             );
 
             Assert.AreEqual(3, game.EventRuntime.GetVariable("duel-count"));
+        }
+
+        [Test]
+        public void ProcessScheduledEvents_SelectedDuelCombatants_SkipsTravelingOpponent()
+        {
+            GameRoot game = BuildGame(out Planet planet, out _);
+            Officer attacker = EntityFactory.CreateOfficer("z-attacker", "empire");
+            Officer traveling = EntityFactory.CreateOfficer("a-traveling", "rebels");
+            Officer stationary = EntityFactory.CreateOfficer("z-stationary", "rebels");
+            game.AttachNode(attacker, planet);
+            traveling.IsCaptured = true;
+            game.AttachNode(traveling, planet);
+            traveling.IsCaptured = false;
+            stationary.IsCaptured = true;
+            game.AttachNode(stationary, planet);
+            stationary.IsCaptured = false;
+            traveling.Movement = TestMovement.Create(transitTicks: 10, ticksElapsed: 1);
+            game.GetEventPool()
+                .Add(
+                    new GameEvent
+                    {
+                        InstanceID = "stationary-duel",
+                        Triggers = new List<GameTrigger>
+                        {
+                            new DuelCompletedTrigger
+                            {
+                                FirstOfficerInstanceID = attacker.InstanceID,
+                                SecondOfficerInstanceID = stationary.InstanceID,
+                            },
+                        },
+                        Actions = new List<GameAction>
+                        {
+                            new SetEventVariableAction { Key = "stationary-duel", Operand = 1 },
+                        },
+                    }
+                );
+
+            RunAuthoredAction(
+                game,
+                new TriggerDuelAction
+                {
+                    Combatants = new List<GameSelector>
+                    {
+                        new SelectOfficers { InstanceID = attacker.InstanceID },
+                        new SelectOfficers { InstanceID = traveling.InstanceID },
+                        new SelectOfficers { InstanceID = stationary.InstanceID },
+                    },
+                }
+            );
+
+            Assert.AreEqual(1, game.EventRuntime.GetVariable("stationary-duel"));
         }
 
         [Test]

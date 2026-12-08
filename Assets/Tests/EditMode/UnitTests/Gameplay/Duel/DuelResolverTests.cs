@@ -65,6 +65,29 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void Resolve_CapturedOfficerWithoutInitialInjury_AppliesFallbackInjury()
+        {
+            (GameRoot game, Officer encountered, Officer opposing) = BuildEncounter();
+            game.CurrentTick = 100;
+            encountered.IsMain = true;
+            opposing.IsMain = true;
+            game.Config.Captive.EscapeAttemptInterval.Minimum = 48;
+            game.Config.Captive.EscapeAttemptInterval.Maximum = 108;
+            DuelResolver commands = new DuelResolver(
+                game,
+                new SequenceRNG(intValues: new[] { 99, 99, 60, 0, 0, 9, 99 })
+            );
+
+            List<GameResult> results = commands.Resolve(encountered, opposing);
+
+            Assert.IsTrue(encountered.IsCaptured);
+            Assert.AreEqual(10, encountered.InjuryPoints);
+            Assert.AreEqual(10, results.OfType<DuelResult>().Single().EncounteredOfficerInjury);
+            Assert.AreEqual(1, results.OfType<OfficerInjuredResult>().Count());
+            Assert.AreEqual(51, opposing.GetBaseRating(SkillRating.Combat));
+        }
+
+        [Test]
         public void Resolve_EligibleOfficerEvadesCapture_AppliesForceGrowthAfterInitialInjury()
         {
             (GameRoot game, Officer encountered, Officer opposing) = BuildEncounter();

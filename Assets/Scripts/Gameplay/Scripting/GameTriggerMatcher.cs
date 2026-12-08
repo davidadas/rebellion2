@@ -268,13 +268,9 @@ namespace Rebellion.Gameplay.Scripting
                     .Where(participant => participant != null)
                     .Select(participant => participant.GetInstanceID())
                     .ToHashSet(StringComparer.Ordinal);
-                return definition.LegacyMatch == ParticipantMatch.All
-                    ? definition.LegacyUnits.All(unit =>
-                        participantIDs.Contains(unit.UnitInstanceID)
-                    )
-                    : definition.LegacyUnits.Any(unit =>
-                        participantIDs.Contains(unit.UnitInstanceID)
-                    );
+                return definition.LegacyUnits.Any(unit =>
+                    participantIDs.Contains(unit.UnitInstanceID)
+                );
             }
 
             IReadOnlyCollection<GameSelector> selectors = definition.Selectors;

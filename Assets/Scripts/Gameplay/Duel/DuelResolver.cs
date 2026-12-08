@@ -66,7 +66,7 @@ namespace Rebellion.Gameplay
         /// <param name="encountered">The participant facing capture, destruction, or evasion.</param>
         /// <param name="opposing">The opposing participant.</param>
         /// <returns>True when authoritative duel resolution may proceed.</returns>
-        private static bool CanResolveDuel(
+        internal static bool CanResolveDuel(
             IMissionParticipant encountered,
             IMissionParticipant opposing
         )
@@ -146,7 +146,7 @@ namespace Rebellion.Gameplay
             int encounteredInjury = (encountered as Officer)?.InjuryPoints - injuryBefore ?? 0;
             encounteredCombat = encountered.GetEffectiveRating(SkillRating.Combat);
             opposingCombat = opposing.GetEffectiveRating(SkillRating.Combat);
-            if (encounteredInjury == 0 && IsEligible(encountered))
+            if (encounteredInjury == 0 && (encountered is Officer || IsEligible(encountered)))
             {
                 encounteredInjury = TryRollInjury(
                     Math.Max(

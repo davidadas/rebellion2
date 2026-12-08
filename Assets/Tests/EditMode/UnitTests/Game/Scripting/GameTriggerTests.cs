@@ -92,13 +92,12 @@ namespace Rebellion.Tests.Game.Scripting
         public void Triggers_DeprecatedMissionParticipantFields_ReadWithoutBeingWritten()
         {
             const string xml =
-                @"<GameEvent><Triggers><MissionStarted><Participants Match=""All""><Units><Unit UnitInstanceID=""FIRST""/><Unit UnitInstanceID=""SECOND""/></Units></Participants></MissionStarted></Triggers></GameEvent>";
+                @"<GameEvent><Triggers><MissionStarted><Participants><Units><Unit UnitInstanceID=""FIRST""/><Unit UnitInstanceID=""SECOND""/></Units></Participants></MissionStarted></Triggers></GameEvent>";
 
             GameEvent restored = SerializationHelper.Deserialize<GameEvent>(xml);
 
             MissionStartedTrigger trigger = restored.Triggers.Single() as MissionStartedTrigger;
             Assert.IsNotNull(trigger);
-            Assert.AreEqual(ParticipantMatch.All, trigger.Participants.LegacyMatch);
             CollectionAssert.AreEqual(
                 new[] { "FIRST", "SECOND" },
                 trigger.Participants.LegacyUnits.Select(unit => unit.UnitInstanceID)

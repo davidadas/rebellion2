@@ -164,12 +164,17 @@ namespace Rebellion.Gameplay.Scripting
             if (string.IsNullOrWhiteSpace(action.Path))
                 throw new InvalidOperationException("PlayVideo requires a non-empty Path.");
 
-            context.Record(
-                new VideoPlaybackRequestedResult
+            context.Defer(
+                nameof(PlayVideoAction),
+                _ => new List<GameResult>
                 {
-                    Path = action.Path,
-                    Tick = context.Game.CurrentTick,
-                }
+                    new VideoPlaybackRequestedResult
+                    {
+                        Path = action.Path,
+                        Tick = context.Game.CurrentTick,
+                    },
+                },
+                requiresCommands: false
             );
         }
 
@@ -1266,14 +1271,9 @@ namespace Rebellion.Gameplay.Scripting
                 if (fought.Contains(combatant) || !DuelResolver.IsEligible(combatant))
                     continue;
 
-                Planet location = combatant.GetParentOfType<Planet>();
                 IMissionParticipant opponent = combatants
                     .Where(candidate => candidate != combatant)
-                    .Where(DuelResolver.IsEligible)
-                    .Where(candidate => candidate.GetParentOfType<Planet>() == location)
-                    .Where(candidate =>
-                        candidate.GetOwnerInstanceID() != combatant.GetOwnerInstanceID()
-                    )
+                    .Where(candidate => DuelResolver.CanResolveDuel(combatant, candidate))
                     .OrderBy(candidate => fought.Contains(candidate) ? 1 : 0)
                     .ThenByDescending(GetDuelHealth)
                     .ThenByDescending(candidate => candidate.GetEffectiveRating(SkillRating.Combat))

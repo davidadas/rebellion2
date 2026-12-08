@@ -56,8 +56,8 @@ namespace Rebellion.Tests.Gameplay.Scripting
         {
             PlayVideoAction action = new PlayVideoAction { Path = "Story/duel-victory.mp4" };
 
-            VideoPlaybackRequestedResult result = action
-                .Execute(_game)
+            VideoPlaybackRequestedResult result = new GameActionCommands(_game, _game.Random)
+                .Execute(new[] { action }, null)
                 .OfType<VideoPlaybackRequestedResult>()
                 .Single();
 

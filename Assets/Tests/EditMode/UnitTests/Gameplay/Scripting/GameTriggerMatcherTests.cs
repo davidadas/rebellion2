@@ -136,10 +136,10 @@ namespace Rebellion.Tests.Gameplay.Scripting
         }
 
         [Test]
-        public void Matches_MissionStartedDeprecatedAllParticipantFilter_RequiresEveryParticipant()
+        public void Matches_MissionStartedDeprecatedParticipantFilter_MatchesListedParticipant()
         {
             const string xml =
-                @"<GameEvent><Triggers><MissionStarted><Participants Match=""All""><Units><Unit UnitInstanceID=""FIRST""/><Unit UnitInstanceID=""SECOND""/></Units></Participants></MissionStarted></Triggers></GameEvent>";
+                @"<GameEvent><Triggers><MissionStarted><Participants><Units><Unit UnitInstanceID=""FIRST""/><Unit UnitInstanceID=""SECOND""/></Units></Participants></MissionStarted></Triggers></GameEvent>";
             MissionStartedTrigger trigger = (
                 SerializationHelper.Deserialize<GameEvent>(xml).Triggers.Single()
                 as MissionStartedTrigger
@@ -152,9 +152,9 @@ namespace Rebellion.Tests.Gameplay.Scripting
                 },
             };
 
-            Assert.IsFalse(GameTriggerMatcher.Matches(trigger, result));
-            result.Participants.Add(new Officer { InstanceID = "SECOND" });
             Assert.IsTrue(GameTriggerMatcher.Matches(trigger, result));
+            result.Participants[0] = new Officer { InstanceID = "OTHER" };
+            Assert.IsFalse(GameTriggerMatcher.Matches(trigger, result));
         }
 
         [Test]

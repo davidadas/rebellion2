@@ -103,6 +103,7 @@ namespace Rebellion.Gameplay.GameEvents
                 );
             ValidateSchedule(gameEvent);
             ValidateScope(gameEvent);
+            ValidateActions(gameEvent, gameEvent.Actions);
             if (
                 gameEvent.MaximumActivations.HasValue
                 && gameEvent.MaximumActivations != 1
@@ -149,6 +150,65 @@ namespace Rebellion.Gameplay.GameEvents
                 aliases,
                 $"Event '{gameEvent.InstanceID}'"
             );
+        }
+
+        /// <summary>
+        /// Validates action-specific contracts throughout one authored action tree.
+        /// </summary>
+        /// <param name="gameEvent">The event that owns the actions.</param>
+        /// <param name="actions">The actions at the current nesting level.</param>
+        private static void ValidateActions(GameEvent gameEvent, IEnumerable<GameAction> actions)
+        {
+            foreach (GameAction action in actions ?? Enumerable.Empty<GameAction>())
+            {
+                switch (action)
+                {
+                    case TriggerDuelAction duel:
+                        ValidateTriggerDuelAction(gameEvent, duel);
+                        break;
+                    case RollOutcomeAction rollOutcome:
+                        foreach (RandomOutcome outcome in rollOutcome.Outcomes)
+                            ValidateActions(gameEvent, outcome?.Actions);
+                        break;
+                    case RollChanceAction rollChance:
+                        ValidateActions(gameEvent, rollChance.Actions);
+                        break;
+                    case IfAction conditional:
+                        ValidateActions(gameEvent, conditional.Actions);
+                        ValidateActions(gameEvent, conditional.Else);
+                        break;
+                    case PerformSkillCheckAction skillCheck:
+                        ValidateActions(gameEvent, skillCheck.OnSuccess);
+                        ValidateActions(gameEvent, skillCheck.OnFailure);
+                        break;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Requires one selected participant collection or one complete fixed officer pair.
+        /// </summary>
+        /// <param name="gameEvent">The event that owns the duel.</param>
+        /// <param name="action">The duel action to validate.</param>
+        private static void ValidateTriggerDuelAction(GameEvent gameEvent, TriggerDuelAction action)
+        {
+            bool hasCombatants = action.Combatants?.Count > 0;
+            bool hasFirstOfficer = !string.IsNullOrWhiteSpace(action.FirstOfficerInstanceID);
+            bool hasSecondOfficer = !string.IsNullOrWhiteSpace(action.SecondOfficerInstanceID);
+
+            if (hasCombatants)
+            {
+                if (hasFirstOfficer || hasSecondOfficer)
+                    throw new InvalidOperationException(
+                        $"Event '{gameEvent.InstanceID}' TriggerDuel cannot combine Combatants with fixed officer IDs."
+                    );
+                return;
+            }
+
+            if (!hasFirstOfficer || !hasSecondOfficer)
+                throw new InvalidOperationException(
+                    $"Event '{gameEvent.InstanceID}' TriggerDuel requires Combatants or both fixed officer IDs."
+                );
         }
 
         /// <summary>

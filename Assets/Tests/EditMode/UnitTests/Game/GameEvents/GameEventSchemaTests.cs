@@ -101,7 +101,7 @@ namespace Rebellion.Tests.Game.GameEvents
     <InstanceID>LEGACY_PARTICIPANTS</InstanceID>
     <Triggers>
       <MissionStarted>
-        <Participants Match=""All"">
+        <Participants>
           <Units>
             <Unit UnitInstanceID=""FIRST""/>
             <Unit UnitInstanceID=""SECOND""/>
@@ -113,6 +113,29 @@ namespace Rebellion.Tests.Game.GameEvents
 </GameEvents>";
 
             Assert.DoesNotThrow(() => Validate(xml));
+        }
+
+        [Test]
+        public void Validate_MissionParticipantMatch_RejectsDocument()
+        {
+            const string xml =
+                @"
+<GameEvents>
+  <GameEvent>
+    <InstanceID>UNSUPPORTED_PARTICIPANT_MATCH</InstanceID>
+    <Triggers>
+      <MissionStarted>
+        <Participants Match=""Any"">
+          <Units>
+            <Unit UnitInstanceID=""FIRST""/>
+          </Units>
+        </Participants>
+      </MissionStarted>
+    </Triggers>
+  </GameEvent>
+</GameEvents>";
+
+            Assert.Throws<XmlSchemaValidationException>(() => Validate(xml));
         }
 
         [Test]
