@@ -131,6 +131,8 @@ public class MissionsWindowTheme
 [PersistableObject]
 public class MissionCreateWindowTheme
 {
+    public MissionCreateWindowLayout Layout { get; set; }
+
     public string TitleImagePath { get; set; }
 
     public WindowTabImageTheme MissionTab { get; set; }
@@ -140,6 +142,24 @@ public class MissionCreateWindowTheme
     public string AgentsHeaderImagePath { get; set; }
 
     public string DecoysHeaderImagePath { get; set; }
+}
+
+/// <summary>
+/// Defines the positions of the controls used to set up a mission.
+/// </summary>
+[PersistableObject]
+public class MissionCreateWindowLayout
+{
+    public SourceRectLayout CloseButtonArea { get; set; }
+    public SourceRectLayout MissionTabArea { get; set; }
+    public SourceRectLayout PersonnelTabArea { get; set; }
+    public SourceRectLayout InfoButtonArea { get; set; }
+    public SourceRectLayout ConfirmButtonArea { get; set; }
+    public SourceRectLayout CancelButtonArea { get; set; }
+    public SourceRectLayout MissionDropdownButtonArea { get; set; }
+    public SourceRectLayout MissionOddsCheckboxArea { get; set; }
+    public SourceRectLayout MoveToDecoysButtonArea { get; set; }
+    public SourceRectLayout MoveToAgentsButtonArea { get; set; }
 }
 
 /// <summary>

@@ -275,7 +275,11 @@ namespace Rebellion.Game.Encyclopedia
             return new EncyclopediaEntry
             {
                 TypeID = entry.TypeID,
-                DisplayName = entry.DisplayName,
+                DisplayName =
+                    entry.Category == EncyclopediaEntryCategory.Mission
+                    && string.IsNullOrWhiteSpace(entry.DisplayName)
+                        ? entry.TypeID
+                        : entry.DisplayName,
                 Category = entry.Category,
                 VisibleFactionInstanceID = entry.VisibleFactionInstanceID,
                 OwnerInstanceID = entry.OwnerInstanceID,

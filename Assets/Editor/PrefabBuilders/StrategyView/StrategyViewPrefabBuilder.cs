@@ -3486,6 +3486,7 @@ public static class StrategyViewPrefabBuilder
         MissionCreateWindowView view = EnableRuntimeComponent(
             window.AddComponent<MissionCreateWindowView>()
         );
+        AssignReference(view, "closeButtonImage", buttonImages[0]);
         AssignReference(view, "backgroundImage", background);
         AssignReference(view, "personnelBackgroundImage", personnelBackground);
         AssignReference(view, "titleTextField", title);

@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Xml.Linq;
 using NUnit.Framework;
+using Rebellion.Game.Messages;
 using TMPro;
 using UnityEditor;
 using UnityEngine;
@@ -291,14 +292,13 @@ namespace Rebellion.Tests.ContentEditor.UI
             ContentEditorNavigation navigation = new();
             navigation.Render(project.GetCatalogs());
             ContentEditorTreeNode page = mission
-                ? navigation
-                    .Find("factions/Alliance")
-                    .MissionPages.First(node =>
-                        node.Fields.Any(field => field.Record.Kind == "EncyclopediaEntry")
-                    )
+                ? navigation.Find("missions/Diplomacy")
                 : navigation.Find("factions/Alliance");
             ContentPackEditorRecord article = mission
-                ? page.Fields.First(field => field.Record.Kind == "EncyclopediaEntry").Record
+                ? page
+                    .MissionPresentations.Single(scope => scope.Caption == "Alliance")
+                    .Fields.First(field => field.Record.Kind == "EncyclopediaEntry")
+                    .Record
                 : page.RelatedRecords.Single(record =>
                     record.Kind == "EncyclopediaEntry" && record.ID == "FLEET"
                 );
@@ -312,8 +312,16 @@ namespace Rebellion.Tests.ContentEditor.UI
             ContentPackEditorField requested = null;
             view.ImportRequested += field => requested = field;
 
-            SelectPage(page);
-            if (!mission)
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find(page.Key));
+            if (mission)
+            {
+                TMP_Dropdown selector = view
+                    .transform.parent.GetComponentsInChildren<TMP_Dropdown>()
+                    .Single(control => control.name == "PresentationScopeDropdown");
+                selector.value = selector.options.FindIndex(option => option.text == "Alliance");
+            }
+            else
                 RenderSection("Encyclopedia");
 
             ContentEditorFieldView[] fields =
@@ -324,11 +332,17 @@ namespace Rebellion.Tests.ContentEditor.UI
             ContentEditorFieldView description = fields.Single(field =>
                 field.Field.MemberName == "Description"
             );
-            Assert.GreaterOrEqual(
-                ((RectTransform)image.transform).anchoredPosition.y
-                    - ((RectTransform)image.transform).rect.height,
-                ((RectTransform)description.transform).anchoredPosition.y
-            );
+            if (mission)
+                Assert.Greater(
+                    ((RectTransform)image.transform).anchoredPosition.x,
+                    ((RectTransform)description.transform).anchoredPosition.x
+                );
+            else
+                Assert.GreaterOrEqual(
+                    ((RectTransform)image.transform).anchoredPosition.y
+                        - ((RectTransform)image.transform).rect.height,
+                    ((RectTransform)description.transform).anchoredPosition.y
+                );
             Assert.IsFalse(
                 fields.Any(field =>
                     field.Field.Record.Kind == "EncyclopediaEntry"
@@ -3233,6 +3247,81 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(view.GetComponentInChildren<MissionsWindowView>(), Is.Null);
         }
 
+        [TestCase("Close button area", "CloseButtonImage")]
+        [TestCase("Mission tab area", "MissionTabButtonImage")]
+        [TestCase("Personnel tab area", "PersonnelTabButtonImage")]
+        [TestCase("Info button area", "InfoButtonImage")]
+        [TestCase("Confirm button area", "OkButtonImage")]
+        [TestCase("Cancel button area", "CancelButtonImage")]
+        [TestCase("Mission dropdown button area", "DropdownButtonImage")]
+        [TestCase("Mission odds checkbox area", "MissionOddsCheckbox")]
+        [TestCase("Move to decoys button area", "MoveRightButtonImage")]
+        [TestCase("Move to agents button area", "MoveLeftButtonImage")]
+        public void Render_MissionCreateButton_DragsItsVisibleControlAndSupportsUndo(
+            string element,
+            string buttonName
+        )
+        {
+            ContentEditorTreeNode page = ConfigureInterfaceWindow(
+                ContentEditorContentSections.MissionCreateCategory,
+                new XElement(
+                    nameof(StrategyWindowsTheme.MissionCreate),
+                    new XElement(
+                        nameof(MissionCreateWindowTheme.TitleImagePath),
+                        "Pack/Factions/Alliance/Strategy/UI/Windows/Missions/missioncreate-title"
+                    )
+                )
+            );
+            view.ArtworkPlacementSubmitted += changes =>
+            {
+                using (project.BeginEdit("Move mission control"))
+                    foreach (ContentEditorArtworkPlacementChange change in changes)
+                        project.SetField(
+                            change.Field,
+                            change.Value.ToString(CultureInfo.InvariantCulture)
+                        );
+            };
+            SelectPage(page);
+            ChooseInterfaceElement(element);
+            Canvas.ForceUpdateCanvases();
+            ContentEditorArtworkEditTarget control =
+                view.GetComponentInChildren<MissionCreateWindowView>()
+                    .GetComponentsInChildren<ContentEditorArtworkEditTarget>()
+                    .Single(target => target.name == buttonName);
+            RectTransform rect = (RectTransform)control.transform;
+            RectInt original = UILayout.GetSourceRect(rect);
+            RectTransform parent = (RectTransform)rect.parent;
+            Vector3 center = parent.InverseTransformPoint(rect.TransformPoint(rect.rect.center));
+            Vector2 start = RectTransformUtility.WorldToScreenPoint(
+                null,
+                parent.TransformPoint(center)
+            );
+            Vector2 end = RectTransformUtility.WorldToScreenPoint(
+                null,
+                parent.TransformPoint(center + new Vector3(6, 4, 0))
+            );
+            PointerEventData drag = new(null)
+            {
+                button = PointerEventData.InputButton.Left,
+                pointerDrag = control.gameObject,
+                pressPosition = start,
+                position = start,
+            };
+
+            control.OnBeginDrag(drag);
+            drag.position = end;
+            control.OnDrag(drag);
+
+            RectInt moved = new(original.x + 6, original.y - 4, original.width, original.height);
+            Assert.That(UILayout.GetSourceRect(rect), Is.EqualTo(moved));
+            control.OnEndDrag(drag);
+            RenderForm();
+            Assert.That(UILayout.GetSourceRect(rect), Is.EqualTo(moved));
+            Assert.That(project.Undo(), Is.True);
+            RenderForm();
+            Assert.That(UILayout.GetSourceRect(rect), Is.EqualTo(original));
+        }
+
         [Test]
         public void Render_MissionCreatePersonnelArtwork_ShowsThePersonnelHeader()
         {
@@ -3264,10 +3353,14 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(image.texture, Is.SameAs(assets.GetTexture(header)));
         }
 
-        [TestCase("missions/Diplomacy", "Mission setup icon")]
-        [TestCase("missions/ResearchFacilityDesign", "Default artwork")]
-        [TestCase(ContentEditorContentSections.MapMarkersPageKey, "Small")]
-        public void Render_ArtworkNavigation_ShowsEditableFieldsInGeneral(string key, string label)
+        [TestCase("missions/Diplomacy", "Mission setup icon", "LargeImagePath")]
+        [TestCase("missions/ResearchFacilityDesign", "Mission setup icon", "LargeImagePath")]
+        [TestCase(ContentEditorContentSections.MapMarkersPageKey, "Small", "Small")]
+        public void Render_ArtworkNavigation_ShowsEditableFieldsInGeneral(
+            string key,
+            string label,
+            string member
+        )
         {
             ContentPackEditorRecord neutral = ContentEditorPresentation.GetNeutralThemeRecord(
                 project.GetCatalogs()
@@ -3301,13 +3394,17 @@ namespace Rebellion.Tests.ContentEditor.UI
             SelectPage(page);
 
             Assert.That(
-                view.GetComponentsInChildren<TMP_Text>().Any(text => text.text == label),
+                view.transform.parent.GetComponentsInChildren<TMP_Text>()
+                    .Any(text => text.text == label),
                 Is.True
             );
             ContentEditorFieldView[] fields =
                 view.GetComponentsInChildren<ContentEditorFieldView>();
             Assert.That(
-                fields.Any(field => field.Field.MediaType == ContentPackEditorMediaType.Image),
+                fields.Any(field =>
+                    field.Field.MediaType == ContentPackEditorMediaType.Image
+                    && field.Field.MemberName == member
+                ),
                 Is.True
             );
             Assert.That(
@@ -5106,6 +5203,32 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.IsTrue(project.IsDirty);
             Assert.AreEqual("42", cell.GetComponentInParent<ContentEditorFieldView>().Field.Value);
             Assert.IsTrue(project.Undo());
+        }
+
+        [Test]
+        public void Render_AddingProbabilityThreshold_KeepsTheCurrentScrollOffset()
+        {
+            ((RectTransform)view.transform).SetSizeWithCurrentAnchors(
+                RectTransform.Axis.Vertical,
+                360
+            );
+            SelectSharedMissionRules();
+            Canvas.ForceUpdateCanvases();
+            ScrollAreaView scroll = view.GetComponent<ScrollAreaLayout>().ScrollArea;
+            scroll.RevealContentRect(48, scroll.ViewportHeight);
+            float offset = scroll.ContentRoot.anchoredPosition.y;
+            Assert.That(offset, Is.EqualTo(48).Within(0.1f));
+            TMP_InputField score = view.GetComponentsInChildren<TMP_InputField>()
+                .Single(input => input.name == "NewScore");
+            score.text = "1234";
+
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "AddScore")
+                .onClick.Invoke();
+            Canvas.ForceUpdateCanvases();
+
+            Assert.That(ProbabilityInput(1234, 0).text, Is.Empty);
+            Assert.That(scroll.ContentRoot.anchoredPosition.y, Is.EqualTo(offset).Within(0.1f));
         }
 
         [Test]

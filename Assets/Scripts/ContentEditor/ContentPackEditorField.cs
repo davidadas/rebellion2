@@ -79,6 +79,7 @@ public sealed class ContentPackEditorField
         );
     internal ContentPackEditorRecord Record => record;
     internal XElement XmlElement => element;
+    internal XAttribute XmlAttribute => attribute;
     internal XName XmlAttributeName => attribute?.Name;
     internal XElement Container => parentOverride ?? element.Parent;
     internal bool IsIdentity =>
@@ -337,7 +338,10 @@ public sealed class ContentPackEditorField
         if (value.Length == 0 && detach != null)
         {
             detach();
-            element.Value = string.Empty;
+            if (attribute != null)
+                attribute.Value = string.Empty;
+            else
+                element.Value = string.Empty;
             record.Catalog.Commit();
             return;
         }
@@ -373,6 +377,7 @@ public sealed class ContentPackEditorField
                 )
                     throw new ArgumentException("ID already in use.", nameof(value));
             }
+            AttachOptionalMember();
             attribute.Value = value;
             record.Catalog.Commit();
             return;

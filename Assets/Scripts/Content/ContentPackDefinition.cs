@@ -161,6 +161,8 @@ public sealed class PlanetSectorWindowLayout
     public string BackgroundColorHex { get; set; }
     public string BackgroundImagePath { get; set; }
     public SourcePointLayout SwapButton { get; set; }
+    public string SwapButtonImagePath { get; set; }
+    public string SwapButtonPressedImagePath { get; set; }
     public SourcePointLayout CloseButton { get; set; }
 }
 

@@ -93,5 +93,98 @@ namespace Rebellion.Tests.Game.Encyclopedia
             Assert.AreEqual(1, rows.Count);
             Assert.AreEqual("VISIBLE", rows[0].TypeID);
         }
+
+        [TestCase("FNALL1", "Alliance description")]
+        [TestCase(null, "Neutral description")]
+        public void GetRows_NeutralAndFactionMissionDescriptions_ShowsOneForTheViewer(
+            string viewer,
+            string expected
+        )
+        {
+            EncyclopediaCatalog catalog = CreateMissionCatalog();
+
+            List<EncyclopediaEntry> entries = catalog.GetRows(
+                EncyclopediaEntryCategory.Mission,
+                viewer
+            );
+
+            Assert.That(entries.Count, Is.EqualTo(1));
+            Assert.That(entries[0].Description, Is.EqualTo(expected));
+        }
+
+        [TestCase("FNALL1", "Alliance description")]
+        [TestCase(null, "Neutral description")]
+        public void FindEntry_NeutralAndFactionMissionDescriptions_ResolvesTheViewer(
+            string viewer,
+            string expected
+        )
+        {
+            EncyclopediaCatalog catalog = CreateMissionCatalog();
+
+            Assert.That(catalog.FindEntry("Espionage", viewer).Description, Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void GetRows_FactionArticleWithOnlyDescription_LeavesArtworkUnset()
+        {
+            EncyclopediaCatalog catalog = CreateMissionCatalog();
+
+            EncyclopediaEntry entry = catalog.GetRows(EncyclopediaEntryCategory.Mission, "FNALL1")[
+                0
+            ];
+
+            Assert.That(entry.ImagePath, Is.Null);
+        }
+
+        [Test]
+        public void FindEntry_FactionArticleWithOnlyDescription_LeavesArtworkUnset()
+        {
+            EncyclopediaCatalog catalog = CreateMissionCatalog();
+
+            EncyclopediaEntry entry = catalog.FindEntry("Espionage", "FNALL1");
+
+            Assert.That(entry.ImagePath, Is.Null);
+        }
+
+        [Test]
+        public void GetRows_FactionWithoutAnArticle_OmitsTheNeutralMission()
+        {
+            EncyclopediaCatalog catalog = CreateMissionCatalog();
+
+            Assert.That(catalog.GetRows(EncyclopediaEntryCategory.Mission, "FNEMP1"), Is.Empty);
+        }
+
+        [Test]
+        public void FindEntry_FactionWithoutAnArticle_ReturnsNull()
+        {
+            EncyclopediaCatalog catalog = CreateMissionCatalog();
+
+            Assert.That(catalog.FindEntry("Espionage", "FNEMP1"), Is.Null);
+        }
+
+        /// <summary>
+        /// Creates a mission with a shared description and an Alliance-specific entry.
+        /// </summary>
+        /// <returns>The catalog in the order shared and faction definitions are loaded.</returns>
+        private static EncyclopediaCatalog CreateMissionCatalog() =>
+            new EncyclopediaCatalog(
+                new[]
+                {
+                    new EncyclopediaEntry
+                    {
+                        TypeID = "Espionage",
+                        Category = EncyclopediaEntryCategory.Mission,
+                        Description = "Neutral description",
+                        ImagePath = "Pack/shared-espionage",
+                    },
+                    new EncyclopediaEntry
+                    {
+                        TypeID = "Espionage",
+                        Category = EncyclopediaEntryCategory.Mission,
+                        VisibleFactionInstanceID = "FNALL1",
+                        Description = "Alliance description",
+                    },
+                }
+            );
     }
 }

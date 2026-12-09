@@ -163,6 +163,39 @@ public static class ContentXmlOverrides
     }
 
     /// <summary>
+    /// Keeps sparse rules in their existing format when it can represent the edited settings.
+    /// </summary>
+    /// <param name="applicationDefaults">The defaults used by legacy rules.</param>
+    /// <param name="inherited">The resolved rules beneath the working document.</param>
+    /// <param name="effective">The edited settings displayed by the editor.</param>
+    /// <param name="previous">The preceding authored rules.</param>
+    /// <returns>The sparse rules that reproduce the edited settings.</returns>
+    public static string UpdateLegacyRules(
+        string applicationDefaults,
+        string inherited,
+        string effective,
+        string previous
+    )
+    {
+        XElement legacy = XElement.Parse(Update(applicationDefaults, effective, previous));
+        legacy.Attribute(_inherit)?.Remove();
+        string authored = legacy.ToString();
+        if (
+            !legacy
+                .DescendantsAndSelf()
+                .Attributes()
+                .Any(attribute => attribute.Name == _remove || attribute.Name == _removeAttributes)
+            && XNode.DeepEquals(
+                XElement.Parse(MergeRules(applicationDefaults, authored)),
+                XElement.Parse(effective)
+            )
+        )
+            return authored;
+
+        return Update(inherited, effective, previous);
+    }
+
+    /// <summary>
     /// Checks whether an overlay contains any authored values or record removals.
     /// </summary>
     /// <param name="text">The authored XML.</param>

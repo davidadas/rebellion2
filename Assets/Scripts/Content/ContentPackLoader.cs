@@ -1060,7 +1060,14 @@ public static class ContentPackLoader
                     nameof(EncyclopediaEntries)
                 )
             )
+            {
+                if (
+                    entry?.Category == EncyclopediaEntryCategory.Mission
+                    && string.IsNullOrEmpty(entry.VisibleFactionInstanceID)
+                )
+                    entry.VisibleFactionInstanceID = faction.ID;
                 encyclopediaEntries.Add(entry);
+            }
         }
 
         return new GameDataCatalog(

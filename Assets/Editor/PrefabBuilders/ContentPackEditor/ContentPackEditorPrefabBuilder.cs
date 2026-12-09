@@ -366,7 +366,7 @@ public static class ContentPackEditorPrefabBuilder
             "Encyclopedia",
             "Default backgrounds",
             "Colors",
-            "Mission presentation",
+            "Missions",
             "Cutscenes",
         };
         Button[] tabButtons = new Button[sections.Length];
@@ -386,20 +386,7 @@ public static class ContentPackEditorPrefabBuilder
         }
         Assign(view, "propertiesTab", tabButtons[0]);
         Assign(view, "artworkTab", tabButtons[1]);
-        RawImage interfaceLink = Layer("InterfaceLinkIcon", tabButtons[1].transform)
-            .gameObject.AddComponent<RawImage>();
-        interfaceLink.texture =
-            AssetDatabase.LoadAssetAtPath<Texture2D>(_locationLinkIconPath)
-            ?? throw new FileNotFoundException("The location-link icon is missing.");
-        interfaceLink
-            .gameObject.AddComponent<ContentTextureBinding>()
-            .SetAddress(_locationLinkIconAddress);
-        interfaceLink.raycastTarget = false;
-        BindColor(interfaceLink, ContentEditorColorRole.TextButton, tabButtons[1]);
-        Rect(interfaceLink.rectTransform, 0, 0, 16, 16);
-        interfaceLink.rectTransform.anchorMin = interfaceLink.rectTransform.anchorMax = Vector2.one;
-        interfaceLink.rectTransform.pivot = Vector2.one;
-        interfaceLink.rectTransform.anchoredPosition = new Vector2(-6, -9);
+        RawImage interfaceLink = AddInspectorLink(tabButtons[1], "InterfaceLinkIcon");
         interfaceLink.gameObject.SetActive(false);
         Assign(view, "interfaceLinkIcon", interfaceLink);
         Assign(view, "audioTab", tabButtons[2]);
@@ -412,7 +399,9 @@ public static class ContentPackEditorPrefabBuilder
         Assign(view, "referenceTab", tabButtons[8]);
         Assign(view, "defaultBackgroundsTab", tabButtons[9]);
         Assign(view, "colorsTab", tabButtons[10]);
-        Assign(view, "missionPresentationTab", tabButtons[11]);
+        tabButtons[11].name = "MissionsTab";
+        AddInspectorLink(tabButtons[11], "MissionsLinkIcon");
+        Assign(view, "missionsTab", tabButtons[11]);
         tabButtons[12].name = "CutscenesTab";
         Assign(view, "cutscenesTab", tabButtons[12]);
         Button[] generationTabs = ContentPackEditorView
@@ -622,12 +611,29 @@ public static class ContentPackEditorPrefabBuilder
             artworkStateSizes[i] = size;
         }
         Assign(form, "artworkStateSizeButtons", artworkStateSizes);
-        TMP_Dropdown missionPresentation = Dropdown(
-            "MissionPresentationDropdown",
-            fields.ScrollArea.ContentRoot
+        RectTransform presentationScope = Layer("PresentationScope", fields.transform);
+        Rect(presentationScope, 4, 0, 332, 32);
+        TextMeshProUGUI editing = Label("Editing", presentationScope, "Editing", 14, true);
+        Rect(editing.rectTransform, 0, 0, 68, 32);
+        HelpTooltipView scopeHelp = HelpIcon(editing.transform);
+        scopeHelp.Configure("Choose a faction to edit its mission artwork and encyclopedia entry.");
+        scopeHelp.gameObject.SetActive(true);
+        scopeHelp.PositionBeside(editing);
+        TMP_Dropdown scope = Dropdown("PresentationScopeDropdown", presentationScope);
+        SetTopStretch((RectTransform)scope.transform, 104, 0, 0, 32);
+        TextMeshProUGUI scopePlaceholder = Label(
+            "ScopePlaceholder",
+            scope.transform,
+            "No faction selected",
+            15,
+            true
         );
-        missionPresentation.gameObject.SetActive(false);
-        Assign(form, "missionPresentationDropdown", missionPresentation);
+        Stretch(scopePlaceholder.rectTransform, 12, 0, 40, 0);
+        scopePlaceholder.raycastTarget = false;
+        scope.placeholder = scopePlaceholder;
+        presentationScope.gameObject.SetActive(false);
+        Assign(form, "presentationScopeRow", presentationScope.gameObject);
+        Assign(form, "presentationScopeDropdown", scope);
         Button missionReports = Button(
             "MissionReportsToggle",
             fields.ScrollArea.ContentRoot,
@@ -830,6 +836,30 @@ public static class ContentPackEditorPrefabBuilder
         Assign(row, "thumbnailSlot", thumbnailSlot);
         Assign(row, "thumbnail", thumbnail);
         return row;
+    }
+
+    /// <summary>
+    /// Marks an inspector action that opens a different editing page.
+    /// </summary>
+    /// <param name="button">The action displaying the shortcut.</param>
+    /// <param name="name">The authored icon name.</param>
+    /// <returns>The shortcut's artwork component.</returns>
+    private static RawImage AddInspectorLink(Button button, string name)
+    {
+        RawImage icon = Layer(name, button.transform).gameObject.AddComponent<RawImage>();
+        icon.texture =
+            AssetDatabase.LoadAssetAtPath<Texture2D>(_locationLinkIconPath)
+            ?? throw new FileNotFoundException("The location-link icon is missing.");
+        icon.gameObject.AddComponent<ContentTextureBinding>().SetAddress(_locationLinkIconAddress);
+        icon.raycastTarget = false;
+        BindColor(icon, ContentEditorColorRole.TextButton, button);
+        Rect(icon.rectTransform, 0, 0, 16, 16);
+        icon.rectTransform.anchorMin = icon.rectTransform.anchorMax = Vector2.one;
+        icon.rectTransform.pivot = Vector2.one;
+        icon.rectTransform.anchoredPosition = new Vector2(-6, -9);
+        RectTransform label = button.GetComponentInChildren<TMP_Text>().rectTransform;
+        label.offsetMax = new Vector2(-26, label.offsetMax.y);
+        return icon;
     }
 
     /// <summary>

@@ -42,6 +42,23 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
+        public void CreateMissionArticleFields_EditingTwoPendingFields_CreatesOneSparseArticle()
+        {
+            ContentPackEditorCatalog catalog = Create("<EncyclopediaEntries />");
+            var fields = catalog.CreateMissionArticleFields("Espionage", "FNALL1");
+
+            Assert.IsEmpty(catalog.Records);
+            fields.Single(field => field.MemberName == "Description").SetValue("Alliance report");
+            fields.Single(field => field.MemberName == "ImagePath").SetValue("Pack/espionage");
+
+            XElement article = catalog.Records.Single().Element;
+            Assert.That((string)article.Element("VisibleFactionInstanceID"), Is.EqualTo("FNALL1"));
+            Assert.That((string)article.Element("Description"), Is.EqualTo("Alliance report"));
+            Assert.That((string)article.Element("ImagePath"), Is.EqualTo("Pack/espionage"));
+            Assert.That(article.Element("DisplayName"), Is.Null);
+        }
+
+        [Test]
         public void Duplicate_Officer_AssignsUniqueTypeAndInstanceIdentifiers()
         {
             ContentPackEditorCatalog catalog = Create(
