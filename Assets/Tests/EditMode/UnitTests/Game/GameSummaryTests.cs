@@ -119,6 +119,17 @@ namespace Rebellion.Tests.Game
         }
 
         [Test]
+        public void FiniteTorpedoes_RoundTripsAndCopiesAsSharedCampaignRule()
+        {
+            GameSummary source = new GameSummary { FiniteStarfighterTorpedoes = true };
+            GameSummary restored = SerializationHelper.Deserialize<GameSummary>(
+                SerializationHelper.Serialize(source)
+            );
+            Assert.IsTrue(restored.FiniteStarfighterTorpedoes);
+            Assert.IsTrue(source.CreateCopy().FiniteStarfighterTorpedoes);
+        }
+
+        [Test]
         public void SerializeAndDeserialize_StandardSetup_RemainsStandard()
         {
             GameSummary summary = new GameSummary { Seed = 12345 };

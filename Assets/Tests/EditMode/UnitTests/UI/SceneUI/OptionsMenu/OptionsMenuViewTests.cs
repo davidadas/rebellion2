@@ -369,6 +369,28 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         }
 
         [Test]
+        public void GameplayPage_FiniteTorpedoOption_DisablesInputWhenMultiplayerLocksIt()
+        {
+            OptionsMenuRenderData data = new OptionsMenuRenderData(
+                0, 0, OptionsMenuTab.Gameplay, "", "",
+                new Dictionary<UserTacticalOption, bool>(), Array.Empty<float>(),
+                Array.Empty<OptionsBindingRow>(), Array.Empty<OptionsSaveSlot>(),
+                -1, true, true, -1, false,
+                gameplayStates: new Dictionary<UserGameplayOption, bool>
+                {
+                    [UserGameplayOption.FiniteStarfighterTorpedoes] = true,
+                },
+                finiteTorpedoesLocked: true
+            );
+            _view.Render(data);
+            OptionsToggleRowView row = GetField<OptionsToggleRowView[]>("_gameplayRows")
+                .Single(item => item.OptionIndex == (int)UserGameplayOption.FiniteStarfighterTorpedoes);
+            Button button = row.GetComponentInChildren<Button>(true);
+
+            Assert.IsFalse(button.interactable);
+        }
+
+        [Test]
         public void GameplayPage_AutosaveFields_RenderAndRaiseEnteredValues()
         {
             string interval = null;

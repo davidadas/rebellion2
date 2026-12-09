@@ -241,6 +241,12 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
         if (_window == null || _view == null)
             return;
 
+        bool finiteTorpedoesLocked =
+            _bootstrap.GetGameSessionManager()?.HasCoordinatedSession == true;
+        Dictionary<UserGameplayOption, bool> gameplayStates = _settingsSession.GetGameplayStates();
+        if (finiteTorpedoesLocked)
+            gameplayStates[UserGameplayOption.FiniteStarfighterTorpedoes] =
+                _bootstrap.GetGameSessionManager().GetActiveGame().Summary.FiniteStarfighterTorpedoes;
         _view.Render(
             new OptionsMenuRenderData(
                 _window.X,
@@ -257,7 +263,7 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
                 CanSaveGame(),
                 _bindingSession.ListeningRow,
                 _bindingSession.ListeningSecondary,
-                _settingsSession.GetGameplayStates(),
+                gameplayStates,
                 _settingsSession.Gameplay.AutosaveIntervalTicks,
                 _settingsSession.Gameplay.AutosavesToKeep,
                 _settingsSession.GetUserInterfaceStates(),
@@ -277,7 +283,8 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
                         && _activeTab == OptionsMenuTab.Mods
                         && _bootstrap.ContentRecoveryMessage != null
                     ),
-                chatSoundsEnabled: _settingsSession.Audio.ChatSoundsEnabled
+                chatSoundsEnabled: _settingsSession.Audio.ChatSoundsEnabled,
+                finiteTorpedoesLocked: finiteTorpedoesLocked
             )
         );
     }
@@ -1115,7 +1122,10 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
             return;
         }
 
-        _settingsSession.RestoreDefaults(_activeTab);
+        _settingsSession.RestoreDefaults(
+            _activeTab,
+            _bootstrap.GetGameSessionManager()?.HasCoordinatedSession == true
+        );
         MarkDirty();
     }
 
@@ -1319,6 +1329,11 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     /// <param name="option">The option.</param>
     private void HandleGameplayToggle(UserGameplayOption option)
     {
+        if (
+            option == UserGameplayOption.FiniteStarfighterTorpedoes
+            && _bootstrap.GetGameSessionManager()?.HasCoordinatedSession == true
+        )
+            return;
         _settingsSession.ToggleGameplay(option);
         MarkDirty();
     }

@@ -23,6 +23,21 @@ namespace Rebellion.Tests.Game
         }
 
         [Test]
+        public void FiniteTorpedoDamage_OldConfigUsesDefaultAndAuthoredValueRoundTrips()
+        {
+            GameConfig old = SerializationHelper.Deserialize<GameConfig>(
+                "<GameConfig><Combat><SpaceCombat><AutoResolveWeaponDamagePerStrength>1</AutoResolveWeaponDamagePerStrength></SpaceCombat></Combat></GameConfig>"
+            );
+            Assert.AreEqual(0.263, old.Combat.SpaceCombat.AutoResolveFiniteTorpedoDamage);
+            old.Combat.SpaceCombat.AutoResolveFiniteTorpedoDamage = 2.5;
+            GameConfig restored = SerializationHelper.Deserialize<GameConfig>(
+                SerializationHelper.Serialize(old)
+            );
+            Assert.AreEqual(2.5, restored.Combat.SpaceCombat.AutoResolveFiniteTorpedoDamage);
+            Assert.AreEqual(2.5, old.CreateCopy().Combat.SpaceCombat.AutoResolveFiniteTorpedoDamage);
+        }
+
+        [Test]
         public void Deserialize_LegacyBlockadeRules_PreservesWithdrawalPenaltiesWithoutFixedLoss()
         {
             const string xml =

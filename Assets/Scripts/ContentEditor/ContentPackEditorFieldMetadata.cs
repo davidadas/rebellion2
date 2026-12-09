@@ -321,6 +321,11 @@ internal static class ContentPackEditorFieldMetadata
     internal static string GetDescription(ContentPackEditorField field)
     {
         if (
+            field.ContainerType == typeof(GameConfig.SpaceCombatConfig)
+            && field.MemberName == nameof(GameConfig.SpaceCombatConfig.AutoResolveFiniteTorpedoDamage)
+        )
+            return "Hull damage per surviving fighter per torpedo salvo when finite starfighter torpedoes are enabled. Default: 0.263.";
+        if (
             field.Container?.Name == nameof(FactionTheme.GalacticInformationDisplay)
             && field.MemberName == nameof(GalacticInformationDisplayTheme.BackgroundImagePath)
         )
@@ -413,6 +418,11 @@ internal static class ContentPackEditorFieldMetadata
     /// <returns>The label to display.</returns>
     internal static string GetCaption(ContentPackEditorField field, string fallback)
     {
+        if (
+            field.ContainerType == typeof(GameConfig.SpaceCombatConfig)
+            && field.MemberName == nameof(GameConfig.SpaceCombatConfig.AutoResolveFiniteTorpedoDamage)
+        )
+            return "Finite Torpedo Damage";
         if (ContentEditorPlanetArtwork.IsImageField(field))
             return field.MemberName == "PlanetIconPath" ? "Map image" : "Encyclopedia image";
         if (IsAIDecisionInterval(field))

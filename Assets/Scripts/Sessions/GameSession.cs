@@ -27,6 +27,7 @@ namespace Rebellion.Gameplay
         private ServiceLocator _serviceScope;
         private readonly SimulationCommandQueue _commands;
         private readonly Func<bool> _canExecuteCommands;
+        private readonly Func<GameRoot, bool> _finiteTorpedoes;
         private bool _disposed;
 
         public Exception CommandFailure => _commands.Failure;
@@ -84,14 +85,17 @@ namespace Rebellion.Gameplay
         /// <param name="game">The active game graph.</param>
         /// <param name="gameData">The composed content catalog used to construct runtime dependencies.</param>
         /// <param name="canExecuteCommands">Optional application admission policy for external mutations.</param>
+        /// <param name="finiteTorpedoes">Optional rule selection for the current game.</param>
         public GameSession(
             GameRoot game,
             GameDataCatalog gameData,
-            Func<bool> canExecuteCommands = null
+            Func<bool> canExecuteCommands = null,
+            Func<GameRoot, bool> finiteTorpedoes = null
         )
         {
             _gameData = gameData ?? throw new ArgumentNullException(nameof(gameData));
             _canExecuteCommands = canExecuteCommands;
+            _finiteTorpedoes = finiteTorpedoes;
             Pipeline = new GameResultPipeline(() => Results, () => MessageObserver);
             Tick = new GameTickProcessor(
                 (results, processMessages) => Pipeline.ProcessResults(results, processMessages),
@@ -309,7 +313,8 @@ namespace Rebellion.Gameplay
                 _gameData,
                 _randomProvider,
                 messageFactory,
-                resultBus
+                resultBus,
+                () => _finiteTorpedoes?.Invoke(Game) == true
             );
             MessageObserver = GetService<MessageObserver>();
             GetService<MovementQueries>()

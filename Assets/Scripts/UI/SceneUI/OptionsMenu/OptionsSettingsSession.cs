@@ -160,12 +160,15 @@ internal sealed class OptionsSettingsSession
     /// Restores defaults for one Options tab and applies its live effects.
     /// </summary>
     /// <param name="tab">The tab.</param>
-    internal void RestoreDefaults(OptionsMenuTab tab)
+    internal void RestoreDefaults(OptionsMenuTab tab, bool preserveFiniteTorpedoes = false)
     {
         switch (tab)
         {
             case OptionsMenuTab.Gameplay:
+                bool finiteTorpedoes = Gameplay.FiniteStarfighterTorpedoes;
                 Gameplay.RestoreDefaults();
+                if (preserveFiniteTorpedoes)
+                    Gameplay.FiniteStarfighterTorpedoes = finiteTorpedoes;
                 break;
             case OptionsMenuTab.UserInterface:
                 UserInterface.RestoreDefaults();

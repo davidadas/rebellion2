@@ -9,6 +9,7 @@ public enum UserGameplayOption
     PauseAfterEnemyBombardment,
     PauseWhenSpaceBattleBegins,
     AutosaveEnabled,
+    FiniteStarfighterTorpedoes,
 }
 
 /// <summary>
@@ -43,6 +44,7 @@ public sealed class UserGameplaySettings
     public bool PauseAfterEnemyBombardment = true;
     public bool PauseWhenSpaceBattleBegins = true;
     public bool ShowMissionOdds = true;
+    public bool FiniteStarfighterTorpedoes;
     public GameLaunchSpeed GameLaunchSpeed = GameLaunchSpeed.Unchanged;
 
     /// <summary>
@@ -58,6 +60,7 @@ public sealed class UserGameplaySettings
             UserGameplayOption.PauseAfterEnemyBombardment => PauseAfterEnemyBombardment,
             UserGameplayOption.PauseWhenSpaceBattleBegins => PauseWhenSpaceBattleBegins,
             UserGameplayOption.AutosaveEnabled => AutosaveEnabled,
+            UserGameplayOption.FiniteStarfighterTorpedoes => FiniteStarfighterTorpedoes,
             _ => throw new ArgumentOutOfRangeException(nameof(option), option, null),
         };
     }
@@ -82,6 +85,9 @@ public sealed class UserGameplaySettings
                 break;
             case UserGameplayOption.AutosaveEnabled:
                 AutosaveEnabled = enabled;
+                break;
+            case UserGameplayOption.FiniteStarfighterTorpedoes:
+                FiniteStarfighterTorpedoes = enabled;
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(option), option, null);
@@ -134,6 +140,7 @@ public sealed class UserGameplaySettings
         PauseAfterEnemyBombardment = true;
         PauseWhenSpaceBattleBegins = true;
         ShowMissionOdds = true;
+        FiniteStarfighterTorpedoes = false;
         GameLaunchSpeed = GameLaunchSpeed.Unchanged;
     }
 }

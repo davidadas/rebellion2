@@ -17,6 +17,13 @@ internal static class ContentEditorValueValidator
     {
         Type owner = field.ContainerType;
         if (
+            owner == typeof(GameConfig.SpaceCombatConfig)
+            && field.MemberName == nameof(GameConfig.SpaceCombatConfig.AutoResolveFiniteTorpedoDamage)
+            && double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double damage)
+            && (double.IsNaN(damage) || double.IsInfinity(damage) || damage < 0)
+        )
+            throw new ArgumentException("Finite torpedo damage must be a nonnegative finite number.");
+        if (
             !int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int number)
         )
             return;

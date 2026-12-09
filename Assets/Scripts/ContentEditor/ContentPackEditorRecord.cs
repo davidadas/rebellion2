@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Xml.Linq;
+using Rebellion.Game;
 using Rebellion.Game.Units;
 using Rebellion.Util.Serialization;
 
@@ -529,6 +530,35 @@ public sealed class ContentPackEditorRecord
                     )
                 )
                     yield return field;
+        }
+        if (
+            declaredType == typeof(GameConfig.SpaceCombatConfig)
+            && element.Element(nameof(GameConfig.SpaceCombatConfig.AutoResolveFiniteTorpedoDamage))
+                == null
+        )
+        {
+            XElement optional = new XElement(
+                nameof(GameConfig.SpaceCombatConfig.AutoResolveFiniteTorpedoDamage),
+                new GameConfig.SpaceCombatConfig().AutoResolveFiniteTorpedoDamage.ToString(
+                    CultureInfo.InvariantCulture
+                )
+            );
+            yield return new ContentPackEditorField(
+                this,
+                optional,
+                caption + " / Finite Torpedo Damage",
+                attach: () => element.Add(optional),
+                valueTypeOverride: typeof(double),
+                groupOverride: element
+                    .AncestorsAndSelf()
+                    .TakeWhile(parent => parent != Element)
+                    .Last()
+                    .Name.LocalName,
+                caption: "Finite Torpedo Damage",
+                sectionPath: childrenSections,
+                parentOverride: element,
+                containerTypeOverride: typeof(GameConfig.SpaceCombatConfig)
+            );
         }
     }
 
