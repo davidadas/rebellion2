@@ -9,6 +9,25 @@ namespace Rebellion.Tests.ContentEditor
     [TestFixture]
     public sealed class ContentPackEditorFieldTests
     {
+        [Test]
+        public void FiniteTorpedoDamage_MissingFieldCanBeEditedAndRejectsInvalidValues()
+        {
+            ContentPackEditorCatalog catalog = Create(
+                "<GameConfig><Combat><SpaceCombat><AutoResolveWeaponDamagePerStrength>1</AutoResolveWeaponDamagePerStrength></SpaceCombat></Combat></GameConfig>"
+            );
+            ContentPackEditorField field = catalog.Records.Single().GetFields()
+                .Single(item => item.MemberName == "AutoResolveFiniteTorpedoDamage");
+            Assert.AreEqual("0.263", field.Value);
+            Assert.AreEqual("Combat", field.Group);
+            Assert.Throws<ArgumentException>(() => field.ValidateValues(new[] { "-1" }));
+            field.SetValue("2.5");
+            Assert.AreEqual(
+                "2.5",
+                XDocument.Parse(catalog.Document.Text)
+                    .Descendants("AutoResolveFiniteTorpedoDamage").Single().Value
+            );
+        }
+
         [TestCase(false, false)]
         [TestCase(false, true)]
         [TestCase(true, false)]

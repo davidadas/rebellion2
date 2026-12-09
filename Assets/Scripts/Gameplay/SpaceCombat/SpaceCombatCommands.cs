@@ -64,12 +64,14 @@ namespace Rebellion.Gameplay
         /// <param name="queries">Encounter and retreat eligibility queries.</param>
         /// <param name="blockadeTransitionResolver">Resolves blockade changes after combat mutations.</param>
         /// <param name="starfighterTypes">The available fighter designs used to build combat formations.</param>
+        /// <param name="finiteTorpedoes">Returns whether finite torpedoes are enabled for a battle.</param>
         public SpaceCombatCommands(
             GameRoot game,
             MovementCommands movement,
             SpaceCombatQueries queries,
             BlockadeTransitionResolver blockadeTransitionResolver = null,
-            IReadOnlyList<Starfighter> starfighterTypes = null
+            IReadOnlyList<Starfighter> starfighterTypes = null,
+            Func<bool> finiteTorpedoes = null
         )
         {
             _game = game ?? throw new ArgumentNullException(nameof(game));
@@ -77,7 +79,8 @@ namespace Rebellion.Gameplay
             _autoResolver = new SpaceCombatAutoResolver(
                 game.Config.Combat.SpaceCombat,
                 game.Random,
-                starfighterTypes
+                starfighterTypes,
+                finiteTorpedoes
             );
             _queries = queries ?? throw new ArgumentNullException(nameof(queries));
             _withdrawalResolver = new SpaceCombatWithdrawalResolver(game, _queries);

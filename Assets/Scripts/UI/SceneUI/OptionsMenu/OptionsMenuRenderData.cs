@@ -219,6 +219,7 @@ public sealed class OptionsMenuRenderData
     public bool AnalyticsEnabled { get; }
 
     public bool ChatSoundsEnabled { get; }
+    public bool FiniteTorpedoesLocked { get; }
 
     public IReadOnlyList<float> Volumes { get; }
 
@@ -264,6 +265,7 @@ public sealed class OptionsMenuRenderData
     /// <param name="statusMessage">The result of the most recent settings action.</param>
     /// <param name="statusIsError">Whether the settings status represents an error.</param>
     /// <param name="chatSoundsEnabled">Whether incoming chat messages play a sound.</param>
+    /// <param name="finiteTorpedoesLocked">Whether the shared multiplayer rule is locked.</param>
     public OptionsMenuRenderData(
         int x,
         int y,
@@ -292,7 +294,8 @@ public sealed class OptionsMenuRenderData
         bool analyticsEnabled = false,
         string statusMessage = "",
         bool statusIsError = false,
-        bool chatSoundsEnabled = true
+        bool chatSoundsEnabled = true,
+        bool finiteTorpedoesLocked = false
     )
     {
         X = x;
@@ -311,6 +314,7 @@ public sealed class OptionsMenuRenderData
         AutosavesToKeep = autosavesToKeep;
         AnalyticsEnabled = analyticsEnabled;
         ChatSoundsEnabled = chatSoundsEnabled;
+        FiniteTorpedoesLocked = finiteTorpedoesLocked;
         Volumes = volumes ?? Array.Empty<float>();
         Bindings = bindings ?? Array.Empty<OptionsBindingRow>();
         SaveSlots = saveSlots ?? Array.Empty<OptionsSaveSlot>();

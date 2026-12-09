@@ -77,6 +77,9 @@ namespace Rebellion.Game
         [PersistableMember(Name = nameof(Seed))]
         private int _seed = Guid.NewGuid().GetHashCode();
 
+        [PersistableMember(Name = nameof(FiniteStarfighterTorpedoes))]
+        private bool _finiteStarfighterTorpedoes;
+
         [PersistableIgnore]
         public GameSize GalaxySize
         {
@@ -169,6 +172,16 @@ namespace Rebellion.Game
         }
 
         /// <summary>
+        /// Gets or sets the shared finite-ammunition rule for a multiplayer campaign.
+        /// </summary>
+        [PersistableIgnore]
+        public bool FiniteStarfighterTorpedoes
+        {
+            get => _finiteStarfighterTorpedoes;
+            set => _finiteStarfighterTorpedoes = value;
+        }
+
+        /// <summary>
         /// Gets whether this campaign was created with a custom game configuration.
         /// </summary>
         [PersistableIgnore]
@@ -200,6 +213,7 @@ namespace Rebellion.Game
                 ModIDs = ModIDs?.ToArray(),
                 ModVersions = ModVersions?.ToArray(),
                 Seed = Seed,
+                FiniteStarfighterTorpedoes = FiniteStarfighterTorpedoes,
             };
         }
     }

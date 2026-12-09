@@ -128,6 +128,15 @@ public sealed class OptionsToggleRowView : MonoBehaviour, IContentInitializable
     }
 
     /// <summary>
+    /// Sets whether this option can be changed in the current context.
+    /// </summary>
+    /// <param name="interactable">Whether player input is accepted.</param>
+    public void SetInteractable(bool interactable)
+    {
+        _button.interactable = interactable;
+    }
+
+    /// <summary>
     /// Renders a disabled row for an option that could not be loaded.
     /// </summary>
     /// <param name="label">The player-facing option label.</param>

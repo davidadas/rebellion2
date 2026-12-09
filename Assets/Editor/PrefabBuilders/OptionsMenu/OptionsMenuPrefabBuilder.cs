@@ -321,30 +321,30 @@ public static class OptionsMenuPrefabBuilder
             (int)UserGameplayOption.AutosaveEnabled,
             "Enable Autosave",
             20,
-            44
+            38
         );
         TMP_InputField autosaveIntervalInput = CreateOptionsNumericFieldRow(
             gameplayPage,
             "AutosaveInterval",
             "Autosave Interval (Ticks)",
-            70,
+            62,
             out Image autosaveIntervalBadge
         );
         TMP_InputField autosavesToKeepInput = CreateOptionsNumericFieldRow(
             gameplayPage,
             "AutosavesToKeep",
             "Autosaves to Keep",
-            97,
+            86,
             out Image autosavesToKeepBadge
         );
 
-        CreateOptionsSectionHeader(gameplayPage, "GalaxyViewHeader", "GALAXY VIEW", 134, accent);
+        CreateOptionsSectionHeader(gameplayPage, "GalaxyViewHeader", "GALAXY VIEW", 114, accent);
         TMP_Dropdown gameLaunchSpeedDropdown = CreateOptionsDropdownRow(
             gameplayPage,
             "GameLaunchSpeed",
             "Galaxy speed override",
             new[] { "None", "Paused", "Very slow", "Slow", "Medium", "Fast" },
-            162
+            140
         );
         OptionsToggleRowView disableBriefingsRow = CreateOptionsToggleRow(
             gameplayPage,
@@ -352,14 +352,20 @@ public static class OptionsMenuPrefabBuilder
             (int)UserGameplayOption.DisableBriefings,
             "Disable Briefings",
             20,
-            188
+            164
         );
         UserGameplayOption[] options =
         {
             UserGameplayOption.PauseAfterEnemyBombardment,
             UserGameplayOption.PauseWhenSpaceBattleBegins,
+            UserGameplayOption.FiniteStarfighterTorpedoes,
         };
-        string[] labels = { "Pause After Enemy Bombardment", "Pause on Space Battles" };
+        string[] labels =
+        {
+            "Pause After Enemy Bombardment",
+            "Pause on Space Battles",
+            "Finite Starfighter Torpedoes",
+        };
         OptionsToggleRowView[] rows = new OptionsToggleRowView[options.Length + 2];
         rows[0] = disableBriefingsRow;
         rows[1] = autosaveRow;
@@ -371,18 +377,18 @@ public static class OptionsMenuPrefabBuilder
                 (int)options[i],
                 labels[i],
                 20,
-                214 + i * 26
+                186 + i * 22
             );
         }
 
-        CreateOptionsSectionHeader(gameplayPage, "AnalyticsHeader", "ANALYTICS", 272, accent);
+        CreateOptionsSectionHeader(gameplayPage, "AnalyticsHeader", "ANALYTICS", 257, accent);
         OptionsToggleRowView analyticsRow = CreateOptionsToggleRow(
             gameplayPage,
             "AnalyticsCollection",
             0,
             "Share Analytics",
             20,
-            298
+            283
         );
 
         AssignReferenceArray(view, "_gameplayRows", rows);
@@ -394,7 +400,7 @@ public static class OptionsMenuPrefabBuilder
             new Color(0.875f, 0.910f, 0.941f),
             120
         );
-        SetSourceRect((RectTransform)legalDocuments.transform, 229, 271, 120, 18);
+        SetSourceRect((RectTransform)legalDocuments.transform, 229, 256, 120, 18);
         AssignReference(view, "_legalDocumentsButton", legalDocuments);
         AssignReference(view, "_analyticsRow", analyticsRow);
         AssignReference(view, "_gameLaunchSpeedDropdown", gameLaunchSpeedDropdown);

@@ -133,6 +133,37 @@ namespace Rebellion.Tests.Managers
             Assert.IsNotEmpty(game.Metadata.CampaignID);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void FiniteTorpedoes_UsesLocalOrSharedRuleAfterGraphReplacement(bool coordinated)
+        {
+            GameRoot initial = CreateGame();
+            initial.Summary.FiniteStarfighterTorpedoes = true;
+            _gameplaySettings.FiniteStarfighterTorpedoes = false;
+            GameSession session = _sessionManager.StartGame(
+                initial,
+                coordinated ? new TestSessionOwner() : null
+            );
+            Assert.AreEqual(coordinated, ReadFiniteTorpedoRule(session));
+
+            GameRoot replacement = CreateGame();
+            replacement.Summary.FiniteStarfighterTorpedoes = false;
+            _sessionManager.ReplaceGame(replacement);
+            _gameplaySettings.FiniteStarfighterTorpedoes = true;
+            Assert.AreEqual(!coordinated, ReadFiniteTorpedoRule(session));
+        }
+
+        private static bool ReadFiniteTorpedoRule(GameSession session)
+        {
+            const System.Reflection.BindingFlags flags =
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            object resolver = typeof(SpaceCombatCommands).GetField("_autoResolver", flags)
+                .GetValue(session.GetService<SpaceCombatCommands>());
+            Func<bool> rule = (Func<bool>)typeof(SpaceCombatAutoResolver)
+                .GetField("_finiteTorpedoes", flags).GetValue(resolver);
+            return rule();
+        }
+
         [Test]
         public void StartLoadedGame_AnalyticsEnabled_InitializesCampaignIdentityBeforeTicks()
         {

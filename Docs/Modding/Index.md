@@ -157,6 +157,25 @@ Custom games expose **World generation > AI behavior > AI decision interval (tic
 value overrides the selected difficulty for that campaign and is retained in custom presets and
 saves. Use a positive whole number; 1 evaluates new assignments every tick.
 
+### Finite starfighter torpedoes
+
+The **Finite Starfighter Torpedoes** gameplay option is off by default. When enabled for
+automatic space combat, a squadron's `Torpedoes` rating is its number of salvos per battle.
+Each salvo fires one torpedo per surviving craft at an unshielded capital ship; fighters and
+shielded ships do not expend a salvo. Squadrons reload between battles. Planet-destroyer
+attack runs also require and consume one salvo on launch. When the option is off, the legacy
+unlimited torpedo calculation is unchanged. The host chooses the rule before starting or
+loading a multiplayer campaign; it is locked for both players during the session.
+
+Pack authors can set **Game rules > Combat > Space Combat > Finite Torpedo Damage**
+(`AutoResolveFiniteTorpedoDamage`) to the nonnegative hull damage per torpedo. Older packs
+that omit it use 0.263. This initial value is a rough FotG-derived starting point, not a
+universal balance guarantee: it maps a 500-damage source torpedo through the provisional
+ISD-II calibration (`40 * 0.5727 / 11612`) and the illustrative legacy weapon damage factor
+`4 / 15`, treating a combat step as one source second. The converted `Torpedoes` rating is
+an abstract salvo count, not a physical missile count. Packs should tune the value through
+playtesting; it has no effect while the gameplay option is off.
+
 ### 4. Enable the mod
 
 Launch Rebellion 2 and open **Options > Mods**. A compatible definition appears by its

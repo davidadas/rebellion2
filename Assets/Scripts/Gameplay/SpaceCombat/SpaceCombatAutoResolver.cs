@@ -63,6 +63,7 @@ namespace Rebellion.Gameplay
         private readonly GameConfig.SpaceCombatConfig _config;
         private readonly IRandomNumberProvider _random;
         private readonly IReadOnlyList<Starfighter> _starfighterTypes;
+        private readonly Func<bool> _finiteTorpedoes;
 
         /// <summary>
         /// Creates an automatic resolver using the supplied combat parameters.
@@ -70,15 +71,18 @@ namespace Rebellion.Gameplay
         /// <param name="config">The automatic space-combat resolution parameters.</param>
         /// <param name="random">The persisted game random-number stream.</param>
         /// <param name="starfighterTypes">The available fighter designs, including absent formation members.</param>
+        /// <param name="finiteTorpedoes">Returns whether finite torpedoes are enabled for the next battle.</param>
         public SpaceCombatAutoResolver(
             GameConfig.SpaceCombatConfig config,
             IRandomNumberProvider random,
-            IReadOnlyList<Starfighter> starfighterTypes = null
+            IReadOnlyList<Starfighter> starfighterTypes = null,
+            Func<bool> finiteTorpedoes = null
         )
         {
             _config = config ?? throw new ArgumentNullException(nameof(config));
             _random = random ?? throw new ArgumentNullException(nameof(random));
             _starfighterTypes = starfighterTypes ?? Array.Empty<Starfighter>();
+            _finiteTorpedoes = finiteTorpedoes ?? (() => false);
         }
 
         /// <summary>
@@ -115,6 +119,18 @@ namespace Rebellion.Gameplay
             bool defenderUsesRetreatThreshold = true
         )
         {
+            bool finiteTorpedoes = _finiteTorpedoes();
+            if (
+                finiteTorpedoes
+                && (
+                    double.IsNaN(_config.AutoResolveFiniteTorpedoDamage)
+                    || double.IsInfinity(_config.AutoResolveFiniteTorpedoDamage)
+                    || _config.AutoResolveFiniteTorpedoDamage < 0
+                )
+            )
+                throw new InvalidOperationException(
+                    "Finite torpedo damage must be a nonnegative finite number."
+                );
             CombatForce attacker = new CombatForce(
                 attackerShips,
                 attackerFighters,
@@ -123,7 +139,8 @@ namespace Rebellion.Gameplay
                 attackerCommand,
                 shieldedPlanetDestroyers,
                 _random,
-                attackerUsesRetreatThreshold
+                attackerUsesRetreatThreshold,
+                finiteTorpedoes
             );
             CombatForce defender = new CombatForce(
                 defenderShips,
@@ -133,7 +150,8 @@ namespace Rebellion.Gameplay
                 defenderCommand,
                 shieldedPlanetDestroyers,
                 _random,
-                defenderUsesRetreatThreshold
+                defenderUsesRetreatThreshold,
+                finiteTorpedoes
             );
             attacker.InitializeGroups(_starfighterTypes, attackerHasInitiative);
             defender.InitializeGroups(_starfighterTypes, !attackerHasInitiative);
@@ -233,7 +251,9 @@ namespace Rebellion.Gameplay
                     || (hasPlanetDestroyers && !target.IsTargetable)
                 )
                     continue;
-                target.ApplyDamage(group.GetDamageRate(target), _random);
+                float damage = group.GetDamageRate(target);
+                group.ConsumeTorpedoes(target);
+                target.ApplyDamage(damage, _random);
                 if (!target.IsAlive)
                     opponent.RemoveDestroyedUnit(target);
             }
@@ -380,6 +400,7 @@ namespace Rebellion.Gameplay
             if (
                 force.WithdrawalOrdered
                 || !force.CanWithdraw
+                || (force.FiniteTorpedoes && force.HasAttackRunUnderWay)
                 || !force.HasCombatants
                 || !opposingForce.HasPlanetDestroyerInBattle
                 || opposingForce.HasCombatants
@@ -410,6 +431,7 @@ namespace Rebellion.Gameplay
             if (
                 force.WithdrawalOrdered
                 || !force.CanWithdraw
+                || (opposingForce.FiniteTorpedoes && opposingForce.HasAttackRunUnderWay)
                 || force.HasCombatants
                 || !force.HasPlanetDestroyerInBattle
                 || !opposingForce.HasCombatants
@@ -452,7 +474,10 @@ namespace Rebellion.Gameplay
             if (participants.Count == 0)
                 return;
 
-            planetDestroyer.BeginAttackRun(participants, SelectAttackRun(participants));
+            bool succeeds = SelectAttackRun(participants);
+            foreach (StarfighterState fighter in participants)
+                fighter.ConsumeAttackRunTorpedoes();
+            planetDestroyer.BeginAttackRun(participants, succeeds);
         }
 
         /// <summary>
@@ -964,6 +989,7 @@ namespace Rebellion.Gameplay
             internal bool HasAttackRunUnderWay =>
                 Fighters.Any(fighter => fighter.IsAlive && fighter.AttackRunTarget != null);
             internal bool CanWithdraw { get; }
+            internal bool FiniteTorpedoes { get; }
             internal SpaceCombatSideOutcome Outcome { get; set; }
             internal bool WithdrawalOrdered { get; private set; }
 
@@ -980,6 +1006,7 @@ namespace Rebellion.Gameplay
             /// </param>
             /// <param name="random">The battle's random stream.</param>
             /// <param name="usesRetreatThreshold">Whether relative combat strength can trigger retreat.</param>
+            /// <param name="finiteTorpedoes">Whether fighter ammunition is limited for this battle.</param>
             internal CombatForce(
                 IReadOnlyList<CapitalShip> ships,
                 IReadOnlyList<Starfighter> fighters,
@@ -988,10 +1015,12 @@ namespace Rebellion.Gameplay
                 SpaceCombatCommandModifiers command,
                 IReadOnlyCollection<CapitalShip> shieldedPlanetDestroyers,
                 IRandomNumberProvider random,
-                bool usesRetreatThreshold
+                bool usesRetreatThreshold,
+                bool finiteTorpedoes
             )
             {
                 _random = random;
+                FiniteTorpedoes = finiteTorpedoes;
                 UsesRetreatThreshold = usesRetreatThreshold;
                 RetreatStrengthRatio = config.AutoResolveRetreatStrengthRatio;
                 float scaledLeadership = (float)GetCommandBonus(
@@ -1041,7 +1070,8 @@ namespace Rebellion.Gameplay
                     .Select(fighter => new StarfighterState(
                         fighter,
                         config,
-                        starfighterCommandBonus
+                        starfighterCommandBonus,
+                        finiteTorpedoes
                     ))
                     .ToList();
                 Units = new List<TacticalUnit>(Ships.Count + Fighters.Count);
@@ -1582,6 +1612,22 @@ namespace Rebellion.Gameplay
                     if (member.IsAlive && !member.HasWithdrawn && !member.IsOffField)
                         damage = (float)(damage + member.GetDamageRate(target));
                 return damage;
+            }
+
+            /// <summary>
+            /// Spends ammunition only for active members contributing to this actual attack.
+            /// </summary>
+            /// <param name="target">The target before the group's damage is applied.</param>
+            internal void ConsumeTorpedoes(TacticalUnit target)
+            {
+                foreach (TacticalUnit member in Members)
+                    if (
+                        member is StarfighterState fighter
+                        && fighter.IsAlive
+                        && !fighter.HasWithdrawn
+                        && !fighter.IsOffField
+                    )
+                        fighter.ConsumeTorpedoes(target);
             }
 
             /// <summary>
@@ -2160,6 +2206,9 @@ namespace Rebellion.Gameplay
             private readonly double _commandBonus;
             private readonly double _attackRunSelectionThresholdMultiplier;
             private readonly double _attackRunTorpedoBudgetMultiplier;
+            private readonly bool _finiteTorpedoes;
+            private readonly double _finiteTorpedoDamage;
+            private int _remainingSalvos;
             private double _hull;
             private double _shields;
             private double _shieldCapacity;
@@ -2196,7 +2245,8 @@ namespace Rebellion.Gameplay
             internal override double ManeuverRate =>
                 EngineDamage >= 4 ? 1 : Math.Min(Fighter.Agility + 1, 9);
             internal override bool IsOffField => AttackRunTarget != null || IsDocked;
-            internal bool HasTorpedoes => Fighter.Torpedoes > 0;
+            internal bool HasTorpedoes =>
+                _finiteTorpedoes ? _remainingSalvos > 0 : Fighter.Torpedoes > 0;
             internal int AttackRunTurnBudget => (int)ManeuverRate;
             internal PlanetDestroyerState AttackRunTarget { get; private set; }
 
@@ -2206,14 +2256,19 @@ namespace Rebellion.Gameplay
             /// <param name="fighter">The squadron entering combat.</param>
             /// <param name="config">The combat rules.</param>
             /// <param name="commandBonus">The Commander's attack-run bonus.</param>
+            /// <param name="finiteTorpedoes">Whether ammunition is limited for this battle.</param>
             internal StarfighterState(
                 Starfighter fighter,
                 GameConfig.SpaceCombatConfig config,
-                double commandBonus
+                double commandBonus,
+                bool finiteTorpedoes
             )
                 : base(config.AutoResolveMinimumManeuverRatio, fighter.HyperdriveCount)
             {
                 Fighter = fighter;
+                _finiteTorpedoes = finiteTorpedoes;
+                _remainingSalvos = Math.Max(fighter.Torpedoes, 0);
+                _finiteTorpedoDamage = Math.Max(config.AutoResolveFiniteTorpedoDamage, 0);
                 InitialSquadronSize = Math.Max(fighter.CurrentSquadronSize, 0);
                 _hullPerCraft = (float)Math.Max(config.AutoResolveFighterHullPerCraft, 1);
                 _shieldRechargePerCraft = (float)
@@ -2243,8 +2298,8 @@ namespace Rebellion.Gameplay
             {
                 double sideBudget = Math.Min(Math.Max(_commandBonus + 1, 1), 9);
                 double torpedoBudget =
-                    Math.Max(Fighter.Torpedoes, 0)
-                    * Math.Max(Fighter.MaxSquadronSize, 0)
+                    (_finiteTorpedoes ? _remainingSalvos : Math.Max(Fighter.Torpedoes, 0))
+                    * (_finiteTorpedoes ? CurrentSquadronSize : Math.Max(Fighter.MaxSquadronSize, 0))
                     * _attackRunTorpedoBudgetMultiplier;
                 return (int)((sideBudget + torpedoBudget) * _attackRunSelectionThresholdMultiplier);
             }
@@ -2273,12 +2328,46 @@ namespace Rebellion.Gameplay
             /// <returns>The damage applied per step.</returns>
             internal override double GetDamageRate(TacticalUnit target)
             {
-                return _damage.GetDamageRate(
+                double primary = _damage.GetDamageRate(
                     HullFraction,
                     target.IsStarfighter,
                     GetManeuverMultiplier(target),
-                    target.ShieldStrength > 0
+                    target.ShieldStrength > 0,
+                    finiteTorpedoes: _finiteTorpedoes
                 );
+                return primary + GetFiniteTorpedoDamage(target);
+            }
+
+            /// <summary>
+            /// Computes a volley without changing the battle-local ammunition supply.
+            /// </summary>
+            /// <param name="target">The prospective target.</param>
+            /// <returns>Damage from one torpedo per surviving craft.</returns>
+            private double GetFiniteTorpedoDamage(TacticalUnit target)
+            {
+                return _finiteTorpedoes && _remainingSalvos > 0 && !target.IsStarfighter
+                    && target.ShieldStrength <= 0
+                    ? CurrentSquadronSize * _finiteTorpedoDamage
+                    : 0;
+            }
+
+            /// <summary>
+            /// Spends a salvo when its damage is applied to an exposed capital ship.
+            /// </summary>
+            /// <param name="target">The target before damage is applied.</param>
+            internal void ConsumeTorpedoes(TacticalUnit target)
+            {
+                if (GetFiniteTorpedoDamage(target) > 0)
+                    _remainingSalvos--;
+            }
+
+            /// <summary>
+            /// Spends one salvo when a special planet-destroyer attack run begins.
+            /// </summary>
+            internal void ConsumeAttackRunTorpedoes()
+            {
+                if (_finiteTorpedoes && _remainingSalvos > 0)
+                    _remainingSalvos--;
             }
 
             /// <summary>

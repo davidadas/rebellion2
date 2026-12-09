@@ -462,6 +462,8 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
             UserGameplayOption option = (UserGameplayOption)row.OptionIndex;
             bool enabled = data.GameplayStates.TryGetValue(option, out bool value) && value;
             row.Render(enabled);
+            if (option == UserGameplayOption.FiniteStarfighterTorpedoes)
+                row.SetInteractable(!data.FiniteTorpedoesLocked);
         }
         _analyticsRow.Render(data.AnalyticsEnabled);
 

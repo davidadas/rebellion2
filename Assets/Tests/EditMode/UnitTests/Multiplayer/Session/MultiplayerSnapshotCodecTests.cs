@@ -16,6 +16,23 @@ namespace Rebellion.Tests.Multiplayer
     public sealed class MultiplayerSnapshotCodecTests
     {
         [Test]
+        public void Capture_FiniteTorpedoRule_SynchronizesAndAffectsFingerprint()
+        {
+            GameRoot host = new GameRoot();
+            string legacy = MultiplayerSnapshotCodec.ComputeStateFingerprint(host);
+            host.Summary.FiniteStarfighterTorpedoes = true;
+            MultiplayerSnapshot snapshot = MultiplayerSnapshotCodec.Capture(host);
+            GameRoot guest = MultiplayerSnapshotCodec.Restore(snapshot.Payload, snapshot.Hash);
+
+            Assert.IsTrue(guest.Summary.FiniteStarfighterTorpedoes);
+            Assert.AreNotEqual(legacy, MultiplayerSnapshotCodec.ComputeStateFingerprint(host));
+            Assert.AreEqual(
+                MultiplayerSnapshotCodec.ComputeStateFingerprint(host),
+                MultiplayerSnapshotCodec.ComputeStateFingerprint(guest)
+            );
+        }
+
+        [Test]
         public void Restore_UnknownMember_RejectsPeerSnapshot()
         {
             XmlDocument document = new XmlDocument();

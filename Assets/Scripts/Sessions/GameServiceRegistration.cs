@@ -42,13 +42,15 @@ namespace Rebellion.Gameplay
         /// <param name="random">The active game's random provider.</param>
         /// <param name="messageFactory">The message factory configured for this game.</param>
         /// <param name="results">The bus delivering completed game changes.</param>
+        /// <param name="finiteTorpedoes">Returns whether finite fighter torpedoes are enabled.</param>
         /// <returns>A locator that owns this game's runtime services.</returns>
         internal static ServiceLocator Create(
             GameRoot game,
             GameDataCatalog gameData,
             IRandomNumberProvider random,
             MessageFactory messageFactory,
-            GameResultBus results
+            GameResultBus results,
+            Func<bool> finiteTorpedoes = null
         )
         {
             if (game == null)
@@ -149,7 +151,8 @@ namespace Rebellion.Gameplay
                 locator.GetService<MovementCommands>(),
                 locator.GetService<SpaceCombatQueries>(),
                 locator.GetService<BlockadeTransitionResolver>(),
-                locator.GetService<GameDataCatalog>().Starfighters
+                locator.GetService<GameDataCatalog>().Starfighters,
+                finiteTorpedoes
             ));
             services.AddSingleton<BombardmentQueries>();
             services.AddSingleton<BombardmentCommands>();

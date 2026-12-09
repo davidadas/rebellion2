@@ -200,7 +200,11 @@ public sealed class GameSessionManager
         GameSession session = new GameSession(
             game,
             _contentPack.GameData,
-            () => _pendingAutosaveSettings == null && _pendingSaveCaptures == 0
+            () => _pendingAutosaveSettings == null && _pendingSaveCaptures == 0,
+            current =>
+                owner != null
+                    ? current.Summary.FiniteStarfighterTorpedoes
+                    : _getGameplaySettings?.Invoke()?.FiniteStarfighterTorpedoes == true
         );
         return BindSession(session, owner);
     }

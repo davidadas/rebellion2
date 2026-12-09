@@ -125,13 +125,15 @@ namespace Rebellion.Gameplay
         /// <param name="maneuverRatio">The firing unit's maneuverability divided by the target's.</param>
         /// <param name="targetHasShields">Whether the target still has shields.</param>
         /// <param name="weaponDamage">The number of damaged capital-ship weapon systems.</param>
+        /// <param name="finiteTorpedoes">Whether torpedoes are calculated separately as finite volleys.</param>
         /// <returns>The damage applied per combat step.</returns>
         internal double GetDamageRate(
             double hullFraction,
             bool targetsFighters,
             double maneuverRatio,
             bool targetHasShields,
-            int weaponDamage = 0
+            int weaponDamage = 0,
+            bool finiteTorpedoes = false
         )
         {
             float recharge = (float)GetRechargeRate(hullFraction, weaponDamage);
@@ -170,7 +172,13 @@ namespace Rebellion.Gameplay
                 damage = (float)(damage + contribution);
             }
 
-            if (_isStarfighter && !targetsFighters && !targetHasShields && _torpedoes > 0)
+            if (
+                !finiteTorpedoes
+                && _isStarfighter
+                && !targetsFighters
+                && !targetHasShields
+                && _torpedoes > 0
+            )
             {
                 float torpedoDamage = (float)(
                     _torpedoes * (float)Math.Max(_config.AutoResolveTorpedoDamagePerStrength, 0)
