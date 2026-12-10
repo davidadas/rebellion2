@@ -95,7 +95,8 @@ namespace Rebellion.Gameplay
             {
                 Officer officer => !officer.IsKilled && !officer.IsCaptured,
                 SpecialForces specialForces => specialForces.GetParent() != null
-                    && specialForces.IsActive(),
+                    && specialForces.IsActive()
+                    && specialForces.ManufacturingStatus == ManufacturingStatus.Complete,
                 _ => false,
             };
 

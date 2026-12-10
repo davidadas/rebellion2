@@ -416,6 +416,48 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(duel.OpposingParticipantDefeated);
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void Resolve_UnfinishedSpecialForcesParticipant_ReturnsNoResultsWithoutRolling(
+            bool unfinishedEncountered
+        )
+        {
+            (GameRoot game, Officer encountered, Officer opposing) = BuildEncounter();
+            Planet planet = encountered.GetParentOfType<Planet>();
+            SpecialForces unfinished = new SpecialForces
+            {
+                InstanceID = "unfinished-special-forces",
+                OwnerInstanceID = unfinishedEncountered ? "rebels" : "empire",
+                ManufacturingStatus = ManufacturingStatus.Building,
+            };
+            if (unfinishedEncountered)
+            {
+                game.AttachNode(unfinished, planet);
+            }
+            else
+            {
+                Fleet fleet = new Fleet { InstanceID = "fleet", OwnerInstanceID = "empire" };
+                CapitalShip ship = new CapitalShip
+                {
+                    InstanceID = "ship",
+                    OwnerInstanceID = "empire",
+                    ManufacturingStatus = ManufacturingStatus.Complete,
+                };
+                game.AttachNode(fleet, planet);
+                game.AttachNode(ship, fleet);
+                game.AttachNode(unfinished, ship);
+            }
+            DuelResolver system = new DuelResolver(game, new ThrowingRNG());
+
+            List<GameResult> results = system.Resolve(
+                unfinishedEncountered ? unfinished : encountered,
+                unfinishedEncountered ? opposing : unfinished
+            );
+
+            Assert.IsEmpty(results);
+            Assert.AreSame(planet, unfinished.GetParentOfType<Planet>());
+        }
+
         [Test]
         public void Resolve_OfficersOnDifferentPlanets_RejectsDuel()
         {
