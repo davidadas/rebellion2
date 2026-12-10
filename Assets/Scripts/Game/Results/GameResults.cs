@@ -313,6 +313,12 @@ namespace Rebellion.Game.Results
             new List<IMissionParticipant>();
         public MissionOutcome Outcome { get; set; }
         public MissionCompletionReason CompletionReason { get; set; }
+
+        /// <summary>
+        /// Gets or sets whether the attempt lowered popular support for the enemy faction still controlling the target.
+        /// </summary>
+        public bool ReducedEnemySupport { get; set; }
+
         public string FoilingFactionInstanceID { get; set; }
         public bool CanContinue { get; set; }
     }
