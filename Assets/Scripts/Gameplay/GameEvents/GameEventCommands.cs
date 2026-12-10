@@ -120,6 +120,7 @@ namespace Rebellion.Gameplay.GameEvents
             Dictionary<string, Type> sharedTriggerBindings = null;
             foreach (GameTrigger trigger in gameEvent.Triggers)
             {
+                ValidateTrigger(gameEvent, trigger);
                 Dictionary<string, Type> triggerBindings =
                     GameBindingResolver.ValidateTriggerBindings(
                         trigger,
@@ -150,6 +151,82 @@ namespace Rebellion.Gameplay.GameEvents
                 aliases,
                 $"Event '{gameEvent.InstanceID}'"
             );
+        }
+
+        /// <summary>
+        /// Validates contracts owned by one authored trigger.
+        /// </summary>
+        /// <param name="gameEvent">The event that owns the trigger.</param>
+        /// <param name="trigger">The trigger to validate.</param>
+        private static void ValidateTrigger(GameEvent gameEvent, GameTrigger trigger)
+        {
+            MissionParticipantFilter participants = trigger switch
+            {
+                MissionCompletedTrigger completed => completed.Participants,
+                MissionStartedTrigger started => started.Participants,
+                _ => null,
+            };
+            ValidateMissionParticipantFilter(gameEvent, participants);
+        }
+
+        /// <summary>
+        /// Requires one supported mission-participant selector collection or one deprecated unit
+        /// collection, with no activation-time bindings.
+        /// </summary>
+        /// <param name="gameEvent">The event that owns the participant filter.</param>
+        /// <param name="participants">The participant filter to validate.</param>
+        private static void ValidateMissionParticipantFilter(
+            GameEvent gameEvent,
+            MissionParticipantFilter participants
+        )
+        {
+            if (participants == null)
+                return;
+
+            bool hasLegacyUnits = participants.LegacyUnits.Count > 0;
+            bool hasSelectors = participants.Selectors?.Count > 0;
+            if (hasLegacyUnits == hasSelectors)
+                throw new InvalidOperationException(
+                    $"Event '{gameEvent.InstanceID}' Participants requires exactly one unit list or selector collection."
+                );
+
+            if (hasLegacyUnits)
+            {
+                if (
+                    participants.LegacyUnits.Any(unit =>
+                        string.IsNullOrWhiteSpace(unit?.UnitInstanceID)
+                    )
+                )
+                    throw new InvalidOperationException(
+                        $"Event '{gameEvent.InstanceID}' Participants contains a missing unit ID."
+                    );
+                return;
+            }
+
+            foreach (GameSelector selector in participants.Selectors)
+            {
+                (string PlanetBinding, bool IncludeInactive)? properties = selector switch
+                {
+                    SelectOfficers officers => (officers.PlanetBinding, officers.IncludeInactive),
+                    SelectSpecialForces specialForces => (
+                        specialForces.PlanetBinding,
+                        specialForces.IncludeInactive
+                    ),
+                    _ => null,
+                };
+                if (!properties.HasValue)
+                    throw new InvalidOperationException(
+                        $"Event '{gameEvent.InstanceID}' Participants supports only SelectOfficers and SelectSpecialForces."
+                    );
+                if (!string.IsNullOrWhiteSpace(properties.Value.PlanetBinding))
+                    throw new InvalidOperationException(
+                        $"Event '{gameEvent.InstanceID}' Participants cannot use PlanetBinding."
+                    );
+                if (properties.Value.IncludeInactive)
+                    throw new InvalidOperationException(
+                        $"Event '{gameEvent.InstanceID}' Participants cannot include inactive units."
+                    );
+            }
         }
 
         /// <summary>
@@ -201,6 +278,14 @@ namespace Rebellion.Gameplay.GameEvents
                 if (hasFirstOfficer || hasSecondOfficer)
                     throw new InvalidOperationException(
                         $"Event '{gameEvent.InstanceID}' TriggerDuel cannot combine Combatants with fixed officer IDs."
+                    );
+                if (
+                    action.Combatants.Any(selector =>
+                        selector is not SelectOfficers and not SelectSpecialForces
+                    )
+                )
+                    throw new InvalidOperationException(
+                        $"Event '{gameEvent.InstanceID}' TriggerDuel Combatants supports only SelectOfficers and SelectSpecialForces."
                     );
                 return;
             }

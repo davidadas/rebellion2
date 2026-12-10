@@ -1549,6 +1549,138 @@ namespace Rebellion.Tests.Gameplay.GameEvents
         }
 
         [Test]
+        public void ValidateEvents_TriggerDuelWithUnsupportedCombatantSelector_ThrowsInvalidOperationException()
+        {
+            GameEvent gameEvent = new GameEvent
+            {
+                InstanceID = "INVALID_DUEL_SELECTOR",
+                Schedule = new GameEventSchedule { At = new AtTick { Tick = 1 } },
+                Actions = new List<GameAction>
+                {
+                    new TriggerDuelAction
+                    {
+                        Combatants = new List<GameSelector> { new SelectPlanets() },
+                    },
+                },
+            };
+
+            InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() =>
+                _system.ValidateEvents(new[] { gameEvent })
+            );
+
+            StringAssert.Contains(
+                "Combatants supports only SelectOfficers and SelectSpecialForces",
+                exception.Message
+            );
+        }
+
+        [Test]
+        public void ValidateEvents_MissionParticipantFilterWithoutSelections_ThrowsInvalidOperationException()
+        {
+            GameEvent gameEvent = new GameEvent
+            {
+                InstanceID = "EMPTY_PARTICIPANT_FILTER",
+                Triggers = new List<GameTrigger>
+                {
+                    new MissionStartedTrigger { Participants = new MissionParticipantFilter() },
+                },
+            };
+
+            InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() =>
+                _system.ValidateEvents(new[] { gameEvent })
+            );
+
+            StringAssert.Contains(
+                "Participants requires exactly one unit list or selector collection",
+                exception.Message
+            );
+        }
+
+        [Test]
+        public void ValidateEvents_MissionParticipantFilterWithUnsupportedSelector_ThrowsInvalidOperationException()
+        {
+            GameEvent gameEvent = new GameEvent
+            {
+                InstanceID = "INVALID_PARTICIPANT_SELECTOR",
+                Triggers = new List<GameTrigger>
+                {
+                    new MissionCompletedTrigger
+                    {
+                        Participants = new MissionParticipantFilter
+                        {
+                            Selectors = new List<GameSelector> { new SelectPlanets() },
+                        },
+                    },
+                },
+            };
+
+            InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() =>
+                _system.ValidateEvents(new[] { gameEvent })
+            );
+
+            StringAssert.Contains(
+                "Participants supports only SelectOfficers and SelectSpecialForces",
+                exception.Message
+            );
+        }
+
+        [Test]
+        public void ValidateEvents_MissionParticipantFilterWithPlanetBinding_ThrowsInvalidOperationException()
+        {
+            GameEvent gameEvent = new GameEvent
+            {
+                InstanceID = "BOUND_PARTICIPANT_SELECTOR",
+                Triggers = new List<GameTrigger>
+                {
+                    new MissionStartedTrigger
+                    {
+                        Participants = new MissionParticipantFilter
+                        {
+                            Selectors = new List<GameSelector>
+                            {
+                                new SelectOfficers { PlanetBinding = "$planet" },
+                            },
+                        },
+                    },
+                },
+            };
+
+            InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() =>
+                _system.ValidateEvents(new[] { gameEvent })
+            );
+
+            StringAssert.Contains("Participants cannot use PlanetBinding", exception.Message);
+        }
+
+        [Test]
+        public void ValidateEvents_MissionParticipantFilterIncludingInactiveUnits_ThrowsInvalidOperationException()
+        {
+            GameEvent gameEvent = new GameEvent
+            {
+                InstanceID = "INACTIVE_PARTICIPANT_SELECTOR",
+                Triggers = new List<GameTrigger>
+                {
+                    new MissionCompletedTrigger
+                    {
+                        Participants = new MissionParticipantFilter
+                        {
+                            Selectors = new List<GameSelector>
+                            {
+                                new SelectSpecialForces { IncludeInactive = true },
+                            },
+                        },
+                    },
+                },
+            };
+
+            InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() =>
+                _system.ValidateEvents(new[] { gameEvent })
+            );
+
+            StringAssert.Contains("Participants cannot include inactive units", exception.Message);
+        }
+
+        [Test]
         public void ValidateEvents_DuplicateBindingAlias_ThrowsInvalidOperationException()
         {
             GameEvent gameEvent = new GameEvent

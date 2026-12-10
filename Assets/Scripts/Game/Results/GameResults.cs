@@ -673,11 +673,18 @@ namespace Rebellion.Game.Results
     #region Combat
 
     /// <summary>
-    /// Records the complete outcome of a linked-officer encounter.
+    /// Records the complete outcome of a duel between two mission participants.
     /// </summary>
     public class DuelResult : GameResult
     {
+        /// <summary>
+        /// Gets or sets the participant resolved in the encountered role.
+        /// </summary>
         public IMissionParticipant EncounteredParticipant { get; set; }
+
+        /// <summary>
+        /// Gets or sets the participant opposing the encountered participant.
+        /// </summary>
         public IMissionParticipant OpposingParticipant { get; set; }
 
         /// <summary>
@@ -698,13 +705,44 @@ namespace Rebellion.Game.Results
             set => OpposingParticipant = value;
         }
 
+        /// <summary>
+        /// Gets or sets the planet where the duel resolved.
+        /// </summary>
         public Planet Location { get; set; }
+
+        /// <summary>
+        /// Gets or sets whether the encountered participant was killed, captured, or destroyed.
+        /// </summary>
         public bool EncounteredParticipantDefeated { get; set; }
+
+        /// <summary>
+        /// Gets or sets whether the opposing participant was killed, captured, or destroyed.
+        /// </summary>
         public bool OpposingParticipantDefeated { get; set; }
+
+        /// <summary>
+        /// Gets or sets whether the encountered participant was an officer captured in the duel.
+        /// </summary>
         public bool EncounteredOfficerCaptured { get; set; }
+
+        /// <summary>
+        /// Gets or sets the resolved damage, expressed as injury severity for an officer.
+        /// </summary>
         public int EncounteredOfficerInjury { get; set; }
+
+        /// <summary>
+        /// Gets or sets the resolved damage, expressed as injury severity for an officer.
+        /// </summary>
         public int OpposingOfficerInjury { get; set; }
+
+        /// <summary>
+        /// Gets or sets the content-relative image path associated with the duel report.
+        /// </summary>
         public string ImagePath { get; set; }
+
+        /// <summary>
+        /// Gets or sets the content-relative audio path associated with the duel report.
+        /// </summary>
         public string AudioPath { get; set; }
     }
 
@@ -713,6 +751,9 @@ namespace Rebellion.Game.Results
     /// </summary>
     public sealed class VideoPlaybackRequestedResult : GameResult
     {
+        /// <summary>
+        /// Gets or sets the content-relative path of the requested video.
+        /// </summary>
         public string Path { get; set; }
     }
 
