@@ -10,12 +10,14 @@ namespace Rebellion.Tests.ContentEditor
     public sealed class ContentPackEditorFieldTests
     {
         [Test]
-        public void FiniteTorpedoDamage_MissingFieldCanBeEditedAndRejectsInvalidValues()
+        public void FiniteTorpedoDamage_MissingField_CanBeEditedAndRejectsInvalidValues()
         {
             ContentPackEditorCatalog catalog = Create(
                 "<GameConfig><Combat><SpaceCombat><AutoResolveWeaponDamagePerStrength>1</AutoResolveWeaponDamagePerStrength></SpaceCombat></Combat></GameConfig>"
             );
-            ContentPackEditorField field = catalog.Records.Single().GetFields()
+            ContentPackEditorField field = catalog
+                .Records.Single()
+                .GetFields()
                 .Single(item => item.MemberName == "AutoResolveFiniteTorpedoDamage");
             Assert.AreEqual("0.263", field.Value);
             Assert.AreEqual("Combat", field.Group);
@@ -23,8 +25,11 @@ namespace Rebellion.Tests.ContentEditor
             field.SetValue("2.5");
             Assert.AreEqual(
                 "2.5",
-                XDocument.Parse(catalog.Document.Text)
-                    .Descendants("AutoResolveFiniteTorpedoDamage").Single().Value
+                XDocument
+                    .Parse(catalog.Document.Text)
+                    .Descendants("AutoResolveFiniteTorpedoDamage")
+                    .Single()
+                    .Value
             );
         }
 

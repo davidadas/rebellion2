@@ -743,13 +743,20 @@ namespace Rebellion.Tests.Gameplay
             config.AutoResolveFiniteTorpedoDamage = damage;
             bool enabled = true;
             SpaceCombatAutoResolver resolver = new SpaceCombatAutoResolver(
-                config, new FixedCombatRNG(0), finiteTorpedoes: () => enabled
+                config,
+                new FixedCombatRNG(0),
+                finiteTorpedoes: () => enabled
             );
 
-            void Resolve() => resolver.Resolve(
-                Array.Empty<CapitalShip>(), Array.Empty<Starfighter>(),
-                Array.Empty<CapitalShip>(), Array.Empty<Starfighter>(), false, false
-            );
+            void Resolve() =>
+                resolver.Resolve(
+                    Array.Empty<CapitalShip>(),
+                    Array.Empty<Starfighter>(),
+                    Array.Empty<CapitalShip>(),
+                    Array.Empty<Starfighter>(),
+                    false,
+                    false
+                );
 
             Assert.Throws<InvalidOperationException>(Resolve);
             enabled = false;
@@ -776,19 +783,31 @@ namespace Rebellion.Tests.Gameplay
             config.TurbolaserFighterDamageMultiplier = 0;
             config.AutoResolveFiniteTorpedoDamage = 1;
             SpaceCombatAutoResolver resolver = new SpaceCombatAutoResolver(
-                config, new FixedCombatRNG(0), finiteTorpedoes: () => true
+                config,
+                new FixedCombatRNG(0),
+                finiteTorpedoes: () => true
             );
 
             SpaceCombatResult result = resolver.Resolve(
-                Array.Empty<CapitalShip>(), new[] { fighter }, new[] { target },
-                Array.Empty<Starfighter>(), false, true, attackerHasInitiative: true,
+                Array.Empty<CapitalShip>(),
+                new[] { fighter },
+                new[] { target },
+                Array.Empty<Starfighter>(),
+                false,
+                true,
+                attackerHasInitiative: true,
                 defenderUsesRetreatThreshold: false
             );
 
             Assert.AreEqual(expectedHull, GetShipOutcome(result, target).HullAfter);
             SpaceCombatResult secondBattle = resolver.Resolve(
-                Array.Empty<CapitalShip>(), new[] { fighter }, new[] { target },
-                Array.Empty<Starfighter>(), false, true, attackerHasInitiative: true,
+                Array.Empty<CapitalShip>(),
+                new[] { fighter },
+                new[] { target },
+                Array.Empty<Starfighter>(),
+                false,
+                true,
+                attackerHasInitiative: true,
                 defenderUsesRetreatThreshold: false
             );
             Assert.AreEqual(expectedHull, GetShipOutcome(secondBattle, target).HullAfter);
@@ -809,19 +828,31 @@ namespace Rebellion.Tests.Gameplay
             config.TurbolaserFighterDamageMultiplier = 0;
             config.AutoResolveFiniteTorpedoDamage = 1;
             SpaceCombatAutoResolver resolver = new SpaceCombatAutoResolver(
-                config, new FixedCombatRNG(0), finiteTorpedoes: () => true
+                config,
+                new FixedCombatRNG(0),
+                finiteTorpedoes: () => true
             );
 
             SpaceCombatResult result = resolver.Resolve(
-                Array.Empty<CapitalShip>(), new[] { fighter }, new[] { target },
-                Array.Empty<Starfighter>(), false, true, attackerHasInitiative: true,
+                Array.Empty<CapitalShip>(),
+                new[] { fighter },
+                new[] { target },
+                Array.Empty<Starfighter>(),
+                false,
+                true,
+                attackerHasInitiative: true,
                 defenderUsesRetreatThreshold: false
             );
 
             fighter.Torpedoes = 0;
             SpaceCombatResult withoutTorpedoes = resolver.Resolve(
-                Array.Empty<CapitalShip>(), new[] { fighter }, new[] { target },
-                Array.Empty<Starfighter>(), false, true, attackerHasInitiative: true,
+                Array.Empty<CapitalShip>(),
+                new[] { fighter },
+                new[] { target },
+                Array.Empty<Starfighter>(),
+                false,
+                true,
+                attackerHasInitiative: true,
                 defenderUsesRetreatThreshold: false
             );
             Assert.AreEqual(
@@ -845,12 +876,19 @@ namespace Rebellion.Tests.Gameplay
             config.TurbolaserFighterDamageMultiplier = 0;
             config.AutoResolveFiniteTorpedoDamage = 1;
             SpaceCombatAutoResolver resolver = new SpaceCombatAutoResolver(
-                config, new FixedCombatRNG(0), finiteTorpedoes: () => true
+                config,
+                new FixedCombatRNG(0),
+                finiteTorpedoes: () => true
             );
 
             SpaceCombatResult result = resolver.Resolve(
-                Array.Empty<CapitalShip>(), new[] { first, second }, new[] { target },
-                Array.Empty<Starfighter>(), false, true, attackerHasInitiative: true,
+                Array.Empty<CapitalShip>(),
+                new[] { first, second },
+                new[] { target },
+                Array.Empty<Starfighter>(),
+                false,
+                true,
+                attackerHasInitiative: true,
                 defenderUsesRetreatThreshold: false
             );
 
@@ -2126,12 +2164,18 @@ namespace Rebellion.Tests.Gameplay
             Starfighter fighter = CreateTorpedoFighter("fighter", 12);
             fighter.Torpedoes = 1;
             SpaceCombatAutoResolver resolver = new SpaceCombatAutoResolver(
-                config, new SequenceRNG(new[] { 1, 1 }), finiteTorpedoes: () => true
+                config,
+                new SequenceRNG(new[] { 1, 1 }),
+                finiteTorpedoes: () => true
             );
 
             SpaceCombatResult result = resolver.Resolve(
-                Array.Empty<CapitalShip>(), new[] { fighter }, new[] { first, second },
-                Array.Empty<Starfighter>(), true, true
+                Array.Empty<CapitalShip>(),
+                new[] { fighter },
+                new[] { first, second },
+                Array.Empty<Starfighter>(),
+                true,
+                true
             );
 
             Assert.AreEqual(0, GetShipOutcome(result, first).HullAfter);

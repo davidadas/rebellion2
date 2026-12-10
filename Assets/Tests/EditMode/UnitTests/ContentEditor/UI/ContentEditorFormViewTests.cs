@@ -8256,6 +8256,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             string[] configuredCategories = theme
                 .GetFields()
                 .Where(field => field.MemberName == "DisabledImagePath")
+                .Where(field => ContentEditorContentSections.IsFactionInterfaceField(field))
                 .Select(field => ContentEditorContentSections.FactionArtworkCategory(field))
                 .Distinct()
                 .OrderBy(category => category, StringComparer.Ordinal)
@@ -8291,7 +8292,6 @@ namespace Rebellion.Tests.ContentEditor.UI
                     "Defense window",
                     ContentEditorContentSections.FacilitiesCategory,
                     "Messages",
-                    "Missions",
                 },
                 configuredCategories
             );
@@ -8359,6 +8359,13 @@ namespace Rebellion.Tests.ContentEditor.UI
                         + "<SelectedImagePath>Pack/Factions/Alliance/Strategy/UI/Windows/Missions/planet-mission-highlighted</SelectedImagePath>"
                         + "<DisabledImagePath>Pack/Factions/Alliance/Strategy/UI/Windows/Missions/planet-mission-normal</DisabledImagePath>"
                         + "</SecondaryParticipants></MissionTabs></MissionsPane></PlanetWindowTheme>"
+                )
+            );
+            theme.Element.Add(
+                XElement.Parse(
+                    "<StrategyWindows><Missions>"
+                        + "<SelectionImagePath>Pack/Factions/Alliance/Strategy/UI/Windows/Missions/missions-selection</SelectionImagePath>"
+                        + "</Missions></StrategyWindows>"
                 )
             );
             ContentEditorNavigation navigation = new();

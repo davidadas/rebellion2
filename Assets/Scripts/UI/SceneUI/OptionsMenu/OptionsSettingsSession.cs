@@ -160,6 +160,7 @@ internal sealed class OptionsSettingsSession
     /// Restores defaults for one Options tab and applies its live effects.
     /// </summary>
     /// <param name="tab">The tab.</param>
+    /// <param name="preserveFiniteTorpedoes">Whether to keep the current finite torpedo setting.</param>
     internal void RestoreDefaults(OptionsMenuTab tab, bool preserveFiniteTorpedoes = false)
     {
         switch (tab)

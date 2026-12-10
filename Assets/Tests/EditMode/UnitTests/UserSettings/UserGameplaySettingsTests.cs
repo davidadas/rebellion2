@@ -56,7 +56,7 @@ namespace Rebellion.Tests.UserSettings
         }
 
         [Test]
-        public void FiniteTorpedoes_DefaultsOffAndRestoreDisablesIt()
+        public void FiniteTorpedoes_DefaultAndRestore_DisablesTheOption()
         {
             UserGameplaySettings settings = JsonUtility.FromJson<UserGameplaySettings>("{}");
             Assert.IsFalse(settings.IsEnabled(UserGameplayOption.FiniteStarfighterTorpedoes));

@@ -372,10 +372,20 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         public void GameplayPage_FiniteTorpedoOption_DisablesInputWhenMultiplayerLocksIt()
         {
             OptionsMenuRenderData data = new OptionsMenuRenderData(
-                0, 0, OptionsMenuTab.Gameplay, "", "",
-                new Dictionary<UserTacticalOption, bool>(), Array.Empty<float>(),
-                Array.Empty<OptionsBindingRow>(), Array.Empty<OptionsSaveSlot>(),
-                -1, true, true, -1, false,
+                0,
+                0,
+                OptionsMenuTab.Gameplay,
+                "",
+                "",
+                new Dictionary<UserTacticalOption, bool>(),
+                Array.Empty<float>(),
+                Array.Empty<OptionsBindingRow>(),
+                Array.Empty<OptionsSaveSlot>(),
+                -1,
+                true,
+                true,
+                -1,
+                false,
                 gameplayStates: new Dictionary<UserGameplayOption, bool>
                 {
                     [UserGameplayOption.FiniteStarfighterTorpedoes] = true,
@@ -384,7 +394,9 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             );
             _view.Render(data);
             OptionsToggleRowView row = GetField<OptionsToggleRowView[]>("_gameplayRows")
-                .Single(item => item.OptionIndex == (int)UserGameplayOption.FiniteStarfighterTorpedoes);
+                .Single(item =>
+                    item.OptionIndex == (int)UserGameplayOption.FiniteStarfighterTorpedoes
+                );
             Button button = row.GetComponentInChildren<Button>(true);
 
             Assert.IsFalse(button.interactable);

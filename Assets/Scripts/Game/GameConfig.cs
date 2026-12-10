@@ -2108,7 +2108,9 @@ namespace Rebellion.Game
             /// <summary>
             /// Damage dealt by one surviving fighter's torpedo in finite-ammunition mode.
             /// </summary>
+#pragma warning disable REB0010 // Legacy saves and content omit this newly introduced value.
             public double AutoResolveFiniteTorpedoDamage { get; set; } = 0.263;
+#pragma warning restore REB0010
 
             public double AutoResolveFighterWeaponRechargeMultiplier { get; set; }
 

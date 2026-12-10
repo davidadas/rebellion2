@@ -245,8 +245,10 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
             _bootstrap.GetGameSessionManager()?.HasCoordinatedSession == true;
         Dictionary<UserGameplayOption, bool> gameplayStates = _settingsSession.GetGameplayStates();
         if (finiteTorpedoesLocked)
-            gameplayStates[UserGameplayOption.FiniteStarfighterTorpedoes] =
-                _bootstrap.GetGameSessionManager().GetActiveGame().Summary.FiniteStarfighterTorpedoes;
+            gameplayStates[UserGameplayOption.FiniteStarfighterTorpedoes] = _bootstrap
+                .GetGameSessionManager()
+                .GetActiveGame()
+                .Summary.FiniteStarfighterTorpedoes;
         _view.Render(
             new OptionsMenuRenderData(
                 _window.X,

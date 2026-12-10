@@ -135,7 +135,7 @@ namespace Rebellion.Tests.Managers
 
         [TestCase(false)]
         [TestCase(true)]
-        public void FiniteTorpedoes_UsesLocalOrSharedRuleAfterGraphReplacement(bool coordinated)
+        public void FiniteTorpedoes_GraphReplacement_UsesLocalOrSharedRule(bool coordinated)
         {
             GameRoot initial = CreateGame();
             initial.Summary.FiniteStarfighterTorpedoes = true;
@@ -153,14 +153,23 @@ namespace Rebellion.Tests.Managers
             Assert.AreEqual(!coordinated, ReadFiniteTorpedoRule(session));
         }
 
+        /// <summary>
+        /// Reads the rule supplied to the session's auto-resolver.
+        /// </summary>
+        /// <param name="session">The session to inspect.</param>
+        /// <returns>The current finite torpedo setting.</returns>
         private static bool ReadFiniteTorpedoRule(GameSession session)
         {
             const System.Reflection.BindingFlags flags =
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
-            object resolver = typeof(SpaceCombatCommands).GetField("_autoResolver", flags)
+            object resolver = typeof(SpaceCombatCommands)
+                .GetField("_autoResolver", flags)
                 .GetValue(session.GetService<SpaceCombatCommands>());
-            Func<bool> rule = (Func<bool>)typeof(SpaceCombatAutoResolver)
-                .GetField("_finiteTorpedoes", flags).GetValue(resolver);
+            Func<bool> rule =
+                (Func<bool>)
+                    typeof(SpaceCombatAutoResolver)
+                        .GetField("_finiteTorpedoes", flags)
+                        .GetValue(resolver);
             return rule();
         }
 

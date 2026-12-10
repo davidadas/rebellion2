@@ -2299,7 +2299,11 @@ namespace Rebellion.Gameplay
                 double sideBudget = Math.Min(Math.Max(_commandBonus + 1, 1), 9);
                 double torpedoBudget =
                     (_finiteTorpedoes ? _remainingSalvos : Math.Max(Fighter.Torpedoes, 0))
-                    * (_finiteTorpedoes ? CurrentSquadronSize : Math.Max(Fighter.MaxSquadronSize, 0))
+                    * (
+                        _finiteTorpedoes
+                            ? CurrentSquadronSize
+                            : Math.Max(Fighter.MaxSquadronSize, 0)
+                    )
                     * _attackRunTorpedoBudgetMultiplier;
                 return (int)((sideBudget + torpedoBudget) * _attackRunSelectionThresholdMultiplier);
             }
@@ -2345,7 +2349,10 @@ namespace Rebellion.Gameplay
             /// <returns>Damage from one torpedo per surviving craft.</returns>
             private double GetFiniteTorpedoDamage(TacticalUnit target)
             {
-                return _finiteTorpedoes && _remainingSalvos > 0 && !target.IsStarfighter
+                return
+                    _finiteTorpedoes
+                    && _remainingSalvos > 0
+                    && !target.IsStarfighter
                     && target.ShieldStrength <= 0
                     ? CurrentSquadronSize * _finiteTorpedoDamage
                     : 0;

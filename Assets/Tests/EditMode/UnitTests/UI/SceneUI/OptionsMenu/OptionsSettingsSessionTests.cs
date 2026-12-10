@@ -346,7 +346,7 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         }
 
         [Test]
-        public void FiniteTorpedoes_CanBeRevertedCommittedAndPreservedWhileLocked()
+        public void FiniteTorpedoes_ChangedAndLocked_CanBeRevertedCommittedAndPreserved()
         {
             _session.ToggleGameplay(UserGameplayOption.FiniteStarfighterTorpedoes);
             Assert.IsTrue(_session.IsDirty);

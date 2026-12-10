@@ -131,8 +131,9 @@ namespace Rebellion.Tests.UI.Components
             string previousClipboard = GUIUtility.systemCopyBuffer;
             try
             {
-                GUIUtility.systemCopyBuffer =
+                const string pasted =
                     "<Officer><DisplayName>First pasted draft</DisplayName></Officer>";
+                SetClipboardForPaste(pasted);
                 input.ProcessEvent(
                     new Event
                     {
@@ -149,11 +150,11 @@ namespace Rebellion.Tests.UI.Components
                         modifiers = ShortcutModifier,
                     }
                 );
-                Assert.AreEqual(GUIUtility.systemCopyBuffer, input.text);
+                Assert.AreEqual(pasted, input.text);
                 Assert.IsTrue(history.Undo());
                 Assert.AreEqual("Original", input.text);
                 Assert.IsTrue(history.Redo());
-                Assert.AreEqual(GUIUtility.systemCopyBuffer, input.text);
+                Assert.AreEqual(pasted, input.text);
             }
             finally
             {
@@ -172,7 +173,7 @@ namespace Rebellion.Tests.UI.Components
                     .Length;
                 foreach (string text in new[] { " first paste", " second paste" })
                 {
-                    GUIUtility.systemCopyBuffer = text;
+                    SetClipboardForPaste(text);
                     input.ProcessEvent(
                         new Event
                         {
@@ -192,6 +193,17 @@ namespace Rebellion.Tests.UI.Components
             {
                 GUIUtility.systemCopyBuffer = previousClipboard;
             }
+        }
+
+        /// <summary>
+        /// Sets the clipboard or skips the native-paste test when it is unavailable.
+        /// </summary>
+        /// <param name="text">The content to paste.</param>
+        private static void SetClipboardForPaste(string text)
+        {
+            GUIUtility.systemCopyBuffer = text;
+            if (GUIUtility.systemCopyBuffer != text)
+                Assert.Ignore("The native clipboard is unavailable in this test environment.");
         }
     }
 }

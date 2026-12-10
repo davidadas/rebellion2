@@ -23,7 +23,7 @@ namespace Rebellion.Tests.Game
         }
 
         [Test]
-        public void FiniteTorpedoDamage_OldConfigUsesDefaultAndAuthoredValueRoundTrips()
+        public void FiniteTorpedoDamage_OldConfig_UsesDefaultAndAuthoredValueRoundTrips()
         {
             GameConfig old = SerializationHelper.Deserialize<GameConfig>(
                 "<GameConfig><Combat><SpaceCombat><AutoResolveWeaponDamagePerStrength>1</AutoResolveWeaponDamagePerStrength></SpaceCombat></Combat></GameConfig>"
@@ -34,7 +34,10 @@ namespace Rebellion.Tests.Game
                 SerializationHelper.Serialize(old)
             );
             Assert.AreEqual(2.5, restored.Combat.SpaceCombat.AutoResolveFiniteTorpedoDamage);
-            Assert.AreEqual(2.5, old.CreateCopy().Combat.SpaceCombat.AutoResolveFiniteTorpedoDamage);
+            Assert.AreEqual(
+                2.5,
+                old.CreateCopy().Combat.SpaceCombat.AutoResolveFiniteTorpedoDamage
+            );
         }
 
         [Test]

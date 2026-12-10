@@ -322,7 +322,8 @@ internal static class ContentPackEditorFieldMetadata
     {
         if (
             field.ContainerType == typeof(GameConfig.SpaceCombatConfig)
-            && field.MemberName == nameof(GameConfig.SpaceCombatConfig.AutoResolveFiniteTorpedoDamage)
+            && field.MemberName
+                == nameof(GameConfig.SpaceCombatConfig.AutoResolveFiniteTorpedoDamage)
         )
             return "Hull damage per surviving fighter per torpedo salvo when finite starfighter torpedoes are enabled. Default: 0.263.";
         if (
@@ -420,7 +421,8 @@ internal static class ContentPackEditorFieldMetadata
     {
         if (
             field.ContainerType == typeof(GameConfig.SpaceCombatConfig)
-            && field.MemberName == nameof(GameConfig.SpaceCombatConfig.AutoResolveFiniteTorpedoDamage)
+            && field.MemberName
+                == nameof(GameConfig.SpaceCombatConfig.AutoResolveFiniteTorpedoDamage)
         )
             return "Finite Torpedo Damage";
         if (ContentEditorPlanetArtwork.IsImageField(field))
