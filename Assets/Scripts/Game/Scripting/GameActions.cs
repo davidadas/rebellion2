@@ -458,6 +458,10 @@ namespace Rebellion.Game.Scripting
     [PersistableObject(Name = "TriggerDuel")]
     public sealed class TriggerDuelAction : GameAction
     {
+        [PersistableMember(Name = "Combatants")]
+        public List<GameSelector> Combatants { get; set; } = new List<GameSelector>();
+
+        // Legacy fixed-pair authoring remains readable while content migrates to selectors.
         [PersistableAttribute]
         public string FirstOfficerInstanceID { get; set; }
 
@@ -470,6 +474,16 @@ namespace Rebellion.Game.Scripting
     #endregion
 
     #region PresentationActions
+
+    /// <summary>
+    /// Requests playback of an authored video through the active game presentation.
+    /// </summary>
+    [PersistableObject(Name = "PlayVideo")]
+    public sealed class PlayVideoAction : GameAction
+    {
+        [PersistableAttribute]
+        public string Path { get; set; }
+    }
 
     /// <summary>
     /// Replaces the display name of every explicitly named or selected entity.

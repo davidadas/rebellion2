@@ -679,18 +679,47 @@ namespace Rebellion.Game.Results
     #region Combat
 
     /// <summary>
-    /// Records the complete outcome of a linked-officer encounter.
+    /// Records the complete outcome of a duel between two mission participants.
     /// </summary>
     public class DuelResult : GameResult
     {
-        public Officer EncounteredOfficer { get; set; }
-        public Officer OpposingOfficer { get; set; }
+        public IMissionParticipant EncounteredParticipant { get; set; }
+        public IMissionParticipant OpposingParticipant { get; set; }
+
+        /// <summary>
+        /// Gets or sets the encountered participant when it is an officer.
+        /// </summary>
+        public Officer EncounteredOfficer
+        {
+            get => EncounteredParticipant as Officer;
+            set => EncounteredParticipant = value;
+        }
+
+        /// <summary>
+        /// Gets or sets the opposing participant when it is an officer.
+        /// </summary>
+        public Officer OpposingOfficer
+        {
+            get => OpposingParticipant as Officer;
+            set => OpposingParticipant = value;
+        }
+
         public Planet Location { get; set; }
+        public bool EncounteredParticipantDefeated { get; set; }
+        public bool OpposingParticipantDefeated { get; set; }
         public bool EncounteredOfficerCaptured { get; set; }
         public int EncounteredOfficerInjury { get; set; }
         public int OpposingOfficerInjury { get; set; }
         public string ImagePath { get; set; }
         public string AudioPath { get; set; }
+    }
+
+    /// <summary>
+    /// Requests playback of one content-addressed video after an authored event resolves.
+    /// </summary>
+    public sealed class VideoPlaybackRequestedResult : GameResult
+    {
+        public string Path { get; set; }
     }
 
     /// <summary>

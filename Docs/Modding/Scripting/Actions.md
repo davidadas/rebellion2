@@ -703,12 +703,21 @@ Applies a randomly selected amount of injury to an officer.
 
 ### TriggerDuel
 
-Requests normal duel resolution between two active officers.
+Requests duel resolution between active officers or special-forces units. Configure either one
+fixed officer pair or a `Combatants` selector collection, but not both.
 
-**Required options**
+**Fixed-pair options**
 
-- `FirstOfficerInstanceID` **[Required]:** The `InstanceID` of the first officer in the duel.
-- `SecondOfficerInstanceID` **[Required]:** The `InstanceID` of the second officer in the duel.
+- `FirstOfficerInstanceID` **[Required with `SecondOfficerInstanceID`]:** The `InstanceID` of the
+  first officer in a fixed duel.
+- `SecondOfficerInstanceID` **[Required with `FirstOfficerInstanceID`]:** The `InstanceID` of the
+  second officer in a fixed duel.
+
+**Selector option**
+
+- `Combatants` **[Required instead of a fixed pair]:** One or more direct `SelectOfficers` or
+  `SelectSpecialForces` selectors. Every eligible selected participant fights. When unmatched
+  combatants remain, the healthiest eligible opponent may fight again.
 
 **Optional options**
 
@@ -723,7 +732,30 @@ Requests normal duel resolution between two active officers.
 </TriggerDuel>
 ```
 
+```xml
+<TriggerDuel>
+  <Combatants>
+    <SelectOfficers OwnerFactionInstanceID="FNALL1" PlanetInstanceID="CORUSCANT"/>
+    <SelectOfficers OwnerFactionInstanceID="FNEMP1" PlanetInstanceID="CORUSCANT"/>
+    <SelectSpecialForces InstanceID="JEDI_KNIGHTS_1" PlanetInstanceID="CORUSCANT"/>
+  </Combatants>
+</TriggerDuel>
+```
+
 The duel produces a result consumed by the typed [`DuelCompleted`](Triggers.md#duelcompleted) trigger.
+
+### PlayVideo
+
+Queues a content-addressed video for strategy-scene playback after the current event result wave
+settles. Multiple requests retain their authored order.
+
+**Required options**
+
+- `Path` **[Required]:** The content-relative path of the video to play.
+
+```xml
+<PlayVideo Path="Pack/Shared/Events/JediConfrontation/Videos/vader-defeated.mp4"/>
+```
 
 ### SetOfficerImages
 
