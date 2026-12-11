@@ -696,7 +696,7 @@ public static class ContentPackEditorPrefabBuilder
         ContentEditorXmlView xmlView = xmlRoot.gameObject.AddComponent<ContentEditorXmlView>();
         Assign(view, "xml", xmlView);
         TMP_InputField xml = Input("AdvancedXml", xmlRoot, "Document XML");
-        Stretch((RectTransform)xml.transform, 0, 136, 0, 50);
+        Stretch((RectTransform)xml.transform, 0, 136, 0, ContentEditorXmlView.DraftFooterHeight);
         xml.lineType = TMP_InputField.LineType.MultiLineNewline;
         xml.textComponent.alignment = TextAlignmentOptions.TopLeft;
         xml.textComponent.textWrappingMode = TextWrappingModes.Normal;
@@ -723,13 +723,20 @@ public static class ContentPackEditorPrefabBuilder
         Assign(xmlView, "scopeDropdown", xmlScope);
         Assign(xmlView, "applyButton", applyXml);
         Button discardXml = PlainButton("DiscardXml", xmlRoot, "Discard XML edits");
-        Rect((RectTransform)discardXml.transform, 132, 0, 172, 34);
+        Rect((RectTransform)discardXml.transform, 132, 0, ContentEditorXmlView.XmlDiscardWidth, 34);
         ((RectTransform)discardXml.transform).anchorMin = (
             (RectTransform)discardXml.transform
         ).anchorMax = Vector2.zero;
         ((RectTransform)discardXml.transform).anchoredPosition = new Vector2(132, 38);
         discardXml.gameObject.SetActive(false);
         Assign(xmlView, "discardButton", discardXml);
+        TextMeshProUGUI eventDraftStatus = Label("EventDraftState", xmlRoot, "", 14, muted: true);
+        eventDraftStatus.rectTransform.anchorMin = Vector2.zero;
+        eventDraftStatus.rectTransform.anchorMax = Vector2.right;
+        eventDraftStatus.rectTransform.offsetMin = new Vector2(228, 4);
+        eventDraftStatus.rectTransform.offsetMax = new Vector2(-144, 38);
+        eventDraftStatus.gameObject.SetActive(false);
+        Assign(xmlView, "eventDraftStatus", eventDraftStatus);
         xmlRoot.gameObject.SetActive(false);
         ContentEventEditorView eventEditor = ContentEventEditorPanelBuilder.Build(editor, xmlView);
         eventEditor.gameObject.SetActive(false);

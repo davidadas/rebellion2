@@ -50,6 +50,7 @@ public sealed class ContentEventCanvasView
     private TextMeshProUGUI notice;
 
     private readonly Dictionary<XElement, ContentEventCard> _cards = new();
+    private readonly Dictionary<XElement, Vector2> _defaultPositions = new();
     private readonly List<XElement> _selected = new();
     private readonly HashSet<XElement> _marqueeBase = new();
     private Dictionary<XElement, Vector2> _positions;
@@ -59,7 +60,10 @@ public sealed class ContentEventCanvasView
     private readonly List<(XElement From, XElement To, ContentEventConnector.Kind Kind)> _edges =
         new();
     private readonly List<ContentEventConnector.Link> _links = new();
+    private XElement _activation;
     private ContentEventCard _wireSource;
+    private ContentEventCard _inspectorHover;
+    private ContentEventCard.OutputSides _wireOutputSide;
     private ContentEventCard _wireTarget;
     private Func<XElement, bool> _acceptsConnection;
     private Action<XElement> _pickTarget;
@@ -74,17 +78,23 @@ public sealed class ContentEventCanvasView
 
     internal bool IsConnecting => _wireSource != null;
 
+    internal bool IsWiringFromOutput => _wireOutputSide != ContentEventCard.OutputSides.None;
+
+    internal IReadOnlyList<XElement> SelectedNodes => _selected;
+
     internal static bool ExtendSelection =>
         Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
 
     /// <summary>
     /// Clears the cards before laying out the current event.
     /// </summary>
+    /// <param name="activation">The authored event represented by the activation card.</param>
     /// <param name="positions">The absolute positions of manually placed cards.</param>
     /// <param name="saveLayout">Persists geometry after a move finishes.</param>
     /// <param name="inspect">Opens the current card's inspector when selection changes.</param>
     /// <param name="message">The message for an unavailable draft.</param>
     internal void Begin(
+        XElement activation,
         Dictionary<XElement, Vector2> positions,
         Action saveLayout,
         Action<XElement, bool> inspect,
@@ -94,6 +104,7 @@ public sealed class ContentEventCanvasView
         CancelConnection();
         ClearPalettePreview();
         HideMarquee();
+        HighlightInspectorCard(null);
         foreach (ContentEventCard card in _cards.Values)
         {
             card.gameObject.SetActive(false);
@@ -103,10 +114,12 @@ public sealed class ContentEventCanvasView
                 DestroyImmediate(card.gameObject);
         }
         _cards.Clear();
+        _defaultPositions.Clear();
         _edges.Clear();
         _nextTop = _margin;
         _lastTop = _margin;
         _lastDepth = 0;
+        _activation = activation;
         _positions = positions;
         _saveLayout = saveLayout;
         _inspect = inspect;
@@ -125,7 +138,6 @@ public sealed class ContentEventCanvasView
     /// <param name="color">The phase stripe color.</param>
     /// <param name="media">The referenced artwork, when available.</param>
     /// <param name="toggle">The optional disclosure callback and expanded state.</param>
-    /// <param name="fixedPosition">Whether the card is anchored in its authored position.</param>
     internal void Place(
         XElement node,
         string section,
@@ -134,20 +146,20 @@ public sealed class ContentEventCanvasView
         int depth,
         Color color,
         Texture media,
-        (Action Toggle, bool Expanded) toggle,
-        bool fixedPosition = false
+        (Action Toggle, bool Expanded) toggle
     )
     {
         ContentEventCard card = Instantiate(cardTemplate, content);
-        card.name = fixedPosition ? "EventBlock-Activation" : "EventBlock-" + node.Name.LocalName;
+        card.name =
+            node == _activation ? "EventBlock-Activation" : "EventBlock-" + node.Name.LocalName;
         RectTransform rect = (RectTransform)card.transform;
         float height = media == null ? _cardHeight : _mediaHeight;
         float top = depth > _lastDepth ? _lastTop : _nextTop;
         Vector2 home = new(_margin + depth * _levelOffset, -top);
+        _defaultPositions.Add(node, home);
         rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.up;
         rect.sizeDelta = new Vector2(_cardWidth, height);
-        rect.anchoredPosition =
-            !fixedPosition && _positions.TryGetValue(node, out Vector2 position) ? position : home;
+        rect.anchoredPosition = _positions.GetValueOrDefault(node, home);
         _nextTop = Mathf.Max(_nextTop, top + height + _cardGap);
         _lastTop = top;
         _lastDepth = depth;
@@ -159,9 +171,9 @@ public sealed class ContentEventCanvasView
             summary,
             color,
             SelectCard,
-            fixedPosition ? null : delta => MoveCards(card, delta),
+            delta => MoveCards(card, delta),
             toggle,
-            fixedPosition ? null : _saveLayout
+            _saveLayout
         );
         card.SetMedia(media);
         _cards.Add(node, card);
@@ -179,11 +191,7 @@ public sealed class ContentEventCanvasView
         {
             foreach (XElement node in _selected)
             {
-                if (
-                    node == card.Node
-                    || !_cards.TryGetValue(node, out ContentEventCard peer)
-                    || !peer.IsMovable
-                )
+                if (node == card.Node || !_cards.TryGetValue(node, out ContentEventCard peer))
                     continue;
                 RectTransform rect = (RectTransform)peer.transform;
                 rect.anchoredPosition += delta;
@@ -228,11 +236,71 @@ public sealed class ContentEventCanvasView
     }
 
     /// <summary>
+    /// Restores flow positions, stacks unconnected cards beside the flow, and fits the result.
+    /// </summary>
+    internal void Arrange()
+    {
+        if (_cards.Count == 0)
+            return;
+        _positions.Clear();
+        float unconnectedTop = _margin;
+        foreach (var (node, card) in _cards)
+        {
+            RectTransform rect = (RectTransform)card.transform;
+            if (node == _activation || node.Parent != null)
+            {
+                rect.anchoredPosition = _defaultPositions[node];
+                continue;
+            }
+
+            Vector2 position = new(_margin - _levelOffset, -unconnectedTop);
+            rect.anchoredPosition = position;
+            _positions.Add(node, position);
+            unconnectedTop += rect.rect.height + _cardGap;
+        }
+        UpdateLinks();
+        DrawWire();
+        _saveLayout();
+        viewport.Fit();
+    }
+
+    /// <summary>
     /// Identifies a block currently on the canvas.
     /// </summary>
     /// <param name="node">The authored element to locate.</param>
     /// <returns>Whether a card currently displays it.</returns>
     internal bool Contains(XElement node) => _cards.ContainsKey(node);
+
+    /// <summary>
+    /// Highlights the visible card associated with an inspector row.
+    /// </summary>
+    /// <param name="node">The hovered row's element, or null to clear the highlight.</param>
+    internal void HighlightInspectorCard(XElement node)
+    {
+        ContentEventCard card = node == null ? null : _cards.GetValueOrDefault(node);
+        if (card == _inspectorHover)
+            return;
+        _inspectorHover?.SetInspectorHighlight(null);
+        _inspectorHover = card;
+        card?.SetInspectorHighlight(ConnectionColor(ContentEditorColorRole.Text));
+    }
+
+    /// <summary>
+    /// Reads the displayed position so a disconnected card can stay in place.
+    /// </summary>
+    /// <param name="block">A block currently on the canvas.</param>
+    /// <returns>The card's top-left position in canvas coordinates.</returns>
+    internal Vector2 PositionOf(XElement block) =>
+        ((RectTransform)_cards[block].transform).anchoredPosition;
+
+    /// <summary>
+    /// Keeps the displayed cards in place when detaching a block changes the default flow layout.
+    /// </summary>
+    internal void RememberCardPositions()
+    {
+        foreach (var (node, card) in _cards)
+            _positions[node] = ((RectTransform)card.transform).anchoredPosition;
+    }
 
     /// <summary>
     /// Replaces the canvas selection with the requested cards.
@@ -268,10 +336,8 @@ public sealed class ContentEventCanvasView
         XElement node = card.Node;
         if (extend)
         {
-            if (!clicked || !card.IsMovable)
+            if (!clicked)
                 return;
-            if (_selected.Count == 1 && !_cards[_selected[0]].IsMovable)
-                SetSelection();
             bool added = !_selected.Remove(node);
             if (added)
                 _selected.Add(node);
@@ -447,29 +513,44 @@ public sealed class ContentEventCanvasView
         point - new Vector2(_cardWidth * 0.5f, -20f);
 
     /// <summary>
-    /// Shows the socket used to start wiring an unconnected card.
+    /// Shows the socket used to pick up a card's wire.
     /// </summary>
-    /// <param name="node">The unconnected card.</param>
+    /// <param name="node">The card to wire.</param>
     /// <param name="pick">Starts picking a target when the socket is clicked.</param>
     internal void OfferConnection(XElement node, Action pick) => _cards[node].OfferConnection(pick);
 
     /// <summary>
+    /// Binds the card's output sockets to the authoring connection gesture.
+    /// </summary>
+    /// <param name="node">The card that can start outgoing wires.</param>
+    /// <param name="pick">Receives the source card and the edge holding the clicked socket.</param>
+    internal void OfferOutputConnections(
+        XElement node,
+        Action<XElement, ContentEventCard.OutputSides> pick
+    ) => _cards[node].OfferOutputConnections(pick);
+
+    /// <summary>
     /// Starts a wire from the clicked socket and intercepts canvas clicks while it is held.
     /// </summary>
-    /// <param name="node">The unconnected card.</param>
+    /// <param name="node">The card to wire.</param>
     /// <param name="accepts">Checks whether a destination can receive the block.</param>
-    /// <param name="pick">Tries to attach the wire to the clicked destination.</param>
+    /// <param name="pick">Receives the clicked card or null for empty canvas space.</param>
+    /// <param name="outputSide">The clicked output's edge when starting from an output.</param>
     internal void StartConnection(
         XElement node,
         Func<XElement, bool> accepts,
-        Action<XElement> pick
+        Action<XElement> pick,
+        ContentEventCard.OutputSides outputSide = ContentEventCard.OutputSides.None
     )
     {
         _wireSource = _cards[node];
+        _wireOutputSide = outputSide;
         _acceptsConnection = accepts;
         _pickTarget = pick;
         _wireColor = ConnectionColor(ContentEditorColorRole.Accent);
         wireSurface.gameObject.SetActive(true);
+        UpdateLinks();
+        DrawWire(showAtSocket: true);
     }
 
     /// <summary>
@@ -482,8 +563,10 @@ public sealed class ContentEventCanvasView
         ClearWirePointer();
         wireSurface.gameObject.SetActive(false);
         _wireSource = null;
+        _wireOutputSide = ContentEventCard.OutputSides.None;
         _acceptsConnection = null;
         _pickTarget = null;
+        UpdateLinks();
     }
 
     /// <summary>
@@ -494,6 +577,7 @@ public sealed class ContentEventCanvasView
         CancelConnection();
         ClearPalettePreview();
         HideMarquee();
+        HighlightInspectorCard(null);
     }
 
     /// <summary>
@@ -547,8 +631,8 @@ public sealed class ContentEventCanvasView
         if (IsConnecting)
         {
             OnPointerMove(eventData);
-            if (_wireTarget != null)
-                _pickTarget(_wireTarget.Node);
+            if (eventData.pointerCurrentRaycast.gameObject == wireSurface.gameObject)
+                _pickTarget(_wireTarget?.Node);
         }
         else if (_selected.Count > 0 && eventData.pointerCurrentRaycast.gameObject == gameObject)
         {
@@ -628,8 +712,7 @@ public sealed class ContentEventCanvasView
         {
             RectTransform rect = (RectTransform)card.transform;
             Rect area = new(rect.anchoredPosition + rect.rect.min, rect.rect.size);
-            bool selected =
-                card.IsMovable && (_marqueeBase.Contains(node) || bounds.Overlaps(area));
+            bool selected = _marqueeBase.Contains(node) || bounds.Overlaps(area);
             card.SetSelected(selected);
             if (selected)
                 _selected.Add(node);
@@ -676,27 +759,43 @@ public sealed class ContentEventCanvasView
     }
 
     /// <summary>
-    /// Draws the wire on top of the cards with its arrowhead at the pointer.
+    /// Draws a live wire in the direction it will connect to the next card.
     /// </summary>
-    private void DrawWire()
+    /// <param name="showAtSocket">Whether to show a short arrow as soon as the socket is picked.</param>
+    private void DrawWire(bool showAtSocket = false)
     {
-        if (_wirePointer is not { } pointer)
+        if (!IsConnecting || (_wirePointer == null && !showAtSocket))
             return;
         _graphToWorld = content.localToWorldMatrix;
-        SetWireTarget(pointer.OverWireSurface ? CardAt(pointer.Screen, pointer.Camera) : null);
         RectTransform wire = wirePreview.rectTransform;
-        RectTransformUtility.ScreenPointToLocalPointInRectangle(
-            wire,
-            pointer.Screen,
-            pointer.Camera,
-            out Vector2 tip
+        bool fromOutput = IsWiringFromOutput;
+        Vector2 socket = wire.InverseTransformPoint(
+            fromOutput
+                ? _wireSource.OutputConnectionPoint(_wireOutputSide)
+                : _wireSource.ConnectionPoint
         );
+        var card = (RectTransform)_wireSource.transform;
+        Vector2 cardCenter = wire.InverseTransformPoint(card.TransformPoint(card.rect.center));
+        Vector2 normal = (socket - cardCenter).normalized;
+        Vector2 freeEnd = socket + normal * 28f;
+        if (_wirePointer is { } pointer)
+        {
+            SetWireTarget(pointer.OverWireSurface ? CardAt(pointer.Screen, pointer.Camera) : null);
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(
+                wire,
+                pointer.Screen,
+                pointer.Camera,
+                out freeEnd
+            );
+        }
         wirePreview.SetPreview(
             new ContentEventConnector.Link
             {
                 Kind = ContentEventConnector.Kind.Branch,
-                From = wire.InverseTransformPoint(_wireSource.ConnectionPoint),
-                To = tip,
+                From = fromOutput ? socket : freeEnd,
+                To = fromOutput ? freeEnd : socket,
+                InputNormal = fromOutput ? Vector2.zero : normal,
+                OutputNormal = fromOutput ? normal : Vector2.zero,
             },
             _wireColor
         );
@@ -715,20 +814,13 @@ public sealed class ContentEventCanvasView
         foreach (ContentEventCard card in _cards.Values)
         {
             int sibling = card.transform.GetSiblingIndex();
-            if (
-                sibling > top
-                && RectTransformUtility.RectangleContainsScreenPoint(
-                    (RectTransform)card.transform,
-                    screen,
-                    camera
-                )
-            )
+            if (sibling > top && card.ContainsScreenPoint(screen, camera))
             {
                 target = card;
                 top = sibling;
             }
         }
-        return target == _wireSource ? null : target;
+        return target;
     }
 
     /// <summary>
@@ -776,34 +868,25 @@ public sealed class ContentEventCanvasView
         _links.Clear();
         foreach ((XElement from, XElement to, ContentEventConnector.Kind kind) in _edges)
         {
-            RectTransform start = (RectTransform)_cards[from].transform;
-            RectTransform end = (RectTransform)_cards[to].transform;
+            ContentEventCard source = _cards[from];
+            RectTransform start = (RectTransform)source.transform;
+            ContentEventCard destination = _cards[to];
+            RectTransform end = (RectTransform)destination.transform;
             bool sideways = kind != ContentEventConnector.Kind.Sequence;
             float direction = Mathf.Sign(end.anchoredPosition.x - start.anchoredPosition.x);
+            Vector2 endPoint = sideways
+                ? new Vector2(direction > 0f ? 0f : end.rect.width, -end.rect.height * 0.5f)
+                : new Vector2(end.rect.width * 0.5f, 0f);
+            destination.SetConnectionPoint(endPoint);
+            if (destination == _wireSource && !IsWiringFromOutput)
+                continue;
             _links.Add(
                 new ContentEventConnector.Link
                 {
                     Kind = kind,
                     From =
-                        start.anchoredPosition
-                        + (
-                            sideways
-                                ? new Vector2(
-                                    direction > 0f ? start.rect.width : 0f,
-                                    -start.rect.height * 0.5f
-                                )
-                                : new Vector2(start.rect.width * 0.5f, -start.rect.height)
-                        ),
-                    To =
-                        end.anchoredPosition
-                        + (
-                            sideways
-                                ? new Vector2(
-                                    direction > 0f ? 0f : end.rect.width,
-                                    -end.rect.height * 0.5f
-                                )
-                                : new Vector2(end.rect.width * 0.5f, 0f)
-                        ),
+                        start.anchoredPosition + source.UseOutputSocket(sideways, direction > 0f),
+                    To = end.anchoredPosition + endPoint,
                 }
             );
         }
@@ -812,6 +895,7 @@ public sealed class ContentEventCanvasView
         Vector2 upper = Vector2.zero;
         foreach (ContentEventCard card in _cards.Values)
         {
+            card.RefreshOutputSockets();
             RectTransform rect = (RectTransform)card.transform;
             lower = Vector2.Min(lower, rect.anchoredPosition + Vector2.down * rect.rect.height);
             upper = Vector2.Max(upper, rect.anchoredPosition + Vector2.right * rect.rect.width);

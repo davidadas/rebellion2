@@ -42,6 +42,27 @@ public sealed class ContentEventCard
     [SerializeField]
     private Button connectionSocket;
 
+    [SerializeField]
+    private Image openSocketCenter;
+
+    [SerializeField]
+    private Button bottomOutputSocket;
+
+    [SerializeField]
+    private Button leftOutputSocket;
+
+    [SerializeField]
+    private Button rightOutputSocket;
+
+    [Flags]
+    internal enum OutputSides
+    {
+        None = 0,
+        Bottom = 1,
+        Left = 2,
+        Right = 4,
+    }
+
     private XElement _node;
     private Action<ContentEventCard, bool, bool> _selected;
     private Action<Vector2> _moved;
@@ -50,14 +71,15 @@ public sealed class ContentEventCard
     private bool _dragging;
     private bool _isSelected;
     private bool _extendSelection;
+    private Color? _connectionHighlight;
+    private Color? _inspectorHighlight;
     private Vector2 _grab;
+    private OutputSides _usedOutputSides;
 
     /// <summary>
     /// Gets the serialized block this card represents.
     /// </summary>
     internal XElement Node => _node;
-
-    internal bool IsMovable => _moved != null;
 
     /// <summary>
     /// Gets the center of the wiring socket in world space.
@@ -229,15 +251,129 @@ public sealed class ContentEventCard
     }
 
     /// <summary>
-    /// Shows the wiring socket on an unconnected card.
+    /// Shows the wiring socket on a card that can be connected or moved.
     /// </summary>
     /// <param name="pick">Starts picking a target, or null for a preview socket.</param>
     internal void OfferConnection(Action pick)
     {
+        bool connected = _node?.Parent != null;
+        connectionSocket.enabled = pick != null;
+        connectionSocket.GetComponent<Image>().raycastTarget = pick != null;
+        openSocketCenter.gameObject.SetActive(!connected);
+        connectionSocket
+            .targetGraphic.GetComponent<ContentEditorColorBinding>()
+            .SetRole(connected ? ContentEditorColorRole.Muted : ContentEditorColorRole.Accent);
         connectionSocket.gameObject.SetActive(true);
         if (pick != null)
+        {
+            connectionSocket
+                .GetComponent<HelpTooltipView>()
+                .Configure(connected ? "Pick up the incoming wire." : "Connect this block.");
             connectionSocket.onClick.AddListener(() => pick());
+        }
     }
+
+    /// <summary>
+    /// Aligns the socket with the incoming link's endpoint on the card.
+    /// </summary>
+    /// <param name="point">The endpoint measured from the card's top-left corner.</param>
+    internal void SetConnectionPoint(Vector2 point)
+    {
+        var socket = (RectTransform)connectionSocket.transform;
+        socket.anchorMin = socket.anchorMax = Vector2.up;
+        socket.anchoredPosition = point;
+        socket.gameObject.SetActive(true);
+    }
+
+    /// <summary>
+    /// Binds the visible output sockets to the canvas wiring gesture.
+    /// </summary>
+    /// <param name="pick">Receives the card and the edge holding the clicked socket.</param>
+    internal void OfferOutputConnections(Action<XElement, OutputSides> pick)
+    {
+        bottomOutputSocket.onClick.AddListener(() => pick(_node, OutputSides.Bottom));
+        leftOutputSocket.onClick.AddListener(() => pick(_node, OutputSides.Left));
+        rightOutputSocket.onClick.AddListener(() => pick(_node, OutputSides.Right));
+    }
+
+    /// <summary>
+    /// Marks the socket a link leaves and returns the corresponding point on the card.
+    /// </summary>
+    /// <param name="sideways">Whether the link leaves from the left or right edge.</param>
+    /// <param name="toRight">Whether a sideways link heads to the right.</param>
+    /// <returns>The socket's position relative to the card's pivot.</returns>
+    internal Vector2 UseOutputSocket(bool sideways, bool toRight)
+    {
+        OutputSides side =
+            !sideways ? OutputSides.Bottom
+            : toRight ? OutputSides.Right
+            : OutputSides.Left;
+        _usedOutputSides |= side;
+        Rect rect = ((RectTransform)transform).rect;
+        return rect.min
+            + Vector2.Scale(((RectTransform)OutputSocket(side).transform).anchorMin, rect.size);
+    }
+
+    /// <summary>
+    /// Finds the output's location on the current card after any layout refresh.
+    /// </summary>
+    /// <param name="side">The edge holding the output socket.</param>
+    /// <returns>The socket's center in world coordinates.</returns>
+    internal Vector3 OutputConnectionPoint(OutputSides side) =>
+        OutputSocket(side).transform.position;
+
+    /// <summary>
+    /// Resolves the button for one output edge.
+    /// </summary>
+    /// <param name="side">The edge whose socket is requested.</param>
+    /// <returns>The corresponding socket control.</returns>
+    private Button OutputSocket(OutputSides side) =>
+        side switch
+        {
+            OutputSides.Bottom => bottomOutputSocket,
+            OutputSides.Left => leftOutputSocket,
+            OutputSides.Right => rightOutputSocket,
+            _ => throw new ArgumentOutOfRangeException(nameof(side)),
+        };
+
+    /// <summary>
+    /// Applies the output markers used by the current set of links.
+    /// </summary>
+    internal void RefreshOutputSockets()
+    {
+        bottomOutputSocket.gameObject.SetActive((_usedOutputSides & OutputSides.Bottom) != 0);
+        leftOutputSocket.gameObject.SetActive((_usedOutputSides & OutputSides.Left) != 0);
+        rightOutputSocket.gameObject.SetActive((_usedOutputSides & OutputSides.Right) != 0);
+        _usedOutputSides = OutputSides.None;
+    }
+
+    /// <summary>
+    /// Hit-tests the card and the portion of its connection socket outside the card.
+    /// </summary>
+    /// <param name="screen">The pointer in screen coordinates.</param>
+    /// <param name="camera">The canvas event camera.</param>
+    /// <returns>Whether the pointer is over the card or its socket.</returns>
+    internal bool ContainsScreenPoint(Vector2 screen, Camera camera) =>
+        RectTransformUtility.RectangleContainsScreenPoint((RectTransform)transform, screen, camera)
+        || ContainsSocket(connectionSocket, screen, camera)
+        || ContainsSocket(bottomOutputSocket, screen, camera)
+        || ContainsSocket(leftOutputSocket, screen, camera)
+        || ContainsSocket(rightOutputSocket, screen, camera);
+
+    /// <summary>
+    /// Includes the visible socket's hit area when picking a card through the wiring overlay.
+    /// </summary>
+    /// <param name="socket">The socket to test.</param>
+    /// <param name="screen">The pointer in screen coordinates.</param>
+    /// <param name="camera">The canvas event camera.</param>
+    /// <returns>Whether the pointer is over a visible, interactive socket.</returns>
+    private static bool ContainsSocket(Button socket, Vector2 screen, Camera camera) =>
+        socket.isActiveAndEnabled
+        && RectTransformUtility.RectangleContainsScreenPoint(
+            (RectTransform)socket.transform,
+            screen,
+            camera
+        );
 
     /// <summary>
     /// Switches the card border between its resting edge and a bright accent frame when selected.
@@ -246,7 +382,7 @@ public sealed class ContentEventCard
     internal void SetSelected(bool selected)
     {
         _isSelected = selected;
-        SetConnectionHighlight(null);
+        UpdateOutline();
     }
 
     /// <summary>
@@ -255,8 +391,28 @@ public sealed class ContentEventCard
     /// <param name="tint">The compatibility color, or null to restore the ordinary border.</param>
     internal void SetConnectionHighlight(Color? tint)
     {
+        _connectionHighlight = tint;
+        UpdateOutline();
+    }
+
+    /// <summary>
+    /// Marks the card that corresponds to a hovered inspector row.
+    /// </summary>
+    /// <param name="tint">The hover color, or null when the row is no longer hovered.</param>
+    internal void SetInspectorHighlight(Color? tint)
+    {
+        _inspectorHighlight = tint;
+        UpdateOutline();
+    }
+
+    /// <summary>
+    /// Draws feedback in connection, inspector hover, and selection priority.
+    /// </summary>
+    private void UpdateOutline()
+    {
         if (frameOutline == null)
             return;
+        Color? tint = _connectionHighlight ?? _inspectorHighlight;
         frameOutline.effectColor =
             tint ?? (_isSelected ? new Color32(218, 178, 111, 255) : new Color32(68, 68, 70, 255));
         frameOutline.effectDistance =

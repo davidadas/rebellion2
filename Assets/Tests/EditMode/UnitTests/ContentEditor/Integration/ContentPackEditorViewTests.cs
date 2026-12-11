@@ -834,7 +834,7 @@ namespace Rebellion.Tests.ContentEditor.Integration
                 .Records.First();
             SelectRecord(record);
             view.GetComponentsInChildren<Button>()
-                .Single(button => button.name == "EventXmlTab")
+                .Single(button => button.name == "Tab3")
                 .onClick.Invoke();
             TMP_InputField xml = view.GetComponentsInChildren<TMP_InputField>()
                 .Single(input => input.name == "AdvancedXml");
@@ -854,10 +854,10 @@ namespace Rebellion.Tests.ContentEditor.Integration
                 .Records.First();
             SelectRecord(original);
             view.GetComponentsInChildren<Button>()
-                .Single(button => button.name == "EventXmlTab")
+                .Single(button => button.name == "Tab3")
                 .onClick.Invoke();
             view.GetComponentsInChildren<Button>()
-                .Single(button => button.name == "ApplyEvent")
+                .Single(button => button.name == "ApplyXml")
                 .onClick.Invoke();
             Assert.IsFalse(project.IsDirty);
             Assert.IsFalse(project.CanUndo);

@@ -22,6 +22,60 @@ namespace Rebellion.Tests.ContentEditor.EventScript
                 .Single(input => input.name == "AdvancedXml");
 
         [Test]
+        public void RenderProject_FirstEventRequested_OpensTheFirstSidebarEventCanvas()
+        {
+            var navigation = new ContentEditorNavigation();
+            navigation.Render(project.GetCatalogs());
+            ContentEditorTreeNode events = navigation
+                .GetRows(string.Empty)
+                .Single(node => node.Caption == "Game events");
+            if (!navigation.IsExpanded(events))
+                navigation.Toggle(events);
+            ContentPackEditorRecord first = navigation
+                .GetRows(string.Empty)
+                .First(node => node.Record?.Kind == "GameEvent")
+                .Record;
+
+            workspace.RenderProject(project, assets, selectFirstEvent: true);
+
+            Assert.That(
+                (string)Card("Activation").Node.Element("InstanceID"),
+                Is.EqualTo(first.ID)
+            );
+        }
+
+        [Test]
+        public void Show_EventSelected_DisplaysTheSharedGeneralAndAdvancedTabs()
+        {
+            OpenEvent();
+
+            Assert.That(
+                view.GetComponentsInChildren<Button>()
+                    .Where(button => button.transform.parent.name == "InspectorTabs")
+                    .Select(button => button.GetComponentInChildren<TMP_Text>().text),
+                Is.EqualTo(new[] { "General", "Advanced" })
+            );
+        }
+
+        [Test]
+        public void Show_CanvasBackgroundClicked_ShowsTheEventFields()
+        {
+            ContentPackEditorRecord record = OpenEvent();
+            ClickBlock("SendMessage");
+            var canvas = Editor.GetComponentInChildren<ContentEventCanvasView>();
+
+            canvas.OnPointerClick(
+                new PointerEventData(EventSystem.current)
+                {
+                    button = PointerEventData.InputButton.Left,
+                    pointerCurrentRaycast = new RaycastResult { gameObject = canvas.gameObject },
+                }
+            );
+
+            Assert.That(Field("InstanceID").text, Is.EqualTo(record.ID));
+        }
+
+        [Test]
         public void Show_ExpandingANestedConditionGroup_DisplaysItsChildren()
         {
             OpenEvent();
@@ -39,20 +93,74 @@ namespace Rebellion.Tests.ContentEditor.EventScript
         }
 
         [Test]
+        public void Show_ExpandAllClicked_RevealsCollapsedDescendants()
+        {
+            OpenEvent();
+            Click("CanvasCollapseAll");
+
+            Click("CanvasExpandAll");
+
+            Assert.That(
+                Editor.GetComponentsInChildren<ContentEventCard>().Select(card => card.name),
+                Is.SupersetOf(new[] { "EventBlock-IsCaptured", "EventBlock-BackgroundImage" })
+            );
+        }
+
+        [Test]
+        public void Show_CollapseAllClicked_LeavesTopLevelAndUnconnectedCardsVisible()
+        {
+            OpenEvent();
+            DropBlock("RollOutcome");
+            Click("CanvasExpandAll");
+
+            Click("CanvasCollapseAll");
+
+            Assert.That(
+                Editor.GetComponentsInChildren<ContentEventCard>().Select(card => card.name),
+                Is.EquivalentTo(
+                    new[]
+                    {
+                        "EventBlock-Activation",
+                        "EventBlock-Conditionals",
+                        "EventBlock-SendMessage",
+                        "EventBlock-SetNodeState",
+                        "EventBlock-SetDisplayStatus",
+                        "EventBlock-RollOutcome",
+                    }
+                )
+            );
+        }
+
+        [Test]
+        public void Show_CollapseAllClicked_SelectsTheVisibleAncestorOfTheSelectedCard()
+        {
+            OpenEvent();
+            Click("CanvasExpandAll");
+            ClickBlock("IsCaptured");
+
+            Click("CanvasCollapseAll");
+
+            Assert.That(
+                Editor.GetComponentInChildren<ContentEventCanvasView>().SelectedNodes,
+                Is.EqualTo(new[] { Card("Conditionals").Node })
+            );
+        }
+
+        [Test]
         public void Show_AddingTriggerInActivation_ListsItWithTheExistingTrigger()
         {
             OpenEvent();
             SelectActivation("Gameplay triggers");
-            Choose("Add trigger");
+            Choose("Gameplay triggers", "Add");
             Choose("Unit arrives");
             Click("EventInspectorBack");
-            Choose("Add trigger");
+            Choose("Gameplay triggers", "Add");
             Choose("Unit is created");
             Click("EventInspectorBack");
 
             CollectionAssert.IsSubsetOf(
                 new[] { "Unit arrives", "Unit is created" },
-                InspectorRows().Select(InspectorCaption).ToArray()
+                Editor.GetComponentsInChildren<SortableRowView>().Select(row => row.Title.text)
             );
         }
 
@@ -63,7 +171,7 @@ namespace Rebellion.Tests.ContentEditor.EventScript
             ClickBlock("Activation");
 
             Field("MinimumTicks").onEndEdit.Invoke("123");
-            Click("EventXmlTab");
+            SelectTab("Advanced");
 
             Assert.That(
                 (string)
@@ -87,7 +195,7 @@ namespace Rebellion.Tests.ContentEditor.EventScript
             Choose("Target selector", "Add");
             Choose("Select planets");
             Field("As").onEndEdit.Invoke("planet");
-            Click("EventXmlTab");
+            SelectTab("Advanced");
 
             XElement scope = XElement.Parse(XmlInput.text).Element("ForEach");
             Assert.That(
@@ -127,7 +235,20 @@ namespace Rebellion.Tests.ContentEditor.EventScript
             ClickBlock("SendMessage");
             Assert.That(Field("Subject").gameObject.activeInHierarchy, Is.True);
 
-            Click("EventFlowTab");
+            Click("EventInspectorBack");
+
+            Assert.That(Editor.GetComponentInChildren<ContentEventCanvasViewport>(), Is.Not.Null);
+        }
+
+        [Test]
+        public void Show_WorkspaceIsNarrow_OpensAndClosesThePalette()
+        {
+            view.ZoomContent(0.75f);
+            OpenEvent();
+
+            Click("EventPaletteToggle");
+            Assert.That(PaletteItem("RollOutcome").isActiveAndEnabled, Is.True);
+            Click("EventPaletteBack");
 
             Assert.That(Editor.GetComponentInChildren<ContentEventCanvasViewport>(), Is.Not.Null);
         }
@@ -136,13 +257,13 @@ namespace Rebellion.Tests.ContentEditor.EventScript
         public void Show_MessageHasAnUnlistedSubjectId_DisplaysTheStoredIdInItsPicker()
         {
             OpenEvent();
-            Click("EventXmlTab");
+            SelectTab("Advanced");
             XElement xml = XElement.Parse(XmlInput.text);
             xml.Descendants("SendMessage")
                 .Single()
                 .SetAttributeValue("SubjectInstanceID", "CUSTOM_SUBJECT");
             XmlInput.text = xml.ToString();
-            Click("EventFlowTab");
+            SelectTab("General");
             ClickBlock("SendMessage");
 
             TMP_Dropdown picker = Editor
@@ -158,7 +279,7 @@ namespace Rebellion.Tests.ContentEditor.EventScript
             ContentPackEditorRecord original = OpenEvent();
             ClickBlock("SendMessage");
             Field("Subject").onEndEdit.Invoke("A new report");
-            Click("ApplyEvent");
+            Click("ApplyXml");
 
             ContentPackEditorRecord accepted = original.Catalog.Records.Single(record =>
                 record.ID == original.ID
@@ -176,7 +297,7 @@ namespace Rebellion.Tests.ContentEditor.EventScript
             OpenEvent();
             ClickBlock("SendMessage");
             Field("Body").onEndEdit.Invoke("First paragraph.\n\nSecond paragraph.");
-            Click("EventXmlTab");
+            SelectTab("Advanced");
 
             Assert.That(
                 (string)XElement.Parse(XmlInput.text).Descendants("Body").Single(),
@@ -188,11 +309,11 @@ namespace Rebellion.Tests.ContentEditor.EventScript
         public void Show_XmlEditThenCanvasView_DisplaysTheEditedField()
         {
             OpenEvent();
-            Click("EventXmlTab");
+            SelectTab("Advanced");
             XElement xml = XElement.Parse(XmlInput.text);
             xml.Descendants("Subject").Single().Value = "Updated from XML";
             XmlInput.text = xml.ToString();
-            Click("EventFlowTab");
+            SelectTab("General");
             ClickBlock("SendMessage");
 
             Assert.That(Field("Subject").text, Is.EqualTo("Updated from XML"));
@@ -238,17 +359,17 @@ namespace Rebellion.Tests.ContentEditor.EventScript
         public void Show_ElseSlotSelected_AddsTheBlockToTheFalseBranch()
         {
             OpenEvent();
-            Click("EventXmlTab");
+            SelectTab("Advanced");
             XElement xml = XElement.Parse(XmlInput.text);
             xml.Element("Actions")
                 .Add(new XElement("If", new XElement("Conditionals"), new XElement("Actions")));
             XmlInput.text = xml.ToString();
-            Click("EventFlowTab");
+            SelectTab("General");
             ClickBlock("If");
-            Choose("Else · If false");
+            Choose("Else · If false", "Add");
             Choose("Set node state");
 
-            Click("EventXmlTab");
+            SelectTab("Advanced");
             Assert.That(
                 XElement
                     .Parse(XmlInput.text)
@@ -264,7 +385,7 @@ namespace Rebellion.Tests.ContentEditor.EventScript
         public void Show_TriggerBinding_ListsArgumentsAllowedByItsSchemaAndResult()
         {
             OpenEvent();
-            Click("EventXmlTab");
+            SelectTab("Advanced");
             XElement xml = XElement.Parse(XmlInput.text);
             xml.Element("Schedule")
                 .ReplaceWith(
@@ -273,7 +394,8 @@ namespace Rebellion.Tests.ContentEditor.EventScript
                     )
                 );
             XmlInput.text = xml.ToString();
-            Click("EventFlowTab");
+            SelectTab("General");
+            ClickBlock("Activation");
             Choose("Unit arrives");
             Choose("Capture result argument");
 
@@ -297,42 +419,48 @@ namespace Rebellion.Tests.ContentEditor.EventScript
         }
 
         [Test]
-        public void OnDrag_ActivationCardDragged_StaysAtItsAuthoredPosition()
+        public void OnDrag_ActivationCardDragged_ChangesItsCanvasPosition()
         {
             OpenEvent();
             (Vector2 before, Vector2 after) = DragCard("Activation");
 
-            Assert.That(after, Is.EqualTo(before));
+            Assert.That(after, Is.Not.EqualTo(before));
         }
 
-        [Test]
-        public void OnDrag_SelectedCardDragged_MovesTheOtherSelectedCardByTheSameAmount()
+        [TestCase("SendMessage", "Any")]
+        [TestCase("SendMessage", "Activation")]
+        [TestCase("Activation", "SendMessage")]
+        public void OnDrag_SelectedCardDragged_MovesTheOtherSelectedCardByTheSameAmount(
+            string dragged,
+            string peer
+        )
         {
             OpenEvent();
             Editor
                 .GetComponentInChildren<ContentEventCanvasView>()
-                .SetSelection(Card("SendMessage").Node, Card("Any").Node);
-            Vector2 peerBefore = ((RectTransform)Card("Any").transform).anchoredPosition;
+                .SetSelection(Card(dragged).Node, Card(peer).Node);
+            Vector2 peerBefore = ((RectTransform)Card(peer).transform).anchoredPosition;
 
-            (Vector2 before, Vector2 after) = DragCard("SendMessage");
+            (Vector2 before, Vector2 after) = DragCard(dragged);
 
-            Vector2 peerAfter = ((RectTransform)Card("Any").transform).anchoredPosition;
+            Vector2 peerAfter = ((RectTransform)Card(peer).transform).anchoredPosition;
             Assert.That(
                 Vector2.Distance(peerAfter, peerBefore + (after - before)),
                 Is.LessThan(0.001f)
             );
         }
 
-        [Test]
-        public void Show_ReopeningAnEventAfterAGroupDrag_RestoresTheGroupPositions()
+        [TestCase("Any")]
+        [TestCase("Activation")]
+        public void Show_ReopeningAnEventAfterAGroupDrag_RestoresTheGroupPositions(string peer)
         {
             ContentPackEditorRecord record = OpenEvent();
             Editor
                 .GetComponentInChildren<ContentEventCanvasView>()
-                .SetSelection(Card("SendMessage").Node, Card("Any").Node);
+                .SetSelection(Card("SendMessage").Node, Card(peer).Node);
             DragCard("SendMessage");
             Vector2 message = ((RectTransform)Card("SendMessage").transform).anchoredPosition;
-            Vector2 condition = ((RectTransform)Card("Any").transform).anchoredPosition;
+            Vector2 peerPosition = ((RectTransform)Card(peer).transform).anchoredPosition;
 
             ReopenEvent(record);
 
@@ -340,10 +468,235 @@ namespace Rebellion.Tests.ContentEditor.EventScript
                 new[]
                 {
                     ((RectTransform)Card("SendMessage").transform).anchoredPosition,
-                    ((RectTransform)Card("Any").transform).anchoredPosition,
+                    ((RectTransform)Card(peer).transform).anchoredPosition,
                 },
-                Is.EqualTo(new[] { message, condition })
+                Is.EqualTo(new[] { message, peerPosition })
             );
+        }
+
+        [Test]
+        public void OnEndDrag_ConditionDraggedFromItsInspectorRow_ReordersTheDraft()
+        {
+            SortableRowView[] rows = OpenConditionGroup();
+            SortableRowView moved = rows.Last();
+            PointerEventData pointer = OnGrip(moved);
+
+            moved.OnBeginDrag(pointer);
+            pointer.position = RectCenter(rows[0].Rect) + Vector2.up * 4f;
+            moved.OnDrag(pointer);
+            moved.OnEndDrag(pointer);
+            SelectTab("Advanced");
+
+            XElement group = XElement.Parse(XmlInput.text).Descendants("Any").First();
+            Assert.That(
+                group.Elements().Select(element => element.Name.LocalName),
+                Is.EqualTo(new[] { "IsOnMission", "IsCaptured", "IsKilled", "IsInTransit" })
+            );
+        }
+
+        [Test]
+        public void OnEndDrag_ConditionDroppedOnItsSlotHeading_LeavesTheDraftOrderInPlace()
+        {
+            SortableRowView moved = OpenConditionGroup().Last();
+            ContentEventEditorRow heading = InspectorRows()
+                .Single(row => InspectorCaption(row) == "Conditions");
+            PointerEventData pointer = OnGrip(moved);
+
+            moved.OnBeginDrag(pointer);
+            pointer.position = RectCenter((RectTransform)heading.transform);
+            moved.OnDrag(pointer);
+            moved.OnEndDrag(pointer);
+            SelectTab("Advanced");
+
+            XElement group = XElement.Parse(XmlInput.text).Descendants("Any").First();
+            Assert.That(group.Elements().First().Name.LocalName, Is.EqualTo("IsCaptured"));
+        }
+
+        [TestCase("SetNodeState")]
+        [TestCase("IsKilled")]
+        public void Show_ChildBlockInspected_LeavesSiblingOrderInTheParent(string child)
+        {
+            OpenEvent();
+            Click("CanvasExpandAll");
+            ClickBlock(child);
+
+            Assert.That(Editor.GetComponentsInChildren<SortableRowView>(), Is.Empty);
+        }
+
+        [Test]
+        public void Show_EventDetailsInspected_DisplaysTheTopLevelActionOrder()
+        {
+            OpenEvent();
+
+            Assert.That(
+                Editor.GetComponentsInChildren<SortableRowView>().Select(row => row.ItemID),
+                Is.EqualTo(new[] { "SendMessage", "SetNodeState", "SetDisplayStatus" })
+            );
+        }
+
+        [Test]
+        public void OnClick_AddConditionCommand_OpensConditionChoices()
+        {
+            OpenConditionGroup();
+            Button add = InspectorRows()
+                .Single(row => InspectorCaption(row) == "Conditions")
+                .GetComponentsInChildren<Button>()
+                .Single(button =>
+                    button.GetComponentInChildren<TMP_Text>().text == "Add condition"
+                );
+
+            add.onClick.Invoke();
+
+            Assert.That(
+                Editor
+                    .GetComponentsInChildren<TMP_Text>()
+                    .Single(text => text.name == "InspectorTitle")
+                    .text,
+                Is.EqualTo("Add condition")
+            );
+        }
+
+        [Test]
+        public void OnClick_ConditionRowClicked_InspectsTheCondition()
+        {
+            SortableRowView row = OpenConditionGroup().Single(item => item.ItemID == "IsKilled");
+
+            row.onClick.Invoke();
+
+            Assert.That(
+                Editor.GetComponentInChildren<ContentEventCanvasView>().SelectedNodes,
+                Is.EqualTo(new[] { Card("IsKilled").Node })
+            );
+        }
+
+        [Test]
+        public void OnClick_BackFromConditionRow_ReturnsToItsGroup()
+        {
+            SortableRowView row = OpenConditionGroup().Single(item => item.ItemID == "IsKilled");
+            row.onClick.Invoke();
+
+            Click("EventInspectorBack");
+
+            Assert.That(
+                Editor.GetComponentInChildren<ContentEventCanvasView>().SelectedNodes,
+                Is.EqualTo(new[] { Card("Any").Node })
+            );
+        }
+
+        [Test]
+        public void Show_ChildInspectorCommands_PlacesBackOppositeRemove()
+        {
+            SortableRowView row = OpenConditionGroup().Single(item => item.ItemID == "IsKilled");
+            row.onClick.Invoke();
+            Button[] buttons = Editor.GetComponentsInChildren<Button>();
+
+            var back = (RectTransform)
+                buttons.Single(button => button.name == "EventInspectorBack").transform;
+            var remove = (RectTransform)
+                buttons.Single(button => button.name == "RemoveEventBlock").transform;
+
+            Assert.That(
+                new[] { back.anchorMin, remove.anchorMin },
+                Is.EqualTo(new[] { Vector2.up, Vector2.one })
+            );
+            Assert.That(back.anchoredPosition.y, Is.EqualTo(remove.anchoredPosition.y));
+        }
+
+        [Test]
+        public void OnClick_BackFromTwoNestedRows_RetracesTheOpenedGroups()
+        {
+            OpenEvent();
+            ClickBlock("Not");
+            Choose("Any of these conditions");
+            Editor
+                .GetComponentsInChildren<SortableRowView>()
+                .Single(row => row.ItemID == "IsKilled")
+                .onClick.Invoke();
+
+            Click("EventInspectorBack");
+            Click("EventInspectorBack");
+
+            Assert.That(
+                Editor.GetComponentInChildren<ContentEventCanvasView>().SelectedNodes,
+                Is.EqualTo(new[] { Card("Not").Node })
+            );
+        }
+
+        [Test]
+        public void OnClick_BackFromTopLevelAction_ReturnsToEventDetails()
+        {
+            ContentPackEditorRecord record = OpenEvent();
+            Editor
+                .GetComponentsInChildren<SortableRowView>()
+                .Single(row => row.ItemID == "SetNodeState")
+                .onClick.Invoke();
+
+            Click("EventInspectorBack");
+
+            Assert.That(Field("InstanceID").text, Is.EqualTo(record.ID));
+        }
+
+        [Test]
+        public void OnClick_BackFromScrolledConditionList_RestoresTheListPosition()
+        {
+            OpenEvent();
+            SelectTab("Advanced");
+            XElement source = XElement.Parse(XmlInput.text);
+            XElement conditions = source.Descendants("Any").First();
+            XElement condition = conditions.Element("IsCaptured");
+            conditions.AddFirst(Enumerable.Range(0, 25).Select(_ => new XElement(condition)));
+            XmlInput.text = source.ToString();
+            SelectTab("General");
+            ClickBlock("Any");
+            Canvas.ForceUpdateCanvases();
+            ScrollAreaView scroll = Editor
+                .GetComponentsInChildren<ScrollAreaLayout>()
+                .Single(layout => layout.name == "BlockFields")
+                .ScrollArea;
+            scroll.VerticalNormalizedPosition = 0.1f;
+            Editor
+                .GetComponentsInChildren<SortableRowView>()
+                .Single(row => row.ItemID == "IsOnMission")
+                .onClick.Invoke();
+
+            Click("EventInspectorBack");
+
+            Assert.That(scroll.VerticalNormalizedPosition, Is.EqualTo(0.1f).Within(0.001f));
+        }
+
+        [Test]
+        public void OnPointerEnter_HoveringAnInlineCondition_HighlightsTheMatchingCanvasCard()
+        {
+            SortableRowView[] rows = OpenConditionGroup(expandCanvas: true);
+            SortableRowView hovered = rows.Single(row => row.ItemID == "IsKilled");
+            Outline other = Card("IsCaptured").GetComponent<Outline>();
+            Color otherBorder = other.effectColor;
+
+            hovered.OnPointerEnter(new PointerEventData(EventSystem.current));
+
+            Color highlight = view.GetComponent<ContentEditorAppearance>()
+                .ColorFor(ContentEditorColorRole.Text);
+            Assert.That(
+                new[] { Card("IsKilled").GetComponent<Outline>().effectColor, other.effectColor },
+                Is.EqualTo(new[] { highlight, otherBorder })
+            );
+        }
+
+        [Test]
+        public void OnPointerExit_LeavingAnInlineCondition_RestoresTheCardSelectionOutline()
+        {
+            SortableRowView row = OpenConditionGroup(expandCanvas: true)
+                .Single(item => item.ItemID == "IsKilled");
+            ContentEventCard card = Card("IsKilled");
+            Editor.GetComponentInChildren<ContentEventCanvasView>().SetSelection(card.Node);
+            Outline outline = card.GetComponent<Outline>();
+            Color selected = outline.effectColor;
+            PointerEventData pointer = new(EventSystem.current);
+            row.OnPointerEnter(pointer);
+
+            row.OnPointerExit(pointer);
+
+            Assert.That(outline.effectColor, Is.EqualTo(selected));
         }
 
         [Test]
@@ -361,15 +714,195 @@ namespace Rebellion.Tests.ContentEditor.EventScript
         }
 
         [Test]
+        public void Arrange_ConnectedCardsMoved_RestoresFlowPositionsAfterReopening()
+        {
+            ContentPackEditorRecord record = OpenEvent();
+            (Vector2 message, _) = DragCard("SendMessage");
+            (Vector2 condition, _) = DragCard("Any");
+
+            Click("CanvasArrange");
+            ReopenEvent(record);
+
+            Assert.That(
+                new[]
+                {
+                    ((RectTransform)Card("SendMessage").transform).anchoredPosition,
+                    ((RectTransform)Card("Any").transform).anchoredPosition,
+                },
+                Is.EqualTo(new[] { message, condition })
+            );
+        }
+
+        [Test]
+        public void Arrange_UnconnectedCardsDroppedAtTheSamePoint_StacksThemBesideTheFlow()
+        {
+            OpenEvent();
+            DropBlock("RollOutcome");
+            DropBlock("SetEventVariable");
+
+            Click("CanvasArrange");
+
+            var activation = (RectTransform)Card("Activation").transform;
+            var first = (RectTransform)Card("RollOutcome").transform;
+            var second = (RectTransform)Card("SetEventVariable").transform;
+            Assert.That(
+                first.anchoredPosition.x + first.rect.width,
+                Is.LessThan(activation.anchoredPosition.x)
+            );
+            Assert.That(second.anchoredPosition.x, Is.EqualTo(first.anchoredPosition.x));
+            Assert.That(
+                second.anchoredPosition.y,
+                Is.LessThan(first.anchoredPosition.y - first.rect.height)
+            );
+        }
+
+        [Test]
+        public void Arrange_EventHasAnUnconnectedCard_PreservesDraftXml()
+        {
+            OpenEvent();
+            SelectTab("Advanced");
+            string original = XmlInput.text;
+            SelectTab("General");
+            DropBlock("RollOutcome");
+
+            Click("CanvasArrange");
+            SelectTab("Advanced");
+
+            Assert.That(XmlInput.text, Is.EqualTo(original));
+        }
+
+        [TestCase(KeyCode.Delete)]
+        [TestCase(KeyCode.Backspace)]
+        public void HandleKeyboardShortcut_DeletingOneCard_LeavesItsNeighborsInOrder(KeyCode key)
+        {
+            OpenEvent();
+            ClickBlock("SetNodeState");
+
+            Assert.That(PressDelete(key), Is.True);
+            Assert.That(PressDelete(key), Is.False);
+            SelectTab("Advanced");
+
+            Assert.That(
+                XElement
+                    .Parse(XmlInput.text)
+                    .Element("Actions")
+                    .Elements()
+                    .Select(node => node.Name.LocalName),
+                Is.EqualTo(new[] { "SendMessage", "SetDisplayStatus" })
+            );
+        }
+
+        [TestCase(KeyCode.Delete, false)]
+        [TestCase(KeyCode.Delete, true)]
+        [TestCase(KeyCode.Backspace, false)]
+        [TestCase(KeyCode.Backspace, true)]
+        public void HandleKeyboardShortcut_DeletingConnectedAndUnconnectedCards_RequiresConfirmation(
+            KeyCode key,
+            bool accept
+        )
+        {
+            OpenEvent();
+            DropBlock("RollOutcome");
+            Editor
+                .GetComponentInChildren<ContentEventCanvasView>()
+                .SetSelection(Card("SetNodeState").Node, Card("RollOutcome").Node);
+
+            Assert.That(PressDelete(key), Is.True);
+            ActionDialogView dialog = view.GetComponentInChildren<ActionDialogView>();
+            Assert.That(
+                dialog.GetComponentsInChildren<TMP_Text>().Select(label => label.text),
+                Does.Contain("Delete 2 blocks?")
+            );
+            Assert.That(Card("SetNodeState").Node.Parent, Is.Not.Null);
+            Assert.That(Card("RollOutcome").Node.Parent, Is.Null);
+            dialog
+                .GetComponentsInChildren<Button>()
+                .Single(button =>
+                    button.GetComponentInChildren<TMP_Text>().text == (accept ? "Delete" : "Cancel")
+                )
+                .onClick.Invoke();
+
+            string[] remaining = Editor
+                .GetComponentsInChildren<ContentEventCard>()
+                .Select(card => card.name)
+                .ToArray();
+            Assert.That(
+                remaining.Count(name =>
+                    name is "EventBlock-SetNodeState" or "EventBlock-RollOutcome"
+                ),
+                Is.EqualTo(accept ? 0 : 2)
+            );
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void HandleKeyboardShortcut_DeletingAGroup_CountsEachNestedBlockOnce(
+            bool selectChild
+        )
+        {
+            OpenEvent();
+            ClickBlock("Any");
+            if (selectChild)
+            {
+                Card("Any")
+                    .GetComponentsInChildren<Button>()
+                    .Single(button => button.name == "ToggleNestedBlocks")
+                    .onClick.Invoke();
+                Editor
+                    .GetComponentInChildren<ContentEventCanvasView>()
+                    .SetSelection(Card("Any").Node, Card("IsCaptured").Node);
+            }
+
+            Assert.That(PressDelete(), Is.True);
+
+            Assert.That(
+                view.GetComponentInChildren<ActionDialogView>()
+                    .GetComponentsInChildren<TMP_Text>()
+                    .Select(label => label.text),
+                Does.Contain("Delete 5 blocks?")
+            );
+        }
+
+        [Test]
+        public void HandleKeyboardShortcut_DeletingTheLastCondition_ConfirmsRemovalOfTheGate()
+        {
+            OpenEvent();
+            SelectTab("Advanced");
+            XElement xml = XElement.Parse(XmlInput.text);
+            xml.Descendants("Not").Remove();
+            XmlInput.text = xml.ToString();
+            SelectTab("General");
+            ClickBlock("IsActive");
+
+            Assert.That(PressDelete(), Is.True);
+
+            Assert.That(
+                view.GetComponentInChildren<ActionDialogView>()
+                    .GetComponentsInChildren<TMP_Text>()
+                    .Select(label => label.text),
+                Does.Contain("Delete 2 blocks?")
+            );
+        }
+
+        [Test]
+        public void HandleKeyboardShortcut_DeleteOnActivation_IgnoresTheShortcut()
+        {
+            OpenEvent();
+            ClickBlock("Activation");
+
+            Assert.That(PressDelete(), Is.False);
+        }
+
+        [Test]
         public void OnEndDrag_PaletteBlockDropped_LeavesTheEventDraftUnchanged()
         {
             OpenEvent();
-            Click("EventXmlTab");
+            SelectTab("Advanced");
             string original = XmlInput.text;
-            Click("EventFlowTab");
+            SelectTab("General");
 
             DropBlock("RollOutcome");
-            Click("EventXmlTab");
+            SelectTab("Advanced");
 
             Assert.That(XmlInput.text, Is.EqualTo(original));
         }
@@ -417,6 +950,161 @@ namespace Rebellion.Tests.ContentEditor.EventScript
         }
 
         [Test]
+        public void OnPointerClick_AttachedWireDroppedOnEmptyCanvas_DisconnectsTheCardInPlace()
+        {
+            OpenEvent();
+            var canvas = Editor.GetComponentInChildren<ContentEventCanvasView>();
+            XElement message = Card("SendMessage").Node;
+            XElement state = Card("SetNodeState").Node;
+            Vector2 messagePosition = canvas.PositionOf(message);
+            Vector2 statePosition = canvas.PositionOf(state);
+
+            StartWire("SendMessage");
+            ClickWireBackground();
+
+            XElement parkedMessage = Card("SendMessage").Node;
+            Assert.That(parkedMessage.Parent, Is.Null);
+            Assert.That(canvas.PositionOf(parkedMessage), Is.EqualTo(messagePosition));
+            Assert.That(canvas.PositionOf(state), Is.EqualTo(statePosition));
+        }
+
+        [Test]
+        public void OnPointerClick_AttachedActionRewired_MovesItsOriginalXml()
+        {
+            OpenEvent();
+            string message = Card("SendMessage").Node.ToString(SaveOptions.DisableFormatting);
+
+            StartWire("SendMessage");
+            ClickWireTarget("SetNodeState");
+            SelectTab("Advanced");
+
+            XElement[] actions = XElement
+                .Parse(XmlInput.text)
+                .Element("Actions")
+                .Elements()
+                .ToArray();
+            Assert.That(
+                actions.Select(node => node.Name.LocalName),
+                Is.EqualTo(new[] { "SetNodeState", "SendMessage", "SetDisplayStatus" })
+            );
+            Assert.That(actions[1].ToString(SaveOptions.DisableFormatting), Is.EqualTo(message));
+        }
+
+        [Test]
+        public void OnPointerClick_DisconnectedNestedBlock_ReconnectsToItsOriginalSlot()
+        {
+            OpenEvent();
+            Card("SendMessage")
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.name == "ToggleNestedBlocks")
+                .onClick.Invoke();
+            string image = Card("BackgroundImage").Node.ToString(SaveOptions.DisableFormatting);
+            StartWire("BackgroundImage");
+            ClickWireBackground();
+
+            StartWire("BackgroundImage");
+            ClickWireTarget("SendMessage");
+            SelectTab("Advanced");
+
+            Assert.That(
+                XElement
+                    .Parse(XmlInput.text)
+                    .Descendants("BackgroundImage")
+                    .Single()
+                    .ToString(SaveOptions.DisableFormatting),
+                Is.EqualTo(image)
+            );
+        }
+
+        [Test]
+        public void TryCancel_AttachedWireHeld_RestoresTheOriginalConnection()
+        {
+            OpenEvent();
+            XElement action = Card("SetNodeState").Node;
+            XElement parent = action.Parent;
+            StartWire("SetNodeState");
+
+            Assert.That(PressDelete(KeyCode.Backspace), Is.False);
+            Assert.That(view.TryCancel(), Is.True);
+
+            Assert.That(WireSurface().activeSelf, Is.False);
+            Assert.That(action.Parent, Is.SameAs(parent));
+            Assert.That(view.CanUndoText, Is.False);
+        }
+
+        [Test]
+        public void UndoText_DisconnectedAction_RestoresOnlyTheAttachedCard()
+        {
+            OpenEvent();
+            StartWire("SetNodeState");
+            ClickWireBackground();
+
+            Assert.That(view.UndoText(), Is.True);
+
+            Assert.That(Card("SetNodeState").Node.Parent?.Name.LocalName, Is.EqualTo("Actions"));
+            Assert.That(view.FindUnconnectedEvent(), Is.Null);
+        }
+
+        [Test]
+        public void DiscardEvent_DisconnectedAction_RestoresOnlyTheAttachedCard()
+        {
+            OpenEvent();
+            StartWire("SetNodeState");
+            ClickWireBackground();
+            Click("DiscardXml");
+
+            view.GetComponentInChildren<ActionDialogView>()
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.GetComponentInChildren<TMP_Text>().text == "Discard")
+                .onClick.Invoke();
+
+            Assert.That(Card("SetNodeState").Node.Parent?.Name.LocalName, Is.EqualTo("Actions"));
+            Assert.That(view.FindUnconnectedEvent(), Is.Null);
+        }
+
+        [Test]
+        public void ApplyEvent_UnconnectedCard_LinksToTheCardAndRejectsTheDraft()
+        {
+            ContentPackEditorRecord record = OpenEvent();
+            StartWire("SetNodeState");
+            ClickWireBackground();
+            SelectTab("Advanced");
+
+            Click("ApplyXml");
+            OpenConnectionErrorLink();
+
+            Assert.That(Tab("General").transform.Find("Selection").gameObject.activeSelf, Is.True);
+            Assert.That(
+                record
+                    .Catalog.Records.Single(item => item.Key == record.Key)
+                    .Element.Descendants("SetNodeState"),
+                Is.Not.Empty
+            );
+            Assert.That(
+                Editor.GetComponentInChildren<ContentEventCanvasView>().SelectedNodes,
+                Is.EqualTo(new[] { Card("SetNodeState").Node })
+            );
+        }
+
+        [Test]
+        public void FindUnconnectedEvent_CardInAnotherEvent_LinksToItsCanvas()
+        {
+            ContentPackEditorRecord record = OpenEvent();
+            DropBlock("RollOutcome");
+            SelectRecord(record.Catalog.Records.First(other => other.Key != record.Key));
+
+            ContentEditorValidationIssue issue = view.FindUnconnectedEvent();
+            Assert.That(issue.BlocksSave, Is.True);
+            view.RenderValidationIssue(issue);
+            OpenConnectionErrorLink();
+
+            Assert.That(
+                Editor.GetComponentInChildren<ContentEventCanvasView>().SelectedNodes,
+                Is.EqualTo(new[] { Card("RollOutcome").Node })
+            );
+        }
+
+        [Test]
         public void OnPointerClick_WireConnectedToAnAction_InsertsAfterThatAction()
         {
             OpenEvent();
@@ -424,7 +1112,7 @@ namespace Rebellion.Tests.ContentEditor.EventScript
 
             StartWire("RollOutcome");
             ClickWireTarget("SendMessage");
-            Click("EventXmlTab");
+            SelectTab("Advanced");
 
             XElement actions = XElement.Parse(XmlInput.text).Element("Actions");
             Assert.That(
@@ -437,18 +1125,18 @@ namespace Rebellion.Tests.ContentEditor.EventScript
         public void OnPointerClick_WireConnectedToIf_AttachesToTheChosenBranch()
         {
             OpenEvent();
-            Click("EventXmlTab");
+            SelectTab("Advanced");
             XElement xml = XElement.Parse(XmlInput.text);
             xml.Element("Actions")
                 .Add(new XElement("If", new XElement("Conditionals"), new XElement("Actions")));
             XmlInput.text = xml.ToString();
-            Click("EventFlowTab");
+            SelectTab("General");
             DropBlock("RollOutcome");
 
             StartWire("RollOutcome");
             ClickWireTarget("If");
             Choose("Else · If false");
-            Click("EventXmlTab");
+            SelectTab("Advanced");
 
             Assert.That(
                 XElement
@@ -486,6 +1174,204 @@ namespace Rebellion.Tests.ContentEditor.EventScript
         }
 
         [Test]
+        public void Show_UnconnectedSocket_DisplaysAnOpenCenter()
+        {
+            OpenEvent();
+            DropBlock("RollOutcome");
+
+            Assert.That(
+                ConnectionSocket("RollOutcome")
+                    .GetComponentsInChildren<Image>()
+                    .Any(image => image.name == "OpenSocketCenter"),
+                Is.True
+            );
+            Assert.That(
+                ConnectionSocket("SendMessage")
+                    .GetComponentsInChildren<Image>()
+                    .Any(image => image.name == "OpenSocketCenter"),
+                Is.False
+            );
+        }
+
+        [TestCase("Activation", "Conditionals")]
+        [TestCase("SendMessage", "SetNodeState")]
+        public void Show_SequenceWire_ShowsSocketsAtBothCardEdges(string from, string to)
+        {
+            OpenEvent();
+            var source = (RectTransform)Card(from).transform;
+            var destination = (RectTransform)Card(to).transform;
+            Image output = source
+                .GetComponentsInChildren<Image>()
+                .Single(image => image.name == "BottomOutputSocket");
+            Button input = ConnectionSocket(to);
+            Vector2 sourcePoint = source.InverseTransformPoint(output.transform.position);
+            Vector2 destinationPoint = destination.InverseTransformPoint(input.transform.position);
+
+            Assert.That(
+                Vector2.Distance(sourcePoint, new Vector2(source.rect.center.x, source.rect.yMin)),
+                Is.LessThan(0.01f)
+            );
+            Assert.That(
+                Vector2.Distance(
+                    destinationPoint,
+                    new Vector2(destination.rect.center.x, destination.rect.yMax)
+                ),
+                Is.LessThan(0.01f)
+            );
+        }
+
+        [Test]
+        public void TryCancel_PickedUpWire_RestoresItsOutputSocket()
+        {
+            OpenEvent();
+            Image output = Card("SendMessage")
+                .GetComponentsInChildren<Image>()
+                .Single(image => image.name == "BottomOutputSocket");
+
+            StartWire("SetNodeState");
+            Assert.That(output.gameObject.activeSelf, Is.False);
+            view.TryCancel();
+
+            Assert.That(output.gameObject.activeSelf, Is.True);
+        }
+
+        [TestCase("SendMessage", "ConnectionSocket")]
+        [TestCase("SendMessage", "BottomOutputSocket")]
+        [TestCase("Conditionals", "ConnectionSocket")]
+        [TestCase("Conditionals", "RightOutputSocket")]
+        public void StartConnection_ClickingAVisibleSocket_ShowsAnArrowImmediately(
+            string block,
+            string socket
+        )
+        {
+            OpenEvent();
+            Button button = ConnectionSocket(block, socket);
+            Assert.That(button.isActiveAndEnabled && button.interactable, Is.True);
+
+            button.onClick.Invoke();
+
+            ContentEventConnector preview = WireSurface()
+                .GetComponentInChildren<ContentEventConnector>();
+            Mesh mesh = null;
+            try
+            {
+                preview.Rebuild(CanvasUpdate.PreRender);
+                mesh = preview.canvasRenderer.GetMesh();
+                Assert.That(mesh.vertexCount, Is.GreaterThan(0));
+            }
+            finally
+            {
+                if (mesh != null)
+                    Object.DestroyImmediate(mesh);
+            }
+        }
+
+        [Test]
+        public void OnPointerClick_SequenceOutputConnectedToUnconnectedCard_InsertsItAfterTheSource()
+        {
+            OpenEvent();
+            DropBlock("RollOutcome");
+
+            ConnectionSocket("SendMessage", "BottomOutputSocket").onClick.Invoke();
+            ClickWireTarget("RollOutcome");
+            SelectTab("Advanced");
+
+            XElement actions = XElement.Parse(XmlInput.text).Element("Actions");
+            Assert.That(
+                actions.Element("SendMessage").ElementsAfterSelf().First().Name.LocalName,
+                Is.EqualTo("RollOutcome")
+            );
+        }
+
+        [Test]
+        public void OnPointerClick_BranchOutputConnectedToUnconnectedCard_OffersItsChildSlots()
+        {
+            OpenEvent();
+            SelectTab("Advanced");
+            XElement xml = XElement.Parse(XmlInput.text);
+            XElement actions = xml.Element("Actions");
+            actions.Add(
+                new XElement(
+                    "If",
+                    new XElement("Conditionals"),
+                    new XElement("Actions", new XElement(actions.Element("SetNodeState")))
+                )
+            );
+            XmlInput.text = xml.ToString();
+            SelectTab("General");
+            DropBlock("RollOutcome");
+
+            ConnectionSocket("If", "RightOutputSocket").onClick.Invoke();
+            ClickWireTarget("RollOutcome");
+            Choose("Else · If false");
+            SelectTab("Advanced");
+
+            Assert.That(
+                XElement
+                    .Parse(XmlInput.text)
+                    .Descendants("If")
+                    .Single()
+                    .Element("Else")
+                    ?.Element("RollOutcome"),
+                Is.Not.Null
+            );
+        }
+
+        [Test]
+        public void OnPointerClick_DisconnectedEventConditions_ReconnectsAtTheRootSlot()
+        {
+            OpenEvent();
+            XElement conditions = Card("Conditionals").Node;
+
+            StartWire("Conditionals");
+            ClickWireBackground();
+            Assert.That(Card("Conditionals").Node.Parent, Is.Null);
+            ConnectionSocket("Activation", "BottomOutputSocket").onClick.Invoke();
+            ClickWireTarget("Conditionals");
+            SelectTab("Advanced");
+
+            Assert.That(
+                XNode.DeepEquals(XElement.Parse(XmlInput.text).Element("Conditionals"), conditions),
+                Is.True
+            );
+        }
+
+        [Test]
+        public void OnPointerMove_PickedUpInput_ArrowPointsIntoItsSocket()
+        {
+            OpenEvent();
+            StartWire("SetNodeState");
+            PointerEventData pointer = WirePointer("SendMessage");
+            Editor.GetComponentInChildren<ContentEventCanvasView>().OnPointerMove(pointer);
+            ContentEventConnector preview = WireSurface()
+                .GetComponentInChildren<ContentEventConnector>();
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(
+                preview.rectTransform,
+                pointer.position,
+                pointer.enterEventCamera,
+                out Vector2 freeEnd
+            );
+            Vector2 input = preview.rectTransform.InverseTransformPoint(
+                Card("SetNodeState").ConnectionPoint
+            );
+            Mesh mesh = null;
+            try
+            {
+                preview.Rebuild(CanvasUpdate.PreRender);
+                mesh = preview.canvasRenderer.GetMesh();
+                Vector3[] vertices = mesh.vertices;
+                Vector2 arrow = vertices[^3] - (vertices[^2] + vertices[^1]) * 0.5f;
+
+                Assert.That(Vector2.Dot(arrow, input - freeEnd), Is.GreaterThan(0));
+            }
+            finally
+            {
+                if (mesh != null)
+                    Object.DestroyImmediate(mesh);
+            }
+        }
+
+        [Test]
         public void OnPointerClick_IncompatibleCardClicked_KeepsTheWireActive()
         {
             OpenEvent();
@@ -509,17 +1395,81 @@ namespace Rebellion.Tests.ContentEditor.EventScript
             Assert.That(WireSurface().activeInHierarchy, Is.False);
         }
 
+        /// <summary>
+        /// Delivers a deletion shortcut through the workspace.
+        /// </summary>
+        /// <param name="key">The key pressed.</param>
+        /// <returns>Whether the workspace handled the shortcut.</returns>
+        private bool PressDelete(KeyCode key = KeyCode.Delete) =>
+            view.HandleKeyboardShortcut(new Event { type = EventType.KeyDown, keyCode = key });
+
+        /// <summary>
+        /// Selects another event before returning to the requested event.
+        /// </summary>
+        /// <param name="record">The event to reopen.</param>
         private void ReopenEvent(ContentPackEditorRecord record)
         {
             SelectRecord(record.Catalog.Records.First(other => other.Key != record.Key));
-            SelectRecord(record);
+            SelectRecord(record.Catalog.Records.Single(other => other.Key == record.Key));
         }
 
+        /// <summary>
+        /// Finds a visible canvas card by its element name.
+        /// </summary>
+        /// <param name="name">The name used to identify the card.</param>
+        /// <returns>The matching canvas card.</returns>
         private ContentEventCard Card(string name) =>
             Editor
                 .GetComponentsInChildren<ContentEventCard>()
                 .Single(card => card.name == "EventBlock-" + name);
 
+        /// <summary>
+        /// Opens the event's normal inspector for a nested condition group.
+        /// </summary>
+        /// <param name="expandCanvas">Whether to show the child cards for hover checks.</param>
+        /// <returns>The inspector rows from top to bottom.</returns>
+        private SortableRowView[] OpenConditionGroup(bool expandCanvas = false)
+        {
+            OpenEvent();
+            if (expandCanvas)
+                Click("CanvasExpandAll");
+            ClickBlock("Any");
+            Canvas.ForceUpdateCanvases();
+            return Editor
+                .GetComponentsInChildren<SortableRowView>()
+                .OrderByDescending(row => row.Rect.anchoredPosition.y)
+                .ToArray();
+        }
+
+        /// <summary>
+        /// Creates a pointer at the row's drag grip.
+        /// </summary>
+        /// <param name="row">The inline row to pick up.</param>
+        /// <returns>The starting pointer for a drag.</returns>
+        private static PointerEventData OnGrip(SortableRowView row)
+        {
+            Vector2 start = RectCenter(row.Grip.rectTransform);
+            return new PointerEventData(EventSystem.current)
+            {
+                button = PointerEventData.InputButton.Left,
+                position = start,
+                pressPosition = start,
+                pointerPressRaycast = new RaycastResult { gameObject = row.Grip.gameObject },
+            };
+        }
+
+        /// <summary>
+        /// Finds the center of an interactive rectangle in screen coordinates.
+        /// </summary>
+        /// <param name="rect">The rectangle receiving the pointer.</param>
+        /// <returns>The location for the pointer event.</returns>
+        private static Vector2 RectCenter(RectTransform rect) =>
+            RectTransformUtility.WorldToScreenPoint(null, rect.TransformPoint(rect.rect.center));
+
+        /// <summary>
+        /// Drops a palette item onto the canvas as an unconnected card.
+        /// </summary>
+        /// <param name="name">The dropped block's element name.</param>
         private void DropBlock(string name)
         {
             ContentEventPaletteButton item = PaletteItem(name);
@@ -528,11 +1478,20 @@ namespace Rebellion.Tests.ContentEditor.EventScript
             item.OnEndDrag(pointer);
         }
 
+        /// <summary>
+        /// Finds the visible palette entry for a block.
+        /// </summary>
+        /// <param name="name">The entry's element name.</param>
+        /// <returns>The matching palette entry.</returns>
         private ContentEventPaletteButton PaletteItem(string name) =>
             Editor
                 .GetComponentsInChildren<ContentEventPaletteButton>()
                 .Single(button => button.name == "Palette-" + name);
 
+        /// <summary>
+        /// Creates the pointer event used to drop a block inside the canvas.
+        /// </summary>
+        /// <returns>A left-button pointer near the lower-right edge.</returns>
         private PointerEventData PalettePointer()
         {
             RectTransform viewport = (RectTransform)
@@ -549,23 +1508,77 @@ namespace Rebellion.Tests.ContentEditor.EventScript
             };
         }
 
-        private void StartWire(string source) =>
-            Card(source)
-                .GetComponentsInChildren<Button>()
-                .Single(button => button.name == "ConnectionSocket")
-                .onClick.Invoke();
+        /// <summary>
+        /// Finds a visible connection socket on a card.
+        /// </summary>
+        /// <param name="block">The card's element name.</param>
+        /// <param name="socket">The authored socket name.</param>
+        /// <returns>The matching socket button.</returns>
+        private Button ConnectionSocket(string block, string socket = "ConnectionSocket") =>
+            Card(block).GetComponentsInChildren<Button>().Single(button => button.name == socket);
 
+        /// <summary>
+        /// Picks up a card's incoming wire through its socket.
+        /// </summary>
+        /// <param name="source">The source card's element name.</param>
+        private void StartWire(string source) => ConnectionSocket(source).onClick.Invoke();
+
+        /// <summary>
+        /// Clicks a card while holding a wire.
+        /// </summary>
+        /// <param name="target">The target card's element name.</param>
         private void ClickWireTarget(string target) =>
             Editor
                 .GetComponentInChildren<ContentEventCanvasView>()
                 .OnPointerClick(WirePointer(target));
 
+        /// <summary>
+        /// Clicks empty canvas space while holding a wire.
+        /// </summary>
+        private void ClickWireBackground()
+        {
+            var viewport = (RectTransform)
+                Editor.GetComponentInChildren<ContentEventCanvasViewport>().transform;
+            Editor
+                .GetComponentInChildren<ContentEventCanvasView>()
+                .OnPointerClick(
+                    new PointerEventData(EventSystem.current)
+                    {
+                        button = PointerEventData.InputButton.Left,
+                        position = RectTransformUtility.WorldToScreenPoint(
+                            null,
+                            viewport.TransformPoint(
+                                new Vector2(viewport.rect.xMin + 4f, viewport.rect.yMax - 4f)
+                            )
+                        ),
+                        pointerCurrentRaycast = new RaycastResult { gameObject = WireSurface() },
+                    }
+                );
+        }
+
+        /// <summary>
+        /// Opens the canvas link from an unconnected-card validation error.
+        /// </summary>
+        private void OpenConnectionErrorLink() =>
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "OpenInvalidField")
+                .onClick.Invoke();
+
+        /// <summary>
+        /// Locates the overlay that receives wire clicks.
+        /// </summary>
+        /// <returns>The surface that owns the wire preview and pointer input.</returns>
         private GameObject WireSurface() =>
             Editor
                 .GetComponentsInChildren<Image>(true)
                 .Single(image => image.name == "ConnectionSurface")
                 .gameObject;
 
+        /// <summary>
+        /// Creates a wire pointer event at the center of a target card.
+        /// </summary>
+        /// <param name="target">The target card's element name.</param>
+        /// <returns>The pointer with the wire overlay as its raycast hit.</returns>
         private PointerEventData WirePointer(string target)
         {
             RectTransform card = (RectTransform)Card(target).transform;
@@ -666,6 +1679,7 @@ namespace Rebellion.Tests.ContentEditor.EventScript
         /// <param name="caption">The visible activation type.</param>
         private void SelectActivation(string caption)
         {
+            ClickBlock("Activation");
             TMP_Dropdown dropdown = Editor
                 .GetComponentsInChildren<TMP_Dropdown>()
                 .Single(control => control.name == "EventActivationType");
@@ -675,14 +1689,31 @@ namespace Rebellion.Tests.ContentEditor.EventScript
         }
 
         /// <summary>
-        /// Invokes a visible event toolbar command.
+        /// Invokes a visible authoring command.
         /// </summary>
         /// <param name="name">The authored button name.</param>
         private void Click(string name) =>
-            Editor
-                .GetComponentsInChildren<Button>()
+            view.GetComponentsInChildren<Button>()
                 .Single(button => button.name == name)
                 .onClick.Invoke();
+
+        /// <summary>
+        /// Finds a visible shared inspector tab by its caption.
+        /// </summary>
+        /// <param name="caption">The tab label.</param>
+        /// <returns>The matching tab button.</returns>
+        private Button Tab(string caption) =>
+            view.GetComponentsInChildren<Button>()
+                .Single(button =>
+                    button.transform.parent.name == "InspectorTabs"
+                    && button.GetComponentInChildren<TMP_Text>().text == caption
+                );
+
+        /// <summary>
+        /// Opens a shared inspector tab through its button.
+        /// </summary>
+        /// <param name="caption">The tab label.</param>
+        private void SelectTab(string caption) => Tab(caption).onClick.Invoke();
 
         /// <summary>
         /// Selects an event block through its canvas card.

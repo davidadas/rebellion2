@@ -24,6 +24,8 @@ public sealed class ContentEventConnector : MaskableGraphic
         public Vector2 From;
         public Vector2 To;
         internal Kind Kind;
+        internal Vector2 InputNormal;
+        internal Vector2 OutputNormal;
     }
 
     private readonly List<Link> _links = new List<Link>();
@@ -79,6 +81,16 @@ public sealed class ContentEventConnector : MaskableGraphic
                     );
             Vector2 c1 = link.From + handle;
             Vector2 c2 = link.To - handle;
+            if (link.InputNormal != Vector2.zero)
+            {
+                c1 = link.From + difference * 0.3f;
+                c2 = link.To + link.InputNormal * (difference.magnitude * 0.4f);
+            }
+            else if (link.OutputNormal != Vector2.zero)
+            {
+                c1 = link.From + link.OutputNormal * (difference.magnitude * 0.4f);
+                c2 = link.To - difference * 0.3f;
+            }
             bool member = link.Kind == Kind.Member;
             Color tint = member ? new Color(color.r, color.g, color.b, color.a * 0.65f) : color;
 
@@ -110,12 +122,11 @@ public sealed class ContentEventConnector : MaskableGraphic
 
             if (!member)
             {
-                Vector2 tipDirection = (
-                    link.To - Bezier(link.From, c1, c2, link.To, 0.92f)
-                ).normalized;
+                Vector2 tip = Bezier(link.From, c1, c2, link.To, 0.67f);
+                Vector2 tipDirection = (tip - Bezier(link.From, c1, c2, link.To, 0.6f)).normalized;
                 AddArrow(
                     vertexHelper,
-                    link.To,
+                    tip,
                     tipDirection,
                     new Vector2(-tipDirection.y, tipDirection.x)
                 );
@@ -166,7 +177,7 @@ public sealed class ContentEventConnector : MaskableGraphic
     }
 
     /// <summary>
-    /// Appends a triangular arrowhead at a link's destination.
+    /// Appends a triangular arrowhead along a link before it reaches the socket.
     /// </summary>
     /// <param name="vertexHelper">The mesh builder.</param>
     /// <param name="point">The arrow tip position.</param>

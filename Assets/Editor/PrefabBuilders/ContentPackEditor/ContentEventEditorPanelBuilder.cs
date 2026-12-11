@@ -5,12 +5,12 @@ using UnityEngine.UI;
 using static ContentEditorControlBuilder;
 
 /// <summary>
-/// Builds the event canvas, its palette and inspector, and the shared draft toolbar.
+/// Builds the event canvas, block palette, and contextual inspector.
 /// </summary>
 internal static class ContentEventEditorPanelBuilder
 {
     /// <summary>
-    /// Authors the event workspace beneath the normal record header.
+    /// Authors the event workspace beneath the shared inspector tabs.
     /// </summary>
     /// <param name="editor">The workbench's record area.</param>
     /// <param name="xmlView">The shared raw draft editor.</param>
@@ -18,16 +18,15 @@ internal static class ContentEventEditorPanelBuilder
     internal static ContentEventEditorView Build(RectTransform editor, ContentEditorXmlView xmlView)
     {
         RectTransform root = Layer("EventEditor", editor);
-        Stretch(root, 0, 80);
+        Stretch(root);
         ContentEventEditorView view = root.gameObject.AddComponent<ContentEventEditorView>();
         Assign(view, "xml", xmlView);
-        BuildToolbar(root, view);
 
         RectTransform flow = Layer("EventWorkspace", root);
-        Stretch(flow, 0, 54, 0, 10);
+        Stretch(flow, 0, 0, 0, ContentEditorXmlView.DraftFooterHeight);
         Assign(view, "flow", flow);
 
-        Assign(view, "canvas", BuildCanvas(flow));
+        Assign(view, "canvas", BuildCanvas(flow, view));
         BuildPalette(flow, view);
 
         RectTransform drawer = Layer("BlockDetails", flow);
@@ -51,48 +50,15 @@ internal static class ContentEventEditorPanelBuilder
     }
 
     /// <summary>
-    /// Places view switches and draft commands above both editing surfaces.
-    /// </summary>
-    /// <param name="root">The event workspace.</param>
-    /// <param name="view">The view receiving the controls.</param>
-    private static void BuildToolbar(RectTransform root, ContentEventEditorView view)
-    {
-        Image toolbar = Surface("EventToolbar", root, ContentEditorColorRole.Panel);
-        Top(toolbar.rectTransform, 0, 42);
-        Assign(view, "toolbar", toolbar.rectTransform);
-        Button flow = PlainButton("EventFlowTab", toolbar.transform, "Canvas");
-        Rect((RectTransform)flow.transform, 6, 4, 68, 34);
-        Assign(view, "activeFlowTab", TabUnderline(flow));
-        Button xml = PlainButton("EventXmlTab", toolbar.transform, "XML");
-        Rect((RectTransform)xml.transform, 77, 4, 65, 34);
-        Assign(view, "activeXmlTab", TabUnderline(xml));
-        Button settings = Button("EventSettings", toolbar.transform, "Event settings");
-        Rect((RectTransform)settings.transform, 150, 5, 125, 32);
-        Button palette = PlainButton("EventPaletteToggle", toolbar.transform, "Blocks");
-        Rect((RectTransform)palette.transform, 280, 4, 70, 34);
-        Button apply = Button("ApplyEvent", toolbar.transform, "Apply event");
-        UILayout.SetTopRightRect((RectTransform)apply.transform, 6, 5, 118, 32);
-        Button discard = PlainButton("DiscardEvent", toolbar.transform, "Discard");
-        UILayout.SetTopRightRect((RectTransform)discard.transform, 132, 4, 92, 34);
-        TextMeshProUGUI status = Label("EventDraftState", toolbar.transform, "", 14);
-        UILayout.SetTopRightRect(status.rectTransform, 230, 4, 165, 34);
-        status.alignment = TextAlignmentOptions.MidlineRight;
-        BindColor(status, ContentEditorColorRole.Accent);
-        Assign(view, "flowButton", flow);
-        Assign(view, "xmlButton", xml);
-        Assign(view, "settingsButton", settings);
-        Assign(view, "paletteButton", palette);
-        Assign(view, "applyButton", apply);
-        Assign(view, "discardButton", discard);
-        Assign(view, "draftStatus", status);
-    }
-
-    /// <summary>
-    /// Builds the clipped canvas surface, graph layer, and zoom controls.
+    /// Builds the clipped canvas surface, graph layer, and canvas controls.
     /// </summary>
     /// <param name="parent">The event workspace.</param>
+    /// <param name="view">The event editor receiving the canvas commands.</param>
     /// <returns>The interactive event canvas.</returns>
-    private static ContentEventCanvasView BuildCanvas(RectTransform parent)
+    private static ContentEventCanvasView BuildCanvas(
+        RectTransform parent,
+        ContentEventEditorView view
+    )
     {
         Image background = Surface("EventCanvas", parent, ContentEditorColorRole.Background);
         RectTransform rect = background.rectTransform;
@@ -115,7 +81,7 @@ internal static class ContentEventEditorPanelBuilder
         Rect(connections, 0, 0, 0, 0);
         ContentEventConnector connector =
             connections.gameObject.AddComponent<ContentEventConnector>();
-        connector.color = new Color32(137, 145, 165, 255);
+        BindColor(connector, ContentEditorColorRole.Muted);
         connector.raycastTarget = false;
 
         Image marquee = Surface("CardSelectionBox", content, ContentEditorColorRole.TextSelection);
@@ -136,7 +102,7 @@ internal static class ContentEventEditorPanelBuilder
         TextMeshProUGUI notice = Label("CanvasNotice", rect, "", 15, muted: true);
         Top(notice.rectTransform, 12, 32, 18, 18);
         notice.raycastTarget = false;
-        BuildCanvasZoom(rect, viewport);
+        BuildCanvasControls(rect, viewport, view);
         Assign(viewport, "content", content);
         Assign(canvas, "viewport", viewport);
         Assign(canvas, "content", content);
@@ -150,16 +116,21 @@ internal static class ContentEventEditorPanelBuilder
     }
 
     /// <summary>
-    /// Places zoom and fitting commands over the bottom of the canvas.
+    /// Places viewport commands and access to the compact palette and inspector.
     /// </summary>
     /// <param name="parent">The canvas surface.</param>
     /// <param name="viewport">The pan and zoom controller.</param>
-    private static void BuildCanvasZoom(RectTransform parent, ContentEventCanvasViewport viewport)
+    /// <param name="view">The event editor receiving the card commands.</param>
+    private static void BuildCanvasControls(
+        RectTransform parent,
+        ContentEventCanvasViewport viewport,
+        ContentEventEditorView view
+    )
     {
         RectTransform zoom = Layer("CanvasZoom", parent);
         zoom.anchorMin = zoom.anchorMax = zoom.pivot = Vector2.zero;
         zoom.anchoredPosition = new Vector2(12, 12);
-        zoom.sizeDelta = new Vector2(124, 34);
+        zoom.sizeDelta = new Vector2(211, 34);
         Image background = Surface("Background", zoom, ContentEditorColorRole.Panel);
         Stretch(background.rectTransform);
         Button minus = Button("CanvasZoomOut", zoom, "-");
@@ -168,9 +139,33 @@ internal static class ContentEventEditorPanelBuilder
         Rect((RectTransform)plus.transform, 38, 3, 31, 28);
         Button fit = Button("CanvasFit", zoom, "Fit");
         Rect((RectTransform)fit.transform, 73, 3, 48, 28);
+        Button arrange = Button("CanvasArrange", zoom, "Arrange");
+        Rect((RectTransform)arrange.transform, 125, 3, 83, 28);
         Assign(viewport, "zoomInButton", plus);
         Assign(viewport, "zoomOutButton", minus);
         Assign(viewport, "fitButton", fit);
+        Assign(view, "arrangeButton", arrange);
+
+        RectTransform branches = Layer("CanvasBranches", zoom);
+        branches.anchorMin = branches.anchorMax = branches.pivot = Vector2.zero;
+        branches.anchoredPosition = new Vector2(zoom.rect.width + 6f, 0f);
+        branches.sizeDelta = new Vector2(206, 34);
+        Image branchBackground = Surface("Background", branches, ContentEditorColorRole.Panel);
+        Stretch(branchBackground.rectTransform);
+        Button expand = Button("CanvasExpandAll", branches, "Expand all");
+        Rect((RectTransform)expand.transform, 3, 3, 94, 28);
+        Button collapse = Button("CanvasCollapseAll", branches, "Collapse all");
+        Rect((RectTransform)collapse.transform, 101, 3, 102, 28);
+        Assign(view, "branchControls", branches);
+        Assign(view, "expandBranchesButton", expand);
+        Assign(view, "collapseBranchesButton", collapse);
+
+        Button palette = Button("EventPaletteToggle", parent, "Blocks");
+        UILayout.SetTopRightRect((RectTransform)palette.transform, 12, 10, 78, 32);
+        Button details = PlainButton("EventDetails", parent, "Event details");
+        UILayout.SetTopRightRect((RectTransform)details.transform, 96, 10, 112, 32);
+        Assign(view, "paletteButton", palette);
+        Assign(view, "detailsButton", details);
     }
 
     /// <summary>
@@ -220,34 +215,121 @@ internal static class ContentEventEditorPanelBuilder
         Assign(card, "frameOutline", outline);
         Assign(card, "media", media);
         Assign(card, "disclosure", disclosure);
-        Assign(card, "connectionSocket", BuildConnectionSocket(frame.transform));
+        BuildConnectionSocket(card);
+        Assign(
+            card,
+            "bottomOutputSocket",
+            BuildOutputSocket("BottomOutputSocket", card, new Vector2(0.5f, 0f))
+        );
+        Assign(
+            card,
+            "leftOutputSocket",
+            BuildOutputSocket("LeftOutputSocket", card, new Vector2(0f, 0.5f))
+        );
+        Assign(
+            card,
+            "rightOutputSocket",
+            BuildOutputSocket("RightOutputSocket", card, new Vector2(1f, 0.5f))
+        );
         frame.gameObject.SetActive(false);
         return card;
     }
 
     /// <summary>
-    /// Places a round wiring socket at the top edge of an unconnected card.
+    /// Builds the incoming socket with an independent pointer hit area.
     /// </summary>
-    /// <param name="parent">The event card.</param>
-    /// <returns>The socket button with a larger pointer hit area.</returns>
-    private static Button BuildConnectionSocket(Transform parent)
+    /// <param name="card">The card that owns the socket.</param>
+    private static void BuildConnectionSocket(ContentEventCard card)
     {
-        Image hit = Surface("ConnectionSocket", parent, Color.clear);
+        Button button = BuildSocketButton("ConnectionSocket", card, new Vector2(0.5f, 1f), 11f);
+        Image center = BuildSocketDot(
+            "OpenSocketCenter",
+            button.targetGraphic.transform,
+            new Vector2(0.5f, 0.5f),
+            6f,
+            ContentEditorColorRole.Panel
+        );
+        center.gameObject.SetActive(false);
+        button.enabled = false;
+        Assign(card, "connectionSocket", button);
+        Assign(card, "openSocketCenter", center);
+    }
+
+    /// <summary>
+    /// Creates the socket used to connect from an edge of the card.
+    /// </summary>
+    /// <param name="name">The marker's object name.</param>
+    /// <param name="card">The card that owns the marker.</param>
+    /// <param name="anchor">The marker's location along the card edge.</param>
+    /// <returns>The initially hidden output button.</returns>
+    private static Button BuildOutputSocket(string name, ContentEventCard card, Vector2 anchor)
+    {
+        Button button = BuildSocketButton(name, card, anchor, 9f);
+        button.GetComponent<Image>().raycastTarget = true;
+        button.GetComponent<HelpTooltipView>().Configure("Connect a wire from here.");
+        return button;
+    }
+
+    /// <summary>
+    /// Builds a socket button whose hit area extends beyond the visible circle.
+    /// </summary>
+    /// <param name="name">The socket's object name.</param>
+    /// <param name="card">The card that owns the socket.</param>
+    /// <param name="anchor">The socket location along the card edge.</param>
+    /// <param name="diameter">The circle's diameter in canvas units.</param>
+    /// <returns>The initially hidden socket button.</returns>
+    private static Button BuildSocketButton(
+        string name,
+        ContentEventCard card,
+        Vector2 anchor,
+        float diameter
+    )
+    {
+        Image hit = Surface(name, card.transform, Color.clear);
         RectTransform rect = hit.rectTransform;
-        rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 1f);
+        rect.anchorMin = rect.anchorMax = anchor;
         rect.anchoredPosition = Vector2.zero;
         rect.sizeDelta = new Vector2(28f, 28f);
-        hit.raycastTarget = true;
         hit.canvasRenderer.cullTransparentMesh = false;
-
-        Image dot = Surface("Dot", rect, Color.white);
-        dot.sprite = AssetDatabase.GetBuiltinExtraResource<Sprite>("UI/Skin/Knob.psd");
-        dot.rectTransform.sizeDelta = new Vector2(14f, 14f);
+        Image dot = BuildSocketDot(
+            "Dot",
+            rect,
+            new Vector2(0.5f, 0.5f),
+            diameter,
+            ContentEditorColorRole.Muted
+        );
         Button button = hit.gameObject.AddComponent<Button>();
         button.targetGraphic = dot;
-        BindColor(dot, ContentEditorColorRole.Accent, button);
+        BindColor(dot, ContentEditorColorRole.Muted, button);
+        hit.gameObject.AddComponent<HelpTooltipView>();
         hit.gameObject.SetActive(false);
         return button;
+    }
+
+    /// <summary>
+    /// Draws a themed circle centered at a socket's anchor.
+    /// </summary>
+    /// <param name="name">The circle's object name.</param>
+    /// <param name="parent">The socket or card that owns the circle.</param>
+    /// <param name="anchor">The center in normalized parent coordinates.</param>
+    /// <param name="diameter">The circle's width and height in canvas units.</param>
+    /// <param name="role">The editor palette color.</param>
+    /// <returns>The circle graphic.</returns>
+    private static Image BuildSocketDot(
+        string name,
+        Transform parent,
+        Vector2 anchor,
+        float diameter,
+        ContentEditorColorRole role
+    )
+    {
+        Image dot = Surface(name, parent, role);
+        dot.sprite = AssetDatabase.GetBuiltinExtraResource<Sprite>("UI/Skin/Knob.psd");
+        RectTransform rect = dot.rectTransform;
+        rect.anchorMin = rect.anchorMax = anchor;
+        rect.anchoredPosition = Vector2.zero;
+        rect.sizeDelta = Vector2.one * diameter;
+        return dot;
     }
 
     /// <summary>
@@ -260,7 +342,9 @@ internal static class ContentEventEditorPanelBuilder
         Image panel = Surface("EventPalette", parent, ContentEditorColorRole.Panel);
         Stretch(panel.rectTransform);
         TextMeshProUGUI title = Label("PaletteTitle", panel.transform, "Blocks", 17);
-        Top(title.rectTransform, 8, 28, 12, 12);
+        Top(title.rectTransform, 8, 28, 12, 76);
+        Button back = PlainButton("EventPaletteBack", panel.transform, "Back");
+        UILayout.SetTopRightRect((RectTransform)back.transform, 10, 8, 58, 30);
         TMP_Dropdown section = Dropdown("EventPaletteSection", panel.transform);
         Top((RectTransform)section.transform, 43, 32, 12, 12);
         TMP_InputField search = Input("SearchPaletteBlocks", panel.transform, "Find a block…");
@@ -268,6 +352,7 @@ internal static class ContentEventEditorPanelBuilder
         ScrollAreaLayout list = List("PaletteBlocks", panel.transform, 5);
         Stretch((RectTransform)list.transform, 10, 125, 6, 10);
         Assign(view, "palette", panel.rectTransform);
+        Assign(view, "paletteBack", back);
         Assign(view, "paletteSection", section);
         Assign(view, "paletteSearch", search);
         Assign(view, "paletteScroll", list);
@@ -303,53 +388,49 @@ internal static class ContentEventEditorPanelBuilder
     }
 
     /// <summary>
-    /// Marks the active authoring surface below its tab label.
-    /// </summary>
-    /// <param name="tab">The owning tab.</param>
-    /// <returns>The selection underline.</returns>
-    private static Image TabUnderline(Button tab)
-    {
-        Image underline = Surface("Active", tab.transform, ContentEditorColorRole.Accent);
-        RectTransform rect = underline.rectTransform;
-        rect.anchorMin = Vector2.zero;
-        rect.anchorMax = Vector2.right;
-        rect.offsetMin = new Vector2(9, 0);
-        rect.offsetMax = new Vector2(-9, 2);
-        return underline;
-    }
-
-    /// <summary>
     /// Builds the independently scrolling properties and block commands.
     /// </summary>
     /// <param name="drawer">The right-hand event pane.</param>
     /// <param name="view">The view receiving the controls.</param>
     private static void BuildInspector(RectTransform drawer, ContentEventEditorView view)
     {
+        const int commandTop = 43;
+        const int commandHeight = 28;
         RectTransform inspector = Layer("Inspector", drawer);
         Stretch(inspector);
-        TextMeshProUGUI title = Label("InspectorTitle", inspector, "Event settings", 19);
-        Top(title.rectTransform, 8, 35, 14, 76);
+        TextMeshProUGUI title = Label("InspectorTitle", inspector, "Event details", 19);
+        Top(title.rectTransform, 8, 35, 14, 14);
         Button back = PlainButton("EventInspectorBack", inspector, "Back");
-        UILayout.SetTopRightRect((RectTransform)back.transform, 10, 9, 58, 30);
+        Rect((RectTransform)back.transform, 10, commandTop, 58, commandHeight);
         TMP_InputField search = Input("SearchInspectorChoices", inspector, "Find a choice…");
-        Top((RectTransform)search.transform, 46, 32, 14, 14);
+        Top((RectTransform)search.transform, commandTop - 2, commandHeight + 4, 80, 14);
         search.gameObject.SetActive(false);
 
-        Button earlier = PlainButton("MoveEventBlockUp", inspector, "Move up");
-        Rect((RectTransform)earlier.transform, 7, 43, 93, 28);
-        Button later = PlainButton("MoveEventBlockDown", inspector, "Move down");
-        Rect((RectTransform)later.transform, 100, 43, 108, 28);
         Button remove = PlainButton("RemoveEventBlock", inspector, "Remove");
-        UILayout.SetTopRightRect((RectTransform)remove.transform, 10, 43, 90, 28);
+        UILayout.SetTopRightRect(
+            (RectTransform)remove.transform,
+            10,
+            commandTop,
+            90,
+            commandHeight
+        );
 
         ScrollAreaLayout scroll = List("BlockFields", inspector, 7);
         Stretch((RectTransform)scroll.transform, 14, 80, 9, 12);
+        SortableRowView orderRow = SortableRowPrefabBuilder.Create(inspector);
+        Button grip = orderRow.Grip.gameObject.AddComponent<Button>();
+        grip.targetGraphic = orderRow.Grip;
+        orderRow.Grip.raycastTarget = true;
+        BindColor(orderRow.image, ContentEditorColorRole.Input, orderRow);
+        BindColor(orderRow.Grip, ContentEditorColorRole.Muted, grip);
+        BindColor(orderRow.Title, ContentEditorColorRole.Text);
+        BindColor(orderRow.Details, ContentEditorColorRole.Muted);
+        orderRow.gameObject.SetActive(false);
         Assign(view, "inspectorScroll", scroll);
+        Assign(view, "orderRowTemplate", orderRow);
         Assign(view, "inspectorTitle", title);
         Assign(view, "inspectorBack", back);
         Assign(view, "inspectorSearch", search);
-        Assign(view, "earlierButton", earlier);
-        Assign(view, "laterButton", later);
         Assign(view, "removeButton", remove);
     }
 
@@ -396,6 +477,7 @@ internal static class ContentEventEditorPanelBuilder
         Assign(row, "title", title);
         Assign(row, "detail", detail);
         Assign(row, "fill", surface.GetComponent<ContentEditorColorBinding>());
+        Assign(row, "accent", accent);
         rect.gameObject.SetActive(false);
         return row;
     }

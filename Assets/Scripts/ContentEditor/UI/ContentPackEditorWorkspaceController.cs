@@ -64,14 +64,19 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
     /// </summary>
     /// <param name="project">The working content.</param>
     /// <param name="contentAssets">The assets whose lifetime is owned by the application.</param>
-    public void RenderProject(ContentPackEditorProject project, ContentAssets contentAssets)
+    /// <param name="selectFirstEvent">Whether to open the project's first event.</param>
+    public void RenderProject(
+        ContentPackEditorProject project,
+        ContentAssets contentAssets,
+        bool selectFirstEvent = false
+    )
     {
         ContentPackEditorProject previousProject = session.Project;
         ContentPackEditorSelection previousSelection = session.Selection;
         session.Open(project);
         try
         {
-            view.RenderProject(project, contentAssets);
+            view.RenderProject(project, contentAssets, selectFirstEvent);
         }
         catch
         {
@@ -271,6 +276,15 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
             ?.GetCatalogs()
             .FirstOrDefault(item => item.Document.Address == issue.DocumentAddress);
         ContentPackEditorField source = issue.Field;
+        if (issue.EventRecordKey != null)
+        {
+            ContentPackEditorRecord eventRecord = catalog?.Records.FirstOrDefault(record =>
+                record.Key == issue.EventRecordKey
+            );
+            if (eventRecord != null)
+                view.ShowUnconnectedEvent(eventRecord);
+            return;
+        }
         if (catalog != null && source == null)
         {
             view.ShowValidationDocument(catalog, issue.Section);

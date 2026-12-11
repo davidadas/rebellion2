@@ -18,16 +18,10 @@ public sealed class ContentEventEditorView : UIBehaviour
     private const float _sideBySideWidth = 970;
     private const float _paletteWidth = 254;
     private const float _drawerWidth = 350;
-    private const float _toolbarTop = 80;
-    private const float _wideBodyTop = 54;
-    private const float _narrowBodyTop = 87;
     private static readonly string[] _bodySections = { "Bindings", "Conditionals", "Actions" };
 
     [SerializeField]
     private ContentEditorXmlView xml;
-
-    [SerializeField]
-    private RectTransform toolbar;
 
     [SerializeField]
     private RectTransform flow;
@@ -39,10 +33,25 @@ public sealed class ContentEventEditorView : UIBehaviour
     private ContentEventCanvasView canvas;
 
     [SerializeField]
+    private Button arrangeButton;
+
+    [SerializeField]
+    private RectTransform branchControls;
+
+    [SerializeField]
+    private Button expandBranchesButton;
+
+    [SerializeField]
+    private Button collapseBranchesButton;
+
+    [SerializeField]
     private RectTransform palette;
 
     [SerializeField]
     private Button paletteButton;
+
+    [SerializeField]
+    private Button paletteBack;
 
     [SerializeField]
     private TMP_Dropdown paletteSection;
@@ -60,6 +69,9 @@ public sealed class ContentEventEditorView : UIBehaviour
     private ScrollAreaLayout inspectorScroll;
 
     [SerializeField]
+    private SortableRowView orderRowTemplate;
+
+    [SerializeField]
     private TextMeshProUGUI inspectorTitle;
 
     [SerializeField]
@@ -69,34 +81,7 @@ public sealed class ContentEventEditorView : UIBehaviour
     private TMP_InputField inspectorSearch;
 
     [SerializeField]
-    private Button settingsButton;
-
-    [SerializeField]
-    private Button flowButton;
-
-    [SerializeField]
-    private Button xmlButton;
-
-    [SerializeField]
-    private Image activeFlowTab;
-
-    [SerializeField]
-    private Image activeXmlTab;
-
-    [SerializeField]
-    private Button applyButton;
-
-    [SerializeField]
-    private Button discardButton;
-
-    [SerializeField]
-    private TextMeshProUGUI draftStatus;
-
-    [SerializeField]
-    private Button earlierButton;
-
-    [SerializeField]
-    private Button laterButton;
+    private Button detailsButton;
 
     [SerializeField]
     private Button removeButton;
@@ -114,12 +99,16 @@ public sealed class ContentEventEditorView : UIBehaviour
     private RawImage previewTemplate;
 
     private readonly Dictionary<XElement, bool> expansion = new();
+    private readonly List<(LayoutElement Layout, SortableRowView[] Rows)> orderGroups = new();
+    private readonly Stack<(XElement Node, float Scroll)> inspectorHistory = new();
     private EventScriptCatalog catalog;
     private EventScriptCatalog paletteCatalog;
     private ContentEventReferences references;
     private ContentAssets assets;
     private EventScriptAuthoring draft;
     private XElement selection;
+    private CardReorderDrag orderDrag;
+    private CardReorderMenu orderMenu;
     private ActionDialogView confirmation;
     private string contentRoot;
     private string projectRoot;
@@ -128,11 +117,14 @@ public sealed class ContentEventEditorView : UIBehaviour
     private (XElement Owner, EventScriptSlot Slot, string Title)? inspectorChoice;
     private EventScriptConnection[] connectionChoices;
     private bool wired;
-    private bool showingXml;
+    private bool showingSource;
     private bool writingDraft;
     private bool narrow;
     private bool inspecting;
     private bool compactPaletteOpen;
+    private bool? defaultExpansion;
+
+    internal bool CanShowCanvas => catalog != null;
 
     internal bool HasOpenChoice =>
         isActiveAndEnabled
@@ -150,11 +142,15 @@ public sealed class ContentEventEditorView : UIBehaviour
     /// <param name="record">The event whose draft is active in the XML view.</param>
     /// <param name="contentAssets">The current pack's media for previews.</param>
     /// <param name="dialog">The workspace's confirmation dialog.</param>
+    /// <param name="showSource">Whether the Advanced tab is selected.</param>
+    /// <param name="top">The bottom of the shared inspector tabs.</param>
     internal void Show(
         ContentPackEditorProject project,
         ContentPackEditorRecord record,
         ContentAssets contentAssets,
-        ActionDialogView dialog
+        ActionDialogView dialog,
+        bool showSource,
+        float top
     )
     {
         if (canvas == null)
@@ -181,6 +177,7 @@ public sealed class ContentEventEditorView : UIBehaviour
         recordKey = record.Key;
         if (!sameEvent)
         {
+            inspectorHistory.Clear();
             projectRoot = project.ProjectRootPath;
             layout = new ContentEventCanvasLayout(projectRoot, recordKey);
             selection = null;
@@ -188,11 +185,11 @@ public sealed class ContentEventEditorView : UIBehaviour
             inspectorChoice = null;
             inspecting = false;
             compactPaletteOpen = false;
+            defaultExpansion = null;
         }
         gameObject.SetActive(true);
         UpdateLayout();
-        ShowMode(catalog == null || sameEvent && showingXml, reset: !sameEvent);
-        UpdateDraftControls();
+        ShowSection(showSource, top, reset: !sameEvent);
     }
 
     /// <summary>
@@ -204,11 +201,21 @@ public sealed class ContentEventEditorView : UIBehaviour
     }
 
     /// <summary>
+    /// Releases temporary inspector interactions when the editor is hidden.
+    /// </summary>
+    protected override void OnDisable()
+    {
+        inspectorHistory.Clear();
+        CancelOrder();
+        base.OnDisable();
+    }
+
+    /// <summary>
     /// Submits the focused inspector value before applying or leaving the draft.
     /// </summary>
     internal void CommitFocused()
     {
-        if (!isActiveAndEnabled || showingXml)
+        if (!isActiveAndEnabled || showingSource)
             return;
         EventSystem events = EventSystem.current;
         GameObject focused = events ? events.currentSelectedGameObject : null;
@@ -224,15 +231,23 @@ public sealed class ContentEventEditorView : UIBehaviour
     {
         if (!isActiveAndEnabled)
             return false;
+        if (orderDrag?.IsDragging == true)
+        {
+            orderDrag.Cancel();
+            FitOrderRows();
+            return true;
+        }
+        if (orderMenu?.TryCancel() == true)
+            return true;
         if (
-            !showingXml
+            !showingSource
             && (inspectorChoice != null || canvas.IsConnecting || connectionChoices != null)
         )
         {
             BackFromInspector();
             return true;
         }
-        if (narrow && !showingXml && (inspecting || compactPaletteOpen))
+        if (narrow && !showingSource && (inspecting || compactPaletteOpen))
         {
             ShowFlow();
             return true;
@@ -241,21 +256,65 @@ public sealed class ContentEventEditorView : UIBehaviour
     }
 
     /// <summary>
-    /// Connects the toolbar, draft and palette before they are used.
+    /// Deletes the selected cards or opens confirmation for a deletion affecting multiple blocks.
+    /// </summary>
+    /// <returns>Whether the current canvas selection handled Delete.</returns>
+    internal bool TryDeleteSelectedCards()
+    {
+        return isActiveAndEnabled
+            && !showingSource
+            && !(narrow && compactPaletteOpen)
+            && !HasOpenChoice
+            && orderDrag?.IsDragging != true
+            && !canvas.IsConnecting
+            && connectionChoices == null
+            && RequestRemoval(canvas.SelectedNodes, revealNeighbor: false);
+    }
+
+    /// <summary>
+    /// Checks the live or saved canvas for blocks awaiting a connection.
+    /// </summary>
+    /// <param name="project">The owning project.</param>
+    /// <param name="record">The event to check.</param>
+    /// <returns>Whether the event has an unconnected card.</returns>
+    internal bool HasUnconnectedCards(
+        ContentPackEditorProject project,
+        ContentPackEditorRecord record
+    ) =>
+        (
+            project.ProjectRootPath == projectRoot && record.Key == recordKey
+                ? layout
+                : new ContentEventCanvasLayout(project.ProjectRootPath, record.Key)
+        ).HasUnconnectedCards;
+
+    /// <summary>
+    /// Goes to the first card that is blocking the event from being saved.
+    /// </summary>
+    internal void RevealUnconnectedCard()
+    {
+        if (showingSource)
+            return;
+        XElement block = layout.Staged.Keys.FirstOrDefault();
+        if (block == null || !canvas.Contains(block))
+            return;
+        Inspect(block, openInspector: false);
+        canvas.Reveal(block);
+    }
+
+    /// <summary>
+    /// Connects the workspace commands, draft, and palette before they are used.
     /// </summary>
     private void Wire()
     {
         if (wired)
             return;
         wired = true;
-        flowButton.onClick.AddListener(ShowFlow);
-        xmlButton.onClick.AddListener(() =>
-        {
-            if (!showingXml)
-                ShowMode(true);
-        });
-        settingsButton.onClick.AddListener(() => Inspect(null));
-        paletteButton.onClick.AddListener(TogglePalette);
+        detailsButton.onClick.AddListener(() => Inspect(null));
+        paletteButton.onClick.AddListener(OpenPalette);
+        paletteBack.onClick.AddListener(ShowFlow);
+        arrangeButton.onClick.AddListener(canvas.Arrange);
+        expandBranchesButton.onClick.AddListener(() => SetBranchExpansion(true));
+        collapseBranchesButton.onClick.AddListener(() => SetBranchExpansion(false));
         paletteSection.ClearOptions();
         paletteSection.AddOptions(new List<string> { "Bindings", "Conditions", "Actions" });
         paletteSection.SetValueWithoutNotify(2);
@@ -263,11 +322,10 @@ public sealed class ContentEventEditorView : UIBehaviour
         paletteSearch.onValueChanged.AddListener(_ => RenderPalette());
         inspectorBack.onClick.AddListener(BackFromInspector);
         inspectorSearch.onValueChanged.AddListener(_ => RenderInspector());
-        applyButton.onClick.AddListener(xml.ApplyDraft);
-        discardButton.onClick.AddListener(xml.DiscardDraft);
-        earlierButton.onClick.AddListener(() => Move(-1));
-        laterButton.onClick.AddListener(() => Move(1));
-        removeButton.onClick.AddListener(RemoveSelection);
+        inspectorScroll.WidthChanged += FitOrderRows;
+        removeButton.onClick.AddListener(() =>
+            RequestRemoval(new[] { selection }, revealNeighbor: true)
+        );
         xml.DraftChanged += DraftChanged;
     }
 
@@ -282,6 +340,11 @@ public sealed class ContentEventEditorView : UIBehaviour
     }
 
     /// <summary>
+    /// Animates the shared row drag preview while the order inspector is open.
+    /// </summary>
+    private void Update() => orderDrag?.Update(Time.unscaledDeltaTime);
+
+    /// <summary>
     /// Adapts the event workspace when window size, zoom, or the navigation splitter changes.
     /// </summary>
     protected override void OnRectTransformDimensionsChange()
@@ -292,45 +355,19 @@ public sealed class ContentEventEditorView : UIBehaviour
     }
 
     /// <summary>
-    /// Fits the toolbar, flow, and details in the available authoring width.
+    /// Fits the palette, canvas, and inspector in the available authoring width.
     /// </summary>
     private void UpdateLayout()
     {
         narrow = ((RectTransform)transform).rect.width < _sideBySideWidth;
-        toolbar.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, narrow ? 76 : 42);
-        float bodyTop = narrow ? _narrowBodyTop : _wideBodyTop;
-        flow.offsetMax = new Vector2(flow.offsetMax.x, -bodyTop);
         palette.anchorMax = narrow ? Vector2.one : Vector2.up;
         palette.offsetMin = Vector2.zero;
         palette.offsetMax = narrow ? Vector2.zero : new Vector2(_paletteWidth, 0);
         drawer.anchorMin = narrow ? Vector2.zero : Vector2.right;
         drawer.offsetMin = narrow ? Vector2.zero : new Vector2(-_drawerWidth, 0);
         drawer.offsetMax = Vector2.zero;
-        int commandsTop = narrow ? 39 : 5;
-        UILayout.SetTopRightRect((RectTransform)applyButton.transform, 6, commandsTop, 118, 32);
-        UILayout.SetTopRightRect(
-            (RectTransform)discardButton.transform,
-            132,
-            commandsTop - 1,
-            92,
-            34
-        );
-        RectTransform status = draftStatus.rectTransform;
-        if (narrow)
-        {
-            status.anchorMin = Vector2.up;
-            status.anchorMax = Vector2.one;
-            status.offsetMin = new Vector2(10, -72);
-            status.offsetMax = new Vector2(-230, -38);
-            draftStatus.alignment = TextAlignmentOptions.MidlineLeft;
-        }
-        else
-        {
-            UILayout.SetTopRightRect(status, 230, 4, 165, 34);
-            draftStatus.alignment = TextAlignmentOptions.MidlineRight;
-        }
-        if (showingXml && xml.gameObject.activeSelf)
-            xml.SetEventTextVisible(true, _toolbarTop + bodyTop);
+        paletteButton.gameObject.SetActive(narrow);
+        paletteBack.gameObject.SetActive(narrow);
         UpdatePanes();
     }
 
@@ -349,7 +386,30 @@ public sealed class ContentEventEditorView : UIBehaviour
         RectTransform canvasRect = (RectTransform)canvas.transform;
         canvasRect.offsetMin = new Vector2(!narrow && showPalette ? _paletteWidth + 8f : 0f, 0f);
         canvasRect.offsetMax = new Vector2(narrow ? 0f : -_drawerWidth - 8f, 0f);
+        RectTransform zoomControls = (RectTransform)branchControls.parent;
+        float nextControlX = zoomControls.rect.width + 6f;
+        float controlsWidth =
+            nextControlX + branchControls.rect.width + zoomControls.anchoredPosition.x * 2f;
+        branchControls.anchoredPosition =
+            canvasRect.rect.width >= controlsWidth
+                ? new Vector2(nextControlX, 0f)
+                : new Vector2(0f, zoomControls.rect.height + 6f);
         drawer.gameObject.SetActive(!narrow || details && !showPalette);
+        bool canGoBack =
+            narrow
+            || inspectorChoice != null
+            || canvas.IsConnecting
+            || connectionChoices != null
+            || inspectorHistory.Count > 0
+            || IsActivationDetail(selection);
+        inspectorBack.gameObject.SetActive(canGoBack);
+        bool hasBlockCommands = selection != null && selection != draft?.Event;
+        float inspectorTop =
+            inspectorChoice != null ? 90f
+            : canGoBack || hasBlockCommands ? 80f
+            : 54f;
+        RectTransform inspectorRect = (RectTransform)inspectorScroll.transform;
+        inspectorRect.offsetMax = new Vector2(inspectorRect.offsetMax.x, -inspectorTop);
         if (!paletteWasOpen && palette.gameObject.activeInHierarchy)
         {
             if (paletteCatalog != catalog)
@@ -359,56 +419,56 @@ public sealed class ContentEventEditorView : UIBehaviour
         }
         if (!inspectorWasOpen && inspectorScroll.gameObject.activeInHierarchy)
             Fit(inspectorScroll, false);
-        flowButton.GetComponentInChildren<TMP_Text>().text =
-            !showCanvas && !showingXml ? "Back" : "Canvas";
-        settingsButton.interactable =
-            draft != null && (selection != null || narrow && (!details || showPalette));
-        paletteButton.gameObject.SetActive(!showingXml && narrow);
+        detailsButton.gameObject.SetActive(narrow && draft != null);
     }
 
     /// <summary>
-    /// Opens or closes the block palette and uses the available width for the canvas.
+    /// Opens the block palette in the compact workspace.
     /// </summary>
-    private void TogglePalette()
+    private void OpenPalette()
     {
-        compactPaletteOpen = !compactPaletteOpen;
-        if (compactPaletteOpen)
-            inspecting = false;
+        compactPaletteOpen = true;
+        inspecting = false;
         UpdatePanes();
     }
 
     /// <summary>
-    /// Returns to the flow from raw XML or the compact block inspector.
+    /// Returns to the canvas from a compact pane.
     /// </summary>
     private void ShowFlow()
     {
-        if (!showingXml && !narrow)
-            return;
+        CommitFocused();
         inspecting = false;
         compactPaletteOpen = false;
-        ShowMode(false);
-    }
-
-    /// <summary>
-    /// Chooses the visible surface while sharing one draft and toolbar.
-    /// </summary>
-    /// <param name="raw">Whether to show the editable XML.</param>
-    /// <param name="reset">Whether to return the flow to its beginning.</param>
-    private void ShowMode(bool raw, bool reset = false)
-    {
-        CommitFocused();
-        showingXml = raw;
-        inspectorChoice = null;
         canvas.CancelConnection();
         connectionChoices = null;
         UpdatePanes();
-        flow.gameObject.SetActive(!raw);
-        xml.SetEventTextVisible(raw, _toolbarTop + (narrow ? _narrowBodyTop : _wideBodyTop));
-        flowButton.interactable = catalog != null;
-        activeFlowTab.gameObject.SetActive(!raw);
-        activeXmlTab.gameObject.SetActive(raw);
-        settingsButton.gameObject.SetActive(!raw);
-        if (!raw)
+    }
+
+    /// <summary>
+    /// Displays the canvas or source for the selected inspector tab.
+    /// </summary>
+    /// <param name="showSource">Whether to show the editable event source.</param>
+    /// <param name="top">The bottom of the shared inspector tabs.</param>
+    /// <param name="reset">Whether to return the flow to its beginning.</param>
+    internal void ShowSection(bool showSource, float top, bool reset = false)
+    {
+        CommitFocused();
+        CancelOrder();
+        showingSource = showSource || !CanShowCanvas;
+        if (showingSource)
+        {
+            inspecting = false;
+            compactPaletteOpen = false;
+        }
+        inspectorChoice = null;
+        canvas.CancelConnection();
+        connectionChoices = null;
+        ((RectTransform)transform).offsetMax = new Vector2(0, -top);
+        flow.gameObject.SetActive(!showingSource);
+        UpdatePanes();
+        xml.ShowEventDraft(showingSource);
+        if (!showingSource)
         {
             ReloadFlow(reset);
             if (paletteCatalog != catalog)
@@ -417,26 +477,12 @@ public sealed class ContentEventEditorView : UIBehaviour
     }
 
     /// <summary>
-    /// Updates controls after typing, discard, or draft history.
+    /// Refreshes the canvas after source edits, discard, or draft history.
     /// </summary>
     private void DraftChanged()
     {
-        if (!isActiveAndEnabled)
-            return;
-        UpdateDraftControls();
-        if (!writingDraft && !showingXml)
+        if (isActiveAndEnabled && !writingDraft && !showingSource)
             ReloadFlow(reset: false);
-    }
-
-    /// <summary>
-    /// Updates persistent apply and discard feedback from the shared XML draft.
-    /// </summary>
-    private void UpdateDraftControls()
-    {
-        bool modified = xml.HasDraft;
-        applyButton.interactable = modified;
-        discardButton.interactable = modified;
-        draftStatus.text = modified ? "Unapplied changes" : string.Empty;
     }
 
     /// <summary>
@@ -452,8 +498,8 @@ public sealed class ContentEventEditorView : UIBehaviour
             return;
         }
         expansion.Clear();
+        inspectorHistory.Clear();
         XElement previous = selection;
-        bool settings = previous == null && draft != null;
         bool staged = previous != null && layout.Staged.ContainsKey(previous);
         inspectorChoice = null;
         connectionChoices = null;
@@ -478,7 +524,7 @@ public sealed class ContentEventEditorView : UIBehaviour
         foreach (int index in path ?? Array.Empty<int>())
             candidate = candidate?.Elements().ElementAtOrDefault(index);
         selection =
-            settings ? null
+            previous == null ? null
             : staged && draft != null ? previous
             : candidate?.Name == previous?.Name ? candidate
             : draft?.Event;
@@ -492,12 +538,16 @@ public sealed class ContentEventEditorView : UIBehaviour
     /// <param name="reset">Whether to frame the beginning of a new event.</param>
     private void RenderFlow(bool reset)
     {
+        arrangeButton.interactable = draft != null;
+        expandBranchesButton.interactable = draft != null;
+        collapseBranchesButton.interactable = draft != null;
         layout.Bind(draft);
         canvas.Begin(
+            draft?.Event,
             layout.Positions,
-            layout.Save,
+            () => layout.Save(),
             (node, open) => Inspect(node, keepGroup: true, openInspector: open),
-            draft == null ? "Open XML to repair this event." : null
+            draft == null ? "Open Advanced to repair this event." : null
         );
         if (draft == null)
         {
@@ -514,9 +564,9 @@ public sealed class ContentEventEditorView : UIBehaviour
             0,
             PhaseColor("Schedule"),
             null,
-            default,
-            fixedPosition: true
+            default
         );
+        canvas.OfferOutputConnections(root, PickOutputConnection);
 
         XElement previous = root;
         foreach (string slot in _bodySections)
@@ -534,19 +584,25 @@ public sealed class ContentEventEditorView : UIBehaviour
             }
         }
 
-        foreach (var (block, section) in layout.Staged)
+        foreach (var (block, slotPath) in layout.Staged)
         {
+            EventScriptField field = StagedField(block, slotPath);
             canvas.Place(
                 block,
                 "UNCONNECTED",
-                StagedCaption(block, section),
-                string.Empty,
+                StagedCaption(block, slotPath, field),
+                Summary(block, field?.Type),
                 0,
-                PhaseColor(section),
-                null,
+                PhaseColor(
+                    slotPath == ContentEventCanvasLayout.EventRootSlot
+                        ? block.Name.LocalName
+                        : slotPath.Split('/')[0]
+                ),
+                BlockMedia(block),
                 default
             );
-            canvas.OfferConnection(block, () => PickConnection(block));
+            if (field != null)
+                canvas.OfferConnection(block, () => PickConnection(block));
         }
         canvas.End(CanvasSelection(selection), reset);
     }
@@ -562,25 +618,18 @@ public sealed class ContentEventEditorView : UIBehaviour
     {
         string name = node.Name.LocalName;
         XmlSchemaType type = draft.TypeOf(node);
-        XElement[] children = node.Elements()
-            .Where(child =>
-                catalog.Child(type, child.Name.LocalName) is not { IsScalar: true, Repeats: false }
-            )
-            .ToArray();
+        var children = BlockChildren(node, type).ToArray();
 
         (Action Toggle, bool Expanded) disclosure = children.Any(child =>
-            catalog.Child(type, child.Name.LocalName) is not { } field
+            child.Field is not { } field
             || !catalog.IsSlotWrapper(field)
-            || child.HasElements
+            || child.Element.HasElements
         )
             ? Expansion(
                 node,
                 (depth == 0 || node.Parent?.Parent == draft.Event) && name != "SendMessage"
             )
             : default;
-        XElement image = node.Element("BackgroundImage");
-        string path = (string)image?.Attribute("Path") ?? (string)image?.Element("Path");
-        Texture media = string.IsNullOrEmpty(path) ? null : assets?.GetTexture(path);
         canvas.Place(
             node,
             label ?? PhaseLabel(slot),
@@ -588,15 +637,16 @@ public sealed class ContentEventEditorView : UIBehaviour
             Summary(node, type),
             depth,
             PhaseColor(slot),
-            media,
+            BlockMedia(node),
             disclosure
         );
+        canvas.OfferConnection(node, () => PickConnection(node));
+        canvas.OfferOutputConnections(node, PickOutputConnection);
         if (disclosure.Toggle != null && !disclosure.Expanded)
             return;
 
-        foreach (XElement child in children)
+        foreach (var (child, field) in children)
         {
-            EventScriptField field = catalog.Child(type, child.Name.LocalName);
             if (field != null && catalog.IsSlotWrapper(field))
             {
                 XElement parent = node;
@@ -634,6 +684,53 @@ public sealed class ContentEventEditorView : UIBehaviour
     }
 
     /// <summary>
+    /// Finds a block's background artwork for its card preview.
+    /// </summary>
+    /// <param name="node">The block displayed on the canvas.</param>
+    /// <returns>The referenced image, or null when the block has none.</returns>
+    private Texture BlockMedia(XElement node)
+    {
+        XElement image = node.Element("BackgroundImage");
+        string path = (string)image?.Attribute("Path") ?? (string)image?.Element("Path");
+        return string.IsNullOrEmpty(path) ? null : assets?.GetTexture(path);
+    }
+
+    /// <summary>
+    /// Finds nested block entries and surfaces their declarations, skipping inline scalar fields.
+    /// </summary>
+    /// <param name="node">The block owning the entries.</param>
+    /// <param name="type">The block's schema declaration.</param>
+    /// <returns>The child elements represented by cards or card collections.</returns>
+    private IEnumerable<(XElement Element, EventScriptField Field)> BlockChildren(
+        XElement node,
+        XmlSchemaType type
+    ) =>
+        node.Elements()
+            .Select(child => (Element: child, Field: catalog.Child(type, child.Name.LocalName)))
+            .Where(child => child.Field is not { IsScalar: true, Repeats: false });
+
+    /// <summary>
+    /// Folds or reveals all nested canvas cards and keeps the inspector on a visible card.
+    /// </summary>
+    /// <param name="expanded">Whether to open all branches.</param>
+    private void SetBranchExpansion(bool expanded)
+    {
+        CommitFocused();
+        defaultExpansion = expanded;
+        expansion.Clear();
+        inspectorChoice = null;
+        connectionChoices = null;
+        RenderFlow(false);
+        XElement inspectedCard = CanvasSelection(selection);
+        if (!expanded && inspectedCard != null && !canvas.Contains(inspectedCard))
+        {
+            selection = inspectedCard.Ancestors().FirstOrDefault(canvas.Contains);
+            canvas.SetSelection(selection);
+        }
+        RenderInspector();
+    }
+
+    /// <summary>
     /// Supplies the command to fold or reveal the block's connected cards.
     /// </summary>
     /// <param name="node">The branch or group card.</param>
@@ -641,7 +738,7 @@ public sealed class ContentEventEditorView : UIBehaviour
     /// <returns>The disclosure action and current state.</returns>
     private (Action, bool) Expansion(XElement node, bool initiallyOpen)
     {
-        bool open = expansion.GetValueOrDefault(node, initiallyOpen);
+        bool open = expansion.GetValueOrDefault(node, defaultExpansion ?? initiallyOpen);
         return (
             () =>
             {
@@ -684,7 +781,11 @@ public sealed class ContentEventEditorView : UIBehaviour
             "Bind" when draft.TypeOf(node)?.Name == "TriggerArgumentBindingType" =>
                 "Capture result argument",
             "Triggers" => "Any trigger may match",
-            "Conditionals" when node.Parent == draft.Event => "All event conditions must pass",
+            "Conditionals"
+                when node.Parent == draft.Event
+                    || layout.Staged.GetValueOrDefault(node)
+                        == ContentEventCanvasLayout.EventRootSlot =>
+                "All event conditions must pass",
             _ => EventScriptNaming.Block(node.Name.LocalName),
         };
 
@@ -779,59 +880,205 @@ public sealed class ContentEventEditorView : UIBehaviour
     }
 
     /// <summary>
-    /// Finds a staged block's definition in the palette collection it came from.
+    /// Finds the definition a staged block uses for reconnecting.
     /// </summary>
     /// <param name="block">The staged block.</param>
-    /// <param name="section">Its palette collection.</param>
+    /// <param name="slotPath">The schema path of its parent.</param>
     /// <returns>The schema field associated with the card.</returns>
-    private EventScriptField StagedField(XElement block, string section) =>
-        catalog.Child(catalog.Child(catalog.EventType, section)?.Type, block.Name.LocalName);
+    private EventScriptField StagedField(XElement block, string slotPath) =>
+        ContentEventCanvasLayout.StagedField(catalog, slotPath, block.Name.LocalName);
 
     /// <summary>
-    /// Displays the palette name for a staged block on the canvas and in the inspector.
+    /// Displays the caption for an unconnected block.
     /// </summary>
     /// <param name="block">The staged block.</param>
-    /// <param name="section">Its palette collection.</param>
+    /// <param name="slotPath">The schema path of its parent.</param>
+    /// <param name="field">The staged block's schema declaration, if available.</param>
     /// <returns>The card's human-readable title.</returns>
-    private string StagedCaption(XElement block, string section) =>
-        EventScriptNaming.Option("GameEvent", section, StagedField(block, section));
+    private string StagedCaption(XElement block, string slotPath, EventScriptField field) =>
+        field != null
+        && slotPath != ContentEventCanvasLayout.EventRootSlot
+        && !slotPath.Contains('/')
+            ? EventScriptNaming.Option("GameEvent", slotPath, field)
+            : BlockCaption(block);
 
     /// <summary>
-    /// Lets the author connect a staged block by clicking its destination card.
+    /// Resolves the schema declaration for an editable incoming wire.
     /// </summary>
-    /// <param name="block">The staged block to wire.</param>
+    /// <param name="block">The source card's element.</param>
+    /// <returns>The block's declaration, or null for a card without a schema slot.</returns>
+    private EventScriptField ConnectionField(XElement block) =>
+        layout.Staged.TryGetValue(block, out string slotPath) ? StagedField(block, slotPath)
+        : block.Parent is { } parent ? catalog.Child(draft.TypeOf(parent), block.Name.LocalName)
+        : null;
+
+    /// <summary>
+    /// Parks a block with its full XML when its wire is dropped on empty canvas space.
+    /// </summary>
+    /// <param name="block">The attached block whose wire was released.</param>
+    private void DisconnectBlock(XElement block)
+    {
+        string slotPath =
+            block.Parent == draft.Event
+                ? ContentEventCanvasLayout.EventRootSlot
+                : string.Join(
+                    "/",
+                    block
+                        .Ancestors()
+                        .TakeWhile(parent => parent != draft.Event)
+                        .Reverse()
+                        .Select(parent => parent.Name.LocalName)
+                );
+        XElement parked = new(block);
+        Vector2 position = canvas.PositionOf(block);
+        layout.Staged.Add(parked, slotPath);
+        layout.Positions.Add(parked, position);
+        if (!layout.Save())
+        {
+            layout.Unstage(parked);
+            RenderInspector();
+            confirmation.Show(
+                "Could not save the unconnected block.",
+                "Close",
+                () => { },
+                allowCancel: false
+            );
+            return;
+        }
+        canvas.RememberCardPositions();
+        ForgetBlockLayout(block);
+        draft.Remove(block);
+        selection = parked;
+        WriteStagedChange(parked, slotPath, position, parkedInDraft: true);
+        RenderFlow(reset: false);
+        RenderInspector();
+    }
+
+    /// <summary>
+    /// Picks up a block's wire while its authored placement stays available for Escape.
+    /// </summary>
+    /// <param name="block">The source block.</param>
     private void PickConnection(XElement block)
     {
         if (canvas.IsConnecting)
             return;
         CommitFocused();
-        if (draft == null || !layout.Staged.TryGetValue(block, out string section))
+        if (draft == null)
             return;
-        SelectBlock(block);
+        EventScriptField source = ConnectionField(block);
+        XElement moving = block.Parent != null ? block : null;
+        BeginWire(
+            block,
+            target => draft.Connections(target, source, moving).Any(),
+            target => DropConnection(block, target)
+        );
+    }
+
+    /// <summary>
+    /// Starts a new connection from a card's sequence or branch output.
+    /// </summary>
+    /// <param name="source">The card that will precede or contain the chosen block.</param>
+    /// <param name="side">The edge holding the clicked output.</param>
+    private void PickOutputConnection(XElement source, ContentEventCard.OutputSides side)
+    {
+        if (canvas.IsConnecting)
+            return;
+        CommitFocused();
+        if (draft == null)
+            return;
+        bool sideways = side != ContentEventCard.OutputSides.Bottom;
+        BeginWire(
+            source,
+            block => OutputConnections(source, block, sideways).Any(),
+            block =>
+            {
+                if (block != null)
+                    PlaceConnection(block, OutputConnections(source, block, sideways));
+                else
+                {
+                    canvas.CancelConnection();
+                    RenderInspector();
+                }
+            },
+            side
+        );
+    }
+
+    /// <summary>
+    /// Filters compatible placements by the role of the chosen output.
+    /// </summary>
+    /// <param name="source">The card holding the outgoing wire.</param>
+    /// <param name="block">The block under the pointer.</param>
+    /// <param name="sideways">Whether the output accepts child blocks.</param>
+    /// <returns>The compatible positions reached from the socket.</returns>
+    private IEnumerable<EventScriptConnection> OutputConnections(
+        XElement source,
+        XElement block,
+        bool sideways
+    ) =>
+        draft
+            .Connections(source, ConnectionField(block), block.Parent != null ? block : null)
+            .Where(connection =>
+                sideways
+                    ? connection.Owner == source && connection.After == null
+                    : connection.After == source || connection.Owner == draft.Event
+            );
+
+    /// <summary>
+    /// Selects the fixed end of a wire and starts tracking its free end.
+    /// </summary>
+    /// <param name="anchor">The card supplying the fixed end of the wire.</param>
+    /// <param name="accepts">Checks compatibility with the card under the pointer.</param>
+    /// <param name="pick">Applies the click on a card or in empty space.</param>
+    /// <param name="outputSide">The clicked output's edge, or none when picking up an input.</param>
+    private void BeginWire(
+        XElement anchor,
+        Func<XElement, bool> accepts,
+        Action<XElement> pick,
+        ContentEventCard.OutputSides outputSide = ContentEventCard.OutputSides.None
+    )
+    {
+        SelectBlock(anchor);
         connectionChoices = null;
         if (narrow)
             inspecting = false;
-        EventScriptField source = StagedField(block, section);
-        canvas.StartConnection(
-            block,
-            target => draft.Connections(target, source).Any(),
-            target => ConnectTo(block, target)
-        );
+        canvas.StartConnection(anchor, accepts, pick, outputSide);
         RenderInspector();
     }
 
     /// <summary>
-    /// Connects a staged block to a destination or offers its available slots.
+    /// Releases a wire into a compatible slot or drops it on empty canvas space.
     /// </summary>
-    /// <param name="block">The staged block to wire.</param>
-    /// <param name="target">The card the author clicked while holding the wire.</param>
-    private void ConnectTo(XElement block, XElement target)
+    /// <param name="block">The source block.</param>
+    /// <param name="target">The clicked card, or null for empty canvas space.</param>
+    private void DropConnection(XElement block, XElement target)
     {
-        if (draft == null || !layout.Staged.TryGetValue(block, out string section))
+        if (draft == null)
             return;
-        EventScriptConnection[] choices = draft
-            .Connections(target, StagedField(block, section))
-            .ToArray();
+        EventScriptField source = ConnectionField(block);
+        if (target == null)
+        {
+            canvas.CancelConnection();
+            if (block.Parent != null && source != null)
+                DisconnectBlock(block);
+            else
+                RenderInspector();
+            return;
+        }
+        PlaceConnection(
+            block,
+            draft.Connections(target, source, block.Parent != null ? block : null)
+        );
+    }
+
+    /// <summary>
+    /// Commits a compatible wire or presents the available positions for choosing a slot.
+    /// </summary>
+    /// <param name="block">The block that will move into the chosen position.</param>
+    /// <param name="positions">The schema-compatible placements at the clicked card.</param>
+    private void PlaceConnection(XElement block, IEnumerable<EventScriptConnection> positions)
+    {
+        EventScriptConnection[] choices = positions.ToArray();
         if (choices.Length == 0)
             return;
         canvas.CancelConnection();
@@ -844,16 +1091,59 @@ public sealed class ContentEventEditorView : UIBehaviour
     }
 
     /// <summary>
-    /// Attaches the staged element and keeps its placement as the event flow is redrawn.
+    /// Places the block at the chosen position and updates the draft as one edit.
     /// </summary>
-    /// <param name="block">The staged element to attach.</param>
+    /// <param name="block">The source block.</param>
     /// <param name="connection">The selected sequence position or slot.</param>
     private void CompleteConnection(XElement block, EventScriptConnection connection)
     {
-        if (!layout.Staged.ContainsKey(block) || draft.Connect(connection, block) == null)
+        bool staged = layout.Staged.TryGetValue(block, out string slotPath);
+        XElement attached = staged ? new XElement(block) : block;
+        if (draft.Connect(connection, attached) == null)
             return;
-        layout.Staged.Remove(block);
-        RefreshAfterEdit(block);
+        canvas.RememberCardPositions();
+        if (!staged)
+        {
+            RefreshAfterEdit(attached);
+            return;
+        }
+
+        Vector2 position = layout.Positions[block];
+        layout.Unstage(block);
+        layout.Positions[attached] = position;
+        WriteStagedChange(block, slotPath, position, parkedInDraft: false);
+        RevealBlock(attached);
+    }
+
+    /// <summary>
+    /// Records the local card transfer together with the authored XML change.
+    /// </summary>
+    /// <param name="block">The detached copy retained by the local layout.</param>
+    /// <param name="slotPath">Its schema slot path.</param>
+    /// <param name="position">Its displayed canvas position.</param>
+    /// <param name="parkedInDraft">Whether this edit created the unconnected card.</param>
+    private void WriteStagedChange(
+        XElement block,
+        string slotPath,
+        Vector2 position,
+        bool parkedInDraft
+    )
+    {
+        ContentEventCanvasLayout editedLayout = layout;
+        Action park = () =>
+        {
+            editedLayout.Staged[block] = slotPath;
+            editedLayout.Positions[block] = position;
+            editedLayout.Save();
+        };
+        Action unpark = () =>
+        {
+            if (editedLayout.Positions.TryGetValue(block, out Vector2 current))
+                position = current;
+            editedLayout.Unstage(block);
+            editedLayout.Save();
+        };
+        WriteDraft(parkedInDraft ? unpark : park, parkedInDraft ? park : unpark);
     }
 
     /// <summary>
@@ -893,7 +1183,7 @@ public sealed class ContentEventEditorView : UIBehaviour
         if (hint.Length > 0)
             return hint;
         if (slot.IsChoice)
-            return "Choose one source";
+            return string.Empty;
         if (slot.Repeats && slot.Minimum > 0)
         {
             XElement parent = slot.Parent(owner);
@@ -1010,7 +1300,7 @@ public sealed class ContentEventEditorView : UIBehaviour
     /// <summary>
     /// Selects a block while keeping the flow at its current scroll position.
     /// </summary>
-    /// <param name="node">The inspected block, or null for the event settings.</param>
+    /// <param name="node">The inspected block, or null for event details.</param>
     /// <param name="keepGroup">Whether to retain the selection already made on the canvas.</param>
     /// <param name="openInspector">Whether to switch to details in the compact layout.</param>
     private void Inspect(XElement node, bool keepGroup = false, bool openInspector = true)
@@ -1018,6 +1308,8 @@ public sealed class ContentEventEditorView : UIBehaviour
         if (draft == null)
             return;
         CommitFocused();
+        if (node != selection)
+            inspectorHistory.Clear();
         canvas.CancelConnection();
         connectionChoices = null;
         SelectBlock(node, keepGroup);
@@ -1029,7 +1321,7 @@ public sealed class ContentEventEditorView : UIBehaviour
     /// <summary>
     /// Changes the selected card and clears the inspector's schema picker.
     /// </summary>
-    /// <param name="node">The inspected block, or null for event settings.</param>
+    /// <param name="node">The inspected block, or null for event details.</param>
     /// <param name="keepGroup">Whether to retain the current canvas selection.</param>
     private void SelectBlock(XElement node, bool keepGroup = false)
     {
@@ -1042,63 +1334,78 @@ public sealed class ContentEventEditorView : UIBehaviour
     }
 
     /// <summary>
-    /// Displays the selected block's scalar fields, child slots, and ordering commands.
+    /// Displays the selected block's fields, child slots, and inline block lists.
     /// </summary>
-    private void RenderInspector()
+    /// <param name="resetScroll">Whether to return the inspector to its top.</param>
+    private void RenderInspector(bool resetScroll = true)
     {
+        canvas.HighlightInspectorCard(null);
+        CancelOrder();
+        orderGroups.Clear();
+        while (inspectorHistory.TryPeek(out var previous))
+        {
+            XElement node = previous.Node;
+            if (
+                node != selection
+                && (node == null || node.AncestorsAndSelf().Last() == draft?.Event)
+            )
+                break;
+            inspectorHistory.Pop();
+        }
         Clear(inspectorScroll);
-        earlierButton.gameObject.SetActive(false);
-        laterButton.gameObject.SetActive(false);
         removeButton.gameObject.SetActive(false);
-        inspectorBack.gameObject.SetActive(
-            inspectorChoice != null
-                || canvas.IsConnecting
-                || connectionChoices != null
-                || IsActivationDetail(selection)
-        );
         inspectorSearch.gameObject.SetActive(inspectorChoice != null);
         UpdatePanes();
-        RectTransform scrollRect = (RectTransform)inspectorScroll.transform;
-        scrollRect.offsetMax = new Vector2(scrollRect.offsetMax.x, -54);
         if (inspectorChoice is { } choice)
         {
-            scrollRect.offsetMax = new Vector2(scrollRect.offsetMax.x, -90);
             inspectorTitle.text = choice.Title;
             RenderChoices(choice.Owner, choice.Slot);
         }
         else if (selection == null)
         {
-            inspectorTitle.text = "Event settings";
+            inspectorTitle.text = "Event details";
             if (draft != null)
+            {
                 RenderFields(draft.Event, true);
+                RenderChildCommands(draft.Event);
+            }
+        }
+        else if (
+            canvas.IsConnecting
+            || connectionChoices != null
+            || layout.Staged.ContainsKey(selection)
+        )
+        {
+            RenderConnectionInspector(selection);
         }
         else if (selection == draft.Event)
         {
             inspectorTitle.text = "Activation";
             RenderActivationInspector();
         }
-        else if (layout.Staged.TryGetValue(selection, out string section))
-        {
-            scrollRect.offsetMax = new Vector2(scrollRect.offsetMax.x, -80);
-            RenderStagedInspector(selection, section);
-        }
         else
         {
-            scrollRect.offsetMax = new Vector2(scrollRect.offsetMax.x, -80);
             RenderBlockInspector(selection);
         }
-        Fit(inspectorScroll, true);
+        PositionOrderRows();
+        Fit(inspectorScroll, resetScroll);
     }
 
     /// <summary>
-    /// Gives a staged block instructions or an explicit choice of destination slot.
+    /// Shows the available slots or the instructions for picking up and dropping a wire.
     /// </summary>
-    /// <param name="block">The unconnected block.</param>
-    /// <param name="section">Its palette collection.</param>
-    private void RenderStagedInspector(XElement block, string section)
+    /// <param name="block">The block being wired.</param>
+    private void RenderConnectionInspector(XElement block)
     {
-        inspectorTitle.text = StagedCaption(block, section);
-        removeButton.gameObject.SetActive(true);
+        bool staged = layout.Staged.TryGetValue(block, out string slotPath);
+        EventScriptField field = ConnectionField(block);
+        inspectorTitle.text =
+            staged ? StagedCaption(block, slotPath, field)
+            : block == draft.Event ? "Activation"
+            : BlockCaption(block);
+        removeButton.gameObject.SetActive(
+            staged && !canvas.IsConnecting && connectionChoices == null
+        );
         if (connectionChoices is { Length: > 0 })
         {
             foreach (EventScriptConnection connection in connectionChoices)
@@ -1120,10 +1427,14 @@ public sealed class ContentEventEditorView : UIBehaviour
             }
             return;
         }
-        string hint = canvas.IsConnecting
-            ? "Click a compatible card. Esc cancels."
-            : "Click the dot to start a connection.";
-        Row(inspectorScroll, "Unconnected", hint, 56);
+        string hint =
+            canvas.IsWiringFromOutput ? "Click a compatible card. Esc cancels."
+            : canvas.IsConnecting && field == null
+                ? "This block needs a matching schema declaration. Esc cancels."
+            : canvas.IsConnecting ? "Click a compatible card or empty space. Esc cancels."
+            : field != null ? "Click the dot to pick up the wire."
+            : "This block needs a matching schema declaration to reconnect.";
+        Row(inspectorScroll, canvas.IsConnecting ? "Wire held" : "Unconnected", hint, 56);
     }
 
     /// <summary>
@@ -1171,13 +1482,13 @@ public sealed class ContentEventEditorView : UIBehaviour
         {
             Row(
                 inspectorScroll,
-                "Add trigger",
+                "Gameplay triggers",
                 string.Empty,
                 38,
-                () => OpenChoices(root, triggerSlot, "Choose a gameplay trigger")
+                first: ("Add trigger", () => OpenChoices(root, triggerSlot, "Add trigger")),
+                section: true
             );
-            foreach (XElement trigger in triggers.Elements())
-                InspectRow(trigger);
+            InspectRows(triggers.Elements().ToArray());
             return;
         }
         if (schedule == null)
@@ -1353,7 +1664,7 @@ public sealed class ContentEventEditorView : UIBehaviour
     }
 
     /// <summary>
-    /// Returns from the right-side chooser or a nested activation setting.
+    /// Returns from a chooser, to the previous inspector list, or to the compact canvas.
     /// </summary>
     private void BackFromInspector()
     {
@@ -1368,8 +1679,19 @@ public sealed class ContentEventEditorView : UIBehaviour
             inspectorChoice = null;
             RenderInspector();
         }
+        else if (inspectorHistory.TryPop(out var previous))
+        {
+            CommitFocused();
+            SelectBlock(previous.Node);
+            RenderInspector();
+            inspectorScroll.ScrollArea.VerticalNormalizedPosition = previous.Scroll;
+            if (CanvasSelection(previous.Node) is { } card)
+                canvas.Reveal(card);
+        }
         else if (IsActivationDetail(selection))
             Inspect(InspectorParent(selection));
+        else if (narrow)
+            ShowFlow();
     }
 
     /// <summary>
@@ -1418,12 +1740,6 @@ public sealed class ContentEventEditorView : UIBehaviour
     private void RenderBlockInspector(XElement node)
     {
         inspectorTitle.text = BlockCaption(node);
-        XmlSchemaType parent = draft.TypeOf(node.Parent);
-        bool ordered = catalog.Child(parent, node.Name.LocalName)?.Repeats == true;
-        earlierButton.gameObject.SetActive(ordered);
-        laterButton.gameObject.SetActive(ordered);
-        earlierButton.interactable = draft.MoveTarget(node, -1) != null;
-        laterButton.interactable = draft.MoveTarget(node, 1) != null;
         removeButton.gameObject.SetActive(true);
         XmlSchemaType type = draft.TypeOf(node);
         if (type == null)
@@ -1582,36 +1898,53 @@ public sealed class ContentEventEditorView : UIBehaviour
     }
 
     /// <summary>
-    /// Shows the owning slots together with any configured child blocks.
+    /// Shows the inspected owner's child collections and their authoring commands.
     /// </summary>
     /// <param name="node">The inspected block.</param>
     private void RenderChildCommands(XElement node)
     {
+        string type = draft.TypeOf(node)?.Name;
         foreach (EventScriptSlot slot in draft.Slots(node))
         {
-            string caption = EventScriptNaming.Section(node.Name.LocalName, slot.Name);
-            Row(
-                inspectorScroll,
-                caption,
-                SlotDetail(node, slot),
-                44,
-                () => OpenChoices(node, slot, caption)
-            );
-            XElement parent = slot.Parent(node);
-            if (parent == null)
+            if (node == draft.Event && slot.Name is not ("Bindings" or "Actions"))
                 continue;
-            foreach (
-                XElement entry in parent
-                    .Elements()
+
+            string caption = EventScriptNaming.Section(node.Name.LocalName, slot.Name);
+            XElement parent = slot.Parent(node);
+            XElement[] entries =
+                parent
+                    ?.Elements()
                     .Where(entry =>
                         slot.Options.Any(field =>
                             field.Name == entry.Name && (!field.IsScalar || field.Repeats)
                         )
                     )
-            )
+                    .ToArray()
+                ?? Array.Empty<XElement>();
+            bool canAdd =
+                slot.Repeats || slot.Options.Any(field => !EventScriptSlot.HasEntry(parent, field));
+            string action = (slot.Container?.Type?.Name ?? type) switch
             {
-                InspectRow(entry);
-            }
+                "ConditionalGroupType" or "ConditionalsType" => "Add condition",
+                "ActionsType" => "Add action",
+                "EventBindingsType" or "TriggerArgumentBindingsType" => "Add binding",
+                _ => "Add",
+            };
+            if (slot.IsChoice)
+                action = slot.Options.Any(field => EventScriptSlot.HasEntry(parent, field))
+                    ? "Change"
+                    : "Choose";
+            string chooserTitle = action is "Add" or "Choose" or "Change" ? caption : action;
+            string detail = SlotDetail(node, slot);
+            Row(
+                inspectorScroll,
+                caption,
+                detail,
+                detail.Length == 0 ? 38 : 44,
+                first: canAdd ? (action, () => OpenChoices(node, slot, chooserTitle)) : default,
+                section: true
+            );
+            InspectRows(entries);
         }
     }
 
@@ -1625,47 +1958,292 @@ public sealed class ContentEventEditorView : UIBehaviour
             BlockCaption(node),
             Summary(node, draft.TypeOf(node)),
             42,
-            () => RevealBlock(node)
+            () => InspectChild(node),
+            hover: entered => HoverInspectorBlock(node, entered)
         );
 
     /// <summary>
-    /// Moves the selected block within its ordered slot.
+    /// Opens a child from the current inspector and records where its list was scrolled.
     /// </summary>
-    /// <param name="direction">The direction, negative for earlier and positive for later.</param>
-    private void Move(int direction)
+    /// <param name="node">The block opened from the inspector list.</param>
+    private void InspectChild(XElement node)
     {
-        if (selection != null && draft.Move(selection, direction))
-            RefreshAfterEdit(selection);
+        var previous = (selection, inspectorScroll.ScrollArea.VerticalNormalizedPosition);
+        CommitFocused();
+        if (node.AncestorsAndSelf().Last() != draft?.Event)
+            return;
+        inspectorHistory.Push(previous);
+        RevealBlock(node);
     }
 
     /// <summary>
-    /// Removes the selected block and its authored children.
+    /// Shows authored children as links, with drag grips for each reorderable sequence.
     /// </summary>
-    private void RemoveSelection()
+    /// <param name="entries">The visible children in their authored order.</param>
+    private void InspectRows(XElement[] entries)
     {
-        XElement node = selection;
-        if (node == null || node == draft.Event)
-            return;
-        if (layout.Staged.Remove(node))
+        for (int index = 0; index < entries.Length; )
         {
-            layout.Positions.Remove(node);
+            List<XElement> siblings = draft.OrderedSiblings(entries[index]);
+            if (
+                siblings.Count > 1
+                && siblings.SequenceEqual(entries.Skip(index).Take(siblings.Count))
+            )
+            {
+                RenderOrderRows(siblings);
+                index += siblings.Count;
+            }
+            else
+                InspectRow(entries[index++]);
+        }
+    }
+
+    /// <summary>
+    /// Embeds a sortable sequence in the same scroll area as the block fields.
+    /// </summary>
+    /// <param name="siblings">All movable blocks in one schema slot.</param>
+    private void RenderOrderRows(IReadOnlyList<XElement> siblings)
+    {
+        var group = new GameObject("Ordered blocks", typeof(RectTransform), typeof(LayoutElement));
+        group.transform.SetParent(inspectorScroll.ScrollArea.ContentRoot, false);
+        var rows = new SortableRowView[siblings.Count];
+        for (int index = 0; index < siblings.Count; index++)
+        {
+            int origin = index;
+            XElement node = siblings[index];
+            SortableRowView row = Instantiate(orderRowTemplate, group.transform);
+            row.Render(
+                node.Name.LocalName,
+                BlockCaption(node),
+                string.Empty,
+                Summary(node, draft.TypeOf(node)),
+                true
+            );
+            row.HoverChanged += entered => HoverInspectorBlock(node, entered);
+            row.DragStarted += input =>
+            {
+                orderMenu?.Hide();
+                orderDrag ??= new CardReorderDrag(inspectorScroll.ScrollArea, drawer);
+                orderDrag.Accent = OrderColor(ContentEditorColorRole.Accent);
+                orderDrag.Begin(rows, origin, input);
+            };
+            row.Dragged += input => orderDrag?.PointAt(row.Rect, input.position);
+            row.DragEnded += input =>
+            {
+                int destination = orderDrag?.Drop(row.Rect, input.position) ?? -1;
+                if (destination >= 0)
+                    ApplyOrder(node, destination - origin);
+                else
+                    FitOrderRows();
+            };
+            row.onClick.AddListener(() => InspectChild(node));
+            Button grip = row.Grip.GetComponent<Button>();
+            grip.onClick.AddListener(() =>
+            {
+                orderMenu ??= new CardReorderMenu(drawer, inspectorBack, 122, 28);
+                orderMenu.Show(
+                    grip,
+                    origin,
+                    siblings.Count,
+                    OrderColor(ContentEditorColorRole.Panel),
+                    destination => ApplyOrder(node, destination - origin)
+                );
+            });
+            row.gameObject.SetActive(true);
+            rows[index] = row;
+        }
+        orderGroups.Add((group.GetComponent<LayoutElement>(), rows));
+    }
+
+    /// <summary>
+    /// Sizes the inline sequences to the inspector column.
+    /// </summary>
+    private void PositionOrderRows()
+    {
+        if (orderGroups.Count == 0 || orderDrag?.IsDragging == true)
+            return;
+        ScrollAreaView scroll = inspectorScroll.ScrollArea;
+        int inset = scroll.ContentRoot.GetComponent<VerticalLayoutGroup>().padding.horizontal;
+        int width = Mathf.Max(1, Mathf.FloorToInt(scroll.ViewportWidth) - inset);
+        foreach (var (layout, rows) in orderGroups)
+        {
+            int top = 0;
+            foreach (SortableRowView row in rows)
+                top += row.Place(0, top, width) + SortableRowView.Gap;
+            layout.preferredHeight = top - SortableRowView.Gap;
+        }
+    }
+
+    /// <summary>
+    /// Updates the inspector layout after a resize or a cancelled drag.
+    /// </summary>
+    private void FitOrderRows()
+    {
+        if (orderGroups.Count == 0 || orderDrag?.IsDragging == true)
+            return;
+        PositionOrderRows();
+        Fit(inspectorScroll, false);
+    }
+
+    /// <summary>
+    /// Applies one authored move and refreshes the flow and the order list.
+    /// </summary>
+    /// <param name="node">The block being moved.</param>
+    /// <param name="offset">The number of positions to move, negative for earlier.</param>
+    private void ApplyOrder(XElement node, int offset)
+    {
+        if (!draft.Move(node, offset))
+            return;
+        WriteDraft();
+        RenderFlow(false);
+        RenderInspector(resetScroll: false);
+    }
+
+    /// <summary>
+    /// Shows the canvas card represented by the row under the pointer.
+    /// </summary>
+    /// <param name="node">The block shown on the row.</param>
+    /// <param name="entered">Whether the pointer entered the row.</param>
+    private void HoverInspectorBlock(XElement node, bool entered) =>
+        canvas.HighlightInspectorCard(entered ? CanvasSelection(node) : null);
+
+    /// <summary>
+    /// Resolves a row interaction color in the current editor theme.
+    /// </summary>
+    /// <param name="role">The role of the color.</param>
+    /// <returns>The active theme color.</returns>
+    private Color OrderColor(ContentEditorColorRole role) =>
+        GetComponentInParent<ContentEditorAppearance>()?.ColorFor(role)
+        ?? ContentEditorAppearance.ColorFor(ContentEditorColorMode.Dark, role);
+
+    /// <summary>
+    /// Releases the current row interaction before the inspector changes.
+    /// </summary>
+    private void CancelOrder()
+    {
+        orderDrag?.Cancel();
+        orderMenu?.Hide();
+    }
+
+    /// <summary>
+    /// Captures the blocks to remove and asks for confirmation if more than one card will be lost.
+    /// </summary>
+    /// <param name="nodes">The card selection or the single inspected block.</param>
+    /// <param name="revealNeighbor">Whether to follow the removed block in the inspector.</param>
+    /// <returns>Whether at least one removable block was selected.</returns>
+    private bool RequestRemoval(IEnumerable<XElement> nodes, bool revealNeighbor)
+    {
+        if (draft == null)
+            return false;
+        XElement root = draft.Event;
+        HashSet<XElement> selected = nodes
+            .Where(node =>
+                node != null && (layout.Staged.ContainsKey(node) || node.Ancestors().Contains(root))
+            )
+            .ToHashSet();
+        if (selected.Count == 0)
+            return false;
+        XElement[] blocks = selected
+            .Where(node => !node.Ancestors().Any(selected.Contains))
+            .ToArray();
+
+        int count = blocks.Sum(node => layout.Staged.ContainsKey(node) ? 1 : CountCards(node));
+        XElement gate = root.Element("Conditionals");
+        if (
+            gate?.HasElements == true
+            && !selected.Contains(gate)
+            && gate.Elements().All(selected.Contains)
+            && draft.PrunesEmptySlot(gate)
+        )
+            count++;
+
+        Action remove = () =>
+        {
+            if (isActiveAndEnabled && draft?.Event == root)
+                RemoveBlocks(blocks, revealNeighbor);
+        };
+        if (count > 1)
+            confirmation.Show($"Delete {count} blocks?", "Delete", remove, focusCancel: true);
+        else
+            remove();
+        return true;
+    }
+
+    /// <summary>
+    /// Counts the cards belonging to a block, including its currently collapsed children.
+    /// </summary>
+    /// <param name="node">The block whose subtree will be removed.</param>
+    /// <returns>The number of cards represented by the subtree.</returns>
+    private int CountCards(XElement node) =>
+        1
+        + BlockChildren(node, draft.TypeOf(node))
+            .Sum(child =>
+                child.Field != null && catalog.IsSlotWrapper(child.Field)
+                    ? child.Element.Elements().Sum(CountCards)
+                    : CountCards(child.Element)
+            );
+
+    /// <summary>
+    /// Removes the selected subtrees and publishes the resulting event draft as one edit.
+    /// </summary>
+    /// <param name="blocks">The distinct roots of the subtrees to remove.</param>
+    /// <param name="revealNeighbor">Whether to select a nearby block after removing one block.</param>
+    private void RemoveBlocks(XElement[] blocks, bool revealNeighbor)
+    {
+        XElement target = null;
+        if (revealNeighbor)
+        {
+            XElement node = blocks[0];
+            target =
+                IsActivationDetail(node) || layout.Staged.ContainsKey(node)
+                    ? InspectorParent(node)
+                    : node.ElementsAfterSelf().FirstOrDefault(canvas.Contains)
+                        ?? node.ElementsBeforeSelf().LastOrDefault(canvas.Contains)
+                        ?? node.Ancestors().FirstOrDefault(canvas.Contains)
+                        ?? InspectorParent(node);
+        }
+
+        bool changedDraft = false;
+        foreach (XElement block in blocks)
+        {
+            ForgetBlockLayout(block);
+            if (layout.Staged.Remove(block))
+                continue;
+            draft.Remove(block);
+            changedDraft = true;
+        }
+        if (changedDraft)
+            WriteDraft();
+        else
             layout.Save();
-            RevealBlock(draft.Event);
+
+        if (revealNeighbor)
+        {
+            RevealBlock(
+                target?.AncestorsAndSelf().Contains(draft.Event) == true ? target : draft.Event
+            );
             return;
         }
-        XElement target = IsActivationDetail(node)
-            ? InspectorParent(node)
-            : node.ElementsAfterSelf().FirstOrDefault(canvas.Contains)
-                ?? node.ElementsBeforeSelf().LastOrDefault(canvas.Contains)
-                ?? node.Ancestors().FirstOrDefault(canvas.Contains)
-                ?? InspectorParent(node);
-        foreach (XElement removed in node.DescendantsAndSelf())
+
+        selection = null;
+        inspectorChoice = null;
+        connectionChoices = null;
+        inspecting = false;
+        RenderFlow(false);
+        RenderInspector();
+    }
+
+    /// <summary>
+    /// Clears the canvas state for a block that is leaving its authored position.
+    /// </summary>
+    /// <param name="block">The root of the subtree leaving the event.</param>
+    private void ForgetBlockLayout(XElement block)
+    {
+        foreach (XElement element in block.DescendantsAndSelf())
         {
-            expansion.Remove(removed);
-            layout.Positions.Remove(removed);
+            expansion.Remove(element);
+            layout.Positions.Remove(element);
         }
-        draft.Remove(node);
-        RefreshAfterEdit(target);
     }
 
     /// <summary>
@@ -1703,12 +2281,14 @@ public sealed class ContentEventEditorView : UIBehaviour
     /// <summary>
     /// Updates the XML draft through its existing apply and history boundary.
     /// </summary>
-    private void WriteDraft()
+    /// <param name="undoEdit">Restores local state when undoing the draft edit.</param>
+    /// <param name="redoEdit">Restores local state when redoing the draft edit.</param>
+    private void WriteDraft(Action undoEdit = null, Action redoEdit = null)
     {
         writingDraft = true;
         try
         {
-            xml.SetDraftText(draft.Event.ToString());
+            xml.SetDraftText(draft.Event.ToString(), undoEdit, redoEdit);
             layout.Save();
         }
         finally
@@ -1726,18 +2306,22 @@ public sealed class ContentEventEditorView : UIBehaviour
     /// <param name="height">The row height.</param>
     /// <param name="click">The optional row action.</param>
     /// <param name="first">The primary slot command.</param>
+    /// <param name="hover">The optional pointer enter and exit callback.</param>
+    /// <param name="section">Whether the row labels a child collection.</param>
     private void Row(
         ScrollAreaLayout scroll,
         string caption,
         string detail,
         float height,
         Action click = null,
-        (string, Action) first = default
+        (string, Action) first = default,
+        Action<bool> hover = null,
+        bool section = false
     )
     {
         ContentEventEditorRow row = Instantiate(rowTemplate, scroll.ScrollArea.ContentRoot);
         row.gameObject.SetActive(true);
-        row.Bind(caption, detail, height, click, first);
+        row.Bind(caption, detail, height, click, first, hover, section);
     }
 
     /// <summary>

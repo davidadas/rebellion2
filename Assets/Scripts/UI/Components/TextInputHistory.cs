@@ -165,18 +165,29 @@ public sealed class TextInputHistory : MonoBehaviour
     /// Records one authoring operation supplied by a companion editor.
     /// </summary>
     /// <param name="text">The complete replacement text.</param>
-    public void Replace(string text)
+    /// <param name="undoEdit">Restores companion state when undoing the replacement.</param>
+    /// <param name="redoEdit">Restores companion state when redoing the replacement.</param>
+    public void Replace(string text, Action undoEdit = null, Action redoEdit = null)
     {
         BindControls();
         if (text == input.text)
             return;
-        undo.Push(Capture());
+        undo.Push(Capture(undoEdit, redoEdit));
         redo.Clear();
         input.SetTextWithoutNotify(text);
         current = Capture();
         lastDelta = 0;
         lastWordEdit = false;
         input.onValueChanged.Invoke(text);
+    }
+
+    /// <summary>
+    /// Restores companion state before the owning view discards an entire draft.
+    /// </summary>
+    public void RevertCompanionEdits()
+    {
+        foreach (State state in undo)
+            state.RestoreEdit?.Invoke();
     }
 
     /// <summary>
@@ -214,16 +225,17 @@ public sealed class TextInputHistory : MonoBehaviour
     {
         if (source.Count == 0)
             return false;
-        destination.Push(Capture());
         State state = source.Pop();
+        destination.Push(Capture(state.ReverseEdit, state.RestoreEdit));
         restoring = true;
         try
         {
             input.SetTextWithoutNotify(state.Text);
             input.selectionStringAnchorPosition = Mathf.Clamp(state.Anchor, 0, state.Text.Length);
             input.selectionStringFocusPosition = Mathf.Clamp(state.Focus, 0, state.Text.Length);
+            state.RestoreEdit?.Invoke();
             input.onValueChanged.Invoke(state.Text);
-            current = state;
+            current = new State(state.Text, state.Anchor, state.Focus);
             lastDelta = 0;
             lastWordEdit = false;
         }
@@ -237,12 +249,16 @@ public sealed class TextInputHistory : MonoBehaviour
     /// <summary>
     /// Captures the text and selection of the bound input.
     /// </summary>
+    /// <param name="restoreEdit">The companion operation when restoring this state.</param>
+    /// <param name="reverseEdit">The companion operation when leaving this state again.</param>
     /// <returns>The current editable text state.</returns>
-    private State Capture() =>
+    private State Capture(Action restoreEdit = null, Action reverseEdit = null) =>
         new State(
             input.text,
             input.selectionStringAnchorPosition,
-            input.selectionStringFocusPosition
+            input.selectionStringFocusPosition,
+            restoreEdit,
+            reverseEdit
         );
 
     /// <summary>
@@ -253,6 +269,8 @@ public sealed class TextInputHistory : MonoBehaviour
         internal string Text { get; }
         internal int Anchor { get; }
         internal int Focus { get; }
+        internal Action RestoreEdit { get; }
+        internal Action ReverseEdit { get; }
 
         /// <summary>
         /// Captures one input value and its selection.
@@ -260,11 +278,21 @@ public sealed class TextInputHistory : MonoBehaviour
         /// <param name="text">The input text.</param>
         /// <param name="anchor">The selection anchor.</param>
         /// <param name="focus">The selection focus.</param>
-        internal State(string text, int anchor, int focus)
+        /// <param name="restoreEdit">The companion operation when restoring this state.</param>
+        /// <param name="reverseEdit">The operation that reverses the companion edit.</param>
+        internal State(
+            string text,
+            int anchor,
+            int focus,
+            Action restoreEdit = null,
+            Action reverseEdit = null
+        )
         {
             Text = text;
             Anchor = anchor;
             Focus = focus;
+            RestoreEdit = restoreEdit;
+            ReverseEdit = reverseEdit;
         }
     }
 }

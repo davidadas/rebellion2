@@ -17,6 +17,8 @@ internal sealed class ContentEditorValidationIssue
 
     public string Section { get; }
 
+    internal string EventRecordKey { get; }
+
     public string Message => exception.Message;
     internal bool BlocksSave { get; }
 
@@ -44,17 +46,20 @@ internal sealed class ContentEditorValidationIssue
     /// <param name="documentAddress">The logical content address, or null when no location is known.</param>
     /// <param name="section">The editor tab, or null to open the authored XML.</param>
     /// <param name="blocksSave">Whether the document must be corrected before saving.</param>
+    /// <param name="eventRecordKey">The event to open on the canvas, if applicable.</param>
     public ContentEditorValidationIssue(
         Exception exception,
         string documentAddress = null,
         string section = null,
-        bool blocksSave = false
+        bool blocksSave = false,
+        string eventRecordKey = null
     )
     {
         this.exception = exception ?? throw new ArgumentNullException(nameof(exception));
         DocumentAddress = documentAddress;
         Section = section;
         BlocksSave = blocksSave;
+        EventRecordKey = eventRecordKey;
     }
 
     /// <summary>

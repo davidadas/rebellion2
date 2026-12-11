@@ -338,20 +338,27 @@ internal sealed class EventScriptAuthoring
     /// <param name="owner">The existing owning element, if any.</param>
     /// <param name="type">The owner's schema type.</param>
     /// <param name="field">The proposed element declaration.</param>
+    /// <param name="moving">The existing block that will vacate its slot, if any.</param>
     /// <returns>Whether another instance of the field can be added.</returns>
-    internal bool CanAdd(XElement owner, XmlSchemaType type, EventScriptField field)
+    internal bool CanAdd(
+        XElement owner,
+        XmlSchemaType type,
+        EventScriptField field,
+        XElement moving = null
+    )
     {
         if (field is not { IsAttribute: false } || !Catalog.Fields(type).Contains(field))
             return false;
         if (owner == null || field.Repeats)
             return true;
-        if (owner.Element(field.Name) != null)
+        if (owner.Elements(field.Name).Any(element => element != moving))
             return false;
         return field.Choice == null
             || !owner
                 .Elements()
                 .Any(element =>
-                    Catalog.Child(type, element.Name.LocalName)?.Choice == field.Choice
+                    element != moving
+                    && Catalog.Child(type, element.Name.LocalName)?.Choice == field.Choice
                 );
     }
 
@@ -371,17 +378,37 @@ internal sealed class EventScriptAuthoring
     /// Finds compatible child slots and ordered positions for a card connected to a target.
     /// </summary>
     /// <param name="target">The existing block chosen on the canvas.</param>
-    /// <param name="source">The disconnected block's declaration.</param>
+    /// <param name="source">The block's declaration.</param>
+    /// <param name="moving">The existing block being moved, or null for a detached block.</param>
     /// <returns>The schema positions that can receive the block.</returns>
     internal IEnumerable<EventScriptConnection> Connections(
         XElement target,
-        EventScriptField source
+        EventScriptField source,
+        XElement moving = null
     )
     {
-        if (target?.AncestorsAndSelf().Last() != Event)
+        if (
+            source == null
+            || target?.AncestorsAndSelf().Last() != Event
+            || moving != null && target.AncestorsAndSelf().Contains(moving)
+        )
             yield break;
 
-        foreach (EventScriptConnection connection in ChildConnections(target, source))
+        XElement lastBinding = Event
+            .Element("Bindings")
+            ?.Elements()
+            .LastOrDefault(node => node != moving);
+        if (source == Catalog.Child(Catalog.EventType, "Conditionals"))
+        {
+            if (
+                target == (lastBinding ?? Event)
+                && CanAdd(Event, Catalog.EventType, source, moving)
+            )
+                yield return new EventScriptConnection(Event, null, source);
+            yield break;
+        }
+
+        foreach (EventScriptConnection connection in ChildConnections(target, source, moving))
             yield return connection;
 
         XElement parent = target.Parent;
@@ -397,10 +424,9 @@ internal sealed class EventScriptAuthoring
             yield return new EventScriptConnection(parent, null, field, target);
 
         XElement gate = Event.Element("Conditionals");
-        XElement lastBinding = Event.Element("Bindings")?.Elements().LastOrDefault();
         if (target == gate || target == lastBinding)
         {
-            foreach (EventScriptConnection connection in ChildConnections(Event, source))
+            foreach (EventScriptConnection connection in ChildConnections(Event, source, moving))
             {
                 string section = connection.Container?.Name;
                 if (
@@ -417,10 +443,12 @@ internal sealed class EventScriptAuthoring
     /// </summary>
     /// <param name="owner">The target block or activation.</param>
     /// <param name="source">The declaration of the block being wired.</param>
+    /// <param name="moving">The existing block being moved, if any.</param>
     /// <returns>The compatible and available child slots.</returns>
     private IEnumerable<EventScriptConnection> ChildConnections(
         XElement owner,
-        EventScriptField source
+        EventScriptField source,
+        XElement moving
     )
     {
         foreach (EventScriptSlot slot in Slots(owner))
@@ -433,18 +461,18 @@ internal sealed class EventScriptAuthoring
             if (
                 field != null
                 && CanOpenSlot(owner, slot)
-                && CanAdd(parent, slot.Container?.Type ?? type, field)
-                && (parent != null || CanAdd(owner, type, slot.Container))
+                && CanAdd(parent, slot.Container?.Type ?? type, field, moving)
+                && (parent != null || CanAdd(owner, type, slot.Container, moving))
             )
                 yield return new EventScriptConnection(owner, slot.Container, field);
         }
     }
 
     /// <summary>
-    /// Connects a detached block at the selected position in the event.
+    /// Moves or connects a block at the selected position in the event.
     /// </summary>
     /// <param name="connection">The chosen compatible connection.</param>
-    /// <param name="block">The detached block to attach.</param>
+    /// <param name="block">The block to attach or move.</param>
     /// <returns>The attached block, or null if that position is no longer available.</returns>
     internal XElement Connect(EventScriptConnection connection, XElement block) =>
         Attach(connection, block, firstInSlot: true);
@@ -453,7 +481,7 @@ internal sealed class EventScriptAuthoring
     /// Places a block in a direct or wrapped schema slot.
     /// </summary>
     /// <param name="connection">The declaration and position receiving the block.</param>
-    /// <param name="block">The detached block being inserted.</param>
+    /// <param name="block">The block being inserted or moved.</param>
     /// <param name="firstInSlot">Whether an insertion without a predecessor leads the slot.</param>
     /// <returns>The attached block, or null if insertion is unavailable.</returns>
     private XElement Attach(
@@ -466,21 +494,33 @@ internal sealed class EventScriptAuthoring
         EventScriptField container = connection.Container;
         EventScriptField field = connection.Field;
         XElement after = connection.After;
+        XElement originalParent = block.Parent;
         XmlSchemaType ownerType = TypeOf(owner);
         XElement parent = container == null ? owner : owner.Element(container.Name);
         XmlSchemaType parentType = container?.Type ?? ownerType;
         if (
-            block.Parent != null
-            || block.Name != field.Name
+            block.Name != field.Name
             || owner.AncestorsAndSelf().Last() != Event
-            || after != null && (parent == null || after.Parent != parent)
-            || !CanAdd(parent, parentType, field)
+            || originalParent != null
+                && (
+                    block.Ancestors().Last() != Event
+                    || owner.AncestorsAndSelf().Contains(block)
+                    || TypeOf(block) != field.Type
+                )
+            || after != null && (parent == null || after.Parent != parent || after == block)
+            || !CanAdd(parent, parentType, field, block)
+            || parent == null && !CanAdd(owner, ownerType, container, block)
         )
             return null;
+        if (originalParent != null)
+        {
+            if (originalParent == parent || originalParent == owner)
+                block.Remove();
+            else
+                Remove(block);
+        }
         if (parent == null)
         {
-            if (!CanAdd(owner, ownerType, container))
-                return null;
             parent = Insert(owner, container, new XElement(container.Name));
         }
         if (after == null)
@@ -578,16 +618,7 @@ internal sealed class EventScriptAuthoring
         if (parent == null)
             return;
         node.Remove();
-        if (
-            !parent.HasElements
-            && !parent.HasAttributes
-            && Catalog.Child(TypeOf(parent.Parent), parent.Name.LocalName) is { } wrapper
-            && Catalog.IsSlotWrapper(wrapper)
-            && (
-                !wrapper.IsRequired
-                || parent.Parent == Event && parent.Name.LocalName is ("Schedule" or "Triggers")
-            )
-        )
+        if (!parent.HasElements && PrunesEmptySlot(parent))
         {
             foreach (XNode annotation in parent.Nodes().ToArray())
             {
@@ -599,40 +630,57 @@ internal sealed class EventScriptAuthoring
     }
 
     /// <summary>
-    /// Finds an adjacent block in the same ordered schema slot.
+    /// Checks whether removing the last block will also remove its collection wrapper.
+    /// </summary>
+    /// <param name="slot">The collection whose blocks may be removed.</param>
+    /// <returns>Whether the collection can be pruned once empty.</returns>
+    internal bool PrunesEmptySlot(XElement slot) =>
+        !slot.HasAttributes
+        && Catalog.Child(TypeOf(slot.Parent), slot.Name.LocalName) is { } wrapper
+        && Catalog.IsSlotWrapper(wrapper)
+        && (
+            !wrapper.IsRequired
+            || slot.Parent == Event && slot.Name.LocalName is ("Schedule" or "Triggers")
+        );
+
+    /// <summary>
+    /// Lists the contiguous siblings that can be reordered within the same schema slot.
     /// </summary>
     /// <param name="node">The block the author wants to move.</param>
-    /// <param name="offset">The direction, negative for earlier and positive for later.</param>
-    /// <returns>The adjacent block, or null at a slot boundary.</returns>
-    internal XElement MoveTarget(XElement node, int offset)
+    /// <returns>The allowed sequence in its current order.</returns>
+    internal List<XElement> OrderedSiblings(XElement node)
     {
-        XElement neighbor =
-            offset < 0
-                ? node.ElementsBeforeSelf().LastOrDefault()
-                : node.ElementsAfterSelf().FirstOrDefault();
-        if (neighbor == null)
-            return null;
+        List<XElement> siblings = new();
+        if (node.Parent == null)
+            return siblings;
         XmlSchemaType parentType = TypeOf(node.Parent);
         EventScriptField field = Catalog.Child(parentType, node.Name.LocalName);
-        return
-            field is { Repeats: true }
-            && Catalog.Child(parentType, neighbor.Name.LocalName) is { Repeats: true } other
-            && other.Order == field.Order
-            ? neighbor
-            : null;
+        if (field is not { Repeats: true })
+            return siblings;
+
+        Func<XElement, bool> sameSlot = sibling =>
+            Catalog.Child(parentType, sibling.Name.LocalName) is { Repeats: true } other
+            && other.Order == field.Order;
+        siblings.AddRange(node.ElementsBeforeSelf().Reverse().TakeWhile(sameSlot).Reverse());
+        siblings.Add(node);
+        siblings.AddRange(node.ElementsAfterSelf().TakeWhile(sameSlot));
+        return siblings;
     }
 
     /// <summary>
     /// Moves a block within its authored sequence.
     /// </summary>
     /// <param name="node">The block to move.</param>
-    /// <param name="offset">The direction, negative for earlier and positive for later.</param>
+    /// <param name="offset">The number of positions to move, negative for earlier.</param>
     /// <returns>Whether the position changed.</returns>
     internal bool Move(XElement node, int offset)
     {
-        XElement neighbor = MoveTarget(node, offset);
-        if (neighbor == null)
+        List<XElement> siblings = OrderedSiblings(node);
+        int origin = siblings.IndexOf(node);
+        int destination = origin + offset;
+        if (origin < 0 || offset == 0 || destination < 0 || destination >= siblings.Count)
             return false;
+        XElement neighbor = siblings[destination];
         node.Remove();
         if (offset < 0)
             neighbor.AddBeforeSelf(node);
