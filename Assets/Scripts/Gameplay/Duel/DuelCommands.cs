@@ -39,15 +39,15 @@ namespace Rebellion.Gameplay
         /// Resolves a comparison and applies its authored effects before returning its consequences.
         /// The comparison context is consumed by its completion handler rather than published again.
         /// </summary>
-        /// <param name="encountered">The officer facing capture or evasion.</param>
-        /// <param name="opposing">The opposing officer.</param>
+        /// <param name="encountered">The participant facing capture, destruction, or evasion.</param>
+        /// <param name="opposing">The opposing participant.</param>
         /// <param name="imagePath">The image accompanying the duel report.</param>
         /// <param name="audioPath">The audio accompanying the duel report.</param>
         /// <param name="sourceEventInstanceID">The authored event initiating the encounter, when applicable.</param>
         /// <returns>The capture, injury, progression, and authored reaction results.</returns>
         public List<GameResult> Resolve(
-            Officer encountered,
-            Officer opposing,
+            IMissionParticipant encountered,
+            IMissionParticipant opposing,
             string imagePath = null,
             string audioPath = null,
             string sourceEventInstanceID = null

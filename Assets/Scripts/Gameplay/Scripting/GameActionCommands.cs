@@ -120,7 +120,7 @@ namespace Rebellion.Gameplay.Scripting
         {
             GameActionContext context = new GameActionContext(_game, _provider, evaluation);
             GameActionInterpreter.ExecuteActions(actions, context, this);
-            if (context.DeferredOperations.Count > 0)
+            if (context.DeferredOperations.Any(operation => operation.RequiresCommands))
             {
                 if (
                     _movementCommands == null

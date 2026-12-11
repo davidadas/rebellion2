@@ -52,6 +52,34 @@ namespace Rebellion.Tests.Gameplay.Scripting
         }
 
         [Test]
+        public void Execute_PlayVideo_RecordsOrderedPresentationRequest()
+        {
+            PlayVideoAction action = new PlayVideoAction { Path = "Story/duel-victory.mp4" };
+
+            VideoPlaybackRequestedResult result = new GameActionCommands(_game, _game.Random)
+                .Execute(new[] { action }, null)
+                .OfType<VideoPlaybackRequestedResult>()
+                .Single();
+
+            Assert.That(result.Path, Is.EqualTo("Story/duel-victory.mp4"));
+            Assert.That(result.Tick, Is.EqualTo(_game.CurrentTick));
+        }
+
+        [TestCase(null)]
+        [TestCase("")]
+        [TestCase(" ")]
+        public void Execute_PlayVideoWithoutPath_ThrowsInvalidOperationException(string path)
+        {
+            PlayVideoAction action = new PlayVideoAction { Path = path };
+
+            InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() =>
+                action.Execute(_game)
+            );
+
+            Assert.That(exception.Message, Is.EqualTo("PlayVideo requires a non-empty Path."));
+        }
+
+        [Test]
         public void Execute_CreateOffMapLocationWithPlanetID_RejectsDuplicate()
         {
             GameRoot game = BuildGame(out Planet planet, out _);

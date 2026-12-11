@@ -188,5 +188,53 @@ namespace Rebellion.Tests.Game.Scripting
             Assert.AreEqual(3, setVariable.RollInteger.Maximum);
             Assert.AreEqual(5, ((RollOutcomeAction)restored.Actions[1]).Outcomes.Single().Weight);
         }
+
+        [Test]
+        public void RoundTrip_TriggerDuelCombatants_RestoresParticipantSelectors()
+        {
+            GameEvent gameEvent = new GameEvent
+            {
+                Actions = new List<GameAction>
+                {
+                    new TriggerDuelAction
+                    {
+                        Combatants = new List<GameSelector>
+                        {
+                            new SelectOfficers { OwnerFactionInstanceID = "FNALL1" },
+                            new SelectSpecialForces { InstanceID = "JEDI_KNIGHTS_1" },
+                        },
+                        ImagePath = "Story/duel",
+                    },
+                },
+            };
+
+            string xml = SerializationHelper.Serialize(gameEvent);
+            GameEvent restored = SerializationHelper.Deserialize<GameEvent>(xml);
+
+            TriggerDuelAction duel = restored.Actions.Single() as TriggerDuelAction;
+            Assert.IsNotNull(duel);
+            Assert.AreEqual("FNALL1", ((SelectOfficers)duel.Combatants[0]).OwnerFactionInstanceID);
+            Assert.AreEqual("JEDI_KNIGHTS_1", ((SelectSpecialForces)duel.Combatants[1]).InstanceID);
+            Assert.AreEqual("Story/duel", duel.ImagePath);
+        }
+
+        [Test]
+        public void RoundTrip_PlayVideo_RestoresContentPath()
+        {
+            GameEvent gameEvent = new GameEvent
+            {
+                Actions = new List<GameAction>
+                {
+                    new PlayVideoAction { Path = "Story/duel-victory.mp4" },
+                },
+            };
+
+            string xml = SerializationHelper.Serialize(gameEvent);
+            GameEvent restored = SerializationHelper.Deserialize<GameEvent>(xml);
+
+            PlayVideoAction video = restored.Actions.Single() as PlayVideoAction;
+            Assert.IsNotNull(video);
+            Assert.AreEqual("Story/duel-victory.mp4", video.Path);
+        }
     }
 }
