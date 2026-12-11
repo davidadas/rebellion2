@@ -16,6 +16,127 @@ namespace Rebellion.Tests.Managers
     [TestFixture]
     public sealed class UserSettingsManagerTests
     {
+        [TestCase("pinned")]
+        [TestCase("blank")]
+        [TestCase("partial")]
+        [TestCase("omitted")]
+        [TestCase("missing-unpinned")]
+        [TestCase("empty")]
+        [TestCase("partial-known")]
+        [TestCase("stale-global-disabled")]
+        public void ReadModLoadOrder_SavedVersions_PreservesMembership(string scenario)
+        {
+            WithInstalledSelection(
+                (path, pack) =>
+                {
+                    WriteSelectionMod(pack, "first", "first", "1.0.0");
+                    WriteSelectionMod(pack, "second", "second", "1.0.0");
+                    if (scenario == "partial-known")
+                        WriteSelectionMod(pack, "newer-first", "first", "2.0.0");
+                    var selection = new UserContentSettings();
+                    if (scenario == "stale-global-disabled")
+                        selection.DisabledModIDs = new[] { "first", "second" };
+                    selection.SetActivePack(pack.Definition.ID, pack.Definition.Version, null);
+                    string[] ids =
+                        scenario == "missing-unpinned"
+                            ? new[] { "first", "missing", "second" }
+                            : new[] { "first", "second" };
+                    string[] versions =
+                        scenario is "partial" or "partial-known" ? new[] { "1.0.0" }
+                        : scenario == "empty" ? Array.Empty<string>()
+                        : scenario == "blank" ? new[] { "1.0.0", "" }
+                        : new[] { "1.0.0", "1.0.0" };
+                    selection.SetModLoadOrder(
+                        pack.Definition.ID,
+                        ids,
+                        versions,
+                        pack.Definition.Version
+                    );
+                    string json = JsonUtility.ToJson(new UserSettingsModel { Content = selection });
+                    if (scenario is "omitted" or "missing-unpinned")
+                        json = Regex.Replace(json, @",?""ModVersions"":\[[^\]]*\]", "");
+                    File.WriteAllText(path, json);
+                    if (scenario == "missing-unpinned")
+                    {
+                        Assert.That(
+                            () =>
+                                UserSettingsManager.ReadModLoadOrder(
+                                    pack.ContentRootPath,
+                                    pack.Definition.ID,
+                                    pack.Definition.Version
+                                ),
+                            Throws.TypeOf<ContentModNotFoundException>()
+                        );
+                        Assert.That(File.ReadAllText(path), Is.EqualTo(json));
+                        return;
+                    }
+                    var original = UserSettingsManager.ReadModLoadOrder(
+                        pack.ContentRootPath,
+                        pack.Definition.ID,
+                        pack.Definition.Version
+                    );
+                    UserSettingsManager.UpdateModLoadOrder(
+                        pack.ContentRootPath,
+                        pack.Definition.ID,
+                        pack.Definition.Version,
+                        original,
+                        original.Select(mod => mod.ID).Reverse().ToArray()
+                    );
+                    var saved = UserSettingsManager.ReadContentSelection();
+                    Assert.That(saved.GetModLoadOrder(pack.Definition.ID), Is.EquivalentTo(ids));
+                    Assert.That(saved.GetModVersions(pack.Definition.ID), Is.All.EqualTo("1.0.0"));
+                }
+            );
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void UpdateModLoadOrder_MissingRememberedMod_PreservesSettings(bool pinned)
+        {
+            WithInstalledSelection(
+                (path, pack) =>
+                {
+                    WriteSelectionMod(pack, "first", "first", "1.0.0");
+                    var selection = new UserContentSettings();
+                    selection.SetActivePack(pack.Definition.ID, pack.Definition.Version, null);
+                    selection.SetModLoadOrder(
+                        pack.Definition.ID,
+                        new[] { "first", "missing" },
+                        new[] { "1.0.0", "1.0.0" },
+                        pack.Definition.Version
+                    );
+                    string before = JsonUtility.ToJson(
+                        new UserSettingsModel { Content = selection }
+                    );
+                    if (!pinned)
+                        before = Regex.Replace(before, @",?""ModVersions"":\[[^\]]*\]", "");
+                    File.WriteAllText(path, before);
+                    Assert.That(
+                        () =>
+                            UserSettingsManager.UpdateModLoadOrder(
+                                pack.ContentRootPath,
+                                pack.Definition.ID,
+                                pack.Definition.Version,
+                                new[]
+                                {
+                                    ContentFileResolver.ReadValidatedMod(
+                                        Path.Combine(
+                                            ContentFileResolver.ResolveModsRootPath(
+                                                pack.ContentRootPath
+                                            ),
+                                            "first"
+                                        )
+                                    ),
+                                },
+                                new[] { "first" }
+                            ),
+                        Throws.TypeOf<ContentModNotFoundException>()
+                    );
+                    Assert.That(File.ReadAllText(path), Is.EqualTo(before));
+                }
+            );
+        }
+
         [TestCase("1.0.0", false, true)]
         [TestCase("2.0.0", false, false)]
         [TestCase(null, false, true)]

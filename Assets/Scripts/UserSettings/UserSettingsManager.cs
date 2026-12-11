@@ -540,17 +540,23 @@ public sealed class UserSettingsManager
     )
     {
         IReadOnlyList<string> order = preferences.GetModLoadOrder(packID, packVersion);
-        return ContentPackLoader
-            .DiscoverModResolver(
-                contentRoot,
-                packID,
-                preferences.DisabledModIDs,
-                order,
-                order,
-                preferences.GetModVersions(packID, packVersion),
-                packVersion
-            )
-            .Mods;
+        IReadOnlyList<string> versions = preferences.GetModVersions(packID, packVersion);
+        ContentFileResolver resolver = ContentPackLoader.DiscoverModResolver(
+            contentRoot,
+            packID,
+            order == null ? preferences.DisabledModIDs : Array.Empty<string>(),
+            preferredModOrder: order,
+            appliedModIDs: order,
+            packVersion: packVersion,
+            preferredModVersions: versions
+        );
+        string missing = order?.FirstOrDefault(id => !resolver.Mods.Any(mod => mod.ID == id));
+        if (missing != null)
+            throw new ContentModNotFoundException(
+                missing,
+                versions?.ElementAtOrDefault(order.ToList().IndexOf(missing))
+            );
+        return resolver.Mods;
     }
 
     /// <summary>

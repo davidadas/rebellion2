@@ -44,6 +44,101 @@ namespace Rebellion.Tests.Content.Packages
                 Directory.Delete(folder, true);
         }
 
+        [TestCase("Team")]
+        [TestCase("Team-With-Hyphens")]
+        public async Task InstallLocalAsync_RequestedCommunityRelease_KeepsItsExactIdentityAsync(
+            string author
+        )
+        {
+            string archive = CreateArchive("Example-Content", "3.0.0", nativeVersion: "1.0.0");
+            string reference = author + "-Example-Content-3.0.0";
+            var installed = await store.InstallLocalAsync(
+                archive,
+                Array.Empty<string>(),
+                null,
+                CancellationToken.None,
+                requiredPackageReference: reference
+            );
+            Assert.That(installed.ReleaseID, Is.EqualTo(reference));
+            Assert.That(installed.Author, Is.EqualTo(author));
+            Assert.That(installed.Name, Is.EqualTo("Example-Content"));
+            Assert.That(installed.Local, Is.False);
+            Assert.That(installed.Content.Single().Version, Is.EqualTo("1.0.0"));
+            Assert.That(
+                store.GetAvailablePackages().Single().full_name,
+                Is.EqualTo(author + "-Example-Content")
+            );
+        }
+
+        [TestCase("Team-Different-1.0.0")]
+        [TestCase("Team-Example-2.0.0")]
+        [TestCase("Example-1.0.0")]
+        [TestCase("../Team-Example-1.0.0")]
+        public async Task InstallLocalAsync_MismatchedCommunityRelease_PreservesInstalledFilesAsync(
+            string reference
+        )
+        {
+            string existingArchive = CreateArchive("Existing");
+            var existing = await store.InstallLocalAsync(
+                existingArchive,
+                Array.Empty<string>(),
+                null,
+                CancellationToken.None
+            );
+            string registryPath = ContentInstallationRegistry.GetPath(contentRoot);
+            string before = File.ReadAllText(registryPath);
+            string archive = CreateArchive("Example");
+            await ExpectFailureAsync<InvalidDataException>(() =>
+                store.InstallLocalAsync(
+                    archive,
+                    Array.Empty<string>(),
+                    null,
+                    CancellationToken.None,
+                    requiredPackageReference: reference
+                )
+            );
+            Assert.That(store.GetInstalled().Single().ReleaseID, Is.EqualTo(existing.ReleaseID));
+            Assert.That(File.ReadAllText(registryPath), Is.EqualTo(before));
+            Assert.That(
+                File.ReadAllText(
+                    Path.Combine(
+                        ContentFileResolver.ResolveModsRootPath(contentRoot),
+                        existing.Content.Single().Folder,
+                        "payload.txt"
+                    )
+                ),
+                Is.EqualTo("Original payload")
+            );
+        }
+
+        [TestCase(false, "1.0.0")]
+        [TestCase(true, "1.0.0")]
+        [TestCase(true, "2.0.0")]
+        public async Task InstallLocalAsync_ModSharesPackID_PreservesTheGamePackAsync(
+            bool sameID,
+            string version
+        )
+        {
+            var pack = TestPackFixture.Install(contentRoot);
+            string id = sameID ? pack.Definition.ID : "separate-addon";
+            string archive = Path.Combine(folder, "addon.zip");
+            using (var zip = ZipFile.Open(archive, ZipArchiveMode.Create))
+            using (var definition = new StreamWriter(zip.CreateEntry("mod.xml").Open()))
+                definition.Write(
+                    $"<ContentModDefinition><ID>{id}</ID><DisplayName>Example add-on</DisplayName><Version>{version}</Version><BasePackID>{pack.Definition.ID}</BasePackID><BasePackVersion>{pack.Definition.Version}</BasePackVersion></ContentModDefinition>"
+                );
+            var installed = await store.InstallLocalAsync(
+                archive,
+                Array.Empty<string>(),
+                null,
+                CancellationToken.None
+            );
+            Assert.That(store.GetInstalled().Single().Content.Single().IsPack, Is.False);
+            store.Uninstall(installed, Array.Empty<string>());
+            Assert.That(store.GetInstalled(), Is.Empty);
+            Assert.That(File.Exists(Path.Combine(pack.PackRootPath, "pack.xml")), Is.True);
+        }
+
         [TestCase(false, false)]
         [TestCase(false, true)]
         [TestCase(true, false)]

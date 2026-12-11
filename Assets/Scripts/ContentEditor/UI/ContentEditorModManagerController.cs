@@ -964,7 +964,8 @@ internal sealed class ContentEditorModManagerController : IDisposable
                             protectedIDs(),
                             Progress,
                             next,
-                            required
+                            required,
+                            packageReference
                         );
                     },
                     token

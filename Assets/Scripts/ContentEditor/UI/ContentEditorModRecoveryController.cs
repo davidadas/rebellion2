@@ -569,23 +569,29 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
         }
         else if (
             failure is InvalidDataException
-            && recoveryPack != null
+            && (recoveryPack != null || requiredPackageReference != null)
             && installConflict == null
             && !disposed
         )
         {
             ContentPackDependency required = recoveryPack;
+            string reference = requiredPackageReference;
             Action continued = recoveryCompleted;
             string failedSelection = sourcePackageID;
             Clear();
             ShowError(
                 failure,
-                "Choose another release",
+                required == null ? "Find required package" : "Choose another release",
                 () =>
                 {
+                    if (required == null)
+                    {
+                        Begin(null, continued, packageReference: reference);
+                        FindRequiredPackage();
+                        return;
+                    }
                     navigate(ContentEditorPage.Browse);
-                    recoveryPack = required;
-                    recoveryCompleted = continued;
+                    Begin(required, continued, failedSelection, reference);
                     FindRecoveryCandidates(required.ID, out string query);
                     view.SearchForDependency(query);
                     refresh();

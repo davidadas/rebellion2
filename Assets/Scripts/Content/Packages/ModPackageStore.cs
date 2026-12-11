@@ -666,20 +666,22 @@ public sealed class ModPackageStore
     }
 
     /// <summary>
-    /// Installs a native content archive without assigning it a guessed online author identity.
+    /// Installs a native archive, associating a requested community release only after its manifest matches.
     /// </summary>
     /// <param name="archive">The archive selected by the player.</param>
     /// <param name="protectedContentIDs">Content currently in use by the caller.</param>
     /// <param name="progress">The user-facing operation progress.</param>
     /// <param name="cancellationToken">The requested cancellation.</param>
     /// <param name="requiredPack">An optional native pack required by the recovery workflow.</param>
+    /// <param name="requiredPackageReference">The explicitly requested community release, or null for an independent local import.</param>
     /// <returns>The installed archive identity after its transaction commits.</returns>
     public async Task<InstalledModPackage> InstallLocalAsync(
         string archive,
         IReadOnlyCollection<string> protectedContentIDs,
         Action<string, float> progress,
         CancellationToken cancellationToken,
-        ContentPackDependency requiredPack = null
+        ContentPackDependency requiredPack = null,
+        string requiredPackageReference = null
     )
     {
         using FileStream lease = AcquireLease();
@@ -693,7 +695,8 @@ public sealed class ModPackageStore
                 Path.Combine(transaction, "local"),
                 null,
                 null,
-                cancellationToken
+                cancellationToken,
+                requiredPackageReference
             );
             List<(InstalledModPackage Receipt, string Payload)> prepared = new();
             List<InstalledModContent> provided = new(staged.Receipt.Content);
@@ -927,13 +930,15 @@ public sealed class ModPackageStore
     /// <param name="package">The verified listing, or null for a local import.</param>
     /// <param name="version">The verified release, or null for a local import.</param>
     /// <param name="cancellationToken">The requested cancellation.</param>
+    /// <param name="requiredPackageReference">The explicit import identity whose name and version must match the archive manifest.</param>
     /// <returns>The package receipt and staged payload root.</returns>
     private static async Task<(InstalledModPackage Receipt, string Payload)> PrepareAsync(
         string archivePath,
         string staging,
         ThunderstorePackage package,
         ThunderstorePackageVersion version,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        string requiredPackageReference = null
     )
     {
         Directory.CreateDirectory(staging);
@@ -954,6 +959,24 @@ public sealed class ModPackageStore
             throw new InvalidDataException(
                 "The archive identity does not match the selected Thunderstore release."
             );
+        string importedAuthor = null;
+        if (requiredPackageReference != null)
+        {
+            string suffix = "-" + manifest?.name + "-" + manifest?.version_number;
+            if (
+                manifest == null
+                || !requiredPackageReference.EndsWith(suffix, StringComparison.Ordinal)
+            )
+                throw new InvalidDataException(
+                    "This ZIP does not match required package '"
+                        + requiredPackageReference
+                        + "'. Choose its exact release. No installed content was changed."
+                );
+            importedAuthor = requiredPackageReference[..^suffix.Length];
+            ThunderstorePackage.ValidateName(importedAuthor, "package author");
+            ThunderstorePackage.ValidateName(manifest.name, "package name");
+            ThunderstorePackage.ValidateVersion(manifest.version_number);
+        }
         string[] roots = HasDefinition(extracted)
             ? new[] { extracted }
             : new[]
@@ -989,15 +1012,23 @@ public sealed class ModPackageStore
         }
         InstalledModPackage receipt = new InstalledModPackage
         {
-            PackageID = package?.full_name ?? "local-" + HashText(contents[0].ID),
-            Name = package?.name ?? contents[0].DisplayName,
-            Author = package?.owner ?? "Local",
+            PackageID =
+                package?.full_name
+                ?? (
+                    importedAuthor == null
+                        ? "local-" + HashText(contents[0].ID)
+                        : importedAuthor + "-" + manifest.name
+                ),
+            Name =
+                package?.name
+                ?? (requiredPackageReference == null ? contents[0].DisplayName : manifest.name),
+            Author = package?.owner ?? importedAuthor ?? "Local",
             Version = version?.version_number ?? manifest?.version_number ?? contents[0].Version,
             Description = version?.description ?? manifest?.description ?? string.Empty,
             Website = package?.package_url ?? manifest?.website_url ?? string.Empty,
             Dependencies = version?.dependencies ?? manifest?.dependencies ?? Array.Empty<string>(),
             Content = contents.ToArray(),
-            Local = package == null,
+            Local = package == null && requiredPackageReference == null,
         };
         receipt.Files = await Task.Run(
             () =>
@@ -1203,9 +1234,13 @@ public sealed class ModPackageStore
             }
             foreach (InstalledModContent content in item.Receipt.Content)
             {
-                InstalledModContent copy = packCopies.FirstOrDefault(existing =>
-                    existing.ID == content.ID && existing.Version == content.Version
-                );
+                InstalledModContent copy = content.IsPack
+                    ? packCopies.FirstOrDefault(existing =>
+                        existing.IsPack
+                        && existing.ID == content.ID
+                        && existing.Version == content.Version
+                    )
+                    : null;
                 if (copy != null)
                 {
                     EnsureNotDefaultPack(copy);

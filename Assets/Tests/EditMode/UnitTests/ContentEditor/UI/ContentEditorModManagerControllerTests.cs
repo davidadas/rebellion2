@@ -56,6 +56,85 @@ namespace Rebellion.Tests.ContentEditor.UI
                 File.WriteAllText(settingsPath, previousSettings);
         }
 
+        [TestCase("correct")]
+        [TestCase("wrong-name")]
+        [TestCase("wrong-version")]
+        [TestCase("missing-manifest")]
+        public async Task Import_DistributionRecovery_VerifiesBeforePublicationAsync(
+            string scenario
+        )
+        {
+            string root = Path.Combine(folder, "zip-dependency-recovery", "Content");
+            TestPackFixture.Install(root);
+            ScriptedClient transport = new();
+            ModPackageStore store = new(root, transport);
+            CacheDuplicateRelease(store);
+            var dependent = store.Catalog.Read().Single();
+            dependent.Latest.dependencies = new[] { "Fixture-Needed-1.0.0" };
+            transport.Packages = new[] { dependent };
+            File.WriteAllText(
+                store.Catalog.CachePath,
+                "[" + UnityEngine.JsonUtility.ToJson(dependent) + "]"
+            );
+            string providedVersion = scenario == "wrong-version" ? "2.0.0" : "1.0.0";
+            var provided = CacheNativePack(
+                store,
+                scenario == "wrong-name" ? "Other" : "Needed",
+                "needed",
+                providedVersion
+            );
+            string chosen = Path.Combine(folder, "chosen-dependency.zip");
+            File.Copy(GetCachedArchivePath(store, provided.full_name, providedVersion), chosen);
+            if (scenario == "missing-manifest")
+                using (var zip = ZipFile.Open(chosen, ZipArchiveMode.Update))
+                    zip.GetEntry("manifest.json").Delete();
+            controller = new ContentEditorModManagerController(
+                view.ModManager,
+                root,
+                () => Array.Empty<string>(),
+                view.ShowPackageAction,
+                () => { },
+                store,
+                view.ShowMissingPack,
+                selectArchive: () => chosen
+            );
+            controller.Show(false, refresh: false);
+            controller.Cancel();
+            await WaitForIdleAsync();
+            view.ModManager.SelectPackage(dependent.full_name);
+            ClickInstall();
+            await WaitForIdleAsync();
+            ClickDialog("Find required package");
+            var import = view
+                .ModManager.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "importButton");
+            Assert.That(import.interactable, Is.True);
+            import.onClick.Invoke();
+            await WaitForIdleAsync();
+            if (scenario != "correct")
+            {
+                Assert.That(
+                    store.GetInstalled(),
+                    Is.Empty,
+                    "A mismatched ZIP must be rejected before publication."
+                );
+                chosen = GetCachedArchivePath(store, "Fixture-Needed", "1.0.0");
+                if (!File.Exists(chosen))
+                    CacheNativePack(store, "Needed", "needed", "1.0.0");
+                ClickDialog("Find required package");
+                import.onClick.Invoke();
+                await WaitForIdleAsync();
+            }
+            Assert.That(
+                store.GetInstalled().Select(package => package.ReleaseID),
+                Is.EquivalentTo(new[] { "Fixture-Needed-1.0.0", "Fixture-Duplicate-1.0.0" })
+            );
+            Assert.That(
+                store.GetInstalled().Single(package => package.Name == "Duplicate").Dependencies,
+                Is.EqualTo(new[] { "Fixture-Needed-1.0.0" })
+            );
+        }
+
         [Test]
         public async Task Activate_ArchivedInstalledPack_SelectsTheRequestedReleaseAsync()
         {
