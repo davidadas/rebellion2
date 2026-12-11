@@ -209,8 +209,13 @@ namespace Rebellion.Gameplay
             if (representativeFleet == null)
                 return;
 
+            // Each ship in the retreating group has already passed its drive check.
             Planet destination = _movement
-                .FindSafeRelocationDestinations(representativeFleet, planet)
+                .FindSafeRelocationDestinations(
+                    representativeFleet,
+                    planet,
+                    forceInterplanetaryTravel: true
+                )
                 .OfType<Planet>()
                 .FirstOrDefault();
             if (destination == null)

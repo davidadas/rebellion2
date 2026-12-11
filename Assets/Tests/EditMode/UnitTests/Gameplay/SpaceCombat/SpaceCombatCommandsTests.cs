@@ -3778,6 +3778,38 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void ResolvePendingRetreat_MixedHyperdrives_MovesOnlyShipWithWorkingDrive()
+        {
+            GameRoot game = CreateGame();
+            game.SetFactionController("empire", "player1", PlayerControllerType.Human);
+            (Planet combatPlanet, _) = CreatePlanet(game, "combat", owner: "empire");
+            (Planet empireHome, _) = CreatePlanet(game, "empireHome", owner: "empire");
+            CreatePlanet(game, "allianceHome", owner: "alliance");
+            Fleet fleet = CreateFleet(game, "mixed-fleet", "empire", combatPlanet, 2, 100, 1);
+            IReadOnlyList<CapitalShip> ships = fleet.GetChildren<CapitalShip>();
+            CapitalShip withdrawingShip = ships[0];
+            CapitalShip strandedShip = ships[1];
+            withdrawingShip.Hyperdrive = 80;
+            strandedShip.Hyperdrive = 80;
+            foreach (Hyperdrive drive in strandedShip.Hyperdrives)
+                drive.CurrentHealth = 0;
+            CreateFleet(game, "opponent", "alliance", combatPlanet, 1, 1000, 100);
+            SpaceCombatCommands manager = MakeSpaceCombat(game);
+
+            Assert.IsFalse(MovementQueries.CanStartTravel(fleet, empireHome));
+            new SpaceCombatTickProcessor(manager).ProcessTick(game);
+            List<GameResult> results = manager.ResolvePendingRetreat("empire");
+
+            Assert.IsNotNull(results, "Ships with working drives should be able to retreat.");
+            SpaceCombatResult battle = GetCombatResult(results);
+            CollectionAssert.AreEqual(new[] { withdrawingShip }, battle.WithdrawnUnits);
+            Assert.AreSame(empireHome, fleet.GetParentOfType<Planet>());
+            Assert.IsNotNull(fleet.Movement);
+            Assert.AreSame(withdrawingShip, fleet.GetChildren<CapitalShip>().Single());
+            Assert.IsNull(game.GetSceneNodeByInstanceID<CapitalShip>(strandedShip.InstanceID));
+        }
+
+        [Test]
         public void ResolvePendingRetreat_OneFleetWithoutHyperdrive_DestroysStrandedFleet()
         {
             GameRoot game = CreateGame();
