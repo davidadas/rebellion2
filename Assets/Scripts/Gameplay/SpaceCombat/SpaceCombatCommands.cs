@@ -1145,7 +1145,7 @@ namespace Rebellion.Gameplay
                 .SelectMany(ship => ship.GetChildren<Starfighter>(includeDisabled: true))
                 .Where(SpaceCombatQueries.IsActiveStarfighter)
                 .Distinct()
-                .OrderBy(fighter => fighter.Hyperdrive > 0 ? 1 : 0)
+                .OrderBy(fighter => fighter.GetOperationalHyperdrive() > 0 ? 1 : 0)
                 .ToList();
             if (displacedFighters.Count == 0)
                 return;
@@ -1167,7 +1167,7 @@ namespace Rebellion.Gameplay
                     continue;
 
                 if (
-                    fighter.Hyperdrive > 0
+                    fighter.GetOperationalHyperdrive() > 0
                     && _movement.TryEvacuateToNearestFriendlyPlanet(
                         fighter,
                         events,

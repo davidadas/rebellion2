@@ -789,7 +789,7 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Appends committed fighter losses to a combat result.
+        /// Records fighter losses for the campaign. Fighter component damage lasts for the battle.
         /// </summary>
         /// <param name="result">The result receiving fighter-loss records.</param>
         /// <param name="fighters">The resolved fighter squadrons.</param>

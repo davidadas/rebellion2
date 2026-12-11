@@ -508,13 +508,8 @@ namespace Rebellion.Game.Units
         /// Returns the ship's surviving installed hyperdrive rating.
         /// </summary>
         /// <returns>The rating of the first usable drive, or zero when all drives are unavailable.</returns>
-        public int GetOperationalHyperdrive()
-        {
-            foreach (ShipComponent component in Components.Items)
-                if (component is Hyperdrive { IsOperational: true, Rating: > 0 } drive)
-                    return drive.Rating;
-            return 0;
-        }
+        public int GetOperationalHyperdrive() =>
+            Components.GetHyperdriveRating(operationalOnly: true);
 
         /// <summary>
         /// Default constructor used for deserialization.

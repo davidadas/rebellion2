@@ -368,24 +368,8 @@ namespace Rebellion.Game.Combat
                     {
                         Banks = new()
                         {
-                            new()
-                            {
-                                WeaponType = HardpointWeaponType.LaserCannon,
-                                Projectile = new()
-                                {
-                                    Damage = fighter.LaserCannon * fighter.MaxSquadronSize,
-                                },
-                                Range = fighter.LaserRange,
-                            },
-                            new()
-                            {
-                                WeaponType = HardpointWeaponType.IonCannon,
-                                Projectile = new()
-                                {
-                                    Damage = fighter.IonCannon * fighter.MaxSquadronSize,
-                                },
-                                Range = fighter.IonRange,
-                            },
+                            CreateSquadronBank(fighter, HardpointWeaponType.LaserCannon),
+                            CreateSquadronBank(fighter, HardpointWeaponType.IonCannon),
                         },
                     },
                 };
@@ -427,6 +411,30 @@ namespace Rebellion.Game.Combat
                     );
 
             _hardpointsByArc = facings;
+        }
+
+        /// <summary>
+        /// Combines the squadron's per-craft banks for one weapon type at full strength.
+        /// </summary>
+        /// <param name="fighter">The squadron supplying the installed weapons.</param>
+        /// <param name="type">The weapon type to combine.</param>
+        /// <returns>The combined damage and range used by the squadron.</returns>
+        private static WeaponBank CreateSquadronBank(Starfighter fighter, HardpointWeaponType type)
+        {
+            double strength = 0;
+            double? range = 0;
+            foreach (Hardpoint mount in fighter.Components.Hardpoints)
+            {
+                strength = AddMountStrength(mount, type, strength);
+                range = MaxMountRange(mount, type, range);
+            }
+
+            return new WeaponBank
+            {
+                WeaponType = type,
+                Range = range.GetValueOrDefault(),
+                Projectile = new() { Damage = strength * fighter.MaxSquadronSize },
+            };
         }
 
         /// <summary>

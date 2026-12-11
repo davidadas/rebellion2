@@ -82,6 +82,51 @@ namespace Rebellion.Tests.Game.Combat
             Assert.AreEqual(carrierID, loaded.CarrierID);
         }
 
+        [Test]
+        public void GetWeaponRatings_StarfighterBanks_PreserveFractionalDamageAndRange()
+        {
+            Starfighter fighter = new Starfighter { InstanceID = "fighter", MaxSquadronSize = 12 };
+            fighter.Components.Hardpoints.Add(
+                new Hardpoint
+                {
+                    Banks = new()
+                    {
+                        new WeaponBank
+                        {
+                            WeaponType = HardpointWeaponType.LaserCannon,
+                            Projectile = new() { Damage = 0.75 },
+                            Range = 30.5,
+                        },
+                        new WeaponBank
+                        {
+                            WeaponType = HardpointWeaponType.IonCannon,
+                            Projectile = new() { Damage = 1.375 },
+                            Range = 12.25,
+                        },
+                    },
+                }
+            );
+
+            CombatUnit combatant = CombatUnit.Create(fighter);
+            const TacticalWeaponArc facing = TacticalWeaponArc.Forward;
+            Assert.AreEqual(
+                9,
+                combatant.GetWeaponStrength(facing, HardpointWeaponType.LaserCannon)
+            );
+            Assert.AreEqual(
+                30.5f,
+                combatant.GetWeaponRange(facing, HardpointWeaponType.LaserCannon)
+            );
+            Assert.AreEqual(
+                16.5,
+                combatant.GetWeaponStrength(facing, HardpointWeaponType.IonCannon)
+            );
+            Assert.AreEqual(
+                12.25f,
+                combatant.GetWeaponRange(facing, HardpointWeaponType.IonCannon)
+            );
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void GetWeaponRatings_MultipleBanks_UseEveryEligibleBank(bool reverse)

@@ -1278,7 +1278,7 @@ namespace Rebellion.Gameplay
         {
             return unit switch
             {
-                Starfighter fighter => fighter.Hyperdrive > 0,
+                Starfighter fighter => fighter.GetOperationalHyperdrive() > 0,
                 CapitalShip capitalShip => capitalShip.GetOperationalHyperdrive() > 0,
                 Fleet fleet => CanFleetTravel(fleet, requireWorkingHyperdrive: true),
                 _ => unit != null,
@@ -1294,7 +1294,7 @@ namespace Rebellion.Gameplay
         internal static bool CanStartTravel(IMovable unit, Planet destination)
         {
             if (
-                unit is not (CapitalShip or Fleet)
+                unit is not (CapitalShip or Fleet or Starfighter)
                 || unit.GetParentOfType<Planet>() == destination
                 || IsManufacturingDestinationChange(unit)
                 || unit.GetTransitMovement() != null
@@ -1303,18 +1303,28 @@ namespace Rebellion.Gameplay
 
             // Ships designed without a drive rating retain the strategic travel fallback.
             if (unit is CapitalShip ship)
-                return ship.GetOperationalHyperdrive() > 0 || !HasRatedHyperdrive(ship);
-
+                return !HasDisabledHyperdrives(ship.Components);
+            if (unit is Starfighter fighter)
+                return !HasDisabledHyperdrives(fighter.Components);
             return CanFleetTravel((Fleet)unit, requireWorkingHyperdrive: false);
         }
 
+        /// <summary>
+        /// Checks that no ready ship has lost every rated drive.
+        /// </summary>
+        /// <param name="fleet">The fleet attempting to travel.</param>
+        /// <param name="requireWorkingHyperdrive">Whether the fleet needs a rated drive of its own.</param>
+        /// <returns>Whether the fleet meets the drive requirements for travel.</returns>
         private static bool CanFleetTravel(Fleet fleet, bool requireWorkingHyperdrive)
         {
             bool hasWorkingHyperdrive = false;
             foreach (CapitalShip ship in fleet.GetOperationalCapitalShips())
             {
                 int hyperdrive = ship.GetOperationalHyperdrive();
-                if (hyperdrive == 0 && HasRatedHyperdrive(ship))
+                if (
+                    hyperdrive == 0
+                    && ship.Components.GetHyperdriveRating(operationalOnly: false) > 0
+                )
                     return false;
 
                 if (hyperdrive > 0 && ship.CurrentHullStrength > 0)
@@ -1323,8 +1333,14 @@ namespace Rebellion.Gameplay
             return !requireWorkingHyperdrive || hasWorkingHyperdrive;
         }
 
-        private static bool HasRatedHyperdrive(CapitalShip ship) =>
-            ship.Components.Items.Exists(part => part is Hyperdrive { Rating: > 0 });
+        /// <summary>
+        /// Checks whether the ship has rated hyperdrives and all are disabled.
+        /// </summary>
+        /// <param name="components">The ship's equipment.</param>
+        /// <returns>Whether disabling the drives has stranded the ship.</returns>
+        private static bool HasDisabledHyperdrives(ShipComponentCollection components) =>
+            components.GetHyperdriveRating(operationalOnly: true) == 0
+            && components.GetHyperdriveRating(operationalOnly: false) > 0;
 
         /// <summary>
         /// Finds all safe carriers and planets controlled by the unit's movement owner, ordered
@@ -2105,38 +2121,44 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Returns the hyperdrive available to a strategic movement order.
+        /// Returns the rating used to time an accepted strategic move.
         /// </summary>
         /// <param name="unit">The unit receiving the order.</param>
-        /// <returns>The usable hyperdrive rating, or zero when the unit cannot travel.</returns>
+        /// <returns>The ship, fleet, or transport rating used to calculate travel time.</returns>
         private int GetMovementHyperdrive(IMovable unit)
         {
+            int transportRating = _game.GetConfig().Movement.DefaultPersonnelHyperdrive;
             if (unit is Fleet fleet)
+                return fleet
+                    .GetOperationalCapitalShips()
+                    .Select(ship => GetTravelHyperdrive(ship.Components))
+                    .DefaultIfEmpty(transportRating)
+                    .Max();
+
+            if (unit is CapitalShip ship)
+                return GetTravelHyperdrive(ship.Components);
+
+            if (unit is Starfighter fighter)
             {
-                List<CapitalShip> completedShips = fleet
-                    .GetChildren<CapitalShip>()
-                    .Where(ship =>
-                        ship.ManufacturingStatus == ManufacturingStatus.Complete
-                        && ship.Movement == null
-                    )
-                    .ToList();
-                if (completedShips.Count > 0)
-                {
-                    return completedShips
-                        .Select(ship => ship.GetOperationalHyperdrive())
-                        .Where(hyperdrive => hyperdrive > 0)
-                        .DefaultIfEmpty(1)
-                        .Max();
-                }
+                int hyperdrive = GetTravelHyperdrive(fighter.Components);
+                if (hyperdrive > 0)
+                    return hyperdrive;
             }
 
-            if (unit is CapitalShip capitalShip)
-                return Math.Max(capitalShip.GetOperationalHyperdrive(), 1);
+            return transportRating;
+        }
 
-            if (unit is Starfighter starfighter && starfighter.Hyperdrive > 0)
-                return starfighter.Hyperdrive;
-
-            return Math.Max(_game.GetConfig().Movement.DefaultPersonnelHyperdrive, 1);
+        /// <summary>
+        /// Reads the working drive rating or the design rating for an authorized evacuation.
+        /// </summary>
+        /// <param name="components">The ship's equipment.</param>
+        /// <returns>The travel rating, or zero if the ship has no rated drive.</returns>
+        private static int GetTravelHyperdrive(ShipComponentCollection components)
+        {
+            int hyperdrive = components.GetHyperdriveRating(operationalOnly: true);
+            return hyperdrive > 0
+                ? hyperdrive
+                : components.GetHyperdriveRating(operationalOnly: false);
         }
 
         /// <summary>

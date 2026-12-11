@@ -73,6 +73,22 @@ namespace Rebellion.Game.ShipComponents
         internal Hyperdrive[] GetDriveSlots() => Items.OfType<Hyperdrive>().ToArray();
 
         /// <summary>
+        /// Reads the first rated hyperdrive in equipment order.
+        /// </summary>
+        /// <param name="operationalOnly">Whether to skip disabled drives.</param>
+        /// <returns>The primary or backup rating, or zero when none qualifies.</returns>
+        internal int GetHyperdriveRating(bool operationalOnly)
+        {
+            foreach (ShipComponent part in Items)
+                if (
+                    part is Hyperdrive { Rating: > 0 } drive
+                    && (!operationalOnly || drive.IsOperational)
+                )
+                    return drive.Rating;
+            return 0;
+        }
+
+        /// <summary>
         /// Reads one drive in authored order.
         /// </summary>
         /// <param name="index">The zero-based drive slot.</param>

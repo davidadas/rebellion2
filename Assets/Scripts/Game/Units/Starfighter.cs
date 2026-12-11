@@ -323,6 +323,13 @@ namespace Rebellion.Game.Units
         internal Hyperdrive GetHyperdrive(int slot) => Components.GetDrive(slot);
 
         /// <summary>
+        /// Gets the first working hyperdrive's rating.
+        /// </summary>
+        /// <returns>The working drive rating, or zero when the squadron needs transport.</returns>
+        internal int GetOperationalHyperdrive() =>
+            Components.GetHyperdriveRating(operationalOnly: true);
+
+        /// <summary>
         /// Assigns the rating of one installed hyperdrive.
         /// </summary>
         /// <param name="slot">The zero-based hyperdrive slot.</param>

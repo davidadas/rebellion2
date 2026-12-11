@@ -64,8 +64,10 @@ namespace Rebellion.Gameplay
                 if (lane < 0)
                     continue;
 
-                banks[(int)mount.BatteryArc][lane] += bank.VolleyDamage;
-                ranges[lane] = Math.Max(ranges[lane], bank.Range);
+                double damage = bank.VolleyDamage;
+                banks[(int)mount.BatteryArc][lane] += damage;
+                if (damage > 0)
+                    ranges[lane] = Math.Max(ranges[lane], bank.Range);
             }
             foreach (double[] arc in banks)
             {
@@ -109,18 +111,21 @@ namespace Rebellion.Gameplay
             double ionRange = 0;
             foreach (var (_, bank) in fighter.Components.EnumerateWeaponBanks())
             {
+                double damage = bank.VolleyDamage;
                 switch (bank.WeaponType)
                 {
                     case HardpointWeaponType.LaserCannon:
-                        laser += bank.VolleyDamage;
-                        laserRange = Math.Max(laserRange, bank.Range);
+                        laser += damage;
+                        if (damage > 0)
+                            laserRange = Math.Max(laserRange, bank.Range);
                         break;
                     case HardpointWeaponType.IonCannon:
-                        ion += bank.VolleyDamage;
-                        ionRange = Math.Max(ionRange, bank.Range);
+                        ion += damage;
+                        if (damage > 0)
+                            ionRange = Math.Max(ionRange, bank.Range);
                         break;
                     case HardpointWeaponType.TorpedoLauncher:
-                        torpedo += bank.VolleyDamage;
+                        torpedo += damage;
                         break;
                 }
             }

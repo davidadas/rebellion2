@@ -2810,7 +2810,11 @@ namespace Rebellion.Gameplay
             foreach (
                 IMovable unit in units
                     .Where(unit => unit != null)
-                    .OrderBy(unit => unit is Starfighter fighter && fighter.Hyperdrive <= 0 ? 0 : 1)
+                    .OrderBy(unit =>
+                        unit is Starfighter fighter && fighter.GetOperationalHyperdrive() <= 0
+                            ? 0
+                            : 1
+                    )
                     .ToList()
             )
             {
@@ -2834,7 +2838,7 @@ namespace Rebellion.Gameplay
                 if (
                     destination == null
                     && unit is Starfighter starfighter
-                    && starfighter.Hyperdrive <= 0
+                    && starfighter.GetOperationalHyperdrive() <= 0
                 )
                 {
                     foreach (CapitalShip availableShip in availableShips)
@@ -2844,7 +2848,7 @@ namespace Rebellion.Gameplay
                             .FirstOrDefault(fighter =>
                                 fighter.ManufacturingStatus == ManufacturingStatus.Complete
                                 && fighter.Movement == null
-                                && fighter.Hyperdrive > 0
+                                && fighter.GetOperationalHyperdrive() > 0
                                 && _queries.CanEvacuateToNearestFriendlyPlanet(fighter)
                             );
                         if (independentlyMobileOccupant == null)

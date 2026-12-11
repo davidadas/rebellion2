@@ -67,7 +67,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TryRequestMove_FleetRequiresWorkingDrivesOnAllRatedShips()
+        public void TryRequestMove_FleetWithDisabledDrives_RejectsInterplanetaryTravel()
         {
             (
                 GameRoot game,
@@ -110,6 +110,73 @@ namespace Rebellion.Tests.Gameplay
                 new[] { damagedShip, otherShip },
                 fleet.GetChildren<CapitalShip>()
             );
+        }
+
+        [Test]
+        public void TryRequestMove_DamagedFighterHyperdrive_UsesOperationalBackup()
+        {
+            (GameRoot game, Planet origin, Planet destination, _, _, MovementCommands movement) =
+                BuildWaypointScene();
+            Starfighter fighter = EntityFactory.CreateStarfighter("fighter", "empire");
+            fighter.ManufacturingStatus = ManufacturingStatus.Complete;
+            fighter.Hyperdrive = 100;
+            fighter.BackupHyperdrive = 200;
+            game.AttachNode(fighter, origin);
+            Starfighter[] selection = { fighter };
+            MovementQueries queries = new(game);
+            Assert.IsTrue(queries.TryGetTransitTicks(selection, destination, out int primaryTicks));
+
+            fighter.GetHyperdrive(0).CurrentHealth = 0;
+            fighter.GetHyperdrive(1).CurrentHealth = 0;
+            Assert.IsFalse(MovementQueries.CanTravelBetweenPlanets(fighter));
+            Assert.IsFalse(queries.TryGetTransitTicks(selection, destination, out _));
+            CaptureWarnings(() =>
+                Assert.IsFalse(movement.TryRequestMove(selection, destination, "empire"))
+            );
+            Assert.IsNull(fighter.Movement);
+
+            fighter.GetHyperdrive(1).CurrentHealth = null;
+            Assert.IsTrue(MovementQueries.CanTravelBetweenPlanets(fighter));
+            Assert.IsTrue(queries.TryGetTransitTicks(selection, destination, out int backupTicks));
+            Assert.Greater(backupTicks, primaryTicks);
+            Assert.IsTrue(movement.TryRequestMove(selection, destination, "empire"));
+            Assert.AreEqual(backupTicks, fighter.Movement.TransitTicks);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TryEvacuateToNearestFriendlyPlanet_DisabledDrives_UseDesignTravelTime(
+            bool hasEscort
+        )
+        {
+            (GameRoot game, _, Planet destination, _, Fleet fleet, MovementCommands movement) =
+                BuildWaypointScene();
+            CapitalShip ship = fleet.GetChildren<CapitalShip>().Single();
+            ship.Hyperdrive = 150;
+            if (hasEscort)
+            {
+                CapitalShip escort = CreateMovableCapitalShip("escort");
+                escort.Hyperdrive = 100;
+                game.AttachNode(escort, fleet);
+            }
+
+            MovementQueries queries = new(game);
+            Assert.IsTrue(
+                queries.TryGetTransitTicks(new[] { fleet }, destination, out int designTicks)
+            );
+
+            ship.Hyperdrives[0].CurrentHealth = 0;
+
+            Assert.IsTrue(
+                movement.TryEvacuateToNearestFriendlyPlanet(
+                    fleet,
+                    new List<GameResult>(),
+                    force: true,
+                    leaveOriginPlanet: true
+                )
+            );
+            Assert.AreEqual(destination.InstanceID, fleet.Movement.DestinationPlanetInstanceID);
+            Assert.AreEqual(designTicks, fleet.Movement.TransitTicks);
         }
 
         [Test]

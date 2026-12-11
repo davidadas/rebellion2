@@ -11,7 +11,7 @@ namespace Rebellion.Tests.Gameplay
     {
         [TestCase(false)]
         [TestCase(true)]
-        public void GetDamageRate_FractionalBank_PreservesStrengthAndRange(bool isFighter)
+        public void GetDamageRate_FractionalBank_IgnoresRangeOfEmptyBank(bool isFighter)
         {
             CapitalShip ship = CreateShip(1, recharge: 20);
             Starfighter fighter = CreateFighter(1);
@@ -23,6 +23,11 @@ namespace Rebellion.Tests.Gameplay
                 bank.Projectile.Damage = 0.75;
                 bank.Range = 1.75;
             }
+            components
+                .Hardpoints[0]
+                .Banks.Add(
+                    new WeaponBank { WeaponType = HardpointWeaponType.LaserCannon, Range = 1000 }
+                );
             GameConfig.SpaceCombatConfig config = CreateConfig();
             var calculator = isFighter
                 ? new SpaceCombatDamageCalculator(fighter, config)
