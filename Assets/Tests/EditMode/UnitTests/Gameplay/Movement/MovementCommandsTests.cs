@@ -67,6 +67,52 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void TryRequestMove_FleetRequiresWorkingDrivesOnAllRatedShips()
+        {
+            (
+                GameRoot game,
+                Planet origin,
+                Planet destination,
+                _,
+                Fleet fleet,
+                MovementCommands movement
+            ) = BuildWaypointScene();
+            CapitalShip damagedShip = fleet.GetChildren<CapitalShip>().Single();
+            damagedShip.Hyperdrives = new[]
+            {
+                new Hyperdrive { Rating = 100, CurrentHealth = 0 },
+                new Hyperdrive { Rating = 200, CurrentHealth = 0 },
+            };
+            CapitalShip otherShip = CreateMovableCapitalShip("other-ship");
+            otherShip.CurrentHullStrength = 100;
+            game.AttachNode(otherShip, fleet);
+            Fleet[] selection = { fleet };
+            MovementQueries queries = new(game);
+
+            Assert.IsFalse(MovementQueries.CanTravelBetweenPlanets(fleet));
+            Assert.IsFalse(queries.TryGetTransitTicks(selection, destination, out _));
+            CaptureWarnings(() =>
+                Assert.IsFalse(movement.TryRequestMove(selection, destination, "empire"))
+            );
+            Assert.IsNull(fleet.Movement);
+            Assert.AreSame(origin, fleet.GetParentOfType<Planet>());
+            CollectionAssert.AreEquivalent(
+                new[] { damagedShip, otherShip },
+                fleet.GetChildren<CapitalShip>()
+            );
+
+            damagedShip.Hyperdrives[1].CurrentHealth = null;
+            Assert.IsTrue(MovementQueries.CanTravelBetweenPlanets(fleet));
+            Assert.IsTrue(queries.TryGetTransitTicks(selection, destination, out int backupTicks));
+            Assert.IsTrue(movement.TryRequestMove(selection, destination, "empire"));
+            Assert.AreEqual(backupTicks, fleet.Movement.TransitTicks);
+            CollectionAssert.AreEquivalent(
+                new[] { damagedShip, otherShip },
+                fleet.GetChildren<CapitalShip>()
+            );
+        }
+
+        [Test]
         public void RequestMove_DeterministicPeerGames_AssignsSameMovementGroupWithoutRandomDraws()
         {
             (

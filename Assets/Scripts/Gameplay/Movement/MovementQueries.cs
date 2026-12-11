@@ -1269,8 +1269,8 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Returns whether a unit can cross interplanetary space under its own power or as part
-        /// of a fleet with at least one operational hyperdrive.
+        /// Returns whether a unit can cross interplanetary space under its own power.
+        /// A fleet needs a working hyperdrive and cannot include a ready ship with disabled drives.
         /// </summary>
         /// <param name="unit">The unit attempting to travel.</param>
         /// <returns>True when the unit has a valid interplanetary movement source.</returns>
@@ -1280,11 +1280,7 @@ namespace Rebellion.Gameplay
             {
                 Starfighter fighter => fighter.Hyperdrive > 0,
                 CapitalShip capitalShip => capitalShip.GetOperationalHyperdrive() > 0,
-                Fleet fleet => fleet
-                    .GetOperationalCapitalShips()
-                    .Any(ship =>
-                        ship.CurrentHullStrength > 0 && ship.GetOperationalHyperdrive() > 0
-                    ),
+                Fleet fleet => CanFleetTravel(fleet, requireWorkingHyperdrive: true),
                 _ => unit != null,
             };
         }
@@ -1305,23 +1301,30 @@ namespace Rebellion.Gameplay
             )
                 return true;
 
-            if (unit is CapitalShip ship)
-                return !HasDisabledDrives(ship);
-
-            bool hasShips = false;
-            foreach (CapitalShip member in ((Fleet)unit).GetOperationalCapitalShips())
-            {
-                hasShips = true;
-                if (!HasDisabledDrives(member))
-                    return true;
-            }
-            return !hasShips;
-
             // Ships designed without a drive rating retain the strategic travel fallback.
-            static bool HasDisabledDrives(CapitalShip ship) =>
-                ship.GetOperationalHyperdrive() == 0
-                && ship.Components.Items.Exists(part => part is Hyperdrive { Rating: > 0 });
+            if (unit is CapitalShip ship)
+                return ship.GetOperationalHyperdrive() > 0 || !HasRatedHyperdrive(ship);
+
+            return CanFleetTravel((Fleet)unit, requireWorkingHyperdrive: false);
         }
+
+        private static bool CanFleetTravel(Fleet fleet, bool requireWorkingHyperdrive)
+        {
+            bool hasWorkingHyperdrive = false;
+            foreach (CapitalShip ship in fleet.GetOperationalCapitalShips())
+            {
+                int hyperdrive = ship.GetOperationalHyperdrive();
+                if (hyperdrive == 0 && HasRatedHyperdrive(ship))
+                    return false;
+
+                if (hyperdrive > 0 && ship.CurrentHullStrength > 0)
+                    hasWorkingHyperdrive = true;
+            }
+            return !requireWorkingHyperdrive || hasWorkingHyperdrive;
+        }
+
+        private static bool HasRatedHyperdrive(CapitalShip ship) =>
+            ship.Components.Items.Exists(part => part is Hyperdrive { Rating: > 0 });
 
         /// <summary>
         /// Finds all safe carriers and planets controlled by the unit's movement owner, ordered
@@ -1691,7 +1694,10 @@ namespace Rebellion.Gameplay
             Planet destinationPlanet = RequireDestinationPlanet(resolvedDestination);
             if (!forceInterplanetaryTravel && !CanStartTravel(unit, destinationPlanet))
             {
-                rejectionReason = $"{unit.GetDisplayName()} has no working hyperdrive.";
+                rejectionReason =
+                    unit is Fleet
+                        ? $"A ship in {unit.GetDisplayName()} has no working hyperdrive."
+                        : $"{unit.GetDisplayName()} has no working hyperdrive.";
                 return false;
             }
             if (IsBlockedFromDestinationByBlockade(unit, destinationPlanet, _game))
