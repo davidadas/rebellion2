@@ -926,7 +926,7 @@ namespace Rebellion.Tests.Gameplay.Scripting
         }
 
         [Test]
-        public void IsMet_IsForceSensitiveSensitiveOfficer_ReturnsTrue()
+        public void IsMet_IsForceSensitiveOfficer_ReturnsTrue()
         {
             GameRoot game = BuildHierarchy(out Planet planet, out _, out _);
             Officer officer = EntityFactory.CreateOfficer("officer", "faction");

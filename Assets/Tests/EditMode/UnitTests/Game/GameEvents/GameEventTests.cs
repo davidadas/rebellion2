@@ -102,6 +102,36 @@ namespace Rebellion.Tests.Game.GameEvents
         }
 
         [Test]
+        public void IsAtLocation_BindingValues_RoundTripAsChildElements()
+        {
+            GameEvent gameEvent = new GameEvent
+            {
+                Conditionals = new List<GameConditional>
+                {
+                    new IsAtLocationConditional
+                    {
+                        UnitBinding = "$unit",
+                        LocationBinding = "$location",
+                    },
+                },
+            };
+
+            string xml = SerializationHelper.Serialize(gameEvent);
+            GameEvent restored = SerializationHelper.Deserialize<GameEvent>(xml);
+
+            XElement isAtLocation = XElement.Parse(xml).Descendants("IsAtLocation").Single();
+            Assert.AreEqual("$unit", isAtLocation.Element("UnitBinding")?.Value);
+            Assert.AreEqual("$location", isAtLocation.Element("LocationBinding")?.Value);
+            Assert.IsNull(isAtLocation.Attribute("UnitBinding"));
+            Assert.IsNull(isAtLocation.Attribute("LocationBinding"));
+            IsAtLocationConditional conditional =
+                restored.Conditionals.Single() as IsAtLocationConditional;
+            Assert.IsNotNull(conditional);
+            Assert.AreEqual("$unit", conditional.UnitBinding);
+            Assert.AreEqual("$location", conditional.LocationBinding);
+        }
+
+        [Test]
         public void RelationshipConditionals_SelectorBindings_RoundTripInline()
         {
             GameEvent gameEvent = new GameEvent
