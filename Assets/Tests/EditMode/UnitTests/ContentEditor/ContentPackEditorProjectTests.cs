@@ -36,10 +36,10 @@ namespace Rebellion.Tests.ContentEditor
                     + "<Hyperdrive ComponentID='first'><Rating>50</Rating></Hyperdrive>"
                     + "<Hyperdrive ComponentID='second'><Rating>100</Rating></Hyperdrive>"
                     + "<SublightEngine ComponentID='engine'><Health>10</Health></SublightEngine>"
-                    + "</Components><FlightPaths>"
-                    + "<Path Name='launch'><Waypoint X='0' Y='0' Z='1'/></Path>"
-                    + "<Path Name='recover'><Waypoint X='0' Y='0' Z='2'/></Path>"
-                    + "</FlightPaths></CapitalShip></CapitalShips>"
+                    + "<StarfighterBay ComponentID='bay'>"
+                    + "<LaunchPaths><FlightPath><Waypoint X='0' Y='0' Z='1'/></FlightPath></LaunchPaths>"
+                    + "<RecoveryPaths><FlightPath><Waypoint X='0' Y='0' Z='2'/></FlightPath></RecoveryPaths>"
+                    + "</StarfighterBay></Components></CapitalShip></CapitalShips>"
             );
             UpdateBaseFactionDefinition(faction =>
                 faction.CapitalShipsPath = "Data/capital-ships.xml"
@@ -59,9 +59,9 @@ namespace Rebellion.Tests.ContentEditor
                 new XElement("SublightEngine", new XElement("Health", 30))
             );
             edited
-                .Element("FlightPaths")
-                .Elements("Path")
-                .Last()
+                .Descendants("RecoveryPaths")
+                .Single()
+                .Element("FlightPath")
                 .Element("Waypoint")
                 .SetAttributeValue("Z", 7);
 
@@ -79,14 +79,8 @@ namespace Rebellion.Tests.ContentEditor
             CapitalShip loaded = SerializationHelper.Deserialize<CapitalShip>(saved.ToString());
 
             Assert.AreEqual(100, loaded.GetOperationalHyperdrive());
-            Assert.AreEqual(
-                1f,
-                loaded.FlightPaths.Single(path => path.Name == "launch").Waypoints[0].Z
-            );
-            Assert.AreEqual(
-                7f,
-                loaded.FlightPaths.Single(path => path.Name == "recover").Waypoints[0].Z
-            );
+            Assert.AreEqual(1f, loaded.StarfighterBay.LaunchPaths.Single().Waypoints[0].Z);
+            Assert.AreEqual(7f, loaded.StarfighterBay.RecoveryPaths.Single().Waypoints[0].Z);
             XElement[] engines = saved.Element("Components").Elements("SublightEngine").ToArray();
             Assert.That(
                 engines.Select(engine => (int)engine.Element("Health")),
@@ -158,45 +152,6 @@ namespace Rebellion.Tests.ContentEditor
                 merged.Descendants("Health").Select(health => (int)health),
                 Is.EqualTo(new[] { 19, 11, 11 })
             );
-        }
-
-        [Test]
-        public void SetDocumentText_MovedHardpoint_SavesOnlyItsNewGroup()
-        {
-            const string path = "Data/capital-ships.xml";
-            const string baseline =
-                "<CapitalShips><CapitalShip><TypeID>SHIP</TypeID><Components><Hardpoints>"
-                + "<Hardpoint ComponentID='turret'><Health>19</Health></Hardpoint>"
-                + "<HardpointGroup GroupID='aft'>"
-                + "<Hardpoint ComponentID='aft'><Health>13</Health></Hardpoint>"
-                + "</HardpointGroup></Hardpoints></Components></CapitalShip></CapitalShips>";
-            WriteFixtureFile(path, baseline);
-            UpdateBaseFactionDefinition(faction => faction.CapitalShipsPath = path);
-            using ContentPackEditorProject project = ContentPackEditorStorage.CreateInFolder(
-                contentRoot,
-                "base-pack",
-                Path.Combine(Directory.GetParent(contentRoot).FullName, "move-mount"),
-                "move-mount",
-                "move-mount",
-                "1.0.0",
-                asMod: true
-            );
-            ContentPackEditorDocument document = project.Documents.Single(doc =>
-                doc.Address == "Pack/" + path
-            );
-            XElement edited = XElement.Parse(document.Text);
-            XElement mount = edited.Descendants("Hardpoint").First();
-            mount.Remove();
-            edited.Descendants("HardpointGroup").Single().Add(mount);
-            project.SetDocumentText(document, edited.ToString());
-            ContentPackEditorStorage.Save(project);
-
-            XElement authored = XElement.Load(document.TargetPath);
-            XElement moved = authored.Descendants("Hardpoint").Single();
-            Assert.That((string)moved.Attribute("ComponentID"), Is.EqualTo("turret"));
-            Assert.That((bool?)moved.Attribute("Move"), Is.True);
-            Assert.That((string)moved.Parent.Attribute("GroupID"), Is.EqualTo("aft"));
-            Assert.That(authored.Descendants("Health"), Is.Empty);
         }
 
         [Test]

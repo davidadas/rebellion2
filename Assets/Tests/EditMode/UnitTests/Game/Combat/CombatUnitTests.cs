@@ -88,17 +88,15 @@ namespace Rebellion.Tests.Game.Combat
         {
             CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(
                 @"<CapitalShip><Components><Hardpoints>
-                    <HardpointGroup GroupID=""bow"">
-                      <Hardpoint ComponentID=""turret"">
-                        <FiringArcs><Arc><SweepDegrees>45</SweepDegrees></Arc></FiringArcs>
-                        <Banks>
-                          <Bank BankID=""empty"" />
-                          <Bank BankID=""short""><WeaponType>LaserCannon</WeaponType><Range>100</Range><Projectile><Damage>3</Damage></Projectile></Bank>
-                          <Bank BankID=""long""><WeaponType>LaserCannon</WeaponType><Range>500</Range><Projectile><Damage>9</Damage></Projectile></Bank>
-                          <Bank BankID=""ion""><WeaponType>IonCannon</WeaponType><Range>900</Range><Projectile><Damage>5</Damage></Projectile></Bank>
-                        </Banks>
-                      </Hardpoint>
-                    </HardpointGroup>
+                    <Hardpoint ComponentID=""turret"">
+                      <FiringArcs><Arc><SweepDegrees>45</SweepDegrees></Arc></FiringArcs>
+                      <Banks>
+                        <Bank BankID=""empty"" />
+                        <Bank BankID=""short""><WeaponType>LaserCannon</WeaponType><Range>100</Range><Projectile><Damage>3</Damage></Projectile></Bank>
+                        <Bank BankID=""long""><WeaponType>LaserCannon</WeaponType><Range>500</Range><Projectile><Damage>9</Damage></Projectile></Bank>
+                        <Bank BankID=""ion""><WeaponType>IonCannon</WeaponType><Range>900</Range><Projectile><Damage>5</Damage></Projectile></Bank>
+                      </Banks>
+                    </Hardpoint>
                     <Hardpoint ComponentID=""timed""><Banks>
                       <Bank BankID=""rapid""><WeaponType>LaserCannon</WeaponType><Range>700</Range>
                         <RandomCooldownSeconds Min=""1"" Max=""2"" /><Projectile><Damage>7</Damage></Projectile>
@@ -122,6 +120,36 @@ namespace Rebellion.Tests.Game.Combat
             Assert.That(unit.GetBatteryWeaponRange(facing, weapon), Is.EqualTo(500f));
             Assert.That(unit.GetBatteryCapacity(facing), Is.EqualTo(17f));
             Assert.IsTrue(unit.HasCustomWeaponAim);
+        }
+
+        [Test]
+        public void DischargeBattery_SameFacing_KeepsEachHardpointsCharge()
+        {
+            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(
+                "<CapitalShip><Components><Hardpoints>"
+                    + "<Hardpoint ComponentID='left'><Banks><Bank BankID='laser'><Projectile><Damage>12</Damage></Projectile></Bank></Banks></Hardpoint>"
+                    + "<Hardpoint ComponentID='right'><Banks><Bank BankID='laser'><Projectile><Damage>18</Damage></Projectile></Bank></Banks></Hardpoint>"
+                    + "</Hardpoints></Components></CapitalShip>"
+            );
+            CombatUnit unit = CombatUnit.Create(ship);
+            Assert.That(unit.BatteryCount, Is.EqualTo(5));
+            Assert.That(unit.GetBatteryMount(0).ComponentID, Is.EqualTo("left"));
+            Assert.That(unit.GetBatteryMount(1).ComponentID, Is.EqualTo("right"));
+            unit.SetBatteryCharge(0, 12, ready: true);
+            unit.SetBatteryCharge(1, 18, ready: true);
+
+            unit.DischargeBattery(0, 12);
+
+            var restored = SerializationHelper.Deserialize<CombatUnit>(
+                SerializationHelper.Serialize(unit)
+            );
+            Assert.That(restored.BatteryCount, Is.EqualTo(5));
+            Assert.That(restored.GetBatteryCharge(0), Is.EqualTo(0));
+            Assert.That(restored.IsBatteryReady(0), Is.False);
+            Assert.That(restored.GetBatteryCharge(1), Is.EqualTo(18));
+            Assert.That(restored.IsBatteryReady(1), Is.True);
+            Assert.That(restored.QueuedBatteryCount, Is.EqualTo(1));
+            Assert.That(restored.GetQueuedBattery(0), Is.EqualTo(0));
         }
 
         [TestCase("laser", "laser", true)]

@@ -563,23 +563,7 @@ public static class TestGameData
                 FacingDegrees = (int)arc * 90,
                 Banks = new() { weaponData },
             };
-            if (
-                weapon is HardpointWeaponType.TorpedoLauncher or HardpointWeaponType.MissileLauncher
-            )
-                ship.Components.Hardpoints.Add(mount);
-            else
-            {
-                string groupID = $"facing-{arc}";
-                HardpointGroup group = ship
-                    .Components.Hardpoints.OfType<HardpointGroup>()
-                    .FirstOrDefault(item => item.GroupID == groupID);
-                if (group == null)
-                {
-                    group = new() { GroupID = groupID };
-                    ship.Components.Hardpoints.Add(group);
-                }
-                group.Hardpoints.Add(mount);
-            }
+            ship.Components.Hardpoints.Add(mount);
         }
 
         return weaponData;

@@ -109,9 +109,6 @@ namespace Rebellion.Game.Units
         [PersistableMember(Name = nameof(Components))]
         internal ShipComponentCollection Components { get; private set; } = new();
 
-        [PersistableCollectionItem(Name = "Path")]
-        public List<FlightPath> FlightPaths { get; set; }
-
         internal SublightEngine SublightEngine
         {
             get => GetFirstComponent<SublightEngine>();
@@ -271,7 +268,7 @@ namespace Rebellion.Game.Units
                 Components
                     .Items.OfType<ShieldGenerator>()
                     .Where(generator => generator.IsOperational)
-                    .Sum(generator => generator.TotalCapacity);
+                    .Sum(generator => generator.Capacity.GetValueOrDefault());
             set
             {
                 if (ShieldGenerator is { } generator)
@@ -288,7 +285,7 @@ namespace Rebellion.Game.Units
                 Components
                     .Items.OfType<ShieldGenerator>()
                     .Where(generator => generator.IsOperational)
-                    .Sum(generator => generator.TotalRechargeRate);
+                    .Sum(generator => generator.RechargeRate.GetValueOrDefault());
             set
             {
                 if (ShieldGenerator is { } generator)
@@ -297,11 +294,6 @@ namespace Rebellion.Game.Units
                     ShieldGenerator = new ShieldGenerator { RechargeRate = value };
             }
         }
-
-        internal bool HasDirectionalShields =>
-            Components.Items.Any(component =>
-                component is ShieldGenerator { IsOperational: true, HasDirectionalCoverage: true }
-            );
 
         [PersistableIgnore(OnRead = true)]
         public int Hyperdrive
@@ -464,33 +456,6 @@ namespace Rebellion.Game.Units
         }
 
         /// <summary>
-        /// Totals working generators supplying one facing, or the shared shield when no facing is supplied.
-        /// </summary>
-        /// <param name="facing">The incoming direction, or null for the shared shield.</param>
-        /// <returns>The combined capacity and recharge for that pool.</returns>
-        internal (int Capacity, int RechargeRate) GetShieldPool(TacticalWeaponArc? facing)
-        {
-            int capacity = 0;
-            int recharge = 0;
-            foreach (ShipComponent component in Components.Items)
-            {
-                if (component is not ShieldGenerator { IsOperational: true } generator)
-                    continue;
-                if (facing is not { } arc)
-                {
-                    capacity += generator.Capacity.GetValueOrDefault();
-                    recharge += generator.RechargeRate.GetValueOrDefault();
-                }
-                else if (generator.Arcs?.Find(shield => shield.Facing == arc) is { } shield)
-                {
-                    capacity += shield.Capacity;
-                    recharge += shield.RechargeRate;
-                }
-            }
-            return (capacity, recharge);
-        }
-
-        /// <summary>
         /// Stores a drive without changing the order of existing equipment.
         /// </summary>
         /// <param name="index">The drive index.</param>
@@ -640,7 +605,6 @@ namespace Rebellion.Game.Units
             copy.SideSlipDampingSeconds = SideSlipDampingSeconds;
             copy.RotationDampingSeconds = RotationDampingSeconds;
             copy.BankingConstant = BankingConstant;
-            copy.FlightPaths = FlightPaths?.ConvertAll(path => path.CreateCopy());
             copy.Maneuverability = Maneuverability;
             copy.RegimentCapacity = RegimentCapacity;
             copy.Roles = new List<CapitalShipRole>(Roles);
@@ -725,8 +689,7 @@ namespace Rebellion.Game.Units
         /// Returns the ship's installed weapon mounts in saved order.
         /// </summary>
         /// <returns>The ship's hardpoints.</returns>
-        public IReadOnlyList<Hardpoint> GetHardpoints() =>
-            Components.EnumerateHardpoints().ToArray();
+        public IReadOnlyList<Hardpoint> GetHardpoints() => Components.Hardpoints.ToArray();
 
         /// <summary>
         /// Returns the ship roles used by fleet and production planning.

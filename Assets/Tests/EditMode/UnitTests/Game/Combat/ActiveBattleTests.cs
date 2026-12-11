@@ -103,14 +103,6 @@ namespace Rebellion.Tests.Game.Combat
             combatant.MovementDelay = 1e-9f;
             battle.Resume = new ActiveBattle.ResumeState();
             battle.Resume.Groups.Add(new ActiveBattle.GroupState { PrimaryTargetLost = true });
-            battle.Resume.Commands.Add(
-                new ActiveBattle.CommandState
-                {
-                    Kind = ActiveBattle.CommandKind.Fire,
-                    SourceID = "ship",
-                    BatteryComponentIDs = new[] { "bow-turbolaser-1", "bow-turbolaser-2" },
-                }
-            );
             battle.Resume.Notifications = new ActiveBattle.NotificationQueue();
             battle.Resume.Notifications.Pending.Add(
                 new ActiveBattle.NotificationState
@@ -123,10 +115,6 @@ namespace Rebellion.Tests.Game.Combat
 
             string xml = SerializationHelper.Serialize(battle);
             Assert.That(xml, Does.Contain("<Combatants>").And.Not.Contain("<Participants>"));
-            Assert.That(
-                xml,
-                Does.Contain("<BatteryComponentIDs>").And.Not.Contain("<BatteryMountIndices>")
-            );
 
             ActiveBattle restored = SerializationHelper.Deserialize<ActiveBattle>(xml);
             CombatUnit restoredCombatant = restored.GetCombatant("ship");
@@ -137,10 +125,6 @@ namespace Rebellion.Tests.Game.Combat
             Assert.IsTrue(restoredCombatant.TractorCommandPending);
             Assert.AreEqual(combatant.MovementDelay, restoredCombatant.MovementDelay);
             Assert.IsTrue(restored.Resume.Groups[0].PrimaryTargetLost);
-            CollectionAssert.AreEqual(
-                new[] { "bow-turbolaser-1", "bow-turbolaser-2" },
-                restored.Resume.Commands[0].BatteryComponentIDs
-            );
             ActiveBattle.NotificationState cue = restored.Resume.Notifications.Pending.Single();
             Assert.AreEqual("FighterSelection", cue.CueName);
             Assert.AreEqual("faction", cue.FactionInstanceID);
@@ -259,18 +243,14 @@ namespace Rebellion.Tests.Game.Combat
                       <StarfighterBay ComponentID=""port"">
                         <Capacity>2</Capacity>
                         <LaunchDelaySeconds>3</LaunchDelaySeconds>
-                        <RecoveryPaths><RecoveryPath PathName=""land-port"" /></RecoveryPaths>
+                        <RecoveryPaths><FlightPath><Waypoint X=""-5"" /></FlightPath></RecoveryPaths>
                       </StarfighterBay>
                       <StarfighterBay ComponentID=""starboard"">
                         <Capacity>3</Capacity>
                         <LaunchDelaySeconds>7</LaunchDelaySeconds>
-                        <RecoveryPaths><RecoveryPath PathName=""land-starboard"" /></RecoveryPaths>
+                        <RecoveryPaths><FlightPath><Waypoint X=""5"" /></FlightPath></RecoveryPaths>
                       </StarfighterBay>
                     </Components>
-                    <FlightPaths>
-                      <Path Name=""land-port""><Waypoint X=""-5"" /></Path>
-                      <Path Name=""land-starboard""><Waypoint X=""5"" /></Path>
-                    </FlightPaths>
                   </CapitalShip>"
             );
             carrier.InstanceID = "carrier";
@@ -361,14 +341,7 @@ namespace Rebellion.Tests.Game.Combat
             CollectionAssert.AreEqual(new[] { 3d, 7d }, bays.Select(bay => bay.LaunchDelaySeconds));
             CollectionAssert.AreEqual(
                 new[] { -5f, 5f },
-                bays.Select(bay =>
-                    restoredShip
-                        .FlightPaths.Single(path =>
-                            path.Name == bay.RecoveryPaths.Single().PathName
-                        )
-                        .Waypoints.Single()
-                        .X
-                )
+                bays.Select(bay => bay.RecoveryPaths.Single().Waypoints.Single().X)
             );
             Assert.AreEqual(5, restoredShip.StarfighterCapacity);
             bays[1].CurrentHealth = 0;

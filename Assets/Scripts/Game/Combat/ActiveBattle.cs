@@ -403,9 +403,6 @@ namespace Rebellion.Game.Combat
             public string ComponentID { get; set; }
             public string BankID { get; set; }
 
-            [PersistableCollectionItem(Name = "ComponentID")]
-            public string[] BatteryComponentIDs { get; set; }
-
             public double? DueMilliseconds { get; set; }
             public float Strength { get; set; }
             public TacticalShipSystem System { get; set; }
@@ -631,9 +628,9 @@ namespace Rebellion.Game.Combat
                         $"Queued shot from '{command.SourceID}' requires a firing unit, hardpoint ID, and bank ID."
                     );
 
-                Hardpoint mount = components
-                    .EnumerateHardpoints()
-                    .FirstOrDefault(candidate => candidate.ComponentID == command.ComponentID);
+                Hardpoint mount = components.Hardpoints.Find(candidate =>
+                    candidate.ComponentID == command.ComponentID
+                );
                 if (mount?.Banks?.Exists(bank => bank.BankID == command.BankID) != true)
                     throw new InvalidDataException(
                         $"Queued shot refers to unknown hardpoint '{command.ComponentID}' or bank '{command.BankID}' on '{command.SourceID}'."

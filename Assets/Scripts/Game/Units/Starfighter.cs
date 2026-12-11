@@ -154,7 +154,7 @@ namespace Rebellion.Game.Units
                 Components
                     .Items.OfType<ShieldGenerator>()
                     .Where(generator => generator.IsOperational)
-                    .Sum(generator => generator.TotalCapacity);
+                    .Sum(generator => generator.Capacity.GetValueOrDefault());
             set
             {
                 if (GetComponent<ShieldGenerator>() is { } generator)
@@ -256,8 +256,7 @@ namespace Rebellion.Game.Units
         /// Returns the authored weapon mounts for one craft of the squadron.
         /// </summary>
         /// <returns>The per-craft loadout, when the design declares one.</returns>
-        internal IReadOnlyList<Hardpoint> GetHardpoints() =>
-            Components.EnumerateHardpoints().ToArray();
+        internal IReadOnlyList<Hardpoint> GetHardpoints() => Components.Hardpoints.ToArray();
 
         /// <summary>
         /// Returns the authored non-weapon equipment for one craft of the squadron.

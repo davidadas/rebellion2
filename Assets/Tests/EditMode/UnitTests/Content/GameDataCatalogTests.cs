@@ -31,8 +31,8 @@ namespace Rebellion.Tests.Content
             "repeated ComponentID 'shared'"
         )]
         [TestCase(
-            "<StarfighterBay ComponentID='ventral'><LaunchPaths><LaunchPath PathName='missing'/></LaunchPaths></StarfighterBay>",
-            "unknown flight path 'missing'"
+            "<StarfighterBay ComponentID='ventral'><LaunchPaths><FlightPath Name='main'><Waypoint Z='1'/></FlightPath><FlightPath Name='main'><Waypoint Z='2'/></FlightPath></LaunchPaths></StarfighterBay>",
+            "repeated path name 'main' in LaunchPaths"
         )]
         [TestCase(
             "<StarfighterBay ComponentID='ventral'><Capacity>-1</Capacity></StarfighterBay>",
@@ -51,8 +51,12 @@ namespace Rebellion.Tests.Content
             "needs either sprite frames or a model"
         )]
         [TestCase(
-            "<ShieldGenerator ComponentID='bow'><Capacity>10</Capacity><Arcs><Arc Facing='Forward'><Capacity>5</Capacity></Arc></Arcs></ShieldGenerator>",
-            "distinct, nonnegative directional ratings"
+            "<ShieldGenerator ComponentID='bow'><Capacity>-1</Capacity></ShieldGenerator>",
+            "nonnegative capacity and recharge ratings"
+        )]
+        [TestCase(
+            "<ShieldGenerator ComponentID='bow'><RechargeRate>-1</RechargeRate></ShieldGenerator>",
+            "nonnegative capacity and recharge ratings"
         )]
         [TestCase(
             "<Hardpoints><Hardpoint ComponentID='bow'><Banks><Bank/></Banks></Hardpoint></Hardpoints>",
@@ -61,6 +65,14 @@ namespace Rebellion.Tests.Content
         [TestCase(
             "<Hardpoints><Hardpoint ComponentID='bow'><Banks><Bank BankID='laser'/><Bank BankID='laser'/></Banks></Hardpoint></Hardpoints>",
             "repeated BankID 'laser'"
+        )]
+        [TestCase(
+            "<Hardpoints><Hardpoint ComponentID='bow'><Banks><Bank BankID='laser'><ShotsPerVolley>1</ShotsPerVolley><FiringSequence/></Bank></Banks></Hardpoint></Hardpoints>",
+            "must author either FiringSequence or ShotsPerVolley"
+        )]
+        [TestCase(
+            "<Hardpoints><Hardpoint ComponentID='bow'><Banks><Bank BankID='laser'><FiringSequence/></Bank></Banks></Hardpoint></Hardpoints>",
+            "needs at least one step in FiringSequence"
         )]
         [TestCase(
             "<Hardpoints><Hardpoint ComponentID='bow'><Banks><Bank BankID='laser'><RandomCooldownSeconds Min='9' Max='1'/></Bank></Banks></Hardpoint></Hardpoints>",
@@ -126,14 +138,18 @@ namespace Rebellion.Tests.Content
         public void Create_EmptyFlightPath_ReportsTheShipAndRoute()
         {
             CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(
-                "<CapitalShip><TypeID>carrier</TypeID><FlightPaths><Path Name='empty'/></FlightPaths></CapitalShip>"
+                "<CapitalShip><TypeID>carrier</TypeID><Components><StarfighterBay ComponentID='bay'>"
+                    + "<LaunchPaths><FlightPath Name='empty'/></LaunchPaths>"
+                    + "</StarfighterBay></Components></CapitalShip>"
             );
 
             Assert.That(
                 () => TestGameData.Create(capitalShips: new[] { ship }),
                 Throws
                     .TypeOf<InvalidDataException>()
-                    .With.Message.Contains("Ship 'carrier' flight path 'empty' needs a waypoint.")
+                    .With.Message.Contains(
+                        "Ship 'carrier' component 'bay' path 'empty' in LaunchPaths needs a waypoint."
+                    )
             );
         }
 

@@ -152,8 +152,7 @@ internal static class ContentEditorInspectorLayout
     private static bool IsUsedShipField(ContentPackEditorField field) =>
         field.Group switch
         {
-            nameof(CapitalShip.FlightPaths)
-            or nameof(CapitalShip.ReverseSpeed)
+            nameof(CapitalShip.ReverseSpeed)
             or nameof(CapitalShip.ForwardAccelerationTimeSeconds)
             or nameof(CapitalShip.ForwardDecelerationTimeSeconds)
             or nameof(CapitalShip.SlideAccelerationTimeSeconds)
@@ -189,8 +188,7 @@ internal static class ContentEditorInspectorLayout
         {
             nameof(ShieldGenerator) => field.MemberName
                 is nameof(ShieldGenerator.Capacity)
-                    or nameof(ShieldGenerator.RechargeRate)
-                    or nameof(ShieldArc.Facing),
+                    or nameof(ShieldGenerator.RechargeRate),
             nameof(Hyperdrive) => field.MemberName == nameof(Hyperdrive.Rating),
             nameof(StarfighterBay) => field.MemberName == nameof(StarfighterBay.Capacity),
             nameof(TractorBeam) => field.MemberName

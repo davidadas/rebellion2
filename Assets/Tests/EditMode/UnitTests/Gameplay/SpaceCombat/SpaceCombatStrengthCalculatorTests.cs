@@ -67,7 +67,7 @@ namespace Rebellion.Tests.Gameplay
             game.AttachNode(planet, sector);
             game.AttachNode(fleet, planet);
             game.AttachNode(ship, fleet);
-            var mounts = ship.Components.EnumerateHardpoints().ToArray();
+            var mounts = ship.Components.Hardpoints.ToArray();
             int ready = SpaceCombatStrengthCalculator.GetFleetCombatValueAgainstCapitalShips(
                 fleet,
                 config.Combat.SpaceCombat

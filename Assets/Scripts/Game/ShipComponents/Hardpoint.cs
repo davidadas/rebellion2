@@ -8,7 +8,7 @@ namespace Rebellion.Game.ShipComponents
     /// Represents a weapon mount installed on a ship.
     /// </summary>
     [PersistableObject]
-    public sealed class Hardpoint : ShipComponent, IHardpointEntry
+    public sealed class Hardpoint : ShipComponent
     {
         private float _facingDegrees;
 
@@ -268,12 +268,19 @@ namespace Rebellion.Game.ShipComponents
         public List<string> FiringSoundPaths { get; set; }
 
         /// <summary>
-        /// The ordered muzzle sets fired by this bank. Each step names muzzles on the containing hardpoint.
+        /// The ordered firing steps for the whole volley. Each muzzle in a step fires one shot.
         /// </summary>
         public List<WeaponFireStep> FiringSequence { get; set; }
 
+        /// <summary>
+        /// The delay between firing steps in a volley.
+        /// </summary>
         public float FireIntervalSeconds { get; set; }
-        public int ShotsPerVolley { get; set; } = 1;
+
+        /// <summary>
+        /// The repeat count for a volley without an explicit firing sequence. Defaults to one shot.
+        /// </summary>
+        public int? ShotsPerVolley { get; set; }
 
         public CooldownRange RandomCooldownSeconds { get; set; }
 
@@ -321,7 +328,19 @@ namespace Rebellion.Game.ShipComponents
         public double? Accuracy { get; set; }
         public Dictionary<WeaponTargetClass, double> AccuracyByTarget { get; set; }
         public ProjectileData Projectile { get; set; } = new();
-        internal int VolleyShots => Math.Max(1, ShotsPerVolley);
+        internal int VolleyShots
+        {
+            get
+            {
+                if (FiringSequence is not { Count: > 0 } sequence)
+                    return Math.Max(1, ShotsPerVolley.GetValueOrDefault());
+
+                int shots = 0;
+                foreach (WeaponFireStep step in sequence)
+                    shots += step.Muzzles.Count;
+                return shots;
+            }
+        }
         internal double VolleyDamage => (Projectile?.Damage ?? 0) * VolleyShots;
 
         /// <summary>
@@ -400,7 +419,6 @@ namespace Rebellion.Game.ShipComponents
     {
         public WeaponDeliveryMode? DeliveryMode { get; set; }
         public double Damage { get; set; }
-        public string DamageType { get; set; }
         public ProjectileDamageFactors DamageFactors { get; set; }
         public Dictionary<WeaponTargetClass, double> DamageMultiplierByTarget { get; set; }
         public float Speed { get; set; }
@@ -516,9 +534,6 @@ namespace Rebellion.Game.ShipComponents
 
         [PersistableAttribute]
         public float Speed { get; set; }
-
-        [PersistableAttribute]
-        public string DamageType { get; set; }
 
         /// <summary>
         /// Copies the shockwave settings.

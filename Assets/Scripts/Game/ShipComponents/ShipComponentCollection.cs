@@ -6,7 +6,7 @@ using Rebellion.Util.Serialization;
 namespace Rebellion.Game.ShipComponents
 {
     /// <summary>
-    /// Owns a ship's installed equipment and its ordered hardpoint groups.
+    /// Owns a ship's installed components and hardpoints.
     /// </summary>
     [PersistableObject]
     internal sealed class ShipComponentCollection
@@ -14,23 +14,7 @@ namespace Rebellion.Game.ShipComponents
         [PersistableInlineCollection]
         public List<ShipComponent> Items { get; set; } = new();
 
-        public List<IHardpointEntry> Hardpoints { get; set; } = new();
-
-        /// <summary>
-        /// Enumerates the mounts in the order they were installed.
-        /// </summary>
-        /// <returns>The mounts, including members of each group.</returns>
-        internal IEnumerable<Hardpoint> EnumerateHardpoints()
-        {
-            foreach (IHardpointEntry entry in Hardpoints)
-            {
-                if (entry is Hardpoint single)
-                    yield return single;
-                else if (entry is HardpointGroup group)
-                    foreach (Hardpoint member in group.Hardpoints)
-                        yield return member;
-            }
-        }
+        public List<Hardpoint> Hardpoints { get; set; } = new();
 
         /// <summary>
         /// Enumerates every bank on the matching mounts in authored order.
@@ -43,7 +27,7 @@ namespace Rebellion.Game.ShipComponents
             bool operationalOnly = true
         )
         {
-            foreach (Hardpoint mount in EnumerateHardpoints())
+            foreach (Hardpoint mount in Hardpoints)
             {
                 if (
                     (operationalOnly && !mount.IsOperational)
@@ -65,30 +49,21 @@ namespace Rebellion.Game.ShipComponents
         internal IEnumerable<ShipComponent> EnumerateComponents()
         {
             foreach (ShipComponent component in Items)
-            {
                 yield return component;
-                if (component is StarfighterBay { DockingPorts: { } ports })
-                    foreach (DockingPort port in ports)
-                        yield return port;
-            }
 
-            foreach (Hardpoint mount in EnumerateHardpoints())
+            foreach (Hardpoint mount in Hardpoints)
                 yield return mount;
         }
 
         /// <summary>
-        /// Copies the equipment and preserves each hardpoint's parent group.
+        /// Copies the installed components and hardpoints.
         /// </summary>
         /// <returns>The independent equipment.</returns>
         internal ShipComponentCollection CreateCopy() =>
             new()
             {
                 Items = Items.ConvertAll(component => component.CreateCopy()),
-                Hardpoints = Hardpoints.ConvertAll<IHardpointEntry>(entry =>
-                    entry is HardpointGroup group
-                        ? group.CreateCopy()
-                        : (Hardpoint)((Hardpoint)entry).CreateCopy()
-                ),
+                Hardpoints = Hardpoints.ConvertAll(mount => (Hardpoint)mount.CreateCopy()),
             };
 
         /// <summary>
@@ -144,7 +119,7 @@ namespace Rebellion.Game.ShipComponents
         /// </summary>
         internal void AssignMissingBankIDs()
         {
-            foreach (Hardpoint mount in EnumerateHardpoints())
+            foreach (Hardpoint mount in Hardpoints)
             {
                 if (
                     mount.Banks is not { } banks
@@ -207,35 +182,5 @@ namespace Rebellion.Game.ShipComponents
             }
             return hasEngine ? 0 : forwardSpeed;
         }
-    }
-
-    [PersistableObject]
-    internal interface IHardpointEntry { }
-
-    /// <summary>
-    /// Mounts authored together as a firing group.
-    /// </summary>
-    [PersistableObject]
-    internal sealed class HardpointGroup : IHardpointEntry
-    {
-        /// <summary>
-        /// The stable key for this hardpoint group within its ship.
-        /// </summary>
-        [PersistableAttribute]
-        public string GroupID { get; set; }
-
-        [PersistableInlineCollection]
-        public List<Hardpoint> Hardpoints { get; set; } = new();
-
-        /// <summary>
-        /// Copies the group and its mounts.
-        /// </summary>
-        /// <returns>The independent group.</returns>
-        internal HardpointGroup CreateCopy() =>
-            new()
-            {
-                GroupID = GroupID,
-                Hardpoints = Hardpoints.ConvertAll(mount => (Hardpoint)mount.CreateCopy()),
-            };
     }
 }

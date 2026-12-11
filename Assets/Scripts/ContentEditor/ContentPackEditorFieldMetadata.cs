@@ -760,7 +760,7 @@ internal static class ContentPackEditorFieldMetadata
                         or nameof(CapitalShip.TurnTimeSeconds)
             )
                 return "Movement";
-            if (owner == typeof(ShieldGenerator) || owner == typeof(ShieldArc))
+            if (owner == typeof(ShieldGenerator))
                 return "Durability";
             if (owner == typeof(StarfighterBay))
                 return "Capacity";

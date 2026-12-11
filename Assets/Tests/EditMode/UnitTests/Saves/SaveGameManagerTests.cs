@@ -640,7 +640,7 @@ namespace Rebellion.Tests.Managers
         }
 
         [Test]
-        public void LoadGameData_AuthoredHardpointLayout_PreservesFiringGroups()
+        public void LoadGameData_AuthoredHardpoints_PreservesMountOrder()
         {
             GameRoot game = new GameRoot();
             PlanetSector sector = new PlanetSector { InstanceID = "sector" };
@@ -652,20 +652,10 @@ namespace Rebellion.Tests.Managers
             game.AttachNode(fleet, planet);
             game.AttachNode(ship, fleet);
             ship.Components.Hardpoints.Add(
-                new HardpointGroup
+                new Hardpoint
                 {
-                    GroupID = "forward",
-                    Hardpoints =
-                    {
-                        new Hardpoint
-                        {
-                            ComponentID = "battery",
-                            Banks = new()
-                            {
-                                new() { WeaponType = HardpointWeaponType.LaserCannon },
-                            },
-                        },
-                    },
+                    ComponentID = "bow",
+                    Banks = new() { new() { WeaponType = HardpointWeaponType.LaserCannon } },
                 }
             );
             ship.Components.Hardpoints.Add(
@@ -683,21 +673,20 @@ namespace Rebellion.Tests.Managers
                 .GetRegisteredSceneNodesByType<CapitalShip>()
                 .Single()
                 .Components;
-            var group = (HardpointGroup)components.Hardpoints[0];
-            Assert.That(group.GroupID, Is.EqualTo("forward"));
-            Assert.That(group.Hardpoints.Single().ComponentID, Is.EqualTo("battery"));
-            Assert.That(((Hardpoint)components.Hardpoints[1]).ComponentID, Is.EqualTo("turret"));
+            Assert.That(
+                components.Hardpoints.Select(mount => mount.ComponentID),
+                Is.EqualTo(new[] { "bow", "turret" })
+            );
 
             _saveGameManager.SaveGameData(restored, _saveFileName);
-            XElement layout = XDocument.Load(path).Descendants("Hardpoints").Single();
+            XElement mounts = XDocument.Load(path).Descendants("Hardpoints").Single();
             Assert.That(
-                (string)
-                    layout.Element("HardpointGroup").Element("Hardpoint").Attribute("ComponentID"),
-                Is.EqualTo("battery")
+                mounts.Elements().Select(mount => mount.Name.LocalName),
+                Is.All.EqualTo("Hardpoint")
             );
             Assert.That(
-                (string)layout.Element("Hardpoint").Attribute("ComponentID"),
-                Is.EqualTo("turret")
+                mounts.Elements().Select(mount => (string)mount.Attribute("ComponentID")),
+                Is.EqualTo(new[] { "bow", "turret" })
             );
         }
 
