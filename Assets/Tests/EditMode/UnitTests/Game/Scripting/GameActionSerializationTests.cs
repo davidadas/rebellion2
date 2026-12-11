@@ -263,5 +263,35 @@ namespace Rebellion.Tests.Game.Scripting
             Assert.AreEqual("$healing", healing.AmountBinding);
             Assert.AreEqual("$officers", ((SelectBinding)healing.Selectors.Single()).Binding);
         }
+
+        [Test]
+        public void RoundTrip_ApplyOfficerInjuryWithRollAndSelectors_RestoresSources()
+        {
+            GameEvent gameEvent = new GameEvent
+            {
+                Actions = new List<GameAction>
+                {
+                    new ApplyOfficerInjuryAction
+                    {
+                        RollInteger = new RollInteger { Minimum = 2, Maximum = 6 },
+                        Selectors = new List<GameSelector>
+                        {
+                            new SelectBinding { Binding = "$officers" },
+                        },
+                    },
+                },
+            };
+
+            string xml = SerializationHelper.Serialize(gameEvent);
+            GameEvent restored = SerializationHelper.Deserialize<GameEvent>(xml);
+
+            ApplyOfficerInjuryAction injury = restored.Actions.Single() as ApplyOfficerInjuryAction;
+            Assert.IsNotNull(injury);
+            Assert.AreEqual(2, injury.RollInteger.Minimum);
+            Assert.AreEqual(6, injury.RollInteger.Maximum);
+            Assert.AreEqual("$officers", ((SelectBinding)injury.Selectors.Single()).Binding);
+            Assert.IsFalse(injury.MinimumInjury.HasValue);
+            Assert.IsFalse(injury.MaximumInjury.HasValue);
+        }
     }
 }

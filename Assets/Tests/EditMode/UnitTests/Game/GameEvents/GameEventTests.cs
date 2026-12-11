@@ -194,6 +194,28 @@ namespace Rebellion.Tests.Game.GameEvents
         }
 
         [Test]
+        public void IsForceSensitive_OfficerBinding_RoundTripsAttribute()
+        {
+            GameEvent gameEvent = new GameEvent
+            {
+                Conditionals = new List<GameConditional>
+                {
+                    new IsForceSensitiveConditional { OfficerBinding = "$officer" },
+                },
+            };
+
+            string xml = SerializationHelper.Serialize(gameEvent);
+            GameEvent restored = SerializationHelper.Deserialize<GameEvent>(xml);
+
+            XElement forceSensitive = XElement.Parse(xml).Descendants("IsForceSensitive").Single();
+            Assert.AreEqual("$officer", forceSensitive.Attribute("OfficerBinding")?.Value);
+            IsForceSensitiveConditional conditional =
+                restored.Conditionals.Single() as IsForceSensitiveConditional;
+            Assert.IsNotNull(conditional);
+            Assert.AreEqual("$officer", conditional.OfficerBinding);
+        }
+
+        [Test]
         public void EvaluateEventVariable_CompareToVariable_RoundTripsAttribute()
         {
             GameEvent gameEvent = new GameEvent

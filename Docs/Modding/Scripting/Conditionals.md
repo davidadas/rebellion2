@@ -373,7 +373,9 @@ Passes when the officer is captured.
 
 **Required options**
 
-- `OfficerInstanceID` **[Required]:** The `InstanceID` of the officer to evaluate.
+- Officer source **[Required]:** Provide exactly one:
+  - `OfficerInstanceID`: The `InstanceID` of the officer to evaluate.
+  - `OfficerBinding`: A binding that resolves the officer to evaluate.
 
 **Optional options**
 
@@ -390,7 +392,9 @@ Passes when the officer is killed.
 
 **Required options**
 
-- `OfficerInstanceID` **[Required]:** The `InstanceID` of the officer to evaluate.
+- Officer source **[Required]:** Provide exactly one:
+  - `OfficerInstanceID`: The `InstanceID` of the officer to evaluate.
+  - `OfficerBinding`: A binding that resolves the officer to evaluate.
 
 ```xml
 <IsKilled OfficerInstanceID="HAN_SOLO"/>
@@ -402,7 +406,9 @@ Passes when the officer is injured.
 
 **Required options**
 
-- `OfficerInstanceID` **[Required]:** The `InstanceID` of the officer to evaluate.
+- Officer source **[Required]:** Provide exactly one:
+  - `OfficerInstanceID`: The `InstanceID` of the officer to evaluate.
+  - `OfficerBinding`: A binding that resolves the officer to evaluate.
 
 ```xml
 <IsInjured OfficerInstanceID="HAN_SOLO"/>
@@ -414,7 +420,9 @@ Passes when the officer is eligible to use and develop Force ability.
 
 **Required options**
 
-- `OfficerInstanceID` **[Required]:** The `InstanceID` of the officer to evaluate.
+- Officer source **[Required]:** Provide exactly one:
+  - `OfficerInstanceID`: The `InstanceID` of the officer to evaluate.
+  - `OfficerBinding`: A binding that resolves the officer to evaluate.
 
 ```xml
 <IsForceEligible OfficerInstanceID="LUKE_SKYWALKER"/>
@@ -426,7 +434,9 @@ Passes when the officer has latent Force potential, whether or not that potentia
 
 **Required options**
 
-- `OfficerInstanceID` **[Required]:** The `InstanceID` of the officer to evaluate.
+- Officer source **[Required]:** Provide exactly one:
+  - `OfficerInstanceID`: The `InstanceID` of the officer to evaluate.
+  - `OfficerBinding`: A binding that resolves the officer to evaluate.
 
 ```xml
 <IsForceSensitive OfficerInstanceID="LEIA_ORGANA"/>
@@ -455,7 +465,9 @@ Compares an officer's effective Force rank against a named rank.
 
 **Required options**
 
-- `OfficerInstanceID` **[Required]:** The `InstanceID` of the officer to evaluate.
+- Officer source **[Required]:** Provide exactly one:
+  - `OfficerInstanceID`: The `InstanceID` of the officer to evaluate.
+  - `OfficerBinding`: A binding that resolves the officer to evaluate.
 - `Comparison` **[Required]:** `Equal`, `NotEqual`, `GreaterThan`, `GreaterThanOrEqual`, `LessThan`, or `LessThanOrEqual`.
 - `Rank` **[Required]:** `None`, `Novice`, `Trainee`, `ForceStudent`, `ForceKnight`, or `ForceMaster`.
 

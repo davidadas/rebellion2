@@ -209,6 +209,9 @@ namespace Rebellion.Game.Scripting
     {
         [PersistableAttribute]
         public string OfficerInstanceID { get; set; }
+
+        [PersistableAttribute]
+        public string OfficerBinding { get; set; }
     }
 
     [PersistableObject(Name = "IsCaptured")]
@@ -255,6 +258,9 @@ namespace Rebellion.Game.Scripting
     {
         [PersistableAttribute]
         public string OfficerInstanceID { get; set; }
+
+        [PersistableAttribute]
+        public string OfficerBinding { get; set; }
 
         [PersistableAttribute]
         public ComparisonOperator Comparison { get; set; }

@@ -855,6 +855,30 @@ namespace Rebellion.Tests.Gameplay.Scripting
         }
 
         [Test]
+        public void IsMet_HasForceRankBoundOfficer_UsesConfiguredMinimum()
+        {
+            GameRoot game = BuildHierarchy(out Planet planet, out _, out _);
+            Officer officer = EntityFactory.CreateOfficer("officer", "faction");
+            officer.ForceValue = game.Config.Jedi.GetMinimumRank(ForceRankLabel.ForceKnight);
+            game.AttachNode(officer, planet);
+            GameEvaluationContext evaluation = new("force-rank");
+            evaluation.Bind("$officer", officer);
+
+            bool isMet = GameConditionEvaluator.IsMet(
+                new HasForceRankConditional
+                {
+                    OfficerBinding = "$officer",
+                    Comparison = ComparisonOperator.GreaterThanOrEqual,
+                    Rank = ForceRankLabel.ForceKnight,
+                },
+                game,
+                evaluation
+            );
+
+            Assert.IsTrue(isMet);
+        }
+
+        [Test]
         public void IsMet_HasOfficerTraitBoundOfficerWithAuthoredTrait_ReturnsTrue()
         {
             GameRoot game = BuildHierarchy(out Planet planet, out _, out _);
@@ -939,6 +963,45 @@ namespace Rebellion.Tests.Gameplay.Scripting
             );
 
             Assert.IsTrue(isMet);
+        }
+
+        [Test]
+        public void IsMet_IsForceSensitiveBoundOfficer_ReturnsTrue()
+        {
+            GameRoot game = BuildHierarchy(out Planet planet, out _, out _);
+            Officer officer = EntityFactory.CreateOfficer("officer", "faction");
+            officer.IsForceSensitive = true;
+            game.AttachNode(officer, planet);
+            GameEvaluationContext evaluation = new("force-sensitive");
+            evaluation.Bind("$officer", officer);
+
+            bool isMet = GameConditionEvaluator.IsMet(
+                new IsForceSensitiveConditional { OfficerBinding = "$officer" },
+                game,
+                evaluation
+            );
+
+            Assert.IsTrue(isMet);
+        }
+
+        [Test]
+        public void IsMet_IsActiveWithIdentifierAndBinding_ThrowsInvalidOperationException()
+        {
+            GameRoot game = BuildHierarchy(out Planet planet, out _, out _);
+            GameEvaluationContext evaluation = new("activity-condition");
+            evaluation.Bind("$planet", planet);
+
+            Assert.Throws<InvalidOperationException>(() =>
+                GameConditionEvaluator.IsMet(
+                    new IsActiveConditional
+                    {
+                        NodeInstanceID = planet.InstanceID,
+                        NodeBinding = "$planet",
+                    },
+                    game,
+                    evaluation
+                )
+            );
         }
 
         [Test]

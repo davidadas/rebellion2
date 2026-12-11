@@ -1111,6 +1111,33 @@ namespace Rebellion.Tests.Gameplay.Scripting
         }
 
         [Test]
+        public void Execute_ApplyOfficerInjuryBoundAmountAndSelectedOfficers_InjuresEveryOfficer()
+        {
+            GameRoot game = BuildGame(out _, out Planet rebelPlanet);
+            Officer first = EntityFactory.CreateOfficer("first", "rebels");
+            Officer second = EntityFactory.CreateOfficer("second", "rebels");
+            game.AttachNode(first, rebelPlanet);
+            game.AttachNode(second, rebelPlanet);
+            GameEvaluationContext evaluation = new("injury");
+            evaluation.Bind("$injury", 7);
+            evaluation.Bind("$officers", new ISceneNode[] { first, second });
+
+            List<OfficerInjuredResult> results = new ApplyOfficerInjuryAction
+            {
+                AmountBinding = "$injury",
+                Selectors = new List<GameSelector> { new SelectBinding { Binding = "$officers" } },
+            }
+                .Execute(game, new SequenceRNG(), evaluation)
+                .OfType<OfficerInjuredResult>()
+                .ToList();
+
+            Assert.AreEqual(7, first.InjuryPoints);
+            Assert.AreEqual(7, second.InjuryPoints);
+            Assert.AreEqual(2, results.Count);
+            Assert.IsTrue(results.All(result => result.Severity == 7));
+        }
+
+        [Test]
         public void Execute_HealOfficerPartialRecovery_ReducesInjuryWithoutCompletionResult()
         {
             GameRoot game = BuildGame(out _, out Planet rebelPlanet);

@@ -381,15 +381,22 @@ namespace Rebellion.Game.Scripting
     }
 
     /// <summary>
-    /// Applies a data-authored inclusive random injury range to one officer.
+    /// Applies an authored amount of injury to explicitly named or selected officers.
     /// </summary>
     [PersistableObject(Name = "ApplyOfficerInjury")]
     public sealed class ApplyOfficerInjuryAction : GameAction
     {
         [PersistableAttribute]
         public string OfficerInstanceID { get; set; }
-        public int MinimumInjury { get; set; }
-        public int MaximumInjury { get; set; }
+
+        public int? MinimumInjury { get; set; }
+        public int? MaximumInjury { get; set; }
+        public int? Amount { get; set; }
+        public string AmountBinding { get; set; }
+        public RollInteger RollInteger { get; set; }
+
+        [PersistableMember(Name = "Officers")]
+        public List<GameSelector> Selectors { get; set; } = new List<GameSelector>();
     }
 
     /// <summary>
