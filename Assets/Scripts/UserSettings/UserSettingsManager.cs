@@ -193,6 +193,7 @@ public sealed class UserSettingsManager
     /// <param name="enabled">Whether those add-ons should be enabled.</param>
     /// <param name="packVersion">The selected pack release, or null to retain its remembered release.</param>
     /// <param name="removedPacks">Pack releases removed from the installed inventory.</param>
+    /// <param name="removedMods">Add-on releases already removed from disk, whose saved membership must be cleared without loading their content.</param>
     public static void UpdateContentSelection(
         string contentRoot,
         string packID,
@@ -200,7 +201,8 @@ public sealed class UserSettingsManager
         IReadOnlyList<InstalledModContent> mods,
         bool enabled,
         string packVersion = null,
-        IReadOnlyList<InstalledModContent> removedPacks = null
+        IReadOnlyList<InstalledModContent> removedPacks = null,
+        IReadOnlyList<InstalledModContent> removedMods = null
     )
     {
         string path = Path.Combine(UserDataPaths.GameRoot, _settingsFileName);
@@ -255,6 +257,17 @@ public sealed class UserSettingsManager
                     settings.Content.SetPackVersion(
                         removed.ID,
                         available.FirstOrDefault(pack => pack.ID == removed.ID)?.Version
+                    );
+                foreach (
+                    var group in (removedMods ?? Array.Empty<InstalledModContent>()).GroupBy(mod =>
+                        (mod.BasePackID, mod.BasePackVersion)
+                    )
+                )
+                    RemoveModSelection(
+                        settings.Content,
+                        group.Key.BasePackID,
+                        group.Key.BasePackVersion,
+                        group
                     );
                 if (
                     enabled
@@ -538,6 +551,48 @@ public sealed class UserSettingsManager
                 packVersion
             )
             .Mods;
+    }
+
+    /// <summary>
+    /// Clears removed releases from their own saved stacks without resolving unavailable content.
+    /// </summary>
+    /// <param name="selection">The preferences held under the settings publication lock.</param>
+    /// <param name="packID">The affected game pack.</param>
+    /// <param name="packVersion">The affected game-pack release.</param>
+    /// <param name="removed">The native add-on releases removed from the installation.</param>
+    private static void RemoveModSelection(
+        UserContentSettings selection,
+        string packID,
+        string packVersion,
+        IEnumerable<InstalledModContent> removed
+    )
+    {
+        var previous = selection.GetModLoadOrder(packID, packVersion)?.ToList();
+        IReadOnlyList<string> versions = selection.GetModVersions(packID, packVersion);
+        var removedIDs = removed
+            .Where(mod =>
+            {
+                if (previous == null)
+                    return true;
+                int index = previous.IndexOf(mod.ID);
+                string version = versions?.ElementAtOrDefault(index);
+                return index >= 0 && (string.IsNullOrEmpty(version) || version == mod.Version);
+            })
+            .Select(mod => mod.ID)
+            .ToHashSet(StringComparer.Ordinal);
+        selection.SetDisabledModsForPack(removedIDs, removedIDs);
+        if (previous == null || removedIDs.Count == 0)
+            return;
+        var remaining = previous
+            .Select((id, index) => (ID: id, Version: versions?.ElementAtOrDefault(index)))
+            .Where(mod => !removedIDs.Contains(mod.ID))
+            .ToArray();
+        selection.SetModLoadOrder(
+            packID,
+            remaining.Select(mod => mod.ID),
+            versions == null ? null : remaining.Select(mod => mod.Version),
+            packVersion
+        );
     }
 
     /// <summary>

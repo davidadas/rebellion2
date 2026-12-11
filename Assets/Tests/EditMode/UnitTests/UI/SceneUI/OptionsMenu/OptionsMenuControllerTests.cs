@@ -108,6 +108,136 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             GameLaunchContext.Reset(TestContent.Pack);
         }
 
+        [TestCase(0, false, false, false)]
+        [TestCase(0, false, true, false)]
+        [TestCase(0, true, false, false)]
+        [TestCase(0, true, true, false)]
+        [TestCase(1, false, false, false)]
+        [TestCase(1, false, true, false)]
+        [TestCase(1, true, false, false)]
+        [TestCase(1, true, true, false)]
+        [TestCase(2, false, false, false)]
+        [TestCase(2, false, true, false)]
+        [TestCase(2, true, false, false)]
+        [TestCase(2, true, true, false)]
+        [TestCase(0, true, false, true)]
+        [TestCase(2, false, true, true)]
+        public void HandleModMove_MissingRelease_PreservesItsSelectionAndPriority(
+            int missingIndex,
+            bool pinned,
+            bool earlier,
+            bool newlyEnabled
+        )
+        {
+            PrepareReleaseMembership(true, additionalRelease: false);
+            var pack = _bootstrap.GetContentPack();
+            string modsRoot = ContentFileResolver.ResolveModsRootPath(pack.ContentRootPath);
+            _testPackDirectoryPath = Path.Combine(
+                modsRoot,
+                "ordering-" + Guid.NewGuid().ToString("N")
+            );
+            Directory.CreateDirectory(_testPackDirectoryPath);
+            File.WriteAllText(
+                Path.Combine(_testPackDirectoryPath, "pack.xml"),
+                "<ContentPackage Type='Mod'><ID>healthy-second</ID><DisplayName>Healthy second</DisplayName><Version>1.0.0</Version><BasePackID>"
+                    + pack.Definition.ID
+                    + "</BasePackID><BasePackVersion>"
+                    + pack.Definition.Version
+                    + "</BasePackVersion></ContentPackage>"
+            );
+            var order = new List<string> { "versioned-selection", "healthy-second" };
+            order.Insert(missingIndex, "missing-selection");
+            if (newlyEnabled)
+                order.Remove("healthy-second");
+            int savedMissingIndex = order.IndexOf("missing-selection");
+            var selection = _bootstrap.GetUserSettingsManager().Settings.Content;
+            selection.SetModLoadOrder(
+                pack.Definition.ID,
+                order,
+                order.Select(id =>
+                    id == "missing-selection"
+                        ? pinned
+                            ? "2.0.0"
+                            : null
+                        : "1.0.0"
+                ),
+                pack.Definition.Version
+            );
+            selection.DisabledModIDs = Array.Empty<string>();
+            _controller.Dispose();
+            _controller = CreateController(GetPrefab());
+            var window = OpenAndRender(OptionsMenuTab.Mods);
+            if (newlyEnabled)
+            {
+                window
+                    .GetComponentsInChildren<SortableRowView>()
+                    .Single(row => row.ItemID == "healthy-second")
+                    .Trailing.GetComponentInChildren<Button>()
+                    .onClick.Invoke();
+                _controller.RenderWindows();
+            }
+            var source = window
+                .GetComponentsInChildren<SortableRowView>()
+                .Single(row => row.ItemID == (earlier ? "healthy-second" : "versioned-selection"));
+            source.onClick.Invoke();
+            var move = window
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.name == (earlier ? "Move earlier" : "Move later"));
+            Assert.That(move.interactable, Is.True);
+            move.onClick.Invoke();
+            _controller.RenderWindows();
+            var missing = window
+                .GetComponentsInChildren<SortableRowView>()
+                .Single(row => row.ItemID == "missing-selection");
+            Assert.That(
+                missing.GetComponentsInChildren<TMP_Text>().Select(text => text.text),
+                Has.Some.Contains("not installed")
+            );
+            Assert.That(
+                selection.GetModLoadOrder(pack.Definition.ID, pack.Definition.Version),
+                Is.EqualTo(order)
+            );
+            string restored = Path.Combine(modsRoot, "restored-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Directory.CreateDirectory(restored);
+                File.WriteAllText(
+                    Path.Combine(restored, "pack.xml"),
+                    "<ContentPackage Type='Mod'><ID>missing-selection</ID><DisplayName>Restored selection</DisplayName><Version>"
+                        + (pinned ? "2.0.0" : "1.0.0")
+                        + "</Version><BasePackID>"
+                        + pack.Definition.ID
+                        + "</BasePackID><BasePackVersion>"
+                        + pack.Definition.Version
+                        + "</BasePackVersion></ContentPackage>"
+                );
+                for (int toggle = 0; toggle < 2; toggle++)
+                {
+                    window
+                        .GetComponentsInChildren<SortableRowView>()
+                        .Single(row => row.ItemID == "versioned-selection")
+                        .Trailing.GetComponentInChildren<Button>()
+                        .onClick.Invoke();
+                    _controller.RenderWindows();
+                }
+                string[] expected = savedMissingIndex switch
+                {
+                    0 => new[] { "missing-selection", "healthy-second", "versioned-selection" },
+                    1 => new[] { "healthy-second", "missing-selection", "versioned-selection" },
+                    _ => new[] { "healthy-second", "versioned-selection", "missing-selection" },
+                };
+                Assert.That(
+                    window.GetComponentsInChildren<SortableRowView>().Select(row => row.ItemID),
+                    Is.EqualTo(expected)
+                );
+            }
+            finally
+            {
+                if (Directory.Exists(restored))
+                    Directory.Delete(restored, true);
+            }
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void Open_MissingRememberedMod_KeepsOtherModsAndAllowsDisablingTheMissingSelection(

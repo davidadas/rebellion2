@@ -16,6 +16,273 @@ namespace Rebellion.Tests.Managers
     [TestFixture]
     public sealed class UserSettingsManagerTests
     {
+        [TestCase("1.0.0", false, true)]
+        [TestCase("2.0.0", false, false)]
+        [TestCase(null, false, true)]
+        [TestCase("", false, true)]
+        [TestCase("1.0.0", true, true)]
+        [TestCase("2.0.0", true, false)]
+        public void UpdateContentSelection_RemovedModWithUnavailableContent_PreservesOtherSelections(
+            string selectedVersion,
+            bool partialVersions,
+            bool removed
+        )
+        {
+            WithInstalledSelection(
+                (path, pack) =>
+                {
+                    var selection = new UserContentSettings
+                    {
+                        DisabledModIDs = new[] { "unrelated" },
+                    };
+                    selection.SetActivePack("active-pack", "4.0.0", "saved-scenario");
+                    selection.SetModLoadOrder(
+                        "unavailable-base",
+                        new[] { "example", "unavailable-mod" },
+                        selectedVersion == null ? null
+                            : partialVersions ? new[] { selectedVersion }
+                            : new[] { selectedVersion, "3.0.0" },
+                        "1.0.0"
+                    );
+                    selection.SetModLoadOrder(
+                        "unavailable-base",
+                        new[] { "example" },
+                        new[] { "5.0.0" },
+                        "2.0.0"
+                    );
+                    selection.SetModLoadOrder(
+                        "other-pack",
+                        new[] { "other-mod" },
+                        new[] { "6.0.0" },
+                        "1.0.0"
+                    );
+                    File.WriteAllText(
+                        path,
+                        JsonUtility.ToJson(new UserSettingsModel { Content = selection })
+                    );
+
+                    UserSettingsManager.UpdateContentSelection(
+                        Path.Combine(pack.ContentRootPath, "not-installed"),
+                        null,
+                        null,
+                        Array.Empty<InstalledModContent>(),
+                        false,
+                        removedMods: new[]
+                        {
+                            new InstalledModContent
+                            {
+                                ID = "example",
+                                Version = "1.0.0",
+                                BasePackID = "unavailable-base",
+                                BasePackVersion = "1.0.0",
+                            },
+                        }
+                    );
+
+                    var saved = UserSettingsManager.ReadContentSelection();
+                    Assert.That(
+                        saved.GetModLoadOrder("unavailable-base", "1.0.0"),
+                        Is.EqualTo(
+                            removed
+                                ? new[] { "unavailable-mod" }
+                                : new[] { "example", "unavailable-mod" }
+                        )
+                    );
+                    string[] expectedVersions =
+                        removed
+                            ? new[]
+                            {
+                                partialVersions || selectedVersion == null ? string.Empty : "3.0.0",
+                            }
+                        : partialVersions ? new[] { selectedVersion }
+                        : new[] { selectedVersion, "3.0.0" };
+                    Assert.That(
+                        saved.GetModVersions("unavailable-base", "1.0.0"),
+                        Is.EqualTo(expectedVersions)
+                    );
+                    Assert.That(
+                        saved.GetModLoadOrder("unavailable-base", "2.0.0"),
+                        Is.EqualTo(new[] { "example" })
+                    );
+                    Assert.That(
+                        saved.GetModVersions("unavailable-base", "2.0.0"),
+                        Is.EqualTo(new[] { "5.0.0" })
+                    );
+                    Assert.That(
+                        saved.GetModLoadOrder("other-pack", "1.0.0"),
+                        Is.EqualTo(new[] { "other-mod" })
+                    );
+                    Assert.That(
+                        saved.GetModVersions("other-pack", "1.0.0"),
+                        Is.EqualTo(new[] { "6.0.0" })
+                    );
+                    Assert.That(
+                        saved.DisabledModIDs,
+                        Is.EquivalentTo(
+                            removed ? new[] { "unrelated", "example" } : new[] { "unrelated" }
+                        )
+                    );
+                    Assert.That(saved.ActivePackID, Is.EqualTo("active-pack"));
+                    Assert.That(saved.ActivePackVersion, Is.EqualTo("4.0.0"));
+                    Assert.That(saved.ActiveScenarioID, Is.EqualTo("saved-scenario"));
+                }
+            );
+        }
+
+        [Test]
+        public void UpdateContentSelection_RemovedModWithLegacyPreferences_PreservesImplicitSelections()
+        {
+            WithInstalledSelection(
+                (path, pack) =>
+                {
+                    var selection = new UserContentSettings
+                    {
+                        DisabledModIDs = new[] { "unrelated" },
+                    };
+                    selection.SetActivePack("active-pack", "4.0.0", "saved-scenario");
+                    File.WriteAllText(
+                        path,
+                        JsonUtility.ToJson(new UserSettingsModel { Content = selection })
+                    );
+
+                    UserSettingsManager.UpdateContentSelection(
+                        Path.Combine(pack.ContentRootPath, "not-installed"),
+                        null,
+                        null,
+                        Array.Empty<InstalledModContent>(),
+                        false,
+                        removedMods: new[]
+                        {
+                            new InstalledModContent
+                            {
+                                ID = "example",
+                                Version = "1.0.0",
+                                BasePackID = "unavailable-base",
+                                BasePackVersion = "1.0.0",
+                            },
+                        }
+                    );
+
+                    var saved = UserSettingsManager.ReadContentSelection();
+                    Assert.That(
+                        saved.DisabledModIDs,
+                        Is.EquivalentTo(new[] { "example", "unrelated" })
+                    );
+                    Assert.That(saved.HasModLoadOrderPreferences, Is.False);
+                    Assert.That(saved.GetModLoadOrder("unavailable-base"), Is.Null);
+                    Assert.That(saved.ActivePackID, Is.EqualTo("active-pack"));
+                    Assert.That(saved.ActivePackVersion, Is.EqualTo("4.0.0"));
+                    Assert.That(saved.ActiveScenarioID, Is.EqualTo("saved-scenario"));
+                }
+            );
+        }
+
+        [Test]
+        public void UpdateContentSelection_DisablingRequiredMod_RejectsWithoutChangingSettings()
+        {
+            WithInstalledSelection(
+                (path, pack) =>
+                {
+                    var required = WriteSelectionMod(pack, "required", "required", "1.0.0");
+                    WriteSelectionMod(pack, "dependent", "dependent", "1.0.0");
+                    string definition = Path.Combine(
+                        ContentFileResolver.ResolveModsRootPath(pack.ContentRootPath),
+                        "dependent",
+                        "mod.xml"
+                    );
+                    File.WriteAllText(
+                        definition,
+                        File.ReadAllText(definition)
+                            .Replace(
+                                "</ContentModDefinition>",
+                                "<Requires><Mod><ID>required</ID><Version>1.0.0</Version></Mod></Requires></ContentModDefinition>"
+                            )
+                    );
+                    var selection = new UserContentSettings();
+                    selection.SetActivePack(pack.Definition.ID, pack.Definition.Version, null);
+                    selection.SetModLoadOrder(
+                        pack.Definition.ID,
+                        new[] { "required", "dependent" },
+                        new[] { "1.0.0", "1.0.0" },
+                        pack.Definition.Version
+                    );
+                    string before = JsonUtility.ToJson(
+                        new UserSettingsModel { Content = selection }
+                    );
+                    File.WriteAllText(path, before);
+
+                    Assert.That(
+                        () =>
+                            UserSettingsManager.UpdateContentSelection(
+                                pack.ContentRootPath,
+                                null,
+                                null,
+                                new[] { required },
+                                false
+                            ),
+                        Throws.InvalidOperationException
+                    );
+
+                    Assert.That(File.ReadAllText(path), Is.EqualTo(before));
+                }
+            );
+        }
+
+        [Test]
+        public void UpdateContentSelection_RemovedPackAndMod_SelectsFallbackAndClearsMembership()
+        {
+            WithInstalledSelection(
+                (path, pack) =>
+                {
+                    var selection = new UserContentSettings();
+                    selection.SetActivePack("removed-pack", "1.0.0", "removed-scenario");
+                    selection.SetModLoadOrder(
+                        "removed-pack",
+                        new[] { "removed-mod" },
+                        new[] { "1.0.0" },
+                        "1.0.0"
+                    );
+                    File.WriteAllText(
+                        path,
+                        JsonUtility.ToJson(new UserSettingsModel { Content = selection })
+                    );
+
+                    UserSettingsManager.UpdateContentSelection(
+                        pack.ContentRootPath,
+                        null,
+                        null,
+                        Array.Empty<InstalledModContent>(),
+                        false,
+                        removedPacks: new[]
+                        {
+                            new InstalledModContent
+                            {
+                                ID = "removed-pack",
+                                Version = "1.0.0",
+                                IsPack = true,
+                            },
+                        },
+                        removedMods: new[]
+                        {
+                            new InstalledModContent
+                            {
+                                ID = "removed-mod",
+                                Version = "1.0.0",
+                                BasePackID = "removed-pack",
+                                BasePackVersion = "1.0.0",
+                            },
+                        }
+                    );
+
+                    var saved = UserSettingsManager.ReadContentSelection();
+                    Assert.That(saved.ActivePackID, Is.EqualTo(pack.Definition.ID));
+                    Assert.That(saved.ActivePackVersion, Is.EqualTo(pack.Definition.Version));
+                    Assert.That(saved.ActiveScenarioID, Is.Empty);
+                    Assert.That(saved.GetModLoadOrder("removed-pack", "1.0.0"), Is.Empty);
+                }
+            );
+        }
+
         [Test]
         public void Save_ConcurrentPackVersionSelections_PreservesBothRememberedReleases()
         {

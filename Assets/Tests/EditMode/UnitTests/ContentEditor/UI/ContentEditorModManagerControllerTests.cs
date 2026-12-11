@@ -95,6 +95,68 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
         }
 
+        [TestCase("healthy")]
+        [TestCase("missing-base")]
+        [TestCase("missing-mod")]
+        public async Task Uninstall_SavedStack_ClearsRemovedMembershipAsync(string scenario)
+        {
+            string root = Path.Combine(folder, "unavailable-selection", "Content");
+            ContentPack pack = TestPackFixture.Install(root);
+            ScriptedClient transport = new() { Packages = Array.Empty<ThunderstorePackage>() };
+            ModPackageStore store = new(root, transport);
+            var basis =
+                scenario == "missing-base"
+                    ? new ContentPackDefinition { ID = "unavailable-base", Version = "1.0.0" }
+                    : pack.Definition;
+            var installed = await InstallSelectionFixtureAsync(
+                store,
+                basis,
+                "1.0.0",
+                "1.0.0",
+                false
+            );
+            var preferences = new UserContentSettings();
+            preferences.SetActivePack(
+                pack.Definition.ID,
+                pack.Definition.Version,
+                pack.Scenario.ID
+            );
+            preferences.SetModLoadOrder(
+                basis.ID,
+                scenario == "missing-mod"
+                    ? new[] { "example", "unavailable-mod" }
+                    : new[] { "example" },
+                scenario == "missing-mod" ? new[] { "1.0.0", "1.0.0" } : new[] { "1.0.0" },
+                "1.0.0"
+            );
+            File.WriteAllText(
+                settingsPath,
+                UnityEngine.JsonUtility.ToJson(new UserSettingsModel { Content = preferences })
+            );
+            OpenSelectionLibrary(root, store);
+            view.ModManager.SelectPackage(installed.PackageID);
+            var uninstall = view
+                .ModManager.GetComponentsInChildren<Button>(true)
+                .Single(button => button.name == "uninstallButton");
+            Assert.That(uninstall.interactable, Is.True);
+            uninstall.onClick.Invoke();
+            ClickDialog("Uninstall");
+            await WaitForIdleAsync();
+            Assert.That(
+                store.GetInstalled(),
+                Is.Empty,
+                "The package removal must finish before checking preferences."
+            );
+            var saved = UserSettingsManager.ReadContentSelection();
+            Assert.That(
+                saved.GetModLoadOrder(basis.ID, "1.0.0"),
+                Is.EqualTo(
+                    scenario == "missing-mod" ? new[] { "unavailable-mod" } : Array.Empty<string>()
+                )
+            );
+            Assert.That(saved.ActivePackID, Is.EqualTo(pack.Definition.ID));
+        }
+
         [TestCase(false, false)]
         [TestCase(true, false)]
         [TestCase(false, true)]

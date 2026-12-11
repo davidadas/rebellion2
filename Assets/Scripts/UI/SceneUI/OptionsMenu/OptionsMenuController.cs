@@ -374,7 +374,7 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     }
 
     /// <summary>
-    /// Moves an active mod to a new position within the pending order.
+    /// Moves an active mod while retaining unresolved members of the pending selection.
     /// </summary>
     /// <param name="modID">The selected stable mod ID.</param>
     /// <param name="destination">The requested one-based load position after the move.</param>
@@ -404,7 +404,13 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
         else
             Array.Copy(ids, to, ids, to + 1, from - to);
         ids[to] = moved;
-        _pendingModOrder = ids;
+        var activeIDs = ids.ToHashSet(StringComparer.Ordinal);
+        List<string> pending = new();
+        int next = 0;
+        foreach (string id in GetPendingModOrder(pack.ID) ?? Array.Empty<string>())
+            pending.Add(activeIDs.Contains(id) ? ids[next++] : id);
+        pending.AddRange(ids.Skip(next));
+        _pendingModOrder = pending.ToArray();
         RefreshSelectedModResolver();
         MarkDirty();
     }

@@ -1380,11 +1380,10 @@ internal sealed class ContentEditorModManagerController : IDisposable
             contentRoot,
             nextPack,
             string.Empty,
-            removed
-                .Where(content => !content.IsPack && IsAddOnEnabled(content, preferences))
-                .ToArray(),
+            Array.Empty<InstalledModContent>(),
             false,
-            removedPacks: removed.Where(content => content.IsPack).ToArray()
+            removedPacks: removed.Where(content => content.IsPack).ToArray(),
+            removedMods: removed.Where(content => !content.IsPack).ToArray()
         );
         contentChanged();
     }
