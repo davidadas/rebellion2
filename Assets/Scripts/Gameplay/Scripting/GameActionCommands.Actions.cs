@@ -35,6 +35,7 @@ namespace Rebellion.Gameplay.Scripting
                     or ReserveOfficersAction
                     or RevealToFactionAction
                     or SendMessageAction
+                    or PlayVideoAction
                     or CreateOffMapLocationAction
                     or SendUnitsAction
                     or EscortCaptivesAction
@@ -87,6 +88,9 @@ namespace Rebellion.Gameplay.Scripting
                     Execute(definition, context);
                     break;
                 case TriggerDuelAction definition:
+                    Execute(definition, context);
+                    break;
+                case PlayVideoAction definition:
                     Execute(definition, context);
                     break;
                 case SetDisplayNameAction definition:
@@ -148,6 +152,30 @@ namespace Rebellion.Gameplay.Scripting
                         $"Unsupported game action '{action.GetType().Name}'."
                     );
             }
+        }
+
+        /// <summary>
+        /// Records an authored video request for presentation after the event result wave settles.
+        /// </summary>
+        /// <param name="action">The authored video path.</param>
+        /// <param name="context">The current event activation.</param>
+        private static void Execute(PlayVideoAction action, GameActionContext context)
+        {
+            if (string.IsNullOrWhiteSpace(action.Path))
+                throw new InvalidOperationException("PlayVideo requires a non-empty Path.");
+
+            context.Defer(
+                nameof(PlayVideoAction),
+                _ => new List<GameResult>
+                {
+                    new VideoPlaybackRequestedResult
+                    {
+                        Path = action.Path,
+                        Tick = context.Game.CurrentTick,
+                    },
+                },
+                requiresCommands: false
+            );
         }
 
         /// <summary>
@@ -1121,12 +1149,18 @@ namespace Rebellion.Gameplay.Scripting
         }
 
         /// <summary>
-        /// Requests a duel between the two authored officers.
+        /// Requests duels among the selected mission participants.
         /// </summary>
         /// <param name="action">The authored action definition.</param>
         /// <param name="context">The context.</param>
         private void Execute(TriggerDuelAction action, GameActionContext context)
         {
+            if (action.Combatants?.Count > 0)
+            {
+                ExecuteSelectedDuels(action, context);
+                return;
+            }
+
             GameRoot game = context.Game;
             Officer first = game.GetSceneNodeByInstanceID<Officer>(action.FirstOfficerInstanceID);
             Officer second = game.GetSceneNodeByInstanceID<Officer>(action.SecondOfficerInstanceID);
@@ -1158,6 +1192,134 @@ namespace Rebellion.Gameplay.Scripting
                     ).Resolve(first, second, imagePath, audioPath, sourceEventInstanceID)
             );
         }
+
+        /// <summary>
+        /// Resolves selector-authored combatants and queues their encounter sequence.
+        /// </summary>
+        /// <param name="action">The selector-authored duel action.</param>
+        /// <param name="context">The current activation.</param>
+        private void ExecuteSelectedDuels(TriggerDuelAction action, GameActionContext context)
+        {
+            List<IMissionParticipant> combatants = new List<IMissionParticipant>();
+            foreach (GameSelector selector in action.Combatants)
+            {
+                foreach (
+                    ISceneNode selected in GameSelectorResolver.Select(
+                        selector,
+                        context.Game,
+                        context.Random,
+                        context.Evaluation
+                    )
+                )
+                {
+                    if (selected is not IMissionParticipant participant)
+                        throw new InvalidOperationException(
+                            $"TriggerDuel selector '{selector.GetType().Name}' selected unsupported '{selected.GetType().Name}'."
+                        );
+                    if (!combatants.Contains(participant))
+                        combatants.Add(participant);
+                }
+            }
+
+            IReadOnlyCollection<IMissionParticipant> triggeringParticipants =
+                GetTriggerParticipants(context.Evaluation?.TriggerResult);
+            if (triggeringParticipants.Count > 0)
+            {
+                combatants = combatants
+                    .Where(triggeringParticipants.Contains)
+                    .Concat(
+                        combatants.Where(participant =>
+                            !triggeringParticipants.Contains(participant)
+                        )
+                    )
+                    .ToList();
+            }
+
+            string imagePath = action.ImagePath;
+            string audioPath = action.AudioPath;
+            context.Defer(
+                nameof(TriggerDuelAction),
+                sourceEventInstanceID =>
+                    ResolveSelectedDuels(combatants, imagePath, audioPath, sourceEventInstanceID)
+            );
+        }
+
+        /// <summary>
+        /// Resolves enough pairings for every eligible selected participant to fight, reusing the
+        /// healthiest eligible opponent when one side has more combatants.
+        /// </summary>
+        /// <param name="combatants">The selected combatants in deterministic priority order.</param>
+        /// <param name="imagePath">The image accompanying each duel report.</param>
+        /// <param name="audioPath">The audio accompanying each duel report.</param>
+        /// <param name="sourceEventInstanceID">The event that initiated the encounter.</param>
+        /// <returns>The ordered encounter consequences.</returns>
+        private List<GameResult> ResolveSelectedDuels(
+            IReadOnlyList<IMissionParticipant> combatants,
+            string imagePath,
+            string audioPath,
+            string sourceEventInstanceID
+        )
+        {
+            DuelCommands commands =
+                _duelCommands
+                ?? throw new InvalidOperationException("Duel commands are not configured.");
+            List<GameResult> results = new List<GameResult>();
+            HashSet<IMissionParticipant> fought = new HashSet<IMissionParticipant>();
+
+            foreach (IMissionParticipant combatant in combatants)
+            {
+                if (fought.Contains(combatant) || !DuelResolver.IsEligible(combatant))
+                    continue;
+
+                IMissionParticipant opponent = combatants
+                    .Where(candidate => candidate != combatant)
+                    .Where(candidate => DuelResolver.CanResolveDuel(combatant, candidate))
+                    .OrderBy(candidate => fought.Contains(candidate) ? 1 : 0)
+                    .ThenByDescending(GetDuelHealth)
+                    .ThenByDescending(candidate => candidate.GetEffectiveRating(SkillRating.Combat))
+                    .ThenBy(candidate => candidate.GetInstanceID(), StringComparer.Ordinal)
+                    .FirstOrDefault();
+                if (opponent == null)
+                    continue;
+
+                results.AddRange(
+                    commands.Resolve(
+                        combatant,
+                        opponent,
+                        imagePath,
+                        audioPath,
+                        sourceEventInstanceID
+                    )
+                );
+                fought.Add(combatant);
+                fought.Add(opponent);
+            }
+
+            return results;
+        }
+
+        /// <summary>
+        /// Returns the actual participants carried by a mission lifecycle trigger.
+        /// </summary>
+        /// <param name="result">The triggering simulation result.</param>
+        /// <returns>The mission participants, or an empty collection for other triggers.</returns>
+        private static IReadOnlyCollection<IMissionParticipant> GetTriggerParticipants(
+            GameResult result
+        ) =>
+            result switch
+            {
+                MissionStartedResult started => started.Participants,
+                MissionCompletedResult completed => completed.Participants,
+                _ => Array.Empty<IMissionParticipant>(),
+            };
+
+        /// <summary>
+        /// Returns a stable health score used when an already-engaged opponent must fight again.
+        /// </summary>
+        /// <param name="participant">The eligible participant.</param>
+        /// <returns>A higher value for a healthier participant.</returns>
+        private static int GetDuelHealth(IMissionParticipant participant) =>
+            participant is Officer officer ? -officer.InjuryPoints : 0;
 
         /// <summary>
         /// Resolves all authored targets and applies the configured display name.

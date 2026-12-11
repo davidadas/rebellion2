@@ -1456,6 +1456,230 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             Assert.DoesNotThrow(() => _system.ValidateEvents(new[] { gameEvent }));
         }
 
+        [TestCase(null, null)]
+        [TestCase("first", null)]
+        [TestCase(null, "second")]
+        public void ValidateEvents_TriggerDuelWithoutCompleteParticipants_ThrowsInvalidOperationException(
+            string firstOfficerInstanceID,
+            string secondOfficerInstanceID
+        )
+        {
+            GameEvent gameEvent = new GameEvent
+            {
+                InstanceID = "INVALID_DUEL",
+                Schedule = new GameEventSchedule { At = new AtTick { Tick = 1 } },
+                Actions = new List<GameAction>
+                {
+                    new TriggerDuelAction
+                    {
+                        FirstOfficerInstanceID = firstOfficerInstanceID,
+                        SecondOfficerInstanceID = secondOfficerInstanceID,
+                    },
+                },
+            };
+
+            InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() =>
+                _system.ValidateEvents(new[] { gameEvent })
+            );
+
+            StringAssert.Contains(
+                "requires Combatants or both fixed officer IDs",
+                exception.Message
+            );
+        }
+
+        [Test]
+        public void ValidateEvents_NestedTriggerDuelWithBothParticipantForms_ThrowsInvalidOperationException()
+        {
+            GameEvent gameEvent = new GameEvent
+            {
+                InstanceID = "AMBIGUOUS_DUEL",
+                Schedule = new GameEventSchedule { At = new AtTick { Tick = 1 } },
+                Actions = new List<GameAction>
+                {
+                    new IfAction
+                    {
+                        Actions = new List<GameAction>
+                        {
+                            new TriggerDuelAction
+                            {
+                                FirstOfficerInstanceID = "first",
+                                SecondOfficerInstanceID = "second",
+                                Combatants = new List<GameSelector>
+                                {
+                                    new SelectOfficers { InstanceID = "selected" },
+                                },
+                            },
+                        },
+                    },
+                },
+            };
+
+            InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() =>
+                _system.ValidateEvents(new[] { gameEvent })
+            );
+
+            StringAssert.Contains(
+                "cannot combine Combatants with fixed officer IDs",
+                exception.Message
+            );
+        }
+
+        [Test]
+        public void ValidateEvents_TriggerDuelWithSelectedParticipants_DoesNotThrow()
+        {
+            GameEvent gameEvent = new GameEvent
+            {
+                InstanceID = "SELECTED_DUEL",
+                Schedule = new GameEventSchedule { At = new AtTick { Tick = 1 } },
+                Actions = new List<GameAction>
+                {
+                    new TriggerDuelAction
+                    {
+                        Combatants = new List<GameSelector>
+                        {
+                            new SelectOfficers { InstanceID = "first" },
+                            new SelectSpecialForces { InstanceID = "second" },
+                        },
+                    },
+                },
+            };
+
+            Assert.DoesNotThrow(() => _system.ValidateEvents(new[] { gameEvent }));
+        }
+
+        [Test]
+        public void ValidateEvents_TriggerDuelWithUnsupportedCombatantSelector_ThrowsInvalidOperationException()
+        {
+            GameEvent gameEvent = new GameEvent
+            {
+                InstanceID = "INVALID_DUEL_SELECTOR",
+                Schedule = new GameEventSchedule { At = new AtTick { Tick = 1 } },
+                Actions = new List<GameAction>
+                {
+                    new TriggerDuelAction
+                    {
+                        Combatants = new List<GameSelector> { new SelectPlanets() },
+                    },
+                },
+            };
+
+            InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() =>
+                _system.ValidateEvents(new[] { gameEvent })
+            );
+
+            StringAssert.Contains(
+                "Combatants supports only SelectOfficers and SelectSpecialForces",
+                exception.Message
+            );
+        }
+
+        [Test]
+        public void ValidateEvents_MissionParticipantFilterWithoutSelections_ThrowsInvalidOperationException()
+        {
+            GameEvent gameEvent = new GameEvent
+            {
+                InstanceID = "EMPTY_PARTICIPANT_FILTER",
+                Triggers = new List<GameTrigger>
+                {
+                    new MissionStartedTrigger { Participants = new MissionParticipantFilter() },
+                },
+            };
+
+            InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() =>
+                _system.ValidateEvents(new[] { gameEvent })
+            );
+
+            StringAssert.Contains(
+                "Participants requires exactly one unit list or selector collection",
+                exception.Message
+            );
+        }
+
+        [Test]
+        public void ValidateEvents_MissionParticipantFilterWithUnsupportedSelector_ThrowsInvalidOperationException()
+        {
+            GameEvent gameEvent = new GameEvent
+            {
+                InstanceID = "INVALID_PARTICIPANT_SELECTOR",
+                Triggers = new List<GameTrigger>
+                {
+                    new MissionCompletedTrigger
+                    {
+                        Participants = new MissionParticipantFilter
+                        {
+                            Selectors = new List<GameSelector> { new SelectPlanets() },
+                        },
+                    },
+                },
+            };
+
+            InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() =>
+                _system.ValidateEvents(new[] { gameEvent })
+            );
+
+            StringAssert.Contains(
+                "Participants supports only SelectOfficers and SelectSpecialForces",
+                exception.Message
+            );
+        }
+
+        [Test]
+        public void ValidateEvents_MissionParticipantFilterWithPlanetBinding_ThrowsInvalidOperationException()
+        {
+            GameEvent gameEvent = new GameEvent
+            {
+                InstanceID = "BOUND_PARTICIPANT_SELECTOR",
+                Triggers = new List<GameTrigger>
+                {
+                    new MissionStartedTrigger
+                    {
+                        Participants = new MissionParticipantFilter
+                        {
+                            Selectors = new List<GameSelector>
+                            {
+                                new SelectOfficers { PlanetBinding = "$planet" },
+                            },
+                        },
+                    },
+                },
+            };
+
+            InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() =>
+                _system.ValidateEvents(new[] { gameEvent })
+            );
+
+            StringAssert.Contains("Participants cannot use PlanetBinding", exception.Message);
+        }
+
+        [Test]
+        public void ValidateEvents_MissionParticipantFilterIncludingInactiveUnits_ThrowsInvalidOperationException()
+        {
+            GameEvent gameEvent = new GameEvent
+            {
+                InstanceID = "INACTIVE_PARTICIPANT_SELECTOR",
+                Triggers = new List<GameTrigger>
+                {
+                    new MissionCompletedTrigger
+                    {
+                        Participants = new MissionParticipantFilter
+                        {
+                            Selectors = new List<GameSelector>
+                            {
+                                new SelectSpecialForces { IncludeInactive = true },
+                            },
+                        },
+                    },
+                },
+            };
+
+            InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() =>
+                _system.ValidateEvents(new[] { gameEvent })
+            );
+
+            StringAssert.Contains("Participants cannot include inactive units", exception.Message);
+        }
+
         [Test]
         public void ValidateEvents_DuplicateBindingAlias_ThrowsInvalidOperationException()
         {
@@ -3051,8 +3275,8 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 Triggers = EncounterTrigger(),
                 Conditionals = new List<GameConditional>
                 {
-                    BindingEquals("firstOfficerInstanceID", luke.InstanceID),
-                    BindingEquals("secondOfficerInstanceID", vader.InstanceID),
+                    BindingEquals("encounteredParticipantInstanceID", luke.InstanceID),
+                    BindingEquals("opposingParticipantInstanceID", vader.InstanceID),
                 },
                 Actions = new List<GameAction>
                 {
@@ -3910,8 +4134,8 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 Triggers = EncounterTrigger(),
                 Conditionals = new List<GameConditional>
                 {
-                    BindingEquals("firstOfficerInstanceID", luke.InstanceID),
-                    BindingEquals("secondOfficerInstanceID", vader.InstanceID),
+                    BindingEquals("encounteredParticipantInstanceID", luke.InstanceID),
+                    BindingEquals("opposingParticipantInstanceID", vader.InstanceID),
                 },
                 Actions = new List<GameAction>
                 {
@@ -4172,6 +4396,191 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             RunAuthoredAction(game, action);
 
             Assert.AreEqual(1, game.EventRuntime.GetVariable("duel-completed"));
+        }
+
+        [Test]
+        public void ProcessScheduledEvents_DuelThenVideo_QueuesOutcomeVideoBeforeFollowingVideo()
+        {
+            GameRoot game = BuildGame(out Planet planet, out _);
+            Officer first = EntityFactory.CreateOfficer("first", "empire");
+            Officer second = EntityFactory.CreateOfficer("second", "rebels");
+            game.AttachNode(first, planet);
+            second.IsCaptured = true;
+            game.AttachNode(second, planet);
+            second.IsCaptured = false;
+            game.GetEventPool()
+                .Add(
+                    new GameEvent
+                    {
+                        InstanceID = "duel-outcome",
+                        Triggers = new List<GameTrigger> { new DuelCompletedTrigger() },
+                        Actions = new List<GameAction>
+                        {
+                            new PlayVideoAction { Path = "outcome.mp4" },
+                        },
+                    }
+                );
+
+            List<GameResult> results = RunAuthoredAction(
+                game,
+                new IfAction
+                {
+                    Actions = new List<GameAction>
+                    {
+                        new TriggerDuelAction
+                        {
+                            FirstOfficerInstanceID = first.InstanceID,
+                            SecondOfficerInstanceID = second.InstanceID,
+                        },
+                        new PlayVideoAction { Path = "following.mp4" },
+                    },
+                }
+            );
+
+            CollectionAssert.AreEqual(
+                new[] { "outcome.mp4", "following.mp4" },
+                results.OfType<VideoPlaybackRequestedResult>().Select(result => result.Path)
+            );
+        }
+
+        [Test]
+        public void ProcessScheduledEvents_SelectedDuelCombatants_EngagesEveryCombatant()
+        {
+            GameRoot game = BuildGame(out Planet planet, out _);
+            game.Config.DuelResolution.CombatCaptureAvoidance = new Dictionary<int, int>
+            {
+                { 0, 100 },
+            };
+            game.Config.DuelResolution.CaptureEvasionInjuryBaseChance = 0;
+            game.Config.DuelResolution.MinimumInjuryChance = 0;
+            Officer first = EntityFactory.CreateOfficer("first", "empire");
+            Officer second = EntityFactory.CreateOfficer("second", "empire");
+            Officer third = EntityFactory.CreateOfficer("third", "empire");
+            Officer defender = EntityFactory.CreateOfficer("defender", "rebels");
+            game.AttachNode(first, planet);
+            game.AttachNode(second, planet);
+            game.AttachNode(third, planet);
+            defender.IsCaptured = true;
+            game.AttachNode(defender, planet);
+            defender.IsCaptured = false;
+            game.GetEventPool()
+                .Add(
+                    new GameEvent
+                    {
+                        InstanceID = "count-duels",
+                        Triggers = new List<GameTrigger> { new DuelCompletedTrigger() },
+                        Actions = new List<GameAction>
+                        {
+                            new SetEventVariableAction
+                            {
+                                Key = "duel-count",
+                                Operation = EventVariableOperation.Add,
+                                Operand = 1,
+                            },
+                        },
+                    }
+                );
+
+            RunAuthoredAction(
+                game,
+                new TriggerDuelAction
+                {
+                    Combatants = new List<GameSelector>
+                    {
+                        new SelectOfficers { InstanceID = first.InstanceID },
+                        new SelectOfficers { InstanceID = second.InstanceID },
+                        new SelectOfficers { InstanceID = third.InstanceID },
+                        new SelectOfficers { InstanceID = defender.InstanceID },
+                    },
+                },
+                random: new FixedRNG()
+            );
+
+            Assert.AreEqual(3, game.EventRuntime.GetVariable("duel-count"));
+        }
+
+        [Test]
+        public void ProcessScheduledEvents_SelectedDuelCombatants_SkipsTravelingOpponent()
+        {
+            GameRoot game = BuildGame(out Planet planet, out _);
+            Officer attacker = EntityFactory.CreateOfficer("z-attacker", "empire");
+            Officer traveling = EntityFactory.CreateOfficer("a-traveling", "rebels");
+            Officer stationary = EntityFactory.CreateOfficer("z-stationary", "rebels");
+            game.AttachNode(attacker, planet);
+            traveling.IsCaptured = true;
+            game.AttachNode(traveling, planet);
+            traveling.IsCaptured = false;
+            stationary.IsCaptured = true;
+            game.AttachNode(stationary, planet);
+            stationary.IsCaptured = false;
+            traveling.Movement = TestMovement.Create(transitTicks: 10, ticksElapsed: 1);
+            game.GetEventPool()
+                .Add(
+                    new GameEvent
+                    {
+                        InstanceID = "stationary-duel",
+                        Triggers = new List<GameTrigger>
+                        {
+                            new DuelCompletedTrigger
+                            {
+                                FirstOfficerInstanceID = attacker.InstanceID,
+                                SecondOfficerInstanceID = stationary.InstanceID,
+                            },
+                        },
+                        Actions = new List<GameAction>
+                        {
+                            new SetEventVariableAction { Key = "stationary-duel", Operand = 1 },
+                        },
+                    }
+                );
+
+            RunAuthoredAction(
+                game,
+                new TriggerDuelAction
+                {
+                    Combatants = new List<GameSelector>
+                    {
+                        new SelectOfficers { InstanceID = attacker.InstanceID },
+                        new SelectOfficers { InstanceID = traveling.InstanceID },
+                        new SelectOfficers { InstanceID = stationary.InstanceID },
+                    },
+                }
+            );
+
+            Assert.AreEqual(1, game.EventRuntime.GetVariable("stationary-duel"));
+        }
+
+        [Test]
+        public void ProcessTriggeredEvents_SelectedDuelCombatants_PrioritizesMissionParticipant()
+        {
+            GameRoot game = BuildGame(out Planet planet, out _);
+            Officer first = EntityFactory.CreateOfficer("first", "empire");
+            Officer participant = EntityFactory.CreateOfficer("participant", "rebels");
+            game.AttachNode(first, planet);
+            participant.IsCaptured = true;
+            game.AttachNode(participant, planet);
+            participant.IsCaptured = false;
+
+            RunAuthoredAction(
+                game,
+                new TriggerDuelAction
+                {
+                    Combatants = new List<GameSelector>
+                    {
+                        new SelectOfficers { InstanceID = first.InstanceID },
+                        new SelectOfficers { InstanceID = participant.InstanceID },
+                    },
+                },
+                random: new FixedRandomProvider(new[] { 0.99 }),
+                triggerResult: new MissionCompletedResult
+                {
+                    Participants = new List<IMissionParticipant> { participant },
+                },
+                trigger: new MissionCompletedTrigger()
+            );
+
+            Assert.IsTrue(participant.IsCaptured);
+            Assert.IsFalse(first.IsCaptured);
         }
 
         [Test]
@@ -5065,10 +5474,10 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 new DuelCompletedTrigger
                 {
                     Bindings = TriggerBindings(
-                        ("FirstOfficer", "firstOfficer"),
-                        ("SecondOfficer", "secondOfficer"),
-                        ("FirstOfficerInstanceID", "firstOfficerInstanceID"),
-                        ("SecondOfficerInstanceID", "secondOfficerInstanceID")
+                        ("EncounteredParticipant", "encounteredParticipant"),
+                        ("OpposingParticipant", "opposingParticipant"),
+                        ("EncounteredParticipantInstanceID", "encounteredParticipantInstanceID"),
+                        ("OpposingParticipantInstanceID", "opposingParticipantInstanceID")
                     ),
                 },
             };

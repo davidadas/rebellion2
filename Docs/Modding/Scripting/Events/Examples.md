@@ -204,10 +204,8 @@ planet.
   <InstanceID>MOD_LUKE_MEETS_VADER</InstanceID>
   <Triggers>
     <MissionCompleted>
-      <Participants Match="Any">
-        <Units>
-          <Unit UnitInstanceID="LUKE_SKYWALKER"/>
-        </Units>
+      <Participants>
+        <SelectOfficers InstanceID="LUKE_SKYWALKER"/>
       </Participants>
     </MissionCompleted>
   </Triggers>

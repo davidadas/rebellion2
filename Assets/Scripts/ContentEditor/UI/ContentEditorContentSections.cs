@@ -679,7 +679,9 @@ internal static class ContentEditorContentSections
                 : "Fleet window";
         }
         if (root == nameof(FactionTheme.PlanetWindowTheme))
-            return PlanetWindowArtworkCategory(field);
+            return field.ContainerType == typeof(ManufacturingLaneStateTheme)
+                ? FacilitiesCategory
+                : null;
         if (root == nameof(FactionTheme.MissionIcons))
             return "Missions";
         if (root == nameof(FactionTheme.SaveIndicatorAnimation))
@@ -783,29 +785,6 @@ internal static class ContentEditorContentSections
     internal static bool IsPlanetaryResultPositionField(ContentPackEditorField field) =>
         field.MemberName is nameof(SourceRectLayout.X) or nameof(SourceRectLayout.Y)
         && GetPlanetaryResultCategory(field).HasValue;
-
-    /// <summary>
-    /// Routes the historically shared planet-window containers to the concrete strategy window
-    /// that presents each image.
-    /// </summary>
-    /// <param name="field">An image nested beneath the shared planet-window theme.</param>
-    /// <returns>The concrete artwork browser category that owns the image.</returns>
-    private static string PlanetWindowArtworkCategory(ContentPackEditorField field)
-    {
-        HashSet<string> ancestors = field
-            .XmlElement.Ancestors()
-            .Select(element => element.Name.LocalName)
-            .ToHashSet(StringComparer.Ordinal);
-        if (ancestors.Contains(nameof(PlanetWindowTheme.BuildingsPane)))
-            return FacilitiesCategory;
-        if (ancestors.Contains(nameof(PlanetWindowTheme.FleetsPane)))
-            return "Fleet window";
-        if (ancestors.Contains(nameof(PlanetWindowTheme.GarrisonPanel)))
-            return "Defense window";
-        if (ancestors.Contains(nameof(PlanetWindowTheme.MissionsPane)))
-            return "Missions";
-        return null;
-    }
 
     /// <summary>
     /// Collapses serialized containers into one readable heading for the view that owns an image.

@@ -8330,7 +8330,10 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
             string[] configuredCategories = theme
                 .GetFields()
-                .Where(field => field.MemberName == "DisabledImagePath")
+                .Where(field =>
+                    field.MemberName == "DisabledImagePath"
+                    && ContentEditorContentSections.IsFactionInterfaceField(field)
+                )
                 .Select(field => ContentEditorContentSections.FactionArtworkCategory(field))
                 .Distinct()
                 .OrderBy(category => category, StringComparer.Ordinal)
@@ -8366,20 +8369,10 @@ namespace Rebellion.Tests.ContentEditor.UI
                     "Defense window",
                     ContentEditorContentSections.FacilitiesCategory,
                     "Messages",
-                    "Missions",
                 },
                 configuredCategories
             );
-            CollectionAssert.AreEquivalent(
-                new[]
-                {
-                    "Combat",
-                    "Defense window",
-                    ContentEditorContentSections.FacilitiesCategory,
-                    "Messages",
-                },
-                visibleDisabledCategories
-            );
+            CollectionAssert.AreEquivalent(configuredCategories, visibleDisabledCategories);
         }
 
         [Test]
@@ -8419,7 +8412,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void Render_FactionArtworkUnrepresentedDisabledState_DoesNotDuplicateTheWindow()
+        public void Render_LegacyMissionTabDisabledState_DoesNotDuplicateTheWindow()
         {
             ContentPackEditorRecord theme = project
                 .GetCatalogs()
@@ -8428,11 +8421,30 @@ namespace Rebellion.Tests.ContentEditor.UI
                     record.Kind == "FactionTheme" && record.Catalog.Faction == "Alliance"
                 );
             theme.Element.Add(
+                new XElement(
+                    "StrategyWindows",
+                    new XElement(
+                        "Missions",
+                        new XElement(
+                            "AgentsTab",
+                            new XElement(
+                                "ActiveImagePath",
+                                "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
+                            )
+                        )
+                    )
+                ),
+                XElement.Parse(
+                    "<StrategyWindows><Missions><DecoysTab>"
+                        + "<InactiveImagePath>Pack/Factions/Alliance/Strategy/UI/Windows/Missions/missions-decoys-tab</InactiveImagePath>"
+                        + "<ActiveImagePath>Pack/Factions/Alliance/Strategy/UI/Windows/Missions/missions-decoys-tab-pressed</ActiveImagePath>"
+                        + "</DecoysTab></Missions></StrategyWindows>"
+                ),
                 XElement.Parse(
                     "<PlanetWindowTheme><MissionsPane><MissionTabs><SecondaryParticipants>"
-                        + "<NormalImagePath>Pack/Factions/Alliance/Strategy/UI/Windows/Missions/planet-mission-normal</NormalImagePath>"
-                        + "<SelectedImagePath>Pack/Factions/Alliance/Strategy/UI/Windows/Missions/planet-mission-highlighted</SelectedImagePath>"
-                        + "<DisabledImagePath>Pack/Factions/Alliance/Strategy/UI/Windows/Missions/planet-mission-normal</DisabledImagePath>"
+                        + "<NormalImagePath>Pack/Factions/Alliance/Strategy/UI/Windows/Missions/missionpane-secondary-participants-icon</NormalImagePath>"
+                        + "<SelectedImagePath>Pack/Factions/Alliance/Strategy/UI/Windows/Missions/missionpane-secondary-participants-selected-icon</SelectedImagePath>"
+                        + "<DisabledImagePath>Pack/Factions/Alliance/Strategy/UI/Windows/Missions/missionpane-secondary-participants-disabled-icon</DisabledImagePath>"
                         + "</SecondaryParticipants></MissionTabs></MissionsPane></PlanetWindowTheme>"
                 )
             );
@@ -8446,7 +8458,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 view.GetComponentsInChildren<ContentEditorArtworkWindowPreview>(true)
                     .Single(preview => preview.name == "ArtworkDisabledWindowPreview");
             Assert.IsFalse(disabled.gameObject.activeInHierarchy);
-            Assert.AreEqual(2, view.GetComponentsInChildren<MissionsWindowView>(true).Length);
+            Assert.AreEqual(1, view.GetComponentsInChildren<MissionsWindowView>().Length);
             Assert.IsFalse(
                 view.GetComponentsInChildren<TMP_Text>()
                     .Any(label => label.text is "Default" or "Disabled")
