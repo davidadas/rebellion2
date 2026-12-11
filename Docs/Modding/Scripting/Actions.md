@@ -701,6 +701,31 @@ Applies a randomly selected amount of injury to an officer.
 </ApplyOfficerInjury>
 ```
 
+### HealOfficer
+
+Removes injury from one or more officers. Each officer that reaches zero injury produces a recovery
+result.
+
+**Required options**
+
+- Officer source **[Required]:** Provide at least one:
+  - `OfficerInstanceID`: The `InstanceID` of an officer to heal.
+  - `Officers`: Selectors identifying officers to heal; may be combined with `OfficerInstanceID`.
+- Healing source **[Required]:** Provide exactly one:
+  - `Amount`: A positive fixed amount of injury to remove from each officer.
+  - `AmountBinding`: A binding containing the positive amount to remove from each officer.
+  - `RollInteger`: Rolls a positive amount for each officer from its inclusive `Minimum` and
+    `Maximum`.
+
+```xml
+<HealOfficer>
+  <Amount>10</Amount>
+  <Officers>
+    <SelectBinding Binding="$injuredOfficers"/>
+  </Officers>
+</HealOfficer>
+```
+
 ### TriggerDuel
 
 Requests duel resolution between active officers or special-forces units. Configure either one
