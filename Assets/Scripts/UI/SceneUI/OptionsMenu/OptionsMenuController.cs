@@ -123,7 +123,8 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
                         ID = contentPack.Definition.ID,
                         Version = contentPack.Definition.Version,
                     },
-                }
+                },
+                includeInstalledReleases: true
             )
             : new[]
             {
@@ -345,12 +346,12 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
                     .ModIssues.Where(issue => !available.Contains(issue.ID))
                     .Select(issue => new OptionsModRow(
                         issue.ID,
-                        string.Empty,
+                        issue.RequiredVersion ?? string.Empty,
                         issue.DisplayName,
-                        issue.IsDuplicate && !disabledIDs.Contains(issue.ID),
+                        (issue.IsDuplicate || issue.IsMissing) && !disabledIDs.Contains(issue.ID),
                         false,
                         issue.Message,
-                        canToggleWithoutVersion: issue.IsDuplicate
+                        canToggleWithoutVersion: issue.IsDuplicate || issue.IsMissing
                     ))
             );
     }
@@ -507,7 +508,15 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
         InstalledContentPack selected = GetSelectedPack();
         if (selected?.Definition == null || _selectedModResolver == null)
             return;
-        string[] available = _selectedModResolver.AvailableMods.Select(mod => mod.ID).ToArray();
+        string[] available = _selectedModResolver
+            .AvailableMods.Select(mod => mod.ID)
+            .Concat(
+                _selectedModResolver
+                    .ModIssues.Where(issue => issue.IsDuplicate || issue.IsMissing)
+                    .Select(issue => issue.ID)
+            )
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
         string[] disabled = _bootstrap
             .GetUserSettingsManager()
             .Settings.Content.GetDisabledModsForPack(
@@ -554,7 +563,8 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
                     selectedPack.ID,
                     selectedPack.Definition?.Version,
                     GetPendingModOrder(selectedPack.ID)
-                )
+                ),
+            reportMissingMods: true
         );
     }
 

@@ -17,6 +17,47 @@ namespace Rebellion.Tests.ContentEditor.UI
     [Category("RequiresMedia")]
     public sealed class ContentPackEditorViewTests : ContentEditorViewTestBase
     {
+        [TestCase("publishing", "PublishingStatus")]
+        [TestCase("connection", "ConnectionStatus")]
+        [TestCase("creation", "Error")]
+        public void RenderValidationIssue_UnlocatedError_KeepsItsOwningDialogOpen(
+            string surface,
+            string control
+        )
+        {
+            bool opened = false;
+            view.DiagnosticsRequested += () => opened = true;
+            var creation = view.GetComponentInChildren<ContentEditorPackDialogView>(true);
+            if (surface == "publishing")
+                view.Publishing.Show(project, new ContentEditorPublishingSettings());
+            if (surface == "connection")
+                view.Connection.Show();
+            if (surface == "creation")
+                creation.Show();
+            var input = view
+                .Connection.GetComponentsInChildren<TMP_InputField>(true)
+                .FirstOrDefault();
+            if (surface == "connection")
+                input.text = "unsaved-token";
+            view.RenderValidationIssue(
+                new ContentEditorValidationIssue(
+                    new InvalidDataException("Unavailable validation detail.")
+                )
+            );
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == control)
+                .onClick.Invoke();
+            Assert.That(opened, Is.True);
+            Assert.That(
+                surface == "publishing" ? view.Publishing.IsOpen
+                    : surface == "connection" ? view.Connection.IsOpen
+                    : creation.IsOpen,
+                Is.True
+            );
+            if (surface == "connection")
+                Assert.That(input.text, Is.EqualTo("unsaved-token"));
+        }
+
         [TestCase("workspace")]
         [TestCase("publishing")]
         [TestCase("connection")]

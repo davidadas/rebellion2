@@ -271,6 +271,7 @@ public sealed class ContentFileResolver
     /// <param name="workingModOverride">A proposed manifest to validate in the working folder.</param>
     /// <param name="clientMods">The local presentation selection to retain when opening saved gameplay.</param>
     /// <param name="preferredModVersions">Remembered releases aligned with the preferred order; null entries select the newest installed release.</param>
+    /// <param name="reportMissingMods">Whether unavailable remembered releases are reported as inventory issues instead of preventing discovery.</param>
     /// <returns>A resolver containing the compatible discovered mods.</returns>
     internal static ContentFileResolver Discover(
         string contentRootPath,
@@ -286,7 +287,8 @@ public sealed class ContentFileResolver
         IReadOnlyList<string> appliedModVersions = null,
         ContentModDefinition workingModOverride = null,
         IReadOnlyList<ContentModDefinition> clientMods = null,
-        IReadOnlyList<string> preferredModVersions = null
+        IReadOnlyList<string> preferredModVersions = null,
+        bool reportMissingMods = false
     )
     {
         string modsRoot = ResolveModsRootPath(contentRootPath);
@@ -411,15 +413,38 @@ public sealed class ContentFileResolver
                         )
                     )
                     .ToList();
-        foreach (var preferred in preferredVersions)
+        foreach (
+            string id in (preferredModOrder ?? Array.Empty<string>()).Distinct(
+                StringComparer.Ordinal
+            )
+        )
+        {
+            preferredVersions.TryGetValue(id, out string version);
             if (
-                !disabledIDs.Contains(preferred.Key)
-                && appliedIDs?.Contains(preferred.Key) != false
-                && !availableInstallations.Any(entry =>
-                    entry.Mod.ID == preferred.Key && entry.Mod.Version == preferred.Value
+                availableInstallations.Any(entry =>
+                    entry.Mod.ID == id && (version == null || entry.Mod.Version == version)
                 )
             )
-                throw new ContentModNotFoundException(preferred.Key, preferred.Value);
+                continue;
+            bool enabled = !disabledIDs.Contains(id) && appliedIDs?.Contains(id) != false;
+            var missing = new ContentModNotFoundException(id, version);
+            if (reportMissingMods)
+                issues.Add(
+                    new ContentModIssue(
+                        id,
+                        availableInstallations
+                            .FirstOrDefault(entry => entry.Mod.ID == id)
+                            .Mod?.DisplayName
+                            ?? id,
+                        missing.Message,
+                        blocksSelection: enabled,
+                        isMissing: true,
+                        requiredVersion: version
+                    )
+                );
+            else if (enabled && version != null)
+                throw missing;
+        }
         var availableDefinitions = new List<ContentModDefinition>();
         var rootsByID = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (
@@ -429,6 +454,8 @@ public sealed class ContentFileResolver
             )
         )
         {
+            if (issues.Any(issue => issue.ID == group.Key && issue.IsMissing))
+                continue;
             var copies = group.ToArray();
             if (
                 copies

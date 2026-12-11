@@ -281,9 +281,11 @@ internal sealed class ContentLoadOperation
             if (_candidate != null && _disabledModIDs != null)
             {
                 UserContentSettings content = settings.Settings.Content;
-                content.ActivePackID = _candidate.Definition.ID;
-                content.ActivePackVersion = _candidate.Definition.Version;
-                content.ActiveScenarioID = _candidate.Scenario.ID;
+                content.SetActivePack(
+                    _candidate.Definition.ID,
+                    _candidate.Definition.Version,
+                    _candidate.Scenario.ID
+                );
                 content.DisabledModIDs = _disabledModIDs
                     .Where(id => !string.IsNullOrWhiteSpace(id))
                     .Distinct(StringComparer.Ordinal)
@@ -412,6 +414,7 @@ internal sealed class ContentLoadOperation
         content.ActivePackID = _previousSettings.ActivePackID;
         content.ActivePackVersion = _previousSettings.ActivePackVersion;
         content.ActiveScenarioID = _previousSettings.ActiveScenarioID;
+        content.PackVersions = _previousSettings.PackVersions.ToArray();
         content.DisabledModIDs = _previousSettings.DisabledModIDs.ToArray();
         content.HasModLoadOrderPreferences = _previousSettings.HasModLoadOrderPreferences;
         content.ModLoadOrders = _previousSettings.ModLoadOrders.ToArray();
@@ -431,6 +434,14 @@ internal sealed class ContentLoadOperation
             ActivePackID = settings.ActivePackID,
             ActivePackVersion = settings.ActivePackVersion,
             ActiveScenarioID = settings.ActiveScenarioID,
+            PackVersions = (settings.PackVersions ?? Array.Empty<ContentPackVersionPreference>())
+                .Where(selection => selection != null)
+                .Select(selection => new ContentPackVersionPreference
+                {
+                    PackID = selection.PackID,
+                    PackVersion = selection.PackVersion,
+                })
+                .ToArray(),
             DisabledModIDs = (settings.DisabledModIDs ?? Array.Empty<string>()).ToArray(),
             HasModLoadOrderPreferences = settings.HasModLoadOrderPreferences,
             ModLoadOrders = (settings.ModLoadOrders ?? Array.Empty<ContentModOrderPreference>())

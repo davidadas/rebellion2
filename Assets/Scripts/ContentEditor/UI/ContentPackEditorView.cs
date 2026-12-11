@@ -1247,14 +1247,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         RenderStatus(
             projectSaved ? $"Project saved.\n{issue.Message}" : issue.Message,
             true,
-            () =>
-                BeginPackageRecovery(() =>
-                {
-                    if (issue.DocumentAddress == null)
-                        RequestDiagnostics();
-                    else
-                        ValidationIssueRequested?.Invoke(issue);
-                }),
+            issue.DocumentAddress == null
+                ? RequestDiagnostics
+                : () => BeginPackageRecovery(() => ValidationIssueRequested?.Invoke(issue)),
             issue.DocumentAddress == null ? "Open log" : "Go to the setting"
         );
         if (packDialog.IsOpen || publishing.IsOpen || connection.IsOpen)

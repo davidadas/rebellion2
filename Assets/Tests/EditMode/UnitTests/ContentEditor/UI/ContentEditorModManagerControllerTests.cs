@@ -56,7 +56,128 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public async Task Uninstall_ActiveCatalogDefaultRelease_SelectsAnAvailableFallbackAsync()
+        public async Task Activate_ArchivedInstalledPack_SelectsTheRequestedReleaseAsync()
+        {
+            string root = Path.Combine(folder, "archived-activation", "Content");
+            var pack = TestPackFixture.Install(root);
+            ModPackageStore store = new(root, new ThunderstoreClient());
+            var older = await InstallSelectionFixtureAsync(
+                store,
+                pack.Definition,
+                "1.0.0",
+                "1.0.0",
+                true
+            );
+            await InstallSelectionFixtureAsync(store, pack.Definition, "2.0.0", "2.0.0", true);
+            UserSettingsManager.UpdateContentSelection(
+                root,
+                "example",
+                null,
+                Array.Empty<InstalledModContent>(),
+                true,
+                "2.0.0"
+            );
+            OpenSelectionLibrary(root, store);
+            view.ModManager.SelectPackage(older.PackageID);
+            var versions = view
+                .ModManager.GetComponentsInChildren<TMP_Dropdown>(true)
+                .Single(item => item.name == "versions");
+            versions.value = versions.options.FindIndex(option => option.text == "1.0.0");
+            var activate = view
+                .ModManager.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "activateButton");
+            Assert.That(activate.interactable, Is.True);
+            activate.onClick.Invoke();
+            Assert.That(
+                UserSettingsManager.ReadContentSelection().ActivePackVersion,
+                Is.EqualTo("1.0.0")
+            );
+        }
+
+        [TestCase(false, false)]
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        [TestCase(true, true)]
+        public async Task Install_DistributionRequirementFoundLater_ResumesOnlyAnUncanceledExactRecoveryAsync(
+            bool cancel,
+            bool catalogFails
+        )
+        {
+            string root = Path.Combine(folder, "package-search", "Content");
+            TestPackFixture.Install(root);
+            ScriptedClient transport = new();
+            ModPackageStore store = new(root, transport);
+            CacheDuplicateRelease(store);
+            var dependent = store.Catalog.Read().Single();
+            dependent.Latest.dependencies = new[] { "Fixture-Needed-1.0.0" };
+            string dependentArchive = GetCachedArchivePath(store, "Fixture-Duplicate", "1.0.0");
+            using (var zip = ZipFile.Open(dependentArchive, ZipArchiveMode.Update))
+            {
+                zip.GetEntry("manifest.json").Delete();
+                using var writer = new StreamWriter(zip.CreateEntry("manifest.json").Open());
+                writer.Write(
+                    "{\"name\":\"Duplicate\",\"version_number\":\"1.0.0\",\"dependencies\":[\"Fixture-Needed-1.0.0\"]}"
+                );
+            }
+            dependent.Latest.file_size = new FileInfo(dependentArchive).Length;
+            var needed = CacheNativePack(store, "Needed", "needed", "2.0.0");
+            transport.Packages = new[] { dependent, needed };
+            File.WriteAllText(
+                store.Catalog.CachePath,
+                "["
+                    + string.Join(",", transport.Packages.Select(UnityEngine.JsonUtility.ToJson))
+                    + "]"
+            );
+            var open = OpenCachedBrowse(root, store, cacheRelease: false);
+            while (open.MoveNext())
+                await Task.Yield();
+            transport.FailCatalogAfter = catalogFails ? 1 : int.MaxValue;
+            ClickInstall();
+            await WaitForIdleAsync();
+            ClickDialog("Find required package");
+            view.ModManager.SelectPackage("Fixture-Needed");
+            view.ModManager.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "installButton")
+                .onClick.Invoke();
+            await WaitForIdleAsync();
+            Assert.That(
+                store.GetInstalled(),
+                Is.Empty,
+                "A different release must not satisfy the pending requirement."
+            );
+            ClickDialog("Find required package");
+            if (cancel)
+                controller.Cancel();
+            var exact = CacheNativePack(store, "Needed", "needed", "1.0.0");
+            needed.versions = new[] { needed.Latest, exact.Latest };
+            transport.FailCatalogAfter = int.MaxValue;
+            transport.Packages = new[] { dependent, needed };
+            view.ModManager.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "refreshButton")
+                .onClick.Invoke();
+            await WaitForIdleAsync();
+            view.ModManager.SelectPackage("Fixture-Needed");
+            var releases = view
+                .ModManager.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(item => item.name == "versions");
+            releases.value = releases.options.FindIndex(option => option.text == "1.0.0");
+            view.ModManager.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "installButton")
+                .onClick.Invoke();
+            await WaitForIdleAsync();
+            Assert.That(
+                store.GetInstalled().Select(package => package.ReleaseID),
+                cancel
+                    ? Is.EquivalentTo(new[] { "Fixture-Needed-1.0.0" })
+                    : Is.EquivalentTo(new[] { "Fixture-Needed-1.0.0", "Fixture-Duplicate-1.0.0" })
+            );
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task Uninstall_SelectedPackRelease_UpdatesActiveAndRememberedSelectionsAsync(
+            bool active
+        )
         {
             string root = Path.Combine(folder, "default-removal", "Content");
             var pack = TestPackFixture.Install(root);
@@ -82,8 +203,22 @@ namespace Rebellion.Tests.ContentEditor.UI
                 true,
                 "1.0.0"
             );
+            if (!active)
+                UserSettingsManager.UpdateContentSelection(
+                    root,
+                    pack.Definition.ID,
+                    null,
+                    Array.Empty<InstalledModContent>(),
+                    true,
+                    pack.Definition.Version
+                );
             OpenSelectionLibrary(root, store);
             view.ModManager.SelectPackage(older.PackageID);
+            var releases = view
+                .ModManager.GetComponentsInChildren<TMP_Dropdown>(true)
+                .Single(item => item.name == "versions");
+            releases.value = releases.options.FindIndex(option => option.text == older.Version);
+
             view.ModManager.GetComponentsInChildren<Button>(true)
                 .Single(button => button.name == "uninstallButton")
                 .onClick.Invoke();
@@ -91,8 +226,12 @@ namespace Rebellion.Tests.ContentEditor.UI
             await WaitForIdleAsync();
 
             var saved = UserSettingsManager.ReadContentSelection();
-            Assert.That(saved.ActivePackID, Is.EqualTo("example"));
-            Assert.That(saved.ActivePackVersion, Is.EqualTo("2.0.0"));
+            Assert.That(saved.ActivePackID, Is.EqualTo(active ? "example" : pack.Definition.ID));
+            Assert.That(
+                saved.ActivePackVersion,
+                Is.EqualTo(active ? "2.0.0" : pack.Definition.Version)
+            );
+            Assert.That(saved.GetPackVersion("example"), Is.EqualTo("2.0.0"));
             Assert.That(
                 ContentPackLoader
                     .CreatePackResolver(root, "example", saved.GetPackVersion("example"))
@@ -1667,6 +1806,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             public string Failure = "download";
             public int FailuresRemaining;
             public bool FailCatalog;
+            public int FailCatalogAfter = int.MaxValue;
             public int CatalogRequests;
             public readonly List<string> Downloads = new();
             public TaskCompletionSource<bool> WaitForRelease;
@@ -1685,7 +1825,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 cancellationToken.ThrowIfCancellationRequested();
                 if (WaitForCatalog != null)
                     await WaitForCatalog.Task;
-                if (FailCatalog)
+                if (FailCatalog || CatalogRequests > FailCatalogAfter)
                     throw new IOException("The catalog could not be downloaded.");
                 return (
                     Packages,

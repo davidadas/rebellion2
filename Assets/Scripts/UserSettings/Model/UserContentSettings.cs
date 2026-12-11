@@ -12,6 +12,8 @@ public sealed class UserContentSettings
     public string ActivePackVersion = "";
     public string ActiveScenarioID = "";
     public string[] DisabledModIDs = Array.Empty<string>();
+    public ContentPackVersionPreference[] PackVersions =
+        Array.Empty<ContentPackVersionPreference>();
     public bool HasModLoadOrderPreferences;
     public ContentModOrderPreference[] ModLoadOrders = Array.Empty<ContentModOrderPreference>();
 
@@ -78,18 +80,58 @@ public sealed class UserContentSettings
     }
 
     /// <summary>
-    /// Gets the selected pack release or the most recently applied release for that pack.
+    /// Gets the selected pack release, accepting an unmigrated order from older preferences.
     /// </summary>
     /// <param name="packID">The pack whose remembered release is needed.</param>
     /// <returns>The remembered release, or null when older settings did not record one.</returns>
     public string GetPackVersion(string packID) =>
         packID == ActivePackID && !string.IsNullOrEmpty(ActivePackVersion)
             ? ActivePackVersion
-            : ModLoadOrders
-                ?.LastOrDefault(order =>
-                    order?.PackID == packID && !string.IsNullOrEmpty(order.PackVersion)
-                )
-                ?.PackVersion;
+            : PackVersions?.FirstOrDefault(selection => selection?.PackID == packID)?.PackVersion
+                ?? ModLoadOrders
+                    ?.LastOrDefault(order =>
+                        order?.PackID == packID && !string.IsNullOrEmpty(order.PackVersion)
+                    )
+                    ?.PackVersion;
+
+    /// <summary>
+    /// Remembers a pack's selected release independently of edits to its mod orders.
+    /// </summary>
+    /// <param name="packID">The pack whose preferred release changed.</param>
+    /// <param name="packVersion">The selected release, or an empty string to forget an unavailable release.</param>
+    public void SetPackVersion(string packID, string packVersion)
+    {
+        if (string.IsNullOrEmpty(packID))
+            return;
+        PackVersions = (PackVersions ?? Array.Empty<ContentPackVersionPreference>())
+            .Where(selection => selection != null && selection.PackID != packID)
+            .Append(
+                new ContentPackVersionPreference
+                {
+                    PackID = packID,
+                    PackVersion = packVersion ?? string.Empty,
+                }
+            )
+            .ToArray();
+        if (ActivePackID == packID)
+            ActivePackVersion = packVersion ?? string.Empty;
+    }
+
+    /// <summary>
+    /// Selects the startup pack while retaining the previous pack's preferred release.
+    /// </summary>
+    /// <param name="packID">The next startup pack.</param>
+    /// <param name="packVersion">Its selected release.</param>
+    /// <param name="scenarioID">Its selected scenario.</param>
+    public void SetActivePack(string packID, string packVersion, string scenarioID)
+    {
+        if (!string.IsNullOrEmpty(ActivePackVersion))
+            SetPackVersion(ActivePackID, ActivePackVersion);
+        ActivePackID = packID ?? string.Empty;
+        ActivePackVersion = packVersion ?? string.Empty;
+        ActiveScenarioID = scenarioID ?? string.Empty;
+        SetPackVersion(ActivePackID, ActivePackVersion);
+    }
 
     /// <summary>
     /// Finds an exact per-release order before accepting an unmigrated per-pack preference.
@@ -201,7 +243,33 @@ public sealed class UserContentSettings
         ActiveScenarioID ??= "";
         DisabledModIDs ??= Array.Empty<string>();
         ModLoadOrders ??= Array.Empty<ContentModOrderPreference>();
+        PackVersions = (PackVersions ?? Array.Empty<ContentPackVersionPreference>())
+            .Where(selection => !string.IsNullOrEmpty(selection?.PackID))
+            .GroupBy(selection => selection.PackID, StringComparer.Ordinal)
+            .Select(group => group.Last())
+            .ToArray();
+        string activeVersion = ActivePackVersion;
+        foreach (
+            var order in ModLoadOrders
+                .Where(order => order != null && !string.IsNullOrEmpty(order.PackVersion))
+                .GroupBy(order => order.PackID, StringComparer.Ordinal)
+                .Select(group => group.Last())
+                .Where(order => !PackVersions.Any(selection => selection?.PackID == order.PackID))
+        )
+            SetPackVersion(order.PackID, order.PackVersion);
+        if (!string.IsNullOrEmpty(activeVersion))
+            SetPackVersion(ActivePackID, activeVersion);
     }
+}
+
+/// <summary>
+/// Stores the last selected release for one game pack.
+/// </summary>
+[Serializable]
+public sealed class ContentPackVersionPreference
+{
+    public string PackID;
+    public string PackVersion;
 }
 
 /// <summary>

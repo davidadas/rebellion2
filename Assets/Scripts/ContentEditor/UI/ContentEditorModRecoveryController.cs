@@ -23,6 +23,7 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
     private ThunderstorePackage[] catalog = Array.Empty<ThunderstorePackage>();
     private ContentPackDependency recoveryPack;
     private Action recoveryCompleted;
+    private string requiredPackageReference;
     private string sourcePackageID;
     private int recoveryGeneration;
     private bool disposed;
@@ -30,14 +31,17 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
     internal bool IsBusy => operation.IsRunning;
     internal ContentPackDependency Requirement => recoveryPack;
     internal Action Continuation => recoveryCompleted;
+    internal string PackageRequirement => requiredPackageReference;
+    internal bool HasRequirement => recoveryPack != null || requiredPackageReference != null;
     internal event Action<string, float, bool> OperationChanged;
     internal event Action<
         ThunderstorePackage,
         ThunderstorePackageVersion,
         ContentPackDependency,
-        Action
+        Action,
+        string
     > InstallRequested;
-    internal event Action<ContentPackDependency, Action> ImportRequested;
+    internal event Action<ContentPackDependency, Action, string> ImportRequested;
     internal event Action<ModPackageStore.InstallationConflict, Action> ConflictRemovalRequested;
     internal event Action<ModPackageStore.DependencyConflict> DependencyConflictRequested;
 
@@ -73,11 +77,18 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
     /// <param name="required">The native content required by this request.</param>
     /// <param name="continued">The action to resume after installation.</param>
     /// <param name="packageID">The selected source for a corrective release choice.</param>
-    internal void Begin(ContentPackDependency required, Action continued, string packageID = null)
+    /// <param name="packageReference">The exact distribution dependency being repaired.</param>
+    internal void Begin(
+        ContentPackDependency required,
+        Action continued,
+        string packageID = null,
+        string packageReference = null
+    )
     {
         Clear();
         recoveryPack = required;
-        recoveryCompleted = required == null ? null : continued;
+        requiredPackageReference = packageReference;
+        recoveryCompleted = HasRequirement ? continued : null;
         sourcePackageID = packageID;
     }
 
@@ -224,7 +235,7 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
                 Version = missing.RequiredVersion,
             };
             recoveryCompleted = continued;
-            InstallRequested?.Invoke(listing, release, recoveryPack, continued);
+            InstallRequested?.Invoke(listing, release, recoveryPack, continued, null);
             return;
         }
         recoveryDialog(
@@ -242,7 +253,7 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
                 recoveryCompleted = continued;
                 if (direct)
                 {
-                    InstallRequested?.Invoke(listing, release, recoveryPack, continued);
+                    InstallRequested?.Invoke(listing, release, recoveryPack, continued, null);
                 }
                 else
                 {
@@ -265,7 +276,7 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
                     Version = missing.RequiredVersion,
                 };
                 recoveryCompleted = continued;
-                ImportRequested?.Invoke(recoveryPack, recoveryCompleted);
+                ImportRequested?.Invoke(recoveryPack, recoveryCompleted, null);
             },
             direct
                 ? "Downloading "
@@ -375,7 +386,13 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
                         missing.Message,
                         "Install and continue",
                         () =>
-                            InstallRequested?.Invoke(match.Package, match.Version, null, continued),
+                            InstallRequested?.Invoke(
+                                match.Package,
+                                match.Version,
+                                null,
+                                continued,
+                                missing.Reference
+                            ),
                         null,
                         "Other installed versions will be kept."
                     );
@@ -385,18 +402,53 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
                         "Find required package",
                         () =>
                         {
-                            navigate(ContentEditorPage.Browse);
-                            view.SearchForDependency(
-                                missing.Reference.LastIndexOf('-') > 0
-                                    ? missing.Reference[..missing.Reference.LastIndexOf('-')]
-                                    : missing.Reference
-                            );
-                            refresh();
+                            Begin(null, continued, packageReference: missing.Reference);
+                            FindRequiredPackage();
                         }
                     );
             },
             retry: () => RecoverMissingPackage(missing, continued)
         );
+    }
+
+    /// <summary>
+    /// Verifies the distribution release before resuming its dependent operation.
+    /// </summary>
+    /// <param name="id">The selected package identity.</param>
+    /// <param name="version">The selected release.</param>
+    /// <returns>Whether the selected release meets the pending distribution requirement.</returns>
+    internal bool VerifyPackage(string id, string version)
+    {
+        if (requiredPackageReference == null || requiredPackageReference == id + "-" + version)
+            return true;
+        ShowError(
+            new InvalidOperationException(
+                "This operation needs "
+                    + requiredPackageReference
+                    + ". Select that exact package and release."
+            ),
+            "Find required package",
+            FindRequiredPackage
+        );
+        return false;
+    }
+
+    /// <summary>
+    /// Opens focused browsing while retaining the pending dependency and continuation.
+    /// </summary>
+    private void FindRequiredPackage()
+    {
+        string reference = requiredPackageReference;
+        if (reference == null)
+            return;
+        Action continued = recoveryCompleted;
+        navigate(ContentEditorPage.Browse);
+        Begin(null, continued, packageReference: reference);
+        view.SearchForDependency(
+            reference.LastIndexOf('-') > 0 ? reference[..reference.LastIndexOf('-')] : reference
+        );
+        refresh();
+        view.SetStatus("Choose " + reference + " and install to continue.");
     }
 
     /// <summary>
@@ -575,6 +627,7 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
         recoveryGeneration++;
         recoveryPack = null;
         recoveryCompleted = null;
+        requiredPackageReference = null;
         sourcePackageID = null;
     }
 

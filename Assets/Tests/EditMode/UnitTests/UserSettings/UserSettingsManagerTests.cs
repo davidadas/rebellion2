@@ -16,6 +16,110 @@ namespace Rebellion.Tests.Managers
     [TestFixture]
     public sealed class UserSettingsManagerTests
     {
+        [Test]
+        public void Save_ConcurrentPackVersionSelections_PreservesBothRememberedReleases()
+        {
+            WithSettingsFile(path =>
+            {
+                var first = new UserSettingsManager(null, CreateDisplayManager(), null, path);
+                var second = new UserSettingsManager(null, CreateDisplayManager(), null, path);
+                first.Load();
+                second.Load();
+                first.Settings.Content.SetActivePack("first", "1.0.7", null);
+                first.Settings.Content.SetActivePack("second", "2.0.0", null);
+                second.Settings.Content.SetActivePack("third", "3.0.0", null);
+                first.Save();
+                second.Save();
+                var saved = new UserSettingsManager(null, CreateDisplayManager(), null, path)
+                    .Load()
+                    .Content;
+                Assert.That(saved.GetPackVersion("first"), Is.EqualTo("1.0.7"));
+                Assert.That(saved.GetPackVersion("second"), Is.EqualTo("2.0.0"));
+                Assert.That(saved.GetPackVersion("third"), Is.EqualTo("3.0.0"));
+            });
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void UpdateModLoadOrder_PackReleaseChanged_RejectsStaleOrderWithoutChangingSettings(
+            bool active
+        )
+        {
+            WithInstalledSelection(
+                (path, pack) =>
+                {
+                    WriteSelectionMod(pack, "first", "first", "1.0.0");
+                    WriteSelectionMod(pack, "second", "second", "1.0.0");
+                    var settings = new global::UserSettings();
+                    settings.Content.SetActivePack(
+                        pack.Definition.ID,
+                        pack.Definition.Version,
+                        null
+                    );
+                    settings.Content.SetModLoadOrder(
+                        pack.Definition.ID,
+                        new[] { "first", "second" },
+                        new[] { "1.0.0", "1.0.0" },
+                        pack.Definition.Version
+                    );
+                    File.WriteAllText(path, JsonUtility.ToJson(settings));
+                    var original = UserSettingsManager.ReadModLoadOrder(
+                        pack.ContentRootPath,
+                        pack.Definition.ID,
+                        pack.Definition.Version
+                    );
+                    settings.Content.SetPackVersion(pack.Definition.ID, "2.0.0");
+                    if (!active)
+                        settings.Content.SetActivePack("other", "1.0.0", null);
+                    File.WriteAllText(path, JsonUtility.ToJson(settings));
+                    string before = File.ReadAllText(path);
+                    Assert.That(
+                        () =>
+                            UserSettingsManager.UpdateModLoadOrder(
+                                pack.ContentRootPath,
+                                pack.Definition.ID,
+                                pack.Definition.Version,
+                                original,
+                                new[] { "second", "first" }
+                            ),
+                        Throws.InvalidOperationException.With.Message.Contains("version changed")
+                    );
+                    Assert.That(File.ReadAllText(path), Is.EqualTo(before));
+                }
+            );
+        }
+
+        [Test]
+        public void UpdateModLoadOrder_UnchangedPackRelease_AppliesRequestedOrder()
+        {
+            WithInstalledSelection(
+                (path, pack) =>
+                {
+                    File.WriteAllText(path, JsonUtility.ToJson(new global::UserSettings()));
+                    WriteSelectionMod(pack, "first", "first", "1.0.0");
+                    WriteSelectionMod(pack, "second", "second", "1.0.0");
+                    var original = UserSettingsManager.ReadModLoadOrder(
+                        pack.ContentRootPath,
+                        pack.Definition.ID,
+                        pack.Definition.Version
+                    );
+                    UserSettingsManager.UpdateModLoadOrder(
+                        pack.ContentRootPath,
+                        pack.Definition.ID,
+                        pack.Definition.Version,
+                        original,
+                        new[] { "second", "first" }
+                    );
+                    Assert.That(
+                        UserSettingsManager
+                            .ReadContentSelection()
+                            .GetModLoadOrder(pack.Definition.ID, pack.Definition.Version),
+                        Is.EqualTo(new[] { "second", "first" })
+                    );
+                }
+            );
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void PreserveContentSelection_LegacySettings_MigratesInactivePacksToo(bool update)

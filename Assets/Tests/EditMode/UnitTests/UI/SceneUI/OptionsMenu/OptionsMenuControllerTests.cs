@@ -110,6 +110,124 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
 
         [TestCase(false)]
         [TestCase(true)]
+        public void Open_MissingRememberedMod_KeepsOtherModsAndAllowsDisablingTheMissingSelection(
+            bool versioned
+        )
+        {
+            PrepareReleaseMembership(true, additionalRelease: false);
+            var pack = _bootstrap.GetContentPack();
+            var selection = _bootstrap.GetUserSettingsManager().Settings.Content;
+            selection.SetModLoadOrder(
+                pack.Definition.ID,
+                new[] { "missing-selection", "versioned-selection" },
+                new string[] { versioned ? "2.0.0" : null, "1.0.0" },
+                pack.Definition.Version
+            );
+            selection.DisabledModIDs = new[] { "missing-selection" };
+            _controller.Dispose();
+            _controller = CreateController(GetPrefab());
+            var window = OpenAndRender(OptionsMenuTab.Mods);
+            var rows = window.GetComponentsInChildren<SortableRowView>();
+            Assert.That(rows.Select(row => row.ItemID), Does.Contain("versioned-selection"));
+            var missing = rows.Single(row => row.ItemID == "missing-selection");
+            var toggle = missing.Trailing.GetComponentInChildren<Button>();
+            Assert.That(toggle.interactable, Is.True);
+            Assert.That(
+                missing.GetComponentsInChildren<TMP_Text>().Select(text => text.text),
+                Has.Some.Contains("ON")
+            );
+            toggle.onClick.Invoke();
+            _controller.RenderWindows();
+            missing = window
+                .GetComponentsInChildren<SortableRowView>()
+                .Single(row => row.ItemID == "missing-selection");
+            Assert.That(
+                missing.GetComponentsInChildren<TMP_Text>().Select(text => text.text),
+                Has.Some.Contains("OFF")
+            );
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Open_ArchivedPackRelease_OffersOnlyReleasesStillRecordedAsInstalled(
+            bool installed
+        )
+        {
+            _controller.Dispose();
+            var pack = _bootstrap.GetContentPack();
+            string registryPath = ContentInstallationRegistry.GetPath(pack.ContentRootPath);
+            string previousRegistry = File.Exists(registryPath)
+                ? File.ReadAllText(registryPath)
+                : null;
+            _testPackDirectoryPath = Path.Combine(
+                ContentInstallationRegistry.GetStateRoot(pack.ContentRootPath),
+                "retained",
+                "options-" + Guid.NewGuid().ToString("N")
+            );
+            Directory.CreateDirectory(_testPackDirectoryPath);
+            var old = ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(
+                Path.Combine(pack.PackRootPath, "pack.xml")
+            );
+            old.Version = "8.0.0";
+            ContentDefinitionSerializer.Serialize(
+                Path.Combine(_testPackDirectoryPath, "pack.xml"),
+                old
+            );
+            try
+            {
+                if (installed)
+                {
+                    var registry = ContentInstallationRegistry.Read(pack.ContentRootPath);
+                    registry.Packages = registry
+                        .Packages.Append(
+                            new InstalledModPackage
+                            {
+                                PackageID = "Fixture-Archived",
+                                Version = "8.0.0",
+                                Content = new[]
+                                {
+                                    new InstalledModContent
+                                    {
+                                        ID = old.ID,
+                                        Version = old.Version,
+                                        IsPack = true,
+                                    },
+                                },
+                            }
+                        )
+                        .ToArray();
+                    registry.Write(pack.ContentRootPath);
+                }
+                _bootstrap
+                    .GetUserSettingsManager()
+                    .Settings.Content.SetActivePack(
+                        pack.Definition.ID,
+                        pack.Definition.Version,
+                        null
+                    );
+                _controller = CreateController(GetPrefab());
+                var window = OpenAndRender(OptionsMenuTab.Mods);
+                bool found = false;
+                for (int index = 0; index < 4; index++)
+                {
+                    found |= GetField<TextMeshProUGUI>(window, "_contentPackValueField")
+                        .text.Contains("8.0.0");
+                    GetField<Button>(window, "_contentPackNextButton").onClick.Invoke();
+                    _controller.RenderWindows();
+                }
+                Assert.That(found, Is.EqualTo(installed));
+            }
+            finally
+            {
+                if (previousRegistry == null)
+                    File.Delete(registryPath);
+                else
+                    File.WriteAllText(registryPath, previousRegistry);
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
         public void Open_SelectedPackRetained_ShowsItsMods(bool managed)
         {
             _controller.Dispose();

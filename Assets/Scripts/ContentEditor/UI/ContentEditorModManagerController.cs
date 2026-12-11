@@ -261,7 +261,8 @@ internal sealed class ContentEditorModManagerController : IDisposable
                 new[]
                 {
                     new ContentPackDependency { ID = active, Version = activeVersion },
-                }
+                },
+                includeInstalledReleases: true
             )
             .ToArray();
         compatibilityIssues.Clear();
@@ -365,7 +366,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
     private void RenderRows(bool resetScroll = false)
     {
         ContentEditorModFilterOptions filters = view.Filters.Read();
-        if (recovery.Requirement != null)
+        if (recovery.HasRequirement)
             filters.ShowDeprecated = true;
         IReadOnlyList<ContentEditorModEntry> entries = ContentEditorModCatalog.Find(
             catalog,
@@ -519,6 +520,11 @@ internal sealed class ContentEditorModManagerController : IDisposable
                 + " "
                 + recovery.Requirement.Version
                 + ". The downloaded content must match before it can be installed.";
+        if (recovery.PackageRequirement != null)
+            text +=
+                "\n\nRequired package: "
+                + recovery.PackageRequirement
+                + ". Select that exact release to continue.";
         List<string> metadata = new();
         string issue =
             current != null
@@ -607,7 +613,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
             string.Join(" · ", metadata),
             Releases.ToList(),
             versionIndex,
-            recovery.Requirement != null ? "Install and continue"
+            recovery.HasRequirement ? "Install and continue"
                 : current != null && !string.IsNullOrEmpty(issue) ? "Repair"
                 : current == null ? "Install"
                 : current.Version == release?.version_number ? "Reinstall"
@@ -688,7 +694,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
     private void Install()
     {
         if (
-            recovery.Requirement == null
+            !recovery.HasRequirement
             && SelectedInstalled != null
             && missingPacks.TryGetValue(
                 SelectedInstalled.ReleaseID,
@@ -716,7 +722,13 @@ internal sealed class ContentEditorModManagerController : IDisposable
         ThunderstorePackageVersion version = SelectedVersion;
         if (listing == null || version == null)
             return;
-        InstallRelease(listing, version, recovery.Requirement, recovery.Continuation);
+        InstallRelease(
+            listing,
+            version,
+            recovery.Requirement,
+            recovery.Continuation,
+            recovery.PackageRequirement
+        );
     }
 
     /// <summary>
@@ -726,16 +738,20 @@ internal sealed class ContentEditorModManagerController : IDisposable
     /// <param name="version">The exact distribution release.</param>
     /// <param name="required">The optional native pack required by recovery.</param>
     /// <param name="continued">The original action to resume after installation.</param>
+    /// <param name="packageReference">The exact distribution requirement, when repairing a dependency.</param>
     private void InstallRelease(
         ThunderstorePackage listing,
         ThunderstorePackageVersion version,
         ContentPackDependency required,
-        Action continued
+        Action continued,
+        string packageReference
     )
     {
         if (IsBusy || disposed)
             return;
-        recovery.Begin(required, continued, listing.full_name);
+        recovery.Begin(required, continued, listing.full_name, packageReference);
+        if (!recovery.VerifyPackage(listing.full_name, version.version_number))
+            return;
         recovery.Run(
             async token =>
             {
@@ -761,9 +777,10 @@ internal sealed class ContentEditorModManagerController : IDisposable
                     listing.full_name,
                     version.version_number,
                     required,
-                    continued
+                    continued,
+                    packageReference
                 ),
-            retry: () => InstallRelease(listing, version, required, continued)
+            retry: () => InstallRelease(listing, version, required, continued, packageReference)
         );
     }
 
@@ -774,19 +791,21 @@ internal sealed class ContentEditorModManagerController : IDisposable
     /// <param name="version">The installed distribution version.</param>
     /// <param name="required">The optional recovery requirement owned by this install.</param>
     /// <param name="continued">The user action to resume once all native parents are available.</param>
+    /// <param name="packageReference">The exact distribution requirement, when repairing a dependency.</param>
     private void CompleteInstallation(
         string id,
         string version,
         ContentPackDependency required,
-        Action continued
+        Action continued,
+        string packageReference
     )
     {
         if (required != null && recovery.Requirement != required)
             return;
-        if (required != null)
-        {
+        if (packageReference != recovery.PackageRequirement || !recovery.VerifyPackage(id, version))
+            return;
+        if (required != null || packageReference != null)
             recovery.Clear();
-        }
         InstalledModPackage current = installed.Single(package =>
             package.PackageID == id && package.Version == version
         );
@@ -795,7 +814,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
         {
             RecoverMissingPack(
                 missing,
-                () => CompleteInstallation(id, version, null, continued),
+                () => CompleteInstallation(id, version, null, continued, null),
                 automatic: true
             );
             return;
@@ -804,7 +823,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
         {
             recovery.RecoverMissingPackage(
                 unavailable,
-                () => CompleteInstallation(id, version, null, continued)
+                () => CompleteInstallation(id, version, null, continued, null)
             );
             return;
         }
@@ -860,7 +879,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
     {
         if (IsBusy || disposed)
             return;
-        if (recovery.Requirement != null)
+        if (recovery.HasRequirement)
         {
             view.SelectPackage(id);
             return;
@@ -876,14 +895,20 @@ internal sealed class ContentEditorModManagerController : IDisposable
     /// <summary>
     /// Imports a ZIP selected through the toolkit's existing native dialog.
     /// </summary>
-    private void Import() => ChooseArchive(recovery.Requirement, recovery.Continuation);
+    private void Import() =>
+        ChooseArchive(recovery.Requirement, recovery.Continuation, recovery.PackageRequirement);
 
     /// <summary>
     /// Retains the requested dependency when the native picker must be retried.
     /// </summary>
     /// <param name="required">The native content being repaired, when applicable.</param>
     /// <param name="continued">The action to resume after the required content is installed.</param>
-    private void ChooseArchive(ContentPackDependency required, Action continued)
+    /// <param name="packageReference">The exact distribution requirement, when repairing a dependency.</param>
+    private void ChooseArchive(
+        ContentPackDependency required,
+        Action continued,
+        string packageReference
+    )
     {
         if (IsBusy || disposed)
             return;
@@ -898,7 +923,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
             recovery.ShowError(
                 exception,
                 "Import from file",
-                () => ChooseArchive(required, continued)
+                () => ChooseArchive(required, continued, packageReference)
             );
             return;
         }
@@ -907,7 +932,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
             recovery.Clear();
             return;
         }
-        InstallArchive(path, required, continued);
+        InstallArchive(path, required, continued, packageReference);
     }
 
     /// <summary>
@@ -916,11 +941,17 @@ internal sealed class ContentEditorModManagerController : IDisposable
     /// <param name="path">The archive originally selected by the user.</param>
     /// <param name="required">The native content being repaired, when applicable.</param>
     /// <param name="continued">The action to resume after successful installation.</param>
-    private void InstallArchive(string path, ContentPackDependency required, Action continued)
+    /// <param name="packageReference">The exact distribution requirement, when repairing a dependency.</param>
+    private void InstallArchive(
+        string path,
+        ContentPackDependency required,
+        Action continued,
+        string packageReference
+    )
     {
         if (IsBusy || disposed)
             return;
-        recovery.Begin(required, continued);
+        recovery.Begin(required, continued, packageReference: packageReference);
         InstalledModPackage imported = null;
         recovery.Run(
             async token =>
@@ -943,8 +974,14 @@ internal sealed class ContentEditorModManagerController : IDisposable
                 view.SetStatus("Mod installed from file.");
             },
             succeeded: () =>
-                CompleteInstallation(imported.PackageID, imported.Version, required, continued),
-            retry: () => InstallArchive(path, required, continued)
+                CompleteInstallation(
+                    imported.PackageID,
+                    imported.Version,
+                    required,
+                    continued,
+                    packageReference
+                ),
+            retry: () => InstallArchive(path, required, continued, packageReference)
         );
     }
 
@@ -1094,14 +1131,21 @@ internal sealed class ContentEditorModManagerController : IDisposable
                 return;
             IReadOnlyList<ContentModDefinition> mods = UserSettingsManager.ReadModLoadOrder(
                 contentRoot,
-                pack.ID
+                pack.ID,
+                pack.Version
             );
             view.ShowLoadOrder(
                 pack.DisplayName,
                 mods,
                 order =>
                 {
-                    UserSettingsManager.UpdateModLoadOrder(contentRoot, pack.ID, mods, order);
+                    UserSettingsManager.UpdateModLoadOrder(
+                        contentRoot,
+                        pack.ID,
+                        pack.Version,
+                        mods,
+                        order
+                    );
                     view.SetStatus("Load order saved.");
                 },
                 exception =>
@@ -1343,7 +1387,8 @@ internal sealed class ContentEditorModManagerController : IDisposable
                     && IsAddOnEnabled(content, preferences)
                 )
                 .ToArray(),
-            false
+            false,
+            removedPacks: removed.Where(content => content.IsPack).ToArray()
         );
         contentChanged();
     }

@@ -38,6 +38,54 @@ namespace Rebellion.Tests.Content
                 Directory.Delete(_root, true);
         }
 
+        [TestCase(false, false)]
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        [TestCase(true, true)]
+        public void Discover_MissingRememberedRelease_ReportsInventoryWithoutSelectingAnotherVersion(
+            bool alternate,
+            bool disabled
+        )
+        {
+            WriteMod("available", "available", "");
+            if (alternate)
+                WriteMod("different-version", "missing", "");
+            var resolver = ContentFileResolver.Discover(
+                _contentRoot,
+                _packRoot,
+                "base-pack",
+                "1.0.0",
+                disabledModIDs: disabled ? new[] { "missing" } : Array.Empty<string>(),
+                preferredModOrder: new[] { "missing", "available" },
+                preferredModVersions: new[] { "2.0.0", "1.0.0" },
+                reportMissingMods: true
+            );
+            Assert.That(
+                resolver.AvailableMods.Select(mod => mod.ID),
+                Is.EqualTo(new[] { "available" })
+            );
+            Assert.That(resolver.Mods.Select(mod => mod.ID), Is.EqualTo(new[] { "available" }));
+            var issue = resolver.ModIssues.Single();
+            Assert.That(issue.ID, Is.EqualTo("missing"));
+            Assert.That(issue.RequiredVersion, Is.EqualTo("2.0.0"));
+            Assert.That(issue.BlocksSelection, Is.EqualTo(!disabled));
+        }
+
+        [Test]
+        public void Discover_UnversionedRememberedModMissing_ReportsASelectableInventoryIssue()
+        {
+            var resolver = ContentFileResolver.Discover(
+                _contentRoot,
+                _packRoot,
+                "base-pack",
+                "1.0.0",
+                preferredModOrder: new[] { "missing" },
+                reportMissingMods: true
+            );
+            Assert.That(resolver.ModIssues.Single().IsMissing, Is.True);
+            Assert.That(resolver.Mods, Is.Empty);
+        }
+
         [Test]
         public void CreateInheritedResolver_DerivedPack_UsesOnlyItsResolvedParentLayers()
         {
