@@ -285,10 +285,12 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(30, calculator.MaximumActiveRange);
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void GetDamageRate_MultipleBanks_UsesAllWorkingBanksAndTheirRanges(
-            bool isStarfighter
+        [TestCase(false, 200, 245.0 / 13)]
+        [TestCase(true, 80, 15)]
+        public void GetDamageRate_MultipleBanks_UsesCapitalRatingsAndWorkingFighterBanks(
+            bool isStarfighter,
+            int expectedRange,
+            double expectedDamage
         )
         {
             CapitalShip ship = new() { MaxHullStrength = 100, WeaponRecharge = 20 };
@@ -338,8 +340,8 @@ namespace Rebellion.Tests.Gameplay
                 ? new(fighter, config)
                 : new(ship, config);
 
-            Assert.AreEqual(80, calculator.MaximumActiveRange);
-            Assert.AreEqual(15, calculator.GetDamageRate(1, false, 1, true), 1e-6);
+            Assert.AreEqual(expectedRange, calculator.MaximumActiveRange);
+            Assert.AreEqual(expectedDamage, calculator.GetDamageRate(1, false, 1, true), 1e-6);
         }
 
         [Test]

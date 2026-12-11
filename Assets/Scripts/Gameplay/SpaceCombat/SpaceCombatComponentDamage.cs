@@ -54,24 +54,9 @@ namespace Rebellion.Gameplay
                 _detachedParts = components;
             }
 
-            // A component already disabled when battle starts is excluded from the initial ratings.
-            // Measure additional damage against the working parts represented in those ratings.
-            bool[] operational = new bool[_driveSystem];
-            if (detached)
-                foreach (ShipComponent part in components.EnumerateComponents())
-                    if (
-                        GetSystem(part) is int system
-                        && system < _driveSystem
-                        && part.IsOperational
-                    )
-                        operational[system] = true;
-
             foreach (ShipComponent part in components.EnumerateComponents())
             {
                 if (GetSystem(part) is not int system || part.Health <= 0)
-                    continue;
-
-                if (system < _driveSystem && operational[system] && !part.IsOperational)
                     continue;
 
                 (_parts[system] ??= new()).Add(part);

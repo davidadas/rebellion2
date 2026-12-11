@@ -185,6 +185,57 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(report.DefendingUnits.Single().Damaged);
         }
 
+        [TestCase(10, 100)]
+        [TestCase(11, 99)]
+        public void Resolve_DestroyedShieldGenerator_StartsWithAuthoredCapacity(
+            int attackDamage,
+            int hullAfter
+        )
+        {
+            CapitalShip attacker = CreateShip("attacker", 100, attackDamage);
+            CapitalShip target = CreatePassiveTarget("target", 100);
+            target.MaxShieldStrength = 10;
+            target.ShieldRechargeRate = 20;
+            target.ShieldGenerator.CurrentHealth = 0;
+
+            SpaceCombatResult result = ResolveSingleStep(
+                CreateConfig(),
+                new[] { attacker },
+                Array.Empty<Starfighter>(),
+                new[] { target },
+                Array.Empty<Starfighter>()
+            );
+
+            Assert.AreEqual(hullAfter, GetShipOutcome(result, target).HullAfter);
+            Assert.AreEqual(0, target.ShieldGenerator.CurrentHealth);
+        }
+
+        [Test]
+        public void Resolve_BrokenHardpoint_CountsTowardsCarriedWeaponDamage()
+        {
+            CapitalShip attacker = CreateShip("attacker", 100, 20);
+            attacker.SetPrimaryWeaponStrength(
+                HardpointWeaponType.Turbolaser,
+                TacticalWeaponArc.Port,
+                20
+            );
+            attacker.Components.Hardpoints.RemoveAll(mount =>
+                mount.BatteryArc is not (TacticalWeaponArc.Forward or TacticalWeaponArc.Port)
+            );
+            attacker.GetHardpoints()[0].CurrentHealth = 0;
+            CapitalShip target = CreatePassiveTarget("target", 100);
+
+            SpaceCombatResult result = ResolveSingleStep(
+                CreateConfig(),
+                new[] { attacker },
+                Array.Empty<Starfighter>(),
+                new[] { target },
+                Array.Empty<Starfighter>()
+            );
+
+            Assert.AreEqual(90, GetShipOutcome(result, target).HullAfter);
+        }
+
         [TestCase(false, 0, false)]
         [TestCase(false, 1, true)]
         [TestCase(false, 2, true)]

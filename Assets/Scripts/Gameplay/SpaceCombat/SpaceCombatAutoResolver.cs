@@ -2055,7 +2055,7 @@ namespace Rebellion.Gameplay
             private readonly SpaceCombatDamageCalculator _damage;
             private readonly double _maximumHull;
             private readonly double _maximumShields;
-            private readonly int _baseShieldRechargeRate;
+            private readonly double _baseShieldRechargeRate;
             private readonly float _sublightSpeed;
             private readonly CombatForce _force;
             private readonly int _hostedUnitCount;
@@ -2114,9 +2114,18 @@ namespace Rebellion.Gameplay
                 InitialHull = Math.Max(ship.CurrentHullStrength, 0);
                 _hull = InitialHull;
                 _maximumHull = Math.Max(ship.MaxHullStrength, 1);
-                _maximumShields = Math.Max(ship.MaxShieldStrength, 0);
-                _baseShieldRechargeRate = Math.Max(ship.ShieldRechargeRate, 0);
-                _sublightSpeed = ship.EffectiveSublightSpeed;
+                // The starting charge uses the authored capacity. Shield damage only slows recharge.
+                foreach (
+                    ShieldGenerator generator in ship.Components.Items.OfType<ShieldGenerator>()
+                )
+                {
+                    _maximumShields += generator.Capacity.GetValueOrDefault();
+                    _baseShieldRechargeRate += generator.RechargeRate.GetValueOrDefault();
+                }
+
+                _maximumShields = Math.Max(_maximumShields, 0);
+                _baseShieldRechargeRate = Math.Max(_baseShieldRechargeRate, 0);
+                _sublightSpeed = ship.MaximumVelocity?.Z ?? 0;
                 HasGravityWell = ship.HasGravityWell;
                 _shields = _maximumShields;
                 _force = force;

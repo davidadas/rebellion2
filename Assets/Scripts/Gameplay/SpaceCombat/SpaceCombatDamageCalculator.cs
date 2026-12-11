@@ -56,7 +56,10 @@ namespace Rebellion.Gameplay
 
             Span<double> ranges = stackalloc double[3];
             ranges.Clear();
-            foreach (var (mount, bank) in ship.Components.EnumerateWeaponBanks())
+            // Use the authored ratings. GetRechargeRate applies the carried weapon damage.
+            foreach (
+                var (mount, bank) in ship.Components.EnumerateWeaponBanks(operationalOnly: false)
+            )
             {
                 int lane = bank.WeaponType switch
                 {
