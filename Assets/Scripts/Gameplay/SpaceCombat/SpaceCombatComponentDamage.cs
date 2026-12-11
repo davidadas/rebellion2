@@ -89,11 +89,31 @@ namespace Rebellion.Gameplay
         internal int GetLevel(TacticalShipSystem system) => _levels[(int)system];
 
         /// <summary>
-        /// Distributes delivered damage among the working parts of a struck system.
+        /// Applies one of the original damage steps to a shield, weapon, or engine system.
         /// </summary>
         /// <param name="system">The system selected by combat.</param>
-        /// <param name="damage">The damage budget for this system hit.</param>
-        internal void ApplyHit(TacticalShipSystem system, double damage)
+        internal void ApplySystemHit(TacticalShipSystem system)
+        {
+            int index = (int)system;
+            List<ShipComponent> parts = _parts[index];
+            if (parts == null)
+            {
+                // The resolver still uses these levels for target ordering within this encounter.
+                // With no installed part, there is no component health to carry back.
+                _levels[index] = Math.Min(_levels[index] + 1, _maximumSystemDamageLevel);
+                return;
+            }
+
+            ChangeHealth(parts, -1d / _maximumSystemDamageLevel);
+            _levels[index] = GetLevel(parts);
+        }
+
+        /// <summary>
+        /// Applies delivered damage to a hyperdrive or shares it among working tractor beams.
+        /// </summary>
+        /// <param name="system">The system selected by combat.</param>
+        /// <param name="damage">The damage budget for this component hit.</param>
+        internal void ApplyComponentHit(TacticalShipSystem system, double damage)
         {
             if (damage <= 0)
                 return;
@@ -114,9 +134,7 @@ namespace Rebellion.Gameplay
 
             if (parts == null)
             {
-                // The resolver still uses these levels for target ordering within this encounter.
-                // With no installed part, there is no component health to carry back.
-                _levels[index] = Math.Min(_levels[index] + 1, _maximumSystemDamageLevel);
+                ApplySystemHit(system);
                 return;
             }
 

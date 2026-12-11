@@ -1797,18 +1797,11 @@ namespace Rebellion.Gameplay
                 double originalHull = hull;
                 double originalShields = shields;
                 shields = (float)(shields - damage);
-                double subsystemFactor =
-                    subsystemDamage == damage ? 1
-                    : damage > 0 ? subsystemDamage / damage
-                    : 0;
                 if (originalShields > 0)
                 {
                     float threshold = (float)Math.Max(100 / originalShields * damage, 1);
                     if (random.NextInt(0, 100) <= threshold)
-                        ComponentDamage.ApplyHit(
-                            TacticalShipSystem.Shields,
-                            (originalShields - Math.Max(shields, 0)) * subsystemFactor
-                        );
+                        ComponentDamage.ApplySystemHit(TacticalShipSystem.Shields);
                 }
                 if (shields >= 0)
                     return;
@@ -1818,17 +1811,21 @@ namespace Rebellion.Gameplay
                 double liveScore =
                     (hull - originalHull) * 100 / originalHull + random.NextInt(0, 100);
                 float score = (float)liveScore;
+                double subsystemFactor =
+                    subsystemDamage == damage ? 1
+                    : damage > 0 ? subsystemDamage / damage
+                    : 0;
                 double delivered = (originalHull - hull) * subsystemFactor;
                 if (liveScore > 50 && score <= 65)
-                    ComponentDamage.ApplyHit(TacticalShipSystem.Shields, delivered);
+                    ComponentDamage.ApplySystemHit(TacticalShipSystem.Shields);
                 else if (score > 65 && score <= 80)
-                    ComponentDamage.ApplyHit(TacticalShipSystem.Weapons, delivered);
+                    ComponentDamage.ApplySystemHit(TacticalShipSystem.Weapons);
                 else if (score > 80 && score <= 90)
-                    ComponentDamage.ApplyHit(TacticalShipSystem.TractorBeam, delivered);
+                    ComponentDamage.ApplyComponentHit(TacticalShipSystem.TractorBeam, delivered);
                 else if (score > 90 && score <= 95)
-                    ComponentDamage.ApplyHit(TacticalShipSystem.Engines, delivered);
+                    ComponentDamage.ApplySystemHit(TacticalShipSystem.Engines);
                 else if (score > 95 && score <= 100)
-                    ComponentDamage.ApplyHit(TacticalShipSystem.Hyperdrive, delivered);
+                    ComponentDamage.ApplyComponentHit(TacticalShipSystem.Hyperdrive, delivered);
             }
 
             /// <summary>
