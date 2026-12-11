@@ -81,6 +81,9 @@ namespace Rebellion.Gameplay.Scripting
                 case ApplyOfficerInjuryAction definition:
                     Execute(definition, context);
                     break;
+                case HealOfficerAction definition:
+                    Execute(definition, context);
+                    break;
                 case SetOfficerImagesAction definition:
                     Execute(definition, context);
                     break;
@@ -1080,6 +1083,53 @@ namespace Rebellion.Gameplay.Scripting
                     Tick = game.CurrentTick,
                 }
             );
+        }
+
+        /// <summary>
+        /// Removes the authored amount of injury from every selected officer.
+        /// </summary>
+        /// <param name="action">The authored action definition.</param>
+        /// <param name="context">The current action execution context.</param>
+        private static void Execute(HealOfficerAction action, GameActionContext context)
+        {
+            GameRoot game = context.Game;
+            List<GameResult> results = new List<GameResult>();
+            foreach (
+                Officer officer in ResolveOfficers(
+                    nameof(HealOfficerAction),
+                    action.OfficerInstanceID,
+                    action.Selectors,
+                    context
+                )
+            )
+            {
+                int amount = GameActionNumericValue.ResolveInteger(
+                    action.Amount,
+                    action.AmountBinding,
+                    action.RollInteger,
+                    context,
+                    "HealOfficer",
+                    "Amount"
+                );
+                if (amount <= 0)
+                    throw new InvalidOperationException("HealOfficer requires a positive amount.");
+
+                int previousInjury = officer.InjuryPoints;
+                officer.Heal(amount);
+                if (previousInjury > 0 && officer.InjuryPoints == 0)
+                {
+                    results.Add(
+                        new OfficerInjuredResult
+                        {
+                            Officer = officer,
+                            ParentAtInjury = officer.GetParent(),
+                            Severity = 0,
+                            Tick = game.CurrentTick,
+                        }
+                    );
+                }
+            }
+            context.Record(results);
         }
 
         /// <summary>

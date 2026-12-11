@@ -1111,6 +1111,64 @@ namespace Rebellion.Tests.Gameplay.Scripting
         }
 
         [Test]
+        public void Execute_HealOfficerPartialRecovery_ReducesInjuryWithoutCompletionResult()
+        {
+            GameRoot game = BuildGame(out _, out Planet rebelPlanet);
+            Officer officer = EntityFactory.CreateOfficer("officer", "rebels");
+            officer.ApplyInjury(10, game.Config.Recovery.MaxInjuryPoints);
+            game.AttachNode(officer, rebelPlanet);
+
+            List<GameResult> results = new HealOfficerAction
+            {
+                OfficerInstanceID = officer.InstanceID,
+                Amount = 4,
+            }.Execute(game);
+
+            Assert.AreEqual(6, officer.InjuryPoints);
+            Assert.IsEmpty(results);
+        }
+
+        [Test]
+        public void Execute_HealOfficerCompletedRecovery_ReportsRecovery()
+        {
+            GameRoot game = BuildGame(out _, out Planet rebelPlanet);
+            Officer officer = EntityFactory.CreateOfficer("officer", "rebels");
+            officer.ApplyInjury(10, game.Config.Recovery.MaxInjuryPoints);
+            game.AttachNode(officer, rebelPlanet);
+            GameEvaluationContext evaluation = new("healing");
+            evaluation.Bind("$officer", officer);
+
+            OfficerInjuredResult result = new HealOfficerAction
+            {
+                Selectors = new List<GameSelector> { new SelectBinding { Binding = "$officer" } },
+                Amount = 10,
+            }
+                .Execute(game, new SequenceRNG(), evaluation)
+                .OfType<OfficerInjuredResult>()
+                .Single();
+
+            Assert.AreEqual(0, officer.InjuryPoints);
+            Assert.AreEqual(0, result.Severity);
+            Assert.AreSame(officer, result.Officer);
+        }
+
+        [Test]
+        public void Execute_HealOfficerNonpositiveAmount_ThrowsInvalidOperationException()
+        {
+            GameRoot game = BuildGame(out _, out Planet rebelPlanet);
+            Officer officer = EntityFactory.CreateOfficer("officer", "rebels");
+            game.AttachNode(officer, rebelPlanet);
+
+            Assert.Throws<InvalidOperationException>(() =>
+                new HealOfficerAction
+                {
+                    OfficerInstanceID = officer.InstanceID,
+                    Amount = 0,
+                }.Execute(game)
+            );
+        }
+
+        [Test]
         public void Execute_ChangeRawResourceNodesDefault_IncreasesExplicitAmount()
         {
             GameRoot game = BuildGame(out Planet planet, out _);

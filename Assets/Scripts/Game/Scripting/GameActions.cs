@@ -393,6 +393,23 @@ namespace Rebellion.Game.Scripting
     }
 
     /// <summary>
+    /// Removes an authored amount of injury from explicitly named or selected officers.
+    /// </summary>
+    [PersistableObject(Name = "HealOfficer")]
+    public sealed class HealOfficerAction : GameAction
+    {
+        [PersistableAttribute]
+        public string OfficerInstanceID { get; set; }
+
+        public int? Amount { get; set; }
+        public string AmountBinding { get; set; }
+        public RollInteger RollInteger { get; set; }
+
+        [PersistableMember(Name = "Officers")]
+        public List<GameSelector> Selectors { get; set; } = new List<GameSelector>();
+    }
+
+    /// <summary>
     /// Replaces the authored image paths used for an officer.
     /// </summary>
     [PersistableObject(Name = "SetOfficerImages")]

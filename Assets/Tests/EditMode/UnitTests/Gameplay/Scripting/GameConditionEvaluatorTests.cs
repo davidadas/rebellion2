@@ -854,6 +854,271 @@ namespace Rebellion.Tests.Gameplay.Scripting
             Assert.IsTrue(isMet);
         }
 
+        [Test]
+        public void IsMet_HasOfficerTraitBoundOfficerWithAuthoredTrait_ReturnsTrue()
+        {
+            GameRoot game = BuildHierarchy(out Planet planet, out _, out _);
+            Officer officer = EntityFactory.CreateOfficer("officer", "faction");
+            officer.Traits = new List<string> { "DUELIST" };
+            game.AttachNode(officer, planet);
+            GameEvaluationContext evaluation = new("trait-condition");
+            evaluation.Bind("$officer", officer);
+
+            bool isMet = GameConditionEvaluator.IsMet(
+                new HasOfficerTraitConditional { OfficerBinding = "$officer", TraitID = "DUELIST" },
+                game,
+                evaluation
+            );
+
+            Assert.IsTrue(isMet);
+        }
+
+        [Test]
+        public void IsMet_HasOfficerTraitGrantedTrait_ReturnsTrue()
+        {
+            GameRoot game = BuildHierarchy(out Planet planet, out _, out _);
+            Officer officer = EntityFactory.CreateOfficer("officer", "faction");
+            OfficerTraitDefinition trait = new OfficerTraitDefinition { ID = "DUELIST" };
+            officer.BindTraitDefinitions(
+                new Dictionary<string, OfficerTraitDefinition> { [trait.ID] = trait }
+            );
+            game.AttachNode(officer, planet);
+            GameEvaluationContext evaluation = new("trait-source");
+            new ApplyOfficerTraitAction
+            {
+                OfficerInstanceID = officer.InstanceID,
+                TraitID = "DUELIST",
+            }.Execute(game, game.Random, evaluation);
+
+            bool isMet = GameConditionEvaluator.IsMet(
+                new HasOfficerTraitConditional
+                {
+                    OfficerInstanceID = officer.InstanceID,
+                    TraitID = "DUELIST",
+                },
+                game
+            );
+
+            Assert.IsTrue(isMet);
+        }
+
+        [Test]
+        public void IsMet_HasOfficerTraitWithIdentifierAndBinding_ThrowsInvalidOperationException()
+        {
+            GameRoot game = BuildHierarchy(out Planet planet, out _, out _);
+            Officer officer = EntityFactory.CreateOfficer("officer", "faction");
+            game.AttachNode(officer, planet);
+            GameEvaluationContext evaluation = new("trait-condition");
+            evaluation.Bind("$officer", officer);
+
+            Assert.Throws<InvalidOperationException>(() =>
+                GameConditionEvaluator.IsMet(
+                    new HasOfficerTraitConditional
+                    {
+                        OfficerInstanceID = officer.InstanceID,
+                        OfficerBinding = "$officer",
+                        TraitID = "DUELIST",
+                    },
+                    game,
+                    evaluation
+                )
+            );
+        }
+
+        [Test]
+        public void IsMet_IsForceSensitiveSensitiveOfficer_ReturnsTrue()
+        {
+            GameRoot game = BuildHierarchy(out Planet planet, out _, out _);
+            Officer officer = EntityFactory.CreateOfficer("officer", "faction");
+            officer.IsForceSensitive = true;
+            game.AttachNode(officer, planet);
+
+            bool isMet = GameConditionEvaluator.IsMet(
+                new IsForceSensitiveConditional { OfficerInstanceID = officer.InstanceID },
+                game
+            );
+
+            Assert.IsTrue(isMet);
+        }
+
+        [Test]
+        public void IsMet_IsOnMissionWithBinding_ResolvesBoundUnit()
+        {
+            GameRoot game = BuildHierarchy(out Planet planet, out _, out _);
+            Officer officer = EntityFactory.CreateOfficer("officer", "faction");
+            StubMission mission = new("faction", planet.InstanceID);
+            game.AttachNode(mission, planet);
+            game.AttachNode(officer, mission);
+            GameEvaluationContext evaluation = new("mission-condition");
+            evaluation.Bind("$officer", officer);
+
+            Assert.IsTrue(
+                GameConditionEvaluator.IsMet(
+                    new IsOnMissionConditional { UnitBinding = "$officer" },
+                    game,
+                    evaluation
+                )
+            );
+        }
+
+        [Test]
+        public void IsMet_IsActiveWithBinding_ResolvesBoundNode()
+        {
+            GameRoot game = BuildHierarchy(out Planet planet, out _, out _);
+            Officer officer = EntityFactory.CreateOfficer("officer", "faction");
+            game.AttachNode(officer, planet);
+            GameEvaluationContext evaluation = new("activity-condition");
+            evaluation.Bind("$officer", officer);
+
+            Assert.IsTrue(
+                GameConditionEvaluator.IsMet(
+                    new IsActiveConditional { NodeBinding = "$officer" },
+                    game,
+                    evaluation
+                )
+            );
+        }
+
+        [Test]
+        public void IsMet_IsInTransitWithBinding_ResolvesBoundUnit()
+        {
+            GameRoot game = BuildHierarchy(out _, out Fleet fleet, out CapitalShip ship);
+            fleet.Movement = TestMovement.Create();
+            GameEvaluationContext evaluation = new("transit-condition");
+            evaluation.Bind("$ship", ship);
+
+            Assert.IsTrue(
+                GameConditionEvaluator.IsMet(
+                    new IsInTransitConditional { UnitBinding = "$ship" },
+                    game,
+                    evaluation
+                )
+            );
+        }
+
+        [Test]
+        public void IsMet_IsAtLocationWithBindings_ResolvesBoundUnitAndLocation()
+        {
+            GameRoot game = BuildHierarchy(out Planet planet, out _, out CapitalShip ship);
+            GameEvaluationContext evaluation = new("location-condition");
+            evaluation.Bind("$ship", ship);
+            evaluation.Bind("$planet", planet);
+
+            Assert.IsTrue(
+                GameConditionEvaluator.IsMet(
+                    new IsAtLocationConditional
+                    {
+                        UnitBinding = "$ship",
+                        LocationBinding = "$planet",
+                    },
+                    game,
+                    evaluation
+                )
+            );
+        }
+
+        [Test]
+        public void IsMet_HasParentWithBindings_ResolvesBoundUnitAndParent()
+        {
+            GameRoot game = BuildHierarchy(out Planet planet, out _, out _);
+            Officer officer = EntityFactory.CreateOfficer("officer", "faction");
+            game.AttachNode(officer, planet);
+            GameEvaluationContext evaluation = new("parent-condition");
+            evaluation.Bind("$officer", officer);
+            evaluation.Bind("$planet", planet);
+
+            Assert.IsTrue(
+                GameConditionEvaluator.IsMet(
+                    new HasParentConditional
+                    {
+                        UnitBinding = "$officer",
+                        ParentBinding = "$planet",
+                    },
+                    game,
+                    evaluation
+                )
+            );
+        }
+
+        [Test]
+        public void IsMet_ShareParentWithBindingSelector_ResolvesSelectedNodes()
+        {
+            GameRoot game = BuildConditionGame(out Planet empirePlanet, out _);
+            Officer first = EntityFactory.CreateOfficer("first", "empire");
+            Officer second = EntityFactory.CreateOfficer("second", "empire");
+            game.AttachNode(first, empirePlanet);
+            game.AttachNode(second, empirePlanet);
+            GameEvaluationContext evaluation = new("relationship-conditions");
+            evaluation.Bind("$allies", new ISceneNode[] { first, second });
+
+            Assert.IsTrue(
+                GameConditionEvaluator.IsMet(
+                    new ShareParentConditional
+                    {
+                        Selectors = new List<GameSelector>
+                        {
+                            new SelectBinding { Binding = "$allies" },
+                        },
+                    },
+                    game,
+                    evaluation
+                )
+            );
+        }
+
+        [Test]
+        public void IsMet_ShareAncestorWithBindingSelector_ResolvesSelectedNodes()
+        {
+            GameRoot game = BuildHierarchy(out Planet planet, out _, out CapitalShip ship);
+            Officer first = EntityFactory.CreateOfficer("first", "faction");
+            Officer second = EntityFactory.CreateOfficer("second", "faction");
+            game.AttachNode(first, planet);
+            game.AttachNode(second, ship);
+            GameEvaluationContext evaluation = new("relationship-conditions");
+            evaluation.Bind("$allies", new ISceneNode[] { first, second });
+
+            Assert.IsTrue(
+                GameConditionEvaluator.IsMet(
+                    new ShareAncestorConditional
+                    {
+                        Type = SceneAncestorType.Planet,
+                        Selectors = new List<GameSelector>
+                        {
+                            new SelectBinding { Binding = "$allies" },
+                        },
+                    },
+                    game,
+                    evaluation
+                )
+            );
+        }
+
+        [Test]
+        public void IsMet_OpposingFactionsWithBindingSelector_ResolvesSelectedNodes()
+        {
+            GameRoot game = BuildConditionGame(out Planet empirePlanet, out Planet rebelPlanet);
+            Officer first = EntityFactory.CreateOfficer("first", "empire");
+            Officer opponent = EntityFactory.CreateOfficer("opponent", "rebels");
+            game.AttachNode(first, empirePlanet);
+            game.AttachNode(opponent, rebelPlanet);
+            GameEvaluationContext evaluation = new("relationship-conditions");
+            evaluation.Bind("$opponents", new ISceneNode[] { first, opponent });
+
+            Assert.IsTrue(
+                GameConditionEvaluator.IsMet(
+                    new AreOnOpposingFactionsConditional
+                    {
+                        Selectors = new List<GameSelector>
+                        {
+                            new SelectBinding { Binding = "$opponents" },
+                        },
+                    },
+                    game,
+                    evaluation
+                )
+            );
+        }
+
         /// <summary>
         /// Builds game.
         /// </summary>

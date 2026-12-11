@@ -102,6 +102,68 @@ namespace Rebellion.Tests.Game.GameEvents
         }
 
         [Test]
+        public void RelationshipConditionals_SelectorBindings_RoundTripInline()
+        {
+            GameEvent gameEvent = new GameEvent
+            {
+                Conditionals = new List<GameConditional>
+                {
+                    new ShareParentConditional
+                    {
+                        Selectors = new List<GameSelector>
+                        {
+                            new SelectBinding { Binding = "$participants" },
+                        },
+                    },
+                },
+            };
+
+            string xml = SerializationHelper.Serialize(gameEvent);
+            GameEvent restored = SerializationHelper.Deserialize<GameEvent>(xml);
+
+            XElement shareParent = XElement.Parse(xml).Descendants("ShareParent").Single();
+            Assert.AreEqual(
+                "$participants",
+                shareParent.Element("SelectBinding")?.Attribute("Binding")?.Value
+            );
+            ShareParentConditional conditional =
+                restored.Conditionals.Single() as ShareParentConditional;
+            Assert.IsNotNull(conditional);
+            Assert.AreEqual(
+                "$participants",
+                ((SelectBinding)conditional.Selectors.Single()).Binding
+            );
+        }
+
+        [Test]
+        public void HasOfficerTrait_OfficerBinding_RoundTripsAttribute()
+        {
+            GameEvent gameEvent = new GameEvent
+            {
+                Conditionals = new List<GameConditional>
+                {
+                    new HasOfficerTraitConditional
+                    {
+                        OfficerBinding = "$officer",
+                        TraitID = "DUELIST",
+                    },
+                },
+            };
+
+            string xml = SerializationHelper.Serialize(gameEvent);
+            GameEvent restored = SerializationHelper.Deserialize<GameEvent>(xml);
+
+            XElement trait = XElement.Parse(xml).Descendants("HasOfficerTrait").Single();
+            Assert.AreEqual("$officer", trait.Attribute("OfficerBinding")?.Value);
+            Assert.AreEqual("DUELIST", trait.Attribute("TraitID")?.Value);
+            HasOfficerTraitConditional conditional =
+                restored.Conditionals.Single() as HasOfficerTraitConditional;
+            Assert.IsNotNull(conditional);
+            Assert.AreEqual("$officer", conditional.OfficerBinding);
+            Assert.AreEqual("DUELIST", conditional.TraitID);
+        }
+
+        [Test]
         public void EvaluateEventVariable_CompareToVariable_RoundTripsAttribute()
         {
             GameEvent gameEvent = new GameEvent

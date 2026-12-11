@@ -236,5 +236,32 @@ namespace Rebellion.Tests.Game.Scripting
             Assert.IsNotNull(video);
             Assert.AreEqual("Story/duel-victory.mp4", video.Path);
         }
+
+        [Test]
+        public void RoundTrip_HealOfficer_RestoresAmountAndSelectors()
+        {
+            GameEvent gameEvent = new GameEvent
+            {
+                Actions = new List<GameAction>
+                {
+                    new HealOfficerAction
+                    {
+                        AmountBinding = "$healing",
+                        Selectors = new List<GameSelector>
+                        {
+                            new SelectBinding { Binding = "$officers" },
+                        },
+                    },
+                },
+            };
+
+            string xml = SerializationHelper.Serialize(gameEvent);
+            GameEvent restored = SerializationHelper.Deserialize<GameEvent>(xml);
+
+            HealOfficerAction healing = restored.Actions.Single() as HealOfficerAction;
+            Assert.IsNotNull(healing);
+            Assert.AreEqual("$healing", healing.AmountBinding);
+            Assert.AreEqual("$officers", ((SelectBinding)healing.Selectors.Single()).Binding);
+        }
     }
 }
