@@ -9,11 +9,11 @@ using Rebellion.Util.Random;
 namespace Rebellion.Gameplay
 {
     /// <summary>
-    /// Applies the original quarter-strength system hits and repair rolls to installed components.
+    /// Tracks component health during auto-resolve and applies campaign repairs.
     /// </summary>
     internal sealed class SpaceCombatComponentDamage
     {
-        private const int _maximumLevel = 4;
+        private const int _maximumSystemDamageLevel = 4;
         private const int _driveSystem = (int)TacticalShipSystem.Hyperdrive;
         private readonly List<ShipComponent>[] _parts = new List<ShipComponent>[_driveSystem + 1];
         private readonly int[] _levels = new int[_driveSystem];
@@ -89,11 +89,15 @@ namespace Rebellion.Gameplay
         internal int GetLevel(TacticalShipSystem system) => _levels[(int)system];
 
         /// <summary>
-        /// Applies one hit without changing the original damage roll or category.
+        /// Distributes delivered damage among the working parts of a struck system.
         /// </summary>
         /// <param name="system">The system selected by combat.</param>
-        internal void ApplyHit(TacticalShipSystem system)
+        /// <param name="damage">The damage budget for this system hit.</param>
+        internal void ApplyHit(TacticalShipSystem system, double damage)
         {
+            if (damage <= 0)
+                return;
+
             int index = (int)system;
             List<ShipComponent> parts = _parts[index];
             if (index == _driveSystem)
@@ -102,7 +106,7 @@ namespace Rebellion.Gameplay
                     foreach (ShipComponent drive in parts)
                         if ((GetHealth(drive) ?? drive.Health) > 0)
                         {
-                            SetHealth(drive, 0);
+                            ChangeHealth(drive, -damage);
                             break;
                         }
                 return;
@@ -112,11 +116,23 @@ namespace Rebellion.Gameplay
             {
                 // The resolver still uses these levels for target ordering within this encounter.
                 // With no installed part, there is no component health to carry back.
-                _levels[index] = Math.Min(_levels[index] + 1, _maximumLevel);
+                _levels[index] = Math.Min(_levels[index] + 1, _maximumSystemDamageLevel);
                 return;
             }
 
-            ChangeHealth(parts, -1d / _maximumLevel);
+            int workingCount = 0;
+            foreach (ShipComponent part in parts)
+                if ((GetHealth(part) ?? part.Health) > 0)
+                    workingCount++;
+
+            if (workingCount == 0)
+                return;
+
+            double damagePerPart = damage / workingCount;
+            foreach (ShipComponent part in parts)
+                if ((GetHealth(part) ?? part.Health) > 0)
+                    ChangeHealth(part, -damagePerPart);
+
             _levels[index] = GetLevel(parts);
         }
 
@@ -195,7 +211,7 @@ namespace Rebellion.Gameplay
             {
                 if (ordinal < _levels[index])
                 {
-                    ChangeHealth(_parts[index], 1d / _maximumLevel);
+                    ChangeHealth(_parts[index], 1d / _maximumSystemDamageLevel);
                     return;
                 }
                 ordinal -= _levels[index];
@@ -222,9 +238,9 @@ namespace Rebellion.Gameplay
             foreach (ShipComponent part in parts)
                 loss += 1 - (GetHealth(part) ?? part.Health) / part.Health;
             return Math.Clamp(
-                (int)Math.Round(loss * _maximumLevel / parts.Count),
+                (int)Math.Round(loss * _maximumSystemDamageLevel / parts.Count),
                 0,
-                _maximumLevel
+                _maximumSystemDamageLevel
             );
         }
 

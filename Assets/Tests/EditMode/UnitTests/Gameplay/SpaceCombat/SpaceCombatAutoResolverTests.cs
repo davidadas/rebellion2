@@ -27,19 +27,32 @@ namespace Rebellion.Tests.Gameplay
             CollectionAssert.AreEqual(GetResolvedShipHulls(first), GetResolvedShipHulls(second));
         }
 
-        [Test]
-        public void Resolve_ExistingWeaponDamage_ReducesFireAndExportsChangedComponentHealth()
+        [TestCase(0)]
+        [TestCase(1)]
+        [TestCase(2)]
+        public void Resolve_ExistingWeaponDamage_SharesDeliveredDamageAcrossTargetHardpoints(
+            double multiplier
+        )
         {
             CapitalShip attacker = CreateShip("attacker", 100, 100);
             CapitalShip target = CreatePassiveTarget("target", 1000);
             attacker.WeaponRecharge = 20;
-            foreach (Hardpoint mount in attacker.GetHardpoints())
+            foreach (var (mount, bank) in attacker.Components.EnumerateWeaponBanks())
+            {
                 mount.CurrentHealth = 50;
+                bank.Projectile.DamageFactors = new ProjectileDamageFactors
+                {
+                    Subsystem = multiplier,
+                };
+            }
 
             var tractor = new TractorBeam { ComponentID = "tractor", CurrentHealth = 75 };
             target.Components.Items.Add(tractor);
-            var mountUnderFire = new Hardpoint { ComponentID = "turret" };
-            target.Components.Hardpoints.Add(mountUnderFire);
+            target.Components.Hardpoints.Clear();
+            var firstMount = new Hardpoint { ComponentID = "turret-a" };
+            var secondMount = new Hardpoint { ComponentID = "turret-b", Health = 200 };
+            target.Components.Hardpoints.Add(firstMount);
+            target.Components.Hardpoints.Add(secondMount);
 
             SpaceCombatResult result = ResolveSingleStep(
                 CreateConfig(),
@@ -51,16 +64,29 @@ namespace Rebellion.Tests.Gameplay
             );
 
             ShipDamageResult damage = result.ShipDamage.Single(item => item.Ship == target);
-            Assert.That(damage.HullAfter, Is.GreaterThan(980).And.LessThan(1000));
-            ComponentDamageResult change = damage.ComponentDamage.Single(part =>
-                part.ComponentID == "turret"
+            Assert.AreEqual(990, damage.HullAfter);
+            if (multiplier == 0)
+            {
+                Assert.IsNull(damage.ComponentDamage);
+                return;
+            }
+
+            Assert.That(damage.ComponentDamage, Has.Length.EqualTo(2));
+            double damagePerMount = 10 * multiplier / 2;
+            Assert.AreEqual(
+                firstMount.Health - damagePerMount,
+                damage
+                    .ComponentDamage.Single(part => part.ComponentID == firstMount.ComponentID)
+                    .CurrentHealth
             );
-            Assert.That(
-                damage.ComponentDamage.Any(part => part.ComponentID == "tractor"),
-                Is.False
+            Assert.AreEqual(
+                secondMount.Health - damagePerMount,
+                damage
+                    .ComponentDamage.Single(part => part.ComponentID == secondMount.ComponentID)
+                    .CurrentHealth
             );
-            Assert.AreEqual(75, change.CurrentHealth);
-            Assert.IsNull(mountUnderFire.CurrentHealth);
+            Assert.IsNull(firstMount.CurrentHealth);
+            Assert.IsNull(secondMount.CurrentHealth);
             Assert.AreEqual(75, tractor.CurrentHealth);
         }
 
@@ -898,6 +924,7 @@ namespace Rebellion.Tests.Gameplay
             CapitalShip target = CreateShip("target", 100, 10);
             target.MaxShieldStrength = 100;
             target.ShieldRechargeRate = 20;
+            target.ShieldGenerator.Health = 40;
             GameConfig.SpaceCombatConfig config = CreateConfig();
             config.AutoResolveStagnationIterations = 5;
 
@@ -924,6 +951,9 @@ namespace Rebellion.Tests.Gameplay
             attacker.MaxShieldStrength = 1000;
             CapitalShip defender = CreateShip("defender", 1000, 10);
             defender.ShieldRechargeRate = 100;
+            IReadOnlyList<Hardpoint> mounts = defender.GetHardpoints();
+            foreach (Hardpoint mount in mounts)
+                mount.Health = 40d / mounts.Count;
             GameConfig.SpaceCombatConfig config = CreateConfig();
             config.AutoResolveStagnationIterations = 5;
 
@@ -1403,21 +1433,24 @@ namespace Rebellion.Tests.Gameplay
         public void Resolve_FighterForceFallsBelowOpposingStrengthThreshold_WithdrawsForce()
         {
             CapitalShip attacker = CreateShip("attacker", hull: 10000, weaponStrength: 10);
+            attacker.MaxShieldStrength = 1000;
+            attacker.ShieldRechargeRate = 1000;
             Starfighter defender = CreateFighter("defender", squadronSize: 12, weaponStrength: 1);
             defender.ShieldStrength = 0;
             defender.SublightSpeed = 10;
             GameConfig.SpaceCombatConfig config = CreateConfig();
             config.LaserCannonCapitalDamageMultiplier = 1;
-            config.AutoResolveRetreatStrengthRatio = 0.33;
+            config.AutoResolveRetreatStrengthRatio = 0.9;
 
             SpaceCombatResult result = Resolve(
                 config,
                 new[] { attacker },
-                new List<Starfighter>(),
-                new List<CapitalShip>(),
+                Array.Empty<Starfighter>(),
+                Array.Empty<CapitalShip>(),
                 new[] { defender },
                 attackerCanWithdraw: false,
-                defenderCanWithdraw: true
+                defenderCanWithdraw: true,
+                random: new FixedCombatRNG(50)
             );
 
             Assert.AreEqual(SpaceCombatResult.SideOutcome.Withdrawn, result.DefenderOutcome);

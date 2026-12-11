@@ -38,6 +38,49 @@ namespace Rebellion.Tests.Gameplay
             Assert.Greater(calculator.GetDamageRate(0.5, false, 1, true), 0);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void GetDamageRate_MixedSubsystemFactors_WeightEachBanksDeliveredDamage(
+            bool isFighter
+        )
+        {
+            CapitalShip ship = CreateShip(10, recharge: 20);
+            Starfighter fighter = CreateFighter(10);
+            ShipComponentCollection components = isFighter ? fighter.Components : ship.Components;
+            Hardpoint mount = components.Hardpoints[0];
+            WeaponBank firstBank = mount.Banks[0];
+            firstBank.Projectile.Damage = 15;
+            firstBank.Projectile.DamageFactors = new ProjectileDamageFactors { Subsystem = 0 };
+            mount.Banks.Add(
+                new WeaponBank
+                {
+                    WeaponType = firstBank.WeaponType,
+                    Projectile = new ProjectileData
+                    {
+                        Damage = 5,
+                        DamageFactors = new ProjectileDamageFactors { Subsystem = 2 },
+                    },
+                }
+            );
+            GameConfig.SpaceCombatConfig config = CreateConfig();
+            var calculator = isFighter
+                ? new SpaceCombatDamageCalculator(fighter, config)
+                : new SpaceCombatDamageCalculator(ship, config);
+
+            double ordinary = calculator.GetDamageRate(
+                1,
+                false,
+                1,
+                true,
+                out double subsystem,
+                true
+            );
+
+            Assert.Greater(ordinary, 0);
+            Assert.AreEqual(calculator.GetDamageRate(1, false, 1, true), ordinary);
+            Assert.AreEqual(ordinary * 0.5, subsystem, 0.000001);
+        }
+
         [TestCase(10)]
         [TestCase(100)]
         [TestCase(1000)]
