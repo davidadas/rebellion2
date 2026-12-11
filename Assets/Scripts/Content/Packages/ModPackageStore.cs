@@ -1163,6 +1163,7 @@ public sealed class ModPackageStore
         IReadOnlyList<InstalledModPackage> installed = GetInstalled();
         InstalledModContent[] packCopies = ReadPackCopies().ToArray();
         Dictionary<string, InstalledModPackage> folders = new(StringComparer.OrdinalIgnoreCase);
+        List<string> duplicateFolders = new();
         var retained = new Dictionary<string, InstalledModContent>(
             StringComparer.OrdinalIgnoreCase
         );
@@ -1266,7 +1267,7 @@ public sealed class ModPackageStore
                                 + content.Version
                                 + "."
                         );
-                    Directory.Delete(Path.Combine(item.Payload, content.Folder), true);
+                    duplicateFolders.Add(Path.Combine(item.Payload, content.Folder));
                 }
                 else
                     folders.Add(content.Folder, item.Receipt);
@@ -1304,6 +1305,8 @@ public sealed class ModPackageStore
         };
         EnsureDependenciesSatisfied(replacement.Packages);
         RecordPreparedPackDependencies(replacement, packages);
+        foreach (string duplicate in duplicateFolders)
+            Directory.Delete(duplicate, true);
         List<(string Folder, string Source)> changes = new();
         foreach (var item in packages)
         {

@@ -1224,8 +1224,8 @@ internal sealed class ContentEditorModManagerController : IDisposable
             content.BasePackID,
             content.BasePackVersion
         );
-        return index >= 0
-            && (versions == null || versions.ElementAtOrDefault(index) == content.Version);
+        string version = versions?.ElementAtOrDefault(index);
+        return index >= 0 && (string.IsNullOrEmpty(version) || version == content.Version);
     }
 
     /// <summary>
@@ -1381,11 +1381,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
             nextPack,
             string.Empty,
             removed
-                .Where(content =>
-                    !content.IsPack
-                    && content.BasePackVersion == preferences.GetPackVersion(content.BasePackID)
-                    && IsAddOnEnabled(content, preferences)
-                )
+                .Where(content => !content.IsPack && IsAddOnEnabled(content, preferences))
                 .ToArray(),
             false,
             removedPacks: removed.Where(content => content.IsPack).ToArray()

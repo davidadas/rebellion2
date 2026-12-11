@@ -13,6 +13,7 @@ using TMPro;
 using UnityEngine.EventSystems;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
+using UserSettingsModel = global::UserSettings;
 
 namespace Rebellion.Tests.ContentEditor.UI
 {
@@ -597,8 +598,23 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(preferences.DisabledModIDs, Does.Not.Contain("example"));
         }
 
-        [Test]
-        public async Task Uninstall_SameModVersionForAnotherBaseRelease_RemovesOnlyTheAppliedMembershipAsync()
+        [TestCase("1.0.0", "1.0.0", "1.0.0")]
+        [TestCase("1.0.0", "2.0.0", "1.0.0")]
+        [TestCase("2.0.0", "1.0.0", "1.0.0")]
+        [TestCase("2.0.0", "2.0.0", "1.0.0")]
+        [TestCase("1.0.0", "1.0.0", null)]
+        [TestCase("1.0.0", "2.0.0", null)]
+        [TestCase("2.0.0", "1.0.0", null)]
+        [TestCase("2.0.0", "2.0.0", null)]
+        [TestCase("1.0.0", "1.0.0", "")]
+        [TestCase("1.0.0", "2.0.0", "")]
+        [TestCase("2.0.0", "1.0.0", "")]
+        [TestCase("2.0.0", "2.0.0", "")]
+        public async Task Uninstall_AddOnForEitherBaseRelease_ClearsOnlyItsOwnSavedMembershipAsync(
+            string selectedVersion,
+            string removedVersion,
+            string rememberedVersion
+        )
         {
             string root = Path.Combine(folder, "different-base-release", "Content");
             ContentPack pack = TestPackFixture.Install(root);
@@ -630,34 +646,77 @@ namespace Rebellion.Tests.ContentEditor.UI
                 "1.0.0",
                 false
             );
-            await InstallSelectionFixtureAsync(store, newerPack, "2.0.0", "1.0.0", false);
+            var newer = await InstallSelectionFixtureAsync(
+                store,
+                newerPack,
+                "2.0.0",
+                "1.0.0",
+                false
+            );
             UserSettingsManager.UpdateContentSelection(
                 root,
                 pack.Definition.ID,
                 pack.Scenario.ID,
                 older.Content,
                 true,
-                pack.Definition.Version
+                "1.0.0"
+            );
+            UserSettingsManager.UpdateContentSelection(
+                root,
+                pack.Definition.ID,
+                pack.Scenario.ID,
+                newer.Content,
+                true,
+                "2.0.0"
+            );
+            UserSettingsManager.UpdateContentSelection(
+                root,
+                pack.Definition.ID,
+                pack.Scenario.ID,
+                Array.Empty<InstalledModContent>(),
+                true,
+                selectedVersion
+            );
+            var preferences = UserSettingsManager.ReadContentSelection();
+            foreach (string release in new[] { "1.0.0", "2.0.0" })
+                preferences.SetModLoadOrder(
+                    pack.Definition.ID,
+                    new[] { "example" },
+                    new[] { rememberedVersion },
+                    release
+                );
+            File.WriteAllText(
+                settingsPath,
+                UnityEngine.JsonUtility.ToJson(new UserSettingsModel { Content = preferences })
             );
             OpenSelectionLibrary(root, store);
             view.ModManager.SelectPackage(older.PackageID);
             view
                 .ModManager.GetComponentsInChildren<TMP_Dropdown>(true)
                 .Single(dropdown => dropdown.name == "versions")
-                .value = 1;
+                .value = removedVersion == "1.0.0" ? 1 : 0;
             view.ModManager.GetComponentsInChildren<Button>(true)
                 .Single(button => button.name == "uninstallButton")
                 .onClick.Invoke();
             ClickDialog("Uninstall");
             await WaitForIdleAsync();
 
+            var saved = UserSettingsManager.ReadContentSelection();
+            string keptVersion = removedVersion == "1.0.0" ? "2.0.0" : "1.0.0";
+            Assert.That(saved.ActivePackVersion, Is.EqualTo(selectedVersion));
+            Assert.That(saved.GetModLoadOrder(pack.Definition.ID, removedVersion), Is.Empty);
+            Assert.That(saved.GetModVersions(pack.Definition.ID, removedVersion), Is.Empty);
             Assert.That(
-                UserSettingsManager.ReadContentSelection().GetModLoadOrder(pack.Definition.ID),
+                saved.GetModLoadOrder(pack.Definition.ID, keptVersion),
+                Is.EqualTo(new[] { "example" })
+            );
+            Assert.That(
+                saved.GetDisabledModsForPack(pack.Definition.ID, keptVersion, new[] { "example" }),
                 Is.Empty
             );
             Assert.That(
                 store.GetInstalled().Single().Content.Single().BasePackVersion,
-                Is.EqualTo("2.0.0")
+                Is.EqualTo(keptVersion)
             );
         }
 

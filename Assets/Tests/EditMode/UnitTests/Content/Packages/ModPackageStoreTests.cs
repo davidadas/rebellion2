@@ -44,6 +44,59 @@ namespace Rebellion.Tests.Content.Packages
                 Directory.Delete(folder, true);
         }
 
+        [TestCase(false, false)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        [TestCase(true, true)]
+        public async Task InstallAsync_PlanSharesNativePackRelease_PublishesFilesOnlyOnceAsync(
+            bool inherited,
+            bool localImport
+        )
+        {
+            Func<Task> install = PrepareSharedPackInstall(inherited, localImport, false);
+            await install();
+            var owners = store
+                .GetInstalled()
+                .Where(package => package.Content.Any(content => content.ID == "Shared"))
+                .ToArray();
+            Assert.That(owners.Length, Is.EqualTo(2));
+            Assert.That(
+                owners
+                    .SelectMany(package => package.Content)
+                    .Select(content => content.Folder)
+                    .Distinct()
+                    .Count(),
+                Is.EqualTo(1)
+            );
+            Assert.That(File.ReadAllText(PayloadPath("First")), Is.EqualTo("Original payload"));
+            Assert.That(PayloadPath("Second"), Is.EqualTo(PayloadPath("First")));
+            if (inherited)
+                Assert.That(
+                    ContentInstallationRegistry
+                        .Read(contentRoot)
+                        .GetPackDependencies("Shared", "1.0.0")
+                        .Select(parent => (parent.ID, parent.Version)),
+                    Is.EqualTo(new[] { ("Base", "1.0.0") })
+                );
+            var resolver = ContentPackLoader.CreatePackResolver(contentRoot, "Shared", "1.0.0");
+            Assert.That(resolver.PackRootPaths.Count, Is.EqualTo(inherited ? 2 : 1));
+        }
+
+        [TestCase(false, false)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        [TestCase(true, true)]
+        public async Task InstallAsync_SharedNativeReleaseHasConflictingFiles_PreservesTheInstallationAsync(
+            bool inherited,
+            bool localImport
+        )
+        {
+            await ExpectFailureAsync<InvalidDataException>(
+                PrepareSharedPackInstall(inherited, localImport, true)
+            );
+            Assert.That(store.GetInstalled(), Is.Empty);
+        }
+
         [TestCase(false, "1.0.0")]
         [TestCase(true, "1.0.0")]
         [TestCase(false, "7.0.0")]
@@ -1645,6 +1698,66 @@ namespace Rebellion.Tests.Content.Packages
         }
 
         /// <summary>
+        /// Prepares two cached distributions supplying the same native release in one install plan.
+        /// </summary>
+        /// <param name="inherited">Whether the shared pack inherits its distribution dependency.</param>
+        /// <param name="localImport">Whether the root package is imported from a ZIP.</param>
+        /// <param name="differentFiles">Whether the second distribution conflicts with the shared native files.</param>
+        /// <returns>The cached installation action.</returns>
+        private Func<Task> PrepareSharedPackInstall(
+            bool inherited,
+            bool localImport,
+            bool differentFiles
+        )
+        {
+            var basis = CacheChildArchive(CreateArchive("Base"), "Base");
+            var shared = new List<ThunderstorePackage>();
+            foreach (string name in new[] { "First", "Second" })
+            {
+                string archive = CreateArchive(name);
+                using (var zip = ZipFile.Open(archive, ZipArchiveMode.Update))
+                {
+                    zip.GetEntry("pack.xml").Delete();
+                    using (var writer = new StreamWriter(zip.CreateEntry("pack.xml").Open()))
+                        writer.Write(
+                            "<ContentPack><ID>Shared</ID><DisplayName>Shared</DisplayName><Version>1.0.0</Version>"
+                                + (inherited ? "<BasePackID>Base</BasePackID>" : string.Empty)
+                                + "</ContentPack>"
+                        );
+                    if (differentFiles && name == "Second")
+                    {
+                        zip.GetEntry("payload.txt").Delete();
+                        using var writer = new StreamWriter(zip.CreateEntry("payload.txt").Open());
+                        writer.Write("Different native files");
+                    }
+                }
+                shared.Add(CacheChildArchive(archive, name, basis.full_name + "-1.0.0"));
+            }
+            string rootArchive = CreateArchive("Root");
+            string[] dependencies = shared
+                .Select(package => package.full_name + "-1.0.0")
+                .ToArray();
+            SetArchiveDependencies(rootArchive, dependencies);
+            var root = CacheChildArchive(rootArchive, "Root", dependencies);
+            var catalog = shared.Append(basis).Append(root).ToArray();
+            foreach (var listing in catalog)
+                listing.Latest.download_url = "https://thunderstore.io/fixture.zip";
+            File.WriteAllText(
+                store.Catalog.CachePath,
+                "[" + string.Join(",", catalog.Select(JsonUtility.ToJson)) + "]"
+            );
+            return () =>
+                localImport
+                    ? store.InstallLocalAsync(
+                        rootArchive,
+                        Array.Empty<string>(),
+                        null,
+                        CancellationToken.None
+                    )
+                    : InstallAsync(root, shared.Append(basis).ToArray());
+        }
+
+        /// <summary>
         /// Imports a package through the public path to create both its receipt and cached ZIP.
         /// </summary>
         /// <param name="name">The fixture's unique content identity.</param>
@@ -1718,12 +1831,12 @@ namespace Rebellion.Tests.Content.Packages
         /// </summary>
         /// <param name="archive">The fixture ZIP.</param>
         /// <param name="name">The distribution name.</param>
-        /// <param name="dependency">The exact distribution dependency.</param>
+        /// <param name="dependencies">The exact distribution dependencies.</param>
         /// <returns>The catalog release backed by the fixture archive.</returns>
         private ThunderstorePackage CacheChildArchive(
             string archive,
             string name,
-            string dependency
+            params string[] dependencies
         )
         {
             string directory = Path.Combine(
@@ -1750,7 +1863,7 @@ namespace Rebellion.Tests.Content.Packages
                         version_number = "1.0.0",
                         file_size = new FileInfo(archive).Length,
                         download_url = "https://not-a-download.invalid/fixture.zip",
-                        dependencies = new[] { dependency },
+                        dependencies = dependencies,
                     },
                 },
             };
