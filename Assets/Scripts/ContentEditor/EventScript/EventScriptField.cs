@@ -10,6 +10,7 @@ internal sealed class EventScriptField
 {
     internal string Name { get; }
     internal XmlSchemaType Type { get; }
+    internal XmlSchemaAnnotation Annotation { get; }
     internal bool IsAttribute { get; }
     internal bool IsRequired { get; }
     internal bool Repeats { get; }
@@ -27,6 +28,7 @@ internal sealed class EventScriptField
     internal EventScriptField(XmlSchemaAttribute attribute)
         : this(attribute.QualifiedName.Name, attribute.AttributeSchemaType, attribute.DefaultValue)
     {
+        Annotation = attribute.Annotation;
         IsAttribute = true;
         IsRequired = attribute.Use == XmlSchemaUse.Required;
     }
@@ -48,6 +50,7 @@ internal sealed class EventScriptField
     )
         : this(element.QualifiedName.Name, element.ElementSchemaType, element.DefaultValue)
     {
+        Annotation = element.Annotation;
         Order = order;
         Repeats = repeats;
         Choice = choice;

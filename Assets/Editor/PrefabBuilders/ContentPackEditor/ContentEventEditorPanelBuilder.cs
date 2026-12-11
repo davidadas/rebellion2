@@ -394,26 +394,31 @@ internal static class ContentEventEditorPanelBuilder
     /// <param name="view">The view receiving the controls.</param>
     private static void BuildInspector(RectTransform drawer, ContentEventEditorView view)
     {
-        const int commandTop = 43;
+        const int headerInset = 14;
+        const int titleTop = 12;
+        const int titleHeight = 27;
         const int commandHeight = 28;
         RectTransform inspector = Layer("Inspector", drawer);
         Stretch(inspector);
         TextMeshProUGUI title = Label("InspectorTitle", inspector, "Event details", 19);
-        Top(title.rectTransform, 8, 35, 14, 14);
-        Button back = PlainButton("EventInspectorBack", inspector, "Back");
-        Rect((RectTransform)back.transform, 10, commandTop, 58, commandHeight);
-        TMP_InputField search = Input("SearchInspectorChoices", inspector, "Find a choice…");
-        Top((RectTransform)search.transform, commandTop - 2, commandHeight + 4, 80, 14);
+        Top(title.rectTransform, titleTop, titleHeight, headerInset, headerInset);
+        TextMeshProUGUI description = Label("BlockDescription", inspector, "", 14, muted: true);
+        description.alignment = TextAlignmentOptions.TopLeft;
+        description.textWrappingMode = TextWrappingModes.Normal;
+        description.overflowMode = TextOverflowModes.Overflow;
+        Top(description.rectTransform, titleTop + titleHeight, 0, headerInset, headerInset);
+        description.gameObject.SetActive(false);
+
+        RectTransform commands = Layer("InspectorCommands", inspector);
+        Top(commands, titleTop + titleHeight + 4, commandHeight);
+        Button back = PlainButton("EventInspectorBack", commands, "Back");
+        Rect((RectTransform)back.transform, 10, 0, 58, commandHeight);
+        TMP_InputField search = Input("SearchInspectorChoices", commands, "Find a choice…");
+        Top((RectTransform)search.transform, -2, commandHeight + 4, 80, headerInset);
         search.gameObject.SetActive(false);
 
-        Button remove = PlainButton("RemoveEventBlock", inspector, "Remove");
-        UILayout.SetTopRightRect(
-            (RectTransform)remove.transform,
-            10,
-            commandTop,
-            90,
-            commandHeight
-        );
+        Button remove = PlainButton("RemoveEventBlock", commands, "Remove");
+        UILayout.SetTopRightRect((RectTransform)remove.transform, 10, 0, 90, commandHeight);
 
         ScrollAreaLayout scroll = List("BlockFields", inspector, 7);
         Stretch((RectTransform)scroll.transform, 14, 80, 9, 12);
@@ -429,6 +434,8 @@ internal static class ContentEventEditorPanelBuilder
         Assign(view, "inspectorScroll", scroll);
         Assign(view, "orderRowTemplate", orderRow);
         Assign(view, "inspectorTitle", title);
+        Assign(view, "inspectorDescription", description);
+        Assign(view, "inspectorCommands", commands);
         Assign(view, "inspectorBack", back);
         Assign(view, "inspectorSearch", search);
         Assign(view, "removeButton", remove);

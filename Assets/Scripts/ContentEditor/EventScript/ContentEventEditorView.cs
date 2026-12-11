@@ -75,6 +75,12 @@ public sealed class ContentEventEditorView : UIBehaviour
     private TextMeshProUGUI inspectorTitle;
 
     [SerializeField]
+    private TextMeshProUGUI inspectorDescription;
+
+    [SerializeField]
+    private RectTransform inspectorCommands;
+
+    [SerializeField]
     private Button inspectorBack;
 
     [SerializeField]
@@ -403,13 +409,7 @@ public sealed class ContentEventEditorView : UIBehaviour
             || inspectorHistory.Count > 0
             || IsActivationDetail(selection);
         inspectorBack.gameObject.SetActive(canGoBack);
-        bool hasBlockCommands = selection != null && selection != draft?.Event;
-        float inspectorTop =
-            inspectorChoice != null ? 90f
-            : canGoBack || hasBlockCommands ? 80f
-            : 54f;
-        RectTransform inspectorRect = (RectTransform)inspectorScroll.transform;
-        inspectorRect.offsetMax = new Vector2(inspectorRect.offsetMax.x, -inspectorTop);
+        LayoutInspector(canGoBack);
         if (!paletteWasOpen && palette.gameObject.activeInHierarchy)
         {
             if (paletteCatalog != catalog)
@@ -420,6 +420,37 @@ public sealed class ContentEventEditorView : UIBehaviour
         if (!inspectorWasOpen && inspectorScroll.gameObject.activeInHierarchy)
             Fit(inspectorScroll, false);
         detailsButton.gameObject.SetActive(narrow && draft != null);
+    }
+
+    /// <summary>
+    /// Fits the wrapped description below the title and places the controls beneath it.
+    /// </summary>
+    /// <param name="canGoBack">Whether the inspector shows a Back button.</param>
+    private void LayoutInspector(bool canGoBack)
+    {
+        RectTransform descriptionRect = inspectorDescription.rectTransform;
+        float descriptionHeight = inspectorDescription.gameObject.activeSelf
+            ? Mathf.Ceil(
+                inspectorDescription
+                    .GetPreferredValues(
+                        Mathf.Max(1, descriptionRect.rect.width),
+                        float.PositiveInfinity
+                    )
+                    .y
+            )
+            : 0f;
+        descriptionRect.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, descriptionHeight);
+        inspectorCommands.anchoredPosition = new Vector2(0, descriptionRect.offsetMin.y - 4f);
+        bool hasBlockCommands = selection != null && selection != draft?.Event;
+        float inspectorTop =
+            inspectorChoice != null ? 90f
+            : canGoBack || hasBlockCommands ? 80f
+            : 54f;
+        RectTransform inspectorRect = (RectTransform)inspectorScroll.transform;
+        inspectorRect.offsetMax = new Vector2(
+            inspectorRect.offsetMax.x,
+            -inspectorTop - descriptionHeight
+        );
     }
 
     /// <summary>
@@ -1355,6 +1386,7 @@ public sealed class ContentEventEditorView : UIBehaviour
         Clear(inspectorScroll);
         removeButton.gameObject.SetActive(false);
         inspectorSearch.gameObject.SetActive(inspectorChoice != null);
+        RenderInspectorDescription();
         UpdatePanes();
         if (inspectorChoice is { } choice)
         {
@@ -1757,6 +1789,31 @@ public sealed class ContentEventEditorView : UIBehaviour
             RenderFields(node, false);
             RenderChildCommands(node);
         }
+    }
+
+    /// <summary>
+    /// Updates the description under the selected block's title.
+    /// </summary>
+    private void RenderInspectorDescription()
+    {
+        string text = null;
+        XElement node = selection;
+        if (
+            node != null
+            && inspectorChoice == null
+            && !canvas.IsConnecting
+            && connectionChoices == null
+        )
+        {
+            if (node == draft.Event)
+                node =
+                    node.Element("Triggers")
+                    ?? node.Element("Schedule")?.Elements().FirstOrDefault()
+                    ?? node;
+            text = EventScriptDescriptions.Describe(node, ConnectionField(node));
+        }
+        inspectorDescription.text = text ?? string.Empty;
+        inspectorDescription.gameObject.SetActive(!string.IsNullOrWhiteSpace(text));
     }
 
     /// <summary>

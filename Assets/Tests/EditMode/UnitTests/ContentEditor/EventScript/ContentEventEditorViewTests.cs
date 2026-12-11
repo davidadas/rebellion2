@@ -21,6 +21,68 @@ namespace Rebellion.Tests.ContentEditor.EventScript
             view.GetComponentsInChildren<TMP_InputField>()
                 .Single(input => input.name == "AdvancedXml");
 
+        [TestCase("SendMessage", "Sends a campaign message to the faction you choose.")]
+        [TestCase("IsCaptured", "Checks whether the officer is being held prisoner.")]
+        [TestCase("Activation", "Picks a random tick between the limits you set.")]
+        public void Show_BlockSelected_DescribesItsBehavior(string block, string description)
+        {
+            OpenEvent();
+            Click("CanvasExpandAll");
+
+            ClickBlock(block);
+
+            Assert.That(
+                Editor
+                    .GetComponentsInChildren<TMP_Text>()
+                    .Single(label => label.name == "BlockDescription")
+                    .text,
+                Does.StartWith(description)
+            );
+        }
+
+        [Test]
+        public void Show_BlockSelected_AlignsDescriptionDirectlyBelowTitle()
+        {
+            OpenEvent();
+            ClickBlock("SendMessage");
+            Canvas.ForceUpdateCanvases();
+
+            TMP_Text[] labels = Editor.GetComponentsInChildren<TMP_Text>();
+            TMP_Text title = labels.Single(label => label.name == "InspectorTitle");
+            TMP_Text description = labels.Single(label => label.name == "BlockDescription");
+            RectTransform fields = Editor
+                .GetComponentsInChildren<ScrollAreaLayout>()
+                .Single(scroll => scroll.name == "BlockFields")
+                .GetComponent<RectTransform>();
+            Assert.That(description.transform.parent, Is.SameAs(title.transform.parent));
+            Assert.That(description.alignment, Is.EqualTo(TextAlignmentOptions.TopLeft));
+            Assert.That(
+                description.rectTransform.offsetMin.x + description.margin.x,
+                Is.EqualTo(title.rectTransform.offsetMin.x + title.margin.x)
+            );
+            Assert.That(
+                description.rectTransform.offsetMax.y,
+                Is.EqualTo(title.rectTransform.offsetMin.y)
+            );
+            Assert.That(fields.offsetMax.y, Is.LessThan(description.rectTransform.offsetMin.y));
+        }
+
+        [Test]
+        public void Show_UnconnectedActionSelected_DescribesTheAction()
+        {
+            OpenEvent();
+
+            DropBlock("CreateOffMapLocation");
+
+            Assert.That(
+                Editor
+                    .GetComponentsInChildren<TMP_Text>()
+                    .Single(label => label.name == "BlockDescription")
+                    .text,
+                Is.EqualTo("Creates a named place outside the campaign map.")
+            );
+        }
+
         [Test]
         public void RenderProject_FirstEventRequested_OpensTheFirstSidebarEventCanvas()
         {
