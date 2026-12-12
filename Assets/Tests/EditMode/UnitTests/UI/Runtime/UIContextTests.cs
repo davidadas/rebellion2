@@ -48,6 +48,12 @@ namespace Rebellion.Tests.UI.Runtime
                                     LargeImagePath = "Pack/neutral-research",
                                     SmallImagePath = "Pack/neutral-research-small",
                                 },
+                                new MissionIconTheme
+                                {
+                                    Key = MissionIconKeys.Diplomacy,
+                                    LargeImagePath = "Pack/default-diplomacy",
+                                    SmallImagePath = "Pack/default-diplomacy-small",
+                                },
                             },
                         },
                     },
@@ -55,6 +61,23 @@ namespace Rebellion.Tests.UI.Runtime
                     {
                         FactionInstanceID = _playerFactionId,
                         FactionPrimaryColorHex = "9B34B0",
+                        MissionIcons = new MissionIconSetTheme
+                        {
+                            Icons =
+                            {
+                                new MissionIconTheme
+                                {
+                                    Key = MissionIconKeys.Diplomacy,
+                                    LargeImagePath = "Pack/alliance-diplomacy",
+                                    SmallImagePath = "Pack/missing-diplomacy-small",
+                                },
+                                new MissionIconTheme
+                                {
+                                    Key = MissionIconKeys.ResearchFacilityDesign,
+                                    LargeImagePath = "Pack/alliance-research",
+                                },
+                            },
+                        },
                         ConfirmDialogTheme = new ConfirmDialogTheme
                         {
                             BackgroundImagePath = "Pack/confirmation",
@@ -64,7 +87,21 @@ namespace Rebellion.Tests.UI.Runtime
                             DestroyedPlanetIconPath = "Pack/destroyed-planet",
                         },
                     },
-                    new FactionTheme { FactionInstanceID = "FNEMP1" },
+                    new FactionTheme
+                    {
+                        FactionInstanceID = "FNEMP1",
+                        MissionIcons = new MissionIconSetTheme
+                        {
+                            Icons =
+                            {
+                                new MissionIconTheme
+                                {
+                                    Key = MissionIconKeys.ResearchFacilityDesign,
+                                    SmallImagePath = "Pack/empire-research-small",
+                                },
+                            },
+                        },
+                    },
                 }
             );
             _encyclopediaCatalog = new EncyclopediaCatalog(Array.Empty<EncyclopediaEntry>());
@@ -224,85 +261,36 @@ namespace Rebellion.Tests.UI.Runtime
             Assert.AreEqual(TextureWrapMode.Clamp, first.wrapMode);
         }
 
-        [TestCase("FNALL1", false)]
-        [TestCase("FNEMP1", true)]
-        public void GetMissionIconTexture_FacilityResearch_SelectsTheNeutralTheme(
+        [TestCase(null, false, "Pack/neutral-research")]
+        [TestCase("FNALL1", false, "Pack/alliance-research")]
+        [TestCase("FNEMP1", true, "Pack/empire-research-small")]
+        public void GetMissionIconTexture_FacilityResearch_UsesTheViewingFactionsIcon(
+            string faction,
+            bool small,
+            string address
+        )
+        {
+            Texture2D icon = _context.GetMissionIconTexture(
+                faction,
+                MissionIconKeys.ResearchFacilityDesign,
+                small
+            );
+
+            Assert.That(icon, Is.Not.Null);
+            Assert.That(icon, Is.SameAs(_context.GetTexture(address)));
+        }
+
+        [TestCase("FNALL1", true)]
+        [TestCase("FNEMP1", false)]
+        public void GetMissionIconTexture_FactionWithoutItsOwnDiplomacyIcon_ReturnsNull(
             string faction,
             bool small
         )
         {
-            const string key = MissionIconKeys.ResearchFacilityDesign;
-            string expected = _themeLibrary.GetTheme(null).MissionIcons.GetImagePath(key, small);
-            Texture2D icon = _context.GetMissionIconTexture(faction, key, small);
-
-            Assert.IsNotNull(icon);
-            Assert.AreSame(_context.GetTexture(expected), icon);
-        }
-
-        [TestCase(null)]
-        [TestCase("Pack/missing-shared-icon")]
-        public void GetMissionIconTexture_UnavailableSharedResearchIcon_ReturnsFactionIcon(
-            string sharedPath
-        )
-        {
-            const string factionPath = "Pack/faction-research";
-            FactionThemeLibrary themes = new(
-                new FactionThemes
-                {
-                    new FactionTheme
-                    {
-                        MissionIcons = new MissionIconSetTheme
-                        {
-                            Icons =
-                            {
-                                new MissionIconTheme
-                                {
-                                    Key = MissionIconKeys.ResearchFacilityDesign,
-                                    SmallImagePath = sharedPath,
-                                },
-                            },
-                        },
-                    },
-                    new FactionTheme
-                    {
-                        FactionInstanceID = _playerFactionId,
-                        MissionIcons = new MissionIconSetTheme
-                        {
-                            Icons =
-                            {
-                                new MissionIconTheme
-                                {
-                                    Key = MissionIconKeys.ResearchFacilityDesign,
-                                    SmallImagePath = factionPath,
-                                },
-                            },
-                        },
-                    },
-                }
+            Assert.That(
+                _context.GetMissionIconTexture(faction, MissionIconKeys.Diplomacy, small),
+                Is.Null
             );
-            Texture2D factionIcon = new(2, 2);
-            try
-            {
-                UIContext context = new(
-                    _game,
-                    themes,
-                    _encyclopediaCatalog,
-                    path => path == factionPath ? factionIcon : null
-                );
-
-                Assert.AreSame(
-                    factionIcon,
-                    context.GetMissionIconTexture(
-                        _playerFactionId,
-                        MissionIconKeys.ResearchFacilityDesign,
-                        true
-                    )
-                );
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(factionIcon);
-            }
         }
 
         [Test]
@@ -527,6 +515,11 @@ namespace Rebellion.Tests.UI.Runtime
                 {
                     "neutral-research",
                     "neutral-research-small",
+                    "default-diplomacy",
+                    "default-diplomacy-small",
+                    "alliance-diplomacy",
+                    "alliance-research",
+                    "empire-research-small",
                     "confirmation",
                     "destroyed-planet",
                 }

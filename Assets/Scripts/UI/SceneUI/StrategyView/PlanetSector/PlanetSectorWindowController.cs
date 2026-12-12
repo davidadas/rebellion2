@@ -204,10 +204,8 @@ public sealed class PlanetSectorWindowController
         }
 
         boundViews.Add(view);
-        view.ApplyLayout(
-            windowLayout,
-            getUIContext()?.GetTexture(windowLayout?.BackgroundImagePath)
-        );
+        UIContext uiContext = getUIContext();
+        view.ApplyLayout(windowLayout, uiContext == null ? null : uiContext.GetTexture);
         sessions.Add(view, new PlanetSectorWindowSession(window));
         view.Clicked += HandlePlanetClicked;
         view.Destroyed += HandleViewDestroyed;

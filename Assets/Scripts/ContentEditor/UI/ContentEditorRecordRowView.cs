@@ -119,8 +119,17 @@ public sealed class ContentEditorRecordRowView : SelectableListRowView
             );
         ConfigureSelectableRow(index, hitArea);
         gameObject.SetActive(true);
-        string address = node.ImageAddress;
-        bool smooth = node.Record?.Kind == "Faction";
+        RefreshThumbnail(assets);
+    }
+
+    /// <summary>
+    /// Updates the illustration without rebinding the row or changing selection.
+    /// </summary>
+    /// <param name="assets">The project's media store.</param>
+    internal void RefreshThumbnail(ContentAssets assets)
+    {
+        string address = Node.ImageAddress;
+        bool smooth = Node.Record?.Kind == "Faction";
         if (thumbnailAssets == assets && thumbnailAddress == address && smoothThumbnail == smooth)
         {
             ApplyThumbnail(thumbnail.texture);

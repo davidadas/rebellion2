@@ -9,8 +9,6 @@ using Rebellion.Game.Missions;
 /// </summary>
 internal sealed class ContentEditorMissionReport
 {
-    internal const string Section = "Report text";
-
     internal string Outcome { get; }
     internal string CompletionReason { get; }
     internal string Key => Outcome + "/" + CompletionReason;

@@ -613,6 +613,39 @@ namespace Rebellion.Tests.ContentEditor.Integration
 
         [Test]
         [Category("RequiresMedia")]
+        public void OpenFolder_LegacySparseRules_ShowsTheInheritedMissionCurve()
+        {
+            using ContentPackEditorProject project = CreateLegacyRulesProject();
+
+            ContentEditorNumericGrid curve = SabotageCurve(project);
+
+            CollectionAssert.AreEqual(new[] { "Success" }, curve.Columns);
+            Assert.That(curve.GetCell(0, 0).Value, Is.EqualTo("1"));
+            Assert.That(curve.GetCell(0, 0).IsInherited, Is.True);
+            Assert.That(project.IsDirty, Is.False);
+        }
+
+        [Test]
+        [Category("RequiresMedia")]
+        public void Save_EditedInheritedMissionCurve_KeepsTheOtherPoints()
+        {
+            using ContentPackEditorProject project = CreateLegacyRulesProject();
+            ContentEditorNumericGrid curve = SabotageCurve(project);
+            project.SetField(curve.GetCell(0, 0), "7");
+
+            ContentPackEditorStorage.Save(project);
+
+            GameConfig config = ContentPackLoader.LoadGameConfig(
+                contentRoot,
+                project.PackRootPath,
+                project.Definition.GameConfigPath
+            );
+            Assert.That(config.ProbabilityTables.Mission.Sabotage[0], Is.EqualTo(7));
+            Assert.That(config.ProbabilityTables.Mission.Sabotage[20], Is.EqualTo(20));
+        }
+
+        [Test]
+        [Category("RequiresMedia")]
         public void Save_EditingLegacySparseRules_KeepsUneditedDefaultsUnauthored()
         {
             ContentPackEditorProject project = CreateLegacyRulesProject();
@@ -638,6 +671,22 @@ namespace Rebellion.Tests.ContentEditor.Integration
             Assert.IsTrue(project.Redo());
             Assert.IsNotNull(
                 XElement.Parse(RulesField(project).Document.Text).Element("DifficultyModifiers")
+            );
+        }
+
+        /// <summary>
+        /// Opens the same probability grid the sabotage rules tab uses.
+        /// </summary>
+        /// <param name="project">The working pack with its loaded rules.</param>
+        /// <returns>The editable sabotage success curve.</returns>
+        private static ContentEditorNumericGrid SabotageCurve(ContentPackEditorProject project)
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            ContentEditorTreeNode page = navigation.Find("missions/Sabotage");
+            return new ContentEditorNumericGrid(
+                page.Fields.Where(field => field.Record.Kind == "GameConfig").ToArray(),
+                page.MissionID
             );
         }
 

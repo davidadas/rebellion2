@@ -236,6 +236,31 @@ public sealed class ContentEditorArtworkEditTarget
     }
 
     /// <summary>
+    /// Moves a visible control while retaining its existing artwork bindings.
+    /// </summary>
+    /// <param name="placement">The control's editable position.</param>
+    /// <param name="onOpened">Opens the position fields when the control has no artwork fields.</param>
+    internal void BindControlPlacement(
+        ContentEditorArtworkPlacement placement,
+        Action<ContentPackEditorField> onOpened
+    )
+    {
+        if (Field == null)
+            Bind(
+                placement.XField,
+                placement.XField,
+                onOpened,
+                default,
+                default,
+                null,
+                new[] { placement }
+            );
+        else
+            placements = new[] { placement };
+        IsContentRegion = true;
+    }
+
+    /// <summary>
     /// Adds a selection outline to a non-interactive rectangle that follows a preview object.
     /// </summary>
     internal void BindSelection()

@@ -107,6 +107,15 @@ internal sealed class ContentEditorArtworkPreviewContent
         ContentEditorPresentation.GetNeutralTheme(project)?.GalaxyBackground;
 
     /// <summary>
+    /// Gets the artwork the gameplay mission window would show for this faction.
+    /// </summary>
+    /// <param name="key">The mission icon key.</param>
+    /// <param name="small">Whether to load the list icon.</param>
+    /// <returns>The resolved icon texture, when configured.</returns>
+    internal Texture2D GetMissionIconTexture(string key, bool small) =>
+        assets.GetTexture(theme.MissionIcons?.GetImagePath(key, small));
+
+    /// <summary>
     /// Gets the Finder tabs in the order used by the gameplay view.
     /// </summary>
     /// <param name="mode">The active Finder category.</param>

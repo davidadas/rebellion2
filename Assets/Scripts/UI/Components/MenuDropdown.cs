@@ -24,6 +24,11 @@ public sealed class MenuDropdown : TMP_Dropdown
     private int nextOptionIndex;
 
     /// <summary>
+    /// Determines which rows can be selected when the popup opens.
+    /// </summary>
+    public Predicate<int> CanSelectOption { get; set; }
+
+    /// <summary>
     /// Presents native text and optional image choices using the same selector and popup.
     /// </summary>
     /// <param name="choices">The choices and any thumbnails supplied by the owning view.</param>
@@ -133,7 +138,7 @@ public sealed class MenuDropdown : TMP_Dropdown
     }
 
     /// <summary>
-    /// Binds a deferred thumbnail to its native dropdown row.
+    /// Binds the option's availability and deferred thumbnail to its native dropdown row.
     /// </summary>
     /// <param name="itemTemplate">The shared row template.</param>
     /// <returns>The interactive row for the option.</returns>
@@ -141,7 +146,14 @@ public sealed class MenuDropdown : TMP_Dropdown
     {
         DropdownItem item = base.CreateItem(itemTemplate);
         int index = nextOptionIndex++;
-        if (index >= 0 && loadOptionImage != null && options[index].image == null)
+        if (index < 0)
+            return item;
+        if (CanSelectOption?.Invoke(index) == false)
+        {
+            item.toggle.interactable = false;
+            item.text?.canvasRenderer.SetAlpha(0.6f);
+        }
+        if (loadOptionImage != null && options[index].image == null)
             ApplyOptionImage(index, options[index], item, loadOptionImage(index));
         return item;
     }

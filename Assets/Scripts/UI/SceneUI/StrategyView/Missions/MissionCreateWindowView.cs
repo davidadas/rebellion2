@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using TMPro;
 using UnityEngine;
 using UnityEngine.Events;
@@ -53,6 +54,9 @@ public sealed class MissionCreateWindowView
     private Button[] tabButtons = Array.Empty<Button>();
 
     [Header("Actions")]
+    [SerializeField]
+    private RawImage closeButtonImage;
+
     [SerializeField]
     private Button infoButton;
 
@@ -167,6 +171,17 @@ public sealed class MissionCreateWindowView
         MissionCreateWindowRenderData.TabCount
     ];
     private RectInt targetPreviewSlotRect;
+    private readonly Dictionary<RectTransform, RectInt> layoutDefaults = new();
+
+    /// <summary>
+    /// Gets the source rectangles and graphics for the window's editable controls.
+    /// </summary>
+    public IReadOnlyDictionary<string, WindowLayoutRegion> LayoutRegions =>
+        GetControlLayouts(null)
+            .ToDictionary(
+                control => control.Member,
+                control => UILayout.GetLayoutRegion(control.Rect, transform)
+            );
 
     /// <summary>
     /// Occurs when a cancel request is raised.
@@ -305,6 +320,85 @@ public sealed class MissionCreateWindowView
             "Application/Strategy/UI/Windows/ui_strategyview_construction_ok_button_disabled"
         );
         VerifyContentReferences();
+    }
+
+    /// <summary>
+    /// Applies the faction's control positions and keeps the dropdown with its button.
+    /// </summary>
+    /// <param name="layout">The optional faction layout.</param>
+    public void ApplyLayout(MissionCreateWindowLayout layout)
+    {
+        foreach (var control in GetControlLayouts(layout))
+            UILayout.ApplySourceLayout(control.Rect, control.Area, layoutDefaults, transform);
+
+        RectInt dropdown = UILayout.ApplySourceLayout(dropdownRoot, null, layoutDefaults);
+        RectTransform button = dropdownButtonImage.rectTransform;
+        Vector2Int offset =
+            UILayout.GetSourceRect(button).position - layoutDefaults[button].position;
+        UILayout.SetSourcePosition(dropdownRoot, dropdown.x + offset.x, dropdown.y + offset.y);
+    }
+
+    /// <summary>
+    /// Pairs each named layout setting with the control used by the window.
+    /// </summary>
+    /// <param name="layout">The optional faction layout.</param>
+    /// <returns>The controls in window order and their configured bounds.</returns>
+    private IEnumerable<(
+        string Member,
+        RectTransform Rect,
+        SourceRectLayout Area
+    )> GetControlLayouts(MissionCreateWindowLayout layout)
+    {
+        yield return (
+            nameof(MissionCreateWindowLayout.CloseButtonArea),
+            closeButtonImage.rectTransform,
+            layout?.CloseButtonArea
+        );
+        yield return (
+            nameof(MissionCreateWindowLayout.MissionTabArea),
+            tabImages[0].rectTransform,
+            layout?.MissionTabArea
+        );
+        yield return (
+            nameof(MissionCreateWindowLayout.PersonnelTabArea),
+            tabImages[1].rectTransform,
+            layout?.PersonnelTabArea
+        );
+        yield return (
+            nameof(MissionCreateWindowLayout.InfoButtonArea),
+            (RectTransform)infoButton.transform,
+            layout?.InfoButtonArea
+        );
+        yield return (
+            nameof(MissionCreateWindowLayout.ConfirmButtonArea),
+            (RectTransform)okButton.transform,
+            layout?.ConfirmButtonArea
+        );
+        yield return (
+            nameof(MissionCreateWindowLayout.CancelButtonArea),
+            (RectTransform)cancelButton.transform,
+            layout?.CancelButtonArea
+        );
+        yield return (
+            nameof(MissionCreateWindowLayout.MissionDropdownButtonArea),
+            dropdownButtonImage.rectTransform,
+            layout?.MissionDropdownButtonArea
+        );
+        yield return (
+            nameof(MissionCreateWindowLayout.MissionOddsCheckboxArea),
+            (RectTransform)missionOddsCheckbox.transform,
+            layout?.MissionOddsCheckboxArea
+        );
+        yield return (
+            nameof(MissionCreateWindowLayout.MoveToDecoysButtonArea),
+            (RectTransform)moveRightButton.transform,
+            layout?.MoveToDecoysButtonArea
+        );
+        yield return (
+            nameof(MissionCreateWindowLayout.MoveToAgentsButtonArea),
+            (RectTransform)moveLeftButton.transform,
+            layout?.MoveToAgentsButtonArea
+        );
     }
 
     /// <summary>
@@ -968,6 +1062,8 @@ public sealed class MissionCreateWindowView
             "TabPressVisuals"
         );
         VerifyReferenceArray(tabButtons, MissionCreateWindowRenderData.TabCount, "TabButtons");
+        if (closeButtonImage == null)
+            throw new MissingReferenceException($"{name}/CloseButtonImage is missing.");
         if (infoButton == null)
             throw new MissingReferenceException($"{name}/InfoButton is missing.");
         if (okButton == null)
