@@ -20,8 +20,15 @@ namespace Rebellion.Tests.ContentEditor.UI
         [Test]
         public void RenderProject_ProjectContainsEvents_SelectsFirstOfficer()
         {
-            ContentPackEditorRecord firstOfficer = project
-                .GetCatalogs()
+            var catalogs = project.GetCatalogs();
+            Assert.That(
+                catalogs
+                    .SelectMany(catalog => catalog.Records)
+                    .Any(record => record.Kind == "GameEvent"),
+                Is.True,
+                "The fixture must contain a game event."
+            );
+            ContentPackEditorRecord firstOfficer = catalogs
                 .First(catalog => catalog.Name == "Officers")
                 .Records.First();
             TMP_Text recordName = view.GetComponentsInChildren<TMP_Text>()
