@@ -716,23 +716,17 @@ namespace Rebellion.Tactical
         /// </summary>
         /// <param name="unit">The moving member.</param>
         /// <param name="battleDepth">The deployment span used by retreat.</param>
-        /// <param name="recoveryCarrier">The carrier selected for recovery, if any.</param>
+        /// <param name="recoveryPosition">The assigned bay entrance in battlefield coordinates.</param>
         /// <returns>The requested displacement.</returns>
         public Vector3 GetMemberMovement(
             CombatUnit unit,
             float battleDepth,
-            CombatUnit recoveryCarrier
+            Vector3? recoveryPosition
         )
         {
             Vector3 movement;
-            if (ActiveOrder == TacticalCombatOrder.Recover && recoveryCarrier != null)
-                movement =
-                    new Vector3(
-                        recoveryCarrier.Position.X,
-                        recoveryCarrier.Position.Y
-                            - (recoveryCarrier.IsBattleStation ? 0 : recoveryCarrier.HalfHeight),
-                        recoveryCarrier.Position.Z
-                    ) - unit.Position;
+            if (ActiveOrder == TacticalCombatOrder.Recover && recoveryPosition is Vector3 entrance)
+                movement = entrance - unit.Position;
             else if (ActiveOrder == TacticalCombatOrder.Withdraw)
             {
                 float destinationZ = (float)((double)SideLane.Z * battleDepth * -0.5f);

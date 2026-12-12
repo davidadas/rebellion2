@@ -392,7 +392,10 @@ namespace Rebellion.Game.Combat
                 int first = layout.Count;
                 if (facings[arc] is { } mounts)
                     foreach (Hardpoint mount in mounts)
-                        if (!mount.UsesTimedFire)
+                        if (
+                            !mount.UsesTimedFire
+                            || mount.Banks.Exists(bank => bank is { UsesTimedFire: false })
+                        )
                             layout.Add(((TacticalWeaponArc)arc, mount));
 
                 // An empty facing still recovers from ion disruption.
@@ -543,20 +546,16 @@ namespace Rebellion.Game.Combat
                 {
                     (TacticalWeaponArc arc, int index) = GetHardpointLocation(timer.ComponentID);
                     Hardpoint mount = GetHardpointsFacing(arc)[index];
-                    if (!mount.UsesTimedFire)
-                        throw new InvalidDataException(
-                            $"Hardpoint '{timer.ComponentID}' on '{InstanceID}' has no independently timed weapons."
-                        );
                     WeaponBank bank = mount.Banks?.Find(candidate =>
                         candidate.BankID == timer.BankID
                     );
                     if (
                         string.IsNullOrWhiteSpace(timer.BankID)
-                        || bank == null
+                        || bank?.UsesTimedFire != true
                         || !identities.Add((timer.ComponentID, timer.BankID))
                     )
                         throw new InvalidDataException(
-                            $"Hardpoint '{timer.ComponentID}' on '{InstanceID}' has an empty, unknown, or repeated timer bank ID '{timer.BankID}'."
+                            $"Hardpoint '{timer.ComponentID}' on '{InstanceID}' has an invalid or repeated timed bank '{timer.BankID}'."
                         );
                     timer.Arc = arc;
                     timer.HardpointIndex = index;
@@ -574,11 +573,13 @@ namespace Rebellion.Game.Combat
                 for (int index = 0; index < hardpoints.Count; index++)
                 {
                     Hardpoint mount = hardpoints[index];
-                    if (!mount.UsesTimedFire || mount.Banks is not { } banks)
+                    if (mount.Banks is not { } banks)
                         continue;
 
                     foreach (WeaponBank bank in banks)
                     {
+                        if (bank?.UsesTimedFire != true)
+                            continue;
                         timers ??= new();
                         timers.Add(
                             new()
@@ -654,9 +655,27 @@ namespace Rebellion.Game.Combat
         {
             Hardpoint mount = GetBatteryMount(battery);
             return (float)(
-                AddMountStrength(mount, HardpointWeaponType.LaserCannon, 0, operationalOnly: false)
-                + AddMountStrength(mount, HardpointWeaponType.IonCannon, 0, operationalOnly: false)
-                + AddMountStrength(mount, HardpointWeaponType.Turbolaser, 0, operationalOnly: false)
+                AddMountStrength(
+                    mount,
+                    HardpointWeaponType.LaserCannon,
+                    0,
+                    batteryOnly: true,
+                    operationalOnly: false
+                )
+                + AddMountStrength(
+                    mount,
+                    HardpointWeaponType.IonCannon,
+                    0,
+                    batteryOnly: true,
+                    operationalOnly: false
+                )
+                + AddMountStrength(
+                    mount,
+                    HardpointWeaponType.Turbolaser,
+                    0,
+                    batteryOnly: true,
+                    operationalOnly: false
+                )
             );
         }
 
@@ -681,7 +700,7 @@ namespace Rebellion.Game.Combat
         /// <param name="type">The weapon type to include.</param>
         /// <returns>The matching volley damage.</returns>
         internal double GetBatteryWeaponStrength(int battery, HardpointWeaponType type) =>
-            AddMountStrength(GetBatteryMount(battery), type, 0);
+            AddMountStrength(GetBatteryMount(battery), type, 0, batteryOnly: true);
 
         /// <summary>
         /// Gets the longest range of one weapon type on the hardpoint.
@@ -690,7 +709,9 @@ namespace Rebellion.Game.Combat
         /// <param name="type">The weapon type to include.</param>
         /// <returns>The maximum range, or zero for an absent weapon.</returns>
         internal float GetBatteryWeaponRange(int battery, HardpointWeaponType type) =>
-            (float)MaxMountRange(GetBatteryMount(battery), type, null).GetValueOrDefault();
+            (float)
+                MaxMountRange(GetBatteryMount(battery), type, null, batteryOnly: true)
+                    .GetValueOrDefault();
 
         /// <summary>
         /// Reads the combined rating for a weapon in one battery arc.
@@ -746,11 +767,7 @@ namespace Rebellion.Game.Combat
             double strength = 0;
             IReadOnlyList<Hardpoint> mounts = GetHardpointsFacing(arc);
             for (int index = 0; index < mounts.Count; index++)
-            {
-                Hardpoint mount = mounts[index];
-                if (!batteryOnly || !mount.UsesTimedFire)
-                    strength = AddMountStrength(mount, type, strength);
-            }
+                strength = AddMountStrength(mounts[index], type, strength, batteryOnly);
             return strength;
         }
 
@@ -760,18 +777,20 @@ namespace Rebellion.Game.Combat
         /// <param name="mount">The hardpoint to inspect.</param>
         /// <param name="type">The weapon type to include.</param>
         /// <param name="strength">The damage already counted for this direction.</param>
+        /// <param name="batteryOnly">Whether to skip independently timed banks.</param>
         /// <param name="operationalOnly">Whether to skip a disabled mount.</param>
         /// <returns>The total damage before applying combat modifiers.</returns>
         private static double AddMountStrength(
             Hardpoint mount,
             HardpointWeaponType type,
             double strength,
+            bool batteryOnly = false,
             bool operationalOnly = true
         )
         {
             if (mount is { Banks: { } banks } && (!operationalOnly || mount.IsOperational))
                 foreach (WeaponBank bank in banks)
-                    if (bank?.WeaponType == type)
+                    if (bank?.WeaponType == type && (!batteryOnly || !bank.UsesTimedFire))
                         strength += bank.VolleyDamage;
             return strength;
         }
@@ -792,11 +811,7 @@ namespace Rebellion.Game.Combat
             double? range = null;
             IReadOnlyList<Hardpoint> mounts = GetHardpointsFacing(arc);
             for (int index = 0; index < mounts.Count; index++)
-            {
-                Hardpoint mount = mounts[index];
-                if (!batteryOnly || !mount.UsesTimedFire)
-                    range = MaxMountRange(mount, type, range);
-            }
+                range = MaxMountRange(mounts[index], type, range, batteryOnly);
             return (float)range.GetValueOrDefault();
         }
 
@@ -806,16 +821,18 @@ namespace Rebellion.Game.Combat
         /// <param name="mount">The hardpoint to inspect.</param>
         /// <param name="type">The weapon type to include.</param>
         /// <param name="range">The maximum range already measured for this direction.</param>
+        /// <param name="batteryOnly">Whether to skip independently timed banks.</param>
         /// <returns>The maximum range, or null when the weapon is absent.</returns>
         private static double? MaxMountRange(
             Hardpoint mount,
             HardpointWeaponType type,
-            double? range
+            double? range,
+            bool batteryOnly = false
         )
         {
             if (mount is { IsOperational: true, Banks: { } banks })
                 foreach (WeaponBank bank in banks)
-                    if (bank?.WeaponType == type)
+                    if (bank?.WeaponType == type && (!batteryOnly || !bank.UsesTimedFire))
                         range = range.HasValue ? Math.Max(range.Value, bank.Range) : bank.Range;
             return range;
         }

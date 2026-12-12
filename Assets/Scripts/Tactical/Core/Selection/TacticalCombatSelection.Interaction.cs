@@ -176,8 +176,7 @@ namespace Rebellion.Tactical
                 int category = FindOrderCategory();
                 if (category >= 0)
                 {
-                    if (_members.Any(member => member.Index == (unit.Index != 0 ? 1 : 0)))
-                        _members.Remove(unit);
+                    _members.Remove(unit);
                     AddObject(_targets, unit);
                     if (_members.Count != 0)
                     {

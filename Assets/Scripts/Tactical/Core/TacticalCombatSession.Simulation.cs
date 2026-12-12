@@ -307,7 +307,7 @@ namespace Rebellion.Tactical
                     _motion.Advance(
                         unit,
                         group,
-                        GetRecoveryCarrier(unit)?.Unit,
+                        GetRecoveryPosition(unit),
                         BattleDepth,
                         _spatial,
                         elapsedMilliseconds
@@ -525,14 +525,14 @@ namespace Rebellion.Tactical
         }
 
         /// <summary>
-        /// Gets the live carrier assigned by an applied recovery command.
+        /// Gets the assigned bay's entrance from the carrier's current pose.
         /// </summary>
         /// <param name="fighter">The approaching fighter squadron.</param>
-        /// <returns>The assigned carrier, or null before assignment.</returns>
-        private TacticalCombatCarrier GetRecoveryCarrier(CombatUnit fighter) =>
+        /// <returns>The assigned bay entrance, or null before assignment.</returns>
+        private Vector3? GetRecoveryPosition(CombatUnit fighter) =>
             _recoveries.TryGetValue(fighter, out TacticalCombatCarrier.Recovery recovery)
             && recovery.IsAssigned
-                ? recovery.Carrier
+                ? recovery.ApproachPosition
                 : null;
 
         /// <summary>
@@ -577,12 +577,7 @@ namespace Rebellion.Tactical
                         _groupsByID.TryGetValue(command.Group.ID, out TacticalCombatGroup deleted)
                         && ReferenceEquals(deleted, command.Group)
                     )
-                    {
-                        if (deleted.Members.Count == 0)
-                            DeregisterGroup(deleted);
-                        while (deleted.Members.Count != 0)
-                            RemoveAppliedMember(deleted, deleted.Members[0]);
-                    }
+                        DeregisterGroup(deleted);
                     break;
                 case CommandKind.CreateGroup:
                 case CommandKind.AddGroupMember:
@@ -593,7 +588,10 @@ namespace Rebellion.Tactical
                     )
                     {
                         if (command.Kind == CommandKind.RemoveGroupMember)
+                        {
                             RemoveAppliedMember(owner, source);
+                            DeregisterEmptyGroup(owner);
+                        }
                         else
                         {
                             owner.AddMember(source);
