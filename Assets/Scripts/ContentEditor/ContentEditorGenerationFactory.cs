@@ -35,6 +35,7 @@ internal static class ContentEditorGenerationFactory
                 PlanetTypeID = null,
                 VisibleToFactionIDs = null,
             },
+            nameof(StartingIntelligenceProfile) => new StartingIntelligenceProfile(),
             nameof(FactionBucketConfig) => new FactionBucketConfig
             {
                 FactionID = string.Empty,
