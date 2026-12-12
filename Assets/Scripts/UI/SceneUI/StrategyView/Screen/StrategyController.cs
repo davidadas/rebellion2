@@ -4230,18 +4230,17 @@ public sealed class StrategyController
     }
 
     /// <summary>
-    /// Checks whether the player opted in and the pending battle supports manual command.
+    /// Checks whether the pending battle supports manual command.
     /// </summary>
     /// <returns>Whether the current participant can request manual combat.</returns>
     private bool CanTakeTacticalCommand()
     {
         if (
-            !IsGameplayOptionEnabled(UserGameplayOption.EnableTacticalCombat)
-            || tacticalCoordinator?.IsMultiplayerGame == true
-                && (
-                    !tacticalCoordinator.IsSynchronized
-                    || tacticalCoordinator.ActiveTacticalCombatDriver?.CompletionReady == false
-                )
+            tacticalCoordinator?.IsMultiplayerGame == true
+            && (
+                !tacticalCoordinator.IsSynchronized
+                || tacticalCoordinator.ActiveTacticalCombatDriver?.CompletionReady == false
+            )
         )
             return false;
 
