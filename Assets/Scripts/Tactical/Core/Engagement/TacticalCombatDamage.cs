@@ -234,6 +234,7 @@ namespace Rebellion.Tactical
             float seconds = elapsedMilliseconds * 0.001f;
             if (unit.IsFighter)
             {
+                // The original fighter update scales the previous cap each time.
                 double limit = (double)unit.Hull * unit.ShieldLimit / unit.MaximumHull;
                 unit.ShieldLimit = (float)limit;
                 unit.Shields = (float)(limit > unit.Shields ? unit.Shields : limit);

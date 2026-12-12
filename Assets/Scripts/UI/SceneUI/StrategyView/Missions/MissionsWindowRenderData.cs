@@ -66,6 +66,8 @@ public sealed class MissionsWindowRenderData
 
     public Texture TargetTexture { get; }
 
+    public bool TargetIsPlanet { get; }
+
     public IReadOnlyList<MissionListRowRenderData> Missions { get; }
 
     public IReadOnlyList<MissionsWindowTabRenderData> Tabs { get; }
@@ -87,6 +89,7 @@ public sealed class MissionsWindowRenderData
     /// <param name="missions">The ordered mission rows.</param>
     /// <param name="tabs">The ordered participant tabs.</param>
     /// <param name="participants">The ordered participant rows.</param>
+    /// <param name="targetIsPlanet">Whether the selected target uses planet artwork.</param>
     public MissionsWindowRenderData(
         int x,
         int y,
@@ -99,7 +102,8 @@ public sealed class MissionsWindowRenderData
         Texture targetTexture,
         IReadOnlyList<MissionListRowRenderData> missions,
         IReadOnlyList<MissionsWindowTabRenderData> tabs,
-        IReadOnlyList<MissionParticipantRowRenderData> participants
+        IReadOnlyList<MissionParticipantRowRenderData> participants,
+        bool targetIsPlanet = false
     )
     {
         X = x;
@@ -111,6 +115,7 @@ public sealed class MissionsWindowRenderData
         HasSelectedMission = hasSelectedMission;
         TargetName = targetName ?? string.Empty;
         TargetTexture = targetTexture;
+        TargetIsPlanet = targetIsPlanet;
         Missions = Copy(missions, nameof(missions));
         Tabs = Copy(tabs, nameof(tabs));
         Participants = Copy(participants, nameof(participants));

@@ -5222,6 +5222,45 @@ namespace Rebellion.Tests.Gameplay
             );
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void CompleteTacticalCombat_UnchangedComponentHealth_PreservesTheInitialCondition(
+            bool alreadyDamaged
+        )
+        {
+            (_, SpaceCombatCommands commands, CapitalShip attacker) = CreateTacticalEncounter();
+            attacker.Components.Items.Add(new DockingPort { Health = 10 });
+            attacker.Components.Items.Add(new GravityWellGenerator { Health = 10 });
+            attacker.DamageControl = 0;
+            TacticalTestData.DamageComponents(attacker, TacticalShipSystem.Weapons, 0);
+            Hardpoint weapon = attacker.GetHardpoints().First();
+            weapon.Health = 10;
+            weapon.CurrentHealth = alreadyDamaged ? 8 : null;
+            TacticalCombatSession battle = commands.BeginTacticalCombat();
+            battle.Units.Single(unit => unit.Side != battle.PlayerSide).Status =
+                CombatUnitStatus.Destroyed;
+            for (int frame = 0; frame < 6000 && !battle.IsComplete; frame++)
+                battle.Advance(50);
+            Assert.IsTrue(battle.IsComplete);
+
+            SpaceCombatResult result = commands
+                .CompleteTacticalCombat(battle)
+                .OfType<SpaceCombatResult>()
+                .Single();
+
+            Assert.IsNull(
+                result.ShipDamage.Single(damage => damage.Ship == attacker).ComponentDamage
+            );
+            Assert.AreEqual(
+                alreadyDamaged,
+                result
+                    .AttackingUnits.Concat(result.DefendingUnits)
+                    .Single(unit => unit.Unit.InstanceID == attacker.InstanceID)
+                    .Damaged
+            );
+            Assert.AreEqual(alreadyDamaged ? 8 : (double?)null, weapon.CurrentHealth);
+        }
+
         [Test]
         public void CompleteTacticalCombat_DisabledHardpoint_PersistsHealthForCampaignRepair()
         {

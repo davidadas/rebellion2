@@ -227,6 +227,7 @@ namespace Rebellion.Tests.Game.Combat
                         {
                             BankID = firstBankID,
                             WeaponType = HardpointWeaponType.LaserCannon,
+                            Projectile = new() { Damage = 6 },
                             RandomCooldownSeconds = firstBankHasCooldown
                                 ? new CooldownRange { Min = 2, Max = 3 }
                                 : null,
@@ -242,15 +243,20 @@ namespace Rebellion.Tests.Game.Combat
             );
             CombatUnit combatant = CombatUnit.Create(ship);
             var timers = combatant.GetWeaponTimers();
-            Assert.AreEqual(2, timers.Count);
-            timers[0].ReadyAtMilliseconds = 123.25;
-            timers[0].FiringBurst = true;
-            timers[1].ReadyAtMilliseconds = 487.5;
+            Assert.AreEqual(firstBankHasCooldown ? 2 : 1, timers.Count);
+            if (firstBankHasCooldown)
+            {
+                timers[0].ReadyAtMilliseconds = 123.25;
+                timers[0].FiringBurst = true;
+            }
+            else
+                combatant.SetBatteryCharge(0, 4, ready: false);
+            timers.Single(timer => timer.BankID == "ion").ReadyAtMilliseconds = 487.5;
 
             XElement xml = XElement.Parse(SerializationHelper.Serialize(combatant));
             XElement[] savedTimers = xml.Element("WeaponTimers").Elements().ToArray();
             CollectionAssert.AreEqual(
-                new[] { expectedBankID, "ion" },
+                firstBankHasCooldown ? new[] { expectedBankID, "ion" } : new[] { "ion" },
                 savedTimers.Select(timer => (string)timer.Attribute("BankID"))
             );
             Assert.That(
@@ -264,9 +270,19 @@ namespace Rebellion.Tests.Game.Combat
             CombatUnit loaded = SerializationHelper.Deserialize<CombatUnit>(xml.ToString());
             var loadedTimers = loaded.GetWeaponTimers().ToDictionary(timer => timer.BankID);
             Hardpoint mount = ((CapitalShip)loaded.Unit).GetHardpoints().Single();
-            Assert.AreSame(mount.Banks[1], loadedTimers[expectedBankID].Bank);
-            Assert.AreEqual(123.25, loadedTimers[expectedBankID].ReadyAtMilliseconds);
-            Assert.IsTrue(loadedTimers[expectedBankID].FiringBurst);
+            Assert.AreEqual(expectedBankID, mount.Banks[1].BankID);
+            if (firstBankHasCooldown)
+            {
+                Assert.AreSame(mount.Banks[1], loadedTimers[expectedBankID].Bank);
+                Assert.AreEqual(123.25, loadedTimers[expectedBankID].ReadyAtMilliseconds);
+                Assert.IsTrue(loadedTimers[expectedBankID].FiringBurst);
+            }
+            else
+            {
+                Assert.IsFalse(loadedTimers.ContainsKey(expectedBankID));
+                Assert.AreEqual(6, loaded.GetBatteryCapacity(0));
+                Assert.AreEqual(4, loaded.GetBatteryCharge(0));
+            }
             Assert.AreSame(mount.Banks[0], loadedTimers["ion"].Bank);
             Assert.AreEqual(487.5, loadedTimers["ion"].ReadyAtMilliseconds);
             Assert.IsFalse(loadedTimers["ion"].FiringBurst);

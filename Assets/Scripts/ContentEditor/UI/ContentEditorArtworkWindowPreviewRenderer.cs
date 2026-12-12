@@ -456,7 +456,8 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                             null,
                             officer.SmallTexture
                         ))
-                        .ToArray()
+                        .ToArray(),
+                    targetIsPlanet: targetPlanet != null
                 )
             );
             return;

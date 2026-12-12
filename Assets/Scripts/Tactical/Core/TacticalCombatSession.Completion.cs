@@ -131,7 +131,10 @@ namespace Rebellion.Tactical
                 if (unit.Unit is CapitalShip ship)
                 {
                     ComponentDamageResult[] components = ship.GetInstalledComponents()
-                        .Where(part => part.Health > 0 || part.CurrentHealth.HasValue)
+                        .Where(part =>
+                            !string.IsNullOrWhiteSpace(part.ComponentID)
+                            && (part.Health > 0 || part.CurrentHealth.HasValue)
+                        )
                         .Select(part => new ComponentDamageResult
                         {
                             ComponentID = part.ComponentID,
@@ -289,7 +292,7 @@ namespace Rebellion.Tactical
                                     or CombatUnitStatus.AwaitingWithdrawal
                                     or CombatUnitStatus.Withdrawn
                         )
-                        && _carriers[carrier.InstanceID].AttachSurvivor(fighter)
+                        && TryAssignSurvivor(fighter, _carriers[carrier.InstanceID])
                     )
                     {
                         attached = true;
@@ -302,8 +305,32 @@ namespace Rebellion.Tactical
                     && BattleStation != null
                     && (BattleStation.IsOperational || BattleStation.HasDeparted)
                 )
-                    _carriers[BattleStation.Unit.InstanceID].AttachSurvivor(fighter);
+                    TryAssignSurvivor(fighter, _carriers[BattleStation.Unit.InstanceID]);
             }
+        }
+
+        /// <summary>
+        /// Commits a survivor's new berth and releases any prior carrier or reservation.
+        /// </summary>
+        /// <param name="fighter">The surviving squadron.</param>
+        /// <param name="carrier">The carrier being considered for the survivor.</param>
+        /// <returns>Whether the new carrier admitted the squadron.</returns>
+        private bool TryAssignSurvivor(CombatUnit fighter, TacticalCombatCarrier carrier)
+        {
+            string previousCarrierID = fighter.CarrierID;
+            if (!carrier.AttachSurvivor(fighter))
+                return false;
+
+            if (_recoveries.Remove(fighter, out var recovery) && recovery.Carrier != carrier)
+                recovery.Carrier.Detach(fighter);
+            if (
+                previousCarrierID != null
+                && previousCarrierID != carrier.Unit.InstanceID
+                && _carriers.TryGetValue(previousCarrierID, out var previous)
+                && previous != recovery?.Carrier
+            )
+                previous.Detach(fighter);
+            return true;
         }
 
         /// <summary>

@@ -51,6 +51,9 @@ public sealed class BattleAlertWindowView : MonoBehaviour
     private TextMeshProUGUI resultFleetTitleTextField;
 
     [SerializeField]
+    private ScrollAreaView resultSummaryScrollArea;
+
+    [SerializeField]
     private TextMeshProUGUI resultSummaryTextField;
 
     [SerializeField]
@@ -660,6 +663,7 @@ public sealed class BattleAlertWindowView : MonoBehaviour
     {
         BattleAlertResultRenderData result = data.Result;
         HidePendingPresentation();
+        resultSummaryScrollArea.gameObject.SetActive(result.Panel == BattleResultPanel.Summary);
         HideButtons(commandButtonImages, commandButtonPressVisuals, commandButtons);
         RenderButton(
             resultCloseButtonImage,
@@ -698,6 +702,14 @@ public sealed class BattleAlertWindowView : MonoBehaviour
         resultDirectPromptTextField.gameObject.SetActive(false);
         RenderResultTitle(titleColor, result);
         UILayout.SetTextContent(resultSummaryTextField, result.Summary, titleColor);
+        RectTransform summaryRect = resultSummaryTextField.rectTransform;
+        float textHeight = resultSummaryTextField
+            .GetPreferredValues(result.Summary, summaryRect.rect.width, 0f)
+            .y;
+        float contentHeight = Mathf.Ceil(textHeight) + 2f;
+        summaryRect.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, contentHeight);
+        resultSummaryScrollArea.SetContentHeight(contentHeight, 20f, resetRowsScroll);
+        resetRowsScroll = false;
     }
 
     /// <summary>
@@ -1137,6 +1149,7 @@ public sealed class BattleAlertWindowView : MonoBehaviour
     {
         resultPlanetaryTitleTextField.gameObject.SetActive(false);
         resultFleetTitleTextField.gameObject.SetActive(false);
+        resultSummaryScrollArea.gameObject.SetActive(false);
         resultSummaryTextField.gameObject.SetActive(false);
         resultDirectPromptTextField.gameObject.SetActive(false);
         HideResultDetailLabels();
@@ -1255,7 +1268,11 @@ public sealed class BattleAlertWindowView : MonoBehaviour
             return false;
 
         return previous.Result?.Panel != next.Result?.Panel
-            || previous.Result?.Category != next.Result?.Category;
+            || previous.Result?.Category != next.Result?.Category
+            || (
+                next.Result?.Panel == BattleResultPanel.Summary
+                && previous.Result?.Summary != next.Result.Summary
+            );
     }
 
     /// <summary>
@@ -1272,6 +1289,7 @@ public sealed class BattleAlertWindowView : MonoBehaviour
         RequireReference(rowTemplate, nameof(rowTemplate));
         RequireReference(resultPlanetaryTitleTextField, nameof(resultPlanetaryTitleTextField));
         RequireReference(resultFleetTitleTextField, nameof(resultFleetTitleTextField));
+        RequireReference(resultSummaryScrollArea, nameof(resultSummaryScrollArea));
         RequireReference(resultSummaryTextField, nameof(resultSummaryTextField));
         RequireReference(resultDirectPromptTextField, nameof(resultDirectPromptTextField));
         RequireReference(

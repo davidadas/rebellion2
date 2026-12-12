@@ -820,6 +820,20 @@ namespace Rebellion.Tests.Tactical
         }
 
         [Test]
+        public void AdvanceSystems_FighterAtHalfStrength_ScalesThePreviousShieldCap()
+        {
+            CombatUnit fighter = CreateUnitWithPools(true, 96, 48, 48, 0, 1, 0, 0, 0, 1, 0);
+            SequenceRandom random = new();
+
+            foreach (float expected in new[] { 24f, 12f, 6f })
+            {
+                _damage.AdvanceSystems(fighter, 1000, random);
+                Assert.AreEqual(expected, fighter.ShieldLimit);
+                Assert.AreEqual(expected, fighter.Shields);
+            }
+        }
+
+        [Test]
         public void Advance_UnorderedRepairRating_DoesNotConsumeRandomDraw()
         {
             CombatUnit systems = CreateUnitWithPools(

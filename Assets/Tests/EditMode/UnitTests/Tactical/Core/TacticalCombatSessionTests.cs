@@ -289,6 +289,58 @@ namespace Rebellion.Tests.Tactical
         }
 
         [Test]
+        public void Advance_MixedMount_ChargesAndSchedulesBanksIndependently()
+        {
+            CapitalShip source = CreateShip("a", 1000, 0);
+            CapitalShip target = CreateShip("b", 1000, 0);
+            source.SublightSpeed = target.SublightSpeed = 0;
+            source.WeaponRecharge = 0;
+            source.Components.Hardpoints.Clear();
+            source.Components.Hardpoints.Add(
+                new Hardpoint
+                {
+                    Banks = new()
+                    {
+                        new()
+                        {
+                            BankID = "timed",
+                            WeaponType = HardpointWeaponType.Turbolaser,
+                            Range = 100,
+                            MinCooldownSeconds = 1,
+                            Projectile = new()
+                            {
+                                Damage = 2,
+                                DeliveryMode = WeaponDeliveryMode.Hitscan,
+                            },
+                        },
+                        new()
+                        {
+                            BankID = "charged",
+                            WeaponType = HardpointWeaponType.Turbolaser,
+                            Range = 100,
+                            Projectile = new() { Damage = 8 },
+                        },
+                    },
+                }
+            );
+            TacticalCombatSession session = CreateSession(source, target);
+            CombatUnit shooter = session.GetUnit("a");
+            List<TacticalCombatShot> shots = new();
+            session.ShotFired += shots.Add;
+
+            Assert.AreEqual("timed", shooter.GetWeaponTimers().Single().Bank.BankID);
+            Assert.AreEqual(8, shooter.GetBatteryCapacity(TacticalWeaponArc.Forward));
+            AdvanceSeconds(session, 12);
+
+            Assert.AreEqual(1, shots.Count(shot => shot.BankID == "charged" && !shot.IsTimedFire));
+            Assert.That(
+                shots.Count(shot => shot.BankID == "timed" && shot.IsTimedFire),
+                Is.GreaterThan(1)
+            );
+            Assert.AreEqual(0, shooter.GetBatteryCharge(TacticalWeaponArc.Forward));
+        }
+
+        [Test]
         public void Advance_PoweredHardpointsSharingAFacing_DischargeIndependently()
         {
             CapitalShip source = CreateShip("a", 1000, 0);
@@ -1847,6 +1899,42 @@ namespace Rebellion.Tests.Tactical
         }
 
         [Test]
+        public void AddGroupMember_AfterRemovingLastAppliedMember_PreservesIncomingMember()
+        {
+            TacticalCombatSession session = CreateMembershipSession();
+            CombatUnit first = session.GetUnit("first");
+            CombatUnit second = session.GetUnit("second");
+            TacticalCombatGroup destination = session.GetGroup(first);
+            session.RemoveGroupMember(destination, first);
+            session.AddGroupMember(destination, second);
+
+            AdvanceSeconds(session, 8);
+
+            Assert.IsNull(session.GetGroup(first));
+            Assert.AreSame(destination, session.GetGroup(second));
+            Assert.AreSame(destination, session.GetRequestedGroup(second));
+            CollectionAssert.AreEqual(new[] { second }, destination.Members);
+        }
+
+        [Test]
+        public void DeleteGroup_WithRequestedIncomingMember_ReleasesBothRosters()
+        {
+            TacticalCombatSession session = CreateMembershipSession();
+            CombatUnit first = session.GetUnit("first");
+            CombatUnit second = session.GetUnit("second");
+            TacticalCombatGroup destination = session.GetGroup(first);
+            session.RemoveGroupMember(destination, first);
+            session.AddGroupMember(destination, second);
+            session.DeleteGroup(destination);
+
+            AdvanceSeconds(session, 8);
+
+            CollectionAssert.DoesNotContain(session.Groups, destination);
+            Assert.IsNull(session.GetGroup(second));
+            Assert.IsNull(session.GetRequestedGroup(second));
+        }
+
+        [Test]
         public void CaptureResult_UnfinishedEncounter_RejectsPrematureCommit()
         {
             TacticalCombatSession session = CreateSession(
@@ -3030,6 +3118,25 @@ namespace Rebellion.Tests.Tactical
         }
 
         [Test]
+        public void Advance_RecoveryAssignedToOffsetBay_LandsAtItsEntrance()
+        {
+            TacticalCombatSession session = CreateLiveRecoverySession();
+            CombatUnit carrier = session.GetUnit("carrier");
+            CombatUnit fighter = session.GetUnit("fighter");
+            ((CapitalShip)carrier.Unit)
+                .Components.Items.OfType<StarfighterBay>()
+                .Single()
+                .Position = new Vector3(12, -carrier.HalfHeight, 5);
+            session.SetOrder(session.GetGroup(fighter), TacticalCombatOrder.Recover);
+
+            AdvanceSeconds(session, 60);
+
+            Assert.AreEqual(CombatUnitStatus.Recovered, fighter.Status);
+            Assert.AreEqual(carrier.InstanceID, fighter.CarrierID);
+            Assert.That(Vector3.Distance(fighter.Position, carrier.Position), Is.GreaterThan(8));
+        }
+
+        [Test]
         public void Advance_RecoveryLinkedStation_RetainsOriginalCarrierPreference()
         {
             TacticalCombatSession session = CreateLiveRecoverySession(preferredStation: true);
@@ -3083,13 +3190,14 @@ namespace Rebellion.Tests.Tactical
         }
 
         [Test]
-        public void Advance_TerminalAssignmentUnsortedCarriers_UsesRegistrationOrder()
+        public void Advance_TerminalAssignmentUnsortedCarriers_ReleasesTheMovedFightersBerth()
         {
             TacticalCombatSession session = CreateSurvivorAssignmentSession(secondCarrier: true);
 
             AdvanceSeconds(session, 10);
 
             Assert.AreEqual("second-carrier", session.GetUnit("fighter").CarrierID);
+            Assert.AreEqual("carrier", session.GetUnit("free-fighter").CarrierID);
         }
 
         [Test]
@@ -3827,7 +3935,7 @@ namespace Rebellion.Tests.Tactical
         /// </summary>
         /// <param name="carrierCapacity">The ordinary carrier's configured berth count.</param>
         /// <param name="fighterFaction">The fighter side's explicit faction index.</param>
-        /// <param name="secondCarrier">Whether a lower-index ordinary carrier follows the first in input order.</param>
+        /// <param name="secondCarrier">Whether to add an earlier carrier and two survivors competing for berths.</param>
         /// <returns>The unadvanced encounter with the opposing force already destroyed.</returns>
         private static TacticalCombatSession CreateSurvivorAssignmentSession(
             int carrierCapacity = 1,
@@ -3870,10 +3978,24 @@ namespace Rebellion.Tests.Tactical
             List<CombatUnit> units = new() { station, carrier, fighter, enemy };
             if (secondCarrier)
             {
+                fighter.Status = CombatUnitStatus.Docked;
+                fighter.CarrierID = carrier.InstanceID;
                 CapitalShip secondSource = CreateShip("second-carrier", 100, 0);
                 secondSource.StarfighterCapacity = 1;
                 units.Add(
                     TacticalCombatDeployment.CreateUnit(secondSource, CombatSide.Defender, 1000001)
+                );
+                units.Add(
+                    TacticalCombatDeployment.CreateUnit(
+                        new Starfighter
+                        {
+                            InstanceID = "free-fighter",
+                            MaxSquadronSize = 12,
+                            CurrentSquadronSize = 12,
+                        },
+                        CombatSide.Defender,
+                        1000004
+                    )
                 );
             }
             TacticalCombatSession session = new(

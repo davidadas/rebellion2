@@ -138,8 +138,7 @@ namespace Rebellion.Gameplay
                 || decision == null
                 || factionID != decision.AttackerOwnerInstanceID
                     && factionID != decision.DefenderOwnerInstanceID
-                || _tacticalFactory == null
-                || !_tacticalFactory.TryPrepare(decision, out var roster)
+                || !TryGetPendingTacticalRoster(out var roster)
             )
                 return false;
             try

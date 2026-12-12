@@ -334,6 +334,7 @@ namespace Rebellion.Tactical
 
             public TacticalCombatCarrier Carrier { get; }
             internal string BayID => _bay.Definition.ComponentID;
+            internal Vector3 ApproachPosition => Carrier.GetBayPosition(_bay);
             public bool IsAssigned => Phase != ActiveBattle.RecoveryPhase.Reserved;
 
             /// <summary>
@@ -369,7 +370,7 @@ namespace Rebellion.Tactical
 
                 float distance = TacticalCombatGeometry.GetRecoveryDistance(
                     _fighter.Position,
-                    Carrier.GetBayPosition(_bay)
+                    ApproachPosition
                 );
                 // The original also admits a landing when the distance is NaN.
                 if (distance >= 2)

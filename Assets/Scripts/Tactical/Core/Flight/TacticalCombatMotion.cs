@@ -198,14 +198,14 @@ namespace Rebellion.Tactical
         /// </summary>
         /// <param name="unit">The moving unit.</param>
         /// <param name="group">The unit's active group.</param>
-        /// <param name="recoveryCarrier">The selected recovery carrier, when recovering.</param>
+        /// <param name="recoveryPosition">The assigned bay entrance, when recovering.</param>
         /// <param name="battleDepth">The battle deployment span.</param>
         /// <param name="spatialIndex">The battle's spatial indexes.</param>
         /// <param name="elapsedMilliseconds">The continuous movement interval.</param>
         public void Advance(
             CombatUnit unit,
             TacticalCombatGroup group,
-            CombatUnit recoveryCarrier,
+            Vector3? recoveryPosition,
             float battleDepth,
             TacticalCombatSpatialIndex spatialIndex,
             float elapsedMilliseconds
@@ -217,7 +217,7 @@ namespace Rebellion.Tactical
                 AdvanceFighter(
                     unit,
                     group,
-                    recoveryCarrier,
+                    recoveryPosition,
                     battleDepth,
                     spatialIndex,
                     elapsedMilliseconds
@@ -226,7 +226,7 @@ namespace Rebellion.Tactical
                 AdvanceCapitalShip(
                     unit,
                     group,
-                    recoveryCarrier,
+                    recoveryPosition,
                     battleDepth,
                     spatialIndex,
                     elapsedMilliseconds
@@ -259,14 +259,14 @@ namespace Rebellion.Tactical
         /// </summary>
         /// <param name="unit">The moving capital ship.</param>
         /// <param name="group">The active group.</param>
-        /// <param name="carrier">The selected recovery carrier.</param>
+        /// <param name="recoveryPosition">The assigned bay entrance, when recovering.</param>
         /// <param name="depth">The deployment span.</param>
         /// <param name="index">The battle spatial index.</param>
         /// <param name="elapsed">The movement interval in milliseconds.</param>
         private void AdvanceCapitalShip(
             CombatUnit unit,
             TacticalCombatGroup group,
-            CombatUnit carrier,
+            Vector3? recoveryPosition,
             float depth,
             TacticalCombatSpatialIndex index,
             float elapsed
@@ -276,13 +276,13 @@ namespace Rebellion.Tactical
             float speed = GetSpeed(unit);
             if (speed == 0 || float.IsNaN(speed))
                 return;
-            Vector3 desired = group.GetMemberMovement(unit, depth, carrier);
+            Vector3 desired = group.GetMemberMovement(unit, depth, recoveryPosition);
             speed = Math.Min(speed, group.Formation.MovementSpeed);
             _neighbors.Clear();
             if (desired != Vector3.Zero)
                 index.QueryCollision(unit, (float)((double)speed * elapsed * 0.001f), _neighbors);
             ResolveVerticalBounds(unit);
-            desired = group.GetMemberMovement(unit, depth, carrier);
+            desired = group.GetMemberMovement(unit, depth, recoveryPosition);
             float verticalSpeed = (float)((double)speed * 0.4f);
             float verticalStep = (float)((double)verticalSpeed * elapsed * 0.001f);
             float originalY = unit.Position.Y;
@@ -334,7 +334,7 @@ namespace Rebellion.Tactical
                     position.Z += desired.Z;
                     unit.Position = position;
                     horizontal = true;
-                    group.GetMemberMovement(unit, depth, carrier);
+                    group.GetMemberMovement(unit, depth, recoveryPosition);
                 }
             }
             unit.DesiredHeading = group.GetMemberHeading(unit);
@@ -375,20 +375,20 @@ namespace Rebellion.Tactical
         /// </summary>
         /// <param name="unit">The moving fighter squadron.</param>
         /// <param name="group">The active group.</param>
-        /// <param name="carrier">The selected recovery carrier.</param>
+        /// <param name="recoveryPosition">The assigned bay entrance, when recovering.</param>
         /// <param name="depth">The deployment span.</param>
         /// <param name="index">The battle spatial index.</param>
         /// <param name="elapsed">The movement interval in milliseconds.</param>
         private void AdvanceFighter(
             CombatUnit unit,
             TacticalCombatGroup group,
-            CombatUnit carrier,
+            Vector3? recoveryPosition,
             float depth,
             TacticalCombatSpatialIndex index,
             float elapsed
         )
         {
-            Vector3 desired = group.GetMemberMovement(unit, depth, carrier);
+            Vector3 desired = group.GetMemberMovement(unit, depth, recoveryPosition);
             if (desired == Vector3.Zero && group.ActiveOrder == TacticalCombatOrder.Withdraw)
                 return;
             unit.DesiredHeading = group.GetMemberHeading(unit);

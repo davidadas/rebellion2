@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Rebellion.Content;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Units;
+using Rebellion.SceneGraph;
 using Rebellion.UI;
 using UnityEngine;
 using ShadowCastingMode = global::UnityEngine.Rendering.ShadowCastingMode;
@@ -15,6 +17,103 @@ namespace Rebellion.Tactical.Rendering
         : MonoBehaviour,
             ITacticalCombatArrivalPresentation
     {
+        private const int _opposingFighterColor = 4;
+
+        /// <summary>
+        /// Checks the same installed models and sprites that the tactical view will use.
+        /// </summary>
+        /// <param name="participants">The units admitted by the pending encounter.</param>
+        /// <param name="models">The application's shared model cache.</param>
+        /// <param name="assets">The currently installed pack and mod assets.</param>
+        /// <param name="cancellationToken">Cancels checking when strategy closes.</param>
+        /// <returns>Whether all participants have usable tactical artwork.</returns>
+        internal static async Task<bool> HasParticipantArtworkAsync(
+            IEnumerable<BaseSceneNode> participants,
+            ContentModelCache models,
+            ContentAssets assets,
+            CancellationToken cancellationToken
+        )
+        {
+            HashSet<(string Path, int Index)> checkedScenes = new();
+            try
+            {
+                foreach (BaseSceneNode participant in participants)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    ShipModel model = GetShipModel(participant);
+                    if (participant is CapitalShip { CanDestroyPlanets: true } station)
+                    {
+                        string path = GetStationImagePath(
+                            model,
+                            station.ManufacturingStatus != ManufacturingStatus.Complete
+                        );
+                        if (assets.GetTexture(path) == null)
+                            return false;
+                        continue;
+                    }
+
+                    var details = await ShipModelArtwork.ResolveAsync(
+                        model,
+                        models,
+                        participant is Starfighter,
+                        cancellationToken
+                    );
+                    foreach (var detail in details)
+                    {
+                        if (detail.SceneIndex is int scene)
+                        {
+                            if (
+                                checkedScenes.Add((model.ModelPath, scene))
+                                && !await models.HasGeometryAsync(
+                                    model.ModelPath,
+                                    scene,
+                                    cancellationToken
+                                )
+                            )
+                                return false;
+                            continue;
+                        }
+
+                        if (detail.Sprites == null)
+                            return false;
+                        int spriteCount = Math.Min(detail.Sprites.Count, _opposingFighterColor + 1);
+                        for (int color = 0; color < spriteCount; color++)
+                            if (assets.GetTexture(detail.Sprites[color]) == null)
+                                return false;
+                    }
+                }
+
+                return true;
+            }
+            catch (Exception exception)
+                when (exception is InvalidOperationException or IOException or InvalidDataException)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Gets the authored artwork for a tactical ship or squadron.
+        /// </summary>
+        /// <param name="unit">The campaign participant.</param>
+        /// <returns>The artwork associated with that participant.</returns>
+        private static ShipModel GetShipModel(BaseSceneNode unit) =>
+            unit switch
+            {
+                CapitalShip ship => ship.Model,
+                Starfighter fighter => fighter.Model,
+                _ => null,
+            };
+
+        /// <summary>
+        /// Gets the image used by the battle station at its current construction stage.
+        /// </summary>
+        /// <param name="model">The station's authored artwork.</param>
+        /// <param name="underConstruction">Whether the station is unfinished.</param>
+        /// <returns>The image address for that stage.</returns>
+        private static string GetStationImagePath(ShipModel model, bool underConstruction) =>
+            underConstruction ? model?.ConstructionBillboardImagePath : model?.BillboardImagePath;
+
         /// <summary>
         /// Draws the battle world's authored image at its scenery position.
         /// </summary>
@@ -80,12 +179,7 @@ namespace Rebellion.Tactical.Rendering
             CancellationToken cancellationToken
         )
         {
-            ShipModel model = visual.Unit.Unit switch
-            {
-                CapitalShip ship => ship.Model,
-                Starfighter fighter => fighter.Model,
-                _ => null,
-            };
+            ShipModel model = GetShipModel(visual.Unit.Unit);
             bool fighterArt = visual.Unit.IsFighter;
             var details = await ShipModelArtwork.ResolveAsync(
                 model,
@@ -159,7 +253,7 @@ namespace Rebellion.Tactical.Rendering
             ContentAssets assets
         )
         {
-            int color = 4;
+            int color = _opposingFighterColor;
             if (unit.Side == _session.PlayerSide)
             {
                 TacticalCombatGroup requested = _session.GetRequestedGroup(unit);
@@ -197,11 +291,10 @@ namespace Rebellion.Tactical.Rendering
         /// <param name="battleDepth">The encounter's deployment span.</param>
         private void CreateStation(Visual visual, ContentAssets assets, float battleDepth)
         {
-            ShipModel definition = (visual.Unit.Unit as CapitalShip)?.Model;
-            string path =
+            string path = GetStationImagePath(
+                GetShipModel(visual.Unit.Unit),
                 visual.Unit.Status == CombatUnitStatus.UnderConstruction
-                    ? definition?.ConstructionBillboardImagePath
-                    : definition?.BillboardImagePath;
+            );
             visual.StationPosition = GetSceneryPosition(battleDepth, -2, 0.2f);
             if (string.IsNullOrWhiteSpace(path))
             {

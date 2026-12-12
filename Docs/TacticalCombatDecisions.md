@@ -21,8 +21,7 @@ Bring back the ship equipment model from the older 3D combat branch and preserve
 ### Hardpoint and projectile follow-up
 
 - Give each hardpoint one `Banks` list, with a `Bank` entry for each firing profile. A bank owns its range, burst timing, `RandomCooldownSeconds`, and projectile. Banks share the mount's model, muzzles, and health. The legacy single-weapon accessor reads the first bank.
-- Put multiple hardpoints in a group when they should fire together. Each gun uses its own readiness rules. The group waits for every participating gun. Stock energy banks retain ship recharge and authored cooldowns use timed fire.
-- Place `<Hardpoints>` under `<Components>`. Put standalone mounts directly in the list and grouped mounts in their `<HardpointGroup>`. Each mount is authored once.
+- Put each mount directly in `<Components><Hardpoints>`. Banks use their own readiness rules. Stock energy banks use ship recharge, and banks with authored cooldowns use timed fire.
 - Give the hardpoint an optional turret `ModelPath` and attach it at `ModelNodePath` in the ship model. Use fixed turret attachments in the first pass. Place named muzzle nodes at the barrel tips in the turret model and reference them from the hardpoint. Alternating cycles through those nodes one shot at a time using the hardpoint's existing burst and cooldown settings.
 - Store optional `YawPivot` and `PitchPivot` entries on the hardpoint. Each names a model node and gives its speed in degrees per second. Author travel limits relative to the rest pose when the pivot has mechanical stops. Keep the allowed targeting directions in `FiringArcs`.
 - Component health determines whether an installed hardpoint can fire. Component targeting and hit detection can use the authored targeting fields in a future update.

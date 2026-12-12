@@ -191,6 +191,24 @@ namespace Rebellion.Tests.Tactical
         }
 
         [Test]
+        public void QueueObject_FriendlyEscortTargetInSelection_ExcludesTargetFromTheGroup()
+        {
+            Encounter encounter = Create(count: 3);
+            CombatUnit escortTarget = encounter.Friendly[1];
+            CombatUnit escort = encounter.Friendly[2];
+            encounter.Selection.QueueObject(escortTarget);
+            encounter.Selection.QueueObject(escort, true);
+            encounter.Selection.ProcessPendingCommands();
+
+            encounter.Selection.QueueObject(escortTarget);
+            encounter.Selection.ProcessPendingCommands();
+
+            TacticalCombatGroup group = encounter.Session.GetRequestedGroup(escort);
+            CollectionAssert.AreEqual(new[] { escort }, group.RequestedMembers);
+            CollectionAssert.AreEqual(new[] { escortTarget }, group.RequestedTargets);
+        }
+
+        [Test]
         public void QueueObjectCategory_LastRequestedMemberRemoved_ClearsSelectionAndSlot()
         {
             Encounter encounter = Create();

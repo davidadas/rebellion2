@@ -16,6 +16,7 @@ using Rebellion.Gameplay;
 using Rebellion.Multiplayer;
 using Rebellion.SceneGraph;
 using Rebellion.Tactical;
+using Rebellion.Tactical.Rendering;
 using Rebellion.UI.SceneUI.TacticalCombat;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -109,6 +110,8 @@ public sealed class StrategyController
     private ITacticalCombatPresentationDriver presentedTacticalDriver;
     private ITacticalCombatPresentationDriver activeTacticalDriver;
     private bool tacticalCombatStarting;
+    private TacticalCombatFactory.EncounterRoster tacticalArtworkRoster;
+    private Task<bool> tacticalArtworkCheck;
     private TacticalCombatSession attemptedRestoredBattle;
     private IDisposable tacticalShortcutSuppression;
     private CancelStack cancelStack;
@@ -235,7 +238,7 @@ public sealed class StrategyController
             if (tacticalCoordinator.ActiveTacticalCombatDriver?.CompletionReady == false)
                 pendingTacticalDriver = tacticalCoordinator.ActiveTacticalCombatDriver;
         }
-        session.Tick.CombatDecisionRequired += RefreshStrategyState;
+        session.Tick.CombatDecisionRequired += HandleCombatDecisionRequired;
         session.Tick.TickCompleted += RefreshStrategyState;
         session.Tick.TickProgressed += HandleManufacturingProgress;
         session.Pipeline.MessageDelivered += HandleMessageDelivered;
@@ -1096,6 +1099,7 @@ public sealed class StrategyController
     /// <returns>A task that completes when the initial presentation is rendered.</returns>
     private async Task RenderInitialContentAsync()
     {
+        dirty = false;
         idleBarController.Render();
         await Task.Yield();
         presentationCancellationToken.ThrowIfCancellationRequested();
@@ -1111,7 +1115,6 @@ public sealed class StrategyController
         presentationCancellationToken.ThrowIfCancellationRequested();
         RenderContextMenu();
         RenderOverlay();
-        dirty = false;
     }
 
     /// <summary>
@@ -1180,7 +1183,7 @@ public sealed class StrategyController
             runtime.GameReplaced -= HandleGameReplaced;
             runtime.GameStateChanged -= RefreshStrategyState;
             runtime.SaveStateChanged -= HandleSaveStateChanged;
-            session.Tick.CombatDecisionRequired -= RefreshStrategyState;
+            session.Tick.CombatDecisionRequired -= HandleCombatDecisionRequired;
             session.Tick.TickCompleted -= RefreshStrategyState;
             session.Tick.TickProgressed -= HandleManufacturingProgress;
             session.Pipeline.MessageDelivered -= HandleMessageDelivered;
@@ -2345,6 +2348,8 @@ public sealed class StrategyController
         strategyMusicController.Reset();
         strategyHudController.ResetSession();
         battleAlertWindowController.ResetSession();
+        tacticalArtworkRoster = null;
+        tacticalArtworkCheck = null;
         targetingController?.Cancel();
         contextMenuController?.Cancel();
         strategyContextMenu?.Reset();
@@ -3480,6 +3485,16 @@ public sealed class StrategyController
     }
 
     /// <summary>
+    /// Refreshes the battle prompt and its artwork check for a new encounter.
+    /// </summary>
+    private void HandleCombatDecisionRequired()
+    {
+        tacticalArtworkRoster = null;
+        tacticalArtworkCheck = null;
+        RefreshStrategyState();
+    }
+
+    /// <summary>
     /// Rebuilds authoritative strategy state and invalidates presentation.
     /// </summary>
     private void RefreshStrategyState()
@@ -4218,14 +4233,70 @@ public sealed class StrategyController
     /// Checks whether the player opted in and the pending battle supports manual command.
     /// </summary>
     /// <returns>Whether the current participant can request manual combat.</returns>
-    private bool CanTakeTacticalCommand() =>
-        IsGameplayOptionEnabled(UserGameplayOption.EnableTacticalCombat)
-        && session.GetService<SpaceCombatCommands>().CanTakeCommand
-        && (
-            tacticalCoordinator?.IsMultiplayerGame != true
-            || tacticalCoordinator.IsSynchronized
-                && (tacticalCoordinator.ActiveTacticalCombatDriver?.CompletionReady != false)
-        );
+    private bool CanTakeTacticalCommand()
+    {
+        if (
+            !IsGameplayOptionEnabled(UserGameplayOption.EnableTacticalCombat)
+            || tacticalCoordinator?.IsMultiplayerGame == true
+                && (
+                    !tacticalCoordinator.IsSynchronized
+                    || tacticalCoordinator.ActiveTacticalCombatDriver?.CompletionReady == false
+                )
+        )
+            return false;
+
+        SpaceCombatCommands commands = session.GetService<SpaceCombatCommands>();
+        if (!commands.TryGetPendingTacticalRoster(out var roster))
+        {
+            tacticalArtworkRoster = null;
+            tacticalArtworkCheck = null;
+            return false;
+        }
+
+        if (
+            tacticalArtworkRoster == null
+            || !ReferenceEquals(tacticalArtworkRoster.Planet, roster.Planet)
+            || !tacticalArtworkRoster.Units.SequenceEqual(roster.Units)
+        )
+        {
+            tacticalArtworkRoster = roster;
+            tacticalArtworkCheck = CheckTacticalArtworkAsync(roster);
+        }
+
+        return tacticalArtworkCheck.IsCompletedSuccessfully && tacticalArtworkCheck.Result;
+    }
+
+    /// <summary>
+    /// Checks the encounter's artwork before making manual control available.
+    /// </summary>
+    /// <param name="roster">The participants that will enter the battle.</param>
+    /// <returns>Whether the tactical view can draw all of the participants.</returns>
+    private async Task<bool> CheckTacticalArtworkAsync(TacticalCombatFactory.EncounterRoster roster)
+    {
+        CancellationToken cancellation = presentationCancellationToken;
+        try
+        {
+            return await TacticalCombatRenderer.HasParticipantArtworkAsync(
+                roster.Units.Select(unit => unit.Source),
+                _appBootstrap.GetContentModelCache(),
+                _appBootstrap.GetContentAssets(),
+                cancellation
+            );
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+        finally
+        {
+            if (
+                this != null
+                && !cancellation.IsCancellationRequested
+                && ReferenceEquals(tacticalArtworkRoster, roster)
+            )
+                MarkDirty();
+        }
+    }
 
     /// <summary>
     /// Prepares an interactive encounter while preserving its pending campaign decision.
