@@ -3,7 +3,10 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using GLTFast;
+using GLTFast.Materials;
 using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 
 /// <summary>
 /// Loads GLB models from installation content into a scene hierarchy using glTFast. This is kept
@@ -11,6 +14,20 @@ using UnityEngine;
 /// </summary>
 public static class ContentModelLoader
 {
+    private static IMaterialGenerator materialGenerator;
+
+    /// <summary>
+    /// Binds the companion editor's shipped shaders for glTFast's material generation.
+    /// </summary>
+    /// <param name="shaders">The shader assets referenced by the editor scene.</param>
+    public static void ConfigureMaterialShaders(IReadOnlyList<Shader> shaders)
+    {
+        RenderPipelineAsset pipelineAsset =
+            QualitySettings.renderPipeline ?? GraphicsSettings.defaultRenderPipeline;
+        if (pipelineAsset is UniversalRenderPipelineAsset pipeline)
+            materialGenerator = new ReferencedUrpMaterialGenerator(pipeline, shaders);
+    }
+
     /// <summary>
     /// Parses a GLB into a reusable model resource without instantiating its scene.
     /// </summary>
@@ -26,7 +43,10 @@ public static class ContentModelLoader
             throw new ArgumentException("A GLB file path is required.", nameof(filePath));
 
         IDeferAgent deferAgent = Application.isPlaying ? null : new UninterruptedDeferAgent();
-        GltfImport gltf = new GltfImport(deferAgent: deferAgent);
+        GltfImport gltf = new GltfImport(
+            deferAgent: deferAgent,
+            materialGenerator: materialGenerator
+        );
         try
         {
             bool loaded = await gltf.LoadFile(
@@ -57,6 +77,26 @@ public static class ContentModelLoader
                 throw;
             throw new InvalidOperationException($"Failed to load GLB model: {filePath}", exception);
         }
+    }
+
+    private sealed class ReferencedUrpMaterialGenerator : UniversalRPMaterialGenerator
+    {
+        private readonly Dictionary<string, Shader> shaders = new(StringComparer.Ordinal);
+
+        internal ReferencedUrpMaterialGenerator(
+            UniversalRenderPipelineAsset pipeline,
+            IReadOnlyList<Shader> references
+        )
+            : base(pipeline)
+        {
+            foreach (Shader shader in references)
+                shaders.Add(shader.name, shader);
+        }
+
+        protected override Shader FindShader(string shaderName) =>
+            shaders.TryGetValue(shaderName, out Shader shader)
+                ? shader
+                : base.FindShader(shaderName);
     }
 }
 

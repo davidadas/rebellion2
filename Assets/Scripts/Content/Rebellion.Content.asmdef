@@ -5,7 +5,8 @@
         "glTFast",
         "Rebellion.Game",
         "Rebellion.SceneGraph",
-        "Rebellion.Util"
+        "Rebellion.Util",
+        "Unity.RenderPipelines.Universal.Runtime"
     ],
     "autoReferenced": true,
     "noEngineReferences": false

@@ -19,6 +19,9 @@ public sealed class ContentPackEditorController : MonoBehaviour
 
     [SerializeField]
     private string gameProductName;
+
+    [SerializeField]
+    private Shader[] modelShaders;
     private string contentRootPath;
     private ContentPackEditorProject project;
     private ContentPackEditorWorkspaceController workspace;
@@ -45,6 +48,8 @@ public sealed class ContentPackEditorController : MonoBehaviour
     private void Awake()
     {
         UserDataPaths.ConfigureGameProfile(gameProductName);
+        if (!Application.isEditor)
+            ContentModelLoader.ConfigureMaterialShaders(modelShaders);
         if (view == null)
             throw new MissingReferenceException("ContentPackEditorController has no view.");
         workspace = new ContentPackEditorWorkspaceController(view);

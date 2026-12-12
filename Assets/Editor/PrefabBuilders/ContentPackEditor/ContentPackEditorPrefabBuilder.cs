@@ -17,6 +17,15 @@ public static class ContentPackEditorPrefabBuilder
         "Assets/Content/Application/Strategy/UI/Windows/ui_strategyview_open_location_button.png";
     private const string _locationLinkIconAddress =
         "Application/Strategy/UI/Windows/ui_strategyview_open_location_button";
+    private const string _modelShaderDirectory = "Packages/com.unity.cloud.gltfast/Runtime/Shader/";
+    private const string _shipPreviewShaderFile = "glTF-unlit.shadergraph";
+    private static readonly string[] _modelShaderFiles =
+    {
+        _shipPreviewShaderFile,
+        "glTF-pbrMetallicRoughness.shadergraph",
+        "glTF-pbrSpecularGlossiness.shadergraph",
+        "URP/glTF-pbrMetallicRoughness-Clearcoat.shadergraph",
+    };
     internal const string ScenePath = "Assets/Scenes/ContentPackEditor.unity";
     internal const string PrefabPath =
         "Assets/Prefabs/UI/ContentPackEditor/ContentPackEditorRoot.prefab";
@@ -92,6 +101,12 @@ public static class ContentPackEditorPrefabBuilder
         Assign(controller, "view", view);
         SerializedObject controllerSettings = new(controller);
         controllerSettings.FindProperty("gameProductName").stringValue = PlayerSettings.productName;
+        SerializedProperty modelShaders = controllerSettings.FindProperty("modelShaders");
+        modelShaders.arraySize = _modelShaderFiles.Length;
+        for (int index = 0; index < _modelShaderFiles.Length; index++)
+            modelShaders.GetArrayElementAtIndex(index).objectReferenceValue = LoadModelShader(
+                _modelShaderFiles[index]
+            );
         controllerSettings.ApplyModifiedPropertiesWithoutUndo();
 
         AudioSource previewAudio = canvasRoot.gameObject.AddComponent<AudioSource>();
@@ -862,7 +877,7 @@ public static class ContentPackEditorPrefabBuilder
         Rect(range.rectTransform, 12, 8, 278, 24);
         range.gameObject.SetActive(false);
         Assign(modelPreview, "rangeReadout", range);
-        Assign(modelPreview, "previewShader", Shader.Find("Shader Graphs/glTF-unlit"));
+        Assign(modelPreview, "previewShader", LoadModelShader(_shipPreviewShaderFile));
         Assign(form, "modelPreview", modelPreview);
         Assign(form, "modelImage", image);
 
@@ -1047,6 +1062,18 @@ public static class ContentPackEditorPrefabBuilder
         camera.nearClipPlane = 0.01f;
         UrpRenderTargetBuilder.ConfigureCamera(camera);
         return camera;
+    }
+
+    /// <summary>
+    /// Loads a glTFast shader so the generated scene retains the actual asset reference.
+    /// </summary>
+    /// <param name="fileName">The shader path relative to glTFast's shader directory.</param>
+    /// <returns>The shader shipped with the editor.</returns>
+    private static Shader LoadModelShader(string fileName)
+    {
+        string path = _modelShaderDirectory + fileName;
+        return AssetDatabase.LoadAssetAtPath<Shader>(path)
+            ?? throw new FileNotFoundException("A required glTF shader is missing.", path);
     }
 
     /// <summary>
