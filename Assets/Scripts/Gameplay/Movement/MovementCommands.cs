@@ -1362,7 +1362,7 @@ namespace Rebellion.Gameplay
                 IMovable unit = units[index];
                 ContainerNode resolvedDestination = destinations[index];
                 if (MovementQueries.IsManufacturingDestinationChange(unit))
-                    ApplyManufacturingDestination(unit, resolvedDestination);
+                    ApplyManufacturingDestination(unit, destination, resolvedDestination);
                 else if (
                     !ExecuteAcceptedMove(
                         unit,
@@ -3289,7 +3289,7 @@ namespace Rebellion.Gameplay
             )
                 return false;
 
-            ApplyManufacturingDestination(unit, resolvedDestination);
+            ApplyManufacturingDestination(unit, destination, resolvedDestination);
             return true;
         }
 
@@ -3297,10 +3297,17 @@ namespace Rebellion.Gameplay
         /// Reparents an under-construction unit to its accepted delivery destination.
         /// </summary>
         /// <param name="unit">The unit being manufactured.</param>
+        /// <param name="destination">The requested delivery destination.</param>
         /// <param name="resolvedDestination">The accepted delivery destination.</param>
-        private void ApplyManufacturingDestination(IMovable unit, ContainerNode resolvedDestination)
+        private void ApplyManufacturingDestination(
+            IMovable unit,
+            ContainerNode destination,
+            ContainerNode resolvedDestination
+        )
         {
             MoveNode(unit, resolvedDestination, _pendingResults);
+            if (unit is Regiment regiment)
+                regiment.ManufacturingDestinationFleetID = (destination as Fleet)?.InstanceID;
         }
 
         /// <summary>

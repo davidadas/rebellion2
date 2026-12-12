@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Rebellion.Game.Encyclopedia;
 using Rebellion.SceneGraph;
+using Rebellion.Util.Serialization;
 
 namespace Rebellion.Game.Units
 {
@@ -9,6 +10,9 @@ namespace Rebellion.Game.Units
     /// </summary>
     public class Regiment : LeafNode, IManufacturable, IMovable, IEncyclopediaSource
     {
+        [PersistableMember(Name = nameof(ManufacturingDestinationFleetID))]
+        private string _manufacturingDestinationFleetId;
+
         public string EncyclopediaImagePath { get; set; }
         public List<EncyclopediaEntryStat> EncyclopediaStats { get; set; } =
             new List<EncyclopediaEntryStat>();
@@ -32,6 +36,17 @@ namespace Rebellion.Game.Units
         // Status Info.
         public string ProducerOwnerID { get; set; }
         public string ProducerPlanetID { get; set; }
+
+        /// <summary>
+        /// Gets the fleet selected for training while a ship reserves the regiment's berth.
+        /// </summary>
+        [PersistableIgnore]
+        public string ManufacturingDestinationFleetID
+        {
+            get => _manufacturingDestinationFleetId;
+            internal set => _manufacturingDestinationFleetId = value;
+        }
+
         public long ManufacturingQueueSequence { get; set; }
         public int ManufacturingProgress { get; set; } = 0;
         public ManufacturingStatus ManufacturingStatus { get; set; } = ManufacturingStatus.Building;
@@ -75,6 +90,7 @@ namespace Rebellion.Game.Units
             copy.UprisingDefense = UprisingDefense;
             copy.ProducerOwnerID = ProducerOwnerID;
             copy.ProducerPlanetID = ProducerPlanetID;
+            copy._manufacturingDestinationFleetId = _manufacturingDestinationFleetId;
             copy.ManufacturingQueueSequence = ManufacturingQueueSequence;
             copy.ManufacturingProgress = ManufacturingProgress;
             copy.ManufacturingStatus = ManufacturingStatus;

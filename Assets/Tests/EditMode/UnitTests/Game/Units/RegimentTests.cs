@@ -95,6 +95,7 @@ namespace Rebellion.Tests.Game.Units
         public void SerializeAndDeserialize_WithPopulatedRegiment_MaintainsState()
         {
             _regiment.ManufacturingQueueSequence = 7;
+            _regiment.ManufacturingDestinationFleetID = "FLEET1";
             string serialized = SerializationHelper.Serialize(_regiment);
             Regiment deserialized = SerializationHelper.Deserialize<Regiment>(serialized);
 
@@ -172,6 +173,10 @@ namespace Rebellion.Tests.Game.Units
                 _regiment.ManufacturingQueueSequence,
                 deserialized.ManufacturingQueueSequence,
                 "ManufacturingQueueSequence should be correctly deserialized."
+            );
+            Assert.AreEqual(
+                _regiment.ManufacturingDestinationFleetID,
+                deserialized.ManufacturingDestinationFleetID
             );
         }
 

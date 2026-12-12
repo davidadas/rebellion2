@@ -1007,6 +1007,17 @@ public sealed class FacilityWindowController
             return false;
         }
 
+        if (
+            current is Regiment { ManufacturingDestinationFleetID: string fleetId }
+            && findVisibleNode(fleetId) is Fleet fleet
+            && fleet.GetOwnerInstanceID() == current.GetOwnerInstanceID()
+            && fleet.GetParentOfType<Planet>() is Planet fleetPlanet
+        )
+        {
+            destinationPlanet = fleetPlanet;
+            destination = fleet;
+        }
+
         destinationPlanetId = destinationPlanet.InstanceID;
         destinationItemId = destination is Planet ? null : destination.InstanceID;
         return true;

@@ -600,6 +600,93 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Facility
 
         [TestCase(false)]
         [TestCase(true)]
+        public void TryGetConstructionDestinationIDs_QueuedRegiment_UsesRequestedDestination(
+            bool retargetToShip
+        )
+        {
+            Planet producer = _planet.Planet;
+            producer.EnergyCapacity = 2;
+            _game.AttachNode(
+                new Building
+                {
+                    InstanceID = "training-facility",
+                    OwnerInstanceID = _playerFactionId,
+                    BuildingType = BuildingType.TrainingFacility,
+                    ProductionType = ManufacturingType.Troop,
+                    ProcessRate = 1,
+                    ManufacturingStatus = ManufacturingStatus.Complete,
+                },
+                producer
+            );
+            GameFleet fleet = new()
+            {
+                InstanceID = "training-fleet",
+                OwnerInstanceID = _playerFactionId,
+            };
+            CapitalShip firstTransport = new()
+            {
+                InstanceID = "first-transport",
+                OwnerInstanceID = _playerFactionId,
+                RegimentCapacity = 2,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            CapitalShip secondTransport = new()
+            {
+                InstanceID = "second-transport",
+                OwnerInstanceID = _playerFactionId,
+                RegimentCapacity = 2,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            _game.AttachNode(fleet, producer);
+            _game.AttachNode(firstTransport, fleet);
+            _game.AttachNode(secondTransport, fleet);
+            Regiment template = new() { TypeID = "regiment", ConstructionCost = 20 };
+            ManufacturingCommands commands = _session.GetService<ManufacturingCommands>();
+            Assert.IsTrue(
+                commands.SetManufacturingOrder(producer, template, fleet, 1, _playerFactionId)
+            );
+
+            if (retargetToShip)
+            {
+                Assert.IsTrue(
+                    commands.RetargetManufacturingDestination(
+                        producer,
+                        ManufacturingType.Troop,
+                        secondTransport,
+                        _playerFactionId
+                    )
+                );
+            }
+
+            FacilityWindowView view = OpenWindow(out _);
+            bool found = _controller.TryGetConstructionDestinationIDs(
+                view,
+                FacilityWindowTab.Training,
+                out string planetId,
+                out string itemId
+            );
+
+            Assert.IsTrue(found);
+            Assert.AreEqual(producer.InstanceID, planetId);
+            Assert.AreEqual(retargetToShip ? secondTransport.InstanceID : fleet.InstanceID, itemId);
+            Assert.AreEqual(
+                !retargetToShip,
+                commands.SetManufacturingOrder(
+                    producer,
+                    template,
+                    _game.GetSceneNodeByInstanceID<ISceneNode>(itemId),
+                    4,
+                    _playerFactionId
+                )
+            );
+            Assert.AreEqual(
+                retargetToShip ? 1 : 4,
+                producer.ManufacturingQueue[ManufacturingType.Troop].Count
+            );
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
         public async Task OnTargetSelected_OriginatingPresentationReplaced_DoesNotInvalidatePresentationAsync(
             bool replaceGame
         )
