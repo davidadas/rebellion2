@@ -1595,12 +1595,7 @@ public static class ContentPackEditorStorage
             .ToArray();
         ValidateNeutralTheme(paths.Select(readDocument));
 
-        if (
-            project.Mod != null
-            && !ContentDefinitionSerializer.HasLegacyThemePath(
-                XElement.Parse(manifest.AuthoredText)
-            )
-        )
+        if (project.Mod != null)
             return definition;
         XElement root = XElement.Parse(manifest.Text);
         if (!ContentDefinitionSerializer.SetThemePaths(root, paths))

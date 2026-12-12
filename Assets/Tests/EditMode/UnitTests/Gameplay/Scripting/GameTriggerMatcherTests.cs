@@ -136,28 +136,6 @@ namespace Rebellion.Tests.Gameplay.Scripting
         }
 
         [Test]
-        public void Matches_MissionStartedDeprecatedParticipantFilter_MatchesListedParticipant()
-        {
-            const string xml =
-                @"<GameEvent><Triggers><MissionStarted><Participants><Units><Unit UnitInstanceID=""FIRST""/><Unit UnitInstanceID=""SECOND""/></Units></Participants></MissionStarted></Triggers></GameEvent>";
-            MissionStartedTrigger trigger = (
-                SerializationHelper.Deserialize<GameEvent>(xml).Triggers.Single()
-                as MissionStartedTrigger
-            );
-            MissionStartedResult result = new MissionStartedResult
-            {
-                Participants = new List<IMissionParticipant>
-                {
-                    new Officer { InstanceID = "FIRST" },
-                },
-            };
-
-            Assert.IsTrue(GameTriggerMatcher.Matches(trigger, result));
-            result.Participants[0] = new Officer { InstanceID = "OTHER" };
-            Assert.IsFalse(GameTriggerMatcher.Matches(trigger, result));
-        }
-
-        [Test]
         public void Matches_OfficerCaptureChangedTrigger_AppliesOfficerAndStateFilters()
         {
             OfficerCaptureChangedTrigger trigger = new OfficerCaptureChangedTrigger

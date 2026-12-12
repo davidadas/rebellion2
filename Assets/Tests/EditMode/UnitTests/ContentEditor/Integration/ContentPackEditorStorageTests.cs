@@ -179,7 +179,7 @@ namespace Rebellion.Tests.ContentEditor.Integration
         }
 
         [Test]
-        public void Save_LegacyThemeReferences_WritesThemePaths()
+        public void Save_FactionThemeReferences_WritesThemePaths()
         {
             WriteFixtureFile(
                 "Factions/Sample/faction.xml",
@@ -192,10 +192,6 @@ namespace Rebellion.Tests.ContentEditor.Integration
             UpdateBasePackDefinition(pack => pack.FactionPaths.Add("Factions/Sample/faction.xml"));
             using ContentPackEditorProject created = CreateWorkingProject();
             string path = Path.Combine(created.PackRootPath, "pack.xml");
-            XElement legacy = XElement.Load(path);
-            legacy.Element("ThemePaths").Remove();
-            legacy.Add(new XElement("NeutralThemePath", "Data/neutral.xml"));
-            legacy.Save(path);
             using ContentPackEditorProject reopened = ContentPackEditorStorage.OpenFolder(
                 contentRoot,
                 created.PackRootPath
@@ -204,7 +200,6 @@ namespace Rebellion.Tests.ContentEditor.Integration
             ContentPackEditorStorage.Save(reopened);
 
             XElement manifest = XElement.Load(path);
-            Assert.That(manifest.Element("NeutralThemePath"), Is.Null);
             Assert.That(
                 manifest.Element("ThemePaths").Elements("Path").Select(element => element.Value),
                 Is.EqualTo(new[] { "Data/neutral.xml", "Data/sample.xml" })

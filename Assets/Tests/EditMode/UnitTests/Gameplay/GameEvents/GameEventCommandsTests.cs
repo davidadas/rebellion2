@@ -1590,10 +1590,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 _system.ValidateEvents(new[] { gameEvent })
             );
 
-            StringAssert.Contains(
-                "Participants requires exactly one unit list or selector collection",
-                exception.Message
-            );
+            StringAssert.Contains("Participants requires a selector collection", exception.Message);
         }
 
         [Test]

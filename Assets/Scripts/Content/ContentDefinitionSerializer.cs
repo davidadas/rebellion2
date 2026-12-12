@@ -2,33 +2,18 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using System.Text;
 using System.Xml;
 using System.Xml.Linq;
 using System.Xml.Serialization;
-using PersistableReadAliasAttribute = Rebellion.Util.Serialization.PersistableReadAliasAttribute;
 
 /// <summary>
 /// Reads and writes the plain XML definitions that describe content packs.
 /// </summary>
 public static class ContentDefinitionSerializer
 {
-    private static readonly string _legacyThemePathElement = typeof(ContentPackDefinition)
-        .GetProperty(nameof(ContentPackDefinition.ThemePaths))
-        .GetCustomAttribute<PersistableReadAliasAttribute>()
-        .Name;
-
     /// <summary>
-    /// Checks whether an authored manifest still stores its Neutral theme in the legacy field.
-    /// </summary>
-    /// <param name="root">The authored manifest or sparse overlay.</param>
-    /// <returns>Whether the deprecated reference is present.</returns>
-    public static bool HasLegacyThemePath(XElement root) =>
-        root.Element(_legacyThemePathElement) != null;
-
-    /// <summary>
-    /// Writes the shared theme list and removes the deprecated scalar from an authored manifest.
+    /// Writes the shared theme list to an authored manifest.
     /// </summary>
     /// <param name="root">The authored pack manifest.</param>
     /// <param name="paths">The effective theme paths to preserve.</param>
@@ -40,10 +25,8 @@ public static class ContentDefinitionSerializer
             paths.Select(path => new XElement("Path", path))
         );
         XElement current = root.Element(updated.Name);
-        XElement legacy = root.Element(_legacyThemePathElement);
-        if (legacy == null && XNode.DeepEquals(current, updated))
+        if (XNode.DeepEquals(current, updated))
             return false;
-        legacy?.Remove();
         if (current == null)
             root.Add(updated);
         else
@@ -115,14 +98,12 @@ public static class ContentDefinitionSerializer
                 );
             }
             root = ContentPackageManifest.AsCampaignRoot(root);
-            var legacyThemePath = (string)root.Element(_legacyThemePathElement);
+            if (root.Element("NeutralThemePath") != null)
+                throw new InvalidDataException("Register the Neutral theme in ThemePaths.");
             using XmlReader normalized = root.CreateReader();
             result = serializer.Deserialize(normalized);
             if (result is ContentPackDefinition gamePack)
-            {
                 gamePack.UsesPackageManifest = usesPackageManifest;
-                gamePack.LegacyNeutralThemePath = legacyThemePath;
-            }
         }
         else
             result = serializer.Deserialize(reader);
@@ -167,25 +148,13 @@ public static class ContentDefinitionSerializer
             {
                 if (
                     definition is ContentPackDefinition gamePack
-                    && (
-                        usePackageManifest
-                        || gamePack.UsesPackageManifest
-                        || gamePack.LegacyNeutralThemePath != null
-                    )
+                    && (usePackageManifest || gamePack.UsesPackageManifest)
                 )
                 {
                     XDocument document = new();
                     using (XmlWriter buffer = document.CreateWriter())
                         serializer.Serialize(buffer, definition, namespaces);
-                    if (usePackageManifest || gamePack.UsesPackageManifest)
-                        ContentPackageManifest.SetType(document.Root, ContentPackageType.GamePack);
-                    if (!string.IsNullOrWhiteSpace(gamePack.LegacyNeutralThemePath))
-                        SetThemePaths(
-                            document.Root,
-                            gamePack
-                                .ThemePaths.Append(gamePack.LegacyNeutralThemePath)
-                                .Distinct(StringComparer.Ordinal)
-                        );
+                    ContentPackageManifest.SetType(document.Root, ContentPackageType.GamePack);
                     document.Save(writer);
                 }
                 else

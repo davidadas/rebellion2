@@ -9,22 +9,12 @@ namespace Rebellion.Tests.ContentEditor
     [TestFixture]
     public sealed class ContentPackEditorFieldTests
     {
-        [TestCase(false, false)]
-        [TestCase(false, true)]
-        [TestCase(true, false)]
-        [TestCase(true, true)]
-        public void IsInherited_ClearedCanonicalRole_RemainsAnOverride(
-            bool hasLegacyRole,
-            bool recreateField
-        )
+        [TestCase(false)]
+        [TestCase(true)]
+        public void IsInherited_ClearedCanonicalRole_RemainsAnOverride(bool recreateField)
         {
             string inherited =
                 "<Starfighters><Starfighter><TypeID>FIGHTER</TypeID><Role>Bomber</Role>"
-                + (
-                    hasLegacyRole
-                        ? "<Roles><StarfighterRole>HeavyAssault</StarfighterRole></Roles>"
-                        : ""
-                )
                 + "</Starfighter></Starfighters>";
             ContentPackEditorCatalog catalog = new(
                 new ContentPackEditorDocument(
