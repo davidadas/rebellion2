@@ -1327,6 +1327,31 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             Assert.IsFalse(_root);
         }
 
+        [TestCase("_contentPackPrevButton")]
+        [TestCase("_contentPackNextButton")]
+        public void Render_PackSelectorArrowHover_DoesNotRevealOverflow(string arrowField)
+        {
+            _view.Render(
+                CreateRenderDataForTab(OptionsMenuTab.Mods, contentPackLabel: new string('W', 64))
+            );
+            TextMeshProUGUI value = GetField<TextMeshProUGUI>("_contentPackValueField");
+            OverflowTextTooltip tooltip = value.GetComponent<OverflowTextTooltip>();
+            Button arrow = GetField<Button>(arrowField);
+            RectTransform glyph = (RectTransform)arrow.transform.Find("Glyph");
+            PointerEventData pointer = new PointerEventData(null)
+            {
+                position = RectTransformUtility.WorldToScreenPoint(
+                    null,
+                    glyph.TransformPoint(glyph.rect.center)
+                ),
+            };
+
+            arrow.GetComponent<OverflowTextTooltipTrigger>().OnPointerEnter(pointer);
+            tooltip.AdvanceHover(float.PositiveInfinity);
+
+            Assert.IsNull(value.transform.parent.Find("ContentPackValueTooltip"));
+        }
+
         /// <summary>
         /// Keeps the pack label between the resolved arrow bounds, including edge anchors.
         /// </summary>

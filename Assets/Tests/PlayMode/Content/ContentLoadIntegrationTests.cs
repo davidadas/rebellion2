@@ -13,6 +13,7 @@ using Rebellion.Gameplay;
 using Rebellion.Generation;
 using Rebellion.Multiplayer;
 using Rebellion.Util.IO;
+using TMPro;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Events;
@@ -457,6 +458,7 @@ namespace Rebellion.Tests.Content
             int menuLoads = 0;
             int strategyLoads = 0;
             bool recoveryAccepted = false;
+            bool recoveryAcknowledged = false;
             BootstrapDestructionObserver observer = null;
             Action requestRecovery = () =>
                 recoveryAccepted = AppBootstrap.RecoverInterruptedMultiplayerLoad();
@@ -520,6 +522,8 @@ namespace Rebellion.Tests.Content
                         && !replacements.Any(item => ReferenceEquals(item, current))
                     )
                         replacements.Add(current);
+                    if (recoveryAccepted && !recoveryAcknowledged)
+                        recoveryAcknowledged = TryAcknowledgeRecoveryPrompt();
                     yield return null;
                 }
 
@@ -527,6 +531,7 @@ namespace Rebellion.Tests.Content
                     recoveryAccepted,
                     "Reconstruction never reached its destruction boundary."
                 );
+                Assert.IsTrue(recoveryAcknowledged, "The recovery prompt never became available.");
                 Assert.IsFalse(LoadingScreenController.IsLoadInProgress);
                 Assert.AreEqual("MainMenu", SceneManager.GetActiveScene().name);
                 Assert.AreEqual(1, replacements.Count);
@@ -723,6 +728,7 @@ namespace Rebellion.Tests.Content
                 Assert.IsFalse(GameLaunchContext.IsLoadGame);
                 Assert.IsNull(GameLaunchContext.LocalPlayerFactionID);
                 Assert.IsNull(GameLaunchContext.SaveFileName);
+                bool recoveryAcknowledged = false;
                 deadline = Time.realtimeSinceStartup + 60f;
                 while (
                     (
@@ -731,7 +737,12 @@ namespace Rebellion.Tests.Content
                     )
                     && Time.realtimeSinceStartup < deadline
                 )
+                {
+                    if (!recoveryAcknowledged)
+                        recoveryAcknowledged = TryAcknowledgeRecoveryPrompt();
                     yield return null;
+                }
+                Assert.IsTrue(recoveryAcknowledged, "The recovery prompt never became available.");
                 Assert.AreEqual("MainMenu", SceneManager.GetActiveScene().name);
                 Assert.IsFalse(LoadingScreenController.IsLoadInProgress);
                 Assert.AreSame(current, AppBootstrap.Instance);
@@ -761,6 +772,45 @@ namespace Rebellion.Tests.Content
                     theme.IntroCutscenePath = introPath;
                 SceneManager.sceneLoaded -= DisableSceneRendering;
             }
+        }
+
+        /// <summary>
+        /// Clicks Return to Menu once the recovered menu is ready and the error is visible.
+        /// </summary>
+        /// <returns>Whether the recovery prompt was acknowledged.</returns>
+        private static bool TryAcknowledgeRecoveryPrompt()
+        {
+            if (SceneManager.GetActiveScene().name != "MainMenu")
+                return false;
+
+            LoadingScreenView loading = Object.FindAnyObjectByType<LoadingScreenView>();
+            if (loading == null)
+                return false;
+
+            Button returnButton = loading
+                .GetComponentsInChildren<Button>()
+                .SingleOrDefault(button =>
+                    button.name == "ContinueButton"
+                    && button.interactable
+                    && button
+                        .GetComponentsInChildren<TMP_Text>()
+                        .Any(label => label.text == "RETURN TO MENU")
+                );
+            if (returnButton == null)
+                return false;
+
+            Assert.That(
+                loading
+                    .GetComponentsInChildren<TMP_Text>()
+                    .Any(label =>
+                        label.name == "FailureDetailTextField"
+                        && !string.IsNullOrWhiteSpace(label.text)
+                    ),
+                Is.True,
+                "The error should stay visible until acknowledged."
+            );
+            returnButton.onClick.Invoke();
+            return true;
         }
 
         /// <summary>

@@ -1409,8 +1409,12 @@ public static class OptionsMenuPrefabBuilder
         );
         OverflowTextTooltip tooltip = valueField.gameObject.AddComponent<OverflowTextTooltip>();
         tooltip.Configure(valueField);
-        prevButton.gameObject.AddComponent<OverflowTextTooltipTrigger>().Configure(tooltip);
-        nextButton.gameObject.AddComponent<OverflowTextTooltipTrigger>().Configure(tooltip);
+        prevButton
+            .gameObject.AddComponent<OverflowTextTooltipTrigger>()
+            .Configure(tooltip, valueField.rectTransform);
+        nextButton
+            .gameObject.AddComponent<OverflowTextTooltipTrigger>()
+            .Configure(tooltip, valueField.rectTransform);
         return valueField;
     }
 
