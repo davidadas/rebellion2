@@ -12,6 +12,79 @@ using Rebellion.Util.Serialization;
 /// </summary>
 internal static class ContentEditorUnitFactory
 {
+    private const string _components = "Components";
+    private const string _hardpoints = "Hardpoints";
+
+    private static readonly string[] _capitalShipEquipment =
+    {
+        nameof(Hardpoint),
+        nameof(ShieldGenerator),
+        nameof(Hyperdrive),
+        nameof(StarfighterBay),
+        nameof(TractorBeam),
+        nameof(GravityWellGenerator),
+    };
+
+    private static readonly string[] _starfighterEquipment =
+    {
+        nameof(Hardpoint),
+        nameof(ShieldGenerator),
+        nameof(Hyperdrive),
+    };
+
+    /// <summary>
+    /// Lists the components the inspector can add and edit for the selected unit.
+    /// </summary>
+    /// <param name="kind">The serialized unit type.</param>
+    /// <returns>The available equipment types.</returns>
+    internal static IReadOnlyList<string> GetShipEquipmentTypes(string kind) =>
+        kind switch
+        {
+            nameof(CapitalShip) => _capitalShipEquipment,
+            nameof(Starfighter) => _starfighterEquipment,
+            _ => Array.Empty<string>(),
+        };
+
+    /// <summary>
+    /// Installs one explicitly requested component in a staged ship definition.
+    /// </summary>
+    /// <param name="ship">The staged ship definition.</param>
+    /// <param name="kind">The component to add.</param>
+    internal static void AddShipEquipment(XElement ship, string kind)
+    {
+        if (!GetShipEquipmentTypes(ship.Name.LocalName).Contains(kind))
+            throw new ArgumentException("Choose equipment supported by this ship.", nameof(kind));
+
+        ShipComponent equipment = kind switch
+        {
+            nameof(Hardpoint) => new Hardpoint
+            {
+                Banks = new List<WeaponBank>
+                {
+                    new() { BankID = "bank-1", WeaponType = HardpointWeaponType.LaserCannon },
+                },
+            },
+            nameof(ShieldGenerator) => new ShieldGenerator { Capacity = 0, RechargeRate = 0 },
+            nameof(Hyperdrive) => new Hyperdrive(),
+            nameof(StarfighterBay) => new StarfighterBay(),
+            nameof(TractorBeam) => new TractorBeam(),
+            nameof(GravityWellGenerator) => new GravityWellGenerator(),
+            _ => throw new ArgumentException("Choose a ship component.", nameof(kind)),
+        };
+
+        XElement components = ship.Element(_components);
+        if (components == null)
+            ship.Add(components = new XElement(_components));
+        XElement container = components;
+        if (equipment is Hardpoint)
+        {
+            container = components.Element(_hardpoints);
+            if (container == null)
+                components.Add(container = new XElement(_hardpoints));
+        }
+        container.Add(Serialize(kind, equipment));
+    }
+
     /// <summary>
     /// Identifies the unit definitions supported by the authoring forms.
     /// </summary>
@@ -26,6 +99,114 @@ internal static class ContentEditorUnitFactory
                 or "CapitalShip"
                 or "Starfighter"
                 or "Building";
+    }
+
+    /// <summary>
+    /// Assigns component IDs to ship definitions in a staged catalog.
+    /// </summary>
+    /// <param name="catalog">The staged XML catalog.</param>
+    /// <param name="modID">The owning mod's stable identity, when editing a mod.</param>
+    /// <param name="effectiveText">The current effective catalog when the staged catalog is authored XML.</param>
+    /// <returns>True when the editor assigned any component IDs.</returns>
+    internal static bool AssignCatalogComponentIDs(
+        XElement catalog,
+        string modID,
+        string effectiveText = null
+    )
+    {
+        if (catalog.Name.LocalName is not ("CapitalShips" or "Starfighters"))
+            return false;
+
+        ILookup<string, XElement> effectiveShips =
+            effectiveText == null
+                ? null
+                : XElement
+                    .Parse(effectiveText)
+                    .Elements()
+                    .ToLookup(
+                        ship => (string)ship.Element(nameof(CapitalShip.TypeID)),
+                        StringComparer.Ordinal
+                    );
+        bool assigned = false;
+        foreach (XElement ship in catalog.Elements())
+        {
+            IEnumerable<string> reservedIDs = effectiveShips
+                ?[(string)ship.Element(nameof(CapitalShip.TypeID))].SelectMany(existing =>
+                    existing.Element(_components)?.Descendants() ?? Enumerable.Empty<XElement>()
+                )
+                .Attributes(nameof(ShipComponent.ComponentID))
+                .Select(id => id.Value);
+            assigned |= AssignComponentIDs(ship, modID, reservedIDs);
+        }
+        return assigned;
+    }
+
+    /// <summary>
+    /// Assigns identities to the edited ship's addressed parts and repeated parts.
+    /// </summary>
+    /// <param name="ship">The complete edited ship record.</param>
+    /// <param name="modID">The owning mod's stable identity, when editing a mod.</param>
+    /// <param name="reservedIDs">Identities already present in the effective ship.</param>
+    /// <returns>True when the editor assigned any component IDs.</returns>
+    private static bool AssignComponentIDs(
+        XElement ship,
+        string modID,
+        IEnumerable<string> reservedIDs
+    )
+    {
+        if (
+            ship.Name.LocalName is not (nameof(CapitalShip) or nameof(Starfighter))
+            || ship.Element(_components) is not { } components
+        )
+            return false;
+
+        Dictionary<string, XElement> identified = new(StringComparer.Ordinal);
+        HashSet<(XElement Owner, XName Kind)> unnamed = new();
+        List<XElement> newParts = new();
+        foreach (XElement part in components.Descendants())
+        {
+            Type type = ContentPackEditorFieldSchema.GetValueType(ship, part);
+            if (!typeof(ShipComponent).IsAssignableFrom(type))
+                continue;
+
+            string id = (string)part.Attribute(nameof(ShipComponent.ComponentID));
+            bool selectsExistingPart =
+                (bool?)part.Attribute("Move") == true || (bool?)part.Attribute("Remove") == true;
+            if (string.IsNullOrWhiteSpace(id))
+            {
+                if (selectsExistingPart)
+                    continue;
+                if (
+                    !ShipComponent.RequiresComponentID(type)
+                    && unnamed.Add((part.Parent, part.Name))
+                )
+                    continue;
+            }
+            else
+            {
+                if (identified.TryAdd(id, part))
+                    continue;
+                if (selectsExistingPart || !XNode.DeepEquals(identified[id], part))
+                    throw new InvalidDataException(
+                        $"ComponentID '{id}' identifies two different parts on this ship. Give each part its own ID."
+                    );
+            }
+            newParts.Add(part);
+        }
+
+        HashSet<string> used = new(identified.Keys, StringComparer.Ordinal);
+        if (reservedIDs != null)
+            used.UnionWith(reservedIDs);
+        string prefix = modID == null ? "component" : modID + "-component";
+        int suffix = 1;
+        foreach (XElement part in newParts)
+        {
+            string id;
+            do id = FormattableString.Invariant($"{prefix}-{suffix++}");
+            while (!used.Add(id));
+            part.SetAttributeValue(nameof(ShipComponent.ComponentID), id);
+        }
+        return newParts.Count > 0;
     }
 
     /// <summary>
@@ -97,7 +278,7 @@ internal static class ContentEditorUnitFactory
                     new XElement("MaxSquadronSize", 1),
                     new XElement("CurrentSquadronSize", 1),
                     new XElement(
-                        "Components",
+                        _components,
                         CreateSublightEngine(),
                         new XElement(
                             nameof(ShieldGenerator),
@@ -109,7 +290,7 @@ internal static class ContentEditorUnitFactory
                             new XAttribute(nameof(ShipComponent.ComponentID), "hyperdrive-1"),
                             Zeroes(nameof(Hyperdrive.Rating))
                         ),
-                        new XElement("Hardpoints")
+                        new XElement(_hardpoints)
                     ),
                     Zeroes(
                         nameof(Starfighter.DetectionRating),
@@ -137,7 +318,7 @@ internal static class ContentEditorUnitFactory
                     new XElement("CanDestroyPlanets", false),
                     new XElement("Roles"),
                     new XElement("ShipNamePoolID"),
-                    new XElement("Components", CreateSublightEngine(), new XElement("Hardpoints"))
+                    new XElement(_components, CreateSublightEngine(), new XElement(_hardpoints))
                 );
                 break;
             case "Regiment":
@@ -262,7 +443,7 @@ internal static class ContentEditorUnitFactory
                 FacingDegrees = facing,
                 Banks = new()
                 {
-                    new WeaponData
+                    new WeaponBank
                     {
                         BankID = "main",
                         WeaponType = HardpointWeaponType.LaserCannon,

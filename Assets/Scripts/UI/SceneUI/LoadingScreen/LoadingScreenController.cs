@@ -110,11 +110,13 @@ internal sealed class LoadingScreenController : MonoBehaviour
     /// <param name="packID">The installed content pack to select.</param>
     /// <param name="disabledModIDs">The complete pending disabled-mod preferences.</param>
     /// <param name="preferredModOrder">The pending order for the selected pack.</param>
+    /// <param name="packVersion">The selected native pack release, if specified.</param>
     internal static void ReloadContent(
         AppBootstrap bootstrap,
         string packID,
         string[] disabledModIDs,
-        IReadOnlyList<string> preferredModOrder
+        IReadOnlyList<string> preferredModOrder,
+        string packVersion = null
     )
     {
         if (bootstrap == null)
@@ -125,7 +127,12 @@ internal sealed class LoadingScreenController : MonoBehaviour
         BeginLoad(
             bootstrap,
             operation,
-            operation.PrepareContentReloadAsync(packID, disabledModIDs, preferredModOrder)
+            operation.PrepareContentReloadAsync(
+                packID,
+                disabledModIDs,
+                preferredModOrder,
+                packVersion
+            )
         );
     }
 

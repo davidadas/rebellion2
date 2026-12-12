@@ -312,7 +312,7 @@ namespace Rebellion.Tests.AI.Fleets
             ship.MaxHullStrength = hullStrength;
             ship.CurrentHullStrength = hullStrength;
             ship.MaxShieldStrength = 0;
-            ship.GetHardpoints().Clear();
+            ship.Components.Hardpoints.Clear();
         }
 
         /// <summary>

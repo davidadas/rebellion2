@@ -872,22 +872,16 @@ public class SaveGameManager
         Action<Type, string> unknownElementSkipped = null
     )
     {
-        using FileStream fileStream = new FileStream(
-            saveFilePath,
-            FileMode.Open,
-            FileAccess.Read,
-            FileShare.Read
-        );
+        using FileStream fileStream = File.OpenRead(saveFilePath);
+        ValidateSaveVersion(ReadEmbeddedSaveMetadata(fileStream).SaveVersion);
+        fileStream.Position = 0;
         GameRoot game = DeserializeGame(fileStream, unknownElementSkipped);
-        if (game.Metadata == null || game.Metadata.SaveVersion < GameMetadata.CurrentSaveVersion)
-            throw new InvalidDataException(
-                "This save predates the current combat format. Start a new campaign."
-            );
+        ValidateSaveVersion(game.Metadata?.SaveVersion ?? 0);
         return game;
     }
 
     /// <summary>
-    /// Restores persisted game state using the same compatibility rules for every save container.
+    /// Restores persisted game state after the enclosing save format has been validated.
     /// </summary>
     /// <param name="stream">The readable XML game state.</param>
     /// <param name="unknownElementSkipped">Receives elements omitted for compatibility.</param>
@@ -937,6 +931,26 @@ public class SaveGameManager
     }
 
     /// <summary>
+    /// Validates the save's embedded format before its content is prepared for loading.
+    /// </summary>
+    /// <param name="fileName">The save file name without its extension.</param>
+    /// <returns>The metadata of the supported save.</returns>
+    internal GameMetadata GetSaveMetadataForLoad(string fileName)
+    {
+        string saveFilePath = GetSaveFilePath(fileName);
+        return SerialFileOperations.Run(
+            GetSaveDirectoryPath(),
+            () =>
+            {
+                using FileStream stream = File.OpenRead(saveFilePath);
+                GameMetadata metadata = ReadEmbeddedSaveMetadata(stream);
+                ValidateSaveVersion(metadata.SaveVersion);
+                return metadata;
+            }
+        );
+    }
+
+    /// <summary>
     /// Reads embedded or cached metadata inside an already owned directory operation.
     /// </summary>
     /// <param name="fileName">The extension-free save identifier.</param>
@@ -961,22 +975,48 @@ public class SaveGameManager
         )
             return sidecarMetadata;
 
-        GameSerializer serializer = CreateSaveDeserializer(typeof(GameRoot));
-        using FileStream stream = new FileStream(
-            saveFilePath,
-            FileMode.Open,
-            FileAccess.Read,
-            FileShare.Read
-        );
-        GameMetadata metadata = serializer.DeserializeNode<GameMetadata>(
-            stream,
-            _metadataElementName
-        );
-        if (metadata == null)
-            throw new InvalidOperationException("Save metadata is missing.");
-
+        using FileStream stream = File.OpenRead(saveFilePath);
+        GameMetadata metadata = ReadEmbeddedSaveMetadata(stream);
         TryWriteSaveMetadata(fileName, metadata);
         return metadata;
+    }
+
+    /// <summary>
+    /// Reads the metadata immediately under the game root without deserializing campaign state.
+    /// </summary>
+    /// <param name="stream">The readable XML save.</param>
+    /// <returns>The metadata stored inside the save.</returns>
+    private static GameMetadata ReadEmbeddedSaveMetadata(Stream stream)
+    {
+        using XmlReader reader = XmlReader.Create(stream);
+        reader.ReadStartElement();
+        if (
+            !reader.IsStartElement(_metadataElementName)
+            && !reader.ReadToNextSibling(_metadataElementName)
+        )
+            throw new InvalidDataException("Save metadata is missing.");
+
+        using XmlReader metadataReader = reader.ReadSubtree();
+        GameSerializer serializer = CreateSaveDeserializer(
+            typeof(GameMetadata),
+            _metadataElementName
+        );
+        return (GameMetadata)serializer.Deserialize(metadataReader);
+    }
+
+    /// <summary>
+    /// Rejects saved campaign formats that this build cannot restore.
+    /// </summary>
+    /// <param name="version">The version recorded in the save metadata.</param>
+    private static void ValidateSaveVersion(int version)
+    {
+        if (version == 0)
+            throw new InvalidDataException("This save is missing its format version.");
+        if (version != GameMetadata.CurrentSaveVersion)
+            throw new InvalidDataException(
+                $"This save uses format version {version}. This build supports version {GameMetadata.CurrentSaveVersion}. "
+                    + "Use the build that created this save or start a new campaign."
+            );
     }
 
     /// <summary>

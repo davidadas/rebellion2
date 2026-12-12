@@ -18,6 +18,14 @@ public sealed class FactionThemeLibrary
     /// </summary>
     /// <param name="themes">The configured default and faction themes.</param>
     public FactionThemeLibrary(FactionThemes themes)
+        : this(themes, requireDefault: true) { }
+
+    /// <summary>
+    /// Indexes a configured set of themes for lookup.
+    /// </summary>
+    /// <param name="themes">The themes available to the caller.</param>
+    /// <param name="requireDefault">Whether the set must contain a Neutral theme.</param>
+    internal FactionThemeLibrary(FactionThemes themes, bool requireDefault)
     {
         if (themes == null)
             throw new ArgumentNullException(nameof(themes));
@@ -55,11 +63,11 @@ public sealed class FactionThemeLibrary
             themesInLoadOrder.Add(theme);
         }
 
-        defaultTheme =
-            configuredDefaultTheme
-            ?? throw new InvalidOperationException(
+        if (requireDefault && configuredDefaultTheme == null)
+            throw new InvalidOperationException(
                 "FactionThemes requires one theme with FactionInstanceID 'DEFAULT'."
             );
+        defaultTheme = configuredDefaultTheme;
     }
 
     /// <summary>
@@ -93,7 +101,7 @@ public sealed class FactionThemeLibrary
         if (string.IsNullOrEmpty(factionInstanceId))
         {
             theme = defaultTheme;
-            return true;
+            return theme != null;
         }
 
         return themesByFactionId.TryGetValue(factionInstanceId, out theme);

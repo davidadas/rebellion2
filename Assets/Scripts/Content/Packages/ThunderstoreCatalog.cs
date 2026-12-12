@@ -10,7 +10,7 @@ using Rebellion.Util.IO;
 public sealed class ThunderstoreCatalog
 {
     private readonly string directory;
-    private readonly ThunderstoreClient _client;
+    private readonly IThunderstoreClient _client;
     private ThunderstorePackage[] _catalog;
     private ThunderstoreCommunityFilters _communityFilters;
     private string CommunityFiltersPath => Path.Combine(directory, "community-filters.json");
@@ -21,7 +21,7 @@ public sealed class ThunderstoreCatalog
     /// </summary>
     /// <param name="directory">The package manager's cache directory.</param>
     /// <param name="client">The public catalog transport.</param>
-    public ThunderstoreCatalog(string directory, ThunderstoreClient client)
+    public ThunderstoreCatalog(string directory, IThunderstoreClient client)
     {
         this.directory = directory;
         _client = client ?? throw new ArgumentNullException(nameof(client));

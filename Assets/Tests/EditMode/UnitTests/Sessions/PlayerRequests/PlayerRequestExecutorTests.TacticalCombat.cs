@@ -225,7 +225,7 @@ namespace Rebellion.Tests.PlayerRequests
                 battle.IsComplete,
                 "The battle must finish through its actual weapon and ending phases."
             );
-            TacticalCombatOutcome final = battle.CaptureSynchronizedOutcome();
+            SpaceCombatResult final = battle.CaptureSynchronizedResult();
             Assert.AreEqual(1000, hostShip.CurrentHullStrength);
             Assert.AreEqual(10, guestShip.CurrentHullStrength);
             string before = CaptureTacticalCampaignState();
@@ -358,7 +358,7 @@ namespace Rebellion.Tests.PlayerRequests
             host.SublightSpeed = 4;
             host.WeaponRecharge = 1;
             host.ShieldRechargeRate = 5;
-            host.SystemDamage.Weapons = 1;
+            TacticalTestData.DamageComponents(host, TacticalShipSystem.Weapons, 1);
             host.SetPrimaryWeapon(HardpointWeaponType.Turbolaser, new[] { 100000, 0, 0, 0, 100 });
             guest.TypeID = "ALCS008";
             guest.MaxHullStrength = guest.CurrentHullStrength = 10;
@@ -418,14 +418,14 @@ namespace Rebellion.Tests.PlayerRequests
         /// <returns>The completion request.</returns>
         private static CompleteTacticalCombatRequest CreateTacticalCompletionRequest(
             PendingCombatResult pending,
-            TacticalCombatOutcome outcome
+            SpaceCombatResult outcome
         ) =>
             new()
             {
                 PlanetID = pending.PlanetInstanceID,
                 Tick = pending.Tick,
                 BattleID = _tacticalRequestBattleID,
-                Outcome = outcome,
+                Result = outcome,
             };
 
         /// <summary>

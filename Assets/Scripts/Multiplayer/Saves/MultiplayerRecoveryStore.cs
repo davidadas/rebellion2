@@ -15,7 +15,8 @@ namespace Rebellion.Multiplayer
     [Serializable]
     internal sealed class MultiplayerRecoveryRecord
     {
-        public int version = 1;
+        // The recovery envelope carries a snapshot in the current game save format.
+        public int version = GameMetadata.CurrentSaveVersion;
         public string campaignID;
         public string gameName;
         public string hostName;
@@ -146,7 +147,7 @@ namespace Rebellion.Multiplayer
         public void Validate()
         {
             if (
-                version != 1
+                version != GameMetadata.CurrentSaveVersion
                 || string.IsNullOrWhiteSpace(gameName)
                 || !Guid.TryParseExact(campaignID, "N", out _)
                 || string.IsNullOrWhiteSpace(hostUserID)

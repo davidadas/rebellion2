@@ -370,12 +370,7 @@ namespace Rebellion.Tactical
             )
                 return 0;
             TacticalCombatSound sound =
-                unit.IsFighter
-                    ? (
-                        _session.GetSide(unit.Side).FactionIndex == 0
-                            ? TacticalCombatSound.AllianceFighterSelection
-                            : TacticalCombatSound.EmpireFighterSelection
-                    )
+                unit.IsFighter ? TacticalCombatSound.FighterSelection
                 : !(unit.MaximumHull >= 1100) ? TacticalCombatSound.SmallCapitalShipSelection
                 : !(unit.MaximumHull >= 2000) ? TacticalCombatSound.MediumCapitalShipSelection
                 : TacticalCombatSound.LargeCapitalShipSelection;

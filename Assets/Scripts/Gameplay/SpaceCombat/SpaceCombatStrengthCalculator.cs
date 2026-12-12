@@ -253,7 +253,7 @@ namespace Rebellion.Gameplay
         )
         {
             double attackStrength = _capitalWeaponTypes.Sum(weapon =>
-                ship.GetWeaponStrength(weapon)
+                ship.GetWeaponStrength(weapon, operationalOnly: true)
                 * GetPrimaryWeaponTargetMultiplier(
                     weapon,
                     targetsFighters: false,

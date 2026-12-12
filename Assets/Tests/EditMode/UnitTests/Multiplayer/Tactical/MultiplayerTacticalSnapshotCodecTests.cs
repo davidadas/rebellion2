@@ -29,8 +29,14 @@ namespace Rebellion.Tests.Multiplayer.Tactical
             Assert.That(JsonUtility.ToJson(decoded), Is.EqualTo(JsonUtility.ToJson(original)));
             Assert.That(decoded.TimestampMilliseconds, Is.EqualTo(original.TimestampMilliseconds));
             Assert.That(
-                decoded.Units[0].ComponentDamage,
-                Is.EqualTo(original.Units[0].ComponentDamage)
+                decoded
+                    .Units[0]
+                    .ComponentDamage.Select(part => (part.ComponentID, part.CurrentHealth)),
+                Is.EqualTo(
+                    original
+                        .Units[0]
+                        .ComponentDamage.Select(part => (part.ComponentID, part.CurrentHealth))
+                )
             );
             Assert.That(decoded.Groups[0].Members, Is.EqualTo(original.Groups[0].Members));
             Assert.That(decoded.Groups[0].Members[1], Is.Null);
@@ -107,6 +113,7 @@ namespace Rebellion.Tests.Multiplayer.Tactical
                     {
                         effect.FiringArc = TacticalWeaponArc.Port;
                         effect.HardpointIndex = 4;
+                        effect.BankID = "aft-ion";
                     }
                     return effect;
                 })
@@ -330,8 +337,19 @@ namespace Rebellion.Tests.Multiplayer.Tactical
                 MovementDelay = 14.125f,
                 WeaponRechargeSample = 15.125f,
                 ShieldRechargeSample = 16.125f,
-                ComponentDamage = new[] { 0u, uint.MaxValue, 1u, 2u, 3u },
-                HyperdriveDamage = new[] { 1, 0, 1, 1 },
+                ComponentDamage = new[]
+                {
+                    new ComponentDamageResult
+                    {
+                        ComponentID = "primary-engine",
+                        CurrentHealth = 57.25,
+                    },
+                    new ComponentDamageResult
+                    {
+                        ComponentID = "backup-hyperdrive",
+                        CurrentHealth = 0,
+                    },
+                },
                 Charge = new[] { 0.125f, 1.25f, 10.5f, 100.75f },
                 Ready = new[] { true, false, true, false },
                 HyperspaceMilliseconds = 20.125f,

@@ -269,7 +269,7 @@ namespace Rebellion.Tactical
             return target.HasHyperdrive
                 && (
                     TacticalCombatMotion.GetSpeed(target) > 0
-                    || target.GetDamage(TacticalShipSystem.Engines) < 4
+                    || TacticalCombatDamage.GetDamage(target, TacticalShipSystem.Engines) < 4
                         && target.MovementDelay < 10000
                 );
         }

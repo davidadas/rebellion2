@@ -78,7 +78,7 @@ namespace Rebellion.Tests.Tactical
             CapitalShip attacker = CreateShip("a", 1000, 0);
             CapitalShip defender = CreateShip("b", 1000, 0);
             attacker.SublightSpeed = defender.SublightSpeed = 0;
-            attacker.GetHardpoints().Clear();
+            attacker.Components.Hardpoints.Clear();
             foreach (
                 List<FiringArcSector> arc in new List<FiringArcSector>[]
                 {
@@ -109,15 +109,15 @@ namespace Rebellion.Tests.Tactical
                     new() { new() { Mode = FiringArcMode.Blocked } },
                 }
             )
-                attacker
-                    .GetHardpoints()
-                    .Add(
-                        new Hardpoint
+                attacker.Components.Hardpoints.Add(
+                    new Hardpoint
+                    {
+                        FacingDegrees = 90,
+                        FiringArcs = arc,
+
+                        Banks = new()
                         {
-                            FacingDegrees = 90,
-                            FiringArcs = arc,
-                            GroupID = independent ? null : "forward",
-                            Weapon = new()
+                            new()
                             {
                                 WeaponType = HardpointWeaponType.Turbolaser,
                                 Range = 150,
@@ -128,8 +128,9 @@ namespace Rebellion.Tests.Tactical
                                     DeliveryMode = WeaponDeliveryMode.Hitscan,
                                 },
                             },
-                        }
-                    );
+                        },
+                    }
+                );
 
             TacticalCombatSession session = CreateSession(attacker, defender);
             session.GetUnit("b").Position += 20 * Vector3.UnitY;
@@ -169,7 +170,7 @@ namespace Rebellion.Tests.Tactical
         {
             CapitalShip attacker = CreateShip("a", 1000, 0);
             attacker.WeaponRecharge = 10;
-            attacker.GetHardpoints().Clear();
+            attacker.Components.Hardpoints.Clear();
             foreach ((int facing, string sound) in new[] { (0, "bow-laser"), (180, "stern-laser") })
             {
                 Hardpoint mount = SerializationHelper.Deserialize<Hardpoint>(
@@ -178,8 +179,8 @@ namespace Rebellion.Tests.Tactical
                         + "<WeaponType>LaserCannon</WeaponType><Projectile><Damage>10</Damage></Projectile><Range>100</Range>"
                         + "</Bank></Banks></Hardpoint>"
                 );
-                mount.GroupID = $"facing-{facing / 90}";
-                attacker.GetHardpoints().Add(mount);
+
+                attacker.Components.Hardpoints.Add(mount);
             }
 
             TacticalCombatSession session = CreateSession(attacker, CreateShip("b", 1000, 0));
@@ -199,14 +200,13 @@ namespace Rebellion.Tests.Tactical
         public void Advance_SeveralWeapons_DistributesTheBatteryStrengthAcrossProjectiles()
         {
             CapitalShip attacker = CreateShip("a", 1000, 0);
-            attacker.GetHardpoints().Clear();
-            attacker
-                .GetHardpoints()
-                .Add(
-                    new()
+            attacker.Components.Hardpoints.Clear();
+            attacker.Components.Hardpoints.Add(
+                new()
+                {
+                    Banks = new()
                     {
-                        GroupID = "forward",
-                        Weapon = new()
+                        new()
                         {
                             WeaponType = HardpointWeaponType.Turbolaser,
                             Range = 100,
@@ -215,22 +215,23 @@ namespace Rebellion.Tests.Tactical
                             Accuracy = 0,
                             Projectile = new() { Damage = 12.5 },
                         },
-                    }
-                );
-            attacker
-                .GetHardpoints()
-                .Add(
-                    new()
+                    },
+                }
+            );
+            attacker.Components.Hardpoints.Add(
+                new()
+                {
+                    Banks = new()
                     {
-                        GroupID = "forward",
-                        Weapon = new()
+                        new()
                         {
                             WeaponType = HardpointWeaponType.Turbolaser,
                             Range = 100,
                             Projectile = new() { Damage = 10 },
                         },
-                    }
-                );
+                    },
+                }
+            );
             TacticalCombatSession session = CreateSession(attacker, CreateShip("b", 1000, 0));
             List<TacticalCombatShot> fired = new();
             session.ShotFired += fired.Add;
@@ -239,7 +240,7 @@ namespace Rebellion.Tests.Tactical
 
             Assert.That(fired.Select(shot => shot.HardpointIndex), Is.EqualTo(new int?[] { 0, 1 }));
             double total = fired.Sum(shot =>
-                (double)shot.Strength * shot.MountedWeapon.ShotsPerVolley
+                (double)shot.Strength * shot.MountedWeapon.VolleyShots
             );
             Assert.That(total, Is.EqualTo(16).Within(0.00001));
             Assert.That(session.GetUnit("b").Hull, Is.EqualTo(984).Within(0.00001));
@@ -247,20 +248,19 @@ namespace Rebellion.Tests.Tactical
         }
 
         [Test]
-        public void Advance_TimedHardpointGroups_WaitForTheirOwnSlowestMount()
+        public void Advance_TimedHardpoints_KeepTheirOwnCooldowns()
         {
             CapitalShip source = CreateShip("a", 1000, 0);
             CapitalShip target = CreateShip("b", 1000, 0);
             source.SublightSpeed = target.SublightSpeed = 0;
-            source.GetHardpoints().Clear();
+            source.Components.Hardpoints.Clear();
             foreach ((int group, double cooldown) in new[] { (0, 1.0345), (0, 1.5), (1, 1.25) })
-                source
-                    .GetHardpoints()
-                    .Add(
-                        new Hardpoint
+                source.Components.Hardpoints.Add(
+                    new Hardpoint
+                    {
+                        Banks = new()
                         {
-                            GroupID = $"group-{group}",
-                            Weapon = new WeaponData
+                            new()
                             {
                                 WeaponType = HardpointWeaponType.Turbolaser,
                                 Range = 100,
@@ -273,8 +273,9 @@ namespace Rebellion.Tests.Tactical
                                     DeliveryMode = WeaponDeliveryMode.Hitscan,
                                 },
                             },
-                        }
-                    );
+                        },
+                    }
+                );
 
             TacticalCombatSession session = CreateSession(source, target);
             List<int>[] shots = { new(), new(), new() };
@@ -283,81 +284,37 @@ namespace Rebellion.Tests.Tactical
             for (elapsed = 5; elapsed <= 6000; elapsed += 5)
                 session.Advance(5);
 
-            CollectionAssert.AreEqual(shots[0], shots[1]);
+            Assert.AreEqual(1035, shots[0][2] - shots[0][1]);
             Assert.That(shots[0].Count, Is.GreaterThanOrEqualTo(4));
             Assert.That(shots[2].Count, Is.GreaterThanOrEqualTo(4));
-            Assert.AreEqual(1500, shots[0][2] - shots[0][1]);
+            Assert.AreEqual(1500, shots[1][2] - shots[1][1]);
             Assert.AreEqual(1250, shots[2][2] - shots[2][1]);
             Assert.AreEqual(1000 - 2 * shots.Sum(mount => mount.Count), session.GetUnit("b").Hull);
         }
 
         [Test]
-        public void Advance_MixedHardpointGroup_WaitsForChargeAndCooldown()
+        public void Advance_PoweredHardpointsSharingAFacing_DischargeIndependently()
         {
             CapitalShip source = CreateShip("a", 1000, 0);
             CapitalShip target = CreateShip("b", 1000, 0);
             source.SublightSpeed = target.SublightSpeed = 0;
             source.WeaponRecharge = 0;
-            source.GetHardpoints().Clear();
-            foreach (double? cooldown in new double?[] { null, 1, 1 })
-                source
-                    .GetHardpoints()
-                    .Add(
-                        new Hardpoint
-                        {
-                            GroupID = "linked",
-                            Health = 10,
-                            CurrentHealth = source.GetHardpoints().Count == 2 ? 0 : null,
-                            Weapon = new WeaponData
-                            {
-                                WeaponType = HardpointWeaponType.Turbolaser,
-                                Range = 100,
-                                RandomCooldownSeconds = cooldown.HasValue
-                                    ? new CooldownRange { Min = cooldown }
-                                    : null,
-                                Projectile = new ProjectileData
-                                {
-                                    Damage = 2,
-                                    DeliveryMode = WeaponDeliveryMode.Hitscan,
-                                },
-                            },
-                        }
-                    );
-
-            TacticalCombatSession session = CreateSession(source, target);
-            List<(int? Mount, int Time)> shots = new();
-            int elapsed = 0;
-            session.ShotFired += shot => shots.Add((shot.HardpointIndex, elapsed));
-            for (elapsed = 5; elapsed <= 6000; elapsed += 5)
-                session.Advance(5);
-
-            CollectionAssert.AreEqual(new int?[] { 0, 1 }, shots.Select(shot => shot.Mount));
-            Assert.AreEqual(shots[0].Time, shots[1].Time);
-        }
-
-        [Test]
-        public void Advance_PoweredGroupsSharingAFacing_DischargeTheirOwnMounts()
-        {
-            CapitalShip source = CreateShip("a", 1000, 0);
-            CapitalShip target = CreateShip("b", 1000, 0);
-            source.SublightSpeed = target.SublightSpeed = 0;
-            source.WeaponRecharge = 0;
-            source.GetHardpoints().Clear();
+            source.Components.Hardpoints.Clear();
             foreach ((int group, int strength) in new[] { (0, 8), (1, 5) })
-                source
-                    .GetHardpoints()
-                    .Add(
-                        new Hardpoint
+                source.Components.Hardpoints.Add(
+                    new Hardpoint
+                    {
+                        Banks = new()
                         {
-                            GroupID = $"group-{group}",
-                            Weapon = new WeaponData
+                            new()
                             {
                                 WeaponType = HardpointWeaponType.Turbolaser,
                                 Range = 100,
                                 Projectile = new ProjectileData { Damage = strength },
                             },
-                        }
-                    );
+                        },
+                    }
+                );
 
             TacticalCombatSession session = CreateSession(source, target);
             CombatUnit shooter = session.GetUnit("a");
@@ -385,14 +342,14 @@ namespace Rebellion.Tests.Tactical
             CapitalShip source = CreateShip("a", 1000, 0);
             CapitalShip target = CreateShip("b", 1000, 0);
             source.SublightSpeed = target.SublightSpeed = 0;
-            source.GetHardpoints().Clear();
+            source.Components.Hardpoints.Clear();
             foreach (double cooldown in new[] { 1.0345, 1.5 })
-                source
-                    .GetHardpoints()
-                    .Add(
-                        new()
+                source.Components.Hardpoints.Add(
+                    new()
+                    {
+                        Banks = new()
                         {
-                            Weapon = new()
+                            new()
                             {
                                 WeaponType = HardpointWeaponType.LaserCannon,
                                 Range = 100,
@@ -405,8 +362,9 @@ namespace Rebellion.Tests.Tactical
                                     DeliveryMode = WeaponDeliveryMode.Hitscan,
                                 },
                             },
-                        }
-                    );
+                        },
+                    }
+                );
 
             TacticalCombatSession session = CreateSession(source, target);
             List<int>[] shots = { new(), new() };
@@ -452,13 +410,13 @@ namespace Rebellion.Tests.Tactical
             CapitalShip source = CreateShip("a", 1000, 0);
             CapitalShip target = CreateShip("b", 1000, 0);
             source.SublightSpeed = target.SublightSpeed = 0;
-            source.GetHardpoints().Clear();
-            source
-                .GetHardpoints()
-                .Add(
-                    new()
+            source.Components.Hardpoints.Clear();
+            source.Components.Hardpoints.Add(
+                new()
+                {
+                    Banks = new()
                     {
-                        Weapon = new()
+                        new()
                         {
                             WeaponType = HardpointWeaponType.MissileLauncher,
                             Range = 100,
@@ -475,8 +433,9 @@ namespace Rebellion.Tests.Tactical
                                 },
                             },
                         },
-                    }
-                );
+                    },
+                }
+            );
 
             TacticalCombatSession session = CreateSession(source, target);
             int fired = 0;
@@ -902,7 +861,7 @@ namespace Rebellion.Tests.Tactical
         public void Advance_InitialWeaponOnlyDamage_DoesNotApplyUnadmittedRepairs()
         {
             CapitalShip ship = CreateShip("a", 1000, 0);
-            ship.SystemDamage.Weapons = 4;
+            TacticalTestData.DamageComponents(ship, TacticalShipSystem.Weapons, 4);
             ship.DamageControl = 100;
             TacticalCombatSession session = CreateSession(ship, CreateShip("b", 1000, 0));
             CombatUnit target = session.GetUnit("a");
@@ -916,7 +875,7 @@ namespace Rebellion.Tests.Tactical
             AdvanceSeconds(session, 60);
 
             Assert.AreEqual(0, repairs);
-            Assert.AreEqual(4, target.GetDamage(TacticalShipSystem.Weapons));
+            Assert.AreEqual(4, TacticalCombatDamage.GetDamage(target, TacticalShipSystem.Weapons));
         }
 
         [TestCase(CombatUnitStatus.Active)]
@@ -945,7 +904,10 @@ namespace Rebellion.Tests.Tactical
 
             AdvanceSeconds(session, 6);
 
-            Assert.AreEqual(1, target.GetDamage(TacticalShipSystem.Hyperdrive));
+            Assert.AreEqual(
+                1,
+                TacticalCombatDamage.GetDamage(target, TacticalShipSystem.Hyperdrive)
+            );
         }
 
         [Test, Combinatorial]
@@ -1021,7 +983,7 @@ namespace Rebellion.Tests.Tactical
 
             AdvanceSeconds(session, 6);
 
-            Assert.AreEqual(0, target.GetDamage(TacticalShipSystem.Engines));
+            Assert.AreEqual(0, TacticalCombatDamage.GetDamage(target, TacticalShipSystem.Engines));
         }
 
         [Test]
@@ -1039,7 +1001,10 @@ namespace Rebellion.Tests.Tactical
 
             AdvanceSeconds(session, 12);
 
-            Assert.AreEqual(0, unit.GetDamage(TacticalShipSystem.TractorBeam));
+            Assert.AreEqual(
+                0,
+                TacticalCombatDamage.GetDamage(unit, TacticalShipSystem.TractorBeam)
+            );
             Assert.AreEqual("b", unit.TractorTargetID);
         }
 
@@ -1171,7 +1136,7 @@ namespace Rebellion.Tests.Tactical
         {
             CapitalShip source = CreateShip("a", 1000, 10000);
             foreach (Hardpoint hardpoint in source.GetHardpoints())
-                hardpoint.Weapon.Projectile.HullImpactSoundPaths = new() { "HeavyHullHit" };
+                hardpoint.Banks[0].Projectile.HullImpactSoundPaths = new() { "HeavyHullHit" };
             TacticalCombatSession session = CreateSession(
                 source,
                 CreateShip("b", 1000, 0),
@@ -1524,7 +1489,7 @@ namespace Rebellion.Tests.Tactical
         public void CanWithdraw_DisabledHyperdrive_PreventsDeparture()
         {
             CapitalShip ship = CreateShip("a", 100, 0);
-            ship.SystemDamage.SetHyperdriveDamage(0, 1);
+            ship.Components.GetDrive(0).CurrentHealth = 0;
             TacticalCombatSession session = CreateSession(ship, CreateShip("b", 100, 0));
 
             Assert.IsFalse(session.CanWithdraw(CombatSide.Attacker));
@@ -1886,43 +1851,60 @@ namespace Rebellion.Tests.Tactical
         }
 
         [Test]
-        public void CaptureOutcome_UnfinishedEncounter_RejectsPrematureCommit()
+        public void CaptureResult_UnfinishedEncounter_RejectsPrematureCommit()
         {
             TacticalCombatSession session = CreateSession(
                 CreateShip("a", 100, 0),
                 CreateShip("b", 100, 0)
             );
-            Assert.Throws<InvalidOperationException>(() => session.CaptureOutcome());
+            Assert.Throws<InvalidOperationException>(() => session.CaptureResult());
         }
 
         [Test]
-        public void CaptureOutcome_CompletedEncounter_CapturesLossesWithoutChangingCampaignShips()
+        public void CaptureResult_CompletedEncounter_CapturesLossesWithoutChangingCampaignShips()
         {
             CapitalShip defender = CreateShip("b", 10, 0);
             TacticalCombatSession session = CreateSession(CreateShip("a", 1000, 1000), defender);
             AdvanceSeconds(session, 30);
-            TacticalCombatOutcome result = session.CaptureOutcome();
+            SpaceCombatResult result = session.CaptureResult();
             Assert.AreEqual(
                 0,
-                result.Ships.Single(damage => damage.UnitID == defender.InstanceID).Hull
+                result
+                    .ShipDamage.Single(damage => damage.Ship.InstanceID == defender.InstanceID)
+                    .HullAfter
             );
             Assert.AreEqual(10, defender.CurrentHullStrength);
         }
 
         [Test]
-        public void CaptureOutcome_ExportedComponentChanges_LeavesEncounterSystemsUnchanged()
+        public void CaptureResult_ExportedComponentChanges_LeavesEncounterSystemsUnchanged()
         {
             TacticalCombatSession session = CreateCompletedExportSession();
             CombatUnit unit = session.GetUnit("exported");
-            TacticalCombatOutcome outcome = session.CaptureOutcome();
-            TacticalCombatOutcome.ShipOutcome ship = outcome.Ships.Single(item =>
-                item.UnitID == unit.InstanceID
+            SpaceCombatResult outcome = session.CaptureResult();
+            ShipDamageResult ship = outcome.ShipDamage.Single(item =>
+                item.Ship.InstanceID == unit.InstanceID
             );
-            uint previous = unit.GetDamage(TacticalShipSystem.Engines);
+            uint previous = TacticalCombatDamage.GetDamage(unit, TacticalShipSystem.Engines);
 
-            ship.SystemDamage.Engines++;
+            ComponentDamageResult component = ship.ComponentDamage.First();
+            double? health = ((CapitalShip)unit.Unit)
+                .GetInstalledComponents()
+                .First(part => part.ComponentID == component.ComponentID)
+                .Health;
+            component.CurrentHealth = 0;
+            Assert.AreEqual(
+                health,
+                ((CapitalShip)unit.Unit)
+                    .GetInstalledComponents()
+                    .First(part => part.ComponentID == component.ComponentID)
+                    .Health
+            );
 
-            Assert.AreEqual(previous, unit.GetDamage(TacticalShipSystem.Engines));
+            Assert.AreEqual(
+                previous,
+                TacticalCombatDamage.GetDamage(unit, TacticalShipSystem.Engines)
+            );
         }
 
         [TestCase(0.5f, 1)]
@@ -1937,7 +1919,7 @@ namespace Rebellion.Tests.Tactical
         [TestCase(4294967296f, 0)]
         [TestCase(9223372036854775808f, 0)]
         [TestCase(float.MaxValue, 0)]
-        public void CaptureOutcome_RetainedCapital_ExportsHullThroughFinalSnapshotConversion(
+        public void CaptureResult_RetainedCapital_ExportsHullThroughFinalSnapshotConversion(
             float hull,
             int expected
         )
@@ -1946,11 +1928,13 @@ namespace Rebellion.Tests.Tactical
             CombatUnit unit = session.GetUnit("exported");
             unit.RestorePools(hull, 0);
 
-            TacticalCombatOutcome result = session.CaptureOutcome();
+            SpaceCombatResult result = session.CaptureResult();
 
             Assert.AreEqual(
                 expected,
-                result.Ships.Single(damage => damage.UnitID == unit.InstanceID).Hull
+                result
+                    .ShipDamage.Single(damage => damage.Ship.InstanceID == unit.InstanceID)
+                    .HullAfter
             );
             Assert.AreEqual(hull, unit.Hull);
         }
@@ -1959,18 +1943,20 @@ namespace Rebellion.Tests.Tactical
         [TestCase(0.5f)]
         [TestCase(50f)]
         [TestCase(float.NaN)]
-        public void CaptureOutcome_DestroyedCapital_ExportsZeroRegardlessOfRetainedPool(float hull)
+        public void CaptureResult_DestroyedCapital_ExportsZeroRegardlessOfRetainedPool(float hull)
         {
             TacticalCombatSession session = CreateCompletedExportSession();
             CombatUnit unit = session.GetUnit("exported");
             unit.Status = CombatUnitStatus.Destroyed;
             unit.RestorePools(hull, 0);
 
-            TacticalCombatOutcome result = session.CaptureOutcome();
+            SpaceCombatResult result = session.CaptureResult();
 
             Assert.AreEqual(
                 0,
-                result.Ships.Single(damage => damage.UnitID == unit.InstanceID).Hull
+                result
+                    .ShipDamage.Single(damage => damage.Ship.InstanceID == unit.InstanceID)
+                    .HullAfter
             );
             Assert.AreEqual(hull, unit.Hull);
         }
@@ -1986,7 +1972,7 @@ namespace Rebellion.Tests.Tactical
         [TestCase(float.NegativeInfinity, 1)]
         [TestCase(17179869184f, int.MinValue)]
         [TestCase(34359738368f, 1)]
-        public void CaptureOutcome_RetainedFighter_ExportsCountThroughFinalSnapshotConversion(
+        public void CaptureResult_RetainedFighter_ExportsCountThroughFinalSnapshotConversion(
             float hull,
             int expected
         )
@@ -1995,11 +1981,13 @@ namespace Rebellion.Tests.Tactical
             CombatUnit unit = session.GetUnit("exported");
             unit.RestorePools(hull, 0);
 
-            TacticalCombatOutcome result = session.CaptureOutcome();
+            SpaceCombatResult result = session.CaptureResult();
 
             Assert.AreEqual(
                 expected,
-                result.Fighters.Single(loss => loss.UnitID == unit.InstanceID).SquadronSize
+                result
+                    .FighterLosses.Single(loss => loss.Fighter.InstanceID == unit.InstanceID)
+                    .SquadsAfter
             );
             Assert.AreEqual(hull, unit.Hull);
         }
@@ -2008,18 +1996,20 @@ namespace Rebellion.Tests.Tactical
         [TestCase(4f)]
         [TestCase(96f)]
         [TestCase(float.NaN)]
-        public void CaptureOutcome_DestroyedFighter_ExportsZeroRegardlessOfRetainedPool(float hull)
+        public void CaptureResult_DestroyedFighter_ExportsZeroRegardlessOfRetainedPool(float hull)
         {
             TacticalCombatSession session = CreateCompletedExportSession(fighter: true);
             CombatUnit unit = session.GetUnit("exported");
             unit.Status = CombatUnitStatus.Destroyed;
             unit.RestorePools(hull, 0);
 
-            TacticalCombatOutcome result = session.CaptureOutcome();
+            SpaceCombatResult result = session.CaptureResult();
 
             Assert.AreEqual(
                 0,
-                result.Fighters.Single(loss => loss.UnitID == unit.InstanceID).SquadronSize
+                result
+                    .FighterLosses.Single(loss => loss.Fighter.InstanceID == unit.InstanceID)
+                    .SquadsAfter
             );
             Assert.AreEqual(hull, unit.Hull);
         }
@@ -2029,7 +2019,7 @@ namespace Rebellion.Tests.Tactical
         [TestCase(1.9f, 1)]
         [TestCase(float.NaN, 0)]
         [TestCase(float.PositiveInfinity, 0)]
-        public void CaptureOutcome_BattleStation_ExportsStoredHullWithoutOrdinaryCapitalMinimum(
+        public void CaptureResult_BattleStation_ExportsStoredHullWithoutOrdinaryCapitalMinimum(
             float hull,
             int expected
         )
@@ -2038,11 +2028,13 @@ namespace Rebellion.Tests.Tactical
             CombatUnit unit = session.GetUnit("exported");
             unit.RestorePools(hull, 0);
 
-            TacticalCombatOutcome result = session.CaptureOutcome();
+            SpaceCombatResult result = session.CaptureResult();
 
             Assert.AreEqual(
                 expected,
-                result.Ships.Single(damage => damage.UnitID == unit.InstanceID).Hull
+                result
+                    .ShipDamage.Single(damage => damage.Ship.InstanceID == unit.InstanceID)
+                    .HullAfter
             );
             Assert.AreEqual(hull, unit.Hull);
         }
@@ -3186,39 +3178,47 @@ namespace Rebellion.Tests.Tactical
         }
 
         [Test]
-        public void CaptureOutcome_RetainedZeroHullFighter_ExportsFinalCarrier()
+        public void CaptureResult_RetainedZeroHullFighter_ExportsFinalCarrier()
         {
             TacticalCombatSession session = CreateSurvivorAssignmentSession();
             CombatUnit fighter = session.GetUnit("fighter");
             fighter.Destroy();
             AdvanceSeconds(session, 10);
 
-            var result = session.CaptureOutcome();
+            var result = session.CaptureResult();
 
             Assert.AreEqual(
                 session.GetUnit("carrier").InstanceID,
-                result.Fighters.Single(recovery => recovery.UnitID == fighter.InstanceID).CarrierID
+                result
+                    .FighterRecovery.Single(recovery =>
+                        recovery.Fighter.InstanceID == fighter.InstanceID
+                    )
+                    .Carrier?.InstanceID
             );
         }
 
         [Test]
-        public void CaptureOutcome_DestroyedFighter_ExportsNoCarrier()
+        public void CaptureResult_DestroyedFighter_ExportsNoCarrier()
         {
             TacticalCombatSession session = CreateSurvivorAssignmentSession();
             AdvanceSeconds(session, 10);
             CombatUnit fighter = session.GetUnit("fighter");
             fighter.Status = CombatUnitStatus.Destroyed;
 
-            var result = session.CaptureOutcome();
+            var result = session.CaptureResult();
 
             Assert.IsNull(
-                result.Fighters.Single(recovery => recovery.UnitID == fighter.InstanceID).CarrierID
+                result
+                    .FighterRecovery.Single(recovery =>
+                        recovery.Fighter.InstanceID == fighter.InstanceID
+                    )
+                    .Carrier?.InstanceID
             );
         }
 
         [TestCase(false)]
         [TestCase(true)]
-        public void CaptureOutcome_RetainedZeroHullDeparture_ExportsDeparture(bool fighter)
+        public void CaptureResult_RetainedZeroHullDeparture_ExportsDeparture(bool fighter)
         {
             CombatUnit departed = fighter
                 ? TacticalCombatDeployment.CreateUnit(
@@ -3255,12 +3255,10 @@ namespace Rebellion.Tests.Tactical
             Assert.IsTrue(session.HasDeparted(departed));
             departed.RestorePools(0, 0);
 
-            var result = session.CaptureOutcome();
+            var result = session.CaptureResult();
 
             Assert.IsTrue(
-                departed.IsFighter
-                    ? result.Fighters.Single(unit => unit.UnitID == departed.InstanceID).Withdrawn
-                    : result.Ships.Single(unit => unit.UnitID == departed.InstanceID).Withdrawn
+                result.WithdrawnUnits.Any(unit => unit.InstanceID == departed.InstanceID)
             );
         }
 

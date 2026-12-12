@@ -46,6 +46,117 @@ namespace Rebellion.Tests.Game.GameEvents
         }
 
         [Test]
+        public void Validate_MissionParticipantAndDuelSelectors_AcceptsDirectCollections()
+        {
+            const string xml =
+                @"
+<GameEvents>
+  <GameEvent>
+    <InstanceID>SELECTED_DUEL</InstanceID>
+    <Triggers>
+      <MissionStarted>
+        <Participants>
+          <SelectOfficers InstanceID=""OFFICER""/>
+          <SelectSpecialForces InstanceID=""SPECIAL_FORCES""/>
+        </Participants>
+      </MissionStarted>
+      <DuelCompleted SourceEventInstanceID=""SELECTED_DUEL"">
+        <Bindings>
+          <Bind Argument=""EncounteredParticipant"" As=""$participant""/>
+          <Bind Argument=""OpposingParticipant"" As=""$opponent""/>
+          <Bind Argument=""EncounteredParticipantDefeated"" As=""$participantDefeated""/>
+          <Bind Argument=""OpposingParticipantDefeated"" As=""$opponentDefeated""/>
+        </Bindings>
+      </DuelCompleted>
+    </Triggers>
+    <Actions>
+      <TriggerDuel>
+        <Combatants>
+          <SelectOfficers InstanceID=""OFFICER""/>
+          <SelectSpecialForces InstanceID=""SPECIAL_FORCES""/>
+        </Combatants>
+      </TriggerDuel>
+      <If>
+        <Conditionals>
+          <EvaluateBinding Binding=""$opponentDefeated"" Comparison=""Equal"" CompareTo=""true""/>
+        </Conditionals>
+        <Actions>
+          <PlayVideo Path=""Story/duel-victory.mp4""/>
+        </Actions>
+      </If>
+    </Actions>
+  </GameEvent>
+</GameEvents>";
+
+            Assert.DoesNotThrow(() => Validate(xml));
+        }
+
+        [Test]
+        public void Validate_DeprecatedMissionParticipantFields_AcceptsDocument()
+        {
+            const string xml =
+                @"
+<GameEvents>
+  <GameEvent>
+    <InstanceID>LEGACY_PARTICIPANTS</InstanceID>
+    <Triggers>
+      <MissionStarted>
+        <Participants>
+          <Units>
+            <Unit UnitInstanceID=""FIRST""/>
+            <Unit UnitInstanceID=""SECOND""/>
+          </Units>
+        </Participants>
+      </MissionStarted>
+    </Triggers>
+  </GameEvent>
+</GameEvents>";
+
+            Assert.DoesNotThrow(() => Validate(xml));
+        }
+
+        [Test]
+        public void Validate_MissionParticipantMatch_RejectsDocument()
+        {
+            const string xml =
+                @"
+<GameEvents>
+  <GameEvent>
+    <InstanceID>UNSUPPORTED_PARTICIPANT_MATCH</InstanceID>
+    <Triggers>
+      <MissionStarted>
+        <Participants Match=""Any"">
+          <Units>
+            <Unit UnitInstanceID=""FIRST""/>
+          </Units>
+        </Participants>
+      </MissionStarted>
+    </Triggers>
+  </GameEvent>
+</GameEvents>";
+
+            Assert.Throws<XmlSchemaValidationException>(() => Validate(xml));
+        }
+
+        [Test]
+        public void Validate_LegacyFixedDuelPair_AcceptsDocument()
+        {
+            const string xml =
+                @"
+<GameEvents>
+  <GameEvent>
+    <InstanceID>FIXED_DUEL</InstanceID>
+    <Schedule><At Tick=""1""/></Schedule>
+    <Actions>
+      <TriggerDuel FirstOfficerInstanceID=""FIRST"" SecondOfficerInstanceID=""SECOND""/>
+    </Actions>
+  </GameEvent>
+</GameEvents>";
+
+            Assert.DoesNotThrow(() => Validate(xml));
+        }
+
+        [Test]
         public void Validate_ChangeEnergyCapacityWithOfficerSelector_RejectsDocument()
         {
             const string xml =

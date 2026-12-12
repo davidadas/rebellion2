@@ -9,6 +9,7 @@ using Rebellion.Game.Missions;
 using Rebellion.Game.Research;
 using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
+using Rebellion.Util.Serialization;
 
 namespace Rebellion.Game.Results
 {
@@ -304,6 +305,12 @@ namespace Rebellion.Game.Results
             new List<IMissionParticipant>();
         public MissionOutcome Outcome { get; set; }
         public MissionCompletionReason CompletionReason { get; set; }
+
+        /// <summary>
+        /// Gets or sets whether the attempt lowered popular support for the enemy faction still controlling the target.
+        /// </summary>
+        public bool ReducedEnemySupport { get; set; }
+
         public string FoilingFactionInstanceID { get; set; }
         public bool CanContinue { get; set; }
     }
@@ -665,18 +672,47 @@ namespace Rebellion.Game.Results
     #region Combat
 
     /// <summary>
-    /// Records the complete outcome of a linked-officer encounter.
+    /// Records the complete outcome of a duel between two mission participants.
     /// </summary>
     public class DuelResult : GameResult
     {
-        public Officer EncounteredOfficer { get; set; }
-        public Officer OpposingOfficer { get; set; }
+        public IMissionParticipant EncounteredParticipant { get; set; }
+        public IMissionParticipant OpposingParticipant { get; set; }
+
+        /// <summary>
+        /// Gets or sets the encountered participant when it is an officer.
+        /// </summary>
+        public Officer EncounteredOfficer
+        {
+            get => EncounteredParticipant as Officer;
+            set => EncounteredParticipant = value;
+        }
+
+        /// <summary>
+        /// Gets or sets the opposing participant when it is an officer.
+        /// </summary>
+        public Officer OpposingOfficer
+        {
+            get => OpposingParticipant as Officer;
+            set => OpposingParticipant = value;
+        }
+
         public Planet Location { get; set; }
+        public bool EncounteredParticipantDefeated { get; set; }
+        public bool OpposingParticipantDefeated { get; set; }
         public bool EncounteredOfficerCaptured { get; set; }
         public int EncounteredOfficerInjury { get; set; }
         public int OpposingOfficerInjury { get; set; }
         public string ImagePath { get; set; }
         public string AudioPath { get; set; }
+    }
+
+    /// <summary>
+    /// Requests playback of one content-addressed video after an authored event resolves.
+    /// </summary>
+    public sealed class VideoPlaybackRequestedResult : GameResult
+    {
+        public string Path { get; set; }
     }
 
     /// <summary>
@@ -702,33 +738,67 @@ namespace Rebellion.Game.Results
     }
 
     /// <summary>
-    /// Hull damage sustained by a single capital ship during space combat (nested in SpaceCombatResult).
+    /// Hull and component damage sustained by a capital ship during space combat.
     /// </summary>
+    [PersistableObject]
     public class ShipDamageResult
     {
+        [PersistableIgnore]
         public CapitalShip Ship { get; set; }
+
+        [PersistableMember]
+        internal string ShipInstanceID { get; set; }
+
         public int HullBefore { get; set; }
         public int HullAfter { get; set; }
-        public CapitalShipSystemDamage SystemDamage { get; set; }
 
-        public TacticalCombatOutcome.ComponentDamage[] ComponentDamage { get; set; }
+        [PersistableCollectionItem(Name = "Component")]
+        public ComponentDamageResult[] ComponentDamage { get; set; }
+    }
+
+    /// <summary>
+    /// Records the remaining health of a component by its ship-local identity.
+    /// </summary>
+    [PersistableObject]
+    public sealed class ComponentDamageResult
+    {
+        [PersistableAttribute]
+        public string ComponentID { get; set; }
+
+        public double CurrentHealth { get; set; }
     }
 
     /// <summary>
     /// Assigns a surviving fighter squadron to a carrier or to the combat planet after recovery.
     /// </summary>
+    [PersistableObject]
     public sealed class FighterRecoveryResult
     {
+        [PersistableIgnore]
         public Starfighter Fighter { get; set; }
+
+        [PersistableIgnore]
         public CapitalShip Carrier { get; set; }
+
+        [PersistableMember]
+        internal string FighterInstanceID { get; set; }
+
+        [PersistableMember]
+        internal string CarrierInstanceID { get; set; }
     }
 
     /// <summary>
-    /// Losses sustained by a single fighter squadron during space combat (nested in SpaceCombatResult).
+    /// Losses sustained by a fighter squadron during space combat.
     /// </summary>
+    [PersistableObject]
     public class FighterLossResult
     {
+        [PersistableIgnore]
         public Starfighter Fighter { get; set; }
+
+        [PersistableMember]
+        internal string FighterInstanceID { get; set; }
+
         public int SquadsBefore { get; set; }
         public int SquadsAfter { get; set; }
     }
@@ -861,6 +931,7 @@ namespace Rebellion.Game.Results
     /// <summary>
     /// Outcome of space combat between two fleets.
     /// </summary>
+    [PersistableObject]
     public class SpaceCombatResult : GameResult
     {
         // Names and numeric values are part of saved reports and synchronized battle results.
@@ -889,10 +960,15 @@ namespace Rebellion.Game.Results
         /// </summary>
         public string ManualRetreatingFactionID { get; set; }
 
+        [PersistableIgnore]
         public Fleet AttackerFleet { get; set; }
+
+        [PersistableIgnore]
         public Fleet DefenderFleet { get; set; }
         public string AttackerOwnerInstanceID { get; set; }
         public string DefenderOwnerInstanceID { get; set; }
+
+        [PersistableIgnore]
         public Planet Planet { get; set; }
         public string PlanetOwnerInstanceID { get; set; }
         public string AttackerRetreatPlanetInstanceID { get; set; }
@@ -903,12 +979,25 @@ namespace Rebellion.Game.Results
         public List<ShipDamageResult> ShipDamage { get; set; } = new List<ShipDamageResult>();
         public List<FighterLossResult> FighterLosses { get; set; } = new List<FighterLossResult>();
         public List<FighterRecoveryResult> FighterRecovery { get; set; } = new();
+
+        [PersistableIgnore]
         public List<CombatUnitSnapshot> AttackingUnits { get; set; } =
             new List<CombatUnitSnapshot>();
+
+        [PersistableIgnore]
         public List<CombatUnitSnapshot> DefendingUnits { get; set; } =
             new List<CombatUnitSnapshot>();
+
+        [PersistableIgnore]
         public List<ISceneNode> WithdrawnUnits { get; set; } = new List<ISceneNode>();
+
+        [PersistableMember]
+        [PersistableCollectionItem(Name = "InstanceID")]
+        internal List<string> WithdrawnUnitInstanceIDs { get; set; } = new();
+
         public int IterationsCompleted { get; set; }
+
+        [PersistableIgnore]
         public List<GameResult> Events { get; set; } = new List<GameResult>();
 
         public CombatSide? WinningSide => GetWinningSide(Winner);

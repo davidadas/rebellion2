@@ -106,31 +106,36 @@ namespace Rebellion.Tests.Multiplayer
                 PlanetID = "battle-planet",
                 Tick = 17,
                 BattleID = "0123456789abcdef0123456789abcdef",
-                Outcome = new TacticalCombatOutcome
+                Result = new SpaceCombatResult
                 {
                     Winner = SpaceCombatResult.BattleOutcome.Attacker,
                     AttackerOutcome = SpaceCombatResult.SideOutcome.Active,
                     DefenderOutcome = SpaceCombatResult.SideOutcome.Withdrawn,
-                    Ships = new[]
+                    ShipDamage = new()
                     {
-                        new TacticalCombatOutcome.ShipOutcome
+                        new()
                         {
-                            UnitID = "ship",
-                            Hull = 37,
-                            SystemDamage = new CapitalShipSystemDamage { Engines = 2 },
-                            Withdrawn = true,
+                            ShipInstanceID = "ship",
+                            HullAfter = 37,
+                            ComponentDamage = new[]
+                            {
+                                new ComponentDamageResult
+                                {
+                                    ComponentID = "engine",
+                                    CurrentHealth = 50,
+                                },
+                            },
                         },
                     },
-                    Fighters = new[]
+                    FighterLosses = new()
                     {
-                        new TacticalCombatOutcome.FighterOutcome
-                        {
-                            UnitID = "fighter",
-                            SquadronSize = 5,
-                            CarrierID = "ship",
-                            Withdrawn = true,
-                        },
+                        new() { FighterInstanceID = "fighter", SquadsAfter = 5 },
                     },
+                    FighterRecovery = new()
+                    {
+                        new() { FighterInstanceID = "fighter", CarrierInstanceID = "ship" },
+                    },
+                    WithdrawnUnitInstanceIDs = new() { "ship" },
                 },
             };
 
@@ -141,14 +146,14 @@ namespace Rebellion.Tests.Multiplayer
                 );
 
             Assert.AreEqual(request.BattleID, restored.BattleID);
-            Assert.AreEqual(37, restored.Outcome.Ships[0].Hull);
-            Assert.AreEqual(2, restored.Outcome.Ships[0].SystemDamage.Engines);
-            Assert.IsTrue(restored.Outcome.Ships[0].Withdrawn);
-            Assert.AreEqual(5, restored.Outcome.Fighters[0].SquadronSize);
-            Assert.AreEqual("ship", restored.Outcome.Fighters[0].CarrierID);
-            Assert.AreEqual(request.Outcome.Winner, restored.Outcome.Winner);
-            Assert.AreEqual(request.Outcome.AttackerOutcome, restored.Outcome.AttackerOutcome);
-            Assert.AreEqual(request.Outcome.DefenderOutcome, restored.Outcome.DefenderOutcome);
+            Assert.AreEqual(37, restored.Result.ShipDamage[0].HullAfter);
+            Assert.AreEqual(50, restored.Result.ShipDamage[0].ComponentDamage[0].CurrentHealth);
+            CollectionAssert.AreEqual(new[] { "ship" }, restored.Result.WithdrawnUnitInstanceIDs);
+            Assert.AreEqual(5, restored.Result.FighterLosses[0].SquadsAfter);
+            Assert.AreEqual("ship", restored.Result.FighterRecovery[0].CarrierInstanceID);
+            Assert.AreEqual(request.Result.Winner, restored.Result.Winner);
+            Assert.AreEqual(request.Result.AttackerOutcome, restored.Result.AttackerOutcome);
+            Assert.AreEqual(request.Result.DefenderOutcome, restored.Result.DefenderOutcome);
         }
 
         [Test]

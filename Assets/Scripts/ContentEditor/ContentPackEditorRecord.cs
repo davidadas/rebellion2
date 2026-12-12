@@ -55,7 +55,7 @@ public sealed class ContentPackEditorRecord
             .Select(element => new ContentPackEditorRecord(Catalog, element))
             .ToArray();
 
-    internal XElement ShipHardpointLayout => Element.Element("Components")?.Element("Hardpoints");
+    internal XElement ShipHardpoints => Element.Element("Components")?.Element("Hardpoints");
 
     /// <summary>
     /// Wraps an existing record in its owning working catalog.
@@ -71,16 +71,9 @@ public sealed class ContentPackEditorRecord
     /// <summary>
     /// Reads the ship's mounts in the same order as the combat loader.
     /// </summary>
-    /// <returns>The standalone and grouped hardpoints in authored order.</returns>
+    /// <returns>The ship's hardpoints in authored order.</returns>
     internal IEnumerable<XElement> GetShipHardpoints() =>
-        ShipHardpointLayout
-            ?.Elements()
-            .SelectMany(entry =>
-                entry.Name == "HardpointGroup" ? entry.Elements(nameof(Hardpoint))
-                : entry.Name == nameof(Hardpoint) ? new[] { entry }
-                : Enumerable.Empty<XElement>()
-            )
-        ?? Enumerable.Empty<XElement>();
+        ShipHardpoints?.Elements(nameof(Hardpoint)) ?? Enumerable.Empty<XElement>();
 
     /// <summary>
     /// Gets the ship's GLB address and creates its XML parent when edited.
@@ -119,10 +112,7 @@ public sealed class ContentPackEditorRecord
     {
         XElement model =
             Element.Element(nameof(CapitalShip.Model)) ?? new XElement(nameof(CapitalShip.Model));
-        XElement detail = model.Element(level) ?? new XElement(level);
-        XElement paths =
-            detail.Element(nameof(ShipSpriteDetail.SpritePaths))
-            ?? new XElement(nameof(ShipSpriteDetail.SpritePaths));
+        XElement paths = model.Element(level) ?? new XElement(level);
         return new ContentPackEditorField(
             this,
             paths,
@@ -131,16 +121,14 @@ public sealed class ContentPackEditorRecord
             {
                 if (model.Parent == null)
                     Element.Add(model);
-                if (detail.Parent == null)
-                    model.Add(detail);
                 if (paths.Parent == null)
-                    detail.Add(paths);
+                    model.Add(paths);
             },
             valueTypeOverride: typeof(List<string>),
-            itemNameOverride: "String",
+            itemNameOverride: "Path",
             groupOverride: nameof(CapitalShip.Model),
-            parentOverride: detail,
-            containerTypeOverride: typeof(ShipSpriteDetail)
+            parentOverride: model,
+            containerTypeOverride: typeof(ShipModel)
         );
     }
 

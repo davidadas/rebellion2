@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Rebellion.Game.Messages;
 using Rebellion.Game.Missions;
 
 /// <summary>
@@ -22,6 +23,7 @@ public sealed class ContentEditorNavigation
     private readonly Dictionary<string, string> factionNames = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> factionCatalogIDs = new(StringComparer.Ordinal);
     private (ContentPackEditorCatalog Catalog, int Revision)[] renderedCatalogs;
+    private FactionTheme[] messageThumbnailThemes = Array.Empty<FactionTheme>();
 
     /// <summary>
     /// Clears expansion state when changing projects.
@@ -32,6 +34,7 @@ public sealed class ContentEditorNavigation
         roots.Clear();
         factionNames.Clear();
         factionCatalogIDs.Clear();
+        messageThumbnailThemes = Array.Empty<FactionTheme>();
         renderedCatalogs = null;
     }
 
@@ -67,6 +70,20 @@ public sealed class ContentEditorNavigation
                     factionCatalogIDs[faction.Catalog.Faction] = id;
             }
         }
+        messageThumbnailThemes = catalogs.Any(catalog =>
+            catalog.Records.Any(record => record.Kind == nameof(MessageDefinition))
+        )
+            ? catalogs
+                .SelectMany(catalog => catalog.Records)
+                .Where(record =>
+                    record.Kind == nameof(FactionTheme)
+                    && !FactionThemes.IsNeutral(
+                        (string)record.Element.Element(nameof(FactionTheme.FactionInstanceID))
+                    )
+                )
+                .Select(ContentEditorPresentation.GetFactionTheme)
+                .ToArray()
+            : Array.Empty<FactionTheme>();
         HashSet<string> entities = new HashSet<string>(
             catalogs
                 .SelectMany(catalog =>
@@ -218,13 +235,18 @@ public sealed class ContentEditorNavigation
                 )
             );
             foreach (
-                (string key, string title) in new[]
+                (string key, string title, string category) in new[]
                 {
                     (
                         ContentEditorContentSections.PlanetWindowHeaderPageKey,
-                        "Planet window header"
+                        "Planet window header",
+                        ContentEditorArtworkWindowPreview.PlanetHeaderCategory
                     ),
-                    (ContentEditorContentSections.ConfirmationWindowPageKey, "Confirmation window"),
+                    (
+                        ContentEditorContentSections.ConfirmationWindowPageKey,
+                        "Confirmation window",
+                        ContentEditorArtworkWindowPreview.ConfirmationCategory
+                    ),
                 }
             )
                 interfaces.Children.Add(
@@ -234,7 +256,8 @@ public sealed class ContentEditorNavigation
                         1,
                         pack.DocumentRecord,
                         pack,
-                        Array.Empty<ContentPackEditorField>()
+                        Array.Empty<ContentPackEditorField>(),
+                        interfaceCategory: category
                     )
                 );
             roots.Add(interfaces);
@@ -320,7 +343,9 @@ public sealed class ContentEditorNavigation
                         pack,
                         categoryFields,
                         interfaceThemes,
-                        interfaceCategory: categoryFields.Length > 0 || hasSharedBackground
+                        interfaceCategory: categoryFields.Length > 0
+                        || planetSector
+                        || hasSharedBackground
                             ? category
                             : null,
                         interfacePanel: construction
@@ -782,6 +807,13 @@ public sealed class ContentEditorNavigation
             );
 
     /// <summary>
+    /// Finds the first event in the sorted sidebar regardless of expansion state.
+    /// </summary>
+    /// <returns>The first event page, or null if the project has no events.</returns>
+    internal ContentEditorTreeNode FirstEventPage() =>
+        GetRowsForAll().FirstOrDefault(node => node.Record?.Kind == "GameEvent");
+
+    /// <summary>
     /// Finds a logical page that explicitly presents the requested field.
     /// </summary>
     /// <param name="field">The field to reveal.</param>
@@ -1195,9 +1227,21 @@ public sealed class ContentEditorNavigation
     /// <param name="record">The represented record.</param>
     /// <param name="depth">Its hierarchy depth.</param>
     /// <returns>The record node.</returns>
-    private static ContentEditorTreeNode RecordNode(ContentPackEditorRecord record, int depth)
+    private ContentEditorTreeNode RecordNode(ContentPackEditorRecord record, int depth)
     {
-        return new ContentEditorTreeNode(record.Key, record.Name, depth, record, record.Catalog);
+        return new ContentEditorTreeNode(
+            record.Key,
+            record.Name,
+            depth,
+            record,
+            record.Catalog,
+            thumbnailAddress: record.Kind == nameof(MessageDefinition)
+                ? ContentEditorPresentation.GetMessageDefinitionThumbnail(
+                    record,
+                    messageThumbnailThemes
+                )
+                : null
+        );
     }
 
     /// <summary>
@@ -1364,6 +1408,8 @@ public sealed class ContentEditorNavigation
 /// </summary>
 public sealed class ContentEditorTreeNode
 {
+    private readonly string thumbnailAddress;
+
     public string Key { get; }
     public string Caption { get; }
     public int Depth { get; }
@@ -1375,6 +1421,8 @@ public sealed class ContentEditorTreeNode
     {
         get
         {
+            if (thumbnailAddress != null)
+                return thumbnailAddress;
             if (Record?.Kind != "Faction")
                 return Record?.ImageAddress;
 
@@ -1428,6 +1476,7 @@ public sealed class ContentEditorTreeNode
     /// <param name="missionArticleCatalog">The destination for an absent faction mission article.</param>
     /// <param name="interfaceCategory">The interface surface edited across faction themes.</param>
     /// <param name="interfacePanel">The optional gameplay mode represented by this page.</param>
+    /// <param name="thumbnailAddress">Artwork resolved for this row from its owning theme.</param>
     public ContentEditorTreeNode(
         string key,
         string caption,
@@ -1442,9 +1491,11 @@ public sealed class ContentEditorTreeNode
         string creationFactionInstanceID = null,
         ContentPackEditorCatalog missionArticleCatalog = null,
         string interfaceCategory = null,
-        string interfacePanel = null
+        string interfacePanel = null,
+        string thumbnailAddress = null
     )
     {
+        this.thumbnailAddress = thumbnailAddress;
         Key = key;
         Caption = caption;
         Depth = depth;

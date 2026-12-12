@@ -239,13 +239,17 @@ Passes when the unit is the location itself or is contained anywhere beneath it.
 
 **Required options**
 
-- `UnitInstanceID` **[Required]:** The `InstanceID` of the unit whose location is evaluated.
-- `LocationInstanceID` **[Required]:** The `InstanceID` of the location that must contain the unit.
+- Unit source **[Required]:** Provide one child element:
+  - `UnitInstanceID`: The `InstanceID` of the unit whose location is evaluated.
+  - `UnitBinding`: A binding that resolves the unit whose location is evaluated.
+- Location source **[Required]:** Provide one child element:
+  - `LocationInstanceID`: The `InstanceID` of the location that must contain the unit.
+  - `LocationBinding`: A binding that resolves the location that must contain the unit.
 
 ```xml
 <IsAtLocation>
-  <UnitInstanceID>LUKE_SKYWALKER</UnitInstanceID>
-  <LocationInstanceID>NABOO</LocationInstanceID>
+  <UnitBinding>$officer</UnitBinding>
+  <LocationBinding>$planet</LocationBinding>
 </IsAtLocation>
 ```
 
@@ -256,19 +260,15 @@ a fleet, ship, or mission should not count as a match.
 
 **Required options**
 
-- `UnitInstanceID` **[Required]:** The `InstanceID` of the child unit to evaluate.
-- `ParentInstanceID`: The `InstanceID` required as its immediate parent.
-- `ParentBinding`: An existing scene-node binding required as its immediate parent. Specify this
-  instead of `ParentInstanceID` to compare with a location supplied by a trigger or selector.
+- Unit source **[Required]:** Provide one:
+  - `UnitInstanceID`: The `InstanceID` of the child unit to evaluate.
+  - `UnitBinding`: A binding that resolves the child unit to evaluate.
+- Parent source **[Required]:** Provide one:
+  - `ParentInstanceID`: The `InstanceID` required as the unit's immediate parent.
+  - `ParentBinding`: A binding that resolves the required immediate parent.
 
 ```xml
-<HasParent UnitInstanceID="EMPEROR_PALPATINE" ParentInstanceID="CORUSCANT"/>
-```
-
-For a trigger exposing its location as `$location`:
-
-```xml
-<HasParent UnitInstanceID="EMPEROR_PALPATINE" ParentBinding="$location"/>
+<HasParent UnitBinding="$officer" ParentBinding="$planet"/>
 ```
 
 ### ShareParent
@@ -277,15 +277,14 @@ Passes when every listed unit has the exact same immediate parent.
 
 **Required options**
 
-- `Units` **[Required]:** Child containing at least two `Unit` elements.
-- `UnitInstanceID` **[Required]:** The `InstanceID` referenced by each `Unit` element.
+- Unit sources **[Required]:** Supply at least two distinct units using either or both:
+  - `Units`: Child containing `Unit` elements. Each `UnitInstanceID` identifies one unit.
+  - Direct selector elements: Select units dynamically, including from a binding. See
+    [Selectors](Selectors.md).
 
 ```xml
 <ShareParent>
-  <Units>
-    <Unit UnitInstanceID="LUKE_SKYWALKER"/>
-    <Unit UnitInstanceID="HAN_SOLO"/>
-  </Units>
+  <SelectBinding Binding="$participants"/>
 </ShareParent>
 ```
 
@@ -296,15 +295,14 @@ Passes when every listed unit shares the same nearest ancestor of the requested 
 **Required options**
 
 - `Type` **[Required]:** `Galaxy`, `PlanetSector`, `Planet`, `Fleet`, `Mission`, or `CapitalShip`.
-- `Units` **[Required]:** Child containing at least two `Unit` elements.
-- `UnitInstanceID` **[Required]:** The `InstanceID` referenced by each `Unit` element.
+- Unit sources **[Required]:** Supply at least two distinct units using either or both:
+  - `Units`: Child containing `Unit` elements. Each `UnitInstanceID` identifies one unit.
+  - Direct selector elements: Select units dynamically, including from a binding. See
+    [Selectors](Selectors.md).
 
 ```xml
 <ShareAncestor Type="Planet">
-  <Units>
-    <Unit UnitInstanceID="LUKE_SKYWALKER"/>
-    <Unit UnitInstanceID="DARTH_VADER"/>
-  </Units>
+  <SelectBinding Binding="$participants"/>
 </ShareAncestor>
 ```
 
@@ -314,14 +312,14 @@ Passes when exactly two supplied units exist and have different owners.
 
 **Required options**
 
-- `UnitInstanceIDs` **[Required]:** Contains exactly two `String` values, each holding a unit `InstanceID`.
+- Unit sources **[Required]:** Supply exactly two distinct units using either or both:
+  - `UnitInstanceIDs`: Contains `String` values holding unit `InstanceID` values.
+  - Direct selector elements: Select units dynamically, including from a binding. See
+    [Selectors](Selectors.md).
 
 ```xml
 <AreOnOpposingFactions>
-  <UnitInstanceIDs>
-    <String>LUKE_SKYWALKER</String>
-    <String>DARTH_VADER</String>
-  </UnitInstanceIDs>
+  <SelectBinding Binding="$combatants"/>
 </AreOnOpposingFactions>
 ```
 
@@ -333,10 +331,12 @@ Passes when the scene node participates in normal gameplay queries. Inactive nod
 
 **Required options**
 
-- `NodeInstanceID` **[Required]:** The `InstanceID` of the scene node to evaluate.
+- Node source **[Required]:** Provide one:
+  - `NodeInstanceID`: The `InstanceID` of the scene node to evaluate.
+  - `NodeBinding`: A binding that resolves the scene node to evaluate.
 
 ```xml
-<IsActive NodeInstanceID="DARTH_VADER"/>
+<IsActive NodeBinding="$unit"/>
 ```
 
 ### IsOnMission
@@ -345,10 +345,12 @@ Passes when the unit has a mission parent.
 
 **Required options**
 
-- `UnitInstanceID` **[Required]:** The `InstanceID` of the unit to evaluate.
+- Unit source **[Required]:** Provide one:
+  - `UnitInstanceID`: The `InstanceID` of the unit to evaluate.
+  - `UnitBinding`: A binding that resolves the unit to evaluate.
 
 ```xml
-<IsOnMission UnitInstanceID="HAN_SOLO"/>
+<IsOnMission UnitBinding="$officer"/>
 ```
 
 ### IsInTransit
@@ -357,10 +359,12 @@ Passes when the unit currently has movement state.
 
 **Required options**
 
-- `UnitInstanceID` **[Required]:** The `InstanceID` of the unit to evaluate.
+- Unit source **[Required]:** Provide one:
+  - `UnitInstanceID`: The `InstanceID` of the unit to evaluate.
+  - `UnitBinding`: A binding that resolves the unit to evaluate.
 
 ```xml
-<IsInTransit UnitInstanceID="HAN_SOLO"/>
+<IsInTransit UnitBinding="$officer"/>
 ```
 
 ### IsCaptured
@@ -369,7 +373,9 @@ Passes when the officer is captured.
 
 **Required options**
 
-- `OfficerInstanceID` **[Required]:** The `InstanceID` of the officer to evaluate.
+- Officer source **[Required]:** Provide exactly one:
+  - `OfficerInstanceID`: The `InstanceID` of the officer to evaluate.
+  - `OfficerBinding`: A binding that resolves the officer to evaluate.
 
 **Optional options**
 
@@ -386,7 +392,9 @@ Passes when the officer is killed.
 
 **Required options**
 
-- `OfficerInstanceID` **[Required]:** The `InstanceID` of the officer to evaluate.
+- Officer source **[Required]:** Provide exactly one:
+  - `OfficerInstanceID`: The `InstanceID` of the officer to evaluate.
+  - `OfficerBinding`: A binding that resolves the officer to evaluate.
 
 ```xml
 <IsKilled OfficerInstanceID="HAN_SOLO"/>
@@ -398,7 +406,9 @@ Passes when the officer is injured.
 
 **Required options**
 
-- `OfficerInstanceID` **[Required]:** The `InstanceID` of the officer to evaluate.
+- Officer source **[Required]:** Provide exactly one:
+  - `OfficerInstanceID`: The `InstanceID` of the officer to evaluate.
+  - `OfficerBinding`: A binding that resolves the officer to evaluate.
 
 ```xml
 <IsInjured OfficerInstanceID="HAN_SOLO"/>
@@ -410,10 +420,41 @@ Passes when the officer is eligible to use and develop Force ability.
 
 **Required options**
 
-- `OfficerInstanceID` **[Required]:** The `InstanceID` of the officer to evaluate.
+- Officer source **[Required]:** Provide exactly one:
+  - `OfficerInstanceID`: The `InstanceID` of the officer to evaluate.
+  - `OfficerBinding`: A binding that resolves the officer to evaluate.
 
 ```xml
 <IsForceEligible OfficerInstanceID="LUKE_SKYWALKER"/>
+```
+
+### IsForceSensitive
+
+Passes when the officer has latent Force potential, whether or not that potential has been revealed.
+
+**Required options**
+
+- Officer source **[Required]:** Provide exactly one:
+  - `OfficerInstanceID`: The `InstanceID` of the officer to evaluate.
+  - `OfficerBinding`: A binding that resolves the officer to evaluate.
+
+```xml
+<IsForceSensitive OfficerInstanceID="LEIA_ORGANA"/>
+```
+
+### HasOfficerTrait
+
+Passes when an officer has the specified authored or event-granted trait.
+
+**Required options**
+
+- Officer source **[Required]:** Provide exactly one:
+  - `OfficerInstanceID`: The `InstanceID` of the officer to evaluate.
+  - `OfficerBinding`: A binding that resolves the officer to evaluate.
+- `TraitID` **[Required]:** The identifier of the trait the officer must currently have.
+
+```xml
+<HasOfficerTrait OfficerBinding="$officer" TraitID="DUELIST"/>
 ```
 
 ## Ratings, Force, and planet state
@@ -424,7 +465,9 @@ Compares an officer's effective Force rank against a named rank.
 
 **Required options**
 
-- `OfficerInstanceID` **[Required]:** The `InstanceID` of the officer to evaluate.
+- Officer source **[Required]:** Provide exactly one:
+  - `OfficerInstanceID`: The `InstanceID` of the officer to evaluate.
+  - `OfficerBinding`: A binding that resolves the officer to evaluate.
 - `Comparison` **[Required]:** `Equal`, `NotEqual`, `GreaterThan`, `GreaterThanOrEqual`, `LessThan`, or `LessThanOrEqual`.
 - `Rank` **[Required]:** `None`, `Novice`, `Trainee`, `ForceStudent`, `ForceKnight`, or `ForceMaster`.
 

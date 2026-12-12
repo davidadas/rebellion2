@@ -865,7 +865,9 @@ namespace Rebellion.Tests.ContentEditor
                     "<BasePackID>missing</BasePackID>"
                 )
             );
-            Assert.Throws<InvalidDataException>(() => ContentPackEditorStorage.Save(project));
+            Assert.Throws<ContentPackNotFoundException>(() =>
+                ContentPackEditorStorage.Save(project)
+            );
             Assert.AreEqual(saved, File.ReadAllText(manifest.TargetPath));
             Assert.AreEqual("base-pack", project.Definition.BasePackID);
         }

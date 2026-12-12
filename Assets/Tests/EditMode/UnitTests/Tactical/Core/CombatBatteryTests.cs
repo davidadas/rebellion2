@@ -334,7 +334,7 @@ namespace Rebellion.Tests.Tactical
                 0,
                 0,
                 0,
-                new() { Weapons = 4 }
+                ship => TacticalTestData.DamageComponents(ship, TacticalShipSystem.Weapons, 4)
             );
 
             TacticalCombatFireControl.RechargeBatteries(
@@ -451,10 +451,7 @@ namespace Rebellion.Tests.Tactical
                     CombatSide.Attacker,
                     0
                 );
-            CapitalShip ship = new()
-            {
-                SystemDamage = new CapitalShipSystemDamage { Weapons = (int)damage },
-            };
+            CapitalShip ship = new();
             for (int arc = 0; arc < 4; arc++)
             {
                 HardpointWeaponType[] weapons =
@@ -463,22 +460,19 @@ namespace Rebellion.Tests.Tactical
                     HardpointWeaponType.IonCannon,
                     HardpointWeaponType.Turbolaser,
                 };
+                Hardpoint mount = new() { FacingDegrees = arc * 90, Banks = new() };
+                ship.Components.Hardpoints.Add(mount);
                 for (int weapon = 0; weapon < weapons.Length; weapon++)
-                    ship.GetHardpoints()
-                        .Add(
-                            new Hardpoint
-                            {
-                                FacingDegrees = arc * 90,
-                                GroupID = $"facing-{arc}",
-                                Weapon = new WeaponData
-                                {
-                                    WeaponType = weapons[weapon],
-                                    Projectile = new() { Damage = strengths[arc, weapon] },
-                                    Range = ranges[weapon],
-                                },
-                            }
-                        );
+                    mount.Banks.Add(
+                        new WeaponBank
+                        {
+                            WeaponType = weapons[weapon],
+                            Projectile = new() { Damage = strengths[arc, weapon] },
+                            Range = ranges[weapon],
+                        }
+                    );
             }
+            TacticalTestData.DamageComponents(ship, TacticalShipSystem.Weapons, (int)damage);
             return TacticalCombatDeployment.CreateUnit(ship, CombatSide.Attacker, 0);
         }
     }

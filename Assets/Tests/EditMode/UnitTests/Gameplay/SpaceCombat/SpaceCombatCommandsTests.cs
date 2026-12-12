@@ -64,7 +64,18 @@ namespace Rebellion.Tests.Gameplay
                     .Sum(result => result.DamageValue);
                 Assert.AreEqual(damage.HullBefore - damage.HullAfter, totalDamage);
                 if (damage.HullAfter > 0)
+                {
                     Assert.Greater(damage.Ship.NextRepairTick, game.CurrentTick);
+                    foreach (
+                        var change in damage.ComponentDamage ?? Array.Empty<ComponentDamageResult>()
+                    )
+                    {
+                        ShipComponent part = damage
+                            .Ship.GetInstalledComponents()
+                            .Single(component => component.ComponentID == change.ComponentID);
+                        Assert.AreEqual(change.CurrentHealth, part.CurrentHealth ?? part.Health);
+                    }
+                }
             }
             CombatUnitSnapshot empireShipSnapshot = combatResult.AttackingUnits.Single(unit =>
                 unit.Unit.GetInstanceID() == empireShip.GetInstanceID()
@@ -880,8 +891,8 @@ namespace Rebellion.Tests.Gameplay
             Fleet allianceFleet = CreateFleet(game, "f2", "alliance", planet, 1, 100, 0);
             CapitalShip empireShip = empireFleet.GetChildren<CapitalShip>().Single();
             CapitalShip allianceShip = allianceFleet.GetChildren<CapitalShip>().Single();
-            empireShip.GetHardpoints().Clear();
-            allianceShip.GetHardpoints().Clear();
+            empireShip.Components.Hardpoints.Clear();
+            allianceShip.Components.Hardpoints.Clear();
             SpaceCombatCommands manager = MakeSpaceCombat(game);
 
             TryResolveCombat(manager, empireFleet, allianceFleet, out List<GameResult> results);
@@ -1023,7 +1034,7 @@ namespace Rebellion.Tests.Gameplay
             Fleet fleet = CreateFleet(game, "fleet", owner, planet, 1, 10000, 6, 0);
             CapitalShip ship = fleet.GetChildren<CapitalShip>().Single();
             ship.SublightSpeed = 6;
-            ship.GetHardpoints().Clear();
+            ship.Components.Hardpoints.Clear();
             ship.SetPrimaryWeapon(HardpointWeaponType.LaserCannon, new[] { 60, 60, 60, 60, 100 });
             Starfighter enemy = new Starfighter
             {
@@ -1916,8 +1927,8 @@ namespace Rebellion.Tests.Gameplay
 
             Fleet empireFleet = CreateFleet(game, "ef1", "empire", combatPlanet, 1, 100, 0);
             Fleet allianceFleet = CreateFleet(game, "af1", "alliance", combatPlanet, 1, 100, 0);
-            empireFleet.GetChildren<CapitalShip>()[0].GetHardpoints().Clear();
-            allianceFleet.GetChildren<CapitalShip>()[0].GetHardpoints().Clear();
+            empireFleet.GetChildren<CapitalShip>()[0].Components.Hardpoints.Clear();
+            allianceFleet.GetChildren<CapitalShip>()[0].Components.Hardpoints.Clear();
 
             SpaceCombatCommands manager = MakeSpaceCombat(game);
 
@@ -3773,6 +3784,38 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void ResolvePendingRetreat_MixedHyperdrives_MovesOnlyShipWithWorkingDrive()
+        {
+            GameRoot game = CreateGame();
+            game.SetFactionController("empire", "player1", PlayerControllerType.Human);
+            (Planet combatPlanet, _) = CreatePlanet(game, "combat", owner: "empire");
+            (Planet empireHome, _) = CreatePlanet(game, "empireHome", owner: "empire");
+            CreatePlanet(game, "allianceHome", owner: "alliance");
+            Fleet fleet = CreateFleet(game, "mixed-fleet", "empire", combatPlanet, 2, 100, 1);
+            IReadOnlyList<CapitalShip> ships = fleet.GetChildren<CapitalShip>();
+            CapitalShip withdrawingShip = ships[0];
+            CapitalShip strandedShip = ships[1];
+            withdrawingShip.Hyperdrive = 80;
+            strandedShip.Hyperdrive = 80;
+            foreach (Hyperdrive drive in strandedShip.Hyperdrives)
+                drive.CurrentHealth = 0;
+            CreateFleet(game, "opponent", "alliance", combatPlanet, 1, 1000, 100);
+            SpaceCombatCommands manager = MakeSpaceCombat(game);
+
+            Assert.IsFalse(MovementQueries.CanStartTravel(fleet, empireHome));
+            new SpaceCombatTickProcessor(manager).ProcessTick(game);
+            List<GameResult> results = manager.ResolvePendingRetreat("empire");
+
+            Assert.IsNotNull(results, "Ships with working drives should be able to retreat.");
+            SpaceCombatResult battle = GetCombatResult(results);
+            CollectionAssert.AreEqual(new[] { withdrawingShip }, battle.WithdrawnUnits);
+            Assert.AreSame(empireHome, fleet.GetParentOfType<Planet>());
+            Assert.IsNotNull(fleet.Movement);
+            Assert.AreSame(withdrawingShip, fleet.GetChildren<CapitalShip>().Single());
+            Assert.IsNull(game.GetSceneNodeByInstanceID<CapitalShip>(strandedShip.InstanceID));
+        }
+
+        [Test]
         public void ResolvePendingRetreat_OneFleetWithoutHyperdrive_DestroysStrandedFleet()
         {
             GameRoot game = CreateGame();
@@ -4347,8 +4390,8 @@ namespace Rebellion.Tests.Gameplay
                 CreatePendingEncounter();
             CapitalShip empireShip = empireFleet.GetChildren<CapitalShip>().Single();
             CapitalShip allianceShip = allianceFleet.GetChildren<CapitalShip>().Single();
-            empireShip.GetHardpoints().Clear();
-            allianceShip.GetHardpoints().Clear();
+            empireShip.Components.Hardpoints.Clear();
+            allianceShip.Components.Hardpoints.Clear();
             allianceShip.SetPrimaryWeapon(
                 HardpointWeaponType.Turbolaser,
                 new[] { 100, 0, 0, 0, 100 }
@@ -4675,7 +4718,7 @@ namespace Rebellion.Tests.Gameplay
             foreach (CapitalShip ship in ships)
                 ConfigureDeploymentCapital(ship, 0, 0, 10, 10);
             ships[1].SetPrimaryWeaponRange(HardpointWeaponType.Turbolaser, 20);
-            ships[1].SystemDamage.Weapons = 4;
+            TacticalTestData.DamageComponents(ships[1], TacticalShipSystem.Weapons, 4);
             ships[0].SublightSpeed = 8;
             ships[2].SublightSpeed = 8;
 
@@ -4797,20 +4840,20 @@ namespace Rebellion.Tests.Gameplay
         public void BeginTacticalCombat_TwoForwardMounts_ShareOneBattery()
         {
             (_, SpaceCombatCommands commands, CapitalShip attacker) = CreateTacticalEncounter();
-            attacker
-                .GetHardpoints()
-                .Add(
-                    new Hardpoint
+            attacker.Components.Hardpoints.Add(
+                new Hardpoint
+                {
+                    Banks = new()
                     {
-                        GroupID = "forward",
-                        Weapon = new WeaponData
+                        new()
                         {
                             WeaponType = HardpointWeaponType.Turbolaser,
                             Projectile = new() { Damage = 12 },
                             Range = 20,
                         },
-                    }
-                );
+                    },
+                }
+            );
             int weaponStrength = attacker.GetWeaponStrength(
                 HardpointWeaponType.Turbolaser,
                 TacticalWeaponArc.Forward
@@ -4942,7 +4985,10 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsFalse(commands.HasPendingDecision);
             Assert.IsNull(game.ActiveBattle);
             Assert.IsFalse(attacker.GetParentOfType<Fleet>().IsInCombat);
-            Assert.AreEqual(1, attacker.SystemDamage.Weapons);
+            Assert.AreEqual(
+                1,
+                TacticalTestData.ComponentDamage(attacker, TacticalShipSystem.Weapons)
+            );
             Assert.AreEqual(
                 0,
                 combat
@@ -4972,7 +5018,10 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(1000, damage.HullBefore);
             Assert.AreEqual(900, damage.HullAfter);
             Assert.AreEqual(900, attacker.CurrentHullStrength);
-            Assert.AreEqual(1, attacker.SystemDamage.Weapons);
+            Assert.AreEqual(
+                1,
+                TacticalTestData.ComponentDamage(attacker, TacticalShipSystem.Weapons)
+            );
             Assert.AreEqual(
                 100,
                 combat
@@ -5084,7 +5133,7 @@ namespace Rebellion.Tests.Gameplay
             battle.Advance(0);
             Assert.AreEqual(
                 carrier.InstanceID,
-                battle.CaptureOutcome().Fighters.Single().CarrierID
+                battle.CaptureResult().FighterRecovery.Single().Carrier?.InstanceID
             );
 
             SpaceCombatResult combat = commands
@@ -5171,7 +5220,7 @@ namespace Rebellion.Tests.Gameplay
             Fleet fleet = attacker.GetParentOfType<Fleet>();
             CapitalShip stranded = (CapitalShip)attacker.CreateCopy();
             stranded.InstanceID = "immobile-companion";
-            stranded.SystemDamage.Engines = 4;
+            TacticalTestData.DamageComponents(stranded, TacticalShipSystem.Engines, 4);
             stranded.DamageControl = 0;
             game.AttachNode(stranded, fleet);
             foreach (CapitalShip ship in fleet.GetChildren<CapitalShip>())
@@ -5214,8 +5263,8 @@ namespace Rebellion.Tests.Gameplay
             CapitalShip companion = (CapitalShip)attacker.CreateCopy();
             companion.InstanceID = "mobile-companion";
             game.AttachNode(companion, fleet);
-            attacker.SystemDamage.SetHyperdriveDamage(0, 1);
-            attacker.SystemDamage.SetHyperdriveDamage(1, 1);
+            attacker.Components.GetDrive(0).CurrentHealth = 0;
+            attacker.Components.GetDrive(1).CurrentHealth = 0;
             foreach (CapitalShip ship in fleet.GetChildren<CapitalShip>())
             {
                 ship.DamageControl = 0;
@@ -5333,13 +5382,21 @@ namespace Rebellion.Tests.Gameplay
             for (int frame = 0; frame < 12000 && !battle.IsComplete; frame++)
                 battle.Advance(50);
             Assert.IsTrue(battle.IsComplete);
-            TacticalCombatOutcome pending = battle.CaptureOutcome();
+            SpaceCombatResult pending = battle.CaptureResult();
             Assert.AreEqual(
                 second.InstanceID,
-                pending.Fighters.Single(item => item.UnitID == fighters[0].InstanceID).CarrierID
+                pending
+                    .FighterRecovery.Single(item =>
+                        item.Fighter.InstanceID == fighters[0].InstanceID
+                    )
+                    .Carrier?.InstanceID
             );
             Assert.IsNull(
-                pending.Fighters.Single(item => item.UnitID == fighters[1].InstanceID).CarrierID
+                pending
+                    .FighterRecovery.Single(item =>
+                        item.Fighter.InstanceID == fighters[1].InstanceID
+                    )
+                    .Carrier?.InstanceID
             );
 
             commands.CompleteTacticalCombat(battle);
@@ -5753,7 +5810,7 @@ namespace Rebellion.Tests.Gameplay
             Fleet enemy = CreateFleet(game, "tactical-defender", "FNALL1", planet, 1, 10, 0);
             CapitalShip attacker = player.GetChildren<CapitalShip>()[0];
             attacker.TypeID = "CSEM006";
-            attacker.SystemDamage.Weapons = 1;
+            TacticalTestData.DamageComponents(attacker, TacticalShipSystem.Weapons, 1);
             attacker.SublightSpeed = 4;
             enemy.GetChildren<CapitalShip>()[0].TypeID = "ALCS008";
             SpaceCombatCommands commands = CreateTacticalCommands(game);
@@ -6661,9 +6718,9 @@ namespace Rebellion.Tests.Gameplay
                         attacker.Hyperdrives[0],
                         new Hyperdrive { Rating = 2 },
                     };
-                    attacker.SystemDamage.Engines = 2;
-                    attacker.SystemDamage.SetHyperdriveDamage(0, 1);
-                    attacker.SystemDamage.SetHyperdriveDamage(1, 1);
+                    TacticalTestData.DamageComponents(attacker, TacticalShipSystem.Engines, 2);
+                    attacker.Components.GetDrive(0).CurrentHealth = 0;
+                    attacker.Components.GetDrive(1).CurrentHealth = 0;
                     attacker.DamageControl = 100;
                 }
             }
@@ -6741,8 +6798,14 @@ namespace Rebellion.Tests.Gameplay
                 if (scenario == "repair")
                 {
                     repairShip = battle.GetUnit(attacker.InstanceID);
-                    Assert.AreEqual(2, repairShip.GetDamage(TacticalShipSystem.Engines));
-                    Assert.AreEqual(2, repairShip.GetDamage(TacticalShipSystem.Hyperdrive));
+                    Assert.AreEqual(
+                        2,
+                        TacticalCombatDamage.GetDamage(repairShip, TacticalShipSystem.Engines)
+                    );
+                    Assert.AreEqual(
+                        2,
+                        TacticalCombatDamage.GetDamage(repairShip, TacticalShipSystem.Hyperdrive)
+                    );
                     Assert.IsFalse(repairShip.HasHyperdrive);
                 }
                 if (scenario == "station")
@@ -6778,7 +6841,9 @@ namespace Rebellion.Tests.Gameplay
                         if (scenario == "recovery")
                             Assert.IsTrue(
                                 game.ActiveBattle.Resume.Carriers.Any(carrier =>
-                                    carrier.Recoveries.Any(recovery => recovery.HoldsReservation)
+                                    carrier.Bays.Any(bay =>
+                                        bay.Recoveries.Any(recovery => recovery.HoldsReservation)
+                                    )
                                 )
                             );
                         CombatUnit.WeaponTimer savedTimer = null;
@@ -6854,7 +6919,7 @@ namespace Rebellion.Tests.Gameplay
                     {
                         if (repairShip != null)
                             trace.Add(
-                                $"components {frame} {battle.SystemTime} {repairShip.GetDamage(TacticalShipSystem.Engines)} {repairShip.GetDamage(TacticalShipSystem.Hyperdrive)} {repairShip.HasHyperdrive}"
+                                $"components {frame} {battle.SystemTime} {TacticalCombatDamage.GetDamage(repairShip, TacticalShipSystem.Engines)} {TacticalCombatDamage.GetDamage(repairShip, TacticalShipSystem.Hyperdrive)} {repairShip.HasHyperdrive}"
                             );
                         foreach (CombatUnit unit in battle.Units)
                             trace.Add(
@@ -6884,18 +6949,21 @@ namespace Rebellion.Tests.Gameplay
                 if (repairShip != null)
                 {
                     Assert.Less(
-                        repairShip.GetDamage(TacticalShipSystem.Engines)
-                            + repairShip.GetDamage(TacticalShipSystem.Hyperdrive),
+                        TacticalCombatDamage.GetDamage(repairShip, TacticalShipSystem.Engines)
+                            + TacticalCombatDamage.GetDamage(
+                                repairShip,
+                                TacticalShipSystem.Hyperdrive
+                            ),
                         4
                     );
-                    Assert.AreEqual(5, attacker.SystemDamage.Total);
+                    Assert.AreEqual(5, TacticalTestData.TotalComponentDamage(attacker));
                 }
                 results = commands.CompleteTacticalCombat(battle);
                 if (repairShip != null)
                 {
-                    Assert.Less(attacker.SystemDamage.Total, 5);
+                    Assert.Less(TacticalTestData.TotalComponentDamage(attacker), 5);
                     trace.Add(
-                        $"campaign-components {attacker.SystemDamage.Engines} {attacker.SystemDamage.GetHyperdriveDamage(0)} {attacker.SystemDamage.GetHyperdriveDamage(1)}"
+                        $"campaign-components {TacticalTestData.ComponentDamage(attacker, TacticalShipSystem.Engines)} {(attacker.Components.GetDrive(0).IsOperational ? 0 : 1)} {(attacker.Components.GetDrive(1).IsOperational ? 0 : 1)}"
                     );
                 }
             }
@@ -6906,7 +6974,7 @@ namespace Rebellion.Tests.Gameplay
             );
             foreach (ShipDamageResult damage in result.ShipDamage)
                 trace.Add(
-                    $"damage {damage.Ship.InstanceID} {damage.HullBefore} {damage.HullAfter} {damage.SystemDamage?.Total}"
+                    $"damage {damage.Ship.InstanceID} {damage.HullBefore} {damage.HullAfter} {TacticalTestData.TotalComponentDamage(damage.Ship)}"
                 );
             foreach (FighterLossResult loss in result.FighterLosses)
                 trace.Add($"loss {loss.Fighter.InstanceID} {loss.SquadsBefore} {loss.SquadsAfter}");
@@ -6923,7 +6991,7 @@ namespace Rebellion.Tests.Gameplay
                 trace.Add($"event {item.GetType().Name} {item.Tick}");
             foreach (CapitalShip ship in game.GetSceneNodesByType<CapitalShip>())
                 trace.Add(
-                    $"ship {ship.InstanceID} {ship.ParentInstanceID} {ship.CurrentHullStrength} {ship.SystemDamage.Total} {ship.NextRepairTick}"
+                    $"ship {ship.InstanceID} {ship.ParentInstanceID} {ship.CurrentHullStrength} {TacticalTestData.TotalComponentDamage(ship)} {ship.NextRepairTick}"
                 );
             foreach (Starfighter fighter in game.GetSceneNodesByType<Starfighter>())
                 trace.Add(

@@ -79,76 +79,21 @@ namespace Rebellion.Tests.Tactical
         }
 
         [Test]
-        public void ApplyHit_OverlappingGenerators_UsesFacingThenSharedCharge()
+        public void ApplyHit_MultipleGenerators_DrainAndRechargeOneShieldPool()
         {
-            CapitalShip ship = SerializationHelper.Deserialize<CapitalShip>(
-                "<CapitalShip><MaxHullStrength>100</MaxHullStrength><CurrentHullStrength>100</CurrentHullStrength><Components>"
-                    + "<ShieldGenerator ComponentID='bow-1'><Arcs><Arc Facing='Forward'><Capacity>10</Capacity><RechargeRate>2</RechargeRate></Arc></Arcs></ShieldGenerator>"
-                    + "<ShieldGenerator ComponentID='bow-2'><Arcs><Arc Facing='Forward'><Capacity>5</Capacity><RechargeRate>3</RechargeRate></Arc></Arcs></ShieldGenerator>"
-                    + "<ShieldGenerator ComponentID='shared'><Capacity>20</Capacity><RechargeRate>4</RechargeRate></ShieldGenerator>"
-                    + "</Components></CapitalShip>"
-            );
+            CapitalShip ship = new() { MaxHullStrength = 100, CurrentHullStrength = 100 };
+            ship.Components.Items.Add(new ShieldGenerator { Capacity = 10, RechargeRate = 2 });
+            ship.Components.Items.Add(new ShieldGenerator { Capacity = 5, RechargeRate = 3 });
+            ship.Components.Items.Add(new ShieldGenerator { Capacity = 20, RechargeRate = 4 });
             CombatUnit unit = TacticalCombatDeployment.CreateUnit(ship, CombatSide.Defender, 1);
             SystemRandomProvider random = new(42);
 
             Assert.AreEqual(35, unit.Shields);
             _damage.ApplyHit(unit, HardpointWeaponType.LaserCannon, 18, 1, 1, random, "a");
-            Assert.AreEqual(0, unit.GetDirectionalShieldCharge(TacticalWeaponArc.Forward));
-            Assert.AreEqual(17, unit.GetShieldCharge(TacticalWeaponArc.Aft));
+            Assert.AreEqual(17, unit.Shields);
             _damage.AdvanceSystems(unit, 1000, random);
-            Assert.AreEqual(5, unit.GetDirectionalShieldCharge(TacticalWeaponArc.Forward));
-            Assert.AreEqual(20, unit.SharedShieldCharge);
-            Assert.AreEqual(25, unit.Shields);
+            Assert.AreEqual(26, unit.Shields);
             Assert.AreEqual(100, unit.Hull);
-        }
-
-        [Test]
-        public void ApplyHit_DirectionalShields_DrainsAndRechargesOnlyTheImpactArc()
-        {
-            CapitalShip ship = new()
-            {
-                MaxHullStrength = 100,
-                CurrentHullStrength = 100,
-                ShieldGenerator = new()
-                {
-                    Arcs = new()
-                    {
-                        new()
-                        {
-                            Facing = TacticalWeaponArc.Forward,
-                            Capacity = 25,
-                            RechargeRate = 4,
-                        },
-                        new()
-                        {
-                            Facing = TacticalWeaponArc.Aft,
-                            Capacity = 40,
-                            RechargeRate = 6,
-                        },
-                    },
-                },
-            };
-            CombatUnit unit = TacticalCombatDeployment.CreateUnit(ship, CombatSide.Defender, 1);
-            SystemRandomProvider random = new(42);
-
-            _damage.ApplyHit(unit, HardpointWeaponType.LaserCannon, 20, 1, 1, random, "a");
-            _damage.AdvanceSystems(unit, 1000, random);
-
-            Assert.AreEqual(9, unit.GetShieldCharge(TacticalWeaponArc.Forward));
-            Assert.AreEqual(40, unit.GetShieldCharge(TacticalWeaponArc.Aft));
-            Assert.AreEqual(49, unit.Shields);
-            _damage.ApplyHit(
-                unit,
-                HardpointWeaponType.LaserCannon,
-                11,
-                1,
-                1,
-                random,
-                "a",
-                impactArc: TacticalWeaponArc.Starboard
-            );
-            Assert.AreEqual(89, unit.Hull);
-            Assert.AreEqual(49, unit.Shields);
         }
 
         [Test]
@@ -623,7 +568,7 @@ namespace Rebellion.Tests.Tactical
                 0,
                 1,
                 0,
-                new CapitalShipSystemDamage { Shields = 4 }
+                ship => TacticalTestData.DamageComponents(ship, TacticalShipSystem.Shields, 4)
             );
             Assert.AreEqual(0, TacticalCombatDamage.GetShieldRechargeRatio(systems));
 
@@ -894,7 +839,10 @@ namespace Rebellion.Tests.Tactical
 
             _damage.AdvanceSystems(systems, 1000, new SequenceRandom());
 
-            Assert.AreEqual(1u, systems.GetDamage(TacticalShipSystem.Engines));
+            Assert.AreEqual(
+                1u,
+                TacticalCombatDamage.GetDamage(systems, TacticalShipSystem.Engines)
+            );
         }
 
         [Test]
@@ -926,7 +874,10 @@ namespace Rebellion.Tests.Tactical
             _damage.SystemChangeRequested += (_, change) => events.Add(change);
             _damage.AdvanceSystems(systems, 1000, new SequenceRandom(1));
 
-            Assert.AreEqual(1u, systems.GetDamage(TacticalShipSystem.Engines));
+            Assert.AreEqual(
+                1u,
+                TacticalCombatDamage.GetDamage(systems, TacticalShipSystem.Engines)
+            );
             Assert.AreEqual(1, events.Count);
             Assert.IsTrue(events[0].IsRepair);
             Assert.AreEqual(TacticalShipSystem.Engines, events[0].System);
@@ -952,8 +903,8 @@ namespace Rebellion.Tests.Tactical
         [Test]
         public void Advance_InitialWeaponOnlyDamage_DoesNotRequestRepairsOrConsumeRandomDraws()
         {
-            CombatUnit systems = CreateSystems(
-                initialDamage: new CapitalShipSystemDamage { Weapons = 4 }
+            CombatUnit systems = CreateSystems(initialDamage: ship =>
+                TacticalTestData.DamageComponents(ship, TacticalShipSystem.Weapons, 4)
             );
             List<TacticalSystemEvent> events = new();
             _damage.SystemChangeRequested += (_, change) => events.Add(change);
@@ -964,15 +915,17 @@ namespace Rebellion.Tests.Tactical
 
             Assert.IsEmpty(events);
             Assert.IsEmpty(random.Requests);
-            Assert.AreEqual(4, systems.GetDamage(TacticalShipSystem.Weapons));
+            Assert.AreEqual(4, TacticalCombatDamage.GetDamage(systems, TacticalShipSystem.Weapons));
         }
 
         [Test]
         public void Advance_InitialMixedDamage_StopsAfterCountedDamageIsRepaired()
         {
-            CombatUnit systems = CreateSystems(
-                initialDamage: new CapitalShipSystemDamage { Engines = 1, Weapons = 2 }
-            );
+            CombatUnit systems = CreateSystems(initialDamage: ship =>
+            {
+                TacticalTestData.DamageComponents(ship, TacticalShipSystem.Engines, 1);
+                TacticalTestData.DamageComponents(ship, TacticalShipSystem.Weapons, 2);
+            });
             List<TacticalSystemEvent> events = new();
             _damage.SystemChangeRequested += (_, change) =>
             {
@@ -986,16 +939,16 @@ namespace Rebellion.Tests.Tactical
 
             Assert.AreEqual(1, events.Count);
             Assert.AreEqual(TacticalShipSystem.Engines, events[0].System);
-            Assert.AreEqual(0, systems.GetDamage(TacticalShipSystem.Engines));
-            Assert.AreEqual(2, systems.GetDamage(TacticalShipSystem.Weapons));
+            Assert.AreEqual(0, TacticalCombatDamage.GetDamage(systems, TacticalShipSystem.Engines));
+            Assert.AreEqual(2, TacticalCombatDamage.GetDamage(systems, TacticalShipSystem.Weapons));
             CollectionAssert.AreEqual(new[] { (1, 101) }, random.Requests);
         }
 
         [Test]
         public void Advance_SaturatedWeaponHit_AdmitsOneRepairForNewDamageEvent()
         {
-            CombatUnit systems = CreateSystems(
-                initialDamage: new CapitalShipSystemDamage { Weapons = 4 }
+            CombatUnit systems = CreateSystems(initialDamage: ship =>
+                TacticalTestData.DamageComponents(ship, TacticalShipSystem.Weapons, 4)
             );
             List<TacticalSystemEvent> events = new();
             _damage.SystemChangeRequested += (_, change) =>
@@ -1012,7 +965,7 @@ namespace Rebellion.Tests.Tactical
             Assert.AreEqual(1, events.Count);
             Assert.IsTrue(events[0].IsRepair);
             Assert.AreEqual(TacticalShipSystem.Weapons, events[0].System);
-            Assert.AreEqual(3, systems.GetDamage(TacticalShipSystem.Weapons));
+            Assert.AreEqual(3, TacticalCombatDamage.GetDamage(systems, TacticalShipSystem.Weapons));
             CollectionAssert.AreEqual(new[] { (1, 101) }, random.Requests);
         }
 
@@ -1031,14 +984,14 @@ namespace Rebellion.Tests.Tactical
                 0,
                 3,
                 0,
-                new CapitalShipSystemDamage { HyperdriveDamage = new[] { 0, 1, 0 } }
+                ship => ship.Components.GetDrive(1).CurrentHealth = 0
             );
 
-            CollectionAssert.AreEqual(new[] { 0, 1, 0 }, unit.CaptureDamage().HyperdriveDamage);
+            CollectionAssert.AreEqual(new[] { 0, 1, 0 }, TacticalTestData.DisabledDrives(unit));
             TacticalCombatDamage.ApplyComponentEvent(unit, TacticalShipSystem.Hyperdrive, false);
-            CollectionAssert.AreEqual(new[] { 1, 1, 0 }, unit.CaptureDamage().HyperdriveDamage);
+            CollectionAssert.AreEqual(new[] { 1, 1, 0 }, TacticalTestData.DisabledDrives(unit));
             TacticalCombatDamage.ApplyComponentEvent(unit, TacticalShipSystem.Hyperdrive, true);
-            CollectionAssert.AreEqual(new[] { 1, 0, 0 }, unit.CaptureDamage().HyperdriveDamage);
+            CollectionAssert.AreEqual(new[] { 1, 0, 0 }, TacticalTestData.DisabledDrives(unit));
         }
 
         [Test]
@@ -1056,11 +1009,11 @@ namespace Rebellion.Tests.Tactical
                 0,
                 1,
                 0,
-                new CapitalShipSystemDamage { Shields = 1 }
+                ship => TacticalTestData.DamageComponents(ship, TacticalShipSystem.Shields, 1)
             );
-            Assert.AreEqual(1, systems.CaptureDamage().Shields);
+            Assert.AreEqual(1, TacticalCombatDamage.GetDamage(systems, TacticalShipSystem.Shields));
             TacticalCombatDamage.ApplyComponentEvent(systems, TacticalShipSystem.Shields, true);
-            Assert.AreEqual(0, systems.CaptureDamage().Total);
+            Assert.AreEqual(0, TacticalTestData.TotalComponentDamage((CapitalShip)systems.Unit));
         }
 
         [TestCase(HardpointWeaponType.LaserCannon)]
@@ -1167,7 +1120,7 @@ namespace Rebellion.Tests.Tactical
         /// <returns>The captured tactical systems.</returns>
         private static CombatUnit CreateSystems(
             float currentHull = 1000,
-            CapitalShipSystemDamage initialDamage = null
+            Action<CapitalShip> initialDamage = null
         )
         {
             return CreateUnitWithPools(
@@ -1214,7 +1167,7 @@ namespace Rebellion.Tests.Tactical
             float tractorPower,
             uint hyperdrives,
             float damageControlRating,
-            CapitalShipSystemDamage initialDamage = null
+            Action<CapitalShip> initialDamage = null
         )
         {
             BaseSceneNode ship = isFighter
@@ -1229,8 +1182,15 @@ namespace Rebellion.Tests.Tactical
                         .Range(0, (int)hyperdrives)
                         .Select(_ => new Hyperdrive { Rating = 1 })
                         .ToArray(),
-                    SystemDamage = initialDamage,
                 };
+            if (ship is CapitalShip capitalShip)
+            {
+                capitalShip.Components.Items.Add(new ShieldGenerator());
+                capitalShip.Components.Items.Add(new SublightEngine());
+                capitalShip.Components.Items.Add(new TractorBeam());
+                capitalShip.Components.Hardpoints.Add(new Hardpoint());
+                initialDamage?.Invoke(capitalShip);
+            }
             CombatUnit unit = CombatUnit.Create(ship);
             unit.InitializeCombatPools(
                 maximumHull,
@@ -1246,7 +1206,11 @@ namespace Rebellion.Tests.Tactical
                 damageControlRating
             );
             if (initialDamage != null && !isFighter)
-                unit.DamageEventCount = (uint)(initialDamage.Total - initialDamage.Weapons);
+                unit.DamageEventCount =
+                    TacticalCombatDamage.GetDamage(unit, TacticalShipSystem.Engines)
+                    + TacticalCombatDamage.GetDamage(unit, TacticalShipSystem.Shields)
+                    + TacticalCombatDamage.GetDamage(unit, TacticalShipSystem.TractorBeam)
+                    + TacticalCombatDamage.GetDamage(unit, TacticalShipSystem.Hyperdrive);
             return unit;
         }
 

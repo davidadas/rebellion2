@@ -80,6 +80,11 @@ public static class ContentPackEditorPreview
             view.ApplySettings(new ContentEditorSettings { AdvancedEditing = true });
             view.Initialize(new[] { project.Definition }, contentRoot);
             workspace.RenderProject(project, assets);
+            if (arguments.Contains("-previewDependencies"))
+            {
+                ExportDependencyRecovery(preview, root, view);
+                return;
+            }
             if (arguments.Contains("-previewInterfaces"))
             {
                 ExportInterfaceWorkspace(preview, root, view);
@@ -115,6 +120,56 @@ public static class ContentPackEditorPreview
     }
 
     /// <summary>
+    /// Captures the dependency recovery actions using the workspace's authored dialog and theme.
+    /// </summary>
+    /// <param name="preview">The active preview renderer.</param>
+    /// <param name="root">The workspace canvas.</param>
+    /// <param name="view">The rendered editor workspace.</param>
+    private static void ExportDependencyRecovery(
+        PreviewRenderUtility preview,
+        GameObject root,
+        ContentPackEditorView view
+    )
+    {
+        view.SetColorMode(ContentEditorColorMode.Dark);
+        view.ShowMissingPack(
+            "This content needs 25th Anniversary 1.0.7.",
+            "Install and continue",
+            () => { },
+            () => { },
+            "Downloading 25th Anniversary 1.0.7. We will verify the required content before installing. Other installed versions will be kept."
+        );
+        SavePreview(preview, root, "_screenshots/ContentEditor/Dependency-install.png");
+        view.ShowMissingPack(
+            "This content needs fotg 1.0.0.",
+            "Find required pack",
+            () => { },
+            () => { },
+            "We searched the community catalog. You can also import the required pack from a ZIP file."
+        );
+        SavePreview(preview, root, "_screenshots/ContentEditor/Dependency-search.png");
+        view.ShowPackageAction(
+            "This release does not provide game pack 'fotg' version '1.0.0'. Choose another release or import the required pack. No installed content was changed.",
+            "Choose another release",
+            () => { },
+            "Previously installed content was retained."
+        );
+        SavePreview(preview, root, "_screenshots/ContentEditor/Dependency-wrong-release.png");
+        view.ModManager.ShowFailure(
+            "The download was interrupted. Previously installed content was retained.",
+            "Retry operation",
+            () => { }
+        );
+        SavePreview(preview, root, "_screenshots/ContentEditor/Dependency-retry.png");
+        view.ModManager.ShowFailure(
+            "FotG requires 25th Anniversary 1.0.7. Uninstall FotG before removing that release.",
+            "View FotG",
+            () => { }
+        );
+        SavePreview(preview, root, "_screenshots/ContentEditor/Dependency-blocked.png");
+    }
+
+    /// <summary>
     /// Captures the interface workspace and its explicit faction-editing scopes.
     /// </summary>
     /// <param name="preview">The active preview renderer.</param>
@@ -144,7 +199,7 @@ public static class ContentPackEditorPreview
                 "Encyclopedia",
                 ContentEditorContentSections.FacilitiesCategory,
                 ContentEditorContentSections.ConstructionCategory,
-                "Common controls",
+                "Window title bars",
                 "Planet sector",
                 "Status window",
                 "Missions",
@@ -163,15 +218,7 @@ public static class ContentPackEditorPreview
                 ContentEditorContentSections.InterfaceName(category),
                 ContentEditorContentSections.GetInterfacePageKey(category)
             );
-            if (category == ContentEditorContentSections.PlanetSectorCategory)
-                view.GetComponentsInChildren<Button>()
-                    .Single(button =>
-                        button.GetComponentInChildren<TMP_Text>()?.text == "Faction artwork"
-                    )
-                    .onClick.Invoke();
-            TMP_Dropdown scope = view.GetComponentsInChildren<TMP_Dropdown>()
-                .Single(control => control.name == "InterfaceScope");
-            scope.value = scope.options.FindIndex(option => option.text == "Empire");
+            SelectDropdownOption(view, "InterfaceScope", "Empire");
             search.text = string.Empty;
             search.onValueChanged.Invoke(string.Empty);
             string region = category switch
@@ -185,18 +232,10 @@ public static class ContentPackEditorPreview
                 "Encyclopedia" => "Search area",
                 ContentEditorContentSections.FacilitiesCategory => "Shipyard tab area",
                 ContentEditorContentSections.ConstructionCategory => "Count input area",
-                "Strategy view" => "Galaxy background",
                 _ => null,
             };
             if (region != null)
-            {
-                TMP_Dropdown regions = view.GetComponentsInChildren<TMP_Dropdown>()
-                    .Single(control => control.name == "InterfaceElement");
-                int index = regions.options.FindIndex(option => option.text == region);
-                if (index < 0)
-                    throw new InvalidOperationException("Missing interface region: " + region);
-                regions.value = index;
-            }
+                SelectDropdownOption(view, "InterfaceElement", region);
             SavePreview(
                 preview,
                 root,
@@ -211,12 +250,7 @@ public static class ContentPackEditorPreview
             };
             if (extra != null)
             {
-                TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
-                    .Single(control => control.name == "InterfaceElement");
-                int index = elements.options.FindIndex(option => option.text == extra);
-                if (index < 0)
-                    throw new InvalidOperationException("Missing interface control: " + extra);
-                elements.value = index;
+                SelectDropdownOption(view, "InterfaceElement", extra);
                 SavePreview(
                     preview,
                     root,
@@ -227,19 +261,13 @@ public static class ContentPackEditorPreview
             }
             if (category == "Encyclopedia")
             {
-                TMP_Dropdown panels = view.GetComponentsInChildren<TMP_Dropdown>()
-                    .Single(control => control.name == "InterfacePanel");
-                panels.value = panels.options.FindIndex(option => option.text == "Article");
+                SelectDropdownOption(view, "InterfacePanel", "Article");
                 SavePreview(
                     preview,
                     root,
                     "_screenshots/ContentEditor/Interfaces-Encyclopedia-article.png"
                 );
-                TMP_Dropdown elements = view.GetComponentsInChildren<TMP_Dropdown>()
-                    .Single(control => control.name == "InterfaceElement");
-                elements.value = elements.options.FindIndex(option =>
-                    option.text == "Next button (shared)"
-                );
+                SelectDropdownOption(view, "InterfaceElement", "Next button (shared)");
                 SavePreview(
                     preview,
                     root,

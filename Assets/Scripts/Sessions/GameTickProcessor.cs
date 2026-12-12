@@ -12,7 +12,6 @@ using Rebellion.Tactical;
 using Rebellion.Util.DependencyInjection;
 using Rebellion.Util.Logging;
 using Rebellion.Util.Random;
-using TacticalCombatOutcome = global::Rebellion.Game.Results.TacticalCombatOutcome;
 
 namespace Rebellion.Gameplay
 {
@@ -483,26 +482,26 @@ namespace Rebellion.Gameplay
         /// Applies an agreed network outcome before releasing the suspended campaign encounter.
         /// </summary>
         /// <param name="battleID">The host-issued identity of the active battle.</param>
-        /// <param name="outcome">The authoritative final tactical pools.</param>
+        /// <param name="captured">The authoritative final tactical pools.</param>
         /// <returns>The routed campaign battle summary.</returns>
         public SpaceCombatResult CompleteNetworkTacticalCombat(
             string battleID,
-            TacticalCombatOutcome outcome
+            SpaceCombatResult captured
         ) =>
             CompleteCombatResolution(
-                _spaceCombatCommands.CompleteNetworkTacticalCombat(battleID, outcome)
+                _spaceCombatCommands.CompleteNetworkTacticalCombat(battleID, captured)
             );
 
         /// <summary>
         /// Rejects an invalid final network outcome before routing any campaign result or resuming time.
         /// </summary>
         /// <param name="battleID">The host-issued identity of the active encounter.</param>
-        /// <param name="outcome">The authoritative tactical pools.</param>
+        /// <param name="captured">The authoritative tactical pools.</param>
         /// <param name="result">The routed campaign result, or null when validation rejected the outcome.</param>
         /// <returns>Whether the final network encounter was committed.</returns>
         public bool TryCompleteNetworkTacticalCombat(
             string battleID,
-            TacticalCombatOutcome outcome,
+            SpaceCombatResult captured,
             out SpaceCombatResult result
         )
         {
@@ -510,7 +509,7 @@ namespace Rebellion.Gameplay
             if (
                 !_spaceCombatCommands.TryCompleteNetworkTacticalCombat(
                     battleID,
-                    outcome,
+                    captured,
                     out List<GameResult> results
                 )
             )

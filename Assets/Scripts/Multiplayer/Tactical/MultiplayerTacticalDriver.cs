@@ -286,7 +286,7 @@ namespace Rebellion.Multiplayer.Tactical
                         PlanetID = pending.PlanetInstanceID,
                         Tick = pending.Tick,
                         BattleID = _battleID,
-                        Outcome = Session.CaptureSynchronizedOutcome(),
+                        Result = Session.CaptureSynchronizedResult(),
                     }
                 );
             }

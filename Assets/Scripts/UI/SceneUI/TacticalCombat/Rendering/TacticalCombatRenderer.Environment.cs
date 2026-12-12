@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Rebellion.Content;
@@ -154,7 +155,7 @@ namespace Rebellion.Tactical.Rendering
         /// <returns>The fighter sprite.</returns>
         private Texture2D LoadFighterSprite(
             CombatUnit unit,
-            ShipSpriteDetail detail,
+            IReadOnlyList<string> detail,
             ContentAssets assets
         )
         {
@@ -164,7 +165,7 @@ namespace Rebellion.Tactical.Rendering
                 TacticalCombatGroup requested = _session.GetRequestedGroup(unit);
                 color = requested?.IsFighterGroup == true ? requested.FighterCategory : 0;
             }
-            string path = detail.SpritePaths[Math.Min(color, detail.SpritePaths.Count - 1)];
+            string path = detail[Math.Min(color, detail.Count - 1)];
             return assets.GetTexture(path)
                 ?? throw new InvalidOperationException(
                     $"A fighter sprite is missing for '{unit.TypeID}': {path}"

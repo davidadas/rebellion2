@@ -22,28 +22,30 @@ namespace Rebellion.Tests.Tactical
             };
             Hardpoint mount = new()
             {
-                GroupID = "forward",
-                Weapon = new()
+                Banks = new()
                 {
-                    WeaponType = HardpointWeaponType.Turbolaser,
-                    Projectile = new() { Damage = 40 },
+                    new()
+                    {
+                        WeaponType = HardpointWeaponType.Turbolaser,
+                        Projectile = new() { Damage = 40 },
+                    },
                 },
             };
-            ship.GetHardpoints().Add(mount);
+            ship.Components.Hardpoints.Add(mount);
             CombatUnit first = TacticalCombatDeployment.CreateUnit(ship, CombatSide.Attacker, 1);
             CombatUnit second = TacticalCombatDeployment.CreateUnit(ship, CombatSide.Attacker, 1);
 
             first.ApplyHullLoss(20);
             TacticalCombatDamage.ApplyComponentEvent(first, TacticalShipSystem.Engines, false);
-            first.GetHardpointsFacing(TacticalWeaponArc.Forward)[0].Weapon.Projectile.Damage = 5;
+            first.GetHardpointsFacing(TacticalWeaponArc.Forward)[0].Banks[0].Projectile.Damage = 5;
 
             Assert.AreEqual(100, second.Hull);
-            Assert.AreEqual(0, second.GetDamage(TacticalShipSystem.Engines));
-            Assert.AreEqual(0, ship.SystemDamage.Engines);
-            Assert.AreEqual(40, mount.Weapon.Projectile.Damage);
+            Assert.AreEqual(0, TacticalCombatDamage.GetDamage(second, TacticalShipSystem.Engines));
+            Assert.AreEqual(0, TacticalTestData.ComponentDamage(ship, TacticalShipSystem.Engines));
+            Assert.AreEqual(40, mount.Banks[0].Projectile.Damage);
             Assert.AreEqual(
                 40,
-                second.GetHardpointsFacing(TacticalWeaponArc.Forward)[0].Weapon.Projectile.Damage
+                second.GetHardpointsFacing(TacticalWeaponArc.Forward)[0].Banks[0].Projectile.Damage
             );
         }
 

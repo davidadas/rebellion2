@@ -22,7 +22,7 @@ namespace Rebellion.Tactical.Rendering
         private readonly List<Beam> _active = new();
         private readonly List<(
             TacticalCombatShot Shot,
-            WeaponData Weapon,
+            WeaponBank Weapon,
             int Faction,
             int Remaining,
             float Delay
@@ -75,21 +75,15 @@ namespace Rebellion.Tactical.Rendering
         /// <param name="factionIndex">The firing faction's authored color index.</param>
         public void ShowShot(TacticalCombatShot shot, int factionIndex)
         {
-            WeaponData weapon = shot.MountedWeapon;
+            WeaponBank weapon = shot.MountedWeapon;
             ShowProjectile(shot, weapon?.Projectile, factionIndex);
             if (
                 !shot.IsTimedFire
-                && weapon is { ShotsPerVolley: > 1, FireIntervalSeconds: > 0 }
+                && weapon is { VolleyShots: > 1, FireIntervalSeconds: > 0 }
                 && float.IsFinite(weapon.FireIntervalSeconds)
             )
                 _bursts.Add(
-                    (
-                        shot,
-                        weapon,
-                        factionIndex,
-                        weapon.ShotsPerVolley - 1,
-                        weapon.FireIntervalSeconds
-                    )
+                    (shot, weapon, factionIndex, weapon.VolleyShots - 1, weapon.FireIntervalSeconds)
                 );
         }
 

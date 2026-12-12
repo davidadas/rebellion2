@@ -873,7 +873,7 @@ namespace Rebellion.Game.Units
         /// </summary>
         /// <param name="traitID">The trait identifier to find.</param>
         /// <returns>True when the trait is active; otherwise false.</returns>
-        private bool HasActiveTrait(string traitID)
+        internal bool HasActiveTrait(string traitID)
         {
             List<string> traits = Traits;
             if (traits != null)

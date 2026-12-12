@@ -104,6 +104,15 @@ namespace Rebellion.Gameplay.Scripting
             GameTriggerArguments.Get(GetResultType(definition), argument).ValueType;
 
         /// <summary>
+        /// Lists the result arguments that authors can bind for a given trigger.
+        /// </summary>
+        /// <param name="definition">The trigger identifying the result contract.</param>
+        /// <returns>The names and declared value types of the available arguments.</returns>
+        public static IReadOnlyDictionary<string, Type> GetBindingArguments(
+            GameTrigger definition
+        ) => GameTriggerArguments.ForResult(GetResultType(definition));
+
+        /// <summary>
         /// Compares an optional authored instance ID with an actual instance ID.
         /// </summary>
         /// <param name="expected">The optional authored instance ID.</param>
@@ -245,26 +254,42 @@ namespace Rebellion.Gameplay.Scripting
             && MatchesSource(definition.SourceEventInstanceID, advanced);
 
         /// <summary>
-        /// Checks whether a completed mission contains the authored participants.
+        /// Checks whether a mission satisfies the authored participant filter.
         /// </summary>
-        /// <param name="definition">The authored trigger or participant filter.</param>
-        /// <param name="participants">The completed mission's participants.</param>
-        /// <returns>True when the participant filter is satisfied.</returns>
+        /// <param name="definition">The authored participant filter.</param>
+        /// <param name="participants">The mission's actual participants.</param>
+        /// <param name="location">The mission location captured by the triggering result.</param>
+        /// <returns>True when no filter is authored or at least one participant is selected.</returns>
         private static bool Matches(
             MissionParticipantFilter definition,
-            IReadOnlyCollection<IMissionParticipant> participants
+            IReadOnlyCollection<IMissionParticipant> participants,
+            Planet location
         )
         {
-            if (definition.Units.Count == 0)
+            if (definition == null)
                 return true;
 
-            HashSet<string> participantIDs = (participants ?? Array.Empty<IMissionParticipant>())
-                .Where(participant => participant != null)
-                .Select(participant => participant.GetInstanceID())
-                .ToHashSet(StringComparer.Ordinal);
-            return definition.Match == ParticipantMatch.All
-                ? definition.Units.All(unit => participantIDs.Contains(unit.UnitInstanceID))
-                : definition.Units.Any(unit => participantIDs.Contains(unit.UnitInstanceID));
+            if (definition.LegacyUnits.Count > 0)
+            {
+                HashSet<string> participantIDs = (
+                    participants ?? Array.Empty<IMissionParticipant>()
+                )
+                    .Where(participant => participant != null)
+                    .Select(participant => participant.GetInstanceID())
+                    .ToHashSet(StringComparer.Ordinal);
+                return definition.LegacyUnits.Any(unit =>
+                    participantIDs.Contains(unit.UnitInstanceID)
+                );
+            }
+
+            IReadOnlyCollection<GameSelector> selectors = definition.Selectors;
+            if (selectors == null || selectors.Count == 0)
+                return true;
+            return (participants ?? Array.Empty<IMissionParticipant>()).Any(participant =>
+                selectors.Any(selector =>
+                    GameSelectorResolver.MatchesMissionParticipant(selector, participant, location)
+                )
+            );
         }
 
         /// <summary>
@@ -289,7 +314,7 @@ namespace Rebellion.Gameplay.Scripting
                 )
                 && (
                     definition.Participants == null
-                    || Matches(definition.Participants, completed.Participants)
+                    || Matches(definition.Participants, completed.Participants, completed.Location)
                 );
         }
 
@@ -310,7 +335,7 @@ namespace Rebellion.Gameplay.Scripting
                 )
                 && (
                     definition.Participants == null
-                    || Matches(definition.Participants, started.Participants)
+                    || Matches(definition.Participants, started.Participants, started.Location)
                 );
         }
 
@@ -594,6 +619,19 @@ namespace Rebellion.Gameplay.Scripting
     {
         private static readonly IReadOnlyDictionary<(Type, string), GameTriggerArgument> _all =
             Build();
+
+        /// <summary>
+        /// Copies the arguments declared for a simulation result type.
+        /// </summary>
+        /// <param name="resultType">The type of the triggering result.</param>
+        /// <returns>The exported arguments for that trigger's result type.</returns>
+        internal static IReadOnlyDictionary<string, Type> ForResult(Type resultType) =>
+            _all.Where(entry => entry.Key.Item1 == resultType)
+                .ToDictionary(
+                    entry => entry.Key.Item2,
+                    entry => entry.Value.ValueType,
+                    StringComparer.Ordinal
+                );
 
         /// <summary>
         /// Resolves a declared trigger argument.
@@ -881,6 +919,46 @@ namespace Rebellion.Gameplay.Scripting
                 result => result.EncounteredOfficer
             );
             Add<DuelResult, Officer>(arguments, "SecondOfficer", result => result.OpposingOfficer);
+            Add<DuelResult, IMissionParticipant>(
+                arguments,
+                "EncounteredParticipant",
+                result => result.EncounteredParticipant
+            );
+            Add<DuelResult, IMissionParticipant>(
+                arguments,
+                "OpposingParticipant",
+                result => result.OpposingParticipant
+            );
+            Add<DuelResult, string>(
+                arguments,
+                "EncounteredParticipantInstanceID",
+                result => result.EncounteredParticipant?.InstanceID
+            );
+            Add<DuelResult, string>(
+                arguments,
+                "OpposingParticipantInstanceID",
+                result => result.OpposingParticipant?.InstanceID
+            );
+            Add<DuelResult, string>(
+                arguments,
+                "EncounteredParticipantOwnerInstanceID",
+                result => result.EncounteredParticipant?.OwnerInstanceID
+            );
+            Add<DuelResult, string>(
+                arguments,
+                "OpposingParticipantOwnerInstanceID",
+                result => result.OpposingParticipant?.OwnerInstanceID
+            );
+            Add<DuelResult, bool>(
+                arguments,
+                "EncounteredParticipantDefeated",
+                result => result.EncounteredParticipantDefeated
+            );
+            Add<DuelResult, bool>(
+                arguments,
+                "OpposingParticipantDefeated",
+                result => result.OpposingParticipantDefeated
+            );
             Add<DuelResult, string>(
                 arguments,
                 "FirstOfficerInstanceID",

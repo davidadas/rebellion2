@@ -129,9 +129,16 @@ namespace Rebellion.Gameplay
         {
             List<GameResult> results = new List<GameResult>();
             IMissionParticipant participant = mission.RollParticipantAttempts(_provider, _game);
-            bool objectiveAchieved = participant != null && ResolveMissionAttempt(mission, results);
-            if (objectiveAchieved)
-                mission.ImproveMissionParticipantRating(participant);
+            bool objectiveAchieved = false;
+            bool reducedEnemySupport = false;
+            if (participant != null)
+            {
+                objectiveAchieved = mission is InciteUprisingMission inciteMission
+                    ? ResolveInciteMissionAttempt(inciteMission, results, out reducedEnemySupport)
+                    : ResolveSubdueMissionAttempt((SubdueUprisingMission)mission, results);
+                if (objectiveAchieved)
+                    mission.ImproveMissionParticipantRating(participant);
+            }
 
             MissionOutcome outcome = objectiveAchieved
                 ? MissionOutcome.Success
@@ -145,22 +152,14 @@ namespace Rebellion.Gameplay
                 && mission.GetParentOfType<Planet>()?.IsInUprising == true
             )
                 completionReason = MissionCompletionReason.UprisingProgress;
-            results.Add(mission.BuildCompletedResult(outcome, completionReason, _game));
+            MissionCompletedResult report = mission.BuildCompletedResult(
+                outcome,
+                completionReason,
+                _game
+            );
+            report.ReducedEnemySupport = reducedEnemySupport;
+            results.Add(report);
             return results;
-        }
-
-        /// <summary>
-        /// Applies one successful participant attempt for an uprising mission.
-        /// </summary>
-        /// <param name="mission">The uprising mission being attempted.</param>
-        /// <param name="results">The result collection receiving uprising effects.</param>
-        /// <returns>True when the mission objective was achieved.</returns>
-        private bool ResolveMissionAttempt(Mission mission, List<GameResult> results)
-        {
-            if (mission is InciteUprisingMission inciteMission)
-                return ResolveInciteMissionAttempt(inciteMission, results);
-
-            return ResolveSubdueMissionAttempt((SubdueUprisingMission)mission, results);
         }
 
         /// <summary>
@@ -168,19 +167,26 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="mission">The incite-uprising mission being resolved.</param>
         /// <param name="results">The result collection receiving uprising and control effects.</param>
+        /// <param name="reducedEnemySupport">Whether support fell for the enemy faction still controlling the target.</param>
         /// <returns>True when the mission's control objective is achieved.</returns>
         private bool ResolveInciteMissionAttempt(
             InciteUprisingMission mission,
-            List<GameResult> results
+            List<GameResult> results,
+            out bool reducedEnemySupport
         )
         {
+            reducedEnemySupport = false;
             Planet planet = mission?.GetParentOfType<Planet>();
             if (planet == null)
                 return false;
 
             Faction controller = GetControllingFaction(planet);
+            int previousSupport = 0;
             if (controller != null)
+            {
+                previousSupport = planet.GetPopularSupport(controller.InstanceID);
                 ResolveUprisingIncident(planet, controller, results);
+            }
 
             results.AddRange(_planetaryControl.ReconcilePlanet(planet));
             results.AddRange(ReconcileGarrison(planet));
@@ -190,6 +196,11 @@ namespace Rebellion.Gameplay
                 .Select(faction => faction.InstanceID)
                 .FirstOrDefault(instanceId => instanceId != mission.OwnerInstanceID);
             bool opposingFactionControlsPlanet = planet.OwnerInstanceID == opposingFactionId;
+            reducedEnemySupport =
+                opposingFactionControlsPlanet
+                && controller != null
+                && controller.InstanceID == opposingFactionId
+                && planet.GetPopularSupport(opposingFactionId) < previousSupport;
             bool missionFactionHasTroops = planet
                 .GetAllRegiments()
                 .Any(regiment =>

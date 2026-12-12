@@ -50,6 +50,7 @@ public sealed class ContentEditorFieldView : MonoBehaviour
     private Action changed;
     private Action<ContentPackEditorField> importRequested;
     private readonly List<UICheckboxView> choices = new List<UICheckboxView>();
+    private string builtInPreviewAddress;
     private Action<ContentPackEditorField, string, Vector2Int?> previewRequested;
     private string videoPreviewAddress;
     private IReadOnlyList<Vector2Int> videoResolutions;
@@ -88,7 +89,16 @@ public sealed class ContentEditorFieldView : MonoBehaviour
     /// Displays the authored asset name when the editor field has no replacement value.
     /// </summary>
     /// <param name="assetName">The display name of the built-in artwork.</param>
-    internal void ShowBuiltInArtwork(string assetName) => selectedMedia.text = assetName;
+    /// <param name="address">The default file available for preview.</param>
+    internal void ShowBuiltInArtwork(string assetName, string address = null)
+    {
+        selectedMedia.text = assetName;
+        if (string.IsNullOrEmpty(address))
+            return;
+        builtInPreviewAddress = address;
+        previewButton.interactable = true;
+        previewButton.gameObject.SetActive(true);
+    }
 
     /// <summary>
     /// Applies the owning form's background palette to the editable value.
@@ -829,6 +839,7 @@ public sealed class ContentEditorFieldView : MonoBehaviour
             changed = onChanged;
             importRequested = onImport;
             previewRequested = onPreview;
+            builtInPreviewAddress = null;
             videoPreviewAddress = null;
             videoResolutions = null;
             editArtwork = null;
@@ -858,6 +869,7 @@ public sealed class ContentEditorFieldView : MonoBehaviour
                 field.MediaType
                     is ContentPackEditorMediaType.Image
                         or ContentPackEditorMediaType.Audio
+                        or ContentPackEditorMediaType.Model
             );
             previewButton.interactable = field.Values.Any(address =>
                 !string.IsNullOrWhiteSpace(address)
@@ -1355,7 +1367,11 @@ public sealed class ContentEditorFieldView : MonoBehaviour
                 .Count(character => character == '\n')
             : 0;
         string address = field.Values.ElementAtOrDefault(line) ?? field.Values.FirstOrDefault();
-        previewRequested?.Invoke(field, address, null);
+        previewRequested?.Invoke(
+            field,
+            string.IsNullOrWhiteSpace(address) ? builtInPreviewAddress : address,
+            null
+        );
     }
 
     /// <summary>

@@ -13,9 +13,9 @@ namespace Rebellion.Content
     {
         private static readonly (string SpriteMemberName, string SceneName)[] _detailLevels =
         {
-            (nameof(ShipModel.HighDetailSprites), "Near"),
-            (nameof(ShipModel.MediumDetailSprites), "Middle"),
-            (nameof(ShipModel.LowDetailSprites), "Far"),
+            (nameof(ShipModel.HighDetailSpritePaths), "Near"),
+            (nameof(ShipModel.MediumDetailSpritePaths), "Middle"),
+            (nameof(ShipModel.LowDetailSpritePaths), "Far"),
         };
 
         /// <summary>
@@ -32,7 +32,7 @@ namespace Rebellion.Content
         /// <param name="allowSprites">Whether this ship can use fighter sprites.</param>
         /// <param name="cancellationToken">Cancels access to the GLB.</param>
         /// <returns>The scene or sprite set to show at each level, in near-to-far order.</returns>
-        public static async Task<(int? SceneIndex, ShipSpriteDetail Sprites)[]> ResolveAsync(
+        public static async Task<(int? SceneIndex, IReadOnlyList<string> Sprites)[]> ResolveAsync(
             ShipModel model,
             ContentModelCache models,
             bool allowSprites,
@@ -73,9 +73,12 @@ namespace Rebellion.Content
                     scenes[0] = defaultIndex ?? 0;
             }
 
-            var high = (SceneIndex: scenes[0], Sprites: SpritesFor(model?.HighDetailSprites));
-            var medium = (SceneIndex: scenes[1], Sprites: SpritesFor(model?.MediumDetailSprites));
-            var low = (SceneIndex: scenes[2], Sprites: SpritesFor(model?.LowDetailSprites));
+            var high = (SceneIndex: scenes[0], Sprites: SpritesFor(model?.HighDetailSpritePaths));
+            var medium = (
+                SceneIndex: scenes[1],
+                Sprites: SpritesFor(model?.MediumDetailSpritePaths)
+            );
+            var low = (SceneIndex: scenes[2], Sprites: SpritesFor(model?.LowDetailSpritePaths));
             return new[]
             {
                 Choose(high, medium, low),
@@ -83,8 +86,8 @@ namespace Rebellion.Content
                 Choose(low, medium, high),
             };
 
-            ShipSpriteDetail SpritesFor(ShipSpriteDetail detail) =>
-                allowSprites && detail?.SpritePaths is { Count: > 0 } ? detail : null;
+            IReadOnlyList<string> SpritesFor(IReadOnlyList<string> detail) =>
+                allowSprites && detail is { Count: > 0 } ? detail : null;
         }
 
         /// <summary>
@@ -94,10 +97,10 @@ namespace Rebellion.Content
         /// <param name="second">The nearest fallback.</param>
         /// <param name="third">The remaining fallback.</param>
         /// <returns>The selected scene or sprites, or an empty choice when no artwork is authored.</returns>
-        private static (int? SceneIndex, ShipSpriteDetail Sprites) Choose(
-            (int? SceneIndex, ShipSpriteDetail Sprites) first,
-            (int? SceneIndex, ShipSpriteDetail Sprites) second,
-            (int? SceneIndex, ShipSpriteDetail Sprites) third
+        private static (int? SceneIndex, IReadOnlyList<string> Sprites) Choose(
+            (int? SceneIndex, IReadOnlyList<string> Sprites) first,
+            (int? SceneIndex, IReadOnlyList<string> Sprites) second,
+            (int? SceneIndex, IReadOnlyList<string> Sprites) third
         ) =>
             first.SceneIndex.HasValue || first.Sprites != null ? first
             : second.SceneIndex.HasValue || second.Sprites != null ? second

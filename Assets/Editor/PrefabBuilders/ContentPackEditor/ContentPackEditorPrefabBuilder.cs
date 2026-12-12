@@ -558,7 +558,7 @@ public static class ContentPackEditorPrefabBuilder
         );
         galaxyMapPreview.name = ContentEditorArtworkWindowPreview.GalaxyMapWindowName;
         galaxyMapPreview.gameObject.SetActive(false);
-        BuildCommonControlsPreview(artworkWindowSurface.transform);
+        BuildWindowTitlePreview(artworkWindowSurface.transform);
         StrategyViewPrefabBuilder.CreatePlanetWindowHeaderPreview(artworkWindowSurface.transform);
         CommonUIPrefabBuilder.CreateConfirmationArtworkPreview(artworkWindowSurface.transform);
         BuildStrategyPreviewZoom(fields.ScrollArea.ContentRoot, artworkWindowPreview);
@@ -577,7 +577,7 @@ public static class ContentPackEditorPrefabBuilder
         StrategyViewPrefabBuilder.CreateArtworkWindowPreviews(
             artworkDisabledWindowSurface.transform
         );
-        BuildCommonControlsPreview(artworkDisabledWindowSurface.transform);
+        BuildWindowTitlePreview(artworkDisabledWindowSurface.transform);
         artworkDisabledWindowSurface.gameObject.SetActive(false);
         Assign(form, "artworkDisabledWindowPreview", artworkDisabledWindowPreview);
         ContentEditorMainMenuPreview mainMenuPreview =
@@ -702,7 +702,7 @@ public static class ContentPackEditorPrefabBuilder
         ContentEditorXmlView xmlView = xmlRoot.gameObject.AddComponent<ContentEditorXmlView>();
         Assign(view, "xml", xmlView);
         TMP_InputField xml = Input("AdvancedXml", xmlRoot, "Document XML");
-        Stretch((RectTransform)xml.transform, 0, 136, 0, 50);
+        Stretch((RectTransform)xml.transform, 0, 136, 0, ContentEditorXmlView.DraftFooterHeight);
         xml.lineType = TMP_InputField.LineType.MultiLineNewline;
         xml.textComponent.alignment = TextAlignmentOptions.TopLeft;
         xml.textComponent.textWrappingMode = TextWrappingModes.Normal;
@@ -729,14 +729,24 @@ public static class ContentPackEditorPrefabBuilder
         Assign(xmlView, "scopeDropdown", xmlScope);
         Assign(xmlView, "applyButton", applyXml);
         Button discardXml = PlainButton("DiscardXml", xmlRoot, "Discard XML edits");
-        Rect((RectTransform)discardXml.transform, 132, 0, 172, 34);
+        Rect((RectTransform)discardXml.transform, 132, 0, ContentEditorXmlView.XmlDiscardWidth, 34);
         ((RectTransform)discardXml.transform).anchorMin = (
             (RectTransform)discardXml.transform
         ).anchorMax = Vector2.zero;
         ((RectTransform)discardXml.transform).anchoredPosition = new Vector2(132, 38);
         discardXml.gameObject.SetActive(false);
         Assign(xmlView, "discardButton", discardXml);
+        TextMeshProUGUI eventDraftStatus = Label("EventDraftState", xmlRoot, "", 14, muted: true);
+        eventDraftStatus.rectTransform.anchorMin = Vector2.zero;
+        eventDraftStatus.rectTransform.anchorMax = Vector2.right;
+        eventDraftStatus.rectTransform.offsetMin = new Vector2(228, 4);
+        eventDraftStatus.rectTransform.offsetMax = new Vector2(-144, 38);
+        eventDraftStatus.gameObject.SetActive(false);
+        Assign(xmlView, "eventDraftStatus", eventDraftStatus);
         xmlRoot.gameObject.SetActive(false);
+        ContentEventEditorView eventEditor = ContentEventEditorPanelBuilder.Build(editor, xmlView);
+        eventEditor.gameObject.SetActive(false);
+        Assign(view, "eventEditor", eventEditor);
         BuildMap(editor, view);
 
         Image transfers = Surface("Downloads", canvasRoot, ContentEditorColorRole.Background);
@@ -759,6 +769,7 @@ public static class ContentPackEditorPrefabBuilder
         );
         Rect(transferStatus.rectTransform, 20, 3, 430, 34);
         Assign(view, "packageStatus", transferStatus);
+        Assign(view, "packageNotice", ActionNotice(transferStatus));
         Image track = Surface("ProgressTrack", transferRect, ContentEditorColorRole.Divider);
         Stretch(track.rectTransform, 470, 18, 144, 18);
         Assign(view, "packageProgressTrack", track.gameObject);
@@ -835,8 +846,8 @@ public static class ContentPackEditorPrefabBuilder
             .gameObject.AddComponent<RawImage>();
         Stretch(image.rectTransform);
         image.raycastTarget = true;
-        ContentEditorModelPreview modelPreview =
-            image.gameObject.AddComponent<ContentEditorModelPreview>();
+        ContentEditorShipModelPreview modelPreview =
+            image.gameObject.AddComponent<ContentEditorShipModelPreview>();
         Camera previewCamera = BuildModelPreviewCamera(root);
         Assign(modelPreview, "camera", previewCamera);
         Assign(modelPreview, "combatMapBackground", starfield);
@@ -1231,22 +1242,22 @@ public static class ContentPackEditorPrefabBuilder
     }
 
     /// <summary>
-    /// Shows shared control artwork in recognizable title-bar, checkbox, and save-slot examples.
+    /// Shows the shared active and inactive title bar artwork.
     /// </summary>
     /// <param name="parent">The composed preview surface.</param>
-    private static void BuildCommonControlsPreview(Transform parent)
+    private static void BuildWindowTitlePreview(Transform parent)
     {
-        RectTransform root = Layer("CommonControlsPreview", parent);
-        Rect(root, 0, 0, 450, 330);
+        RectTransform root = Layer("WindowTitlePreview", parent);
+        Rect(root, 0, 0, 450, 132);
         TextMeshProUGUI title = Label("Titles", root, "Window title bars", 16, true);
         Rect(title.rectTransform, 24, 16, 400, 26);
-        BuildCommonControlImage(
+        BuildWindowTitleImage(
             root,
             "ActiveTitle",
             "WindowTitleTheme.ActiveImagePath",
             new RectInt(24, 50, 400, 26)
         );
-        BuildCommonControlImage(
+        BuildWindowTitleImage(
             root,
             "InactiveTitle",
             "WindowTitleTheme.InactiveImagePath",
@@ -1256,53 +1267,19 @@ public static class ContentPackEditorPrefabBuilder
         Rect(active.rectTransform, 36, 52, 280, 24);
         TextMeshProUGUI inactive = Label("InactiveCaption", root, "Inactive window", 14);
         Rect(inactive.rectTransform, 36, 90, 280, 24);
-        TextMeshProUGUI checkboxes = Label("Checkboxes", root, "Checkboxes", 16, true);
-        Rect(checkboxes.rectTransform, 24, 138, 400, 26);
-        BuildCommonControlImage(
-            root,
-            "CheckedFrame",
-            "StrategyCheckboxTheme.FrameImagePath",
-            new RectInt(24, 176, 24, 24)
-        );
-        BuildCommonControlImage(
-            root,
-            "Checkmark",
-            "StrategyCheckboxTheme.CheckMarkImagePath",
-            new RectInt(28, 180, 16, 16)
-        );
-        BuildCommonControlImage(
-            root,
-            "UncheckedFrame",
-            "StrategyCheckboxTheme.FrameImagePath",
-            new RectInt(228, 176, 24, 24)
-        );
-        TextMeshProUGUI checkedLabel = Label("CheckedCaption", root, "Checked", 14);
-        Rect(checkedLabel.rectTransform, 60, 176, 150, 28);
-        TextMeshProUGUI uncheckedLabel = Label("UncheckedCaption", root, "Unchecked", 14);
-        Rect(uncheckedLabel.rectTransform, 264, 176, 150, 28);
-        TextMeshProUGUI saves = Label("SaveSlots", root, "Save slot", 16, true);
-        Rect(saves.rectTransform, 24, 226, 400, 26);
-        BuildCommonControlImage(
-            root,
-            "SaveIcon",
-            "SavedGameSlotIconImagePath",
-            new RectInt(24, 264, 72, 53)
-        );
-        TextMeshProUGUI save = Label("SaveCaption", root, "Saved game", 14);
-        Rect(save.rectTransform, 116, 272, 280, 32);
         foreach (TMP_Text label in root.GetComponentsInChildren<TMP_Text>())
             label.raycastTarget = false;
         root.gameObject.SetActive(false);
     }
 
     /// <summary>
-    /// Binds one example image to its editable theme setting.
+    /// Binds each title bar image to its faction setting.
     /// </summary>
     /// <param name="parent">The example canvas.</param>
     /// <param name="name">The graphic's identifier.</param>
     /// <param name="member">The exact theme property represented.</param>
     /// <param name="bounds">Its example rectangle.</param>
-    private static void BuildCommonControlImage(
+    private static void BuildWindowTitleImage(
         Transform parent,
         string name,
         string member,
@@ -1918,6 +1895,7 @@ public static class ContentPackEditorPrefabBuilder
         Assign(dialog, "folderBrowseButton", browse);
         Assign(dialog, "packChoiceDropdown", pack);
         Assign(dialog, "dialogError", error);
+        Assign(dialog, "errorNotice", ActionNotice(error));
         Assign(dialog, "dialogConfirmButton", confirm);
         Assign(dialog, "dialogCancelButton", cancel);
         overlay.gameObject.SetActive(false);
@@ -2113,6 +2091,15 @@ public static class ContentPackEditorPrefabBuilder
         ((RectTransform)close.transform).anchorMin = ((RectTransform)close.transform).anchorMax =
             Vector2.one;
         ((RectTransform)close.transform).anchoredPosition = new Vector2(-134, -18);
+        Button fileLocation = BuildImagePreviewAction(
+            panel.transform,
+            "OpenFileLocation",
+            "Open file location",
+            Vector2.zero,
+            24,
+            172
+        );
+        image.gameObject.AddComponent<ContentEditorModelPreview>();
         Button apply = BuildImagePreviewAction(
             panel.transform,
             "UseArtwork",
@@ -2137,6 +2124,7 @@ public static class ContentPackEditorPrefabBuilder
         Assign(preview, "image", image);
         Assign(preview, "caption", caption);
         Assign(preview, "closeButton", close);
+        Assign(preview, "fileLocationButton", fileLocation);
         Assign(preview, "artworkSlot", slot);
         Assign(preview, "previewPanel", panel.rectTransform);
         Assign(preview, "applyButton", apply);
@@ -2536,6 +2524,7 @@ public static class ContentPackEditorPrefabBuilder
         status.rectTransform.offsetMax = new Vector2(0, 48);
         status.gameObject.SetActive(false);
         Assign(view, "status", status);
+        Assign(view, "operationNotice", ActionNotice(status));
         BuildFilters(rect, view);
         BuildDetails(background.transform, view);
         BuildModLoadOrder(background.transform, view);
@@ -2617,7 +2606,7 @@ public static class ContentPackEditorPrefabBuilder
             ContentEditorColorRole.Muted
         );
         status.textWrappingMode = TextWrappingModes.Normal;
-        Assign(view, "status", status);
+        Assign(view, "statusNotice", ActionNotice(status));
         Button close = PlainButton("Cancel", footer, "Cancel");
         Rect((RectTransform)close.transform, 392, 47, 110, 36);
         Button apply = Button("Apply", footer, "Apply");
@@ -3119,6 +3108,7 @@ public static class ContentPackEditorPrefabBuilder
         status.richText = false;
         status.textWrappingMode = TextWrappingModes.Normal;
         Assign(view, "_status", status);
+        Assign(view, "_statusNotice", ActionNotice(status));
         Image progressTrack = Surface("UploadProgress", rect, ContentEditorColorRole.Divider);
         Rect(progressTrack.rectTransform, 28, 664, 984, 3);
         Image progress = Surface("Fill", progressTrack.transform, ContentEditorColorRole.Accent);
@@ -3319,6 +3309,7 @@ public static class ContentPackEditorPrefabBuilder
         status.textWrappingMode = TextWrappingModes.Normal;
         status.richText = false;
         Assign(view, "_connectionStatus", status);
+        Assign(view, "_statusNotice", ActionNotice(status));
         Button close = Button("CloseConnection", rect, "Close");
         Rect((RectTransform)close.transform, 744, 680, 120, 36);
         Assign(view, "_connectionCloseButton", close);
@@ -3641,6 +3632,7 @@ public static class ContentPackEditorPrefabBuilder
         );
         status.textWrappingMode = TextWrappingModes.Normal;
         Assign(view, "detailStatus", status);
+        Assign(view, "detailNotice", ActionNotice(status));
         overlay.gameObject.SetActive(false);
     }
 }

@@ -25,6 +25,7 @@ namespace Rebellion.Tactical.Synchronization
         public CombatSide Recipient;
         public TacticalWeaponArc? FiringArc;
         public int? HardpointIndex;
+        public string BankID;
     }
 
     /// <summary>

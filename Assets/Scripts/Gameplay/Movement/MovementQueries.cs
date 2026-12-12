@@ -5,6 +5,7 @@ using System.Linq;
 using Rebellion.Game;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Missions;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
 using Rebellion.Util.Mathematics;
@@ -229,7 +230,7 @@ namespace Rebellion.Gameplay
                 )
                     return false;
 
-                if (!CanStartCapitalShipTravel(liveUnit, origin, destinationPlanet, out _))
+                if (!CanStartTravel(liveUnit, destinationPlanet))
                     return false;
 
                 int unitTransitTicks =
@@ -415,7 +416,7 @@ namespace Rebellion.Gameplay
             if (unit is CapitalShip && destination is Planet planet)
             {
                 destinationPlanet = planet;
-                return true;
+                return CanStartTravel(unit, planet);
             }
 
             if (TryResolveAcceptedDestination(unit, destination, out ContainerNode accepted, out _))
@@ -560,15 +561,12 @@ namespace Rebellion.Gameplay
                     reservedChildren.Add(resolvedDestination, destinationChildren);
                 }
 
-                if (
-                    !CanStartCapitalShipTravel(
-                        unit,
-                        unitOrigin,
-                        RequireDestinationPlanet(resolvedDestination),
-                        out rejectionReason
-                    )
-                )
+                if (!CanStartTravel(unit, RequireDestinationPlanet(resolvedDestination)))
+                {
+                    rejectionReason =
+                        $"{unit.GetDisplayName()} requires working hyperdrives to travel between planets.";
                     return false;
+                }
 
                 destinationChildren.Add(unit);
                 resolvedDestinations.Add(resolvedDestination);
@@ -743,10 +741,12 @@ namespace Rebellion.Gameplay
                 return false;
 
             bool fleetsAreMoving = fleets[0].Movement != null;
+            Planet firstDestination = destinations[0];
             if (
                 fleets.Any(fleet =>
                     fleet.IsInCombat
-                    || !CanTravelBetweenPlanets(fleet)
+                    || !fleet.HasOperationalCapitalShips()
+                    || !fleetsAreMoving && !CanStartTravel(fleet, firstDestination)
                     || fleet.HasWaypoints()
                     || fleet.Movement != null != fleetsAreMoving
                     || fleet.GetParentOfType<Planet>() == null
@@ -754,7 +754,6 @@ namespace Rebellion.Gameplay
             )
                 return false;
 
-            Planet firstDestination = destinations[0];
             if (
                 fleetsAreMoving
                 && fleets.Any(fleet =>
@@ -819,8 +818,12 @@ namespace Rebellion.Gameplay
                 return false;
 
             foreach (CapitalShip ship in capitalShips)
-                if (!CanStartCapitalShipTravel(ship, origin, destinations[0], out rejectionReason))
+                if (!CanStartTravel(ship, destinations[0]))
+                {
+                    rejectionReason =
+                        $"{ship.GetDisplayName()} requires working hyperdrives to travel between planets.";
                     return false;
+                }
 
             return TryGetTransitTicks(
                 capitalShips.Cast<IMovable>().ToList(),
@@ -1284,8 +1287,8 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Returns whether a unit can cross interplanetary space under its own power or as part
-        /// of a fleet whose ready ships each have a working hyperdrive.
+        /// Returns whether a unit can cross interplanetary space under its own power.
+        /// A fleet needs a working hyperdrive and cannot include a ready ship with disabled drives.
         /// </summary>
         /// <param name="unit">The unit attempting to travel.</param>
         /// <returns>True when the unit has a valid interplanetary movement source.</returns>
@@ -1293,58 +1296,69 @@ namespace Rebellion.Gameplay
         {
             return unit switch
             {
-                Starfighter fighter => fighter.Hyperdrive > 0,
+                Starfighter fighter => fighter.GetOperationalHyperdrive() > 0,
                 CapitalShip capitalShip => capitalShip.GetOperationalHyperdrive() > 0,
-                Fleet fleet => fleet.HasOperationalCapitalShips()
-                    && fleet
-                        .GetOperationalCapitalShips()
-                        .All(ship => ship.GetOperationalHyperdrive() > 0),
+                Fleet fleet => CanFleetTravel(fleet, requireWorkingHyperdrive: true),
                 _ => unit != null,
             };
         }
 
         /// <summary>
-        /// Validates the drive requirements for a new capital ship or fleet order.
+        /// Checks whether a ship or fleet can start a new journey under its own power.
         /// </summary>
-        /// <param name="unit">The unit receiving the order.</param>
-        /// <param name="origin">The planet the unit is leaving.</param>
-        /// <param name="destination">The planet receiving the unit.</param>
-        /// <param name="rejectionReason">The reason why the order cannot start.</param>
-        /// <returns>Whether the order can proceed under the ship travel rules.</returns>
-        internal static bool CanStartCapitalShipTravel(
-            IMovable unit,
-            Planet origin,
-            Planet destination,
-            out string rejectionReason
-        )
+        /// <param name="unit">The unit receiving the move.</param>
+        /// <param name="destination">The requested destination planet.</param>
+        /// <returns>True when the move can start.</returns>
+        internal static bool CanStartTravel(IMovable unit, Planet destination)
         {
-            rejectionReason = null;
             if (
-                origin == destination
-                || unit is not (Fleet or CapitalShip)
+                unit is not (CapitalShip or Fleet or Starfighter)
+                || unit.GetParentOfType<Planet>() == destination
                 || IsManufacturingDestinationChange(unit)
-            )
-                return true;
-            if (CanTravelBetweenPlanets(unit))
-                return true;
-
-            // Moving an inbound fleet's destination extends the delivery leg already in progress.
-            if (
-                unit is Fleet fleet
-                && !fleet.HasOperationalCapitalShips()
-                && fleet
-                    .GetChildren<CapitalShip>()
-                    .Any(ship =>
-                        ship.ManufacturingStatus == ManufacturingStatus.Delivering
-                        && ship.Movement != null
-                    )
+                || unit.GetTransitMovement() != null
             )
                 return true;
 
-            rejectionReason =
-                $"{unit.GetDisplayName()} requires working hyperdrives to travel between planets.";
-            return false;
+            // Ships designed without a drive rating retain the strategic travel fallback.
+            if (unit is CapitalShip ship)
+                return !HasDisabledHyperdrives(ship.Components);
+            if (unit is Starfighter fighter)
+                return !HasDisabledHyperdrives(fighter.Components);
+            return CanFleetTravel((Fleet)unit, requireWorkingHyperdrive: false);
         }
+
+        /// <summary>
+        /// Checks that no ready ship has lost every rated drive.
+        /// </summary>
+        /// <param name="fleet">The fleet attempting to travel.</param>
+        /// <param name="requireWorkingHyperdrive">Whether the fleet needs a rated drive of its own.</param>
+        /// <returns>Whether the fleet meets the drive requirements for travel.</returns>
+        private static bool CanFleetTravel(Fleet fleet, bool requireWorkingHyperdrive)
+        {
+            bool hasWorkingHyperdrive = false;
+            foreach (CapitalShip ship in fleet.GetOperationalCapitalShips())
+            {
+                int hyperdrive = ship.GetOperationalHyperdrive();
+                if (
+                    hyperdrive == 0
+                    && ship.Components.GetHyperdriveRating(operationalOnly: false) > 0
+                )
+                    return false;
+
+                if (hyperdrive > 0 && ship.CurrentHullStrength > 0)
+                    hasWorkingHyperdrive = true;
+            }
+            return !requireWorkingHyperdrive || hasWorkingHyperdrive;
+        }
+
+        /// <summary>
+        /// Checks whether the ship has rated hyperdrives and all are disabled.
+        /// </summary>
+        /// <param name="components">The ship's equipment.</param>
+        /// <returns>Whether disabling the drives has stranded the ship.</returns>
+        private static bool HasDisabledHyperdrives(ShipComponentCollection components) =>
+            components.GetHyperdriveRating(operationalOnly: true) == 0
+            && components.GetHyperdriveRating(operationalOnly: false) > 0;
 
         /// <summary>
         /// Finds all safe carriers and planets controlled by the unit's movement owner, ordered
@@ -1645,12 +1659,14 @@ namespace Rebellion.Gameplay
         /// <param name="destination">The requested destination.</param>
         /// <param name="resolvedDestination">The resolved destination when accepted.</param>
         /// <param name="rejectionReason">The reason the destination is rejected, or null when accepted.</param>
+        /// <param name="forceInterplanetaryTravel">Whether the caller supplies transportation.</param>
         /// <returns>True if the destination can receive the unit.</returns>
         internal bool TryResolveAcceptedDestination(
             IMovable unit,
             ContainerNode destination,
             out ContainerNode resolvedDestination,
-            out string rejectionReason
+            out string rejectionReason,
+            bool forceInterplanetaryTravel = false
         )
         {
             return TryResolveAcceptedDestination(
@@ -1658,7 +1674,8 @@ namespace Rebellion.Gameplay
                 destination,
                 null,
                 out resolvedDestination,
-                out rejectionReason
+                out rejectionReason,
+                forceInterplanetaryTravel
             );
         }
 
@@ -1670,13 +1687,15 @@ namespace Rebellion.Gameplay
         /// <param name="reservedChildren">The children already reserved by the movement group.</param>
         /// <param name="resolvedDestination">The resolved destination when accepted.</param>
         /// <param name="rejectionReason">The reason the destination is rejected, or null when accepted.</param>
+        /// <param name="forceInterplanetaryTravel">Whether the caller supplies transportation.</param>
         /// <returns>True when the destination can receive the unit.</returns>
         internal bool TryResolveAcceptedDestination(
             IMovable unit,
             ContainerNode destination,
             IReadOnlyDictionary<ContainerNode, List<ISceneNode>> reservedChildren,
             out ContainerNode resolvedDestination,
-            out string rejectionReason
+            out string rejectionReason,
+            bool forceInterplanetaryTravel = false
         )
         {
             rejectionReason = null;
@@ -1707,6 +1726,14 @@ namespace Rebellion.Gameplay
             }
 
             Planet destinationPlanet = RequireDestinationPlanet(resolvedDestination);
+            if (!forceInterplanetaryTravel && !CanStartTravel(unit, destinationPlanet))
+            {
+                rejectionReason =
+                    unit is Fleet
+                        ? $"A ship in {unit.GetDisplayName()} has no working hyperdrive."
+                        : $"{unit.GetDisplayName()} has no working hyperdrive.";
+                return false;
+            }
             if (IsBlockedFromDestinationByBlockade(unit, destinationPlanet, _game))
             {
                 rejectionReason =
@@ -2112,32 +2139,44 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Returns the hyperdrive available to a strategic movement order.
+        /// Returns the rating used to time an accepted strategic move.
         /// </summary>
         /// <param name="unit">The unit receiving the order.</param>
-        /// <returns>The usable hyperdrive rating, or zero when the unit cannot travel.</returns>
+        /// <returns>The ship, fleet, or transport rating used to calculate travel time.</returns>
         private int GetMovementHyperdrive(IMovable unit)
         {
+            int transportRating = _game.GetConfig().Movement.DefaultPersonnelHyperdrive;
             if (unit is Fleet fleet)
+                return fleet
+                    .GetOperationalCapitalShips()
+                    .Select(ship => GetTravelHyperdrive(ship.Components))
+                    .DefaultIfEmpty(transportRating)
+                    .Max();
+
+            if (unit is CapitalShip ship)
+                return GetTravelHyperdrive(ship.Components);
+
+            if (unit is Starfighter fighter)
             {
-                List<CapitalShip> completedShips = fleet.GetOperationalCapitalShips().ToList();
-                if (completedShips.Count > 0)
-                {
-                    return completedShips
-                        .Select(ship => ship.GetOperationalHyperdrive())
-                        .Where(hyperdrive => hyperdrive > 0)
-                        .DefaultIfEmpty(1)
-                        .Max();
-                }
+                int hyperdrive = GetTravelHyperdrive(fighter.Components);
+                if (hyperdrive > 0)
+                    return hyperdrive;
             }
 
-            if (unit is CapitalShip capitalShip)
-                return Math.Max(capitalShip.GetOperationalHyperdrive(), 1);
+            return transportRating;
+        }
 
-            if (unit is Starfighter starfighter && starfighter.Hyperdrive > 0)
-                return starfighter.Hyperdrive;
-
-            return Math.Max(_game.GetConfig().Movement.DefaultPersonnelHyperdrive, 1);
+        /// <summary>
+        /// Reads the working drive rating or the design rating for an authorized evacuation.
+        /// </summary>
+        /// <param name="components">The ship's equipment.</param>
+        /// <returns>The travel rating, or zero if the ship has no rated drive.</returns>
+        private static int GetTravelHyperdrive(ShipComponentCollection components)
+        {
+            int hyperdrive = components.GetHyperdriveRating(operationalOnly: true);
+            return hyperdrive > 0
+                ? hyperdrive
+                : components.GetHyperdriveRating(operationalOnly: false);
         }
 
         /// <summary>

@@ -205,11 +205,11 @@ namespace Rebellion.Tests.ContentEditor.UI
                 navigation
                     .Find("interfaces")
                     .Children.Where(node =>
-                        node.Record != null
-                        && (
-                            node.InterfaceCategory == null
-                            || node.Key == ContentEditorContentSections.PlanetSectorWindowPageKey
-                        )
+                        node.Key
+                            is ContentEditorMainMenuSettings.PageKey
+                                or ContentEditorContentSections.ConfirmationWindowPageKey
+                                or ContentEditorContentSections.PlanetWindowHeaderPageKey
+                                or ContentEditorContentSections.PlanetSectorWindowPageKey
                     )
                     .Select(node => node.Caption)
             );

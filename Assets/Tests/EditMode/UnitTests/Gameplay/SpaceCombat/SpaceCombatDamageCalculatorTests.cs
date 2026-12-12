@@ -1,5 +1,6 @@
 using NUnit.Framework;
 using Rebellion.Game;
+using Rebellion.Game.Combat;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
@@ -9,6 +10,111 @@ namespace Rebellion.Tests.Gameplay
     [TestFixture]
     public class SpaceCombatDamageCalculatorTests
     {
+        [TestCase(false)]
+        [TestCase(true)]
+        public void GetDamageRate_FractionalBank_IgnoresRangeOfEmptyBank(bool isFighter)
+        {
+            CapitalShip ship = CreateShip(1, recharge: 20);
+            Starfighter fighter = CreateFighter(1);
+            if (isFighter)
+                fighter.LaserRange = 10;
+            var components = isFighter ? fighter.Components : ship.Components;
+            foreach (var (_, bank) in components.EnumerateWeaponBanks())
+            {
+                bank.Projectile.Damage = 0.75;
+                bank.Range = 1.75;
+            }
+            components
+                .Hardpoints[0]
+                .Banks.Add(
+                    new WeaponBank { WeaponType = HardpointWeaponType.LaserCannon, Range = 1000 }
+                );
+            GameConfig.SpaceCombatConfig config = CreateConfig();
+            var calculator = isFighter
+                ? new SpaceCombatDamageCalculator(fighter, config)
+                : new SpaceCombatDamageCalculator(ship, config);
+
+            Assert.IsTrue(calculator.HasWeapons);
+            Assert.AreEqual(1.75, calculator.MaximumActiveRange);
+            Assert.Greater(calculator.GetDamageRate(0.5, false, 1, true), 0);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void GetDamageRates_MixedProjectileFactors_WeightEachBanksDeliveredDamage(
+            bool isFighter
+        )
+        {
+            CapitalShip ship = CreateShip(10, recharge: 20);
+            Starfighter fighter = CreateFighter(10);
+            ShipComponentCollection components = isFighter ? fighter.Components : ship.Components;
+            Hardpoint mount = components.Hardpoints[0];
+            WeaponBank firstBank = mount.Banks[0];
+            firstBank.Projectile.Damage = 15;
+            firstBank.Projectile.DamageFactors = new ProjectileDamageFactors
+            {
+                Shield = 2,
+                Hull = 0,
+                Subsystem = 0,
+            };
+            mount.Banks.Add(
+                new WeaponBank
+                {
+                    WeaponType = firstBank.WeaponType,
+                    Projectile = new ProjectileData
+                    {
+                        Damage = 5,
+                        DamageFactors = new ProjectileDamageFactors { Hull = 3, Subsystem = 2 },
+                    },
+                }
+            );
+            GameConfig.SpaceCombatConfig config = CreateConfig();
+            var calculator = isFighter
+                ? new SpaceCombatDamageCalculator(fighter, config)
+                : new SpaceCombatDamageCalculator(ship, config);
+
+            SpaceCombatDamageRates rates = calculator.GetDamageRates(1, false, 1, true);
+            Assert.Greater(rates.Shield, 0);
+            Assert.AreEqual(rates.Shield, calculator.GetDamageRate(1, false, 1, true));
+            double unmodified = rates.Shield / 1.75;
+            Assert.AreEqual(unmodified * 0.75, rates.Hull, 0.000001);
+            Assert.AreEqual(unmodified * 0.5, rates.ShieldSubsystem, 0.000001);
+            Assert.AreEqual(unmodified * 1.5, rates.HullSubsystem, 0.000001);
+        }
+
+        [Test]
+        public void GetDamageRates_MountDisabledDuringBattle_RemovesItsOutput()
+        {
+            CapitalShip ship = CreateShip(100, recharge: 20);
+            Hardpoint main = ship.Components.Hardpoints[0];
+            main.CurrentHealth = 25;
+            main.Banks[0].Range = 100;
+            ship.Components.Hardpoints.Add(
+                new Hardpoint
+                {
+                    Banks = new()
+                    {
+                        new WeaponBank
+                        {
+                            WeaponType = HardpointWeaponType.Turbolaser,
+                            Range = 5,
+                            Projectile = new() { Damage = 1 },
+                        },
+                    },
+                }
+            );
+            var damage = new SpaceCombatComponentDamage(ship.Components, detached: true);
+            var calculator = new SpaceCombatDamageCalculator(ship, CreateConfig(), damage);
+            Assert.AreEqual(20, calculator.GetDamageRate(1, false, 1, false), 1e-5);
+            Assert.AreEqual(100, calculator.MaximumActiveRange);
+
+            damage.ApplySystemHit(TacticalShipSystem.Weapons);
+
+            Assert.AreEqual(100, calculator.MaximumActiveRange);
+            Assert.AreEqual(20d / 101, calculator.GetDamageRate(1, false, 1, false), 1e-5);
+            Assert.AreEqual(25, main.CurrentHealth);
+        }
+
         [TestCase(10)]
         [TestCase(100)]
         [TestCase(1000)]
@@ -211,6 +317,65 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(calculator.HasLasers);
             Assert.IsTrue(calculator.HasWeapons);
             Assert.AreEqual(30, calculator.MaximumActiveRange);
+        }
+
+        [TestCase(false, 200, 45.0 / 13)]
+        [TestCase(true, 80, 15)]
+        public void GetDamageRate_MultipleBanks_OnlyWorkingBanksFire(
+            bool isStarfighter,
+            int expectedRange,
+            double expectedDamage
+        )
+        {
+            CapitalShip ship = new() { MaxHullStrength = 100, WeaponRecharge = 20 };
+            Starfighter fighter = new() { MaxSquadronSize = 1, CurrentSquadronSize = 1 };
+            ShipComponentCollection components = isStarfighter
+                ? fighter.Components
+                : ship.Components;
+            components.Hardpoints.Add(
+                new Hardpoint
+                {
+                    Banks = new()
+                    {
+                        new()
+                        {
+                            WeaponType = HardpointWeaponType.LaserCannon,
+                            Range = 30,
+                            Projectile = new() { Damage = 10 },
+                        },
+                        new()
+                        {
+                            WeaponType = HardpointWeaponType.IonCannon,
+                            Range = 80,
+                            ShotsPerVolley = 4,
+                            Projectile = new() { Damage = 5 },
+                        },
+                    },
+                }
+            );
+            components.Hardpoints.Add(
+                new Hardpoint
+                {
+                    CurrentHealth = 0,
+                    Banks = new()
+                    {
+                        new()
+                        {
+                            WeaponType = HardpointWeaponType.IonCannon,
+                            Range = 200,
+                            Projectile = new() { Damage = 100 },
+                        },
+                    },
+                }
+            );
+            GameConfig.SpaceCombatConfig config = CreateConfig();
+            config.AutoResolveFighterWeaponRechargeMultiplier = 20;
+            SpaceCombatDamageCalculator calculator = isStarfighter
+                ? new(fighter, config)
+                : new(ship, config);
+
+            Assert.AreEqual(expectedRange, calculator.MaximumActiveRange);
+            Assert.AreEqual(expectedDamage, calculator.GetDamageRate(1, false, 1, true), 1e-6);
         }
 
         [Test]

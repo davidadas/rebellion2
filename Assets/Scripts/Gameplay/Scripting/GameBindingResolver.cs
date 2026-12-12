@@ -230,7 +230,7 @@ namespace Rebellion.Gameplay.Scripting
         /// </summary>
         /// <param name="binding">The authored binding definition.</param>
         /// <returns>The bound value type.</returns>
-        internal static Type GetValueType(GameBinding binding)
+        public static Type GetValueType(GameBinding binding)
         {
             if (binding.RollInteger != null)
                 return typeof(int);
@@ -240,6 +240,13 @@ namespace Rebellion.Gameplay.Scripting
                 return GetSourceValueType(binding.Sources[0]);
             return typeof(ISceneNode);
         }
+
+        /// <summary>
+        /// Identifies bindings that can supply a text value such as a faction ID or artwork address.
+        /// </summary>
+        /// <param name="type">The declared binding result type.</param>
+        /// <returns>Whether the binding supplies text.</returns>
+        public static bool IsTextBinding(Type type) => type == typeof(string);
 
         /// <summary>
         /// Resolves the authored source and stores its value in the evaluation context.

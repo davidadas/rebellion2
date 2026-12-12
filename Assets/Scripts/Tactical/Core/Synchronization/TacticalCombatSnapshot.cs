@@ -51,14 +51,12 @@ namespace Rebellion.Tactical.Synchronization
         public string CarrierID;
         public float Hull;
         public float Shields;
-        public float[] DirectionalShieldCharge;
         public float ShieldLimit;
         public float AttackDelay;
         public float MovementDelay;
         public float WeaponRechargeSample;
         public float ShieldRechargeSample;
-        public uint[] ComponentDamage = new uint[5];
-        public int[] HyperdriveDamage = Array.Empty<int>();
+        public ComponentDamageResult[] ComponentDamage = Array.Empty<ComponentDamageResult>();
         public float[] Charge = Array.Empty<float>();
         public bool[] Ready = Array.Empty<bool>();
         public float HyperspaceMilliseconds;

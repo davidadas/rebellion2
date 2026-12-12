@@ -25,7 +25,8 @@ internal static class ContentPackEditorProjector
         ContentEditorTreeNode visiblePage =
             page != null && (page.Fields != null || page.Key != record?.Key) ? page : null;
         if (
-            section is "Advanced" or "Rules"
+            record?.Kind == "GameEvent"
+            || section is "Advanced" or "Rules"
             || page?.Fields != null
             || section == "Encyclopedia" && !ContentEditorContentSections.HasEncyclopedia(record)
         )

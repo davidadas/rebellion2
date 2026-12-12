@@ -20,7 +20,7 @@ using ShipPosition = System.Numerics.Vector3;
 namespace Rebellion.Tests.ContentEditor.UI
 {
     [TestFixture]
-    public sealed class ContentEditorModelPreviewTests
+    public sealed class ContentEditorShipModelPreviewTests
     {
         [Test]
         public void FiringArcs_DraggingOneRegion_PreviewsAndCommitsOnlyThatRegion()
@@ -113,8 +113,8 @@ namespace Rebellion.Tests.ContentEditor.UI
                 camera.transform.SetParent(rig.transform, false);
                 GameObject viewport = new GameObject("Viewport", typeof(RawImage));
                 viewport.transform.SetParent(rig.transform, false);
-                ContentEditorModelPreview preview =
-                    viewport.AddComponent<ContentEditorModelPreview>();
+                ContentEditorShipModelPreview preview =
+                    viewport.AddComponent<ContentEditorShipModelPreview>();
                 using SerializedObject serialized = new(preview);
                 serialized.FindProperty("camera").objectReferenceValue = camera;
                 serialized.ApplyModifiedPropertiesWithoutUndo();
@@ -198,7 +198,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                     typeof(TextMeshProUGUI)
                 ).GetComponent<TextMeshProUGUI>();
                 rangeReadout.transform.SetParent(rig.transform, false);
-                var preview = image.gameObject.AddComponent<ContentEditorModelPreview>();
+                var preview = image.gameObject.AddComponent<ContentEditorShipModelPreview>();
                 using SerializedObject serialized = new(preview);
                 serialized.FindProperty("camera").objectReferenceValue = camera;
                 serialized.FindProperty("rangeReadout").objectReferenceValue = rangeReadout;
@@ -212,7 +212,10 @@ namespace Rebellion.Tests.ContentEditor.UI
                 Hardpoint mount = new()
                 {
                     Position = position,
-                    Weapon = new WeaponData { Range = 60 },
+                    Banks = new()
+                    {
+                        new WeaponBank { BankID = "main", Range = 60 },
+                    },
                 };
                 preview.ShowComponents(new[] { mount }, 0, null, null);
                 FiringArcSector coverageDraft = null;
@@ -738,7 +741,8 @@ namespace Rebellion.Tests.ContentEditor.UI
                 image.transform.SetParent(rig.transform, false);
                 RectTransform rect = (RectTransform)image.transform;
                 rect.sizeDelta = new Vector2(800, 500);
-                ContentEditorModelPreview preview = image.AddComponent<ContentEditorModelPreview>();
+                ContentEditorShipModelPreview preview =
+                    image.AddComponent<ContentEditorShipModelPreview>();
                 using SerializedObject serialized = new(preview);
                 serialized.FindProperty("camera").objectReferenceValue = camera;
                 serialized.ApplyModifiedPropertiesWithoutUndo();
@@ -907,7 +911,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         /// <param name="scale">The optional model scale to preview.</param>
         /// <returns>A task that completes once the preview is ready.</returns>
         private static async Task ShowAsync(
-            ContentEditorModelPreview preview,
+            ContentEditorShipModelPreview preview,
             ContentAssets assets,
             string address,
             float? scale = null

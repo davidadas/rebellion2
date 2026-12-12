@@ -243,7 +243,7 @@ namespace Rebellion.Gameplay
         )
         {
             List<CapitalShip> mobileShips = (eligibleShips ?? Array.Empty<CapitalShip>())
-                .Where(ship => ship.GetOperationalHyperdrive() > 0)
+                .Where(ship => MovementQueries.CanTravelBetweenPlanets(ship))
                 .ToList();
             List<Fleet> mobileFleets = (fleets ?? Array.Empty<Fleet>())
                 .Where(fleet =>
@@ -257,6 +257,7 @@ namespace Rebellion.Gameplay
             if (representativeFleet == null)
                 return;
 
+            // Each ship in the retreating group has already passed its drive check.
             Planet destination = _movement
                 .FindSafeRelocationDestinations(
                     representativeFleet,
@@ -295,7 +296,7 @@ namespace Rebellion.Gameplay
         )
         {
             List<Starfighter> recoveryOrder = (participatingFighters ?? Array.Empty<Starfighter>())
-                .OrderBy(fighter => fighter.Hyperdrive > 0 ? 1 : 0)
+                .OrderBy(fighter => fighter.GetOperationalHyperdrive() > 0 ? 1 : 0)
                 .ToList();
             Dictionary<Starfighter, CapitalShip> recoveryAssignments = GetRecoveryAssignments(
                 eligibleShips.Where(plan.Contains),
@@ -306,7 +307,7 @@ namespace Rebellion.Gameplay
                 plan.AddFighterRecovery(assignment.Key, assignment.Value);
 
             List<Starfighter> mobileFighters = (eligibleFighters ?? Array.Empty<Starfighter>())
-                .Where(fighter => fighter.Hyperdrive > 0 && !plan.Contains(fighter))
+                .Where(fighter => fighter.GetOperationalHyperdrive() > 0 && !plan.Contains(fighter))
                 .ToList();
             IReadOnlyList<ContainerNode> destinations =
                 mobileFighters.Count == 0
@@ -402,7 +403,7 @@ namespace Rebellion.Gameplay
                     Starfighter fighter in carrier
                         .GetChildren<Starfighter>()
                         .Where(fighter =>
-                            fighter.Hyperdrive <= 0
+                            fighter.GetOperationalHyperdrive() <= 0
                             && recoverableFighters?.Contains(fighter) == true
                         )
                 )
@@ -511,7 +512,8 @@ namespace Rebellion.Gameplay
                 fighter =>
                     ReferenceEquals(fighter?.GetParentOfType<CapitalShip>(), carrier)
                     && (
-                        fighter.Hyperdrive > 0 || !(recoverableFighters?.Contains(fighter) ?? false)
+                        fighter.GetOperationalHyperdrive() > 0
+                        || !(recoverableFighters?.Contains(fighter) ?? false)
                     )
             );
             return Math.Max(carrier.GetExcessStarfighterCapacity() + releasedCapacity, 0);

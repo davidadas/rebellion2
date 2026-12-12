@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
-using Rebellion.Content;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Results;
 using Rebellion.Game.ShipComponents;
@@ -37,7 +36,7 @@ namespace Rebellion.Tests.Tactical
                     MultiplayerTacticalSnapshotCodec.EncodeEffects(new[] { fire })
                 )
             );
-            WeaponData weapon = replica
+            WeaponBank weapon = replica
                 .GetUnit("empire")
                 .GetHardpointsFacing(TacticalWeaponArc.Forward)[0]
                 .Weapon;

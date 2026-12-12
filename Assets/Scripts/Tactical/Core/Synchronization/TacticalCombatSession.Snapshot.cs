@@ -4,6 +4,7 @@ using System.Linq;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Results;
 using Rebellion.Game.ShipComponents;
+using Rebellion.Game.Units;
 using Rebellion.Tactical.Synchronization;
 using CueKind = Rebellion.Game.Combat.ActiveBattle.NotificationKind;
 
@@ -200,13 +201,25 @@ namespace Rebellion.Tactical
             unit.CarrierID = string.IsNullOrEmpty(state.CarrierID) ? null : state.CarrierID;
             unit.Hull = state.Hull;
             unit.Shields = state.Shields;
-            unit.RestoreDirectionalShieldCharge(state.DirectionalShieldCharge);
             unit.ShieldLimit = state.ShieldLimit;
             unit.AttackDelay = state.AttackDelay;
             unit.MovementDelay = state.MovementDelay;
             unit.WeaponRechargeSample = state.WeaponRechargeSample;
             unit.ShieldRechargeSample = state.ShieldRechargeSample;
-            unit.RestoreComponentDamage(state.ComponentDamage, state.HyperdriveDamage);
+            Dictionary<string, double> changed =
+                state.ComponentDamage.Length == 0
+                    ? null
+                    : state.ComponentDamage.ToDictionary(
+                        part => part.ComponentID,
+                        part => part.CurrentHealth,
+                        StringComparer.Ordinal
+                    );
+            foreach (ShipComponent part in GetSnapshotComponents(unit))
+                if (!string.IsNullOrEmpty(part.ComponentID))
+                    part.CurrentHealth =
+                        changed != null && changed.TryGetValue(part.ComponentID, out double health)
+                            ? health
+                            : null;
             for (int index = 0; index < unit.BatteryCount; index++)
                 unit.SetBatteryCharge(index, state.Charge[index], state.Ready[index]);
             unit.HyperspaceMilliseconds = state.HyperspaceMilliseconds;
@@ -217,6 +230,47 @@ namespace Rebellion.Tactical
             unit.HasCollision = state.HasCollision;
         }
 
+        private static IEnumerable<ShipComponent> GetSnapshotComponents(CombatUnit unit) =>
+            unit.Unit switch
+            {
+                CapitalShip ship => ship.GetInstalledComponents(),
+                Starfighter fighter => fighter.Components.EnumerateComponents(),
+                _ => Enumerable.Empty<ShipComponent>(),
+            };
+
+        /// <summary>
+        /// Validates the sparse component changes against the local battle participant.
+        /// </summary>
+        /// <param name="unit">The participant that owns the installed components.</param>
+        /// <param name="components">Remaining health sent for each damaged part.</param>
+        /// <returns>Whether all component IDs and health values are valid.</returns>
+        private static bool HasValidSnapshotComponents(
+            CombatUnit unit,
+            ComponentDamageResult[] components
+        )
+        {
+            if (components == null)
+                return false;
+            if (components.Length == 0)
+                return true;
+
+            var installed = GetSnapshotComponents(unit)
+                .Where(part => !string.IsNullOrEmpty(part.ComponentID))
+                .ToDictionary(part => part.ComponentID, StringComparer.Ordinal);
+            HashSet<string> seen = new(StringComparer.Ordinal);
+            foreach (ComponentDamageResult damage in components)
+                if (
+                    string.IsNullOrEmpty(damage?.ComponentID)
+                    || !seen.Add(damage.ComponentID)
+                    || !installed.TryGetValue(damage.ComponentID, out ShipComponent part)
+                    || !double.IsFinite(damage.CurrentHealth)
+                    || damage.CurrentHealth < 0
+                    || damage.CurrentHealth > part.Health
+                )
+                    return false;
+            return true;
+        }
+
         /// <summary>
         /// Replays an authoritative presentation edge without reproducing its gameplay operation.
         /// </summary>
@@ -225,8 +279,14 @@ namespace Rebellion.Tactical
         {
             CombatUnit source = GetUnit(effect.SourceID);
             CombatUnit target = GetUnit(effect.TargetID);
-            WeaponData weapon = effect.HardpointIndex is int mount
-                ? TacticalCombatShot.ResolveMountedWeapon(source, effect.FiringArc, mount)
+            WeaponBank weapon = effect.HardpointIndex is int mount
+                ? TacticalCombatShot.ResolveMountedWeapon(
+                    source,
+                    effect.FiringArc,
+                    mount,
+                    effect.Kind == TacticalCombatEventKind.WeaponSound ? null : effect.Weapon,
+                    effect.BankID
+                )
                 : null;
             switch (effect.Kind)
             {
@@ -238,7 +298,8 @@ namespace Rebellion.Tactical
                             effect.Weapon,
                             effect.Strength,
                             effect.FiringArc,
-                            effect.HardpointIndex
+                            effect.HardpointIndex,
+                            effect.BankID
                         )
                     );
                     break;
@@ -377,15 +438,7 @@ namespace Rebellion.Tactical
                     state == null
                     || !participants.Add(state.UnitID)
                     || GetUnit(state.UnitID) is not { } unit
-                    || state.ComponentDamage?.Length != 5
-                    || state.HyperdriveDamage?.Any(damage => damage < 0) != false
-                    || state.HyperdriveDamage.Sum(damage => (long)damage)
-                        != state.ComponentDamage[(int)TacticalShipSystem.Hyperdrive]
-                    || state.DirectionalShieldCharge is { } shieldCharge
-                        && (
-                            shieldCharge.Length != 4
-                            || shieldCharge.Any(charge => !float.IsFinite(charge) || charge < 0)
-                        )
+                    || !HasValidSnapshotComponents(unit, state.ComponentDamage)
                     || state.Charge?.Length != unit.BatteryCount
                     || state.Ready?.Length != unit.BatteryCount
                     || !Enum.IsDefined(typeof(CombatUnitStatus), state.Status)
@@ -505,12 +558,13 @@ namespace Rebellion.Tactical
                             or TacticalCombatEventKind.Impact
                             or TacticalCombatEventKind.WeaponSound
                     && effect.HardpointIndex is int hardpoint
-                    && (
-                        TacticalCombatShot.ResolveMountedWeapon(source, effect.FiringArc, hardpoint)
-                            is not { } mounted
-                        || effect.Kind != TacticalCombatEventKind.WeaponSound
-                            && mounted.WeaponType != effect.Weapon
-                    )
+                    && TacticalCombatShot.ResolveMountedWeapon(
+                        source,
+                        effect.FiringArc,
+                        hardpoint,
+                        effect.Kind == TacticalCombatEventKind.WeaponSound ? null : effect.Weapon,
+                        effect.BankID
+                    ) == null
                 )
                     throw new ArgumentException(
                         "The firing hardpoint is invalid.",

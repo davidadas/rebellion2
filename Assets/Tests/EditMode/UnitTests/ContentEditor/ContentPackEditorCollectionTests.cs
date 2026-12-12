@@ -50,8 +50,8 @@ namespace Rebellion.Tests.ContentEditor
                 .GetCatalogs()
                 .SelectMany(catalog => catalog.Records)
                 .First(record => record.Kind == "CapitalShip");
-            XElement mount = project.AddHardpoint(ship, null, 0, null);
-            XElement other = project.AddHardpoint(ship, null, 0, null);
+            XElement mount = project.AddHardpoint(ship, 0, null);
+            XElement other = project.AddHardpoint(ship, 0, null);
             string before = ship.Catalog.Document.Text;
             XElement sibling = new XElement(other);
 
@@ -73,7 +73,7 @@ namespace Rebellion.Tests.ContentEditor
                 .GetCatalogs()
                 .SelectMany(catalog => catalog.Records)
                 .First(record => record.Kind == "CapitalShip");
-            XElement mount = project.AddHardpoint(ship, null, 0, null);
+            XElement mount = project.AddHardpoint(ship, 0, null);
             XElement bank = mount.Element("Banks").Element("Bank");
             ContentPackEditorField FindCooldown(string name)
             {
@@ -89,7 +89,7 @@ namespace Rebellion.Tests.ContentEditor
             project.SetField(FindCooldown(nameof(CooldownRange.Min)), "1.25");
             project.SetField(FindCooldown(nameof(CooldownRange.Max)), "2.5");
 
-            XElement cooldown = bank.Element(nameof(WeaponData.RandomCooldownSeconds));
+            XElement cooldown = bank.Element(nameof(WeaponBank.RandomCooldownSeconds));
             Assert.That((double)cooldown.Attribute("Min"), Is.EqualTo(1.25));
             Assert.That((double)cooldown.Attribute("Max"), Is.EqualTo(2.5));
             Assert.That(cooldown.HasElements, Is.False);
@@ -101,7 +101,7 @@ namespace Rebellion.Tests.ContentEditor
             Assert.That((double)cooldown.Attribute("Max"), Is.EqualTo(2.5));
 
             project.SetField(FindCooldown(nameof(CooldownRange.Max)), string.Empty);
-            Assert.That(bank.Element(nameof(WeaponData.RandomCooldownSeconds)), Is.Null);
+            Assert.That(bank.Element(nameof(WeaponBank.RandomCooldownSeconds)), Is.Null);
         }
 
         [Test]
@@ -111,7 +111,7 @@ namespace Rebellion.Tests.ContentEditor
                 .GetCatalogs()
                 .SelectMany(catalog => catalog.Records)
                 .First(record => record.Kind == "CapitalShip");
-            XElement mount = project.AddHardpoint(ship, null, 0, null);
+            XElement mount = project.AddHardpoint(ship, 0, null);
             string before = ship.Catalog.Document.Text;
             List<FiringArcSector> sectors = new()
             {

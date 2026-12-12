@@ -6,6 +6,7 @@ using System.Linq;
 using System.Xml.Linq;
 using Rebellion.Content;
 using Rebellion.Game;
+using Rebellion.Game.Messages;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
@@ -33,7 +34,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     private RawImage previewImage;
 
     [SerializeField]
-    private ContentEditorModelPreview modelPreview;
+    private ContentEditorShipModelPreview modelPreview;
 
     [SerializeField]
     private ContentEditorCardView modelCard;
@@ -201,7 +202,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
 
     private ContentPackEditorProject project;
     private ContentAssets assets;
-    private ContentEditorModelPreview.ViewState? hardpointViewToRestore;
+    private ContentEditorShipModelPreview.ViewState? hardpointViewToRestore;
     private ContentPackEditorRecord selectedRecord;
     private ContentEditorTreeNode selectedPage;
     private IReadOnlyList<ContentPackEditorCatalog> catalogs;
@@ -237,16 +238,20 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     private ContentEditorMainMenuPreview mainMenuPreviewTemplate;
 
     private ContentEditorMainMenuPreview mainMenuPreview;
-    private readonly List<(RawImage Thumbnail, Graphic Source, Rect Bounds)> mainMenuThumbnails =
-        new();
-    private Button mainMenuPlaybackButton;
+    private readonly List<(
+        RawImage Thumbnail,
+        Graphic Source,
+        Rect Bounds
+    )> interfaceArtworkThumbnails = new();
+    private Button screenPlaybackButton;
+    private bool strategyPreviewPlaying;
     private readonly List<CollectionEditorView> setupCollections = new();
     private readonly List<Button> setupUnitButtons = new();
     private readonly Dictionary<string, Button> illustrationReuseButtons = new();
     private readonly Dictionary<string, Button> officerStatusApplyButtons = new();
     private Button artworkCutsButton;
+    private Button addShipEquipmentButton;
     private Button gameplayLayersButton;
-    private Button useSectorBackgroundColorButton;
     private UICheckboxView illustrationBackgroundToggle;
     private readonly Dictionary<string, int> setupTasks = new();
     private readonly Dictionary<string, int> setupEntries = new();
@@ -257,18 +262,11 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     public event Action<ContentPackEditorCollection, int> CollectionRemoveRequested;
     internal event Func<
         ContentPackEditorRecord,
-        XElement,
         float,
         System.Numerics.Vector3?,
         XElement
     > HardpointAddRequested;
     internal event Action<ContentPackEditorRecord, XElement> HardpointRemoveRequested;
-    internal event Action<
-        ContentPackEditorRecord,
-        XElement,
-        XElement,
-        bool
-    > HardpointGroupSubmitted;
     internal event Action<
         ContentPackEditorRecord,
         XElement,
@@ -286,6 +284,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     public event Action<ContentPackEditorField> FieldValidationRequested;
     public event Action LayoutChanged;
     public event Action<Button> AddMessageRequested;
+    internal event Action<Button> AddShipEquipmentRequested;
     internal event Action<
         ContentPackEditorRecord,
         ContentEditorMissionReport,
@@ -704,7 +703,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         interfaceThemes = Array.Empty<ContentPackEditorRecord>();
         interfaceThemeKey = null;
         interfaceElements = Array.Empty<ContentPackEditorField[]>();
-        interfaceSharedControls = Array.Empty<(Graphic, ContentEditorArtworkPlacement)>();
+        interfaceSharedControls = Array.Empty<InterfaceSharedControl>();
         interfaceRegions = Array.Empty<(string, string, Graphic, ContentPackEditorField[])>();
         foreach (ContentEditorArtworkEditTarget target in interfaceRegionTargets)
         {
@@ -735,7 +734,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     {
         if (selectedRecord?.Kind == nameof(GameGenerationConfig) && field.Container != null)
             ShowGenerationField(field);
-        if (selectedPage?.InterfaceCategory != null)
+        if (interfaceWorkspace.gameObject.activeSelf)
             SelectInterfaceArtwork(field);
         if (IsMissionReportSection)
         {
@@ -1088,10 +1087,10 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             section == ContentEditorContentSections.HardpointsSection
             && field.MemberName
                 is nameof(Hardpoint.FacingDegrees)
-                    or nameof(WeaponData.WeaponType)
+                    or nameof(WeaponBank.WeaponType)
                     or nameof(CooldownRange.Min)
                     or nameof(CooldownRange.Max)
-                    or nameof(WeaponData.Range)
+                    or nameof(WeaponBank.Range)
         )
             refreshHardpointPreview = true;
         HandleFieldChanged();
@@ -1106,7 +1105,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     {
         if (
             section != ContentEditorContentSections.HardpointsSection
-            || field.MemberName != nameof(WeaponData.Range)
+            || field.MemberName != nameof(WeaponBank.Range)
             || field.Record.Element != selectedRecord?.Element
         )
             return;
@@ -1132,7 +1131,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         if (section != ContentEditorContentSections.HardpointsSection)
             return;
         ContentEditorFieldView field = fieldViews.FirstOrDefault(view =>
-            view.isActiveAndEnabled && view.Field?.MemberName == nameof(WeaponData.Range)
+            view.isActiveAndEnabled && view.Field?.MemberName == nameof(WeaponBank.Range)
         );
         field?.EditFromPreview(range.ToString("R", CultureInfo.InvariantCulture), complete);
     }
@@ -1201,10 +1200,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         }
         if (!IsFactionMessages)
             HideMessageBrowser();
-        bool sharedSectorLayout =
-            selectedPage?.Key == ContentEditorContentSections.PlanetSectorWindowPageKey
-            && section == "General";
-        if (sharedSectorLayout || selectedPage?.InterfaceCategory == null)
+        bool strategyScreen = selectedPage?.InterfaceCategory == "Strategy view";
+        if (selectedPage?.InterfaceCategory == null || strategyScreen || section == "Advanced")
             HideInterfaceWorkspace();
         messagePreviewSlot.gameObject.SetActive(false);
         bool mainMenu =
@@ -1235,6 +1232,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         ClearSetupControls();
         ClearArtworkViewControls();
         addMessageButton.gameObject.SetActive(false);
+        addShipEquipmentButton?.gameObject.SetActive(false);
         collectionDropdown.gameObject.SetActive(false);
         shipDesignDropdown.gameObject.SetActive(false);
         foreach (Button button in artworkStateSizeButtons)
@@ -1291,29 +1289,20 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             RenderMainMenu();
             return;
         }
+        if (strategyScreen)
+        {
+            int label = 0;
+            RenderStrategyScreen(GetInterfaceTheme(), 4, ref label);
+            return;
+        }
         if (selectedPage?.Key == ContentEditorContentSections.MapMarkersPageKey)
         {
             RenderMapMarkers();
             return;
         }
-        if (sharedSectorLayout)
-        {
-            RenderPlanetSectorWindow();
-            return;
-        }
-        if (selectedPage?.Key == ContentEditorContentSections.PlanetWindowHeaderPageKey)
-        {
-            RenderPlanetWindowHeader();
-            return;
-        }
         if (selectedPage?.InterfaceCategory != null)
         {
             RenderInterfaceWorkspace();
-            return;
-        }
-        if (selectedPage?.Key == ContentEditorContentSections.ConfirmationWindowPageKey)
-        {
-            RenderConfirmationWindow();
             return;
         }
         if (selectedRecord.Kind == "PlanetSectors")
@@ -1441,7 +1430,9 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             return;
         }
         int y =
-            section != "Audio" && !selectedRecord.Catalog.IsMap
+            selectedRecord.Kind != nameof(MessageDefinition)
+            && section != "Audio"
+            && !selectedRecord.Catalog.IsMap
                 ? RenderPreview(
                     selectedRecord.ImageAddress,
                     Mathf.Min(440, fieldScroll.ScrollArea.ViewportWidth - 8)
@@ -1572,14 +1563,16 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             )
         )
         {
-            string help = group.Key is "Image" or "Description" ? group.First().HelpText : null;
+            string help = group.Key is "Article image" or "Description"
+                ? group.First().HelpText
+                : null;
             y += PlaceLabel(group.Key, labelIndex++, 4, y, width - 8, true, help) + 8;
             if (group.Key == "Stats")
                 y = PlaceEncyclopediaStats(group, y, width, ref fieldIndex, ref labelIndex);
             else
                 foreach (ContentPackEditorField field in group)
                 {
-                    if (group.Key == "Image")
+                    if (group.Key == "Article image")
                     {
                         if (field.MemberName == "BackgroundImagePath")
                             y += PlaceLabel(
@@ -1616,15 +1609,15 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                                 ref labelIndex
                             );
                     }
-                    bool stacked = group.Key is "Image" or "Description";
+                    bool stacked = group.Key is "Article image" or "Description";
                     y += PlaceField(
                         field,
                         fieldIndex++,
                         0,
                         y,
-                        group.Key == "Image" ? Mathf.Min(448, width) : width,
+                        group.Key == "Article image" ? Mathf.Min(448, width) : width,
                         stacked ? 0 : Mathf.Min(244, width * 0.45f),
-                        showMediaName: group.Key != "Image"
+                        showMediaName: group.Key != "Article image"
                     );
                 }
             y += 16;
@@ -4817,7 +4810,6 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 y += 42;
         }
         y += 48;
-
         if (selected.Custom == null)
         {
             y += PlaceLabel("Shared report template", heading++, 4, y, width - 8, true);
@@ -4915,6 +4907,11 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         var category = categories.Single(category =>
             category.Name == selectedFactionArtworkCategory
         );
+        if (category.Name == "Strategy view")
+        {
+            RenderStrategyScreen(theme, y, ref labelIndex);
+            return;
+        }
         bool sector = category.Name == _defaultFactionArtworkCategory;
         bool window = artworkWindowPreview.Supports(category.Name);
         y +=
@@ -4931,10 +4928,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         if (sector || window)
             y +=
                 PlaceLabel(
-                    category.Name == "Strategy view"
-                            ? "Scroll to zoom. Drag to pan or move artwork. Alt/Option + drag moves a custom galaxy background."
-                        : neutral && sector
-                            ? "Double-click an outlined icon to open its image settings below."
+                    neutral && sector
+                        ? "Double-click an outlined icon to open its image settings below."
                         : "Double-click outlined artwork to edit it. Drag artwork with placement controls to move it. Press and hold a control to see its pressed artwork.",
                     labelIndex++,
                     4,
@@ -4992,7 +4987,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 return new InterfaceArtworkRow(
                     field.Caption,
                     field,
-                    stockTexture: category.Name == "Common controls"
+                    stockTexture: category.Name == "Window title bars"
                         ? ResolveArtworkTexture(field)
                         : null,
                     sections: sections
@@ -5167,324 +5162,6 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             );
 
     /// <summary>
-    /// Shows the actual sector window and edits its shared background and header placement.
-    /// </summary>
-    private void RenderPlanetSectorWindow()
-    {
-        previewPane.SetActive(false);
-        float width = fieldScroll.ScrollArea.ViewportWidth;
-        int label = 0;
-        int y = 4;
-        y +=
-            PlaceLabel(
-                "Applies to all factions. Drag Swap or Close to move it, or select it and use the arrow keys.",
-                label++,
-                4,
-                y,
-                width - 8,
-                false
-            ) + 12;
-        y = PlaceStrategyArtworkPreview(
-            Array.Empty<ContentPackEditorField>(),
-            y,
-            width,
-            ref label,
-            neutral: true,
-            showWindowControls: true
-        );
-
-        XElement layout =
-            GetPlanetSectorWindowLayout()
-            ?? new XElement(nameof(ContentPackDefinition.PlanetSectorWindowLayout));
-        ContentPackEditorField backgroundImage = ContentPackEditorField.CreateOptional(
-            selectedRecord,
-            layout,
-            nameof(PlanetSectorWindowLayout.BackgroundImagePath),
-            typeof(string),
-            "Background image"
-        );
-        y += PlaceField(backgroundImage, 0, 4, y, width - 8, Mathf.Min(180, width / 3)) + 8;
-        if (!string.IsNullOrWhiteSpace(backgroundImage.Value))
-        {
-            useSectorBackgroundColorButton ??= Instantiate(
-                setupUnitsTemplate,
-                fieldScroll.ScrollArea.ContentRoot
-            );
-            Button button = useSectorBackgroundColorButton;
-            button.GetComponentInChildren<TMP_Text>().text = "Use solid color";
-            button.onClick.AddListener(() =>
-            {
-                if (Commit())
-                    ClearFieldsRequested?.Invoke(new[] { backgroundImage });
-            });
-            UILayout.SetSourceRect((RectTransform)button.transform, 4, y, 152, 32);
-            button.gameObject.SetActive(true);
-            y += 40;
-        }
-        foreach (RawImagePressVisual control in artworkSectorPreview.GetWindowControls())
-        {
-            string member =
-                control.name == "SwapButtonImage"
-                    ? nameof(PlanetSectorWindowLayout.SwapButton)
-                    : nameof(PlanetSectorWindowLayout.CloseButton);
-            artworkSectorPreview.BindWindowControl(
-                control,
-                CreateWindowControlPlacement(layout, member)
-            );
-        }
-
-        ContentEditorColorPickerView picker = GetColorPicker(0);
-        picker.Render(
-            ContentPackEditorField.CreateOptional(
-                selectedRecord,
-                layout,
-                nameof(PlanetSectorWindowLayout.BackgroundColorHex),
-                typeof(string),
-                "Background color"
-            ),
-            default,
-            artworkSectorPreview.DefaultBackgroundColor,
-            default,
-            (field, value) =>
-            {
-                SubmitField(field, new[] { value });
-                PlanetSectorWindowLayout updated =
-                    ContentDefinitionSerializer.DeserializeText<PlanetSectorWindowLayout>(
-                        layout.ToString(SaveOptions.DisableFormatting)
-                    );
-                artworkSectorPreview.ApplyWindowLayout(updated, assets);
-            },
-            HandleFieldChanged,
-            ReportValidationError
-        );
-        y += picker.SetLayout(4, y, width - 8) + 16;
-        y = PlaceWindowControlRows(artworkSectorPreview.GetWindowControls(), y, width, ref label);
-        fieldScroll.SetContentHeight(y + 20, !reflowingFields);
-    }
-
-    /// <summary>
-    /// Displays the non-faction confirmation dialog in the standard window preview.
-    /// </summary>
-    private void RenderConfirmationWindow()
-    {
-        previewPane.SetActive(false);
-        float width = fieldScroll.ScrollArea.ViewportWidth;
-        int label = 0;
-        int top =
-            12
-            + PlaceLabel(
-                "Click to select. Drag or use the arrow keys or WASD to move. Drag the message corner to resize it.",
-                label++,
-                4,
-                4,
-                width - 8,
-                false
-            );
-        Vector2Int size = artworkWindowPreview.GetPreferredSize(
-            ContentEditorArtworkWindowPreview.ConfirmationCategory,
-            Mathf.Max(1, Mathf.FloorToInt(width - 8)),
-            GetInterfacePreviewHeight(top)
-        );
-        top = PlaceInterfacePreviewFrames(
-            top,
-            width,
-            ref label,
-            (artworkWindowPreview, size, null)
-        );
-        string artworkName = nameof(ContentPackDefinition.ConfirmationWindowArtwork);
-        XElement artwork = selectedRecord.Element.Element(artworkName) ?? new XElement(artworkName);
-        artworkWindowPreview.RenderConfirmation(
-            assets,
-            ContentDefinitionSerializer.DeserializeText<ConfirmationWindowArtwork>(
-                artwork.ToString(SaveOptions.DisableFormatting)
-            )
-        );
-        ConfirmationDialogView dialog =
-            artworkWindowPreview.GetComponentInChildren<ConfirmationDialogView>();
-        if (dialog != null)
-        {
-            XElement authored = selectedRecord.Element.Element(
-                nameof(ContentPackDefinition.ConfirmationMessageArea)
-            );
-            dialog.SetConfirmationMessageArea(ReadConfirmationMessageArea(authored));
-            RectInt defaults = dialog.AuthoredMessageArea;
-            XElement area =
-                authored
-                ?? new XElement(
-                    nameof(ContentPackDefinition.ConfirmationMessageArea),
-                    new XElement(nameof(SourceRectLayout.X), defaults.x),
-                    new XElement(nameof(SourceRectLayout.Y), defaults.y),
-                    new XElement(nameof(SourceRectLayout.Width), defaults.width),
-                    new XElement(nameof(SourceRectLayout.Height), defaults.height)
-                );
-            ContentEditorArtworkEditTarget target =
-                dialog.MessageAreaTransform.GetComponent<ContentEditorArtworkEditTarget>()
-                ?? dialog.MessageAreaTransform.gameObject.AddComponent<ContentEditorArtworkEditTarget>();
-            RectInt dialogBounds = UILayout.GetSourceRect(dialog.BackgroundArtwork.rectTransform);
-            target.BindResizableArea(
-                new ContentEditorArtworkPlacement(
-                    ContentPackEditorField.CreateOptional(
-                        selectedRecord,
-                        area,
-                        nameof(SourceRectLayout.X),
-                        typeof(int)
-                    ),
-                    ContentPackEditorField.CreateOptional(
-                        selectedRecord,
-                        area,
-                        nameof(SourceRectLayout.Y),
-                        typeof(int)
-                    )
-                ),
-                new ContentEditorArtworkPlacement(
-                    ContentPackEditorField.CreateOptional(
-                        selectedRecord,
-                        area,
-                        nameof(SourceRectLayout.Width),
-                        typeof(int)
-                    ),
-                    ContentPackEditorField.CreateOptional(
-                        selectedRecord,
-                        area,
-                        nameof(SourceRectLayout.Height),
-                        typeof(int)
-                    )
-                ),
-                dialogBounds
-            );
-            ContentPackEditorField background = ContentPackEditorField.CreateOptional(
-                selectedRecord,
-                artwork,
-                nameof(ConfirmationWindowArtwork.BackgroundImagePath),
-                typeof(string),
-                "Background"
-            );
-            artworkWindowPreview.BindArtwork(dialog.BackgroundArtwork, background, null, assets);
-            List<InterfaceArtworkRow> rows = new()
-            {
-                new(
-                    "Background",
-                    background,
-                    builtInName: dialog.BackgroundArtwork.texture.name,
-                    stockTexture: dialog.BackgroundArtwork.texture as Texture2D
-                ),
-            };
-            AddInterfaceButtonArtwork(
-                rows,
-                artwork,
-                "Yes",
-                dialog.YesArtwork,
-                dialogBounds,
-                nameof(ConfirmationWindowArtwork.YesPosition),
-                nameof(ConfirmationWindowArtwork.YesImagePath),
-                nameof(ConfirmationWindowArtwork.YesPressedImagePath)
-            );
-            AddInterfaceButtonArtwork(
-                rows,
-                artwork,
-                "No",
-                dialog.NoArtwork,
-                dialogBounds,
-                nameof(ConfirmationWindowArtwork.NoPosition),
-                nameof(ConfirmationWindowArtwork.NoImagePath),
-                nameof(ConfirmationWindowArtwork.NoPressedImagePath)
-            );
-            top = PlaceInterfaceArtworkRows(rows, top, width, ref label);
-        }
-        fieldScroll.SetContentHeight(top + 20, !reflowingFields);
-    }
-
-    /// <summary>
-    /// Projects both artwork states from an interface button into the shared inspector.
-    /// </summary>
-    /// <param name="rows">The artwork slots to display.</param>
-    /// <param name="artwork">The pack element owning the image addresses.</param>
-    /// <param name="caption">The button's label.</param>
-    /// <param name="visual">The rendered control and its pressed state.</param>
-    /// <param name="bounds">The allowed button area.</param>
-    /// <param name="positionMember">The artwork property that stores placement.</param>
-    /// <param name="normalMember">The normal artwork property name.</param>
-    /// <param name="pressedMember">The pressed artwork property name.</param>
-    /// <param name="relativePosition">Whether placement is relative to its authored position.</param>
-    private void AddInterfaceButtonArtwork(
-        ICollection<InterfaceArtworkRow> rows,
-        XElement artwork,
-        string caption,
-        RawImagePressVisual visual,
-        RectInt bounds,
-        string positionMember,
-        string normalMember,
-        string pressedMember,
-        bool relativePosition = false
-    )
-    {
-        RawImage image = visual.GetComponent<RawImage>();
-        ContentPackEditorField normal = ContentPackEditorField.CreateOptional(
-            selectedRecord,
-            artwork,
-            normalMember,
-            typeof(string),
-            $"{caption} normal"
-        );
-        ContentPackEditorField pressed = ContentPackEditorField.CreateOptional(
-            selectedRecord,
-            artwork,
-            pressedMember,
-            typeof(string),
-            $"{caption} pressed"
-        );
-        ContentEditorArtworkPlacement position = CreateWindowControlPlacement(
-            artwork,
-            positionMember,
-            relativePosition ? default : UILayout.GetSourceRect(image.rectTransform).position
-        );
-        artworkWindowPreview.BindArtwork(
-            image,
-            normal,
-            pressed,
-            assets,
-            visual.PressedTexture,
-            new[] { position },
-            bounds: bounds
-        );
-        string[] sections = { caption };
-        Texture2D normalTexture = image.texture as Texture2D;
-        Texture2D pressedTexture = visual.PressedTexture as Texture2D;
-        rows.Add(
-            new(
-                "Normal",
-                normal,
-                builtInName: normalTexture != null ? normalTexture.name : null,
-                stockTexture: normalTexture,
-                sections: sections
-            )
-        );
-        rows.Add(
-            new(
-                "Pressed",
-                pressed,
-                builtInName: pressedTexture != null ? pressedTexture.name : null,
-                stockTexture: pressedTexture,
-                sections: sections
-            )
-        );
-    }
-
-    /// <summary>
-    /// Reads the current message rectangle from the working pack manifest.
-    /// </summary>
-    /// <param name="area">The optional authored rectangle element.</param>
-    /// <returns>The message area override, when present.</returns>
-    private static SourceRectLayout ReadConfirmationMessageArea(XElement area) =>
-        area == null
-            ? null
-            : ContentDefinitionSerializer.DeserializeText<SourceRectLayout>(
-                new XElement(nameof(SourceRectLayout), area.Elements()).ToString(
-                    SaveOptions.DisableFormatting
-                )
-            );
-
-    /// <summary>
     /// Shows the released and pressed artwork for each distinct header button.
     /// </summary>
     /// <param name="controls">The controls from the authored window previews.</param>
@@ -5546,10 +5223,6 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         ContentPackEditorRecord theme = GetInterfaceTheme();
         if (theme == null)
             return y;
-
-        int zoomToolbarTop = y;
-        if (category == "Strategy view")
-            y += 42;
 
         ContentPackEditorField[] themeFields = theme
             .GetFields()
@@ -5649,7 +5322,6 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 theme,
                 headerLayout: headerLayout
             );
-            artworkWindowPreview.PlaceZoomControls(zoomToolbarTop, Mathf.FloorToInt(width));
             if (hasDisabledArtwork)
             {
                 artworkDisabledWindowPreview.Render(
@@ -5810,15 +5482,6 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         int top = 4;
         if (factions.Length > 0)
         {
-            int playbackWidth = Mathf.Min(width, 100);
-            int instructionHeight = PlaceLabel(
-                "Click to select. Drag or use the arrow keys or WASD to move. Double-click artwork to edit it.",
-                label++,
-                4,
-                top,
-                Mathf.Max(1, width - playbackWidth - 8),
-                false
-            );
             if (mainMenuPreview?.Matches(assets, mediaAddresses) != true)
             {
                 ClearMainMenuPreview();
@@ -5827,7 +5490,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                     fieldScroll.ScrollArea.ContentRoot
                 );
                 mainMenuPreview.PlacementChanged += MoveWindowArtwork;
-                mainMenuPreview.ArtworkReady += RefreshMainMenuThumbnails;
+                mainMenuPreview.ArtworkReady += RefreshInterfaceArtworkThumbnails;
                 mainMenuPreview.gameObject.SetActive(true);
                 MainMenuLayout overrides = new()
                 {
@@ -5853,37 +5516,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 };
                 mainMenuPreview.Initialize(assets, addresses, overrides, mediaAddresses);
             }
-            if (mainMenuPlaybackButton == null)
-            {
-                mainMenuPlaybackButton = Instantiate(
-                    setupUnitsTemplate,
-                    fieldScroll.ScrollArea.ContentRoot
-                );
-                mainMenuPlaybackButton.onClick.AddListener(ToggleMainMenuPlayback);
-            }
-            mainMenuPlaybackButton.GetComponentInChildren<TMP_Text>(true).text =
-                mainMenuPreview.IsPlaying ? "Pause" : "Play";
-            UILayout.SetSourceRect(
-                (RectTransform)mainMenuPlaybackButton.transform,
-                4 + width - playbackWidth,
-                top,
-                playbackWidth,
-                34
-            );
-            mainMenuPlaybackButton.gameObject.SetActive(true);
-            top += Mathf.Max(instructionHeight, 34) + 8;
-            int height = Mathf.Max(
-                1,
-                Mathf.RoundToInt(
-                    width * ((float)MainMenuLayout.ReferenceHeight / MainMenuLayout.ReferenceWidth)
-                )
-            );
-            top = PlaceInterfacePreviewFrames(
-                top,
-                fieldScroll.ScrollArea.ViewportWidth,
-                ref label,
-                (mainMenuPreview, new Vector2Int(width, height), null)
-            );
+            top = PlaceScreenArtworkPreview(mainMenuPreview, top, width, ref label);
             mainMenuPreview.Render(
                 placements
                     .Concat(controlFields.Select(fields => fields.Placement))
@@ -5926,21 +5559,54 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             string[] sections = { control.Caption };
             if (art != null)
                 rows.Add(
-                    new(art.Caption, art, control.Graphic, control.ArtworkName, sections: sections)
+                    new(
+                        art.Caption,
+                        art,
+                        control.Graphic,
+                        control.ArtworkName,
+                        sections: sections,
+                        builtInAddress: control.Model?.Address
+                    )
                 );
-            if (animation != null)
+            if (animation != null && pressed != null)
+            {
+                var lever = MainMenuExitPresentation.GetArtworkAddresses(
+                    new MainMenuControlLayout
+                    {
+                        ImagePath = art?.Value,
+                        AnimationImagePath = animation.Value,
+                        PressedImagePath = pressed.Value,
+                    }
+                );
                 rows.Add(
                     new(
                         animation.Caption,
                         animation,
-                        builtInName: "30-frame lever animation",
-                        sections: sections
+                        builtInName: lever.Animation == null
+                            ? "Static lever"
+                            : "Default lever animation (30 frames)",
+                        stockTexture: lever.Animation == null
+                            ? null
+                            : assets.GetTexture(lever.Animation),
+                        sections: sections,
+                        builtInAddress: lever.Animation
                     )
                 );
-            if (pressed != null)
                 rows.Add(
-                    new(pressed.Caption, pressed, builtInName: "Pressed lever", sections: sections)
+                    new(
+                        pressed.Caption,
+                        pressed,
+                        builtInName: lever.Pressed == null
+                            ? "No separate pressed artwork"
+                            : "Default pressed lever",
+                        stockTexture: lever.Pressed == null
+                            ? null
+                            : assets.GetTexture(lever.Pressed),
+                        sections: sections,
+                        builtInAddress: lever.Pressed
+                    )
                 );
+            }
             if (selection != null)
                 rows.Add(
                     new(
@@ -5952,9 +5618,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                     )
                 );
         }
-        top = PlaceInterfaceArtworkRows(rows, top, width, ref label);
-        RefreshMainMenuThumbnails();
-        fieldScroll.SetContentHeight(top + 20, !reflowingFields);
+        PlaceScreenArtworkRows(rows, top, width, ref label);
     }
 
     /// <summary>
@@ -5972,7 +5636,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     )
     {
         RawImage thumbnail = GetArtworkPreviewImage(ref imageIndex, asset.Caption);
-        mainMenuThumbnails.Add((thumbnail, source, bounds));
+        interfaceArtworkThumbnails.Add((thumbnail, source, bounds));
         ContentEditorArtworkEditTarget editTarget =
             thumbnail.GetComponent<ContentEditorArtworkEditTarget>()
             ?? thumbnail.gameObject.AddComponent<ContentEditorArtworkEditTarget>();
@@ -5984,9 +5648,9 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <summary>
     /// Copies loaded artwork and atlas crop coordinates into the existing inline thumbnails.
     /// </summary>
-    private void RefreshMainMenuThumbnails()
+    private void RefreshInterfaceArtworkThumbnails()
     {
-        foreach ((RawImage thumbnail, Graphic source, Rect bounds) in mainMenuThumbnails)
+        foreach ((RawImage thumbnail, Graphic source, Rect bounds) in interfaceArtworkThumbnails)
         {
             Texture texture = source.mainTexture;
             Rect uv = source is RawImage raw ? raw.uvRect : new Rect(0f, 0f, 1f, 1f);
@@ -6023,12 +5687,10 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// </summary>
     private void ClearMainMenuPreview()
     {
-        if (mainMenuPlaybackButton)
-            mainMenuPlaybackButton.gameObject.SetActive(false);
         if (mainMenuPreview == null)
             return;
         mainMenuPreview.PlacementChanged -= MoveWindowArtwork;
-        mainMenuPreview.ArtworkReady -= RefreshMainMenuThumbnails;
+        mainMenuPreview.ArtworkReady -= RefreshInterfaceArtworkThumbnails;
         GameObject scene = mainMenuPreview.gameObject;
         mainMenuPreview = null;
         scene.SetActive(false);
@@ -6036,17 +5698,6 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             Destroy(scene);
         else
             DestroyImmediate(scene);
-    }
-
-    /// <summary>
-    /// Switches the cockpit between its still frame and continuous animation.
-    /// </summary>
-    private void ToggleMainMenuPlayback()
-    {
-        mainMenuPreview.SetPlayback(!mainMenuPreview.IsPlaying);
-        mainMenuPlaybackButton.GetComponentInChildren<TMP_Text>().text = mainMenuPreview.IsPlaying
-            ? "Pause"
-            : "Play";
     }
 
     /// <summary>
@@ -6064,11 +5715,6 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             gameplayLayersButton.onClick.RemoveAllListeners();
             gameplayLayersButton.gameObject.SetActive(false);
         }
-        if (useSectorBackgroundColorButton != null)
-        {
-            useSectorBackgroundColorButton.onClick.RemoveAllListeners();
-            useSectorBackgroundColorButton.gameObject.SetActive(false);
-        }
         if (illustrationBackgroundToggle != null)
             illustrationBackgroundToggle.gameObject.SetActive(false);
         foreach (Button button in illustrationReuseButtons.Values)
@@ -6077,7 +5723,9 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             button.gameObject.SetActive(false);
         }
         artworkFieldTops.Clear();
-        mainMenuThumbnails.Clear();
+        interfaceArtworkThumbnails.Clear();
+        if (screenPlaybackButton != null)
+            screenPlaybackButton.gameObject.SetActive(false);
         artworkViewSelector.gameObject.SetActive(false);
         interfaceScopeGroup.gameObject.SetActive(false);
         interfaceScopeSelector.gameObject.SetActive(false);
@@ -7356,12 +7004,52 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 );
 
             if (identity)
+            {
                 y = Mathf.Max(y, top + _inspectorPadding + preview.y);
+                if (
+                    ContentEditorUnitFactory.GetShipEquipmentTypes(group.First().Record.Kind).Count
+                    > 0
+                )
+                    y = PlaceAddShipEquipment(x, y + 4, innerWidth);
+            }
             int bottom = Mathf.CeilToInt(y + _inspectorPadding);
             PlaceInspectorPanel(top, width, bottom - top);
             top = bottom + 12;
         }
         return top;
+    }
+
+    /// <summary>
+    /// Places the ship's equipment creation action with its identity controls.
+    /// </summary>
+    /// <param name="x">The left edge of the section.</param>
+    /// <param name="y">The position below the ship's identity fields.</param>
+    /// <param name="width">The available width for the button.</param>
+    /// <returns>The position below the action.</returns>
+    private float PlaceAddShipEquipment(float x, float y, float width)
+    {
+        if (addShipEquipmentButton == null)
+        {
+            addShipEquipmentButton = Instantiate(
+                setupUnitsTemplate,
+                fieldScroll.ScrollArea.ContentRoot
+            );
+            addShipEquipmentButton.name = "AddShipEquipment";
+            addShipEquipmentButton.GetComponentInChildren<TMP_Text>().text = "Equipment";
+            addShipEquipmentButton.onClick.RemoveAllListeners();
+            addShipEquipmentButton.onClick.AddListener(() =>
+                AddShipEquipmentRequested?.Invoke(addShipEquipmentButton)
+            );
+        }
+        UILayout.SetSourceRect(
+            (RectTransform)addShipEquipmentButton.transform,
+            Mathf.RoundToInt(x),
+            Mathf.RoundToInt(y),
+            Mathf.RoundToInt(Mathf.Min(width, 160)),
+            34
+        );
+        addShipEquipmentButton.gameObject.SetActive(true);
+        return y + 34;
     }
 
     /// <summary>

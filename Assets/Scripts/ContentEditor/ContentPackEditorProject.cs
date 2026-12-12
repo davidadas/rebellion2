@@ -331,7 +331,7 @@ public sealed class ContentPackEditorProject : IDisposable
             if (field.Document.IsModManifest)
                 Mod = ModManifest.ReadModDefinition();
             LinkRulesOverride(field.Document);
-            if (field.Container?.Name == nameof(WindowBackgroundArtwork))
+            if (field.Container?.AncestorsAndSelf(nameof(WindowBackgroundArtwork)).Any() == true)
                 RefreshDefinition();
         }
     }
@@ -1039,13 +1039,11 @@ public sealed class ContentPackEditorProject : IDisposable
     /// Adds an installed mount to the ship as one undoable edit.
     /// </summary>
     /// <param name="ship">The ship being edited.</param>
-    /// <param name="group">The destination group, or null for a standalone mount.</param>
     /// <param name="facing">The mount's ship-relative bearing in degrees.</param>
     /// <param name="position">The mount's position in authored ship coordinates.</param>
     /// <returns>The newly attached hardpoint.</returns>
     internal XElement AddHardpoint(
         ContentPackEditorRecord ship,
-        XElement group,
         float facing,
         System.Numerics.Vector3? position
     )
@@ -1053,7 +1051,6 @@ public sealed class ContentPackEditorProject : IDisposable
         RequireOwnedRecord(ship);
         if (ship.Kind != nameof(CapitalShip))
             throw new ArgumentException("Choose a capital ship.", nameof(ship));
-        ValidateHardpointGroup(ship, group);
 
         var usedIDs = new HashSet<string>(
             ship.Element.Descendants()
@@ -1070,17 +1067,14 @@ public sealed class ContentPackEditorProject : IDisposable
         );
         using (BeginEdit("Add hardpoint"))
         {
-            if (group != null)
-                group.Add(mount);
-            else
-                (ship.ShipHardpointLayout ?? CreateHardpointLayout(ship.Element)).Add(mount);
+            (ship.ShipHardpoints ?? CreateHardpoints(ship.Element)).Add(mount);
             ship.Catalog.Commit();
         }
         return mount;
     }
 
     /// <summary>
-    /// Removes the selected mount and discards its group if it becomes empty.
+    /// Removes the selected mount as one undoable edit.
     /// </summary>
     /// <param name="ship">The ship being edited.</param>
     /// <param name="mount">The hardpoint being edited.</param>
@@ -1089,50 +1083,7 @@ public sealed class ContentPackEditorProject : IDisposable
         RequireHardpoint(ship, mount);
         using (BeginEdit("Remove hardpoint"))
         {
-            RemoveFromHardpointLayout(mount);
-            ship.Catalog.Commit();
-        }
-    }
-
-    /// <summary>
-    /// Changes the selected mount's firing-group membership in one undoable edit.
-    /// </summary>
-    /// <param name="ship">The ship being edited.</param>
-    /// <param name="mount">The hardpoint being edited.</param>
-    /// <param name="group">The destination group, or null for a standalone mount.</param>
-    /// <param name="createGroup">Whether to create an empty group for this mount.</param>
-    internal void SetHardpointGroup(
-        ContentPackEditorRecord ship,
-        XElement mount,
-        XElement group,
-        bool createGroup
-    )
-    {
-        RequireHardpoint(ship, mount);
-        ValidateHardpointGroup(ship, group);
-        XElement layout = ship.ShipHardpointLayout;
-        if (!createGroup && mount.Parent == (group ?? layout))
-            return;
-
-        using (BeginEdit(createGroup ? "Create firing group" : "Move hardpoint"))
-        {
-            if (createGroup)
-            {
-                var usedIDs = layout
-                    .Elements("HardpointGroup")
-                    .Select(item => (string)item.Attribute("GroupID"))
-                    .ToHashSet(StringComparer.Ordinal);
-                int number = 1;
-                while (usedIDs.Contains($"group-{number}"))
-                    number++;
-                group = new XElement(
-                    "HardpointGroup",
-                    new XAttribute("GroupID", $"group-{number}")
-                );
-                layout.Add(group);
-            }
-            RemoveFromHardpointLayout(mount);
-            (group ?? layout).Add(mount);
+            mount.Remove();
             ship.Catalog.Commit();
         }
     }
@@ -1150,25 +1101,11 @@ public sealed class ContentPackEditorProject : IDisposable
     }
 
     /// <summary>
-    /// Validates that a selected group belongs to the ship's hardpoints.
-    /// </summary>
-    /// <param name="ship">The ship being edited.</param>
-    /// <param name="group">The destination group, or null for a standalone mount.</param>
-    private static void ValidateHardpointGroup(ContentPackEditorRecord ship, XElement group)
-    {
-        if (
-            group != null
-            && (group.Name != "HardpointGroup" || group.Parent != ship.ShipHardpointLayout)
-        )
-            throw new ArgumentException("Choose a firing group on this ship.", nameof(group));
-    }
-
-    /// <summary>
-    /// Attaches a hardpoint list inside the ship's equipment.
+    /// Attaches a hardpoint list inside the ship's components.
     /// </summary>
     /// <param name="ship">The XML element for the capital ship.</param>
     /// <returns>The attached hardpoint list.</returns>
-    private static XElement CreateHardpointLayout(XElement ship)
+    private static XElement CreateHardpoints(XElement ship)
     {
         XElement components = ship.Element("Components");
         if (components == null)
@@ -1179,18 +1116,6 @@ public sealed class ContentPackEditorProject : IDisposable
         var layout = new XElement("Hardpoints");
         components.Add(layout);
         return layout;
-    }
-
-    /// <summary>
-    /// Detaches a mount and removes its enclosing group when empty.
-    /// </summary>
-    /// <param name="mount">The hardpoint being edited.</param>
-    private static void RemoveFromHardpointLayout(XElement mount)
-    {
-        XElement parent = mount.Parent;
-        mount.Remove();
-        if (parent.Name == "HardpointGroup" && !parent.HasElements)
-            parent.Remove();
     }
 
     /// <summary>
@@ -1478,7 +1403,9 @@ public sealed class ContentPackEditorProject : IDisposable
         RequireOwnedDocument(document);
         if (document.IsModManifest)
             throw new InvalidOperationException("Edit the mod's name and version in Mod settings.");
-        XDocument.Parse(text);
+        XDocument candidate = XDocument.Parse(text);
+        if (ContentEditorUnitFactory.AssignCatalogComponentIDs(candidate.Root, Mod?.ID))
+            text = candidate.ToString();
         using (BeginEdit(document.DisplayName))
         {
             document.SetText(text);
@@ -1513,6 +1440,14 @@ public sealed class ContentPackEditorProject : IDisposable
         if (scope.IsAuthoredDocument)
         {
             ContentPackEditorDocument document = source.Catalog.Document;
+            if (
+                ContentEditorUnitFactory.AssignCatalogComponentIDs(
+                    replacement,
+                    Mod?.ID,
+                    document.LastValidText
+                )
+            )
+                text = replacement.ToString();
             using (BeginEdit(document.DisplayName))
             {
                 document.RestoreText(text);
@@ -1565,6 +1500,28 @@ public sealed class ContentPackEditorProject : IDisposable
             current,
             ContentEditorXmlScope.FindInCopy(owner, current.DocumentRecord.Element.Document)
         );
+    }
+
+    /// <summary>
+    /// Changes installed equipment through the same validation and history as an XML edit.
+    /// </summary>
+    /// <param name="ship">The project-owned ship definition.</param>
+    /// <param name="kind">The installed equipment type.</param>
+    /// <param name="install">Whether to install or remove a component.</param>
+    /// <returns>The edited ship.</returns>
+    internal ContentPackEditorRecord ChangeShipEquipment(
+        ContentPackEditorRecord ship,
+        string kind,
+        bool install
+    )
+    {
+        RequireOwnedRecord(ship);
+        XElement edited = new(ship.Element);
+        if (install)
+            ContentEditorUnitFactory.AddShipEquipment(edited, kind);
+        else
+            edited.Element("Components")?.Elements(kind).LastOrDefault()?.Remove();
+        return SetXml(new ContentEditorXmlScope(ship, ship.Element, ship.Name), edited.ToString());
     }
 
     /// <summary>
@@ -1785,7 +1742,21 @@ public sealed class ContentPackEditorProject : IDisposable
     /// <param name="source">The event being edited.</param>
     /// <param name="text">The replacement GameEvent element.</param>
     /// <returns>The validated, attached replacement event.</returns>
-    public ContentPackEditorRecord SetEventXml(ContentPackEditorRecord source, string text)
+    public ContentPackEditorRecord SetEventXml(ContentPackEditorRecord source, string text) =>
+        SetEventXml(source, text, null);
+
+    /// <summary>
+    /// Accepts an event and prepares any local canvas state for the same accepted revision.
+    /// </summary>
+    /// <param name="source">The event owned by this project.</param>
+    /// <param name="text">The replacement event XML.</param>
+    /// <param name="prepareLayout">An optional action invoked after validating the replacement.</param>
+    /// <returns>The record that now owns the accepted definition.</returns>
+    internal ContentPackEditorRecord SetEventXml(
+        ContentPackEditorRecord source,
+        string text,
+        Action<XElement> prepareLayout
+    )
     {
         RequireOwnedRecord(source);
         if (!source.Catalog.CanAddEvent)
@@ -1793,10 +1764,7 @@ public sealed class ContentPackEditorProject : IDisposable
         XElement replacement = XElement.Parse(text);
         if (replacement.Name != "GameEvent")
             throw new InvalidDataException("Enter one GameEvent element.");
-        XmlSchemaSet schemas = new XmlSchemaSet();
-        string schema = Path.Combine(ContentRootPath, "Application", "Schemas", "game-events.xsd");
-        using (XmlReader reader = XmlReader.Create(schema))
-            schemas.Add(null, reader);
+        XmlSchemaSet schemas = EventScriptCatalog.LoadSchemas(ContentRootPath);
         using StringReader document = new StringReader("<GameEvents>\n" + text + "\n</GameEvents>");
         GameEvent[] definitions = (GameEvent[])
             new GameSerializer(
@@ -1813,6 +1781,7 @@ public sealed class ContentPackEditorProject : IDisposable
                 .Contains(identity, StringComparer.Ordinal)
         )
             throw new InvalidDataException("ID already in use.");
+        prepareLayout?.Invoke(replacement);
         using (BeginEdit("Edit event"))
             return source.Catalog.Replace(source, replacement);
     }

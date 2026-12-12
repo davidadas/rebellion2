@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
 using Rebellion.Game;
+using Rebellion.Game.Messages;
 using Rebellion.Game.Results;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
@@ -27,13 +28,18 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void Resolve_ExistingWeaponDamage_ReducesFireAndExportsNewSystemDamage()
+        public void Resolve_ExistingWeaponDamage_ReducesFireAndExportsChangedComponentHealth()
         {
             CapitalShip attacker = CreateShip("attacker", 100, 100);
             CapitalShip target = CreatePassiveTarget("target", 1000);
             attacker.WeaponRecharge = 20;
-            attacker.SystemDamage.Weapons = 2;
-            target.SystemDamage.TractorBeam = 1;
+            foreach (Hardpoint mount in attacker.GetHardpoints())
+                mount.CurrentHealth = 50;
+
+            var tractor = new TractorBeam { ComponentID = "tractor", CurrentHealth = 75 };
+            target.Components.Items.Add(tractor);
+            var mountUnderFire = new Hardpoint { ComponentID = "turret" };
+            target.Components.Hardpoints.Add(mountUnderFire);
 
             SpaceCombatResult result = ResolveSingleStep(
                 CreateConfig(),
@@ -46,9 +52,256 @@ namespace Rebellion.Tests.Gameplay
 
             ShipDamageResult damage = result.ShipDamage.Single(item => item.Ship == target);
             Assert.That(damage.HullAfter, Is.GreaterThan(980).And.LessThan(1000));
-            Assert.AreEqual(1, damage.SystemDamage.TractorBeam);
-            Assert.AreEqual(1, damage.SystemDamage.Weapons);
-            Assert.AreEqual(0, target.SystemDamage.Weapons);
+            ComponentDamageResult change = damage.ComponentDamage.Single(part =>
+                part.ComponentID == "turret"
+            );
+            Assert.That(
+                damage.ComponentDamage.Any(part => part.ComponentID == "tractor"),
+                Is.False
+            );
+            Assert.AreEqual(75, change.CurrentHealth);
+            Assert.IsNull(mountUnderFire.CurrentHealth);
+            Assert.AreEqual(75, tractor.CurrentHealth);
+        }
+
+        [TestCase(0)]
+        [TestCase(1)]
+        [TestCase(2)]
+        public void Resolve_TractorBeamHit_SharesDeliveredDamageAcrossWorkingBeams(
+            double multiplier
+        )
+        {
+            CapitalShip attacker = CreateShip("attacker", 100, 10);
+            foreach (var (_, bank) in attacker.Components.EnumerateWeaponBanks())
+                bank.Projectile.DamageFactors = new ProjectileDamageFactors
+                {
+                    Subsystem = multiplier,
+                };
+
+            CapitalShip target = CreatePassiveTarget("target", 1000);
+            var firstBeam = new TractorBeam { ComponentID = "tractor-a", Power = 10 };
+            var secondBeam = new TractorBeam
+            {
+                ComponentID = "tractor-b",
+                Power = 10,
+                Health = 200,
+            };
+            target.Components.Items.Add(firstBeam);
+            target.Components.Items.Add(secondBeam);
+
+            SpaceCombatResult result = ResolveSingleStep(
+                CreateConfig(),
+                new[] { attacker },
+                Array.Empty<Starfighter>(),
+                new[] { target },
+                Array.Empty<Starfighter>(),
+                random: new FixedCombatRNG(85)
+            );
+
+            ShipDamageResult damage = result.ShipDamage.Single(item => item.Ship == target);
+            Assert.AreEqual(990, damage.HullAfter);
+            if (multiplier == 0)
+            {
+                Assert.IsNull(damage.ComponentDamage);
+                return;
+            }
+
+            Assert.That(damage.ComponentDamage, Has.Length.EqualTo(2));
+            double damagePerBeam = 10 * multiplier / 2;
+            Assert.AreEqual(
+                firstBeam.Health - damagePerBeam,
+                damage
+                    .ComponentDamage.Single(part => part.ComponentID == firstBeam.ComponentID)
+                    .CurrentHealth
+            );
+            Assert.AreEqual(
+                secondBeam.Health - damagePerBeam,
+                damage
+                    .ComponentDamage.Single(part => part.ComponentID == secondBeam.ComponentID)
+                    .CurrentHealth
+            );
+            Assert.IsNull(firstBeam.CurrentHealth);
+            Assert.IsNull(secondBeam.CurrentHealth);
+        }
+
+        [TestCase(0.0, 1000)]
+        [TestCase(2.0, 985)]
+        public void Resolve_ShieldOverflow_UsesOnlyUnspentVolleyAtTheHullRate(
+            double hullFactor,
+            int expectedHull
+        )
+        {
+            CapitalShip attacker = CreateShip("attacker", 100, 10);
+            foreach (var (_, bank) in attacker.Components.EnumerateWeaponBanks())
+                bank.Projectile.DamageFactors = new ProjectileDamageFactors
+                {
+                    Shield = 2,
+                    Hull = hullFactor,
+                    Subsystem = 0,
+                };
+            CapitalShip target = CreatePassiveTarget("target", 1000);
+            target.MaxShieldStrength = 5;
+
+            SpaceCombatResult result = ResolveSingleStep(
+                CreateConfig(),
+                new[] { attacker },
+                Array.Empty<Starfighter>(),
+                new[] { target },
+                Array.Empty<Starfighter>(),
+                random: new FixedCombatRNG(0)
+            );
+
+            ShipDamageResult damage = result.ShipDamage.SingleOrDefault(item =>
+                item.Ship == target
+            );
+            Assert.AreEqual(expectedHull, damage?.HullAfter ?? target.CurrentHullStrength);
+            Assert.IsNull(damage?.ComponentDamage);
+        }
+
+        [TestCase(0, 100)]
+        [TestCase(60, 0)]
+        [TestCase(75, 0)]
+        [TestCase(94, 0)]
+        public void Resolve_ZeroSubsystemFactor_LeavesShieldsWeaponsAndEnginesUndamaged(
+            int roll,
+            int shields
+        )
+        {
+            CapitalShip attacker = CreateShip("attacker", 100, 10);
+            foreach (var (_, bank) in attacker.Components.EnumerateWeaponBanks())
+                bank.Projectile.DamageFactors = new ProjectileDamageFactors { Subsystem = 0 };
+            CapitalShip target = CreatePassiveTarget("target", 1000);
+            target.MaxShieldStrength = shields;
+            target.SublightEngine = new SublightEngine();
+            target.Components.Hardpoints.Add(new Hardpoint());
+
+            SpaceCombatResult result = ResolveSingleStep(
+                CreateConfig(),
+                new[] { attacker },
+                Array.Empty<Starfighter>(),
+                new[] { target },
+                Array.Empty<Starfighter>(),
+                random: new FixedCombatRNG(roll)
+            );
+
+            if (shields == 0)
+                Assert.AreEqual(
+                    990,
+                    result.ShipDamage.Single(item => item.Ship == target).HullAfter
+                );
+            Assert.IsFalse(result.ShipDamage.Any(item => item.ComponentDamage is { Length: > 0 }));
+        }
+
+        [Test]
+        public void Resolve_HyperdriveHit_DamagesPrimaryBeforeBackup()
+        {
+            CapitalShip attacker = CreateShip("attacker", 100, 10);
+            CapitalShip target = CreatePassiveTarget("target", 1000);
+            var primary = new Hyperdrive
+            {
+                ComponentID = "primary",
+                Rating = 80,
+                Health = 20,
+            };
+            var backup = new Hyperdrive
+            {
+                ComponentID = "backup",
+                Rating = 140,
+                Health = 20,
+            };
+            target.Hyperdrives = new[] { primary, backup };
+
+            SpaceCombatResult result = ResolveSingleStep(
+                CreateConfig(),
+                new[] { attacker },
+                Array.Empty<Starfighter>(),
+                new[] { target },
+                Array.Empty<Starfighter>(),
+                random: new FixedCombatRNG(99)
+            );
+
+            ShipDamageResult damage = result.ShipDamage.Single(item => item.Ship == target);
+            Assert.AreEqual(990, damage.HullAfter);
+            ComponentDamageResult change = damage.ComponentDamage.Single();
+            Assert.AreEqual(primary.ComponentID, change.ComponentID);
+            Assert.AreEqual(10, change.CurrentHealth);
+            Assert.IsNull(primary.CurrentHealth);
+            Assert.IsNull(backup.CurrentHealth);
+        }
+
+        [Test]
+        public void Resolve_ShieldGeneratorDamageWithFullHull_MarksReportUnitDamaged()
+        {
+            CapitalShip attacker = CreateShip("attacker", 100, 100);
+            attacker.WeaponRecharge = 20;
+            CapitalShip target = CreatePassiveTarget("target", 1000);
+            target.MaxShieldStrength = 100;
+
+            SpaceCombatResult result = ResolveSingleStep(
+                CreateConfig(),
+                new[] { attacker },
+                Array.Empty<Starfighter>(),
+                new[] { target },
+                Array.Empty<Starfighter>(),
+                random: new FixedCombatRNG(0)
+            );
+
+            ShipDamageResult damage = result.ShipDamage.Single(item => item.Ship == target);
+            Assert.AreEqual(damage.HullBefore, damage.HullAfter);
+            Assert.IsNotEmpty(damage.ComponentDamage);
+            CombatReport report = CombatReport.Capture(result, null, null, null);
+            Assert.IsTrue(report.DefendingUnits.Single().Damaged);
+        }
+
+        [TestCase(10, 100)]
+        [TestCase(11, 99)]
+        public void Resolve_DestroyedShieldGenerator_StartsWithAuthoredCapacity(
+            int attackDamage,
+            int hullAfter
+        )
+        {
+            CapitalShip attacker = CreateShip("attacker", 100, attackDamage);
+            CapitalShip target = CreatePassiveTarget("target", 100);
+            target.MaxShieldStrength = 10;
+            target.ShieldRechargeRate = 20;
+            target.ShieldGenerator.CurrentHealth = 0;
+
+            SpaceCombatResult result = ResolveSingleStep(
+                CreateConfig(),
+                new[] { attacker },
+                Array.Empty<Starfighter>(),
+                new[] { target },
+                Array.Empty<Starfighter>()
+            );
+
+            Assert.AreEqual(hullAfter, GetShipOutcome(result, target).HullAfter);
+            Assert.AreEqual(0, target.ShieldGenerator.CurrentHealth);
+        }
+
+        [Test]
+        public void Resolve_BrokenHardpoint_CountsTowardsCarriedWeaponDamage()
+        {
+            CapitalShip attacker = CreateShip("attacker", 100, 20);
+            attacker.SetPrimaryWeaponStrength(
+                HardpointWeaponType.Turbolaser,
+                TacticalWeaponArc.Port,
+                20
+            );
+            attacker.Components.Hardpoints.RemoveAll(mount =>
+                mount.BatteryArc is not (TacticalWeaponArc.Forward or TacticalWeaponArc.Port)
+            );
+            attacker.GetHardpoints()[0].CurrentHealth = 0;
+            CapitalShip target = CreatePassiveTarget("target", 100);
+
+            SpaceCombatResult result = ResolveSingleStep(
+                CreateConfig(),
+                new[] { attacker },
+                Array.Empty<Starfighter>(),
+                new[] { target },
+                Array.Empty<Starfighter>()
+            );
+
+            Assert.AreEqual(90, GetShipOutcome(result, target).HullAfter);
         }
 
         [TestCase(false, 0, false)]

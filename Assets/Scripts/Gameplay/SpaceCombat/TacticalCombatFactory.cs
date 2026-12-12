@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Numerics;
-using Rebellion.Content;
 using Rebellion.Game;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Galaxy;
@@ -221,9 +220,10 @@ namespace Rebellion.Gameplay
         /// <summary>
         /// Rebuilds tactical execution around the saved participant objects and pending work.
         /// </summary>
+        /// <param name="roster">The campaign roster resolved from the saved identities.</param>
         /// <param name="battle">The saved encounter.</param>
         /// <returns>The encounter ready to present in its paused state.</returns>
-        internal TacticalCombatSession Resume(ActiveBattle battle)
+        internal TacticalCombatSession Resume(EncounterRoster roster, ActiveBattle battle)
         {
             ActiveBattle.ResumeState state = battle.Resume;
             Dictionary<string, CombatUnit> byID = battle.Combatants.ToDictionary(
@@ -236,8 +236,16 @@ namespace Rebellion.Gameplay
             return new TacticalCombatSession(
                 battle,
                 Array.Empty<TacticalCombatGroup>(),
-                TacticalCombatSide.RestoreState(state.Sides[(int)CombatSide.Attacker], GetUnit),
-                TacticalCombatSide.RestoreState(state.Sides[(int)CombatSide.Defender], GetUnit),
+                TacticalCombatSide.RestoreState(
+                    state.Sides[(int)CombatSide.Attacker],
+                    roster.Attacker.FactionIndex,
+                    GetUnit
+                ),
+                TacticalCombatSide.RestoreState(
+                    state.Sides[(int)CombatSide.Defender],
+                    roster.Defender.FactionIndex,
+                    GetUnit
+                ),
                 state.PlayerSide,
                 state.BattleDepth,
                 random,
@@ -405,10 +413,6 @@ namespace Rebellion.Gameplay
                         ship.GetChildren<Officer>().Count
                         + ship.GetChildren<Regiment>().Count
                         + ship.GetChildren<SpecialForces>().Count;
-                    unit.FighterCapacity =
-                        ship.GetExcessStarfighterCapacity()
-                        + ship.GetChildren<Starfighter>()
-                            .Count(SpaceCombatQueries.IsActiveStarfighter);
                 }
                 TacticalCombatDeployment.InitializeUnit(unit, participant.Side, participant.Index);
                 rosters[(int)participant.Side].Add(unit);
@@ -642,7 +646,14 @@ namespace Rebellion.Gameplay
                     if (bestStrength > 0 && ship.WeaponRecharge > 0)
                     {
                         int baseScore = ship.WeaponRecharge * bestScore / bestStrength;
-                        int damage = ship.WeaponRecharge * (ship.SystemDamage?.Weapons ?? 0) / 4;
+                        var components = new SpaceCombatComponentDamage(
+                            ship.Components,
+                            detached: false
+                        );
+                        int damage =
+                            ship.WeaponRecharge
+                            * components.GetLevel(TacticalShipSystem.Weapons)
+                            / 4;
                         total = unchecked(
                             total + baseScore * (ship.WeaponRecharge - damage) / ship.WeaponRecharge
                         );

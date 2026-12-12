@@ -33,6 +33,7 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
         this.view = view ?? throw new ArgumentNullException(nameof(view));
         view.DuplicateRequested += DuplicateRecord;
         view.AddUnitRequested += AddUnit;
+        view.ShipEquipmentChangeRequested += ChangeShipEquipment;
         view.AddTraitRequested += AddTrait;
         view.AddEventRequested += AddEvent;
         view.AddFactionRequested += AddFaction;
@@ -54,7 +55,6 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
         view.CollectionAddRequested += AddCollectionEntry;
         view.HardpointAddRequested += AddHardpoint;
         view.HardpointRemoveRequested += RemoveHardpoint;
-        view.HardpointGroupSubmitted += SetHardpointGroup;
         view.HardpointMoved += MoveHardpoint;
         view.HardpointArcSubmitted += SetHardpointFiringArc;
         view.CollectionRemoveRequested += RemoveCollectionEntry;
@@ -72,14 +72,19 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
     /// </summary>
     /// <param name="project">The working content.</param>
     /// <param name="contentAssets">The assets whose lifetime is owned by the application.</param>
-    public void RenderProject(ContentPackEditorProject project, ContentAssets contentAssets)
+    /// <param name="selectFirstEvent">Whether to open the project's first event.</param>
+    public void RenderProject(
+        ContentPackEditorProject project,
+        ContentAssets contentAssets,
+        bool selectFirstEvent = false
+    )
     {
         ContentPackEditorProject previousProject = session.Project;
         ContentPackEditorSelection previousSelection = session.Selection;
         session.Open(project);
         try
         {
-            view.RenderProject(project, contentAssets);
+            view.RenderProject(project, contentAssets, selectFirstEvent);
         }
         catch
         {
@@ -243,16 +248,14 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
     /// Adds a mount through project history before the form selects it.
     /// </summary>
     /// <param name="record">The ship being edited.</param>
-    /// <param name="group">The destination group, when selected.</param>
     /// <param name="facing">The mount's ship-relative bearing.</param>
     /// <param name="position">The selected position on the hull, when available.</param>
     /// <returns>The installed mount.</returns>
     private XElement AddHardpoint(
         ContentPackEditorRecord record,
-        XElement group,
         float facing,
         System.Numerics.Vector3? position
-    ) => Project.AddHardpoint(record, group, facing, position);
+    ) => Project.AddHardpoint(record, facing, position);
 
     /// <summary>
     /// Removes a mount through project history.
@@ -261,20 +264,6 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
     /// <param name="mount">The mount to remove.</param>
     private void RemoveHardpoint(ContentPackEditorRecord record, XElement mount) =>
         Project.RemoveHardpoint(record, mount);
-
-    /// <summary>
-    /// Changes a mount's firing group through project history.
-    /// </summary>
-    /// <param name="record">The ship being edited.</param>
-    /// <param name="mount">The mount being edited.</param>
-    /// <param name="group">The destination group, when selected.</param>
-    /// <param name="createGroup">Whether the mount needs a new group.</param>
-    private void SetHardpointGroup(
-        ContentPackEditorRecord record,
-        XElement mount,
-        XElement group,
-        bool createGroup
-    ) => Project.SetHardpointGroup(record, mount, group, createGroup);
 
     /// <summary>
     /// Commits the authored hardpoint position through project history.
@@ -345,10 +334,24 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
     /// <param name="issue">The failure and its authoring location.</param>
     private void ShowValidationIssue(ContentEditorValidationIssue issue)
     {
+        if (issue.DocumentAddress == null)
+        {
+            view.RequestDiagnostics();
+            return;
+        }
         ContentPackEditorCatalog catalog = Project
             ?.GetCatalogs()
             .FirstOrDefault(item => item.Document.Address == issue.DocumentAddress);
         ContentPackEditorField source = issue.Field;
+        if (issue.EventRecordKey != null)
+        {
+            ContentPackEditorRecord eventRecord = catalog?.Records.FirstOrDefault(record =>
+                record.Key == issue.EventRecordKey
+            );
+            if (eventRecord != null)
+                view.ShowUnconnectedEvent(eventRecord);
+            return;
+        }
         if (catalog != null && source == null)
         {
             view.ShowValidationDocument(catalog, issue.Section);
@@ -356,14 +359,16 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
         }
         ContentPackEditorRecord record = catalog
             ?.Records.SelectMany(record => new[] { record }.Concat(record.Planets))
-            .FirstOrDefault(record => record.Key == source.Record.Key);
+            .FirstOrDefault(record => source != null && record.Key == source.Record.Key);
         ContentPackEditorField field =
             record == null ? null : ResolveValidationField(record, source);
         if (field == null)
         {
             view.RenderStatus(
                 "That content changed after validation. Validate the pack again.",
-                true
+                true,
+                view.RequestPackValidation,
+                "Validate again"
             );
             return;
         }
@@ -464,8 +469,18 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
     /// <param name="scope">The block being edited.</param>
     /// <param name="text">The replacement XML.</param>
     /// <param name="scopeIndex">The visible scope to retain.</param>
-    private void ApplyXml(ContentEditorXmlScope scope, string text, int scopeIndex) =>
-        view.ShowAppliedXml(Project.SetXml(scope, text), scopeIndex, scope.IsAuthoredDocument);
+    private void ApplyXml(ContentEditorXmlScope scope, string text, int scopeIndex)
+    {
+        ContentPackEditorRecord updated =
+            scope?.Record.Kind == "GameEvent"
+                ? Project.SetEventXml(
+                    scope.Record,
+                    text,
+                    replacement => view.StoreAppliedEventLayout(scope.Record, replacement)
+                )
+                : Project.SetXml(scope, text);
+        view.ShowAppliedXml(updated, scopeIndex, scope.IsAuthoredDocument);
+    }
 
     /// <summary>
     /// Creates an independent copy through the project identity and history rules.
@@ -481,6 +496,18 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
     /// <param name="factionInstanceID">The requested faction, or null for an unassigned unit.</param>
     private void AddUnit(ContentPackEditorCatalog catalog, string factionInstanceID) =>
         RevealCreatedRecord(Project.AddUnit(catalog, factionInstanceID));
+
+    /// <summary>
+    /// Changes equipment and rebinds the existing ship form.
+    /// </summary>
+    /// <param name="ship">The ship being edited.</param>
+    /// <param name="kind">The component selected from the equipment menu.</param>
+    /// <param name="install">Whether to install or remove the component.</param>
+    private void ChangeShipEquipment(ContentPackEditorRecord ship, string kind, bool install)
+    {
+        Project.ChangeShipEquipment(ship, kind, install);
+        view.RenderProject(Project, assets);
+    }
 
     /// <summary>
     /// Creates a new trait without using another definition as a template.
@@ -644,6 +671,7 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
     {
         view.DuplicateRequested -= DuplicateRecord;
         view.AddUnitRequested -= AddUnit;
+        view.ShipEquipmentChangeRequested -= ChangeShipEquipment;
         view.AddTraitRequested -= AddTrait;
         view.AddEventRequested -= AddEvent;
         view.AddFactionRequested -= AddFaction;
@@ -665,7 +693,6 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
         view.CollectionAddRequested -= AddCollectionEntry;
         view.HardpointAddRequested -= AddHardpoint;
         view.HardpointRemoveRequested -= RemoveHardpoint;
-        view.HardpointGroupSubmitted -= SetHardpointGroup;
         view.HardpointMoved -= MoveHardpoint;
         view.HardpointArcSubmitted -= SetHardpointFiringArc;
         view.CollectionRemoveRequested -= RemoveCollectionEntry;

@@ -240,12 +240,7 @@ namespace Rebellion.Tactical
             foreach (CombatUnit.WeaponTimer timer in unit.GetWeaponTimers())
                 if (
                     timer.Arc == selected.Value
-                    && TacticalCombatShot.ResolveMountedWeapon(
-                        unit,
-                        timer.Arc,
-                        timer.HardpointIndex
-                    )
-                        is { Range: > 0 } weapon
+                    && timer.Bank is { Range: > 0 } weapon
                     && double.IsFinite(weapon.Range)
                 )
                 {

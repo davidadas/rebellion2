@@ -17,7 +17,7 @@ public sealed partial class ContentEditorFormView
     private XElement firingArcMount;
     private bool refreshHardpointPreview;
 
-    internal (int Index, ContentEditorModelPreview.ViewState? View) HardpointSelection =>
+    internal (int Index, ContentEditorShipModelPreview.ViewState? View) HardpointSelection =>
         (
             selectedRecord?.GetShipHardpoints().ToList().IndexOf(selectedHardpoint) ?? -1,
             hardpointViewToRestore ?? modelPreview?.CurrentView
@@ -89,7 +89,7 @@ public sealed partial class ContentEditorFormView
     }
 
     /// <summary>
-    /// Edits installed mounts by their actual firing battery or independent firing mode.
+    /// Edits installed hardpoints and their firing settings.
     /// </summary>
     /// <param name="resetScroll">Whether to reset the settings scroll position.</param>
     private void RenderHardpoints(bool resetScroll)
@@ -100,7 +100,7 @@ public sealed partial class ContentEditorFormView
             selection = 0;
         selectedHardpoint = selection < 0 ? null : mounts[selection].Element;
         Hardpoint selectedMount = selection < 0 ? null : mounts[selection].Component;
-        WeaponData selectedBank = selectedMount?.Banks?.FirstOrDefault();
+        WeaponBank selectedBank = selectedMount?.Banks?.FirstOrDefault();
 
         (RectInt modelBounds, Vector2 settingsInset) = MeasureHardpointViewer();
         bool docked = settingsInset != Vector2.zero;
@@ -132,9 +132,6 @@ public sealed partial class ContentEditorFormView
         float width = fieldScroll.ScrollArea.ViewportWidth;
 
         ContentPackEditorRecord record = selectedRecord;
-        XElement[] groups =
-            record.ShipHardpointLayout?.Elements("HardpointGroup").ToArray()
-            ?? Array.Empty<XElement>();
         int cardIndex = 0;
         int titleTop = docked ? 6 : viewerBottom + 8;
         int controlsTop = BeginInspectorCard(ref cardIndex, "HardpointSelection", titleTop, width);
@@ -191,39 +188,6 @@ public sealed partial class ContentEditorFormView
         );
         int pickerBottom = controlsTop + 78;
         XElement arcMount = selectedHardpoint;
-        if (arcMount != null)
-        {
-            int selectedGroup = Array.IndexOf(groups, arcMount.Parent) + 1;
-            string[] groupOptions = new[] { "Independent" }
-                .Concat(groups.Select((_, index) => $"Group {index + 1}"))
-                .Append("New firing group")
-                .ToArray();
-            CollectionEditorView groupView = PlaceCollectionEditor(
-                1,
-                pickerBottom,
-                pickerWidth,
-                "Firing group",
-                groupOptions,
-                selectedGroup,
-                left: pickerLeft,
-                compact: true
-            );
-            groupView.Selected += index =>
-            {
-                if (!Commit())
-                    return;
-                bool newGroup = index == groupOptions.Length - 1;
-                HardpointGroupSubmitted?.Invoke(
-                    record,
-                    arcMount,
-                    groups.ElementAtOrDefault(index - 1),
-                    newGroup
-                );
-                Refresh();
-                PresentationChanged?.Invoke();
-            };
-            pickerBottom += 42;
-        }
         int top = CompleteInspectorCard(titleTop, pickerBottom);
         if (arcMount != null && selectedBank is { WeaponType: not HardpointWeaponType.None })
         {
@@ -287,13 +251,8 @@ public sealed partial class ContentEditorFormView
         {
             if (record != selectedRecord)
                 return;
-            XElement group =
-                selectedHardpoint?.Parent is { } parent && parent.Name == "HardpointGroup"
-                    ? parent
-                    : null;
             selectedHardpoint = HardpointAddRequested?.Invoke(
                 record,
-                group,
                 selectedMount?.FacingDegrees ?? 0,
                 position
             );
@@ -317,7 +276,7 @@ public sealed partial class ContentEditorFormView
     /// </summary>
     /// <param name="selection">The mount index and preview view to restore.</param>
     internal void RestoreHardpointSelection(
-        (int Index, ContentEditorModelPreview.ViewState? View) selection
+        (int Index, ContentEditorShipModelPreview.ViewState? View) selection
     )
     {
         if (selectedRecord == null)

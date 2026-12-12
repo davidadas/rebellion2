@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Rebellion.Game.Combat;
+using Rebellion.Game.ShipComponents;
+using Rebellion.Game.Units;
 using Rebellion.Util.Random;
 
 namespace Rebellion.Tactical
@@ -12,20 +14,17 @@ namespace Rebellion.Tactical
     /// </summary>
     public sealed class TacticalCombatCarrier
     {
-        private readonly List<CombatUnit> _launchQueue = new();
-        private readonly List<CombatUnit> _recovered = new();
-        private readonly Dictionary<CombatUnit, Recovery> _approaching = new();
-        private int _occupied;
-        private int _reserved;
-        private float _nextLaunch;
+        private readonly Bay[] _bays;
 
         public CombatUnit Unit { get; }
-        public int Occupied => _occupied;
-        public int Reserved => _reserved;
+        public int Occupied => _bays.Sum(bay => bay.Occupied);
+        public int Reserved => _bays.Sum(bay => bay.Reserved);
         public bool IsFullAndLaunched =>
-            _reserved == Unit.FighterCapacity && _launchQueue.Count == 0;
-        public IReadOnlyList<CombatUnit> Docked { get; }
-        public IReadOnlyList<CombatUnit> Recovered { get; }
+            _bays.All(bay => !bay.HasSpace && bay.LaunchQueue.Count == 0);
+        public IReadOnlyList<CombatUnit> Docked =>
+            _bays.SelectMany(bay => bay.LaunchQueue).ToArray();
+        public IReadOnlyList<CombatUnit> Recovered =>
+            _bays.SelectMany(bay => bay.Recovered).ToArray();
         public Vector3 HangarPosition =>
             Unit.IsBattleStation
                 ? Unit.Position
@@ -43,10 +42,12 @@ namespace Rebellion.Tactical
         public TacticalCombatCarrier(CombatUnit unit)
         {
             Unit = unit ?? throw new ArgumentNullException(nameof(unit));
-            Docked = _launchQueue.AsReadOnly();
-            Recovered = _recovered.AsReadOnly();
-            if (unit.IsFighter)
+            if (unit.Unit is not CapitalShip ship)
                 throw new ArgumentException("A carrier must be a capital ship.", nameof(unit));
+            _bays = ship
+                .Components.Items.OfType<StarfighterBay>()
+                .Select(bay => new Bay(bay))
+                .ToArray();
         }
 
         /// <summary>
@@ -58,15 +59,15 @@ namespace Rebellion.Tactical
         /// <returns>Whether the carrier has capacity for the squadron.</returns>
         public bool AddDocked(CombatUnit fighter, float systemTime, IRandomNumberProvider random)
         {
-            if (_reserved >= Unit.FighterCapacity)
+            Bay bay = Array.Find(_bays, candidate => candidate.HasSpace);
+            if (bay == null)
                 return false;
-            _launchQueue.Add(fighter);
-            _occupied++;
-            _reserved++;
+
+            bay.LaunchQueue.Add(fighter);
             fighter.CarrierID = Unit.InstanceID;
             fighter.Status = CombatUnitStatus.Docked;
-            if (_nextLaunch == 0 || float.IsNaN(_nextLaunch))
-                _nextLaunch = (float)(5d + random.NextInt(0, 9) + systemTime);
+            if (bay.NextLaunch == 0 || float.IsNaN(bay.NextLaunch))
+                ScheduleLaunch(bay, systemTime, random);
             return true;
         }
 
@@ -77,18 +78,30 @@ namespace Rebellion.Tactical
         /// <param name="random">The battle's launch-timing stream.</param>
         public void Advance(float systemTime, IRandomNumberProvider random)
         {
-            if (_launchQueue.Count == 0 || !IsAvailable)
+            if (!IsAvailable)
                 return;
-            if (_nextLaunch == 0 || float.IsNaN(_nextLaunch))
+
+            foreach (Bay bay in _bays)
             {
-                _nextLaunch = (float)(5d + random.NextInt(0, 9) + systemTime);
-                return;
+                if (bay.LaunchQueue.Count == 0 || !bay.Definition.IsOperational)
+                    continue;
+                if (bay.NextLaunch == 0 || float.IsNaN(bay.NextLaunch))
+                {
+                    ScheduleLaunch(bay, systemTime, random);
+                    continue;
+                }
+                if (systemTime < bay.NextLaunch)
+                    continue;
+                LaunchRequested?.Invoke(this, bay.LaunchQueue[0]);
+                if (bay.Occupied > 0)
+                    ScheduleLaunch(bay, systemTime, random);
             }
-            if (systemTime < _nextLaunch)
-                return;
-            LaunchRequested?.Invoke(this, _launchQueue[0]);
-            if (_occupied > 0)
-                _nextLaunch = (float)(5d + random.NextInt(0, 9) + systemTime);
+        }
+
+        private static void ScheduleLaunch(Bay bay, float systemTime, IRandomNumberProvider random)
+        {
+            double delay = bay.Definition.LaunchDelaySeconds ?? (5d + random.NextInt(0, 9));
+            bay.NextLaunch = (float)(systemTime + delay);
         }
 
         /// <summary>
@@ -98,13 +111,26 @@ namespace Rebellion.Tactical
         /// <returns>Whether the launch changed the squadron to active.</returns>
         public bool Launch(CombatUnit fighter)
         {
-            if (!IsAvailable || !_launchQueue.Remove(fighter))
+            if (!IsAvailable)
                 return false;
-            _occupied--;
-            _reserved--;
-            fighter.Position = HangarPosition;
+            Bay bay = Array.Find(_bays, candidate => candidate.LaunchQueue.Contains(fighter));
+            if (bay == null || !bay.Definition.IsOperational)
+                return false;
+
+            bay.LaunchQueue.Remove(fighter);
+            fighter.Position = GetBayPosition(bay);
             fighter.Status = CombatUnitStatus.Active;
             return true;
+        }
+
+        private Vector3 GetBayPosition(Bay bay)
+        {
+            if (bay.Definition.Position is not { } offset)
+                return HangarPosition;
+            Vector3 forward = new(Unit.Heading.X, 0, Unit.Heading.Z);
+            forward = forward.LengthSquared() > 0 ? Vector3.Normalize(forward) : Vector3.UnitZ;
+            Vector3 right = new(forward.Z, 0, -forward.X);
+            return Unit.Position + offset.X * right + offset.Y * Vector3.UnitY + offset.Z * forward;
         }
 
         /// <summary>
@@ -114,14 +140,19 @@ namespace Rebellion.Tactical
         /// <returns>The recovery holding the berth, or null when no berth is available.</returns>
         internal Recovery ReserveRecovery(CombatUnit fighter)
         {
-            if (!IsAvailable || _reserved >= Unit.FighterCapacity)
+            if (!IsAvailable)
                 return null;
-            _reserved++;
-            if (!_approaching.TryGetValue(fighter, out Recovery recovery))
-            {
-                recovery = new Recovery(this, fighter);
-                _approaching.Add(fighter, recovery);
-            }
+
+            foreach (Bay candidate in _bays)
+                if (candidate.Approaching.TryGetValue(fighter, out Recovery existing))
+                    return existing;
+
+            Bay bay = Array.Find(_bays, candidate => candidate.HasSpace);
+            if (bay == null)
+                return null;
+
+            Recovery recovery = new(this, bay, fighter);
+            bay.Approaching.Add(fighter, recovery);
             return recovery;
         }
 
@@ -132,10 +163,14 @@ namespace Rebellion.Tactical
         /// <returns>Whether the recovery was applied.</returns>
         public bool Recover(CombatUnit fighter)
         {
-            if (!IsAvailable || !_approaching.Remove(fighter))
+            if (!IsAvailable)
                 return false;
-            _recovered.Add(fighter);
-            _occupied++;
+            Bay bay = Array.Find(_bays, candidate => candidate.Approaching.ContainsKey(fighter));
+            if (bay == null || !bay.Definition.IsOperational)
+                return false;
+
+            bay.Approaching.Remove(fighter);
+            bay.Recovered.Add(fighter);
             fighter.Status = CombatUnitStatus.Recovered;
             return true;
         }
@@ -146,12 +181,11 @@ namespace Rebellion.Tactical
         /// <param name="fighter">The departing squadron.</param>
         public void Detach(CombatUnit fighter)
         {
-            if (_approaching.Remove(fighter))
-                _reserved--;
-            if (_launchQueue.Remove(fighter) || _recovered.Remove(fighter))
+            foreach (Bay bay in _bays)
             {
-                _occupied--;
-                _reserved--;
+                bay.Approaching.Remove(fighter);
+                bay.LaunchQueue.Remove(fighter);
+                bay.Recovered.Remove(fighter);
             }
         }
 
@@ -162,13 +196,23 @@ namespace Rebellion.Tactical
         /// <returns>Whether this carrier accepted the squadron.</returns>
         public bool AttachSurvivor(CombatUnit fighter)
         {
-            if (_occupied >= Unit.FighterCapacity)
+            Bay bay =
+                Array.Find(
+                    _bays,
+                    candidate =>
+                        candidate.LaunchQueue.Contains(fighter)
+                        || candidate.Recovered.Contains(fighter)
+                        || candidate.Approaching.ContainsKey(fighter)
+                ) ?? Array.Find(_bays, candidate => candidate.HasSpace);
+            if (bay == null)
                 return false;
-            _occupied++;
+
+            bay.Approaching.Remove(fighter);
+            bay.LaunchQueue.Remove(fighter);
+            if (!bay.Recovered.Contains(fighter))
+                bay.Recovered.Add(fighter);
             fighter.CarrierID = Unit.InstanceID;
             fighter.Status = CombatUnitStatus.Docked;
-            if (!_recovered.Contains(fighter))
-                _recovered.Add(fighter);
             return true;
         }
 
@@ -177,11 +221,12 @@ namespace Rebellion.Tactical
         /// </summary>
         public void Clear()
         {
-            _launchQueue.Clear();
-            _recovered.Clear();
-            _approaching.Clear();
-            _occupied = 0;
-            _reserved = 0;
+            foreach (Bay bay in _bays)
+            {
+                bay.LaunchQueue.Clear();
+                bay.Recovered.Clear();
+                bay.Approaching.Clear();
+            }
         }
 
         /// <summary>
@@ -192,17 +237,21 @@ namespace Rebellion.Tactical
             new()
             {
                 UnitID = Unit.InstanceID,
-                Occupied = _occupied,
-                Reserved = _reserved,
-                NextLaunch = _nextLaunch,
-                LaunchQueue = _launchQueue.ConvertAll(unit => unit.InstanceID),
-                Recovered = _recovered.ConvertAll(unit => unit.InstanceID),
-                Recoveries = _approaching
-                    .Select(pair => new ActiveBattle.RecoveryState
+                Bays = _bays
+                    .Select(bay => new ActiveBattle.BayState
                     {
-                        FighterID = pair.Key.InstanceID,
-                        Phase = pair.Value.Phase,
-                        HoldsReservation = true,
+                        ComponentID = bay.Definition.ComponentID,
+                        NextLaunch = bay.NextLaunch,
+                        LaunchQueue = bay.LaunchQueue.ConvertAll(unit => unit.InstanceID),
+                        Recovered = bay.Recovered.ConvertAll(unit => unit.InstanceID),
+                        Recoveries = bay
+                            .Approaching.Select(pair => new ActiveBattle.RecoveryState
+                            {
+                                FighterID = pair.Key.InstanceID,
+                                Phase = pair.Value.Phase,
+                                HoldsReservation = true,
+                            })
+                            .ToList(),
                     })
                     .ToList(),
             };
@@ -219,38 +268,69 @@ namespace Rebellion.Tactical
             Dictionary<CombatUnit, Recovery> recoveries
         )
         {
-            _occupied = state.Occupied;
-            _reserved = state.Reserved;
-            _nextLaunch = state.NextLaunch;
-            _launchQueue.AddRange(state.LaunchQueue.Select(getUnit));
-            _recovered.AddRange(state.Recovered.Select(getUnit));
-            foreach (ActiveBattle.RecoveryState assignment in state.Recoveries)
+            foreach (ActiveBattle.BayState savedBay in state.Bays)
             {
-                CombatUnit fighter = getUnit(assignment.FighterID);
-                Recovery recovery = new(this, fighter) { Phase = assignment.Phase };
-                if (assignment.HoldsReservation)
-                    _approaching.Add(fighter, recovery);
-                recoveries.Add(fighter, recovery);
+                Bay bay = Array.Find(
+                    _bays,
+                    item => item.Definition.ComponentID == savedBay.ComponentID
+                );
+                if (bay == null)
+                    throw new System.IO.InvalidDataException(
+                        $"Unknown bay '{savedBay.ComponentID}' on carrier '{Unit.InstanceID}'."
+                    );
+
+                bay.NextLaunch = savedBay.NextLaunch;
+                bay.LaunchQueue.AddRange(savedBay.LaunchQueue.Select(getUnit));
+                bay.Recovered.AddRange(savedBay.Recovered.Select(getUnit));
+                foreach (ActiveBattle.RecoveryState assignment in savedBay.Recoveries)
+                {
+                    CombatUnit fighter = getUnit(assignment.FighterID);
+                    Recovery recovery = new(this, bay, fighter) { Phase = assignment.Phase };
+                    if (assignment.HoldsReservation)
+                        bay.Approaching.Add(fighter, recovery);
+                    recoveries.Add(fighter, recovery);
+                }
             }
+        }
+
+        /// <summary>
+        /// Holds a single installed bay's independent queue and available berths.
+        /// </summary>
+        internal sealed class Bay
+        {
+            internal StarfighterBay Definition { get; }
+            internal List<CombatUnit> LaunchQueue { get; } = new();
+            internal List<CombatUnit> Recovered { get; } = new();
+            internal Dictionary<CombatUnit, Recovery> Approaching { get; } = new();
+            internal float NextLaunch { get; set; }
+            internal int Occupied => LaunchQueue.Count + Recovered.Count;
+            internal int Reserved => Occupied + Approaching.Count;
+            internal bool HasSpace => Definition.IsOperational && Reserved < Definition.Capacity;
+
+            internal Bay(StarfighterBay definition) => Definition = definition;
         }
 
         internal sealed class Recovery
         {
             private readonly CombatUnit _fighter;
+            private readonly Bay _bay;
 
             internal ActiveBattle.RecoveryPhase Phase { get; set; }
 
             public TacticalCombatCarrier Carrier { get; }
+            internal string BayID => _bay.Definition.ComponentID;
             public bool IsAssigned => Phase != ActiveBattle.RecoveryPhase.Reserved;
 
             /// <summary>
             /// Records the fighter and carrier associated with one reserved berth.
             /// </summary>
             /// <param name="carrier">The carrier reserving a recovery berth.</param>
+            /// <param name="bay">The installed bay supplying the berth.</param>
             /// <param name="fighter">The fighter squadron associated with the berth.</param>
-            internal Recovery(TacticalCombatCarrier carrier, CombatUnit fighter)
+            internal Recovery(TacticalCombatCarrier carrier, Bay bay, CombatUnit fighter)
             {
                 Carrier = carrier;
+                _bay = bay;
                 _fighter = fighter;
             }
 
@@ -274,7 +354,7 @@ namespace Rebellion.Tactical
 
                 float distance = TacticalCombatGeometry.GetRecoveryDistance(
                     _fighter.Position,
-                    Carrier.HangarPosition
+                    Carrier.GetBayPosition(_bay)
                 );
                 // The original also admits a landing when the distance is NaN.
                 if (distance >= 2)

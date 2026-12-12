@@ -52,10 +52,35 @@ public static class ContentPackLoader
     /// Discovers valid content-pack definitions beneath an external content root.
     /// </summary>
     /// <param name="contentRootPath">The external content root to inspect.</param>
+    /// <param name="includeInstalledReleases">Whether registered archived releases are included.</param>
     /// <returns>The discovered pack definitions in stable directory order.</returns>
-    public static IReadOnlyList<ContentPackDefinition> DiscoverPacks(string contentRootPath)
+    public static IReadOnlyList<ContentPackDefinition> DiscoverPacks(
+        string contentRootPath,
+        bool includeInstalledReleases = false
+    ) =>
+        DiscoverPackReleases(contentRootPath, includeInstalledReleases: includeInstalledReleases)
+            .GroupBy(pack => pack.ID, StringComparer.Ordinal)
+            .Select(group =>
+                group
+                    .OrderByDescending(pack => pack.Version, ContentPackageManifest.VersionComparer)
+                    .First()
+            )
+            .ToArray();
+
+    /// <summary>
+    /// Lists all installed pack releases while retaining their authored identifiers and versions.
+    /// </summary>
+    /// <param name="contentRootPath">The installed content directory.</param>
+    /// <param name="selectedReleases">Exact selected releases to include when retained outside the ordinary inventory.</param>
+    /// <param name="includeInstalledReleases">Whether registered archived releases are included.</param>
+    /// <returns>The readable pack releases in stable directory order.</returns>
+    public static IReadOnlyList<ContentPackDefinition> DiscoverPackReleases(
+        string contentRootPath,
+        IEnumerable<ContentPackDependency> selectedReleases = null,
+        bool includeInstalledReleases = false
+    )
     {
-        return DiscoverInstalledPacks(contentRootPath)
+        return DiscoverInstalledPacks(contentRootPath, selectedReleases, includeInstalledReleases)
             .Where(pack => pack.Definition != null)
             .Select(pack => pack.Definition)
             .ToArray();
@@ -65,9 +90,13 @@ public static class ContentPackLoader
     /// Discovers every installed content-pack directory and preserves per-pack read failures.
     /// </summary>
     /// <param name="contentRootPath">The external content root to inspect.</param>
+    /// <param name="selectedReleases">Exact selected releases to include when retained outside the ordinary inventory.</param>
+    /// <param name="includeInstalledReleases">Whether to include archived releases still recorded as installed.</param>
     /// <returns>The installed packs in stable directory order.</returns>
     internal static IReadOnlyList<InstalledContentPack> DiscoverInstalledPacks(
-        string contentRootPath
+        string contentRootPath,
+        IEnumerable<ContentPackDependency> selectedReleases = null,
+        bool includeInstalledReleases = false
     )
     {
         string packsRoot = Path.Combine(Path.GetFullPath(contentRootPath), _packsDirectoryName);
@@ -84,10 +113,64 @@ public static class ContentPackLoader
                 .OrderBy(path => Path.GetFileName(path), StringComparer.Ordinal)
             : Enumerable.Empty<string>();
 
-        return installedPackRoots
+        InstalledContentPack[] installed = installedPackRoots
             .Concat(authoredPackRoots)
             .Select(DiscoverInstalledPack)
             .Where(pack => pack != null)
+            .ToArray();
+        IEnumerable<ContentPackDependency> requested =
+            selectedReleases ?? Array.Empty<ContentPackDependency>();
+        if (includeInstalledReleases)
+            requested = requested.Concat(
+                ContentInstallationRegistry
+                    .Read(contentRootPath)
+                    .Packages.SelectMany(package => package.Content)
+                    .Where(content => content.IsPack)
+                    .Select(content => new ContentPackDependency
+                    {
+                        ID = content.ID,
+                        Version = content.Version,
+                    })
+            );
+        foreach (var selected in requested)
+        {
+            if (
+                string.IsNullOrEmpty(selected?.ID)
+                || string.IsNullOrEmpty(selected.Version)
+                || installed.Any(pack =>
+                    pack.ID == selected.ID && pack.Definition?.Version == selected.Version
+                )
+            )
+                continue;
+            installed = installed
+                .Concat(
+                    ReadRetainedPack(contentRootPath, selected.ID, selected.Version)
+                        .Select(pack => DiscoverInstalledPack(pack.Root))
+                )
+                .ToArray();
+        }
+        HashSet<string> versioned = installed
+            .Where(pack => pack.Definition != null)
+            .GroupBy(pack => pack.ID, StringComparer.Ordinal)
+            .Where(group =>
+                group
+                    .Select(pack => pack.Definition.Version)
+                    .Distinct(StringComparer.Ordinal)
+                    .Count() > 1
+            )
+            .Select(group => group.Key)
+            .ToHashSet(StringComparer.Ordinal);
+        return installed
+            .Select(pack =>
+                pack.Definition != null && versioned.Contains(pack.ID)
+                    ? new InstalledContentPack(
+                        pack.ID,
+                        pack.DisplayName + " " + pack.Definition.Version,
+                        pack.Definition,
+                        pack.ErrorMessage
+                    )
+                    : pack
+            )
             .ToArray();
     }
 
@@ -100,6 +183,9 @@ public static class ContentPackLoader
     /// <param name="resolver">The discovered resolver when successful.</param>
     /// <param name="errorMessage">The content error when discovery fails.</param>
     /// <param name="preferredModOrder">The pending order for the pack.</param>
+    /// <param name="packVersion">The selected base release, when specified.</param>
+    /// <param name="preferredModVersions">Remembered releases aligned with the preferred order.</param>
+    /// <param name="reportMissingMods">Whether unavailable remembered mods remain selectable inventory issues.</param>
     /// <returns>True when the selected pack and its mods were discovered.</returns>
     internal static bool TryDiscoverModResolver(
         string contentRootPath,
@@ -107,7 +193,10 @@ public static class ContentPackLoader
         IEnumerable<string> disabledModIDs,
         out ContentFileResolver resolver,
         out string errorMessage,
-        IReadOnlyList<string> preferredModOrder = null
+        IReadOnlyList<string> preferredModOrder = null,
+        string packVersion = null,
+        IReadOnlyList<string> preferredModVersions = null,
+        bool reportMissingMods = false
     )
     {
         try
@@ -116,7 +205,10 @@ public static class ContentPackLoader
                 contentRootPath,
                 packID,
                 disabledModIDs,
-                preferredModOrder
+                preferredModOrder,
+                packVersion: packVersion,
+                preferredModVersions: preferredModVersions,
+                reportMissingMods: reportMissingMods
             );
             errorMessage = string.Empty;
             return true;
@@ -156,6 +248,9 @@ public static class ContentPackLoader
     /// <param name="preferredModOrder">The order for the pack, or null to preserve legacy ordering.</param>
     /// <param name="appliedModIDs">The exact enabled set, when reading a saved selection.</param>
     /// <param name="appliedModVersions">The versions recorded for that set.</param>
+    /// <param name="packVersion">The selected pack release, or null for the default installed release.</param>
+    /// <param name="preferredModVersions">Remembered releases aligned with the preferred order.</param>
+    /// <param name="reportMissingMods">Whether unavailable remembered mods remain selectable inventory issues.</param>
     /// <returns>A resolver containing the selected pack's compatible mods.</returns>
     internal static ContentFileResolver DiscoverModResolver(
         string contentRootPath,
@@ -163,10 +258,17 @@ public static class ContentPackLoader
         IEnumerable<string> disabledModIDs,
         IReadOnlyList<string> preferredModOrder = null,
         IReadOnlyList<string> appliedModIDs = null,
-        IReadOnlyList<string> appliedModVersions = null
+        IReadOnlyList<string> appliedModVersions = null,
+        string packVersion = null,
+        IReadOnlyList<string> preferredModVersions = null,
+        bool reportMissingMods = false
     )
     {
-        IReadOnlyList<string> packRoots = ResolvePackRoots(contentRootPath, packID);
+        IReadOnlyList<string> packRoots = ResolvePackRoots(
+            contentRootPath,
+            packID,
+            string.IsNullOrEmpty(packVersion) ? null : packVersion
+        );
         ContentPackDefinition pack = ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(
             Path.Combine(packRoots[0], _packFileName)
         );
@@ -179,7 +281,9 @@ public static class ContentPackLoader
             packRoots.Skip(1),
             preferredModOrder: preferredModOrder,
             appliedModIDs: appliedModIDs,
-            appliedModVersions: appliedModVersions
+            appliedModVersions: appliedModVersions,
+            preferredModVersions: preferredModVersions,
+            reportMissingMods: reportMissingMods
         );
     }
 
@@ -188,24 +292,41 @@ public static class ContentPackLoader
     /// </summary>
     /// <param name="contentRootPath">The installed content directory.</param>
     /// <param name="packID">The game pack the working mod targets.</param>
+    /// <param name="packVersion">The exact base release targeted by the working mod.</param>
     /// <returns>The compatible, unambiguous releases.</returns>
     public static IReadOnlyList<ContentModDefinition> DiscoverCompatibleMods(
         string contentRootPath,
-        string packID
-    ) => DiscoverModResolver(contentRootPath, packID, Array.Empty<string>()).AvailableMods;
+        string packID,
+        string packVersion = null
+    ) =>
+        DiscoverModResolver(
+            contentRootPath,
+            packID,
+            Array.Empty<string>(),
+            packVersion: packVersion
+        ).AvailableMods;
 
     /// <summary>
     /// Creates an unmodified resolver for one installed pack and its inherited pack chain.
     /// </summary>
     /// <param name="contentRootPath">The external content root to inspect.</param>
     /// <param name="packID">The selected content-pack identifier.</param>
+    /// <param name="packVersion">The exact pack release, or null for the default installed release.</param>
     /// <returns>A resolver over the selected pack and its inherited packs.</returns>
-    public static ContentFileResolver CreatePackResolver(string contentRootPath, string packID)
+    public static ContentFileResolver CreatePackResolver(
+        string contentRootPath,
+        string packID,
+        string packVersion = null
+    )
     {
         string absoluteContentRoot = Path.GetFullPath(
             contentRootPath ?? throw new ArgumentNullException(nameof(contentRootPath))
         );
-        IReadOnlyList<string> packRoots = ResolvePackRoots(absoluteContentRoot, packID);
+        IReadOnlyList<string> packRoots = ResolvePackRoots(
+            absoluteContentRoot,
+            packID,
+            string.IsNullOrEmpty(packVersion) ? null : packVersion
+        );
         return new ContentFileResolver(
             absoluteContentRoot,
             packRoots[0],
@@ -228,14 +349,17 @@ public static class ContentPackLoader
     {
         if (definition == null)
             throw new ArgumentNullException(nameof(definition));
+        IReadOnlyList<ContentPackDependency> inheritedPacks = GetInheritedPacks(
+            contentRootPath,
+            definition
+        );
         IReadOnlyList<string> inheritedRoots =
-            string.IsNullOrWhiteSpace(definition.BasePackID)
-            && definition.InheritedPacks is not { Count: > 0 }
+            string.IsNullOrWhiteSpace(definition.BasePackID) && inheritedPacks is not { Count: > 0 }
                 ? Array.Empty<string>()
                 : ResolvePackRoots(
                     contentRootPath,
                     definition.BasePackID,
-                    inheritedPacks: definition.InheritedPacks
+                    inheritedPacks: inheritedPacks
                 );
         foreach (string inheritedRoot in inheritedRoots)
         {
@@ -266,7 +390,11 @@ public static class ContentPackLoader
         ContentModDefinition mod
     )
     {
-        ContentFileResolver baseline = CreatePackResolver(contentRootPath, mod.BasePackID);
+        ContentFileResolver baseline = CreatePackResolver(
+            contentRootPath,
+            mod.BasePackID,
+            mod.BasePackVersion
+        );
         ContentPackDefinition pack = ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(
             Path.Combine(baseline.PackRootPath, _packFileName)
         );
@@ -444,6 +572,7 @@ public static class ContentPackLoader
     /// <param name="getModLoadOrder">Provides the preferred order for the pack actually loaded.</param>
     /// <param name="reportRecovery">Reports why startup had to open a pack without the requested mods.</param>
     /// <param name="getModVersions">Provides the exact applied versions in order, if recorded.</param>
+    /// <param name="getPackVersion">Provides the remembered pack release, when available.</param>
     /// <returns>The loaded active content pack.</returns>
     internal static ContentPack OpenActive(
         string contentRootPath,
@@ -452,7 +581,8 @@ public static class ContentPackLoader
         IEnumerable<string> disabledModIDs = null,
         Func<string, IReadOnlyList<string>> getModLoadOrder = null,
         Action<string> reportRecovery = null,
-        Func<string, IReadOnlyList<string>> getModVersions = null
+        Func<string, IReadOnlyList<string>> getModVersions = null,
+        Func<string, string> getPackVersion = null
     )
     {
         string absoluteContentRoot = Path.GetFullPath(
@@ -487,7 +617,8 @@ public static class ContentPackLoader
                 string.IsNullOrWhiteSpace(scenarioIdOverride),
                 getModLoadOrder?.Invoke(packID),
                 getModVersions?.Invoke(packID),
-                reportRecovery
+                reportRecovery,
+                getPackVersion?.Invoke(packID)
             );
         }
         catch (Exception) when (usingOverride && !string.IsNullOrWhiteSpace(catalog.ActivePackID))
@@ -501,7 +632,8 @@ public static class ContentPackLoader
                 true,
                 getModLoadOrder?.Invoke(catalog.ActivePackID),
                 getModVersions?.Invoke(catalog.ActivePackID),
-                reportRecovery
+                reportRecovery,
+                getPackVersion?.Invoke(catalog.ActivePackID)
             );
         }
     }
@@ -517,6 +649,7 @@ public static class ContentPackLoader
     /// <param name="appliedModIDs">The last applied mod IDs, or null for legacy preferences.</param>
     /// <param name="appliedModVersions">The last applied mod releases, when recorded.</param>
     /// <param name="reportRecovery">The startup recovery callback, when recovery is enabled.</param>
+    /// <param name="packVersion">The remembered pack release, if recorded.</param>
     /// <returns>The requested selection or the clean pack after recovery.</returns>
     private static ContentPack OpenStartupSelection(
         string contentRootPath,
@@ -526,7 +659,8 @@ public static class ContentPackLoader
         bool allowModDefault,
         IReadOnlyList<string> appliedModIDs,
         IReadOnlyList<string> appliedModVersions,
-        Action<string> reportRecovery
+        Action<string> reportRecovery,
+        string packVersion
     )
     {
         try
@@ -538,7 +672,8 @@ public static class ContentPackLoader
                 disabledModIDs,
                 allowModDefault: allowModDefault,
                 preferredModOrder: appliedModIDs,
-                appliedModVersions: appliedModVersions
+                appliedModVersions: appliedModVersions,
+                packVersion: packVersion
             );
             string missing = appliedModIDs
                 ?.Except(selected.FileResolver.Mods.Select(mod => mod.ID), StringComparer.Ordinal)
@@ -555,7 +690,8 @@ public static class ContentPackLoader
                 packID,
                 null,
                 disabledModIDs,
-                preferredModOrder: Array.Empty<string>()
+                preferredModOrder: Array.Empty<string>(),
+                packVersion: packVersion
             );
             reportRecovery(
                 $"Opened {clean.Definition.DisplayName} with mods off. {GetContentErrorMessage(exception)}"
@@ -630,6 +766,7 @@ public static class ContentPackLoader
     /// <param name="preferredModOrder">The player-selected priority of mod IDs.</param>
     /// <param name="requireValidSelection">Whether to reject blocked mods instead of using the applied set.</param>
     /// <param name="appliedModVersions">The recorded releases when opening applied content.</param>
+    /// <param name="packVersion">The selected pack release, if specified.</param>
     /// <returns>The selected content and its effective default scenario.</returns>
     internal static ContentPack OpenDefaultScenario(
         string contentRootPath,
@@ -637,7 +774,8 @@ public static class ContentPackLoader
         IEnumerable<string> disabledModIDs,
         IReadOnlyList<string> preferredModOrder = null,
         bool requireValidSelection = false,
-        IReadOnlyList<string> appliedModVersions = null
+        IReadOnlyList<string> appliedModVersions = null,
+        string packVersion = null
     ) =>
         OpenPack(
             Path.GetFullPath(contentRootPath),
@@ -646,7 +784,8 @@ public static class ContentPackLoader
             disabledModIDs,
             preferredModOrder: preferredModOrder,
             requireValidSelection: requireValidSelection,
-            appliedModVersions: appliedModVersions
+            appliedModVersions: appliedModVersions,
+            packVersion: packVersion
         );
 
     /// <summary>
@@ -662,6 +801,7 @@ public static class ContentPackLoader
     /// <param name="requireValidSelection">Whether every requested mod must be loadable.</param>
     /// <param name="appliedModVersions">The exact releases when opening an applied stack.</param>
     /// <param name="clientMods">The player's local presentation selection when restoring gameplay.</param>
+    /// <param name="packVersion">The selected pack release when opening a new campaign.</param>
     /// <returns>The loaded content pack.</returns>
     private static ContentPack OpenPack(
         string absoluteContentRoot,
@@ -673,13 +813,14 @@ public static class ContentPackLoader
         IReadOnlyList<string> preferredModOrder = null,
         bool requireValidSelection = false,
         IReadOnlyList<string> appliedModVersions = null,
-        IReadOnlyList<ContentModDefinition> clientMods = null
+        IReadOnlyList<ContentModDefinition> clientMods = null,
+        string packVersion = null
     )
     {
         IReadOnlyList<string> packRoots = ResolvePackRoots(
             absoluteContentRoot,
             packID,
-            saved?.PackVersion
+            saved?.PackVersion ?? (string.IsNullOrEmpty(packVersion) ? null : packVersion)
         );
         string packRoot = packRoots[0];
         ContentPackDefinition pack = ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(
@@ -701,7 +842,9 @@ public static class ContentPackLoader
             packRoots.Skip(1),
             saved,
             preferredModOrder: preferredModOrder,
-            appliedModIDs: requireValidSelection ? null : preferredModOrder,
+            appliedModIDs: appliedModVersions != null || !requireValidSelection
+                ? preferredModOrder
+                : null,
             appliedModVersions: appliedModVersions,
             clientMods: clientMods
         );
@@ -1563,23 +1706,21 @@ public static class ContentPackLoader
     /// <param name="packID">The stable pack ID selected by the catalog.</param>
     /// <param name="requiredVersion">The exact saved version, when restoring a save.</param>
     /// <param name="inheritedPacks">The published parent chain of an explicit working folder.</param>
+    /// <param name="preparedRoots">Optional validated pack folders staged by an installation.</param>
+    /// <param name="parentBindings">Optional parent selections prepared by the installation.</param>
+    /// <param name="requiredVersions">Optional native requirements supplied by exact package dependencies.</param>
     /// <returns>The absolute pack roots from the selected pack through its furthest ancestor.</returns>
     private static IReadOnlyList<string> ResolvePackRoots(
         string contentRootPath,
         string packID,
         string requiredVersion = null,
-        IReadOnlyList<ContentPackDependency> inheritedPacks = null
+        IReadOnlyList<ContentPackDependency> inheritedPacks = null,
+        IReadOnlyList<string> preparedRoots = null,
+        IReadOnlyDictionary<(string ID, string Version), ContentPackDependency[]> parentBindings =
+            null,
+        IReadOnlyDictionary<string, string> requiredVersions = null
     )
     {
-        string packsRootPath = Path.Combine(Path.GetFullPath(contentRootPath), _packsDirectoryName);
-        if (
-            !Directory.Exists(packsRootPath)
-            && !Directory.Exists(ContentFileResolver.ResolveModsRootPath(contentRootPath))
-        )
-            throw new DirectoryNotFoundException(
-                $"Game packs directory not found: {packsRootPath}"
-            );
-
         Dictionary<string, List<(string Root, ContentPackDefinition Definition)>> packs =
             new Dictionary<string, List<(string Root, ContentPackDefinition Definition)>>(
                 StringComparer.Ordinal
@@ -1606,6 +1747,21 @@ public static class ContentPackLoader
             matches.Add((candidateRoot, candidate));
         }
 
+        foreach (string root in preparedRoots ?? Array.Empty<string>())
+        {
+            ContentPackDefinition candidate =
+                ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(
+                    Path.Combine(root, ContentPackageManifest.FileName)
+                );
+            if (!packs.TryGetValue(candidate.ID, out var matches))
+                packs.Add(
+                    candidate.ID,
+                    matches = new List<(string Root, ContentPackDefinition Definition)>()
+                );
+            matches.RemoveAll(existing => existing.Definition.Version == candidate.Version);
+            matches.Add((root, candidate));
+        }
+
         List<string> roots = new List<string>();
         HashSet<string> visited = new HashSet<string>(StringComparer.Ordinal);
         string currentPackID = packID;
@@ -1629,6 +1785,18 @@ public static class ContentPackLoader
                     );
                 requiredVersion = inherited.Version;
             }
+            if (
+                roots.Count > 0
+                && requiredVersions != null
+                && requiredVersions.TryGetValue(currentPackID, out string packageVersion)
+            )
+            {
+                if (requiredVersion != null && requiredVersion != packageVersion)
+                    throw new InvalidDataException(
+                        $"Package requirements disagree with the recorded parent release for '{currentPackID}'."
+                    );
+                requiredVersion = packageVersion;
+            }
             packs.TryGetValue(currentPackID, out var matches);
             if (requiredVersion != null)
             {
@@ -1645,18 +1813,34 @@ public static class ContentPackLoader
                             $"'{Path.Combine(pack.Root, _packFileName)}' declares '{pack.Definition.ID}'"
                         )
                 );
-                throw new InvalidDataException(
+                var failure = new ContentPackNotFoundException(
+                    currentPackID,
+                    null,
                     $"No installed game pack declares ID '{currentPackID}'. "
                         + $"Content root: '{Path.GetFullPath(contentRootPath)}'. "
                         + $"Readable pack definitions: {(discovered.Length == 0 ? "none" : discovered)}. "
                         + $"Pack definition issues: {(definitionIssues.Count == 0 ? "none" : string.Join("; ", definitionIssues))}."
                 );
+                GameLogger.Warning(failure.DiagnosticDetails);
+                throw failure;
             }
             if (matches.Count > 1)
             {
-                throw new InvalidDataException(
-                    $"Multiple game packs declare ID '{currentPackID}'."
-                );
+                if (
+                    matches
+                        .GroupBy(entry => entry.Definition.Version, StringComparer.Ordinal)
+                        .Any(group => group.Count() > 1)
+                )
+                    throw new InvalidDataException(
+                        $"Multiple game packs declare ID '{currentPackID}' with the same version."
+                    );
+                matches = matches
+                    .OrderByDescending(
+                        entry => entry.Definition.Version,
+                        ContentPackageManifest.VersionComparer
+                    )
+                    .Take(1)
+                    .ToList();
             }
 
             var currentPack = matches[0];
@@ -1667,7 +1851,14 @@ public static class ContentPackLoader
                 );
             }
             roots.Add(currentPack.Root);
-            if (currentPack.Definition.InheritedPacks is { Count: > 0 } parentPins)
+            IReadOnlyList<ContentPackDependency> parentPins = currentPack.Definition.InheritedPacks;
+            if (parentPins is not { Count: > 0 } && inheritedPacks is not { Count: > 0 })
+                parentPins = GetInheritedPacks(
+                    contentRootPath,
+                    currentPack.Definition,
+                    parentBindings
+                );
+            if (parentPins is { Count: > 0 })
             {
                 if (inheritedPacks is not { Count: > 0 })
                 {
@@ -1693,6 +1884,75 @@ public static class ContentPackLoader
     }
 
     /// <summary>
+    /// Uses authored parent pins or a recorded chain that still matches the declared parent.
+    /// </summary>
+    /// <param name="contentRootPath">The shared installed content directory.</param>
+    /// <param name="definition">The manifest whose parent is being resolved.</param>
+    /// <param name="parentBindings">Optional parent chains prepared by an installation.</param>
+    /// <returns>The authoritative parent chain, or null for an unpinned parent.</returns>
+    internal static IReadOnlyList<ContentPackDependency> GetInheritedPacks(
+        string contentRootPath,
+        ContentPackDefinition definition,
+        IReadOnlyDictionary<(string ID, string Version), ContentPackDependency[]> parentBindings =
+            null
+    )
+    {
+        if (definition.InheritedPacks is { Count: > 0 })
+            return definition.InheritedPacks;
+        if (string.IsNullOrWhiteSpace(definition.BasePackID))
+            return null;
+        IReadOnlyList<ContentPackDependency> recorded =
+            parentBindings != null
+            && parentBindings.TryGetValue((definition.ID, definition.Version), out var prepared)
+                ? prepared
+                : ContentInstallationRegistry
+                    .Read(contentRootPath)
+                    .GetPackDependencies(definition.ID, definition.Version);
+        return recorded?.FirstOrDefault()?.ID == definition.BasePackID ? recorded : null;
+    }
+
+    /// <summary>
+    /// Resolves the parent chain against staged releases before an installation is committed.
+    /// </summary>
+    /// <param name="contentRootPath">The shared installed content root.</param>
+    /// <param name="packID">The prepared child pack.</param>
+    /// <param name="version">The child's native release.</param>
+    /// <param name="preparedRoots">Validated pack folders staged by the transaction.</param>
+    /// <param name="parentBindings">Parent selections already recorded or prepared by the transaction.</param>
+    /// <param name="requiredVersions">Native releases supplied by the child's exact package requirements.</param>
+    /// <returns>The complete parent chain selected for the prepared child.</returns>
+    internal static ContentPackDependency[] ResolvePackDependencies(
+        string contentRootPath,
+        string packID,
+        string version,
+        IReadOnlyList<string> preparedRoots,
+        IReadOnlyDictionary<(string ID, string Version), ContentPackDependency[]> parentBindings,
+        IReadOnlyDictionary<string, string> requiredVersions
+    ) =>
+        ResolvePackRoots(
+                contentRootPath,
+                packID,
+                version,
+                preparedRoots: preparedRoots,
+                parentBindings: parentBindings,
+                requiredVersions: requiredVersions
+            )
+            .Skip(1)
+            .Select(root =>
+            {
+                ContentPackDefinition definition =
+                    ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(
+                        Path.Combine(root, ContentPackageManifest.FileName)
+                    );
+                return new ContentPackDependency
+                {
+                    ID = definition.ID,
+                    Version = definition.Version,
+                };
+            })
+            .ToArray();
+
+    /// <summary>
     /// Finds a required pack release in the installed and retained package locations.
     /// </summary>
     /// <param name="contentRootPath">The installed content root.</param>
@@ -1711,9 +1971,24 @@ public static class ContentPackLoader
         if (matches == null || matches.Count == 0)
             matches = ReadRetainedPack(contentRootPath, packID, version);
         if (matches.Count == 0)
-            throw new InvalidOperationException(
-                $"Required game pack '{packID}' version '{version}' is not installed."
+        {
+            string discovered = string.Join(
+                "; ",
+                (installed ?? new List<(string Root, ContentPackDefinition Definition)>()).Select(
+                    pack =>
+                        $"'{Path.Combine(pack.Root, _packFileName)}' declares '{pack.Definition.ID}' version '{pack.Definition.Version}'"
+                )
             );
+            var failure = new ContentPackNotFoundException(
+                packID,
+                version,
+                $"Required game pack '{packID}' version '{version}' is not installed. "
+                    + $"Content root: '{Path.GetFullPath(contentRootPath)}'. "
+                    + $"Readable pack definitions: {(discovered.Length == 0 ? "none" : discovered)}."
+            );
+            GameLogger.Warning(failure.DiagnosticDetails);
+            throw failure;
+        }
         return matches;
     }
 
@@ -1735,7 +2010,7 @@ public static class ContentPackLoader
             IEnumerable<string> archives in new[]
             {
                 ContentFileResolver.GetArchivedPackageFolders(contentRootPath),
-                ModPackageStore.GetRetainedReleaseFolders(contentRootPath),
+                ContentInstallationRegistry.GetRetainedReleaseFolders(contentRootPath),
             }
         )
         {

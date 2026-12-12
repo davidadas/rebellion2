@@ -66,7 +66,6 @@ internal static class ContentEditorContentSections
         "Advisor",
         "Combat",
         CombatResultsCategory,
-        "Common controls",
         ConstructionCategory,
         MissionCreateCategory,
         "Defense window",
@@ -80,6 +79,7 @@ internal static class ContentEditorContentSections
         "Planet sector",
         "Status window",
         "Strategy view",
+        "Window title bars",
     };
 
     internal const string NeutralThemePageKey = "factions/neutral-theme";
@@ -127,23 +127,19 @@ internal static class ContentEditorContentSections
     {
         if (
             field.Record.Kind != nameof(CapitalShip)
-            || field.Record.ShipHardpointLayout is not { } layout
+            || field.Record.ShipHardpoints is not { } layout
         )
             return null;
 
         return field
             .XmlElement.AncestorsAndSelf()
             .FirstOrDefault(element =>
-                element.Name == nameof(Hardpoint)
-                && (
-                    element.Parent == layout
-                    || element.Parent?.Name == "HardpointGroup" && element.Parent.Parent == layout
-                )
+                element.Name == nameof(Hardpoint) && element.Parent == layout
             );
     }
 
     /// <summary>
-    /// Reads the same hardpoint layout and group defaults used when the ship enters combat.
+    /// Reads hardpoints through the game serializer.
     /// </summary>
     /// <param name="ship">The ship being edited.</param>
     /// <returns>Each authored element paired with the combat model used in the preview.</returns>
@@ -151,7 +147,7 @@ internal static class ContentEditorContentSections
         ContentPackEditorRecord ship
     )
     {
-        if (ship.ShipHardpointLayout == null)
+        if (ship.ShipHardpoints == null)
             return Array.Empty<(XElement, Hardpoint)>();
 
         using XmlReader reader = ship.Element.CreateReader();
@@ -176,13 +172,15 @@ internal static class ContentEditorContentSections
     {
         XElement banks =
             mount.Element(nameof(Hardpoint.Banks)) ?? new XElement(nameof(Hardpoint.Banks));
-        XElement bank = banks.Element("Bank") ?? new XElement("Bank");
+        XElement bank =
+            banks.Element("Bank")
+            ?? new XElement("Bank", new XAttribute(nameof(WeaponBank.BankID), "main"));
         XElement projectile =
-            bank.Element(nameof(WeaponData.Projectile))
-            ?? new XElement(nameof(WeaponData.Projectile));
+            bank.Element(nameof(WeaponBank.Projectile))
+            ?? new XElement(nameof(WeaponBank.Projectile));
         XElement cooldown =
-            bank.Element(nameof(WeaponData.RandomCooldownSeconds))
-            ?? new XElement(nameof(WeaponData.RandomCooldownSeconds));
+            bank.Element(nameof(WeaponBank.RandomCooldownSeconds))
+            ?? new XElement(nameof(WeaponBank.RandomCooldownSeconds));
         var fields = new List<ContentPackEditorField>();
         string[] weaponSection = { HardpointsSection, nameof(Hardpoint) };
         string[] timingSection = weaponSection.Append("Firing").ToArray();
@@ -197,22 +195,22 @@ internal static class ContentEditorContentSections
         );
         Add(
             bank,
-            typeof(WeaponData),
-            nameof(WeaponData.WeaponType),
+            typeof(WeaponBank),
+            nameof(WeaponBank.WeaponType),
             weaponSection,
             nameof(HardpointWeaponType.None),
             "Weapon type"
         );
-        Add(bank, typeof(WeaponData), nameof(WeaponData.Range), weaponSection, "0");
+        Add(bank, typeof(WeaponBank), nameof(WeaponBank.Range), weaponSection, "0");
         Add(
             bank,
-            typeof(WeaponData),
-            nameof(WeaponData.FiringSoundPaths),
+            typeof(WeaponBank),
+            nameof(WeaponBank.FiringSoundPaths),
             timingSection,
             "",
             "Firing sounds"
         );
-        Add(bank, typeof(WeaponData), nameof(WeaponData.ShotsPerVolley), timingSection, "1");
+        Add(bank, typeof(WeaponBank), nameof(WeaponBank.ShotsPerVolley), timingSection, "1");
         Add(
             cooldown,
             typeof(CooldownRange),
@@ -242,13 +240,13 @@ internal static class ContentEditorContentSections
         {
             Add(
                 bank,
-                typeof(WeaponData),
-                nameof(WeaponData.FireIntervalSeconds),
+                typeof(WeaponBank),
+                nameof(WeaponBank.FireIntervalSeconds),
                 timingSection,
                 "0",
                 "Time between shots (s)"
             );
-            Add(bank, typeof(WeaponData), nameof(WeaponData.Accuracy), timingSection, "");
+            Add(bank, typeof(WeaponBank), nameof(WeaponBank.Accuracy), timingSection, "");
             Add(
                 projectile,
                 typeof(ProjectileData),
@@ -331,8 +329,8 @@ internal static class ContentEditorContentSections
             }
             Add(
                 effect,
-                typeof(CombatEffect),
-                nameof(CombatEffect.CapitalShipsOnly),
+                typeof(ProjectileImpactEffect),
+                nameof(ProjectileImpactEffect.CapitalShipsOnly),
                 section,
                 "false",
                 "Capital ships only"
@@ -451,7 +449,10 @@ internal static class ContentEditorContentSections
         && _factionCutsceneMembers.Contains(field.MemberName)
             ? CutscenesSection
         : field.Record.Kind == nameof(FactionTheme)
-        && field.Group == nameof(FactionTheme.ConfirmDialogTheme)
+        && (
+            field.Group == nameof(FactionTheme.ConfirmDialogTheme)
+            || field.MemberName == nameof(FactionTheme.SavedGameSlotIconImagePath)
+        )
             ? "Advanced"
         : neutral
             ? IsFactionInterfaceField(field, neutral: true) ? "Interfaces"
@@ -1000,7 +1001,9 @@ internal static class ContentEditorContentSections
                 : "Fleet window";
         }
         if (root == nameof(FactionTheme.PlanetWindowTheme))
-            return PlanetWindowArtworkCategory(field);
+            return field.ContainerType == typeof(ManufacturingLaneStateTheme)
+                ? FacilitiesCategory
+                : null;
         if (root == nameof(FactionTheme.MissionIcons))
             return "Missions";
         if (root == nameof(FactionTheme.SaveIndicatorAnimation))
@@ -1039,13 +1042,10 @@ internal static class ContentEditorContentSections
             return "Planet sector";
         if (root == nameof(FactionTheme.StrategyContextMenuTheme))
             return "Strategy view";
-        if (
-            root
-            is nameof(FactionTheme.SavedGameSlotIconImagePath)
-                or nameof(FactionTheme.StrategyCheckboxTheme)
-                or nameof(FactionTheme.WindowTitleTheme)
-        )
-            return "Common controls";
+        if (root == nameof(FactionTheme.StrategyCheckboxTheme))
+            return MissionCreateCategory;
+        if (root == nameof(FactionTheme.WindowTitleTheme))
+            return "Window title bars";
         return null;
     }
 
@@ -1109,29 +1109,6 @@ internal static class ContentEditorContentSections
         && GetPlanetaryResultCategory(field).HasValue;
 
     /// <summary>
-    /// Routes the historically shared planet-window containers to the concrete strategy window
-    /// that presents each image.
-    /// </summary>
-    /// <param name="field">An image nested beneath the shared planet-window theme.</param>
-    /// <returns>The concrete artwork browser category that owns the image.</returns>
-    private static string PlanetWindowArtworkCategory(ContentPackEditorField field)
-    {
-        HashSet<string> ancestors = field
-            .XmlElement.Ancestors()
-            .Select(element => element.Name.LocalName)
-            .ToHashSet(StringComparer.Ordinal);
-        if (ancestors.Contains(nameof(PlanetWindowTheme.BuildingsPane)))
-            return FacilitiesCategory;
-        if (ancestors.Contains(nameof(PlanetWindowTheme.FleetsPane)))
-            return "Fleet window";
-        if (ancestors.Contains(nameof(PlanetWindowTheme.GarrisonPanel)))
-            return "Defense window";
-        if (ancestors.Contains(nameof(PlanetWindowTheme.MissionsPane)))
-            return "Missions";
-        return null;
-    }
-
-    /// <summary>
     /// Collapses serialized containers into one readable heading for the view that owns an image.
     /// </summary>
     /// <param name="field">A faction-theme image field.</param>
@@ -1154,7 +1131,6 @@ internal static class ContentEditorContentSections
             nameof(FactionTheme.TacticalHUDLayout) => "Strategy view controls",
             nameof(FactionTheme.StrategyCheckboxTheme) => "Checkboxes",
             nameof(FactionTheme.WindowTitleTheme) => "Window title bars",
-            nameof(FactionTheme.SavedGameSlotIconImagePath) => "Save slots",
             _ => CollapseArtworkHeading(field.SectionPath, 0),
         };
         return string.IsNullOrWhiteSpace(heading) ? Array.Empty<string>() : new[] { heading };
@@ -1326,8 +1302,7 @@ internal static class ContentEditorContentSections
                 "Finder layouts and artwork for systems, fleets, ships, troops, officers, and special forces.",
             GalacticInformationDisplayCategory => "Artwork for galaxy map filters.",
             "Advisor" => "Advisor animations, reports, objectives, and briefing artwork.",
-            "Common controls" =>
-                "Window title bars, checkboxes, and saved-game slot icons, shown with their current artwork.",
+            "Window title bars" => "Title bar artwork for active and inactive windows.",
             "Default backgrounds" =>
                 "The default officer, capital-ship, and starfighter backgrounds used when a unit does not provide an override.",
             _ => "Interface artwork outside the previews.",
@@ -1476,7 +1451,7 @@ internal static class ContentEditorContentSections
     /// <param name="field">The article field being presented.</param>
     /// <returns>The common section heading for the field's role.</returns>
     internal static string EncyclopediaSection(ContentPackEditorField field) =>
-        field.MediaType == ContentPackEditorMediaType.Image ? "Image"
+        field.MediaType == ContentPackEditorMediaType.Image ? "Article image"
         : field.Group is "EncyclopediaStats" or "Stats" ? "Stats"
         : field.Group is "EncyclopediaDescription" or "Description" ? "Description"
         : "Entry settings";
