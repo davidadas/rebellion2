@@ -126,6 +126,23 @@ namespace Rebellion.Tests.UI.Components
         }
 
         [Test]
+        public void Undo_TypingAfterARedo_LeavesTheCompanionEditApplied()
+        {
+            bool companionApplied = true;
+            history.Replace(
+                "Canvas edit",
+                () => companionApplied = false,
+                () => companionApplied = true
+            );
+            history.Undo();
+            history.Redo();
+            input.text = "Text typed after the canvas edit";
+
+            Assert.That(history.Undo(), Is.True);
+            Assert.That(companionApplied, Is.True);
+        }
+
+        [Test]
         public void Undo_NativePaste_ReversesTheWholeInsertionAndSupportsRedo()
         {
             string previousClipboard = GUIUtility.systemCopyBuffer;

@@ -64,14 +64,19 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
     /// </summary>
     /// <param name="project">The working content.</param>
     /// <param name="contentAssets">The assets whose lifetime is owned by the application.</param>
-    public void RenderProject(ContentPackEditorProject project, ContentAssets contentAssets)
+    /// <param name="selectFirstEvent">Whether to open the project's first event.</param>
+    public void RenderProject(
+        ContentPackEditorProject project,
+        ContentAssets contentAssets,
+        bool selectFirstEvent = false
+    )
     {
         ContentPackEditorProject previousProject = session.Project;
         ContentPackEditorSelection previousSelection = session.Selection;
         session.Open(project);
         try
         {
-            view.RenderProject(project, contentAssets);
+            view.RenderProject(project, contentAssets, selectFirstEvent);
         }
         catch
         {
@@ -271,6 +276,15 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
             ?.GetCatalogs()
             .FirstOrDefault(item => item.Document.Address == issue.DocumentAddress);
         ContentPackEditorField source = issue.Field;
+        if (issue.EventRecordKey != null)
+        {
+            ContentPackEditorRecord eventRecord = catalog?.Records.FirstOrDefault(record =>
+                record.Key == issue.EventRecordKey
+            );
+            if (eventRecord != null)
+                view.ShowUnconnectedEvent(eventRecord);
+            return;
+        }
         if (catalog != null && source == null)
         {
             view.ShowValidationDocument(catalog, issue.Section);
@@ -386,8 +400,18 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
     /// <param name="scope">The block being edited.</param>
     /// <param name="text">The replacement XML.</param>
     /// <param name="scopeIndex">The visible scope to retain.</param>
-    private void ApplyXml(ContentEditorXmlScope scope, string text, int scopeIndex) =>
-        view.ShowAppliedXml(Project.SetXml(scope, text), scopeIndex, scope.IsAuthoredDocument);
+    private void ApplyXml(ContentEditorXmlScope scope, string text, int scopeIndex)
+    {
+        ContentPackEditorRecord updated =
+            scope?.Record.Kind == "GameEvent"
+                ? Project.SetEventXml(
+                    scope.Record,
+                    text,
+                    replacement => view.StoreAppliedEventLayout(scope.Record, replacement)
+                )
+                : Project.SetXml(scope, text);
+        view.ShowAppliedXml(updated, scopeIndex, scope.IsAuthoredDocument);
+    }
 
     /// <summary>
     /// Creates an independent copy through the project identity and history rules.

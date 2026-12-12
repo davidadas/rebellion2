@@ -144,46 +144,67 @@ public sealed class ContentPackEditorController : MonoBehaviour
             view.Initialize(ContentPackLoader.DiscoverPacks(contentRootPath), contentRootPath);
             string[] arguments = Environment.GetCommandLineArgs();
             int packPathIndex = Array.IndexOf(arguments, "-packPath");
+            int pageIndex = Array.IndexOf(arguments, "-startPage");
+            ContentEditorPage page = ContentEditorPage.Projects;
+            string folder = null;
             if (packPathIndex >= 0)
             {
                 if (packPathIndex + 1 >= arguments.Length)
                     throw new ArgumentException("A content-pack folder must follow -packPath.");
-                string folder = arguments[packPathIndex + 1];
+                folder = arguments[packPathIndex + 1];
+            }
+            else if (pageIndex < 0)
+                folder = settings
+                    .ProjectFolders.Select(ContentEditorLocalProject.Read)
+                    .FirstOrDefault(candidate => candidate.Error == null)
+                    ?.Folder;
+            else if (
+                pageIndex + 1 >= arguments.Length
+                || !Enum.TryParse(arguments[pageIndex + 1], true, out page)
+                || !Enum.IsDefined(typeof(ContentEditorPage), page)
+            )
+                throw new ArgumentException(
+                    "Choose Library, Browse, or Projects after -startPage."
+                );
+
+            if (folder != null)
+            {
                 if (settings.AlphaNoticeAcknowledged)
-                    OpenWorkingFolder(folder);
+                    OpenStartupFolder(folder);
                 else
                     view.ShowAlphaNotice(() =>
                         RunOperation(() =>
                         {
                             settingsManager.AcknowledgeAlphaNotice();
-                            OpenWorkingFolder(folder);
+                            OpenStartupFolder(folder);
                         })
                     );
                 return;
             }
-            if (packPathIndex < 0)
-            {
-                ContentEditorPage page = ContentEditorPage.Library;
-                int pageIndex = Array.IndexOf(arguments, "-startPage");
-                if (
-                    pageIndex >= 0
-                    && (
-                        pageIndex + 1 >= arguments.Length
-                        || !Enum.TryParse(arguments[pageIndex + 1], true, out page)
-                        || !Enum.IsDefined(typeof(ContentEditorPage), page)
-                    )
-                )
-                    throw new ArgumentException(
-                        "Choose Library, Browse, or Projects after -startPage."
-                    );
-                if (page == ContentEditorPage.Projects)
-                    view.ShowProjects();
-                else
-                    ShowModManager(page);
-            }
+            if (page == ContentEditorPage.Projects)
+                view.ShowProjects();
+            else
+                ShowModManager(page);
             if (!settings.AlphaNoticeAcknowledged)
                 view.ShowAlphaNotice(AcknowledgeAlphaNotice);
         });
+    }
+
+    /// <summary>
+    /// Opens the startup project at its first event and leaves project navigation available after an error.
+    /// </summary>
+    /// <param name="folder">The working project chosen at startup.</param>
+    private void OpenStartupFolder(string folder)
+    {
+        try
+        {
+            OpenWorkingFolder(folder, selectFirstEvent: true);
+        }
+        catch
+        {
+            view.ShowProjects();
+            throw;
+        }
     }
 
     /// <summary>
@@ -443,7 +464,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
     {
         await RunOperationAsync(async cancellationToken =>
         {
-            if (project == null || !view.CommitFields())
+            if (project == null || !view.CheckEventConnections() || !view.CommitFields())
                 return;
             view.RenderStatus("Preparing test game. Press Escape to cancel.", false);
             ContentEditorPlaySession session = await ContentEditorPlaySession.PrepareAsync(
@@ -514,7 +535,12 @@ public sealed class ContentPackEditorController : MonoBehaviour
     /// </summary>
     /// <param name="folder">The folder containing the package manifest.</param>
     /// <param name="afterOpen">An optional action to perform after a successful open.</param>
-    private void OpenWorkingFolder(string folder, Action afterOpen = null)
+    /// <param name="selectFirstEvent">Whether to open the project's first event.</param>
+    private void OpenWorkingFolder(
+        string folder,
+        Action afterOpen = null,
+        bool selectFirstEvent = false
+    )
     {
         ContentEditorPaths.VerifyWritableLocation(contentRootPath, folder);
         string manifest = ContentPackageManifest.Find(folder, ContentPackageType.GamePack);
@@ -524,12 +550,12 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 RunOperation(() =>
                 {
                     ContentPackEditorStorage.SetPackageType(contentRootPath, folder, type);
-                    OpenWorkingFolder(folder, afterOpen);
+                    OpenWorkingFolder(folder, afterOpen, selectFirstEvent);
                 })
             );
             return;
         }
-        OpenProject(ContentPackEditorStorage.OpenFolder(contentRootPath, folder));
+        OpenProject(ContentPackEditorStorage.OpenFolder(contentRootPath, folder), selectFirstEvent);
         afterOpen?.Invoke();
     }
 
@@ -2289,14 +2315,15 @@ public sealed class ContentPackEditorController : MonoBehaviour
     /// Creates a replacement asset store before releasing the previous project.
     /// </summary>
     /// <param name="value">The project to open.</param>
-    private void OpenProject(ContentPackEditorProject value)
+    /// <param name="selectFirstEvent">Whether to open the project's first event.</param>
+    private void OpenProject(ContentPackEditorProject value, bool selectFirstEvent = false)
     {
         bool differentProject = project?.ProjectRootPath != value.ProjectRootPath;
         ContentAssets replacement = ContentPackEditorStorage.CreateAssets(value);
         ContentAssets previous = assets;
         try
         {
-            workspace.RenderProject(value, replacement);
+            workspace.RenderProject(value, replacement, selectFirstEvent);
         }
         catch
         {
@@ -2336,6 +2363,10 @@ public sealed class ContentPackEditorController : MonoBehaviour
     private async Task SaveCurrentProjectAsync(Action saved = null)
     {
         ContentPackEditorProject source = project;
+        if (source == null)
+            return;
+        if (!view.CheckEventConnections())
+            return;
         bool hasUnappliedInput = false;
         IReadOnlyList<ContentEditorValidationIssue> errors = null;
         await RunOperationAsync(async cancellationToken =>
@@ -2510,7 +2541,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
     {
         await RunOperationAsync(async cancellationToken =>
         {
-            if (project == null)
+            if (project == null || !view.CheckEventConnections())
                 return;
             if (!view.CommitFields())
                 throw new ArgumentException("Fix the highlighted fields before validating.");
@@ -2633,7 +2664,11 @@ public sealed class ContentPackEditorController : MonoBehaviour
     {
         RunOperation(() =>
         {
-            if (project?.IsInstalled != false || !view.CommitFields())
+            if (
+                project?.IsInstalled != false
+                || !view.CheckEventConnections()
+                || !view.CommitFields()
+            )
                 return;
             ContentEditorPublishingSettings settings = ContentEditorPublishingStorage.Load(project);
             view.Publishing.Show(project, settings);
@@ -2954,7 +2989,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
         await RunOperationAsync(
             async cancellationToken =>
             {
-                if (!view.CommitFields())
+                if (!view.CheckEventConnections() || !view.CommitFields())
                     return;
                 ContentEditorPublishingSettings settings = view.Publishing.ReadSettings();
                 settings.Validate(project.ID, project.Version);
@@ -3033,6 +3068,8 @@ public sealed class ContentPackEditorController : MonoBehaviour
     {
         await RunOperationAsync(async cancellationToken =>
         {
+            if (!view.CheckEventConnections() || !view.CommitFields())
+                return;
             ContentEditorPublishingSettings settings = view.Publishing.ReadSettings();
             settings.Validate(project.ID, project.Version);
             string destination = ContentEditorFileDialog.SaveFile(
@@ -3062,7 +3099,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
     {
         await RunOperationAsync(async cancellationToken =>
         {
-            if (project == null || !view.CommitFields())
+            if (project == null || !view.CheckEventConnections() || !view.CommitFields())
                 return;
             string filePath = ContentEditorFileDialog.SaveFile(
                 Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
@@ -3221,6 +3258,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 );
                 return;
             }
+            view.DiscardPendingEventDraft();
             OpenProject(project);
         }
         next();

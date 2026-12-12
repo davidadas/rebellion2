@@ -214,6 +214,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     private ContentEditorXmlView xml;
 
     [SerializeField]
+    private ContentEventEditorView eventEditor;
+
+    [SerializeField]
     private ContextMenuView menu;
 
     [SerializeField]
@@ -826,6 +829,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             || form.HasOpenChoice
             || xml.HasOpenChoice
             || map.HasOpenChoice
+            || eventEditor?.HasOpenChoice == true
         )
             return false;
         if (
@@ -836,6 +840,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             || publishing.TryCancel()
             || artworkWorkspace.TryCancel()
             || packDialog.TryCancel()
+            || eventEditor?.TryCancel() == true
         )
             return true;
         TMP_InputField focused = FocusedTextInput();
@@ -913,7 +918,12 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// </summary>
     /// <param name="value">The opened project.</param>
     /// <param name="contentAssets">The owned asset store.</param>
-    public void RenderProject(ContentPackEditorProject value, ContentAssets contentAssets)
+    /// <param name="selectFirstEvent">Whether to open the project's first event.</param>
+    public void RenderProject(
+        ContentPackEditorProject value,
+        ContentAssets contentAssets,
+        bool selectFirstEvent = false
+    )
     {
         InitializeControls();
         if (value.IsInstalled)
@@ -972,6 +982,11 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         navigation.Render(catalogs);
         UpdateCreationActions();
         RefreshProjectState();
+        if (selectFirstEvent && navigation.FirstEventPage() is { } firstEvent)
+        {
+            SelectRecord(firstEvent.Record, firstEvent, "General");
+            return;
+        }
         ContentEditorTreeNode restoredPage = navigation.Find(pageKey);
         if (restoredPage?.Fields != null)
         {
@@ -1087,6 +1102,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <returns>True when the current form contains no rejected drafts.</returns>
     public bool CommitFields()
     {
+        eventEditor?.CommitFocused();
         if (selectedRecord != null && xml.HasDraft)
         {
             if (!ApplyXml())
@@ -1100,6 +1116,80 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// </summary>
     /// <returns>Whether the current form can be saved.</returns>
     public bool ValidateFields() => CommitFields() && form.Validate();
+
+    /// <summary>
+    /// Finds an unconnected event card and creates a link to its canvas.
+    /// </summary>
+    /// <param name="selectedEventOnly">Whether this is an apply attempt for the current event.</param>
+    /// <returns>The first connection issue, or null when the relevant events are connected.</returns>
+    internal ContentEditorValidationIssue FindUnconnectedEvent(bool selectedEventOnly = false)
+    {
+        if (project == null || eventEditor == null)
+            return null;
+        ContentPackEditorRecord record =
+            selectedRecord?.Kind == "GameEvent"
+            && eventEditor.HasUnconnectedCards(project, selectedRecord)
+                ? selectedRecord
+                : null;
+        if (record == null && !selectedEventOnly)
+            record = project
+                .GetCatalogs()
+                .Where(catalog => catalog.CanAddEvent)
+                .SelectMany(catalog => catalog.Records)
+                .FirstOrDefault(candidate =>
+                    candidate.Key != selectedRecord?.Key
+                    && eventEditor.HasUnconnectedCards(project, candidate)
+                );
+        return record == null
+            ? null
+            : new ContentEditorValidationIssue(
+                new InvalidOperationException(
+                    $"Connect or remove the unconnected blocks in {record.Name}."
+                ),
+                record.Catalog.Document.Address,
+                blocksSave: true,
+                eventRecordKey: record.Key
+            );
+    }
+
+    /// <summary>
+    /// Surfaces the first loose event card before a project snapshot operation.
+    /// </summary>
+    /// <returns>Whether all event cards are connected.</returns>
+    internal bool CheckEventConnections()
+    {
+        if (FindUnconnectedEvent() is not { } issue)
+            return true;
+        RenderValidationIssue(issue);
+        return false;
+    }
+
+    /// <summary>
+    /// Stores the selected event's canvas state alongside the revision being applied.
+    /// </summary>
+    /// <param name="record">The selected event before the edit.</param>
+    /// <param name="accepted">The validated XML the project will accept.</param>
+    internal void StoreAppliedEventLayout(ContentPackEditorRecord record, XElement accepted) =>
+        eventEditor?.StoreAppliedLayout(record, accepted);
+
+    /// <summary>
+    /// Opens the event and focuses the card reported by a save error.
+    /// </summary>
+    /// <param name="record">The event with an unconnected card.</param>
+    internal void ShowUnconnectedEvent(ContentPackEditorRecord record)
+    {
+        if (selectedRecord?.Key != record.Key || eventEditor?.isActiveAndEnabled != true)
+        {
+            if (!ResolveXmlDraft(() => ShowUnconnectedEvent(record)) || !CommitFields())
+                return;
+            searchInput.SetTextWithoutNotify(string.Empty);
+            SelectRecord(record, navigation.FindDocumentPage(record));
+        }
+        if (selectedRecord?.Key != record.Key)
+            return;
+        ShowSection("General");
+        eventEditor?.RevealUnconnectedCard();
+    }
 
     /// <summary>
     /// Enables or disables authoring input while keeping operation status visible.
@@ -1218,7 +1308,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         noticeLinkButton
             .GetComponent<HelpTooltipView>()
             ?.Configure(
-                issue.Field != null ? "Go to the field that needs attention."
+                issue.EventRecordKey != null ? "Show the unconnected block."
+                : issue.Field != null ? "Go to the field that needs attention."
                 : issue.Section == null ? "Open the authored XML."
                 : "Open starting setup."
             );
@@ -2258,6 +2349,21 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             || imagePreview.gameObject.activeSelf
         )
             return false;
+        if (
+            key?.type == EventType.KeyDown
+            && key.keyCode is KeyCode.Delete or KeyCode.Backspace
+            && !key.control
+            && !key.command
+            && !key.alt
+            && !menu.Open
+            && !modManager.IsOpen
+            && !HasTextFocus
+            && eventEditor?.TryDeleteSelectedCards() == true
+        )
+        {
+            key.Use();
+            return true;
+        }
         if (TryNudgePreview(key))
             return true;
         if (
@@ -2488,6 +2594,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         ContentPackEditorRecord record = data.Record;
         ContentEditorTreeNode page = data.Page;
         ContentPackEditorRecord sector = data.Sector;
+        eventEditor?.Hide();
         selectedRecord = record;
         selectedPage = data.Page;
         section = data.Section;
@@ -2506,7 +2613,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         navigation.Reveal(record, page?.Key);
         bool isMap = record?.Catalog.IsMap == true;
         bool advanced = record != null && section == "Advanced";
-        if (advanced)
+        if (advanced && record.Kind != "GameEvent")
             xml.Show();
         else
             xml.Hide();
@@ -2555,11 +2662,20 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     }
 
     /// <summary>
-    /// Switches between property, media, and description forms.
+    /// Switches between the selected record's inspector tabs.
     /// </summary>
     /// <param name="name">The inspector section.</param>
     private void ShowSection(string name)
     {
+        if (selectedRecord?.Kind == "GameEvent")
+        {
+            if (
+                section != name
+                && (name == "Advanced" || name == "General" && eventEditor?.CanShowCanvas == true)
+            )
+                SectionRequested?.Invoke(name);
+            return;
+        }
         if (
             name == "Interfaces"
             && selectedPage?.Key.StartsWith("factions/", StringComparison.Ordinal) == true
@@ -2591,6 +2707,11 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         section = name;
         RenderTabSelection();
         bool advanced = section == "Advanced";
+        if (selectedRecord?.Kind == "GameEvent")
+        {
+            eventEditor?.ShowSection(advanced, inspectorTop);
+            return;
+        }
         if (advanced)
         {
             if (
@@ -2692,6 +2813,22 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     {
         if (selectedRecord == null)
             return;
+        if (selectedRecord.Kind == "GameEvent")
+        {
+            foreach (Transform tab in tabRoot)
+                tab.gameObject.SetActive(
+                    tab == propertiesTab.transform
+                        || tab == advancedTab.transform && advancedEditing
+                );
+            propertiesTab.GetComponentInChildren<TMP_Text>().text = "General";
+            ArrangeInspectorTabs(
+                new[] { propertiesTab, advancedTab },
+                new[] { "General", "Advanced" }
+            );
+            return;
+        }
+
+        propertiesTab.interactable = true;
         advancedTab.gameObject.SetActive(
             !selectedRecord.Catalog.Document.IsModManifest
                 && selectedRecord.Kind != "PlanetSectors"
@@ -2880,6 +3017,17 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                     ? "Rules"
                     : names[Array.FindIndex(tabs, tab => tab.gameObject.activeSelf)]
             );
+        ArrangeInspectorTabs(tabs, names, faction);
+    }
+
+    /// <summary>
+    /// Lays out the visible tabs, highlights the current tab, and offsets the inspector body.
+    /// </summary>
+    /// <param name="tabs">The tabs in display order.</param>
+    /// <param name="names">The associated inspector section names.</param>
+    /// <param name="faction">Whether Artwork opens the faction interface workspace.</param>
+    private void ArrangeInspectorTabs(Button[] tabs, string[] names, bool faction = false)
+    {
         List<(RectTransform Rect, float Width)> layout = new();
         for (int i = 0; i < tabs.Length; i++)
         {
@@ -2997,6 +3145,12 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     {
         if (selectedRecord == null)
             return false;
+        eventEditor?.CommitFocused();
+        if (FindUnconnectedEvent(selectedEventOnly: true) is { } issue)
+        {
+            RenderValidationIssue(issue);
+            return false;
+        }
         try
         {
             XmlSubmitted?.Invoke(xml.Scope, xml.Text, xml.ScopeIndex);
@@ -3025,18 +3179,28 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <returns>Whether navigation can proceed immediately.</returns>
     private bool ResolveXmlDraft(Action next)
     {
+        eventEditor?.CommitFocused();
         if (!xml.HasDraft)
             return true;
         confirmation.Show(
-            "Discard XML changes?",
+            selectedRecord?.Kind == "GameEvent" ? "Discard event changes?" : "Discard XML changes?",
             "Discard",
             () =>
             {
-                xml.ResetDraft();
+                xml.DiscardChanges();
                 next();
             }
         );
         return false;
+    }
+
+    /// <summary>
+    /// Restores any pending local canvas transfers before a project is discarded.
+    /// </summary>
+    internal void DiscardPendingEventDraft()
+    {
+        if (selectedRecord?.Kind == "GameEvent" && xml.HasDraft)
+            xml.DiscardChanges();
     }
 
     /// <summary>
@@ -3060,7 +3224,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     }
 
     /// <summary>
-    /// Shows a complete event configuration instead of an incomplete generated action form.
+    /// Opens the selected event in the shared inspector and selects source if the schema is missing.
     /// </summary>
     private void ShowEventConfiguration()
     {
@@ -3069,9 +3233,19 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         form.HidePreview();
         map.gameObject.SetActive(false);
         form.gameObject.SetActive(false);
-        tabRoot.gameObject.SetActive(false);
         resetSectionButton.gameObject.SetActive(false);
-        xml.Show(eventConfiguration: true);
+        RenderTabSelection();
+        eventEditor?.Show(
+            project,
+            selectedRecord,
+            assets,
+            confirmation,
+            section == "Advanced",
+            inspectorTop
+        );
+        propertiesTab.interactable = eventEditor?.CanShowCanvas == true;
+        if (!propertiesTab.interactable && section != "Advanced")
+            SectionRequested?.Invoke("Advanced");
     }
 
     /// <summary>

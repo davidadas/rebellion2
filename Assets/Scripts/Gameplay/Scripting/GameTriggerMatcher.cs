@@ -104,6 +104,15 @@ namespace Rebellion.Gameplay.Scripting
             GameTriggerArguments.Get(GetResultType(definition), argument).ValueType;
 
         /// <summary>
+        /// Lists the result arguments that authors can bind for a given trigger.
+        /// </summary>
+        /// <param name="definition">The trigger identifying the result contract.</param>
+        /// <returns>The names and declared value types of the available arguments.</returns>
+        public static IReadOnlyDictionary<string, Type> GetBindingArguments(
+            GameTrigger definition
+        ) => GameTriggerArguments.ForResult(GetResultType(definition));
+
+        /// <summary>
         /// Compares an optional authored instance ID with an actual instance ID.
         /// </summary>
         /// <param name="expected">The optional authored instance ID.</param>
@@ -610,6 +619,19 @@ namespace Rebellion.Gameplay.Scripting
     {
         private static readonly IReadOnlyDictionary<(Type, string), GameTriggerArgument> _all =
             Build();
+
+        /// <summary>
+        /// Copies the arguments declared for a simulation result type.
+        /// </summary>
+        /// <param name="resultType">The type of the triggering result.</param>
+        /// <returns>The exported arguments for that trigger's result type.</returns>
+        internal static IReadOnlyDictionary<string, Type> ForResult(Type resultType) =>
+            _all.Where(entry => entry.Key.Item1 == resultType)
+                .ToDictionary(
+                    entry => entry.Key.Item2,
+                    entry => entry.Value.ValueType,
+                    StringComparer.Ordinal
+                );
 
         /// <summary>
         /// Resolves a declared trigger argument.

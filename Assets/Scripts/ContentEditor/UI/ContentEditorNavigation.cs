@@ -807,6 +807,13 @@ public sealed class ContentEditorNavigation
             );
 
     /// <summary>
+    /// Finds the first event in the sorted sidebar regardless of expansion state.
+    /// </summary>
+    /// <returns>The first event page, or null if the project has no events.</returns>
+    internal ContentEditorTreeNode FirstEventPage() =>
+        GetRowsForAll().FirstOrDefault(node => node.Record?.Kind == "GameEvent");
+
+    /// <summary>
     /// Finds a logical page that explicitly presents the requested field.
     /// </summary>
     /// <param name="field">The field to reveal.</param>

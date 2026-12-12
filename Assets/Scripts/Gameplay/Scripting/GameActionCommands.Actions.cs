@@ -2138,14 +2138,7 @@ namespace Rebellion.Gameplay.Scripting
         {
             if (image == null)
                 return null;
-            int sourceCount =
-                (string.IsNullOrWhiteSpace(image.Key) ? 0 : 1)
-                + (string.IsNullOrWhiteSpace(image.Path) ? 0 : 1)
-                + (string.IsNullOrWhiteSpace(image.Binding) ? 0 : 1);
-            if (sourceCount != 1)
-                throw new InvalidOperationException(
-                    "BackgroundImage requires exactly one of Key, Path, or Binding."
-                );
+            ValidateSource(image);
             if (!string.IsNullOrWhiteSpace(image.Key))
                 return null;
             return ResolvePath(image.Path, image.Binding, context);
@@ -2161,6 +2154,45 @@ namespace Rebellion.Gameplay.Scripting
         {
             if (audio == null)
                 return null;
+            ValidateSource(audio);
+            return ResolvePath(audio.Path, audio.Binding, context);
+        }
+
+        /// <summary>
+        /// Validates the media choices before the event is saved or installed.
+        /// </summary>
+        /// <param name="message">The message and its optional media settings.</param>
+        internal static void ValidateSources(SendMessageAction message)
+        {
+            if (message.BackgroundImage != null)
+                ValidateSource(message.BackgroundImage);
+            if (message.BackgroundAudio != null)
+                ValidateSource(message.BackgroundAudio);
+            message.OfficerVoice?.ValidateSource();
+        }
+
+        /// <summary>
+        /// Requires one configured source for a background image.
+        /// </summary>
+        /// <param name="image">The configured background image.</param>
+        private static void ValidateSource(MessageBackgroundImage image)
+        {
+            int sourceCount =
+                (string.IsNullOrWhiteSpace(image.Key) ? 0 : 1)
+                + (string.IsNullOrWhiteSpace(image.Path) ? 0 : 1)
+                + (string.IsNullOrWhiteSpace(image.Binding) ? 0 : 1);
+            if (sourceCount != 1)
+                throw new InvalidOperationException(
+                    "BackgroundImage requires exactly one of Key, Path, or Binding."
+                );
+        }
+
+        /// <summary>
+        /// Requires one configured source for background audio.
+        /// </summary>
+        /// <param name="audio">The configured background audio.</param>
+        private static void ValidateSource(MessageAudio audio)
+        {
             int sourceCount =
                 (string.IsNullOrWhiteSpace(audio.Path) ? 0 : 1)
                 + (string.IsNullOrWhiteSpace(audio.Binding) ? 0 : 1);
@@ -2168,7 +2200,6 @@ namespace Rebellion.Gameplay.Scripting
                 throw new InvalidOperationException(
                     "BackgroundAudio requires exactly one of Path or Binding."
                 );
-            return ResolvePath(audio.Path, audio.Binding, context);
         }
 
         /// <summary>

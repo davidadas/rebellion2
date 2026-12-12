@@ -85,10 +85,10 @@ namespace Rebellion.Gameplay.GameEvents
         }
 
         /// <summary>
-        /// Validates one event's schedule, scope, trigger, and binding contracts without runtime state.
+        /// Validates one event's schedule, scope, trigger, binding, and action contracts.
         /// </summary>
         /// <param name="gameEvent">The authored definition being loaded or edited.</param>
-        /// <exception cref="InvalidOperationException">Thrown when the definition has an invalid activation contract.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the definition has an invalid contract.</exception>
         public static void ValidateDefinition(GameEvent gameEvent)
         {
             if (string.IsNullOrWhiteSpace(gameEvent.InstanceID))
@@ -103,7 +103,6 @@ namespace Rebellion.Gameplay.GameEvents
                 );
             ValidateSchedule(gameEvent);
             ValidateScope(gameEvent);
-            ValidateActions(gameEvent, gameEvent.Actions);
             if (
                 gameEvent.MaximumActivations.HasValue
                 && gameEvent.MaximumActivations != 1
@@ -151,6 +150,7 @@ namespace Rebellion.Gameplay.GameEvents
                 aliases,
                 $"Event '{gameEvent.InstanceID}'"
             );
+            ValidateActions(gameEvent, gameEvent.Actions, aliases);
         }
 
         /// <summary>
@@ -234,32 +234,91 @@ namespace Rebellion.Gameplay.GameEvents
         /// </summary>
         /// <param name="gameEvent">The event that owns the actions.</param>
         /// <param name="actions">The actions at the current nesting level.</param>
-        private static void ValidateActions(GameEvent gameEvent, IEnumerable<GameAction> actions)
+        /// <param name="aliases">The types available to actions after activation.</param>
+        private static void ValidateActions(
+            GameEvent gameEvent,
+            IEnumerable<GameAction> actions,
+            IReadOnlyDictionary<string, Type> aliases
+        )
         {
             foreach (GameAction action in actions ?? Enumerable.Empty<GameAction>())
             {
                 switch (action)
                 {
+                    case SendMessageAction message:
+                        if (
+                            string.IsNullOrWhiteSpace(message.RecipientFactionInstanceID)
+                            && string.IsNullOrWhiteSpace(message.RecipientFactionBinding)
+                        )
+                            throw new InvalidOperationException(
+                                "SendMessage requires a recipient faction instance ID or binding."
+                            );
+                        MessageMediaResolver.ValidateSources(message);
+                        ValidateMessageBinding(
+                            gameEvent,
+                            aliases,
+                            message.RecipientFactionBinding,
+                            "recipient"
+                        );
+                        ValidateMessageBinding(
+                            gameEvent,
+                            aliases,
+                            message.BackgroundImage?.Binding,
+                            "background image"
+                        );
+                        ValidateMessageBinding(
+                            gameEvent,
+                            aliases,
+                            message.BackgroundAudio?.Binding,
+                            "background audio"
+                        );
+                        break;
                     case TriggerDuelAction duel:
                         ValidateTriggerDuelAction(gameEvent, duel);
                         break;
                     case RollOutcomeAction rollOutcome:
                         foreach (RandomOutcome outcome in rollOutcome.Outcomes)
-                            ValidateActions(gameEvent, outcome?.Actions);
+                            ValidateActions(gameEvent, outcome?.Actions, aliases);
                         break;
                     case RollChanceAction rollChance:
-                        ValidateActions(gameEvent, rollChance.Actions);
+                        ValidateActions(gameEvent, rollChance.Actions, aliases);
                         break;
                     case IfAction conditional:
-                        ValidateActions(gameEvent, conditional.Actions);
-                        ValidateActions(gameEvent, conditional.Else);
+                        ValidateActions(gameEvent, conditional.Actions, aliases);
+                        ValidateActions(gameEvent, conditional.Else, aliases);
                         break;
                     case PerformSkillCheckAction skillCheck:
-                        ValidateActions(gameEvent, skillCheck.OnSuccess);
-                        ValidateActions(gameEvent, skillCheck.OnFailure);
+                        ValidateActions(gameEvent, skillCheck.OnSuccess, aliases);
+                        ValidateActions(gameEvent, skillCheck.OnFailure, aliases);
                         break;
                 }
             }
+        }
+
+        /// <summary>
+        /// Validates an optional binding consumed as text by a message action.
+        /// </summary>
+        /// <param name="gameEvent">The event owning the message.</param>
+        /// <param name="aliases">The declared binding result types.</param>
+        /// <param name="binding">The authored alias.</param>
+        /// <param name="field">The message field that consumes the value.</param>
+        private static void ValidateMessageBinding(
+            GameEvent gameEvent,
+            IReadOnlyDictionary<string, Type> aliases,
+            string binding,
+            string field
+        )
+        {
+            if (
+                !string.IsNullOrWhiteSpace(binding)
+                && (
+                    !aliases.TryGetValue(binding, out Type type)
+                    || !GameBindingResolver.IsTextBinding(type)
+                )
+            )
+                throw new InvalidOperationException(
+                    $"Event '{gameEvent.InstanceID}' SendMessage {field} binding '{binding}' must refer to a binding that supplies text."
+                );
         }
 
         /// <summary>

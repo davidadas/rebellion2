@@ -833,6 +833,9 @@ namespace Rebellion.Tests.ContentEditor.Integration
                 .First(catalog => catalog.CanAddEvent)
                 .Records.First();
             SelectRecord(record);
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "Tab3")
+                .onClick.Invoke();
             TMP_InputField xml = view.GetComponentsInChildren<TMP_InputField>()
                 .Single(input => input.name == "AdvancedXml");
             Assert.AreEqual(record.Element.ToString(), xml.text);
@@ -850,6 +853,9 @@ namespace Rebellion.Tests.ContentEditor.Integration
                 .First(catalog => catalog.CanAddEvent)
                 .Records.First();
             SelectRecord(original);
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "Tab3")
+                .onClick.Invoke();
             view.GetComponentsInChildren<Button>()
                 .Single(button => button.name == "ApplyXml")
                 .onClick.Invoke();
