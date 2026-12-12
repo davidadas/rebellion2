@@ -233,6 +233,31 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Places surviving fighters in reserved bays after releasing their previous berths.
+        /// </summary>
+        /// <param name="assignments">The reserved fighter-to-carrier assignments.</param>
+        internal void ApplyStarfighterCarrierAssignments(
+            IReadOnlyDictionary<Starfighter, CapitalShip> assignments
+        )
+        {
+            if (assignments == null)
+                return;
+
+            List<KeyValuePair<Starfighter, CapitalShip>> transfers = assignments
+                .Where(assignment =>
+                    !ReferenceEquals(
+                        assignment.Key.GetParentOfType<CapitalShip>(),
+                        assignment.Value
+                    )
+                )
+                .ToList();
+            foreach (KeyValuePair<Starfighter, CapitalShip> assignment in transfers)
+                _game.DetachNode(assignment.Key);
+            foreach (KeyValuePair<Starfighter, CapitalShip> assignment in transfers)
+                _game.AttachNode(assignment.Key, assignment.Value);
+        }
+
+        /// <summary>
         /// Sends a group of officers on a one-day leg to or from an off-map location.
         /// </summary>
         /// <param name="units">The officers traveling together.</param>

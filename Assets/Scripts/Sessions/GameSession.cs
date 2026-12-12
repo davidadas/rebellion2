@@ -401,6 +401,24 @@ namespace Rebellion.Gameplay
         private void RebuildContentBindings()
         {
             _gameData.BindOfficerDefinitions(GetPersistedOfficers());
+            IEnumerable<CapitalShip> ships = Game.GetRegisteredSceneNodesByType<CapitalShip>(
+                includeDisabled: true
+            );
+            IEnumerable<Starfighter> fighters = Game.GetRegisteredSceneNodesByType<Starfighter>(
+                includeDisabled: true
+            );
+            if (Game.ActiveBattle is { } battle)
+            {
+                ships = ships.Concat(
+                    battle.Combatants.Select(unit => unit.Unit).OfType<CapitalShip>()
+                );
+                fighters = fighters.Concat(
+                    battle.Combatants.Select(unit => unit.Unit).OfType<Starfighter>()
+                );
+            }
+            _gameData.BindCapitalShipContent(ships);
+
+            _gameData.BindStarfighterContent(fighters);
 
             IEnumerable<BaseSceneNode> combatants =
                 Game.ActiveBattle?.Combatants.Select(combatant => combatant.Unit)

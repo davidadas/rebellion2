@@ -10,6 +10,7 @@ using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.Tactical;
+using Rebellion.Tactical.Synchronization;
 using Rebellion.UI;
 using Rebellion.UI.SceneUI.TacticalCombat;
 using Rebellion.Util.Random;
@@ -727,11 +728,14 @@ namespace Rebellion.Tests.Tactical
             );
         }
 
-        [TestCase(CombatSide.Attacker, 0)]
-        [TestCase(CombatSide.Defender, 1000000)]
+        [TestCase(CombatSide.Attacker, 0, false)]
+        [TestCase(CombatSide.Defender, 1000000, false)]
+        [TestCase(CombatSide.Attacker, 0, true)]
+        [TestCase(CombatSide.Defender, 1000000, true)]
         public void BeginArrival_LocalPlayerSide_PresentsOnlyItsMembers(
             CombatSide playerSide,
-            int expectedIndex
+            int expectedIndex,
+            bool replica
         )
         {
             TacticalCombatSession session = CreateSession(
@@ -739,12 +743,17 @@ namespace Rebellion.Tests.Tactical
                 CreateShip("b", 100, 0),
                 player: playerSide
             );
+            if (replica)
+                session.ConfigureSynchronizedReplica();
             ArrivalPresentation presentation = new();
             session.BeginArrival(TacticalCombatArrival.CreateFor(session, presentation));
 
-            session.Advance(50);
+            Action<float> advance = replica
+                ? milliseconds => session.AdvanceSynchronizedArrival(milliseconds)
+                : session.Advance;
+            advance(50);
             Assert.IsEmpty(presentation.ResetIndices);
-            session.Advance(50);
+            advance(50);
 
             CollectionAssert.AreEqual(new[] { expectedIndex }, presentation.ResetIndices);
         }
@@ -2307,6 +2316,78 @@ namespace Rebellion.Tests.Tactical
             }
         }
 
+        [TestCase(CombatSide.Attacker)]
+        [TestCase(CombatSide.Defender)]
+        public void SynchronizedTargetLoss_EitherHostSide_FightersMoveOn(CombatSide host)
+        {
+            CombatUnit fighter = TacticalCombatDeployment.CreateUnit(
+                new Starfighter
+                {
+                    InstanceID = "fighter",
+                    MaxSquadronSize = 12,
+                    CurrentSquadronSize = 12,
+                    SublightSpeed = 4,
+                },
+                CombatSide.Attacker,
+                1
+            );
+            fighter.Position = new Vector3(0, 0, -80);
+            CombatUnit first = TacticalCombatDeployment.CreateUnit(
+                CreateShip("first", 100, 0),
+                CombatSide.Defender,
+                1000001
+            );
+            first.Position = new Vector3(-80, 0, 80);
+            CombatUnit second = TacticalCombatDeployment.CreateUnit(
+                CreateShip("second", 100, 0),
+                CombatSide.Defender,
+                1000002
+            );
+            second.Position = new Vector3(80, 0, 80);
+            TacticalCombatGroup group = new(2, new[] { fighter }, Vector3.UnitZ)
+            {
+                FighterCategory = 0,
+            };
+            TacticalCombatSession session = new(
+                new[] { fighter, first, second },
+                new[]
+                {
+                    group,
+                    new TacticalCombatGroup(1000003, new[] { first, second }, -Vector3.UnitZ),
+                },
+                CreateSide(CombatSide.Attacker, 0, Vector3.UnitZ),
+                CreateSide(CombatSide.Defender, 1, -Vector3.UnitZ),
+                host,
+                400,
+                new SystemRandomProvider(42),
+                TacticalCombatPlanner.Attach
+            );
+            session.ConfigureSynchronizedAuthority();
+
+            Apply(new() { Kind = TacticalCombatCommandKind.FighterCategory });
+            Apply(new() { Kind = TacticalCombatCommandKind.Object, UnitID = first.InstanceID });
+            Apply(
+                new()
+                {
+                    Kind = TacticalCombatCommandKind.Object,
+                    UnitID = second.InstanceID,
+                    Extend = true,
+                }
+            );
+            AdvanceSeconds(session, 10);
+            CollectionAssert.AreEqual(new[] { first, second }, group.Targets);
+
+            first.Destroy();
+            first.Status = CombatUnitStatus.Destroyed;
+            AdvanceSeconds(session, 10);
+
+            CollectionAssert.AreEqual(new[] { second }, group.RequestedTargets);
+            Assert.AreSame(second, group.PrimaryTarget);
+
+            void Apply(TacticalCombatCommand command) =>
+                Assert.IsTrue(session.ApplySynchronizedCommand(CombatSide.Attacker, command));
+        }
+
         [Test]
         public void SetOrder_HoldFire_PreservesDesignatedTarget()
         {
@@ -2930,6 +3011,44 @@ namespace Rebellion.Tests.Tactical
 
             CollectionAssert.AreEqual(new[] { messageID }, output);
             Assert.AreEqual(SpaceCombatResult.BattleOutcome.Attacker, session.Winner);
+        }
+
+        [TestCase(CombatSide.Attacker, "FleetDestroyed", "EnemyFleetDestroyed")]
+        [TestCase(CombatSide.Defender, "EnemyFleetDestroyed", "FleetDestroyed")]
+        public void Advance_SynchronizedEnding_QueuesTheRemoteCueBeforeTheLocalCue(
+            CombatSide player,
+            string remoteMessage,
+            string localMessage
+        )
+        {
+            TacticalCombatSession session = CreateSession(
+                CreateShip("a", 100, 0),
+                CreateShip("b", 100, 0),
+                NotificationBank("EnemyFleetDestroyed", "FleetDestroyed"),
+                player
+            );
+            session.ConfigureSynchronizedAuthority();
+            SchedulerClock clock = new(0);
+            StartClockedSession(session, clock);
+            session.GetUnit("b").Status = CombatUnitStatus.Destroyed;
+
+            clock.Advance(16);
+            session.AdvanceClocked(16);
+
+            TacticalCombatEvent[] cues = session
+                .CaptureSnapshot(1)
+                .Effects.Where(effect =>
+                    effect.Kind == TacticalCombatEventKind.Notification
+                    && effect.CueName is "EnemyFleetDestroyed" or "FleetDestroyed"
+                )
+                .ToArray();
+            CollectionAssert.AreEqual(
+                new[] { remoteMessage, localMessage },
+                cues.Select(cue => cue.CueName)
+            );
+            Assert.IsTrue(cues.All(cue => cue.HasRecipient));
+            Assert.AreNotEqual(player, cues[0].Recipient);
+            Assert.AreEqual(player, cues[1].Recipient);
         }
 
         [Test]

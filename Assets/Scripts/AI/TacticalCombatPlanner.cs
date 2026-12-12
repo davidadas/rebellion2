@@ -65,7 +65,6 @@ namespace Rebellion.AI.Tactical
             {
                 side.CapitalGroupsPartitioned = true;
                 Partition(side);
-                side.InitialCapitalDeployment = null;
             }
             Replan(side);
             CombatSide opposing =
@@ -73,11 +72,12 @@ namespace Rebellion.AI.Tactical
             _targeting.AssessStrength(side);
             TacticalCombatSide opposingState = _session.GetSide(opposing);
             _targeting.AssessStrength(opposingState);
-            float own = side.AttackBudget;
             float enemy = opposingState.AttackBudget;
+            float ratio = side.AttackBudget / enemy;
             if (
-                enemy > 0
-                && (own / enemy < side.RetreatStrengthRatio || own == 0)
+                side.Side != _session.PlayerSide
+                && enemy > 0
+                && (!(ratio >= side.RetreatStrengthRatio) || ratio == 0)
                 && _session.ActiveAttackRun?.IsInProgress != true
             )
                 _session.BeginWithdrawal(side.Side);
@@ -105,6 +105,7 @@ namespace Rebellion.AI.Tactical
                     }
                 }
                 else if (_session.CanAttackBattleStation(side.Side))
+                {
                     foreach (CombatUnit unit in _session.Units)
                         if (
                             unit.Side == side.Side
@@ -116,16 +117,26 @@ namespace Rebellion.AI.Tactical
                             _session.SetOrder(group, TacticalCombatOrder.AttackBattleStation);
                             break;
                         }
+                }
+                else if (
+                    side.FactionIndex == 0
+                    && _session.BattleStation.Unit.Side != side.Side
+                    && _session.ActiveAttackRun?.IsInProgress != true
+                    && !_session.Units.Any(unit =>
+                        unit.Side == side.Side && unit.IsFighter && unit.IsEngaged
+                    )
+                )
+                    _session.BeginWithdrawal(side.Side);
             }
         }
 
         /// <summary>
-        /// Records the original capital ship grouping order before combat damage can affect it.
+        /// Records the capital ship grouping order and restores it for older battles that discarded it.
         /// </summary>
         /// <param name="side">The side that may later be automated.</param>
         private void CaptureInitialDeployment(TacticalCombatSide side)
         {
-            if (side.InitialCapitalDeployment != null)
+            if (side.InitialCapitalDeployment?.Count > 0)
                 return;
 
             List<TacticalCombatDeployment.CapitalShipRank> deployments = new();

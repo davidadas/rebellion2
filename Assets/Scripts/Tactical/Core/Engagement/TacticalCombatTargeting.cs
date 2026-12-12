@@ -199,10 +199,10 @@ namespace Rebellion.Tactical
         }
 
         /// <summary>
-        /// Selects the first eligible priority candidate for an unassigned explicit attack behavior.
+        /// Selects the first eligible priority candidate when an explicit attack order needs a target.
         /// </summary>
         /// <param name="group">The group running its attack behavior.</param>
-        /// <returns>The first category-matching target, or null when its current target should be retained.</returns>
+        /// <returns>The first category-matching target, or null when no replacement is needed or available.</returns>
         internal CombatUnit SelectBehaviorTarget(TacticalCombatGroup group)
         {
             if (CanRetainTarget(group))

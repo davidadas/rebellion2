@@ -28,6 +28,12 @@ namespace Rebellion.Tactical
                 )
             )
                 return;
+            if (_synchronizationAuthority)
+            {
+                CombatSide remote =
+                    PlayerSide == CombatSide.Attacker ? CombatSide.Defender : CombatSide.Attacker;
+                AnnounceEnding(remote);
+            }
             AnnounceEnding(PlayerSide);
             AssignSurvivors();
             _completionStarted = true;
@@ -117,7 +123,10 @@ namespace Rebellion.Tactical
             foreach (CombatUnit unit in _units)
             {
                 if (HasDeparted(unit))
+                {
                     result.WithdrawnUnits.Add(unit.Unit);
+                    result.WithdrawnUnitInstanceIDs.Add(unit.InstanceID);
+                }
 
                 if (unit.Unit is CapitalShip ship)
                 {
@@ -136,6 +145,7 @@ namespace Rebellion.Tactical
                         new ShipDamageResult
                         {
                             Ship = ship,
+                            ShipInstanceID = unit.InstanceID,
                             HullBefore = (int)unit.InitialHull,
                             HullAfter = GetCapitalResultHull(unit),
                             ComponentDamage = components.Length == 0 ? null : components,
@@ -153,6 +163,7 @@ namespace Rebellion.Tactical
                         new FighterLossResult
                         {
                             Fighter = fighter,
+                            FighterInstanceID = unit.InstanceID,
                             SquadsBefore = unit.InitialSquadronSize,
                             SquadsAfter = GetFighterResultCount(unit),
                         }
@@ -161,7 +172,10 @@ namespace Rebellion.Tactical
                         new FighterRecoveryResult
                         {
                             Fighter = fighter,
+                            FighterInstanceID = unit.InstanceID,
                             Carrier = carrier?.Unit as CapitalShip,
+                            CarrierInstanceID =
+                                carrier?.Unit is CapitalShip ? carrier.InstanceID : null,
                         }
                     );
                 }

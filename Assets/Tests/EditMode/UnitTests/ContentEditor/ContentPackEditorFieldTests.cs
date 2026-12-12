@@ -9,22 +9,12 @@ namespace Rebellion.Tests.ContentEditor
     [TestFixture]
     public sealed class ContentPackEditorFieldTests
     {
-        [TestCase(false, false)]
-        [TestCase(false, true)]
-        [TestCase(true, false)]
-        [TestCase(true, true)]
-        public void IsInherited_ClearedCanonicalRole_RemainsAnOverride(
-            bool hasLegacyRole,
-            bool recreateField
-        )
+        [TestCase(false)]
+        [TestCase(true)]
+        public void IsInherited_ClearedCanonicalRole_RemainsAnOverride(bool recreateField)
         {
-            string inherited =
+            const string inherited =
                 "<Starfighters><Starfighter><TypeID>FIGHTER</TypeID><Role>Bomber</Role>"
-                + (
-                    hasLegacyRole
-                        ? "<Roles><StarfighterRole>HeavyAssault</StarfighterRole></Roles>"
-                        : ""
-                )
                 + "</Starfighter></Starfighters>";
             ContentPackEditorCatalog catalog = new(
                 new ContentPackEditorDocument(
@@ -46,6 +36,20 @@ namespace Rebellion.Tests.ContentEditor
             Assert.AreEqual(string.Empty, field.Value);
             Assert.IsFalse(field.IsInherited);
             Assert.IsTrue(field.CanResetToDefault);
+        }
+
+        [Test]
+        public void Inspector_TractorBeam_ExposesComponentPowerAndRange()
+        {
+            ContentPackEditorCatalog catalog = Create(
+                "<CapitalShips><CapitalShip><TypeID>SHIP</TypeID><Components>"
+                    + "<TractorBeam ComponentID='tractor'><Power>1</Power><Range>20</Range></TractorBeam>"
+                    + "</Components></CapitalShip></CapitalShips>"
+            );
+
+            var fields = ContentEditorInspectorLayout.GetFields(catalog.Records.Single());
+            Assert.AreEqual("1", fields.Single(field => field.MemberName == "Power").Value);
+            Assert.AreEqual("20", fields.Single(field => field.MemberName == "Range").Value);
         }
 
         [Test]
