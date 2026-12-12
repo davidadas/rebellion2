@@ -67,6 +67,12 @@ namespace Rebellion.Tactical
             LoadCues(_voices, voices, allowSilence: true);
         }
 
+        /// <summary>
+        /// Indexes the cue paths by their authored names.
+        /// </summary>
+        /// <param name="bank">The destination cue index.</param>
+        /// <param name="cues">The cue definitions to index.</param>
+        /// <param name="allowSilence">Whether an empty variant may produce silence.</param>
         private static void LoadCues(
             Dictionary<string, IReadOnlyList<string>> bank,
             IEnumerable<TacticalCombatCue> cues,
@@ -92,6 +98,10 @@ namespace Rebellion.Tactical
         /// <summary>
         /// Queues a named sound or voice line from the encounter's loaded content.
         /// </summary>
+        /// <param name="name">The cue's name in the current battle.</param>
+        /// <param name="kind">The notification channel.</param>
+        /// <param name="loop">Whether eligible playback repeats.</param>
+        /// <returns>The queue ID, or zero if no cue was accepted.</returns>
         internal uint Enqueue(string name, CueKind kind = CueKind.Sound, bool loop = false)
         {
             IReadOnlyList<string> paths = FindClips(name, kind);
@@ -101,9 +111,19 @@ namespace Rebellion.Tactical
         /// <summary>
         /// Queues the clip paths authored directly on a weapon or projectile.
         /// </summary>
+        /// <param name="paths">The ordered paths from which playback selects a clip.</param>
+        /// <returns>The queue ID, or zero if no clips were accepted.</returns>
         internal uint EnqueueClips(IReadOnlyList<string> paths) =>
             paths is { Count: > 0 } ? Enqueue(null, CueKind.Sound, paths, loop: false) : 0;
 
+        /// <summary>
+        /// Starts or queues a notification with the supplied variants.
+        /// </summary>
+        /// <param name="name">The theme cue name, when authored.</param>
+        /// <param name="kind">The notification channel.</param>
+        /// <param name="paths">The ordered paths from which playback selects a clip.</param>
+        /// <param name="loop">Whether eligible playback repeats.</param>
+        /// <returns>The queue ID, or zero if the request was not scheduled.</returns>
         private uint Enqueue(string name, CueKind kind, IReadOnlyList<string> paths, bool loop)
         {
             ThrowIfDisposed();
@@ -301,6 +321,12 @@ namespace Rebellion.Tactical
             };
         }
 
+        /// <summary>
+        /// Resolves a named cue in the requested channel.
+        /// </summary>
+        /// <param name="name">The cue's name in the current battle.</param>
+        /// <param name="kind">The notification channel.</param>
+        /// <returns>The clip variants, or null if the cue is absent.</returns>
         private IReadOnlyList<string> FindClips(string name, CueKind kind)
         {
             if (string.IsNullOrWhiteSpace(name))
@@ -401,9 +427,19 @@ namespace Rebellion.Tactical
             return count;
         }
 
+        /// <summary>
+        /// Gets the simultaneous playback limit for a channel.
+        /// </summary>
+        /// <param name="kind">The notification channel.</param>
+        /// <returns>The maximum number of active playbacks.</returns>
         private static int GetActiveLimit(CueKind kind) =>
             kind == CueKind.Sound ? _effectPlaybackLimit : 1;
 
+        /// <summary>
+        /// Gets the default time a cue may wait for playback.
+        /// </summary>
+        /// <param name="kind">The notification channel.</param>
+        /// <returns>The wait limit in milliseconds.</returns>
         private static uint GetPendingLifetime(CueKind kind) =>
             kind switch
             {
@@ -491,6 +527,15 @@ namespace Rebellion.Tactical
             public int VariantIndex { get; set; }
             public ITacticalCombatNotificationPlayback Playback { get; set; }
 
+            /// <summary>
+            /// Captures a sound or voice request at enqueue time.
+            /// </summary>
+            /// <param name="queueID">The assigned queue ID.</param>
+            /// <param name="name">The theme cue name, when available.</param>
+            /// <param name="kind">The notification channel.</param>
+            /// <param name="paths">The ordered paths from which playback selects a clip.</param>
+            /// <param name="created">The presentation clock sample at enqueue.</param>
+            /// <param name="loop">Whether eligible playback repeats.</param>
             public Notification(
                 uint queueID,
                 string name,

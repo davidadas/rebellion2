@@ -5839,7 +5839,7 @@ namespace Rebellion.Tests.Gameplay
             game.Config.Combat.SpaceCombat.WithdrawalDistancePercent = 100;
             TacticalCombatFactory factory = new(
                 game,
-                TacticalTestData.CreateAudio(),
+                TacticalCombatAudio.CreateFactory(TacticalTestData.CreateAudio()),
                 queries,
                 TacticalCombatPlanner.Attach,
                 () => new LinearCongruentialRandomProvider(42)

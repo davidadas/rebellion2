@@ -38,6 +38,29 @@ namespace Rebellion.Tactical
             : TacticalCombatSound.LargeExplosion;
 
         /// <summary>
+        /// Binds the installed theme data to the audio scheduler created for each battle.
+        /// </summary>
+        /// <param name="themes">The loaded faction and shared combat themes.</param>
+        /// <returns>The factory for a faction's battle audio.</returns>
+        public static Func<
+            string,
+            IRandomNumberProvider,
+            Func<bool>,
+            TacticalCombatAudio
+        > CreateFactory(FactionThemes themes)
+        {
+            if (themes == null)
+                throw new ArgumentNullException(nameof(themes));
+            return (factionID, random, isPaused) =>
+                new TacticalCombatAudio(
+                    themes.GetCombatSounds(factionID),
+                    themes.GetCombatVoices(factionID),
+                    random,
+                    isPaused
+                );
+        }
+
+        /// <summary>
         /// Captures sound and selected-faction notification banks on the shared battle random stream.
         /// </summary>
         /// <param name="sounds">Shared sound effects and any faction overrides.</param>
@@ -69,6 +92,8 @@ namespace Rebellion.Tactical
         /// <summary>
         /// Collects the theme and installed weapon clips used by the battle view.
         /// </summary>
+        /// <param name="weapons">The installed banks whose clips are needed.</param>
+        /// <returns>The clip paths needed by the battle view.</returns>
         internal IEnumerable<string> GetClipPaths(IEnumerable<WeaponBank> weapons) =>
             _themeClipPaths.Concat(
                 weapons.SelectMany(weapon =>
@@ -85,6 +110,8 @@ namespace Rebellion.Tactical
         /// <summary>
         /// Plays each distinct set of clips once for the mounts contributing to a volley.
         /// </summary>
+        /// <param name="shot">The discharge and its contributing mounts.</param>
+        /// <param name="impact">The contacted surface, or None for the firing sound.</param>
         internal void EnqueueWeaponSounds(
             TacticalCombatShot shot,
             TacticalCombatImpactKind impact = TacticalCombatImpactKind.None
@@ -128,9 +155,20 @@ namespace Rebellion.Tactical
             }
         }
 
+        /// <summary>
+        /// Queues the sound authored for one bank.
+        /// </summary>
+        /// <param name="weapon">The bank that fired the shot.</param>
+        /// <param name="impact">The contacted surface, or None for the firing sound.</param>
         internal void EnqueueWeaponSound(WeaponBank weapon, TacticalCombatImpactKind impact) =>
             Notifications.EnqueueClips(GetWeaponSoundPaths(weapon, impact));
 
+        /// <summary>
+        /// Selects the bank's sound for the requested phase.
+        /// </summary>
+        /// <param name="weapon">The bank that fired the shot.</param>
+        /// <param name="impact">The contacted surface, or None for the firing sound.</param>
+        /// <returns>The authored variants when available.</returns>
         private static List<string> GetWeaponSoundPaths(
             WeaponBank weapon,
             TacticalCombatImpactKind impact
@@ -143,15 +181,35 @@ namespace Rebellion.Tactical
                 _ => null,
             };
 
+        /// <summary>
+        /// Queues a named battle sound.
+        /// </summary>
+        /// <param name="sound">The battle sound to play.</param>
+        /// <param name="loop">Whether eligible playback repeats.</param>
+        /// <returns>The queue ID, or zero if the sound was unavailable.</returns>
         internal uint Enqueue(TacticalCombatSound sound, bool loop = false) =>
             EnqueueCue(sound.ToString(), loop: loop);
 
+        /// <summary>
+        /// Queues a theme cue and reports the request to listeners.
+        /// </summary>
+        /// <param name="name">The cue's name in the current battle.</param>
+        /// <param name="kind">The notification channel.</param>
+        /// <param name="loop">Whether eligible playback repeats.</param>
+        /// <returns>The queue ID, or zero if the cue was unavailable.</returns>
         internal uint EnqueueCue(string name, CueKind kind = CueKind.Sound, bool loop = false)
         {
             CueRequested?.Invoke(name, kind, loop);
             return Notifications.Enqueue(name, kind, loop);
         }
 
+        /// <summary>
+        /// Finds the cue name spoken by the selected group.
+        /// </summary>
+        /// <param name="cue">The spoken action.</param>
+        /// <param name="category">The group's tactical category.</param>
+        /// <param name="fighterGroup">Whether the group consists of fighters.</param>
+        /// <returns>The theme cue name.</returns>
         internal static string GetGroupVoiceCue(string cue, int category, bool fighterGroup)
         {
             if (!fighterGroup)

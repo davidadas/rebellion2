@@ -209,7 +209,7 @@ namespace Rebellion.Tactical
         /// <param name="battleDepth">The deployment span used by movement and withdrawal.</param>
         /// <param name="random">The encounter's random-number stream.</param>
         /// <param name="attachAutomation">Attaches the selected tactical AI after encounter initialization.</param>
-        /// <param name="combatAudioThemes">The authoritative themes for shared sounds and faction voices.</param>
+        /// <param name="createAudio">Creates the audio scheduler for the controlled faction.</param>
         /// <param name="sceneryRandom">The encounter-owned scenery stream, when presentation is available.</param>
         /// <param name="battleClock">The host clock or controlled clock for the battle scheduler.</param>
         /// <param name="personnelHostInstanceIDs">The captured host identity for each available embarked officer.</param>
@@ -222,7 +222,7 @@ namespace Rebellion.Tactical
             float battleDepth,
             IRandomNumberProvider random,
             Action<TacticalCombatSession> attachAutomation,
-            FactionThemes combatAudioThemes = null,
+            Func<string, IRandomNumberProvider, Func<bool>, TacticalCombatAudio> createAudio = null,
             ITacticalCombatSceneryRandom sceneryRandom = null,
             Func<uint> battleClock = null,
             IReadOnlyList<string> personnelHostInstanceIDs = null
@@ -238,10 +238,10 @@ namespace Rebellion.Tactical
                 battleDepth,
                 random,
                 attachAutomation,
-                combatAudioThemes,
-                sceneryRandom,
+                sceneryRandom: sceneryRandom,
                 personnelHostInstanceIDs: personnelHostInstanceIDs,
-                battle: battle
+                battle: battle,
+                createAudio: createAudio
             )
         {
             if (battleClock != null)
@@ -264,6 +264,7 @@ namespace Rebellion.Tactical
         /// <param name="presentationClock">An optional unscaled millisecond clock for encounter replay.</param>
         /// <param name="personnelHostInstanceIDs">The captured host identity for each available embarked officer.</param>
         /// <param name="battle">The battle owning the persistent roster, when supplied.</param>
+        /// <param name="createAudio">The campaign audio factory, when provided.</param>
         internal TacticalCombatSession(
             IReadOnlyList<CombatUnit> units,
             IReadOnlyList<TacticalCombatGroup> groups,
@@ -277,7 +278,8 @@ namespace Rebellion.Tactical
             ITacticalCombatSceneryRandom sceneryRandom = null,
             Func<uint> presentationClock = null,
             IReadOnlyList<string> personnelHostInstanceIDs = null,
-            ActiveBattle battle = null
+            ActiveBattle battle = null,
+            Func<string, IRandomNumberProvider, Func<bool>, TacticalCombatAudio> createAudio = null
         )
         {
             _battle = battle;
@@ -304,15 +306,17 @@ namespace Rebellion.Tactical
             Navigation = new TacticalCombatNavigation(battleDepth);
             if (attachAutomation == null)
                 throw new ArgumentNullException(nameof(attachAutomation));
-            Audio = new TacticalCombatAudio(
-                combatAudioThemes?.GetCombatSounds(GetFactionID(playerSide))
-                    ?? Array.Empty<TacticalCombatCue>(),
-                combatAudioThemes?.GetCombatVoices(GetFactionID(playerSide))
-                    ?? Array.Empty<TacticalCombatCue>(),
-                random,
-                () => IsPaused,
-                presentationClock
-            );
+            Audio =
+                createAudio?.Invoke(GetFactionID(playerSide), random, () => IsPaused)
+                ?? new TacticalCombatAudio(
+                    combatAudioThemes?.GetCombatSounds(GetFactionID(playerSide))
+                        ?? Array.Empty<TacticalCombatCue>(),
+                    combatAudioThemes?.GetCombatVoices(GetFactionID(playerSide))
+                        ?? Array.Empty<TacticalCombatCue>(),
+                    random,
+                    () => IsPaused,
+                    presentationClock
+                );
             Damage.SystemChangeRequested += QueueSystemChange;
             Damage.LethalHit += ReportDestruction;
             Damage.ImpactApplied += PresentImpact;
@@ -531,6 +535,13 @@ namespace Rebellion.Tactical
             }
         }
 
+        /// <summary>
+        /// Publishes the effect authored for the incoming projectile.
+        /// </summary>
+        /// <param name="target">The combatant that was hit.</param>
+        /// <param name="weapon">The delivered weapon type.</param>
+        /// <param name="impact">The surface that absorbed the hit.</param>
+        /// <param name="shot">The discharge used to find the projectile.</param>
         private void PresentImpact(
             CombatUnit target,
             HardpointWeaponType weapon,
