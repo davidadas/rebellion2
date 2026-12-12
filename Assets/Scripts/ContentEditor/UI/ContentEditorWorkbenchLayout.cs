@@ -8,6 +8,8 @@ using UnityEngine.EventSystems;
 [ExecuteAlways]
 public sealed class ContentEditorWorkbenchLayout : UIBehaviour
 {
+    private const float _readableScale = 0.9f;
+
     [SerializeField]
     private RectTransform explorer;
 
@@ -23,6 +25,7 @@ public sealed class ContentEditorWorkbenchLayout : UIBehaviour
     [SerializeField]
     private SplitterView splitter;
     private float split = 0.205f;
+    private bool readableHardpointScale;
     public float Zoom { get; private set; } = 1;
     public float Split => split;
     public event Action Changed;
@@ -66,6 +69,18 @@ public sealed class ContentEditorWorkbenchLayout : UIBehaviour
     }
 
     /// <summary>
+    /// Keeps the hardpoint workspace readable when the window shrinks.
+    /// </summary>
+    /// <param name="enabled">Whether the hardpoint workspace is active.</param>
+    internal void SetReadableHardpointScale(bool enabled)
+    {
+        if (readableHardpointScale == enabled)
+            return;
+        readableHardpointScale = enabled;
+        ApplyLayout();
+    }
+
+    /// <summary>
     /// Moves the divider while keeping both panes usable.
     /// </summary>
     /// <param name="fraction">The desired horizontal fraction of the workbench.</param>
@@ -97,19 +112,29 @@ public sealed class ContentEditorWorkbenchLayout : UIBehaviour
         if (explorer == null || inspector == null || divider == null)
             return;
         Rect bounds = ((RectTransform)transform).rect;
-        float minimum = Mathf.Min(bounds.width * 0.4f, 20 + 240 * Zoom);
-        float maximum = Mathf.Max(minimum, bounds.width - 28 - 400 * Zoom);
+        float zoom = Zoom;
+        if (readableHardpointScale)
+        {
+            Canvas canvas = GetComponentInParent<Canvas>();
+            float screenScale =
+                canvas != null && canvas.renderMode != RenderMode.WorldSpace
+                    ? canvas.scaleFactor
+                    : 1f;
+            zoom *= Mathf.Max(1f, _readableScale / Mathf.Max(0.01f, screenScale));
+        }
+        float minimum = Mathf.Min(bounds.width * 0.4f, 20 + 240 * zoom);
+        float maximum = Mathf.Max(minimum, bounds.width - 28 - 400 * zoom);
         float x = Mathf.Clamp(bounds.width * split, minimum, maximum);
         if (navigationBackground != null)
             Place(navigationBackground, 0, 36, x + 8, bounds.height - 64, 1);
-        Place(explorer, 20, 54, (x - 32) / Zoom, (bounds.height - 98) / Zoom, Zoom);
+        Place(explorer, 20, 54, (x - 32) / zoom, (bounds.height - 98) / zoom, zoom);
         Place(
             inspector,
             x + 28,
             56,
-            (bounds.width - x - 56) / Zoom,
-            (bounds.height - 100) / Zoom,
-            Zoom
+            (bounds.width - x - 56) / zoom,
+            (bounds.height - 100) / zoom,
+            zoom
         );
         Place(divider, x - 4, 45, 9, bounds.height - 89, 1);
     }

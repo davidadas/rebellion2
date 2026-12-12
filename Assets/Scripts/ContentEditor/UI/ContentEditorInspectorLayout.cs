@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Xml.Linq;
+using Rebellion.Game.Galaxy;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 
@@ -47,13 +48,18 @@ internal static class ContentEditorInspectorLayout
     {
         List<ContentPackEditorField> fields = record.GetFields().ToList();
         if (record.Kind is nameof(CapitalShip) or nameof(Starfighter))
-            fields.RemoveAll(field => !IsUsedShipField(field));
+            fields.RemoveAll(field =>
+                !IsUsedShipField(field)
+                || ContentEditorContentSections.GetHardpoint(field) != null
+                || ContentEditorContentSections.GetShipModelSection(field)
+                    == ContentEditorContentSections.ModelSection
+            );
         if (record.Kind == nameof(Officer))
         {
             fields.RemoveAll(field => field.Group == nameof(Officer.VoiceSet));
             fields.AddRange(ContentEditorUnitAudio.GetFields(record));
         }
-        if (record.Kind == "Planet")
+        if (record.Kind == nameof(Planet))
             foreach (string member in ContentEditorPlanetArtwork.Members)
                 if (!fields.Any(field => field.MemberName == member))
                     fields.Add(record.GetField(member));
@@ -204,13 +210,18 @@ internal static class ContentEditorInspectorLayout
     /// </summary>
     /// <param name="field">An authored field in the hardpoint layout.</param>
     /// <returns>Whether the setting contributes to an active mount.</returns>
-    private static bool IsUsedHardpointField(ContentPackEditorField field)
+    internal static bool IsUsedHardpointField(ContentPackEditorField field)
     {
         var ancestry = field.XmlElement.AncestorsAndSelf().ToArray();
         XElement bank = ancestry.FirstOrDefault(node => node.Name == "Bank");
         if (bank != null)
         {
             XElement setting = ancestry.FirstOrDefault(node => node.Parent == bank);
+            if (
+                setting?.Name == nameof(WeaponBank.ShotsPerVolley)
+                && bank.Element(nameof(WeaponBank.FiringSequence)) != null
+            )
+                return false;
             if (setting?.Name == nameof(WeaponBank.Projectile))
                 return ancestry.FirstOrDefault(node => node.Parent == setting)?.Name.LocalName
                     is nameof(ProjectileData.Damage)

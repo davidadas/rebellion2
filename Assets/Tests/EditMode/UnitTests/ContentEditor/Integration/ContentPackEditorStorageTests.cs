@@ -428,6 +428,51 @@ namespace Rebellion.Tests.ContentEditor.Integration
         }
 
         [Test]
+        public void Save_TwoModsAddHardpointsToTheSameShip_LoadsBothMounts()
+        {
+            const string relativePath = "Factions/Fixture/Data/capital-ships.xml";
+            UpdateBaseFactionDefinition(faction => faction.CapitalShipsPath = relativePath);
+            WriteFixtureFile(
+                relativePath,
+                "<CapitalShips><CapitalShip><TypeID>test-ship</TypeID><DisplayName>Test ship</DisplayName></CapitalShip></CapitalShips>"
+            );
+            string mods = ContentFileResolver.ResolveModsRootPath(contentRoot);
+            foreach (string id in new[] { "upper-turret", "lower-turret" })
+            {
+                using ContentPackEditorProject project = ContentPackEditorStorage.CreateInFolder(
+                    contentRoot,
+                    "base-pack",
+                    Path.Combine(mods, id),
+                    id,
+                    id,
+                    "1.0.0",
+                    asMod: true
+                );
+                ContentPackEditorRecord ship = project
+                    .GetCatalogs()
+                    .Single(catalog => catalog.Name == "Capital ships")
+                    .Records.Single();
+                project.AddHardpoint(ship, 0, null);
+                ContentPackEditorStorage.Save(project);
+            }
+
+            ContentFileResolver resolver = ContentPackLoader.DiscoverModResolver(
+                contentRoot,
+                "base-pack",
+                null
+            );
+            XElement merged = XElement.Parse(
+                ContentXmlOverrides.Load(resolver, "Pack/" + relativePath)
+            );
+            Assert.That(
+                merged
+                    .Descendants("Hardpoint")
+                    .Select(mount => (string)mount.Attribute("ComponentID")),
+                Is.EquivalentTo(new[] { "upper-turret-hardpoint-1", "lower-turret-hardpoint-1" })
+            );
+        }
+
+        [Test]
         public async Task WriteSnapshotAsync_InheritedSettingEdit_ExportsOnlyTheOverrideAsync()
         {
             ContentPackEditorProject project = CreateThemeProject();

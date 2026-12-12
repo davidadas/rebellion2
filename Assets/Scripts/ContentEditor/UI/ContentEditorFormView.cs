@@ -1,10 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Xml.Linq;
+using Rebellion.Content;
 using Rebellion.Game;
 using Rebellion.Game.Messages;
+using Rebellion.Game.ShipComponents;
+using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
 using Rebellion.Util.Logging;
 using Rebellion.Util.Serialization;
@@ -21,12 +25,64 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     private const string _defaultFactionArtworkCategory = "Planet sector";
     private const int _inspectorPadding = 16;
     private const int _previewMargin = 20;
+    private int selectedModelDetail;
 
     [SerializeField]
     private GameObject previewPane;
 
     [SerializeField]
     private RawImage previewImage;
+
+    [SerializeField]
+    private ContentEditorShipModelPreview modelPreview;
+
+    [SerializeField]
+    private ContentEditorCardView modelCard;
+
+    [SerializeField]
+    private RectTransform modelViewport;
+
+    [SerializeField]
+    private RawImage modelImage;
+
+    [SerializeField]
+    private TMP_Text modelStatus;
+
+    [SerializeField]
+    private TMP_Text modelHelp;
+
+    [SerializeField]
+    private RectTransform modelActions;
+
+    [SerializeField]
+    private Button drawArcButton;
+
+    [SerializeField]
+    private TMP_Text drawArcLabel;
+
+    [SerializeField]
+    private TMP_Text modelZoomLabel;
+
+    [SerializeField]
+    private Button resetModelViewButton;
+
+    [SerializeField]
+    private TMP_Text resetModelViewLabel;
+
+    [SerializeField]
+    private Button fitCombatMapButton;
+
+    [SerializeField]
+    private TMP_Text fitCombatMapLabel;
+
+    [SerializeField]
+    private TMP_Text modelFileName;
+
+    [SerializeField]
+    private Button changeModelButton;
+
+    [SerializeField]
+    private TMP_Text changeModelLabel;
 
     [SerializeField]
     private Button addMessageButton;
@@ -127,11 +183,11 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
 
     private readonly List<ContentEditorColorPickerView> colorPickers = new();
 
-    private readonly List<ContentEditorCardView> artworkPanels = new();
+    private readonly List<ContentEditorCardView> inspectorCards = new();
 
-    private ContentEditorCardView activeArtworkPanel;
-    private int activeArtworkPanelTop;
-    private const int _artworkPanelLeft = 4;
+    private ContentEditorCardView activeInspectorCard;
+    private int activeInspectorCardTop;
+    private const int _inspectorCardLeft = 4;
 
     private bool reflowingFields;
     private bool showOutputArtworkBackground = true;
@@ -148,6 +204,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
 
     private ContentPackEditorProject project;
     private ContentAssets assets;
+    private ContentEditorShipModelPreview.ViewState? hardpointViewToRestore;
     private ContentPackEditorRecord selectedRecord;
     private ContentEditorTreeNode selectedPage;
     private IReadOnlyList<ContentPackEditorCatalog> catalogs;
@@ -204,14 +261,31 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     private string selectedFactionArtworkCategory = _defaultFactionArtworkCategory;
     public event Action<ContentPackEditorField> SelectionRequested;
     public event Action<ContentPackEditorCollection> UnitSelectionRequested;
-    public event Action<ContentPackEditorCollection> CollectionAddRequested;
+    public event Action<ContentPackEditorCollection, XElement> CollectionAddRequested;
     public event Action<ContentPackEditorCollection, int> CollectionRemoveRequested;
+    internal event Func<
+        ContentPackEditorRecord,
+        float,
+        System.Numerics.Vector3?,
+        XElement
+    > HardpointAddRequested;
+    internal event Action<ContentPackEditorRecord, XElement> HardpointRemoveRequested;
+    internal event Action<
+        ContentPackEditorRecord,
+        XElement,
+        System.Numerics.Vector3
+    > HardpointMoved;
+    internal event Action<
+        ContentPackEditorRecord,
+        XElement,
+        IReadOnlyList<FiringArcSector>
+    > HardpointArcSubmitted;
 
     public event Action Changed;
     public event Action PresentationChanged;
     public event Action<ContentPackEditorField, IReadOnlyList<string>> FieldSubmitted;
     public event Action<ContentPackEditorField> FieldValidationRequested;
-    public event Action WidthChanged;
+    public event Action LayoutChanged;
     public event Action<Button> AddMessageRequested;
     internal event Action<Button> AddShipEquipmentRequested;
     internal event Action<
@@ -323,7 +397,20 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         BindMessageBrowser();
         bound = true;
         generationTask.onValueChanged.AddListener(SelectGenerationTask);
+        if (modelPreview != null && resetModelViewButton != null)
+        {
+            modelPreview.ViewChanged += UpdateModelZoom;
+            modelPreview.PlacementChanged += UpdateHardpointPlacementAction;
+            modelPreview.ArcDragged += firingArcEditor.EditFromModel;
+            modelPreview.RangeEdited += EditRangeFromModel;
+            resetModelViewButton.onClick.AddListener(modelPreview.ResetView);
+            fitCombatMapButton.onClick.AddListener(modelPreview.ToggleRangeView);
+            drawArcButton.onClick.AddListener(modelPreview.ToggleArcDrawing);
+            firingArcEditor.LayoutChanged += RefreshFiringArcLayout;
+            changeModelButton.onClick.AddListener(ImportCurrentModel);
+        }
         fieldScroll.WidthChanged += HandleWidthChanged;
+        fieldScroll.HeightChanged += HandleHeightChanged;
         addMessageButton.onClick.AddListener(RequestAddMessage);
         collectionDropdown.onValueChanged.AddListener(SelectCollectionItem);
         shipDesignDropdown.onValueChanged.AddListener(SelectShipNameDesign);
@@ -371,7 +458,20 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         messageSearch.onValueChanged.RemoveListener(SearchMessages);
         messageList.Clear();
         generationTask.onValueChanged.RemoveListener(SelectGenerationTask);
+        if (modelPreview != null && resetModelViewButton != null)
+        {
+            modelPreview.ViewChanged -= UpdateModelZoom;
+            modelPreview.PlacementChanged -= UpdateHardpointPlacementAction;
+            modelPreview.ArcDragged -= firingArcEditor.EditFromModel;
+            modelPreview.RangeEdited -= EditRangeFromModel;
+            resetModelViewButton.onClick.RemoveListener(modelPreview.ResetView);
+            fitCombatMapButton.onClick.RemoveListener(modelPreview.ToggleRangeView);
+            drawArcButton.onClick.RemoveListener(modelPreview.ToggleArcDrawing);
+            firingArcEditor.LayoutChanged -= RefreshFiringArcLayout;
+            changeModelButton.onClick.RemoveListener(ImportCurrentModel);
+        }
         fieldScroll.WidthChanged -= HandleWidthChanged;
+        fieldScroll.HeightChanged -= HandleHeightChanged;
         addMessageButton.onClick.RemoveListener(RequestAddMessage);
         collectionDropdown.onValueChanged.RemoveListener(SelectCollectionItem);
         shipDesignDropdown.onValueChanged.RemoveListener(SelectShipNameDesign);
@@ -445,8 +545,13 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             || sectionName != section
         )
             ContentEditorArtworkEditTarget.Select(null);
+        if (value != project || record?.Key != selectedRecord?.Key)
+            selectedModelDetail = 0;
         if (record != selectedRecord)
         {
+            selectedHardpoint = null;
+            selectedWeaponBank = 0;
+            hardpointViewToRestore = null;
             showOutputArtworkBackground = true;
             showIllustrationBackground = true;
             showStateArtworkBackground = true;
@@ -474,12 +579,17 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// Commits visible drafts and reports whether the form can be left safely.
     /// </summary>
     /// <returns>True when every pending field edit has been accepted.</returns>
-    public bool Commit()
+    public bool Commit() => firingArcEditor?.Commit() != false && CommitFieldDrafts();
+
+    /// <summary>
+    /// Commits regular fields before accepting an edit to the selected firing arc.
+    /// </summary>
+    /// <returns>Whether the regular fields and colors were accepted.</returns>
+    private bool CommitFieldDrafts()
     {
-        foreach (
-            ContentEditorFieldView field in fieldViews.Where(field => field.gameObject.activeSelf)
-        )
-            field.Commit();
+        foreach (ContentEditorFieldView field in fieldViews.ToArray())
+            if (field.gameObject.activeSelf)
+                field.Commit();
         bool colorsAccepted = true;
         foreach (ContentEditorColorPickerView picker in colorPickers)
             if (picker.gameObject.activeSelf && !picker.Commit())
@@ -494,6 +604,14 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <returns>The distinct inheritable fields with local values in the active section.</returns>
     public IReadOnlyList<ContentPackEditorField> GetOverriddenFields()
     {
+        if (section == ContentEditorContentSections.ModelSection)
+            return new[] { GetShipModelField() }
+                .Concat(
+                    fieldViews.Where(view => view.gameObject.activeSelf).Select(view => view.Field)
+                )
+                .Where(field => field?.CanResetToDefault == true)
+                .ToArray();
+
         IEnumerable<ContentPackEditorField> fields = fieldViews
             .Where(view => view.gameObject.activeSelf && view.Field != null)
             .Select(view => view.Field);
@@ -520,6 +638,19 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     {
         if (!Commit())
             return false;
+        if (section == ContentEditorContentSections.ModelSection)
+        {
+            try
+            {
+                if (GetShipModelField() is { IsMedia: true } model)
+                    ValidateField(model);
+            }
+            catch (ArgumentException exception)
+            {
+                ReportValidationError(exception.Message);
+                return false;
+            }
+        }
         foreach (
             ContentEditorFieldView field in fieldViews.Where(field => field.gameObject.activeSelf)
         )
@@ -548,6 +679,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         ClearMainMenuPreview();
         ClearSetupControls();
         ClearArtworkViewControls();
+        firingArcPanel?.gameObject.SetActive(false);
+        firingArcMount = null;
         foreach (ContentEditorFieldView field in fieldViews)
             field.Clear();
         foreach (TextMeshProUGUI label in groupLabels)
@@ -562,12 +695,14 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             row.gameObject.SetActive(false);
         foreach (ContentEditorColorPickerView picker in colorPickers)
             picker.Clear();
-        foreach (ContentEditorCardView panel in artworkPanels)
+        foreach (ContentEditorCardView panel in inspectorCards)
             panel.gameObject.SetActive(false);
         outputBackgroundToggle.gameObject.SetActive(false);
         stateBackgroundToggle.gameObject.SetActive(false);
-        activeArtworkPanel = null;
+        activeInspectorCard = null;
         HidePreview();
+        HideModelControls();
+        ReturnModelViewerToForm();
         addMessageButton.gameObject.SetActive(false);
         collectionDropdown.gameObject.SetActive(false);
         shipDesignDropdown.gameObject.SetActive(false);
@@ -611,6 +746,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// </summary>
     public void HidePreview()
     {
+        modelPreview?.Clear();
         previewImage.texture = null;
         previewPane.SetActive(false);
     }
@@ -654,6 +790,25 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 RenderFields(true);
             }
         }
+        if (
+            section == ContentEditorContentSections.HardpointsSection
+            && ContentEditorContentSections.GetHardpoint(field) is XElement mount
+        )
+        {
+            int bank =
+                field
+                    .XmlElement.AncestorsAndSelf("Bank")
+                    .FirstOrDefault()
+                    ?.ElementsBeforeSelf("Bank")
+                    .Count()
+                ?? 0;
+            if (selectedHardpoint != mount || selectedWeaponBank != bank)
+            {
+                selectedHardpoint = mount;
+                selectedWeaponBank = bank;
+                RenderFields(true);
+            }
+        }
         XElement item = field
             .XmlElement.AncestorsAndSelf()
             .FirstOrDefault(element => element.Name.LocalName is "Message" or "NamePool");
@@ -682,9 +837,14 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             RenderFields(false);
         }
         RectTransform rect = (RectTransform)row.transform;
-        float top = artworkFieldTops.TryGetValue(field.XmlElement, out int artworkTop)
-            ? artworkTop
-            : -rect.anchoredPosition.y;
+        float top = -rect.anchoredPosition.y;
+        if (
+            selectedRecord?.Kind == "CapitalShip"
+            && rect.parent.TryGetComponent(out ContentEditorCardView card)
+        )
+            top -= card.RectTransform.anchoredPosition.y;
+        if (artworkFieldTops.TryGetValue(field.XmlElement, out int artworkTop))
+            top = artworkTop;
         fieldScroll.ScrollArea.AlignContentTop(top);
         row.Focus();
         return true;
@@ -711,7 +871,25 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <summary>
     /// Requests responsive layout after the form's viewport changes.
     /// </summary>
-    private void HandleWidthChanged() => WidthChanged?.Invoke();
+    private void HandleWidthChanged() => LayoutChanged?.Invoke();
+
+    /// <summary>
+    /// Refreshes the form when the firing arc details expand or collapse.
+    /// </summary>
+    private void RefreshFiringArcLayout() => Refresh();
+
+    /// <summary>
+    /// Reflows the model viewport when the window height changes.
+    /// </summary>
+    private void HandleHeightChanged()
+    {
+        if (
+            section
+            is ContentEditorContentSections.ModelSection
+                or ContentEditorContentSections.HardpointsSection
+        )
+            LayoutChanged?.Invoke();
+    }
 
     /// <summary>
     /// Requests a starting-message category menu at its authored control.
@@ -742,6 +920,17 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <param name="index">The entry selected in the standard dropdown.</param>
     private void SelectCollectionItem(int index)
     {
+        if (section == ContentEditorContentSections.ModelSection)
+        {
+            if (Commit())
+            {
+                selectedModelDetail = index;
+                RenderFields(false);
+            }
+            else
+                collectionDropdown.SetValueWithoutNotify(selectedModelDetail);
+            return;
+        }
         if (IsMissionReportSection)
         {
             IReadOnlyList<ContentEditorMissionReport> reports = ActiveMissionPresentation.Reports;
@@ -940,6 +1129,77 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     }
 
     /// <summary>
+    /// Refreshes the hardpoint controls and preview after a committed field edit.
+    /// </summary>
+    /// <param name="field">The authoring field.</param>
+    private void HandleFieldChanged(ContentPackEditorField field)
+    {
+        if (
+            section == ContentEditorContentSections.HardpointsSection
+            && field.MemberName
+                is nameof(Hardpoint.FacingDegrees)
+                    or nameof(WeaponBank.WeaponType)
+                    or nameof(CooldownRange.Min)
+                    or nameof(CooldownRange.Max)
+                    or nameof(WeaponBank.Range)
+        )
+            refreshHardpointPreview = true;
+        HandleFieldChanged();
+    }
+
+    /// <summary>
+    /// Updates the selected mount's preview while the range field is being edited.
+    /// </summary>
+    /// <param name="field">The field that owns the draft.</param>
+    /// <param name="text">The current input text.</param>
+    private void PreviewFieldDraft(ContentPackEditorField field, string text)
+    {
+        if (
+            section != ContentEditorContentSections.HardpointsSection
+            || field.MemberName != nameof(WeaponBank.Range)
+            || field.Record.Element != selectedRecord?.Element
+        )
+            return;
+        modelPreview.PreviewWeaponRange(
+            decimal.TryParse(
+                text,
+                NumberStyles.Float,
+                CultureInfo.InvariantCulture,
+                out decimal range
+            )
+                ? (double)range
+                : null
+        );
+    }
+
+    /// <summary>
+    /// Routes the range control through the selected mount's numeric field.
+    /// </summary>
+    /// <param name="range">The previewed distance.</param>
+    /// <param name="complete">Whether to commit the gesture.</param>
+    private void EditRangeFromModel(double range, bool complete)
+    {
+        if (section != ContentEditorContentSections.HardpointsSection)
+            return;
+        ContentEditorFieldView field = fieldViews.FirstOrDefault(view =>
+            view.isActiveAndEnabled && view.Field?.MemberName == nameof(WeaponBank.Range)
+        );
+        field?.EditFromPreview(range.ToString("R", CultureInfo.InvariantCulture), complete);
+    }
+
+    /// <summary>
+    /// Applies the deferred model updates after the input control has released its edit.
+    /// </summary>
+    private void LateUpdate()
+    {
+        if (!refreshHardpointPreview)
+            return;
+        refreshHardpointPreview = false;
+        if (section == ContentEditorContentSections.HardpointsSection)
+            RenderFields(false);
+    }
+
+    /// <summary>
     /// Requests application-owned file selection for a media field.
     /// </summary>
     /// <param name="field">The target field.</param>
@@ -1000,6 +1260,26 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         if (!mainMenu)
             ClearMainMenuPreview();
         artworkTheme = null;
+        if (firingArcPanel != null)
+            firingArcPanel.gameObject.SetActive(false);
+        if (section != ContentEditorContentSections.HardpointsSection)
+        {
+            firingArcMount = null;
+            hardpointViewToRestore = null;
+            ReturnModelViewerToForm();
+        }
+        if (
+            selectedRecord == null
+            || section
+                is not (
+                    ContentEditorContentSections.ModelSection
+                    or ContentEditorContentSections.HardpointsSection
+                )
+        )
+        {
+            modelPreview?.Clear();
+            HideModelControls();
+        }
         ClearSetupControls();
         ClearArtworkViewControls();
         addMessageButton.gameObject.SetActive(false);
@@ -1027,11 +1307,11 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             image.gameObject.SetActive(false);
         foreach (RawImage row in tableRows)
             row.gameObject.SetActive(false);
-        foreach (ContentEditorCardView panel in artworkPanels)
+        foreach (ContentEditorCardView panel in inspectorCards)
             panel.gameObject.SetActive(false);
         outputBackgroundToggle.gameObject.SetActive(false);
         stateBackgroundToggle.gameObject.SetActive(false);
-        activeArtworkPanel = null;
+        activeInspectorCard = null;
         if (selectedRecord?.Kind == "GameEvent")
             return;
         if (rebind)
@@ -1048,6 +1328,11 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         if (section == ContentEditorContentSections.CutscenesSection)
         {
             RenderCutsceneFields();
+            return;
+        }
+        if (section == ContentEditorContentSections.ModelSection)
+        {
+            RenderModelFields(rebind);
             return;
         }
         if (mainMenu)
@@ -1119,6 +1404,12 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         )
         {
             RenderEncyclopediaFields();
+            return;
+        }
+        if (section == ContentEditorContentSections.HardpointsSection)
+        {
+            previewPane.SetActive(false);
+            RenderHardpoints(rebind);
             return;
         }
         IReadOnlyList<ContentPackEditorField> pageFields =
@@ -1418,6 +1709,383 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     }
 
     /// <summary>
+    /// Finds the model field for the selected ship.
+    /// </summary>
+    /// <returns>The editable model path, when a ship is selected.</returns>
+    private ContentPackEditorField GetShipModelField() =>
+        selectedRecord?.Kind is "CapitalShip" or "Starfighter"
+            ? selectedRecord.GetShipModelPath()
+            : null;
+
+    /// <summary>
+    /// Sizes the model card and loads the selected file without moving its controls.
+    /// </summary>
+    /// <param name="resetScroll">Whether to return the inspector to its top.</param>
+    private void RenderModelFields(bool resetScroll)
+    {
+        previewPane.SetActive(false);
+        ContentPackEditorField model = GetShipModelField();
+        if (model == null)
+        {
+            modelPreview?.Clear();
+            HideModelControls();
+            fieldScroll.SetContentHeight(0, resetScroll);
+            return;
+        }
+
+        modelPreview.ClearHardpoints();
+        ContentPackEditorField sprites =
+            selectedRecord.Kind == nameof(Starfighter)
+                ? selectedRecord.GetShipSpritePaths(
+                    ShipModelArtwork.SpriteDetailNames[selectedModelDetail]
+                )
+                : null;
+        int width = Mathf.FloorToInt(fieldScroll.ScrollArea.ViewportWidth);
+        int height = Mathf.FloorToInt(fieldScroll.ScrollArea.ViewportHeight);
+        int bottom = RenderModelCard(
+            model,
+            new RectInt(0, 6, width, height - 6),
+            editingHardpoints: false
+        );
+
+        collectionDropdown.gameObject.SetActive(true);
+        collectionDropdown.transform.SetAsLastSibling();
+        collectionDropdown.ClearOptions();
+        collectionDropdown.AddOptions(
+            new List<string> { "High detail", "Medium detail", "Low detail" }
+        );
+        collectionDropdown.SetValueWithoutNotify(selectedModelDetail);
+        collectionDropdown.RefreshShownValue();
+        int selectorWidth = Mathf.Min(128, Mathf.Max(1, (width - 32) / 2));
+        UILayout.SetSourceRect(
+            (RectTransform)collectionDropdown.transform,
+            width - 20 - selectorWidth,
+            20,
+            selectorWidth,
+            26
+        );
+
+        int fieldCount = 0;
+        if (sprites != null)
+        {
+            bottom += 6;
+            bottom += PlaceField(sprites, fieldCount++, 16, bottom, width - 32, 120) + 8;
+        }
+        foreach (ContentEditorFieldView field in fieldViews.Skip(fieldCount))
+            field.Clear();
+        fieldScroll.SetContentHeight(bottom, resetScroll);
+    }
+
+    /// <summary>
+    /// Places the common viewer above the model or hardpoint controls.
+    /// </summary>
+    /// <param name="model">The editable model address.</param>
+    /// <param name="bounds">The model card's position and dimensions.</param>
+    /// <param name="editingHardpoints">Whether placement and arc controls are available.</param>
+    /// <returns>The position below the model card.</returns>
+    private int RenderModelCard(
+        ContentPackEditorField model,
+        RectInt bounds,
+        bool editingHardpoints
+    )
+    {
+        const int left = 4;
+        const int bottom = 8;
+        const int titleHeight = 26;
+        const int gap = 10;
+        const int actionHeight = 32;
+        const int inset = ContentEditorCardView.ContentInset;
+        const int headerHeight = titleHeight + gap;
+        int helpHeight = editingHardpoints
+            ? bounds.width < 435
+                ? 38
+                : 24
+            : 0;
+        bool stackDraw = editingHardpoints && bounds.width < 510;
+        int drawHeight = stackDraw ? actionHeight + 6 : 0;
+        int cardChromeHeight =
+            2 * inset + headerHeight + gap + actionHeight + drawHeight + helpHeight;
+        string address = string.IsNullOrWhiteSpace(model?.Value)
+            ? null
+            : model.GetMediaAddress(model.Value);
+        ShipModel artwork = model?.Record.ReadShipModel();
+        if (artwork != null)
+            artwork.ModelPath = address;
+        float? modelScale = editingHardpoints
+            ? artwork?.Scale is float scale && float.IsFinite(scale) && scale > 0
+                ? scale
+                : 1
+            : null;
+        modelPreview.Show(
+            assets,
+            artwork,
+            editingHardpoints ? 0 : selectedModelDetail,
+            model?.Record.Kind == nameof(Starfighter),
+            () =>
+            {
+                if (hardpointViewToRestore is { } view)
+                {
+                    hardpointViewToRestore = null;
+                    modelPreview.RestoreView(view);
+                }
+                RenderFields(false);
+            },
+            ShowModelPreviewError,
+            modelScale
+        );
+
+        string spriteAddress = modelPreview.SpriteAddress;
+        Texture2D fighterSprite = null;
+        if (spriteAddress != null)
+        {
+            try
+            {
+                fighterSprite = assets?.GetTexture(spriteAddress);
+            }
+            catch (ArgumentException)
+            {
+                // Leave the asset controls available to repair the address.
+            }
+        }
+        float width = Mathf.Max(2 * inset + 1, bounds.width - 2 * left);
+        int previewWidth = (int)width - 2 * inset;
+        int previewHeight =
+            fighterSprite != null ? 180
+            : address == null ? 108
+            : Mathf.Max(editingHardpoints ? 180 : 144, bounds.height - bottom - cardChromeHeight);
+        modelCard.Begin(bounds.x + left, bounds.y, width);
+        modelCard.Complete(cardChromeHeight + previewHeight);
+        modelFileName.gameObject.SetActive(true);
+        modelCard.SetChildRect(
+            modelFileName.rectTransform,
+            new Rect(
+                inset,
+                inset,
+                editingHardpoints
+                    ? previewWidth
+                    : Mathf.Max(1, previewWidth - Mathf.Min(138, previewWidth / 2 + 10)),
+                titleHeight
+            )
+        );
+        modelFileName.text =
+            spriteAddress != null ? GetModelFileName(spriteAddress)
+            : address != null ? GetModelFileName(address)
+            : "No model assigned";
+        int previewTop = inset + headerHeight;
+        modelCard.SetChildRect(
+            modelViewport,
+            new Rect(inset, previewTop, previewWidth, previewHeight)
+        );
+        modelPreview.ResizeViewport(previewWidth, previewHeight);
+        Texture texture = modelPreview.Texture;
+        bool ready = texture != null;
+        modelImage.texture = texture ?? fighterSprite;
+        modelImage.enabled = modelImage.texture != null;
+        modelImage.raycastTarget = ready;
+        RectTransform imageRect = modelImage.rectTransform;
+        bool showSprite = !ready && fighterSprite != null;
+        imageRect.anchorMin = showSprite ? Vector2.one * 0.5f : Vector2.zero;
+        imageRect.anchorMax = showSprite ? Vector2.one * 0.5f : Vector2.one;
+        imageRect.anchoredPosition = Vector2.zero;
+        float spriteScale = showSprite
+            ? Mathf.Min(
+                (float)previewWidth / fighterSprite.width,
+                (float)previewHeight / fighterSprite.height
+            ) * 0.85f
+            : 0;
+        imageRect.sizeDelta = showSprite
+            ? new Vector2(fighterSprite.width, fighterSprite.height) * spriteScale
+            : Vector2.zero;
+        modelStatus.gameObject.SetActive(!modelImage.enabled);
+        modelStatus.text =
+            address == null
+                ? editingHardpoints
+                    ? "Assign a 3D model to place hardpoints."
+                    : "Import a GLB to preview this ship."
+                : modelPreview.LoadFailed
+                    ? "Could not open this model. Choose another GLB."
+                    : "Loading model...";
+        resetModelViewButton.interactable = ready;
+        resetModelViewLabel.text = editingHardpoints ? "Fit ship" : "Reset view";
+        changeModelButton.interactable = model != null;
+        changeModelLabel.text = address == null ? "Import GLB..." : "Change model...";
+        modelHelp.text = "Drag to rotate. Scroll to zoom.";
+        modelHelp.textWrappingMode = editingHardpoints
+            ? TextWrappingModes.Normal
+            : TextWrappingModes.NoWrap;
+        changeModelButton.transform.SetSiblingIndex(editingHardpoints ? 0 : 1);
+        int actionsTop = previewTop + previewHeight + gap;
+        int buttonTop = actionsTop + (editingHardpoints && ready ? helpHeight : 0);
+        LayoutModelActions(
+            previewWidth,
+            buttonTop,
+            actionHeight,
+            ready,
+            showHelp: !editingHardpoints,
+            placementActions: editingHardpoints
+        );
+        drawArcButton.gameObject.SetActive(editingHardpoints && ready);
+        if (editingHardpoints && ready)
+        {
+            int drawWidth = Mathf.Min(142, previewWidth);
+            int drawLeft = inset + previewWidth - drawWidth;
+            int drawTop = stackDraw ? buttonTop + actionHeight + 6 : buttonTop;
+            modelCard.SetChildRect(
+                (RectTransform)drawArcButton.transform,
+                new Rect(drawLeft, drawTop, drawWidth, actionHeight)
+            );
+            modelHelp.gameObject.SetActive(true);
+            modelCard.SetChildRect(
+                modelHelp.rectTransform,
+                new Rect(inset, actionsTop, previewWidth, helpHeight)
+            );
+            UpdateHardpointPlacementAction();
+        }
+        return bounds.y + cardChromeHeight + previewHeight + bottom;
+    }
+
+    /// <summary>
+    /// Keeps the preview readout and actions aligned with other inspector controls.
+    /// </summary>
+    /// <param name="width">The card's usable width.</param>
+    /// <param name="top">The action row's top edge.</param>
+    /// <param name="height">The shared control height.</param>
+    /// <param name="ready">Whether the model supports rotation and zoom.</param>
+    /// <param name="showHelp">Whether to display the control guidance.</param>
+    /// <param name="placementActions">Whether the preview is showing hardpoint tools.</param>
+    private void LayoutModelActions(
+        int width,
+        int top,
+        int height,
+        bool ready,
+        bool showHelp = true,
+        bool placementActions = false
+    )
+    {
+        const int inset = ContentEditorCardView.ContentInset;
+        const int spacing = 16;
+        const int zoomWidth = 52;
+        int count = placementActions ? 3 : 2;
+        int actionsWidth = Mathf.Min(placementActions ? 356 : 264, width);
+        int available = actionsWidth - spacing * (count - 1);
+        int resetWidth = Mathf.Max(1, placementActions ? available * 3 / 10 : available * 2 / 5);
+        int changeWidth = Mathf.Max(1, available - resetWidth * (count - 1));
+        ((RectTransform)resetModelViewButton.transform).sizeDelta = new Vector2(resetWidth, height);
+        ((RectTransform)changeModelButton.transform).sizeDelta = new Vector2(changeWidth, height);
+        ((RectTransform)fitCombatMapButton.transform).sizeDelta = new Vector2(resetWidth, height);
+        fitCombatMapButton.gameObject.SetActive(placementActions);
+        fitCombatMapButton.interactable = ready;
+        int actionsX = placementActions ? inset : inset + width - actionsWidth;
+        modelCard.SetChildRect(modelActions, new Rect(actionsX, top, actionsWidth, height));
+
+        int zoomX = placementActions ? inset + width - zoomWidth : actionsX - spacing - zoomWidth;
+        modelZoomLabel.gameObject.SetActive(ready && !placementActions && zoomX >= inset);
+        if (modelZoomLabel.gameObject.activeSelf)
+        {
+            modelCard.SetChildRect(
+                modelZoomLabel.rectTransform,
+                new Rect(zoomX, top, zoomWidth, height)
+            );
+            UpdateModelZoom();
+        }
+        int helpWidth = zoomX - inset - spacing;
+        modelHelp.gameObject.SetActive(showHelp && ready && helpWidth >= 210);
+        if (modelHelp.gameObject.activeSelf)
+            modelCard.SetChildRect(
+                modelHelp.rectTransform,
+                new Rect(inset, top, helpWidth, height)
+            );
+    }
+
+    /// <summary>
+    /// Opens the ordinary media picker for the selected ship model.
+    /// </summary>
+    private void ImportCurrentModel()
+    {
+        if (
+            section == ContentEditorContentSections.HardpointsSection
+            && modelPreview.Texture != null
+        )
+        {
+            modelPreview.ToggleHullPlacement();
+            return;
+        }
+        if (GetShipModelField() is { } model)
+            RequestImport(model);
+    }
+
+    /// <summary>
+    /// Refreshes placement controls and guidance from the current preview mode.
+    /// </summary>
+    private void UpdateHardpointPlacementAction()
+    {
+        if (
+            section != ContentEditorContentSections.HardpointsSection
+            || modelPreview.Texture == null
+        )
+            return;
+        changeModelButton.interactable = modelPreview.CanPlaceOnHull;
+        changeModelLabel.text =
+            modelPreview.PlacingNewHardpoint ? "Cancel add"
+            : modelPreview.PlacingOnHull ? "Cancel move"
+            : "Move on hull";
+        if (fitCombatMapLabel != null)
+            fitCombatMapLabel.text = modelPreview.RangeViewSelected ? "Ship view" : "Range view";
+        bool drawing = modelPreview.DrawingArc;
+        drawArcButton.interactable = modelPreview.CanDrawArc;
+        drawArcLabel.text = drawing ? "Done" : "Draw arc";
+        modelHelp.text =
+            drawing ? "Drag to draw or resize. Click ±90° to extend one edge."
+            : modelPreview.PlacingNewHardpoint ? "Click the hull to add a hardpoint. Esc cancels."
+            : modelPreview.PlacingOnHull ? "Click the hull to move the hardpoint. Esc cancels."
+            : selectedHardpoint == null ? "Add a hardpoint to place it on the ship."
+            : modelPreview.FramingCombatMap ? "Drag the green handle to adjust range."
+            : modelPreview.CanDrawArc ? "Click a mount to select it. Drag grips to aim or resize."
+            : "Click a hardpoint to select it.";
+    }
+
+    /// <summary>
+    /// Cancels the current placement, drag, or arc edit.
+    /// </summary>
+    /// <returns>Whether the preview canceled an active gesture.</returns>
+    internal bool TryCancelHardpointTool() => modelPreview && modelPreview.CancelHardpointTool();
+
+    /// <summary>
+    /// Updates magnification while scrolling the preview.
+    /// </summary>
+    private void UpdateModelZoom()
+    {
+        modelZoomLabel.text = Mathf.RoundToInt(modelPreview.Zoom * 100) + "%";
+        UpdateHardpointPlacementAction();
+    }
+
+    /// <summary>
+    /// Displays the selected model's actual filename.
+    /// </summary>
+    /// <param name="address">The selected content address.</param>
+    /// <returns>The basename with its GLB extension.</returns>
+    private static string GetModelFileName(string address)
+    {
+        string file = Path.GetFileName(address.Replace('\\', '/'));
+        return file.EndsWith(".glb", StringComparison.OrdinalIgnoreCase) ? file : file + ".glb";
+    }
+
+    /// <summary>
+    /// Hides the complete model card when another section is selected.
+    /// </summary>
+    private void HideModelControls() => modelCard?.gameObject.SetActive(false);
+
+    /// <summary>
+    /// Shows the load failure through the editor's standard notification.
+    /// </summary>
+    /// <param name="message">The model loader's error.</param>
+    private void ShowModelPreviewError(string message)
+    {
+        ReportValidationError(message);
+        RenderFields(false);
+    }
+
+    /// <summary>
     /// Fits a preview into an explicit slot and reserves the same height in the scrolling form.
     /// </summary>
     /// <param name="address">The image used by the current tab.</param>
@@ -1464,7 +2132,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         int height = Mathf.CeilToInt(
             Mathf.Min(maximumHeight, width * texture.height / texture.width)
         );
-        UILayout.SetSourceRect(
+        SetFormRect(
             (RectTransform)previewPane.transform,
             left,
             top,
@@ -1564,6 +2232,12 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             return false;
         if (selectedRecord.Kind == "PlanetSector" && field.Group == "Planets")
             return false;
+        if (section == ContentEditorContentSections.HardpointsSection)
+            return ContentEditorContentSections.GetHardpoint(field) != null;
+        if (ContentEditorContentSections.GetHardpoint(field) != null)
+            return false;
+        if (ContentEditorContentSections.GetShipModelSection(field) is { } modelSection)
+            return section == modelSection;
         if (ContentEditorPlanetArtwork.IsImageField(field))
             return section == ContentEditorPlanetArtwork.GetSection(field);
         if (section == "Encyclopedia")
@@ -1656,7 +2330,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 && ResolveArtworkTexture(illustrations[0]) != null
             )
             {
-                GetArtworkContentBounds(width, out float left, out float availableWidth);
+                GetInspectorContentBounds(width, out float left, out float availableWidth);
                 y +=
                     PlaceLabel(
                         "Both slots use the same image.",
@@ -1686,7 +2360,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 ref imageIndex,
                 ref labelIndex
             );
-            y = CompleteArtworkPanel(panelStart, y);
+            y = CompleteInspectorCard(panelStart, y);
         }
 
         if (display.Length > 0)
@@ -1715,7 +2389,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 ref imageIndex,
                 ref labelIndex
             );
-            y = CompleteArtworkPanel(panelStart, y);
+            y = CompleteInspectorCard(panelStart, y);
         }
 
         if (states.Length > 0)
@@ -1747,14 +2421,14 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 ref imageIndex,
                 ref labelIndex
             );
-            y = CompleteArtworkPanel(panelStart, y);
+            y = CompleteInspectorCard(panelStart, y);
         }
 
         if (backgroundField != null)
         {
             int panelStart = y;
             y = BeginArtworkPanel(ref panelIndex, "Background", y, width);
-            GetArtworkContentBounds(width, out float left, out float availableWidth);
+            GetInspectorContentBounds(width, out float left, out float availableWidth);
             float backgroundWidth = Mathf.Min(232, availableWidth);
             bool ship = selectedRecord.Kind is "CapitalShip" or "Starfighter";
             y +=
@@ -1797,7 +2471,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                     ref labelIndex
                 );
             y += PlaceField(backgroundField, fieldIndex++, left, y, backgroundWidth, 0, 0, true);
-            y = CompleteArtworkPanel(panelStart, y);
+            y = CompleteInspectorCard(panelStart, y);
         }
         fieldScroll.SetContentHeight(y + 24, !reflowingFields);
     }
@@ -1821,7 +2495,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         ref int labelIndex
     )
     {
-        GetArtworkContentBounds(width, out float contentLeft, out float contentWidth);
+        GetInspectorContentBounds(width, out float contentLeft, out float contentWidth);
         if (toggle == null)
             return y + PlaceLabel(caption, labelIndex++, contentLeft, y, contentWidth, true) + 6;
         const int toggleHeight = 26;
@@ -1931,7 +2605,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         };
         artworkCutsButton.GetComponentInChildren<TMP_Text>().text =
             "Generate cuts from " + sourceName + " image";
-        GetArtworkContentBounds(width, out float contentLeft, out float contentWidth);
+        GetInspectorContentBounds(width, out float contentLeft, out float contentWidth);
         SetFormRect(
             (RectTransform)artworkCutsButton.transform,
             contentLeft,
@@ -2000,42 +2674,53 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <param name="start">The card's form-space top position.</param>
     /// <param name="width">The available form width.</param>
     /// <returns>The first content position inside the card.</returns>
-    private int BeginArtworkPanel(ref int panelIndex, string name, int start, float width)
+    private int BeginInspectorCard(ref int panelIndex, string name, int start, float width)
     {
-        while (artworkPanels.Count <= panelIndex)
+        while (inspectorCards.Count <= panelIndex)
         {
             RawImage panel = Instantiate(artworkPanelTemplate, fieldScroll.ScrollArea.ContentRoot);
             ContentEditorCardView card =
                 panel.GetComponent<ContentEditorCardView>()
                 ?? panel.gameObject.AddComponent<ContentEditorCardView>();
             card.transform.SetAsFirstSibling();
-            artworkPanels.Add(card);
+            inspectorCards.Add(card);
         }
-        activeArtworkPanel = artworkPanels[panelIndex++];
-        activeArtworkPanel.name = artworkPanelTemplate.name + "-" + name;
-        activeArtworkPanelTop = start;
-        activeArtworkPanel.Begin(
-            _artworkPanelLeft,
+        activeInspectorCard = inspectorCards[panelIndex++];
+        activeInspectorCard.name = name;
+        activeInspectorCardTop = start;
+        activeInspectorCard.Begin(
+            _inspectorCardLeft,
             start,
-            Mathf.Max(1, Mathf.FloorToInt(width - _artworkPanelLeft * 2))
+            Mathf.Max(1, Mathf.FloorToInt(width - _inspectorCardLeft * 2))
         );
         return start + ContentEditorCardView.ContentInset;
     }
 
     /// <summary>
-    /// Finalizes the active unit-artwork card and releases it as the placement parent.
+    /// Uses the authored artwork names consumed by the editor's preview export.
+    /// </summary>
+    /// <param name="panelIndex">The next reusable artwork panel.</param>
+    /// <param name="name">The generated object's name.</param>
+    /// <param name="start">The starting position.</param>
+    /// <param name="width">The available width.</param>
+    /// <returns>The position where the panel's controls start.</returns>
+    private int BeginArtworkPanel(ref int panelIndex, string name, int start, float width) =>
+        BeginInspectorCard(ref panelIndex, artworkPanelTemplate.name + "-" + name, start, width);
+
+    /// <summary>
+    /// Finalizes the active inspector card and releases it as the placement parent.
     /// </summary>
     /// <param name="start">The card's form-space top position.</param>
     /// <param name="contentBottom">The first position below its final child.</param>
     /// <returns>The first position below the card and its inter-card gap.</returns>
-    private int CompleteArtworkPanel(int start, int contentBottom)
+    private int CompleteInspectorCard(int start, int contentBottom)
     {
-        if (activeArtworkPanel == null)
-            throw new InvalidOperationException("No artwork card is active.");
+        if (activeInspectorCard == null)
+            throw new InvalidOperationException("No inspector card is active.");
         int bottom = contentBottom + ContentEditorCardView.ContentInset;
-        activeArtworkPanel.Complete(bottom - start);
-        activeArtworkPanel = null;
-        activeArtworkPanelTop = 0;
+        activeInspectorCard.Complete(bottom - start);
+        activeInspectorCard = null;
+        activeInspectorCardTop = 0;
         return bottom + 18;
     }
 
@@ -2050,16 +2735,21 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <returns>The rectangle to pass to the child's layout implementation.</returns>
     private Rect PrepareFormRect(RectTransform child, float x, float y, float width, float height)
     {
-        if (activeArtworkPanel == null)
+        if (activeInspectorCard == null)
         {
             if (child.parent != fieldScroll.ScrollArea.ContentRoot)
                 child.SetParent(fieldScroll.ScrollArea.ContentRoot, false);
             return new Rect(x, y, width, height);
         }
 
-        RectInt constrained = activeArtworkPanel.SetChildRect(
+        RectInt constrained = activeInspectorCard.SetChildRect(
             child,
-            new Rect(x - _artworkPanelLeft, y - activeArtworkPanelTop, width, Mathf.Max(1, height))
+            new Rect(
+                x - _inspectorCardLeft,
+                y - activeInspectorCardTop,
+                width,
+                Mathf.Max(1, height)
+            )
         );
         return new Rect(constrained.x, constrained.y, constrained.width, height);
     }
@@ -2087,23 +2777,27 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     }
 
     /// <summary>
-    /// Gets the horizontal bounds available to a gallery inside the current card or plain form.
+    /// Gets the padded content bounds of the active card or plain form.
     /// </summary>
     /// <param name="formWidth">The complete form width.</param>
     /// <param name="left">The form-space left edge of the available content.</param>
     /// <param name="availableWidth">The available content width.</param>
-    private void GetArtworkContentBounds(float formWidth, out float left, out float availableWidth)
+    private void GetInspectorContentBounds(
+        float formWidth,
+        out float left,
+        out float availableWidth
+    )
     {
-        if (activeArtworkPanel == null)
+        if (activeInspectorCard == null)
         {
             left = 4;
             availableWidth = Mathf.Max(1, formWidth - 8);
             return;
         }
-        left = _artworkPanelLeft + ContentEditorCardView.ContentInset;
+        left = _inspectorCardLeft + ContentEditorCardView.ContentInset;
         availableWidth = Mathf.Max(
             1,
-            activeArtworkPanel.RectTransform.rect.width - ContentEditorCardView.ContentInset * 2
+            activeInspectorCard.RectTransform.rect.width - ContentEditorCardView.ContentInset * 2
         );
     }
 
@@ -2215,7 +2909,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         const int gap = 16;
         bool ship = selectedRecord.Kind is "CapitalShip" or "Starfighter";
         int minimumColumnWidth = ship ? 218 : 240;
-        GetArtworkContentBounds(width, out float contentLeft, out float contentWidth);
+        GetInspectorContentBounds(width, out float contentLeft, out float contentWidth);
         int columns = Mathf.Clamp(
             Mathf.FloorToInt((contentWidth + gap) / (minimumColumnWidth + gap)),
             1,
@@ -2510,7 +3204,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         if (artworkStateChoices.Count == 1)
             return y;
 
-        GetArtworkContentBounds(width, out float left, out float available);
+        GetInspectorContentBounds(width, out float left, out float available);
         float tabWidth = Mathf.Min(
             140,
             (available - (artworkStateChoices.Count - 1) * 6) / artworkStateChoices.Count
@@ -2682,7 +3376,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             ? GetGameplayArtworkBackground(preferredBase ?? baseField)
             : default;
         const int gap = 16;
-        GetArtworkContentBounds(width, out float contentLeft, out float contentWidth);
+        GetInspectorContentBounds(width, out float contentLeft, out float contentWidth);
         int columnCount = Mathf.Clamp(
             Mathf.FloorToInt((contentWidth + gap) / (220 + gap)),
             1,
@@ -3301,10 +3995,10 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         imageDropTargets.Remove(preview.gameObject);
         preview.raycastTarget = false;
         preview.name = articleImageTemplate.name + "-" + imageName;
-        if (activeArtworkPanel != null)
+        if (activeInspectorCard != null)
         {
-            if (preview.transform.parent != activeArtworkPanel.transform)
-                preview.transform.SetParent(activeArtworkPanel.transform, false);
+            if (preview.transform.parent != activeInspectorCard.transform)
+                preview.transform.SetParent(activeInspectorCard.transform, false);
             preview.transform.SetAsLastSibling();
         }
         else if (preview.transform.parent != fieldScroll.ScrollArea.ContentRoot)
@@ -3918,7 +4612,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         int panelStart = 4;
         int y = BeginArtworkPanel(ref panelIndex, "DefaultBackgrounds", panelStart, width);
         y += PlaceLabel("Default backgrounds", labelIndex++, 0, y, width, true) + 8;
-        GetArtworkContentBounds(width, out float contentLeft, out float contentWidth);
+        GetInspectorContentBounds(width, out float contentLeft, out float contentWidth);
         const int gap = 14;
         int columns = Mathf.Clamp(
             Mathf.FloorToInt((contentWidth + gap) / (220 + gap)),
@@ -3978,7 +4672,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             }
             y = rowBottom + gap;
         }
-        y = CompleteArtworkPanel(panelStart, y);
+        y = CompleteInspectorCard(panelStart, y);
         fieldScroll.SetContentHeight(y + 20, !reflowingFields);
     }
 
@@ -4140,7 +4834,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         if (icons.Length > 0)
         {
             y = BeginArtworkPanel(ref panelIndex, "MissionIcons", y, width);
-            GetArtworkContentBounds(width, out float left, out float available);
+            GetInspectorContentBounds(width, out float left, out float available);
             const int gap = 16;
             bool sideBySide = icons.Length == 2 && available >= 480;
             int columnWidth = Mathf.Min(
@@ -4170,7 +4864,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                     + PlaceField(icon, fieldIndex++, x, rowTop, columnWidth, 0, compact: true);
                 iconBottom = Mathf.Max(iconBottom, bottom);
             }
-            y = CompleteArtworkPanel(top, iconBottom);
+            y = CompleteInspectorCard(top, iconBottom);
         }
         foreach (
             var article in presentation
@@ -4189,7 +4883,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 ref labelIndex,
                 ref imageIndex
             );
-            y = CompleteArtworkPanel(start, y);
+            y = CompleteInspectorCard(start, y);
         }
         fieldScroll.SetContentHeight(y, !reflowingFields);
     }
@@ -4222,7 +4916,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         ref int imageIndex
     )
     {
-        GetArtworkContentBounds(width, out float left, out float available);
+        GetInspectorContentBounds(width, out float left, out float available);
         const int gap = 16;
         bool split = available >= 640;
         float textWidth = split ? (available - gap) * 0.58f : available;
@@ -5945,19 +6639,16 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 y += PlaceLabel(summary, labelIndex++, 4, y, width - 8, false) + 12;
             return;
         }
-        while (setupCollections.Count <= collectionIndex)
-            setupCollections.Add(
-                Instantiate(setupCollectionTemplate, fieldScroll.ScrollArea.ContentRoot)
-            );
-        CollectionEditorView view = setupCollections[collectionIndex++];
         int index = Mathf.Clamp(
             setupEntries.TryGetValue(collection.Key, out int current) ? current : 0,
             0,
             Math.Max(0, collection.Entries.Count - 1)
         );
         setupEntries[collection.Key] = index;
-        UILayout.SetSourceRect((RectTransform)view.transform, 0, y, Mathf.RoundToInt(width), 120);
-        view.Render(
+        CollectionEditorView view = PlaceCollectionEditor(
+            collectionIndex++,
+            y,
+            width,
             ContentEditorGenerationLayout.Caption(collection.Name),
             collection
                 .Entries.Select(
@@ -5983,7 +6674,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             if (Commit())
             {
                 setupEntries[collection.Key] = collection.Entries.Count;
-                CollectionAddRequested?.Invoke(collection);
+                CollectionAddRequested?.Invoke(collection, null);
             }
         };
         view.RemoveRequested += () =>
@@ -6002,6 +6693,50 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 ref collectionIndex,
                 ref unitIndex
             );
+    }
+
+    /// <summary>
+    /// Lays out a reusable collection picker and its optional editing actions.
+    /// </summary>
+    /// <param name="slot">The reusable picker index.</param>
+    /// <param name="top">The control's top position.</param>
+    /// <param name="width">The available width.</param>
+    /// <param name="title">The picker's visible label.</param>
+    /// <param name="options">The selectable captions.</param>
+    /// <param name="selected">The active selection index, or minus one.</param>
+    /// <param name="addCaption">The action label, or null for a selection-only control.</param>
+    /// <param name="left">The left edge.</param>
+    /// <param name="compact">Whether to use the compact arrangement.</param>
+    /// <returns>The configured collection picker.</returns>
+    private CollectionEditorView PlaceCollectionEditor(
+        int slot,
+        int top,
+        float width,
+        string title,
+        IReadOnlyList<string> options,
+        int selected,
+        string addCaption = null,
+        float left = 0f,
+        bool compact = false
+    )
+    {
+        while (setupCollections.Count <= slot)
+            setupCollections.Add(
+                Instantiate(setupCollectionTemplate, fieldScroll.ScrollArea.ContentRoot)
+            );
+        CollectionEditorView view = setupCollections[slot];
+        int height = compact ? (addCaption == null ? 38 : 76) : (addCaption == null ? 80 : 120);
+        RectTransform control = (RectTransform)view.transform;
+        Rect bounds = PrepareFormRect(control, left, top, width, height);
+        UILayout.SetSourceRect(
+            control,
+            Mathf.RoundToInt(bounds.x),
+            Mathf.RoundToInt(bounds.y),
+            Mathf.RoundToInt(bounds.width),
+            height
+        );
+        view.Render(title, options, selected, addCaption, compact);
+        return view;
     }
 
     /// <summary>
@@ -6035,6 +6770,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     {
         setupTasks.Clear();
         setupEntries.Clear();
+        selectedHardpoint = null;
+        selectedWeaponBank = 0;
     }
 
     /// <summary>
@@ -6583,6 +7320,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <param name="fieldIndex">The next pooled field.</param>
     /// <param name="labelIndex">The next pooled label.</param>
     /// <param name="labelWidth">The preferred width for inline captions.</param>
+    /// <param name="sectionDepth">The number of section headings already shown in the panel.</param>
     /// <returns>The position below the fields.</returns>
     private float PlaceInspectorRows(
         IEnumerable<ContentPackEditorField> fields,
@@ -6591,7 +7329,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         float width,
         ref int fieldIndex,
         ref int labelIndex,
-        float labelWidth = 200
+        float labelWidth = 200,
+        int sectionDepth = 0
     )
     {
         const float gap = 24;
@@ -6605,7 +7344,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             IReadOnlyList<string> sections = field.Group switch
             {
                 "Settings" or "Ratings" => Array.Empty<string>(),
-                _ => field.SectionPath,
+                _ when sectionDepth == 0 => field.SectionPath,
+                _ => field.SectionPath.Skip(sectionDepth).ToArray(),
             };
             bool stacked =
                 field.IsMultiline
@@ -6863,6 +7603,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             );
             created.ValidationFailed += ReportValidationError;
             created.Submitted += SubmitField;
+            created.TextDraftChanged += PreviewFieldDraft;
             created.ValidationRequested += ValidateField;
             created.SelectionRequested += RequestSelection;
             created.MediaReplacementRequested += RequestMediaReplacement;
@@ -6897,10 +7638,12 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         )
             view.Render(
                 ContentPackEditorProjector.BuildField(project, field, referenceLabels, assets),
-                HandleFieldChanged,
+                () => HandleFieldChanged(field),
                 RequestImport,
                 RequestPreview
             );
+        else if (view.Field != field)
+            view.Rebind(field, () => HandleFieldChanged(field));
         Rect rect = PrepareFormRect((RectTransform)view.transform, x, y, width, height);
         if (videoPreviewAddress != null)
             return view.SetVideoActionLayout(rect, videoPreviewAddress, videoResolutions);
@@ -6924,7 +7667,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             || view.Field.Record.Element == field.Record.Element
                 && view.Field.Name == field.Name
                 && view.Field.MemberName == field.MemberName
-        );
+        )
+        && view.Field.XmlAttributeName == field.XmlAttributeName;
 
     /// <summary>
     /// Places a pooled heading or skill caption without introducing another boxed panel.

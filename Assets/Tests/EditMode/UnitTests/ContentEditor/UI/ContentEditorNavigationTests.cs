@@ -66,6 +66,46 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public void Render_ShipsWithModels_KeepsTheirModelsOnTheUnitRecords()
+        {
+            ContentPackEditorCatalog ships = Catalog(
+                "CapitalShips",
+                "CapitalShip",
+                "Pack/Factions/SideA/Data/ships.xml",
+                "SHIP1",
+                "Named ship"
+            );
+            ContentPackEditorCatalog fighters = Catalog(
+                "Starfighters",
+                "Starfighter",
+                "Pack/Factions/SideA/Data/fighters.xml",
+                "FIGHTER1",
+                "Named fighter"
+            );
+            ships
+                .Records.Single()
+                .Element.Add(
+                    XElement.Parse("<Model><ModelPath>Pack/Assets/ship</ModelPath></Model>")
+                );
+            fighters
+                .Records.Single()
+                .Element.Add(
+                    XElement.Parse("<Model><ModelPath>Pack/Assets/fighter</ModelPath></Model>")
+                );
+            ContentEditorNavigation navigation = new();
+            navigation.Render(new[] { ships, fighters });
+            navigation.SetExpanded(true);
+            Assert.That(
+                navigation.GetRows(string.Empty).Any(node => node.Record == ships.Records.Single())
+            );
+            Assert.AreEqual("Pack/Assets/ship", ships.Records.Single().GetShipModelPath().Value);
+            Assert.AreEqual(
+                "Pack/Assets/fighter",
+                fighters.Records.Single().GetShipModelPath().Value
+            );
+        }
+
+        [Test]
         public void Reveal_Record_ExpandsOnlyItsUnitsCategoryAndFactionAncestors()
         {
             ContentPackEditorCatalog officers = Catalog(

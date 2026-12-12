@@ -280,7 +280,7 @@ namespace Rebellion.Tactical.Rendering
             Transform root = visual.Root.transform;
             float scale = (shot.Source.Unit as CapitalShip)?.Model?.Scale ?? 1;
             // The rendered ship faces negative Z, while the mount uses positive Z for forward.
-            Vector3 localOffset = new(-muzzle.X, muzzle.Y, -muzzle.Z);
+            Vector3 localOffset = ContentModelInstance.ToModelPosition(muzzle);
             return origin + root.localRotation * (scale * localOffset);
         }
 
