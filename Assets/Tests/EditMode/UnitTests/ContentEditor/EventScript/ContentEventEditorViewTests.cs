@@ -84,29 +84,6 @@ namespace Rebellion.Tests.ContentEditor.EventScript
         }
 
         [Test]
-        public void RenderProject_FirstEventRequested_OpensTheFirstSidebarEventCanvas()
-        {
-            var navigation = new ContentEditorNavigation();
-            navigation.Render(project.GetCatalogs());
-            ContentEditorTreeNode events = navigation
-                .GetRows(string.Empty)
-                .Single(node => node.Caption == "Game events");
-            if (!navigation.IsExpanded(events))
-                navigation.Toggle(events);
-            ContentPackEditorRecord first = navigation
-                .GetRows(string.Empty)
-                .First(node => node.Record?.Kind == "GameEvent")
-                .Record;
-
-            workspace.RenderProject(project, assets, selectFirstEvent: true);
-
-            Assert.That(
-                (string)Card("Activation").Node.Element("InstanceID"),
-                Is.EqualTo(first.ID)
-            );
-        }
-
-        [Test]
         public void Show_EventSelected_DisplaysTheSharedGeneralAndAdvancedTabs()
         {
             OpenEvent();

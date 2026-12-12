@@ -65,19 +65,14 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
     /// </summary>
     /// <param name="project">The working content.</param>
     /// <param name="contentAssets">The assets whose lifetime is owned by the application.</param>
-    /// <param name="selectFirstEvent">Whether to open the project's first event.</param>
-    public void RenderProject(
-        ContentPackEditorProject project,
-        ContentAssets contentAssets,
-        bool selectFirstEvent = false
-    )
+    public void RenderProject(ContentPackEditorProject project, ContentAssets contentAssets)
     {
         ContentPackEditorProject previousProject = session.Project;
         ContentPackEditorSelection previousSelection = session.Selection;
         session.Open(project);
         try
         {
-            view.RenderProject(project, contentAssets, selectFirstEvent);
+            view.RenderProject(project, contentAssets);
         }
         catch
         {

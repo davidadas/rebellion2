@@ -228,12 +228,16 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         /// <summary>
-        /// Opens the first event and lays out its canvas for the PlayMode checks.
+        /// Selects an event and lays out its canvas for the PlayMode checks.
         /// </summary>
         /// <returns>The displayed graph viewport.</returns>
         private RectTransform OpenEventCanvas()
         {
-            workspace.RenderProject(project, assets, selectFirstEvent: true);
+            ContentPackEditorRecord gameEvent = project
+                .GetCatalogs()
+                .First(catalog => catalog.CanAddEvent)
+                .Records.First();
+            SelectRecord(gameEvent);
             Canvas.ForceUpdateCanvases();
             return (RectTransform)
                 view.GetComponentInChildren<ContentEventCanvasViewport>().transform;
