@@ -22,6 +22,7 @@ internal static class ContentEditorUnitFactory
         nameof(Hyperdrive),
         nameof(StarfighterBay),
         nameof(TractorBeam),
+        nameof(GravityWellGenerator),
     };
 
     private static readonly string[] _starfighterEquipment =
@@ -67,6 +68,7 @@ internal static class ContentEditorUnitFactory
             nameof(Hyperdrive) => new Hyperdrive(),
             nameof(StarfighterBay) => new StarfighterBay(),
             nameof(TractorBeam) => new TractorBeam(),
+            nameof(GravityWellGenerator) => new GravityWellGenerator(),
             _ => throw new ArgumentException("Choose a ship component.", nameof(kind)),
         };
 

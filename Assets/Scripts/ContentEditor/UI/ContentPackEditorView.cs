@@ -6,6 +6,7 @@ using System.Xml.Linq;
 using System.Xml.Schema;
 using Rebellion.Game;
 using Rebellion.Game.Messages;
+using Rebellion.Game.ShipComponents;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -343,7 +344,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     public event Action PreviewCancelled;
     internal event Action<ContentPackEditorRecord> DuplicateRequested;
     internal event Action<ContentPackEditorCatalog, string> AddUnitRequested;
-    internal event Action<ContentPackEditorRecord, string> AddShipEquipmentRequested;
+    internal event Action<ContentPackEditorRecord, string, bool> ShipEquipmentChangeRequested;
     internal event Action<ContentPackEditorCatalog> AddTraitRequested;
     internal event Action<ContentPackEditorCatalog> AddEventRequested;
     internal event Action AddFactionRequested;
@@ -3643,16 +3644,26 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         if (!CommitFields())
             return;
         ContentPackEditorRecord ship = selectedRecord;
-        ShowMenu(
-            anchor,
-            ContentEditorUnitFactory
-                .GetShipEquipmentTypes(ship.Kind)
-                .Select(kind => new ContentEditorMenuCommand(
-                    ContentPackEditorField.FormatName(kind),
-                    () => AddShipEquipmentRequested?.Invoke(ship, kind)
-                ))
-                .ToArray()
-        );
+        List<ContentEditorMenuCommand> commands = ContentEditorUnitFactory
+            .GetShipEquipmentTypes(ship.Kind)
+            .Select(kind => new ContentEditorMenuCommand(
+                ContentPackEditorField.FormatName(kind),
+                () => ShipEquipmentChangeRequested?.Invoke(ship, kind, true)
+            ))
+            .ToList();
+        if (ship.Element.Element("Components")?.Element(nameof(GravityWellGenerator)) != null)
+            commands.Add(
+                new ContentEditorMenuCommand(
+                    "Remove gravity well generator",
+                    () =>
+                        ShipEquipmentChangeRequested?.Invoke(
+                            ship,
+                            nameof(GravityWellGenerator),
+                            false
+                        )
+                )
+            );
+        ShowMenu(anchor, commands.ToArray());
     }
 
     /// <summary>

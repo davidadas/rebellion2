@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -77,6 +78,60 @@ namespace Rebellion.Tests.ContentEditor.UI
                     ),
                 Is.True
             );
+        }
+
+        [Test]
+        public void ChangeShipEquipment_GravityWellGenerator_CanBeInstalledAndRemoved()
+        {
+            ContentPackEditorCatalog roster = project
+                .GetCatalogs()
+                .First(catalog => catalog.Records.Any(record => record.Kind == "CapitalShip"));
+            HashSet<string> existing = Ships()
+                .Select(record => record.ID)
+                .ToHashSet(StringComparer.Ordinal);
+            ChooseUnitCategory(roster);
+            string shipID = Ships().Single(ship => !existing.Contains(ship.ID)).ID;
+
+            ChooseCommand(ContentPackEditorField.FormatName("GravityWellGenerator"));
+            Assert.That(
+                Ships()
+                    .Single(ship => ship.ID == shipID)
+                    .Element.Descendants("GravityWellGenerator")
+                    .Count(),
+                Is.EqualTo(1)
+            );
+
+            ChooseCommand("Remove gravity well generator");
+            Assert.That(
+                Ships()
+                    .Single(ship => ship.ID == shipID)
+                    .Element.Descendants("GravityWellGenerator"),
+                Is.Empty
+            );
+
+            IEnumerable<ContentPackEditorRecord> Ships() =>
+                project
+                    .GetCatalogs()
+                    .SelectMany(catalog => catalog.Records)
+                    .Where(record => record.Kind == "CapitalShip");
+
+            void ChooseCommand(string name)
+            {
+                view.GetComponentsInChildren<Button>()
+                    .Single(button => button.name == "AddShipEquipment")
+                    .onClick.Invoke();
+                view.GetComponentsInChildren<ContextMenuCommandView>()
+                    .Single(command =>
+                        command.GetComponentsInChildren<TMP_Text>().Any(label => label.text == name)
+                    )
+                    .OnPointerClick(
+                        new PointerEventData(EventSystem.current)
+                        {
+                            button = PointerEventData.InputButton.Left,
+                        }
+                    );
+                Canvas.ForceUpdateCanvases();
+            }
         }
 
         [Test]

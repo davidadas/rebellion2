@@ -709,10 +709,17 @@ namespace Rebellion.Game.Units
         /// Returns the ship's combined laser, ion, and turbolaser ratings.
         /// </summary>
         /// <returns>The combined strength used for strategic ship valuation.</returns>
-        public int GetWeaponStrength() =>
-            GetWeaponStrength(HardpointWeaponType.Turbolaser)
-            + GetWeaponStrength(HardpointWeaponType.IonCannon)
-            + GetWeaponStrength(HardpointWeaponType.LaserCannon);
+        public int GetWeaponStrength() => GetWeaponStrength(operationalOnly: false);
+
+        /// <summary>
+        /// Totals the three primary weapon ratings for the selected readiness calculation.
+        /// </summary>
+        /// <param name="operationalOnly">Whether to exclude disabled mounts.</param>
+        /// <returns>The combined weapon ratings.</returns>
+        private int GetWeaponStrength(bool operationalOnly) =>
+            GetWeaponStrength(HardpointWeaponType.Turbolaser, operationalOnly)
+            + GetWeaponStrength(HardpointWeaponType.IonCannon, operationalOnly)
+            + GetWeaponStrength(HardpointWeaponType.LaserCannon, operationalOnly);
 
         /// <summary>
         /// Returns the mounted weapon rating across all directions.
@@ -758,7 +765,7 @@ namespace Rebellion.Game.Units
             if (MaxHullStrength > 0 && CurrentHullStrength <= 0)
                 return 0;
 
-            return CalculateCombatValue(CurrentHullStrength);
+            return CalculateCombatValue(CurrentHullStrength, operationalOnly: true);
         }
 
         /// <summary>
@@ -786,12 +793,21 @@ namespace Rebellion.Game.Units
         /// </summary>
         /// <param name="hullStrength">The remaining hull strength used for the estimate.</param>
         /// <returns>The calculated value.</returns>
-        public int CalculateCombatValue(int hullStrength)
+        public int CalculateCombatValue(int hullStrength) =>
+            CalculateCombatValue(hullStrength, operationalOnly: false);
+
+        /// <summary>
+        /// Calculates ship value from durability and the weapon ratings for the requested readiness.
+        /// </summary>
+        /// <param name="hullStrength">The remaining hull strength used for the estimate.</param>
+        /// <param name="operationalOnly">Whether to exclude disabled mounts.</param>
+        /// <returns>The calculated value.</returns>
+        private int CalculateCombatValue(int hullStrength, bool operationalOnly)
         {
             if (MaxHullStrength > 0 && hullStrength <= 0)
                 return 0;
 
-            int attackStrength = GetWeaponStrength();
+            int attackStrength = GetWeaponStrength(operationalOnly);
             long durability = Math.Max(0L, hullStrength) + Math.Max(0L, MaxShieldStrength);
             if (attackStrength <= 0 || durability <= 0)
                 return attackStrength;

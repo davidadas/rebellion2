@@ -235,8 +235,7 @@ namespace Rebellion.Gameplay
                     || (hasPlanetDestroyers && !target.IsTargetable)
                 )
                     continue;
-                float damage = group.GetDamageRate(target, out float subsystemDamage);
-                target.ApplyDamage(damage, subsystemDamage, _random);
+                target.ApplyDamage(group.GetDamageRates(target), _random);
                 if (!target.IsAlive)
                     opponent.RemoveDestroyedUnit(target);
             }
@@ -1366,7 +1365,7 @@ namespace Rebellion.Gameplay
             internal void RemoveDestroyedUnit(TacticalUnit unit)
             {
                 if (unit.IsAlive)
-                    unit.ApplyDamage(100000, 100000, _random);
+                    unit.ApplyDamage(new SpaceCombatDamageRates(100000), _random);
                 unit.Destroy();
                 RetireMember(unit);
                 if (unit is CapitalShipState ship)
@@ -1374,7 +1373,7 @@ namespace Rebellion.Gameplay
                     foreach (StarfighterState fighter in ship.DockedFighters)
                     {
                         if (fighter.IsAlive)
-                            fighter.ApplyDamage(100000, 100000, _random);
+                            fighter.ApplyDamage(new SpaceCombatDamageRates(100000), _random);
                         fighter.Destroy();
                         RetireMember(fighter);
                     }
@@ -1581,36 +1580,29 @@ namespace Rebellion.Gameplay
             /// <param name="target">The potential target.</param>
             /// <returns>The combined damage rate.</returns>
             internal float GetDamageRate(TacticalUnit target) =>
-                GetDamageRate(target, out _, includeSubsystemDamage: false);
+                (float)GetDamageRates(target).Against(target.ShieldStrength > 0);
 
             /// <summary>
-            /// Totals the ordinary and subsystem output of the ships firing this round.
+            /// Totals each layer's output of the ships firing this round.
             /// </summary>
             /// <param name="target">The opposing combatant taking fire.</param>
-            /// <param name="subsystemDamage">The output after projectile subsystem multipliers.</param>
-            /// <param name="includeSubsystemDamage">Whether to calculate subsystem output.</param>
-            /// <returns>The combined hull and shield output.</returns>
-            internal float GetDamageRate(
-                TacticalUnit target,
-                out float subsystemDamage,
-                bool includeSubsystemDamage = true
-            )
+            /// <returns>The combined damage rates in member order.</returns>
+            internal SpaceCombatDamageRates GetDamageRates(TacticalUnit target)
             {
-                float damage = 0;
-                subsystemDamage = 0;
+                SpaceCombatDamageRates damage = default;
                 foreach (TacticalUnit member in Members)
                 {
                     if (!member.IsAlive || member.HasWithdrawn || member.IsOffField)
                         continue;
 
-                    double rate = member.GetDamageRate(
-                        target,
-                        out double subsystemRate,
-                        includeSubsystemDamage
+                    SpaceCombatDamageRates rate = member.GetDamageRates(target);
+                    damage = new SpaceCombatDamageRates(
+                        (float)(damage.Shield + rate.Shield),
+                        (float)(damage.Hull + rate.Hull),
+                        (float)(damage.ShieldSubsystem + rate.ShieldSubsystem),
+                        (float)(damage.HullSubsystem + rate.HullSubsystem),
+                        damage.HasPositiveOutput || rate.HasPositiveOutput
                     );
-                    damage = (float)(damage + rate);
-                    if (includeSubsystemDamage)
-                        subsystemDamage = (float)(subsystemDamage + subsystemRate);
                 }
                 return damage;
             }
@@ -1689,14 +1681,8 @@ namespace Rebellion.Gameplay
             /// Calculates sustained output against one opposing combatant.
             /// </summary>
             /// <param name="target">The opposing combatant.</param>
-            /// <param name="subsystemDamage">The output after projectile subsystem multipliers.</param>
-            /// <param name="includeSubsystemDamage">Whether to calculate subsystem output.</param>
-            /// <returns>The damage applied per combat step.</returns>
-            internal abstract double GetDamageRate(
-                TacticalUnit target,
-                out double subsystemDamage,
-                bool includeSubsystemDamage
-            );
+            /// <returns>The damage rates applied per combat step.</returns>
+            internal abstract SpaceCombatDamageRates GetDamageRates(TacticalUnit target);
 
             /// <summary>
             /// Calculates this unit's remaining tactical strength.
@@ -1707,12 +1693,10 @@ namespace Rebellion.Gameplay
             /// <summary>
             /// Applies the combined damage rate for this firing phase.
             /// </summary>
-            /// <param name="damage">The incoming damage rate.</param>
-            /// <param name="subsystemDamage">The incoming damage rate after subsystem multipliers.</param>
+            /// <param name="damage">The incoming damage rates by defensive layer.</param>
             /// <param name="random">The combat random-number stream.</param>
             internal abstract void ApplyDamage(
-                double damage,
-                double subsystemDamage,
+                SpaceCombatDamageRates damage,
                 IRandomNumberProvider random
             );
 
@@ -1781,14 +1765,12 @@ namespace Rebellion.Gameplay
             /// </summary>
             /// <param name="hull">The remaining hull strength.</param>
             /// <param name="shields">The remaining shields.</param>
-            /// <param name="damage">The incoming damage rate.</param>
-            /// <param name="subsystemDamage">The incoming damage rate after subsystem multipliers.</param>
+            /// <param name="damage">The incoming damage rates by defensive layer.</param>
             /// <param name="random">The combat random-number stream.</param>
             protected void ApplyDamageRate(
                 ref double hull,
                 ref double shields,
-                double damage,
-                double subsystemDamage,
+                SpaceCombatDamageRates damage,
                 IRandomNumberProvider random
             )
             {
@@ -1796,34 +1778,47 @@ namespace Rebellion.Gameplay
                     return;
                 double originalHull = hull;
                 double originalShields = shields;
-                shields = (float)(shields - damage);
+                double layerDamage = damage.Against(originalShields > 0);
+                shields = (float)(shields - layerDamage);
                 if (originalShields > 0)
                 {
-                    float threshold = (float)Math.Max(100 / originalShields * damage, 1);
+                    float threshold = (float)Math.Max(100 / originalShields * layerDamage, 1);
                     if (random.NextInt(0, 100) <= threshold)
-                        ComponentDamage.ApplySystemHit(TacticalShipSystem.Shields);
+                    {
+                        // The original resolver makes this shield roll even with no incoming fire.
+                        double shieldFactor =
+                            layerDamage > 0 ? damage.ShieldSubsystem / layerDamage
+                            : damage.HasPositiveOutput ? 0
+                            : 1;
+                        ComponentDamage.ApplySystemHit(TacticalShipSystem.Shields, shieldFactor);
+                    }
                 }
                 if (shields >= 0)
                     return;
 
-                hull = (float)Math.Max(hull - Math.Max(-shields, 1), 0);
+                double spill = -shields;
                 shields = 0;
+                if (damage.Hull <= 0)
+                    return;
+
+                // Only the unspent fraction of the volley reaches the hull. The equal-rates
+                // path retains the original rounded shield deficit.
+                if (damage.Hull != layerDamage)
+                    spill *= damage.Hull / layerDamage;
+                hull = (float)Math.Max(hull - Math.Max(spill, 1), 0);
                 double liveScore =
                     (hull - originalHull) * 100 / originalHull + random.NextInt(0, 100);
                 float score = (float)liveScore;
-                double subsystemFactor =
-                    subsystemDamage == damage ? 1
-                    : damage > 0 ? subsystemDamage / damage
-                    : 0;
+                double subsystemFactor = damage.HullSubsystem / damage.Hull;
                 double delivered = (originalHull - hull) * subsystemFactor;
                 if (liveScore > 50 && score <= 65)
-                    ComponentDamage.ApplySystemHit(TacticalShipSystem.Shields);
+                    ComponentDamage.ApplySystemHit(TacticalShipSystem.Shields, subsystemFactor);
                 else if (score > 65 && score <= 80)
-                    ComponentDamage.ApplySystemHit(TacticalShipSystem.Weapons);
+                    ComponentDamage.ApplySystemHit(TacticalShipSystem.Weapons, subsystemFactor);
                 else if (score > 80 && score <= 90)
                     ComponentDamage.ApplyComponentHit(TacticalShipSystem.TractorBeam, delivered);
                 else if (score > 90 && score <= 95)
-                    ComponentDamage.ApplySystemHit(TacticalShipSystem.Engines);
+                    ComponentDamage.ApplySystemHit(TacticalShipSystem.Engines, subsystemFactor);
                 else if (score > 95 && score <= 100)
                     ComponentDamage.ApplyComponentHit(TacticalShipSystem.Hyperdrive, delivered);
             }
@@ -2141,29 +2136,21 @@ namespace Rebellion.Gameplay
                             _ => false,
                         }
                     );
-                _damage = new SpaceCombatDamageCalculator(ship, config);
+                _damage = new SpaceCombatDamageCalculator(ship, config, ComponentDamage);
             }
 
             /// <summary>
             /// Calculates sustained output against one target.
             /// </summary>
             /// <param name="target">The opposing combatant.</param>
-            /// <param name="subsystemDamage">The output after projectile subsystem multipliers.</param>
-            /// <param name="includeSubsystemDamage">Whether to calculate subsystem output.</param>
-            /// <returns>The damage applied per step.</returns>
-            internal override double GetDamageRate(
-                TacticalUnit target,
-                out double subsystemDamage,
-                bool includeSubsystemDamage
-            )
+            /// <returns>The damage rates applied per step.</returns>
+            internal override SpaceCombatDamageRates GetDamageRates(TacticalUnit target)
             {
-                return _damage.GetDamageRate(
+                return _damage.GetDamageRates(
                     _hull / _maximumHull,
                     target.IsStarfighter,
                     GetManeuverMultiplier(target),
                     target.ShieldStrength > 0,
-                    out subsystemDamage,
-                    includeSubsystemDamage,
                     WeaponDamage
                 );
             }
@@ -2180,16 +2167,14 @@ namespace Rebellion.Gameplay
             /// <summary>
             /// Applies incoming damage to the ship's shields and hull.
             /// </summary>
-            /// <param name="damage">The combined damage rate.</param>
-            /// <param name="subsystemDamage">The incoming damage rate after subsystem multipliers.</param>
+            /// <param name="damage">The incoming damage rates by defensive layer.</param>
             /// <param name="random">The combat random-number stream.</param>
             internal override void ApplyDamage(
-                double damage,
-                double subsystemDamage,
+                SpaceCombatDamageRates damage,
                 IRandomNumberProvider random
             )
             {
-                ApplyDamageRate(ref _hull, ref _shields, damage, subsystemDamage, random);
+                ApplyDamageRate(ref _hull, ref _shields, damage, random);
             }
 
             /// <summary>
@@ -2337,22 +2322,14 @@ namespace Rebellion.Gameplay
             /// Calculates sustained output against an opposing combatant.
             /// </summary>
             /// <param name="target">The opposing combatant.</param>
-            /// <param name="subsystemDamage">The output after projectile subsystem multipliers.</param>
-            /// <param name="includeSubsystemDamage">Whether to calculate subsystem output.</param>
-            /// <returns>The damage applied per step.</returns>
-            internal override double GetDamageRate(
-                TacticalUnit target,
-                out double subsystemDamage,
-                bool includeSubsystemDamage
-            )
+            /// <returns>The damage rates applied per step.</returns>
+            internal override SpaceCombatDamageRates GetDamageRates(TacticalUnit target)
             {
-                return _damage.GetDamageRate(
+                return _damage.GetDamageRates(
                     HullFraction,
                     target.IsStarfighter,
                     GetManeuverMultiplier(target),
-                    target.ShieldStrength > 0,
-                    out subsystemDamage,
-                    includeSubsystemDamage
+                    target.ShieldStrength > 0
                 );
             }
 
@@ -2368,16 +2345,14 @@ namespace Rebellion.Gameplay
             /// <summary>
             /// Applies incoming damage to squadron shields and craft.
             /// </summary>
-            /// <param name="damage">The combined damage rate.</param>
-            /// <param name="subsystemDamage">The incoming damage rate after subsystem multipliers.</param>
+            /// <param name="damage">The incoming damage rates by defensive layer.</param>
             /// <param name="random">The combat random-number stream.</param>
             internal override void ApplyDamage(
-                double damage,
-                double subsystemDamage,
+                SpaceCombatDamageRates damage,
                 IRandomNumberProvider random
             )
             {
-                ApplyDamageRate(ref _hull, ref _shields, damage, subsystemDamage, random);
+                ApplyDamageRate(ref _hull, ref _shields, damage, random);
             }
 
             /// <summary>

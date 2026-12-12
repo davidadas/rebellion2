@@ -124,6 +124,74 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNull(secondBeam.CurrentHealth);
         }
 
+        [TestCase(0.0, 1000)]
+        [TestCase(2.0, 985)]
+        public void Resolve_ShieldOverflow_UsesOnlyUnspentVolleyAtTheHullRate(
+            double hullFactor,
+            int expectedHull
+        )
+        {
+            CapitalShip attacker = CreateShip("attacker", 100, 10);
+            foreach (var (_, bank) in attacker.Components.EnumerateWeaponBanks())
+                bank.Projectile.DamageFactors = new ProjectileDamageFactors
+                {
+                    Shield = 2,
+                    Hull = hullFactor,
+                    Subsystem = 0,
+                };
+            CapitalShip target = CreatePassiveTarget("target", 1000);
+            target.MaxShieldStrength = 5;
+
+            SpaceCombatResult result = ResolveSingleStep(
+                CreateConfig(),
+                new[] { attacker },
+                Array.Empty<Starfighter>(),
+                new[] { target },
+                Array.Empty<Starfighter>(),
+                random: new FixedCombatRNG(0)
+            );
+
+            ShipDamageResult damage = result.ShipDamage.SingleOrDefault(item =>
+                item.Ship == target
+            );
+            Assert.AreEqual(expectedHull, damage?.HullAfter ?? target.CurrentHullStrength);
+            Assert.IsNull(damage?.ComponentDamage);
+        }
+
+        [TestCase(0, 100)]
+        [TestCase(60, 0)]
+        [TestCase(75, 0)]
+        [TestCase(94, 0)]
+        public void Resolve_ZeroSubsystemFactor_LeavesShieldsWeaponsAndEnginesUndamaged(
+            int roll,
+            int shields
+        )
+        {
+            CapitalShip attacker = CreateShip("attacker", 100, 10);
+            foreach (var (_, bank) in attacker.Components.EnumerateWeaponBanks())
+                bank.Projectile.DamageFactors = new ProjectileDamageFactors { Subsystem = 0 };
+            CapitalShip target = CreatePassiveTarget("target", 1000);
+            target.MaxShieldStrength = shields;
+            target.SublightEngine = new SublightEngine();
+            target.Components.Hardpoints.Add(new Hardpoint());
+
+            SpaceCombatResult result = ResolveSingleStep(
+                CreateConfig(),
+                new[] { attacker },
+                Array.Empty<Starfighter>(),
+                new[] { target },
+                Array.Empty<Starfighter>(),
+                random: new FixedCombatRNG(roll)
+            );
+
+            if (shields == 0)
+                Assert.AreEqual(
+                    990,
+                    result.ShipDamage.Single(item => item.Ship == target).HullAfter
+                );
+            Assert.IsFalse(result.ShipDamage.Any(item => item.ComponentDamage is { Length: > 0 }));
+        }
+
         [Test]
         public void Resolve_HyperdriveHit_DamagesPrimaryBeforeBackup()
         {

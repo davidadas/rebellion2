@@ -1129,6 +1129,17 @@ namespace Rebellion.Tests.Game.Units
         }
 
         [Test]
+        public void GetCombatValue_WithDisabledWeapons_UsesOperationalFirepower()
+        {
+            CapitalShip ship = CreateCombatShip(100, 100, 0);
+            foreach (Hardpoint mount in ship.GetHardpoints())
+                mount.CurrentHealth = 0;
+
+            Assert.Zero(ship.GetCombatValue());
+            Assert.AreEqual(100, ship.GetProjectedCombatValue());
+        }
+
+        [Test]
         public void GetCombatValue_WithNoRemainingHull_ReturnsZero()
         {
             CapitalShip ship = CreateCombatShip(100, 100, 100);

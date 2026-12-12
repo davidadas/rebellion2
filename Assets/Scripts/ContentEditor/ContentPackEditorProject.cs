@@ -1318,16 +1318,24 @@ public sealed class ContentPackEditorProject : IDisposable
     }
 
     /// <summary>
-    /// Adds a component through the same validation and history as an XML edit to the ship.
+    /// Changes installed equipment through the same validation and history as an XML edit.
     /// </summary>
     /// <param name="ship">The project-owned ship definition.</param>
-    /// <param name="kind">The equipment to install.</param>
+    /// <param name="kind">The installed equipment type.</param>
+    /// <param name="install">Whether to install or remove a component.</param>
     /// <returns>The edited ship.</returns>
-    internal ContentPackEditorRecord AddShipEquipment(ContentPackEditorRecord ship, string kind)
+    internal ContentPackEditorRecord ChangeShipEquipment(
+        ContentPackEditorRecord ship,
+        string kind,
+        bool install
+    )
     {
         RequireOwnedRecord(ship);
         XElement edited = new(ship.Element);
-        ContentEditorUnitFactory.AddShipEquipment(edited, kind);
+        if (install)
+            ContentEditorUnitFactory.AddShipEquipment(edited, kind);
+        else
+            edited.Element("Components")?.Elements(kind).LastOrDefault()?.Remove();
         return SetXml(new ContentEditorXmlScope(ship, ship.Element, ship.Name), edited.ToString());
     }
 

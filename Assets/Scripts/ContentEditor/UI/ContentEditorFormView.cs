@@ -6322,7 +6322,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 fieldScroll.ScrollArea.ContentRoot
             );
             addShipEquipmentButton.name = "AddShipEquipment";
-            addShipEquipmentButton.GetComponentInChildren<TMP_Text>().text = "Add equipment";
+            addShipEquipmentButton.GetComponentInChildren<TMP_Text>().text = "Equipment";
             addShipEquipmentButton.onClick.RemoveAllListeners();
             addShipEquipmentButton.onClick.AddListener(() =>
                 AddShipEquipmentRequested?.Invoke(addShipEquipmentButton)

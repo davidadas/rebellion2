@@ -382,6 +382,22 @@ namespace Rebellion.Tests.ContentEditor
             StringAssert.Contains(record.Catalog.Document.Address, error.Message);
         }
 
+        [TestCase("Capacity")]
+        [TestCase("RechargeRate")]
+        public void SetField_NegativeShieldRating_RejectsTheEdit(string member)
+        {
+            ContentPackEditorProject project = CreateLoadableProject();
+            ContentPackEditorField field = Records(project)
+                .First(record => record.Kind == "CapitalShip")
+                .GetFields()
+                .Single(field =>
+                    field.Container?.Name.LocalName == "ShieldGenerator"
+                    && field.MemberName == member
+                );
+
+            Assert.That(() => project.SetField(field, "-1"), Throws.ArgumentException);
+        }
+
         [TestCase("Building", "ConstructionCost", 0)]
         [TestCase("Building", "MaintenanceCost", 0)]
         [TestCase("Building", "ProcessRate", 0)]

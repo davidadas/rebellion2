@@ -125,6 +125,16 @@ namespace Rebellion.Tests.Game.Combat
                 12.25f,
                 combatant.GetWeaponRange(facing, HardpointWeaponType.IonCannon)
             );
+
+            Assert.AreEqual(25.5f, combatant.GetBatteryCapacity(facing));
+            ((Starfighter)combatant.Unit).Components.Hardpoints[0].CurrentHealth = 0;
+
+            Assert.Zero(combatant.GetWeaponStrength(facing, HardpointWeaponType.LaserCannon));
+            Assert.Zero(combatant.GetWeaponRange(facing, HardpointWeaponType.IonCannon));
+            Assert.Zero(combatant.GetBatteryCapacity(facing));
+
+            ((Starfighter)combatant.Unit).Components.Hardpoints[0].CurrentHealth = null;
+            Assert.AreEqual(25.5f, combatant.GetBatteryCapacity(facing));
         }
 
         [TestCase(false)]

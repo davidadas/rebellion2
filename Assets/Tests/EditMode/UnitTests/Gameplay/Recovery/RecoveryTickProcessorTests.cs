@@ -1201,13 +1201,19 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(0, ship.NextRepairTick);
         }
 
-        [TestCase(100, true)]
-        [TestCase(2000, true)]
-        [TestCase(100, false)]
-        [TestCase(2000, false)]
-        public void ProcessTick_PartialComponentRepair_UsesThePartsFullHealth(
+        [TestCase(100, true, 100, 0.0, 25)]
+        [TestCase(2000, true, 100, 0.0, 25)]
+        [TestCase(100, false, 100, 0.0, 25)]
+        [TestCase(2000, false, 100, 0.0, 25)]
+        [TestCase(100, true, 0, 0.0, 20)]
+        [TestCase(100, true, 50, 0.99, 20)]
+        [TestCase(100, false, 50, 0.99, 20)]
+        public void ProcessTick_PartialComponentRepair_UsesDamageControlAndComponentHealth(
             int hull,
-            bool hyperdrive
+            bool hyperdrive,
+            int damageControl,
+            double roll,
+            int expectedHealth
         )
         {
             (GameRoot game, Planet planet) = BuildScene();
@@ -1221,6 +1227,8 @@ namespace Rebellion.Tests.Gameplay
             part.Health = 50;
             part.CurrentHealth = 20;
             ship.Components.Items.Add(part);
+            ship.DamageControl = damageControl;
+            game.Random = new FixedRandomProvider(new[] { roll });
 
             RecoveryTickProcessor processor = new();
             game.CurrentTick = 10;
@@ -1228,7 +1236,7 @@ namespace Rebellion.Tests.Gameplay
             game.CurrentTick = 40;
             processor.ProcessTick(game);
 
-            Assert.AreEqual(25, part.CurrentHealth);
+            Assert.AreEqual(expectedHealth, part.CurrentHealth);
         }
 
         /// <summary>

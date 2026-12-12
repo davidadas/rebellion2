@@ -1,5 +1,6 @@
 using NUnit.Framework;
 using Rebellion.Game;
+using Rebellion.Game.Combat;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
@@ -40,7 +41,7 @@ namespace Rebellion.Tests.Gameplay
 
         [TestCase(false)]
         [TestCase(true)]
-        public void GetDamageRate_MixedSubsystemFactors_WeightEachBanksDeliveredDamage(
+        public void GetDamageRates_MixedProjectileFactors_WeightEachBanksDeliveredDamage(
             bool isFighter
         )
         {
@@ -50,7 +51,12 @@ namespace Rebellion.Tests.Gameplay
             Hardpoint mount = components.Hardpoints[0];
             WeaponBank firstBank = mount.Banks[0];
             firstBank.Projectile.Damage = 15;
-            firstBank.Projectile.DamageFactors = new ProjectileDamageFactors { Subsystem = 0 };
+            firstBank.Projectile.DamageFactors = new ProjectileDamageFactors
+            {
+                Shield = 2,
+                Hull = 0,
+                Subsystem = 0,
+            };
             mount.Banks.Add(
                 new WeaponBank
                 {
@@ -58,7 +64,7 @@ namespace Rebellion.Tests.Gameplay
                     Projectile = new ProjectileData
                     {
                         Damage = 5,
-                        DamageFactors = new ProjectileDamageFactors { Subsystem = 2 },
+                        DamageFactors = new ProjectileDamageFactors { Hull = 3, Subsystem = 2 },
                     },
                 }
             );
@@ -67,18 +73,46 @@ namespace Rebellion.Tests.Gameplay
                 ? new SpaceCombatDamageCalculator(fighter, config)
                 : new SpaceCombatDamageCalculator(ship, config);
 
-            double ordinary = calculator.GetDamageRate(
-                1,
-                false,
-                1,
-                true,
-                out double subsystem,
-                true
-            );
+            SpaceCombatDamageRates rates = calculator.GetDamageRates(1, false, 1, true);
+            Assert.Greater(rates.Shield, 0);
+            Assert.AreEqual(rates.Shield, calculator.GetDamageRate(1, false, 1, true));
+            double unmodified = rates.Shield / 1.75;
+            Assert.AreEqual(unmodified * 0.75, rates.Hull, 0.000001);
+            Assert.AreEqual(unmodified * 0.5, rates.ShieldSubsystem, 0.000001);
+            Assert.AreEqual(unmodified * 1.5, rates.HullSubsystem, 0.000001);
+        }
 
-            Assert.Greater(ordinary, 0);
-            Assert.AreEqual(calculator.GetDamageRate(1, false, 1, true), ordinary);
-            Assert.AreEqual(ordinary * 0.5, subsystem, 0.000001);
+        [Test]
+        public void GetDamageRates_MountDisabledDuringBattle_RemovesItsOutput()
+        {
+            CapitalShip ship = CreateShip(100, recharge: 20);
+            Hardpoint main = ship.Components.Hardpoints[0];
+            main.CurrentHealth = 25;
+            main.Banks[0].Range = 100;
+            ship.Components.Hardpoints.Add(
+                new Hardpoint
+                {
+                    Banks = new()
+                    {
+                        new WeaponBank
+                        {
+                            WeaponType = HardpointWeaponType.Turbolaser,
+                            Range = 5,
+                            Projectile = new() { Damage = 1 },
+                        },
+                    },
+                }
+            );
+            var damage = new SpaceCombatComponentDamage(ship.Components, detached: true);
+            var calculator = new SpaceCombatDamageCalculator(ship, CreateConfig(), damage);
+            Assert.AreEqual(20, calculator.GetDamageRate(1, false, 1, false), 1e-5);
+            Assert.AreEqual(100, calculator.MaximumActiveRange);
+
+            damage.ApplySystemHit(TacticalShipSystem.Weapons);
+
+            Assert.AreEqual(100, calculator.MaximumActiveRange);
+            Assert.AreEqual(20d / 101, calculator.GetDamageRate(1, false, 1, false), 1e-5);
+            Assert.AreEqual(25, main.CurrentHealth);
         }
 
         [TestCase(10)]
@@ -285,9 +319,9 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(30, calculator.MaximumActiveRange);
         }
 
-        [TestCase(false, 200, 245.0 / 13)]
+        [TestCase(false, 200, 45.0 / 13)]
         [TestCase(true, 80, 15)]
-        public void GetDamageRate_MultipleBanks_UsesCapitalRatingsAndWorkingFighterBanks(
+        public void GetDamageRate_MultipleBanks_OnlyWorkingBanksFire(
             bool isStarfighter,
             int expectedRange,
             double expectedDamage

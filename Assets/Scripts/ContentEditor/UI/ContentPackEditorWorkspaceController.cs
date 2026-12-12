@@ -30,7 +30,7 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
         this.view = view ?? throw new ArgumentNullException(nameof(view));
         view.DuplicateRequested += DuplicateRecord;
         view.AddUnitRequested += AddUnit;
-        view.AddShipEquipmentRequested += AddShipEquipment;
+        view.ShipEquipmentChangeRequested += ChangeShipEquipment;
         view.AddTraitRequested += AddTrait;
         view.AddEventRequested += AddEvent;
         view.AddFactionRequested += AddFaction;
@@ -406,13 +406,14 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
         RevealCreatedRecord(Project.AddUnit(catalog, factionInstanceID));
 
     /// <summary>
-    /// Installs equipment and rebinds the existing ship form.
+    /// Changes equipment and rebinds the existing ship form.
     /// </summary>
     /// <param name="ship">The ship being edited.</param>
     /// <param name="kind">The component selected from the equipment menu.</param>
-    private void AddShipEquipment(ContentPackEditorRecord ship, string kind)
+    /// <param name="install">Whether to install or remove the component.</param>
+    private void ChangeShipEquipment(ContentPackEditorRecord ship, string kind, bool install)
     {
-        Project.AddShipEquipment(ship, kind);
+        Project.ChangeShipEquipment(ship, kind, install);
         view.RenderProject(Project, assets);
     }
 
@@ -578,7 +579,7 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
     {
         view.DuplicateRequested -= DuplicateRecord;
         view.AddUnitRequested -= AddUnit;
-        view.AddShipEquipmentRequested -= AddShipEquipment;
+        view.ShipEquipmentChangeRequested -= ChangeShipEquipment;
         view.AddTraitRequested -= AddTrait;
         view.AddEventRequested -= AddEvent;
         view.AddFactionRequested -= AddFaction;

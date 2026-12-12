@@ -42,6 +42,18 @@ namespace Rebellion.Gameplay
         internal bool HasDamage => _changedHealth is { Count: > 0 };
 
         /// <summary>
+        /// The current version of the set of working weapons.
+        /// </summary>
+        internal int WeaponAvailability { get; private set; }
+
+        /// <summary>
+        /// Checks installed health in the detached encounter.
+        /// </summary>
+        /// <param name="part">The installed component.</param>
+        /// <returns>Whether the part is operational.</returns>
+        internal bool IsOperational(ShipComponent part) => (GetHealth(part) ?? part.Health) > 0;
+
+        /// <summary>
         /// Binds the installed parts in order, with detached health for an automatic encounter.
         /// </summary>
         /// <param name="components">The unit's installed components.</param>
@@ -77,19 +89,24 @@ namespace Rebellion.Gameplay
         /// Applies one of the original damage steps to a shield, weapon, or engine system.
         /// </summary>
         /// <param name="system">The system selected by combat.</param>
-        internal void ApplySystemHit(TacticalShipSystem system)
+        /// <param name="multiplier">The projectile's strength against ship systems.</param>
+        internal void ApplySystemHit(TacticalShipSystem system, double multiplier = 1)
         {
+            if (multiplier <= 0)
+                return;
+
             int index = (int)system;
             List<ShipComponent> parts = _parts[index];
             if (parts == null)
             {
                 // The resolver still uses these levels for target ordering within this encounter.
                 // With no installed part, there is no component health to carry back.
-                _levels[index] = Math.Min(_levels[index] + 1, _maximumSystemDamageLevel);
+                int levels = (int)Math.Round(Math.Min(multiplier, _maximumSystemDamageLevel));
+                _levels[index] = Math.Min(_levels[index] + levels, _maximumSystemDamageLevel);
                 return;
             }
 
-            ChangeHealth(parts, -1d / _maximumSystemDamageLevel);
+            ChangeHealth(parts, -multiplier / _maximumSystemDamageLevel);
             _levels[index] = GetLevel(parts);
         }
 
@@ -181,7 +198,9 @@ namespace Rebellion.Gameplay
             int total =
                 damage._levels.Sum()
                 + (damage._parts[_driveSystem]?.Count(part => !part.IsOperational) ?? 0);
-            if (total > 0 && random.NextInt(1, 101) <= damageControl)
+            if (random.NextInt(1, 101) > damageControl)
+                return;
+            if (total > 0)
                 damage.RepairLevel(random.NextInt(0, total));
 
             foreach (ShipComponent part in components.EnumerateComponents())
@@ -265,7 +284,10 @@ namespace Rebellion.Gameplay
         /// <param name="change">The signed health change.</param>
         private void ChangeHealth(ShipComponent part, double change)
         {
-            double health = Math.Clamp((GetHealth(part) ?? part.Health) + change, 0, part.Health);
+            double previous = GetHealth(part) ?? part.Health;
+            double health = Math.Clamp(previous + change, 0, part.Health);
+            if (part is Hardpoint && (previous > 0) != (health > 0))
+                WeaponAvailability++;
             SetHealth(part, health == part.Health ? null : health);
         }
 

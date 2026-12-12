@@ -332,9 +332,12 @@ namespace Rebellion.Game.Combat
         internal IReadOnlyList<Hardpoint> GetHardpointsFacing(TacticalWeaponArc arc)
         {
             EnsureWeaponLayout();
-            return (uint)arc < 4 && _hardpointsByArc[(int)arc] is { } mounts
-                ? mounts
-                : Array.Empty<Hardpoint>();
+            if ((uint)arc >= 4 || _hardpointsByArc[(int)arc] is not { } mounts)
+                return Array.Empty<Hardpoint>();
+
+            if (Unit is Starfighter fighter)
+                UpdateSquadronBanks(fighter, mounts[0]);
+            return mounts;
         }
 
         /// <summary>
@@ -360,7 +363,7 @@ namespace Rebellion.Game.Combat
                         );
                 }
             }
-            else if (Unit is Starfighter fighter)
+            else if (Unit is Starfighter)
             {
                 facings[(int)TacticalWeaponArc.Forward] = new()
                 {
@@ -368,8 +371,16 @@ namespace Rebellion.Game.Combat
                     {
                         Banks = new()
                         {
-                            CreateSquadronBank(fighter, HardpointWeaponType.LaserCannon),
-                            CreateSquadronBank(fighter, HardpointWeaponType.IonCannon),
+                            new()
+                            {
+                                WeaponType = HardpointWeaponType.LaserCannon,
+                                Projectile = new(),
+                            },
+                            new()
+                            {
+                                WeaponType = HardpointWeaponType.IonCannon,
+                                Projectile = new(),
+                            },
                         },
                     },
                 };
@@ -414,27 +425,24 @@ namespace Rebellion.Game.Combat
         }
 
         /// <summary>
-        /// Combines the squadron's per-craft banks for one weapon type at full strength.
+        /// Totals the squadron's currently operational banks without replacing its charge pool.
         /// </summary>
         /// <param name="fighter">The squadron supplying the installed weapons.</param>
-        /// <param name="type">The weapon type to combine.</param>
-        /// <returns>The combined damage and range used by the squadron.</returns>
-        private static WeaponBank CreateSquadronBank(Starfighter fighter, HardpointWeaponType type)
+        /// <param name="squadronMount">The combined mount used by the forward charge pool.</param>
+        private static void UpdateSquadronBanks(Starfighter fighter, Hardpoint squadronMount)
         {
-            double strength = 0;
-            double? range = 0;
-            foreach (Hardpoint mount in fighter.Components.Hardpoints)
+            foreach (WeaponBank bank in squadronMount.Banks)
             {
-                strength = AddMountStrength(mount, type, strength);
-                range = MaxMountRange(mount, type, range);
+                double strength = 0;
+                double? range = 0;
+                foreach (Hardpoint mount in fighter.Components.Hardpoints)
+                {
+                    strength = AddMountStrength(mount, bank.WeaponType, strength);
+                    range = MaxMountRange(mount, bank.WeaponType, range);
+                }
+                bank.Range = range.GetValueOrDefault();
+                bank.Projectile.Damage = strength * fighter.MaxSquadronSize;
             }
-
-            return new WeaponBank
-            {
-                WeaponType = type,
-                Range = range.GetValueOrDefault(),
-                Projectile = new() { Damage = strength * fighter.MaxSquadronSize },
-            };
         }
 
         /// <summary>
@@ -442,7 +450,13 @@ namespace Rebellion.Game.Combat
         /// </summary>
         /// <param name="battery">The charge pool index.</param>
         /// <returns>The hardpoint, or null for an empty facing.</returns>
-        internal Hardpoint GetBatteryMount(int battery) => _batteries[battery].Mount;
+        internal Hardpoint GetBatteryMount(int battery)
+        {
+            Hardpoint mount = _batteries[battery].Mount;
+            if (mount != null && Unit is Starfighter fighter)
+                UpdateSquadronBanks(fighter, mount);
+            return mount;
+        }
 
         /// <summary>
         /// Gets the direction used to score the charge pool.
@@ -636,12 +650,15 @@ namespace Rebellion.Game.Combat
         /// </summary>
         /// <param name="battery">The charge pool index.</param>
         /// <returns>The amount of charge the hardpoint can store.</returns>
-        internal float GetBatteryCapacity(int battery) =>
-            (float)(
-                GetBatteryWeaponStrength(battery, HardpointWeaponType.LaserCannon)
-                + GetBatteryWeaponStrength(battery, HardpointWeaponType.IonCannon)
-                + GetBatteryWeaponStrength(battery, HardpointWeaponType.Turbolaser)
+        internal float GetBatteryCapacity(int battery)
+        {
+            Hardpoint mount = GetBatteryMount(battery);
+            return (float)(
+                AddMountStrength(mount, HardpointWeaponType.LaserCannon, 0)
+                + AddMountStrength(mount, HardpointWeaponType.IonCannon, 0)
+                + AddMountStrength(mount, HardpointWeaponType.Turbolaser, 0)
             );
+        }
 
         /// <summary>
         /// Gets the combined recharge capacity of hardpoints in this facing.
