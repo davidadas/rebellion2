@@ -517,7 +517,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void Render_PlanetGeneral_ShowsOnlyTheMapImageSelectorBesideItsMapProperties()
+        public void Render_PlanetGeneral_ShowsTheMapImageSelectorBesideItsMapProperties()
         {
             ContentPackEditorRecord planet = project
                 .GetCatalogs()
@@ -530,17 +530,15 @@ namespace Rebellion.Tests.ContentEditor.UI
 
             ContentEditorFieldView[] fields =
                 view.GetComponentsInChildren<ContentEditorFieldView>();
-            Assert.IsTrue(fields.Any(field => field.Field.MemberName == "PlanetIconPath"));
+            ContentEditorFieldView mapImage = fields.Single(field =>
+                field.Field.MemberName == "PlanetIconPath"
+            );
             Assert.IsFalse(fields.Any(field => field.Field.MemberName == "EncyclopediaImagePath"));
             Assert.IsTrue(fields.Any(field => field.Field.MemberName == "PositionX"));
             Assert.IsTrue(
-                fields
-                    .Where(field => ContentEditorPlanetArtwork.IsImageField(field.Field))
-                    .All(field =>
-                        field
-                            .GetComponentInChildren<TMP_Dropdown>()
-                            .options.Any(option => option.image != null)
-                    )
+                mapImage
+                    .GetComponentInChildren<TMP_Dropdown>()
+                    .options.Any(option => option.image != null)
             );
             RenderSection("Encyclopedia");
             fields = view.GetComponentsInChildren<ContentEditorFieldView>();
