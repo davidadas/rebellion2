@@ -236,7 +236,11 @@ internal static class ContentEditorContentSections
             "0",
             "Damage per shot"
         );
-        if (data.UsesTimedFire)
+        if (
+            data.Banks?.FirstOrDefault()?.RandomCooldownSeconds
+            is { Min: not null }
+                or { Max: not null }
+        )
         {
             Add(
                 bank,
