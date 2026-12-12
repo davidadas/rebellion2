@@ -5838,7 +5838,7 @@ namespace Rebellion.Tests.Gameplay
             SpaceCombatQueries queries = new(game, movementQueries);
             TacticalCombatFactory factory = new(
                 game,
-                TacticalTestData.CreateAudio(),
+                TacticalCombatAudio.CreateFactory(TacticalTestData.CreateAudio()),
                 queries,
                 TacticalCombatPlanner.Attach,
                 () => new LinearCongruentialRandomProvider(42)

@@ -38,6 +38,29 @@ namespace Rebellion.Tactical
             : TacticalCombatSound.LargeExplosion;
 
         /// <summary>
+        /// Binds the installed theme data to the audio scheduler created for each battle.
+        /// </summary>
+        /// <param name="themes">The loaded faction and shared combat themes.</param>
+        /// <returns>The factory for a faction's battle audio.</returns>
+        public static Func<
+            string,
+            IRandomNumberProvider,
+            Func<bool>,
+            TacticalCombatAudio
+        > CreateFactory(FactionThemes themes)
+        {
+            if (themes == null)
+                throw new ArgumentNullException(nameof(themes));
+            return (factionID, random, isPaused) =>
+                new TacticalCombatAudio(
+                    themes.GetCombatSounds(factionID),
+                    themes.GetCombatVoices(factionID),
+                    random,
+                    isPaused
+                );
+        }
+
+        /// <summary>
         /// Captures sound and selected-faction notification banks on the shared battle random stream.
         /// </summary>
         /// <param name="sounds">Shared sound effects and any faction overrides.</param>
