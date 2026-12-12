@@ -1525,7 +1525,21 @@ public sealed class ContentPackEditorProject : IDisposable
     /// <param name="source">The event being edited.</param>
     /// <param name="text">The replacement GameEvent element.</param>
     /// <returns>The validated, attached replacement event.</returns>
-    public ContentPackEditorRecord SetEventXml(ContentPackEditorRecord source, string text)
+    public ContentPackEditorRecord SetEventXml(ContentPackEditorRecord source, string text) =>
+        SetEventXml(source, text, null);
+
+    /// <summary>
+    /// Accepts an event and prepares any local canvas state for the same accepted revision.
+    /// </summary>
+    /// <param name="source">The event owned by this project.</param>
+    /// <param name="text">The replacement event XML.</param>
+    /// <param name="prepareLayout">An optional action invoked after validating the replacement.</param>
+    /// <returns>The record that now owns the accepted definition.</returns>
+    internal ContentPackEditorRecord SetEventXml(
+        ContentPackEditorRecord source,
+        string text,
+        Action<XElement> prepareLayout
+    )
     {
         RequireOwnedRecord(source);
         if (!source.Catalog.CanAddEvent)
@@ -1533,10 +1547,7 @@ public sealed class ContentPackEditorProject : IDisposable
         XElement replacement = XElement.Parse(text);
         if (replacement.Name != "GameEvent")
             throw new InvalidDataException("Enter one GameEvent element.");
-        XmlSchemaSet schemas = new XmlSchemaSet();
-        string schema = Path.Combine(ContentRootPath, "Application", "Schemas", "game-events.xsd");
-        using (XmlReader reader = XmlReader.Create(schema))
-            schemas.Add(null, reader);
+        XmlSchemaSet schemas = EventScriptCatalog.LoadSchemas(ContentRootPath);
         using StringReader document = new StringReader("<GameEvents>\n" + text + "\n</GameEvents>");
         GameEvent[] definitions = (GameEvent[])
             new GameSerializer(
@@ -1553,6 +1564,7 @@ public sealed class ContentPackEditorProject : IDisposable
                 .Contains(identity, StringComparer.Ordinal)
         )
             throw new InvalidDataException("ID already in use.");
+        prepareLayout?.Invoke(replacement);
         using (BeginEdit("Edit event"))
             return source.Catalog.Replace(source, replacement);
     }

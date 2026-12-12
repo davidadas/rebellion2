@@ -65,14 +65,21 @@ namespace Rebellion.Game.Messages
         /// <returns>The resolved path.</returns>
         public string ResolvePath(Officer officer, IRandomNumberProvider provider)
         {
-            bool hasPath = !string.IsNullOrWhiteSpace(Path);
-            if (hasPath && Preset.HasValue)
+            ValidateSource();
+            if (!string.IsNullOrWhiteSpace(Path))
+                return Path;
+            return Preset.HasValue ? officer?.GetVoicePath(Preset.Value, provider) : null;
+        }
+
+        /// <summary>
+        /// Checks that the voice settings use at most one source.
+        /// </summary>
+        internal void ValidateSource()
+        {
+            if (!string.IsNullOrWhiteSpace(Path) && Preset.HasValue)
                 throw new InvalidOperationException(
                     "OfficerVoice requires exactly one of Path or Preset."
                 );
-            if (hasPath)
-                return Path;
-            return Preset.HasValue ? officer?.GetVoicePath(Preset.Value, provider) : null;
         }
     }
 
