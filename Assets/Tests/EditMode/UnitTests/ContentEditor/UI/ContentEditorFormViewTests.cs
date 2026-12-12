@@ -517,7 +517,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void Render_PlanetGeneral_ShowsMapAndCombatImageSelectorsBesideMapProperties()
+        public void Render_PlanetGeneral_ShowsMapAndSpaceCombatImageSelectors()
         {
             ContentPackEditorRecord planet = project
                 .GetCatalogs()
@@ -526,8 +526,8 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .SelectMany(record => record.Planets)
                 .First();
 
-            project.SetField(
-                planet.GetField("SpaceCombatImagePath"),
+            planet.Element.SetElementValue(
+                "SpaceCombatImagePath",
                 "Pack/Shared/Planets/tactical-background-blue-brown-continental"
             );
             SelectRecord(planet);
