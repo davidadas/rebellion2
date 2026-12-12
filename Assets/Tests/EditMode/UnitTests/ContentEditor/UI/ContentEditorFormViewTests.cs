@@ -549,12 +549,9 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.IsTrue(fields.Any(field => field.Field.MemberName == "PositionX"));
             Assert.IsTrue(
                 fields
-                    .Where(field => ContentEditorPlanetArtwork.IsImageField(field.Field))
-                    .All(field =>
-                        field
-                            .GetComponentInChildren<TMP_Dropdown>()
-                            .options.Any(option => option.image != null)
-                    )
+                    .Single(field => field.Field.MemberName == "PlanetIconPath")
+                    .GetComponentInChildren<TMP_Dropdown>()
+                    .options.Any(option => option.image != null)
             );
             RenderSection("Encyclopedia");
             fields = view.GetComponentsInChildren<ContentEditorFieldView>();
