@@ -24,6 +24,7 @@ internal sealed class LoadingScreenController : MonoBehaviour
     private AppBootstrap _bootstrap;
     private Action _transitionCompleted;
     private Action _continueAccepted;
+    private string _startupLauncherPath;
     private LoadingScreenView _view;
     private Coroutine _loadRoutine;
     private Coroutine _finishRoutine;
@@ -74,10 +75,19 @@ internal sealed class LoadingScreenController : MonoBehaviour
         controller.EnsurePresentation();
         controller._quitOnContinue = true;
         controller._loadInProgress = true;
-        controller._view.ShowStartupFailure(
-            "Reopen the launcher to check and repair your installation.\n\n"
-                + exception.GetBaseException().Message
-        );
+        Exception cause = exception.GetBaseException();
+        bool missingCatalog = StartupContentRecovery.IsMissingCatalog(cause);
+        controller._startupLauncherPath = missingCatalog
+            ? StartupContentRecovery.FindLauncher(
+                Application.dataPath,
+                Application.platform,
+                Environment.GetCommandLineArgs()
+            )
+            : null;
+        string details = missingCatalog
+            ? "Base game content is missing. Open the launcher to repair it."
+            : "Reopen the launcher to check and repair your installation.\n\n" + cause.Message;
+        controller._view.ShowStartupFailure(details, controller._startupLauncherPath != null);
         controller._view.SetVisible(true);
     }
 
@@ -768,7 +778,18 @@ internal sealed class LoadingScreenController : MonoBehaviour
 
         if (_quitOnContinue)
         {
-            Application.Quit();
+            if (
+                _startupLauncherPath == null
+                || StartupContentRecovery.TryOpenLauncher(_startupLauncherPath)
+            )
+                Application.Quit();
+            else
+            {
+                _startupLauncherPath = null;
+                _view.ShowStartupFailure(
+                    "Base game content is missing. Open the launcher manually to repair it."
+                );
+            }
             return;
         }
 

@@ -75,7 +75,7 @@ public static class ContentDefinitionSerializer
         where T : class
     {
         if (!File.Exists(filePath))
-            throw new FileNotFoundException($"Content definition not found: {filePath}");
+            throw new FileNotFoundException($"Content definition not found: {filePath}", filePath);
 
         using FileStream stream = new FileStream(
             filePath,

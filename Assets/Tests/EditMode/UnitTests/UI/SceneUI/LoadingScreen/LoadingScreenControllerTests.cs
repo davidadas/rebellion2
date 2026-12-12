@@ -56,6 +56,24 @@ namespace Rebellion.Tests.UI.SceneUI.LoadingScreen
         }
 
         [Test]
+        public void ShowStartupFailure_MissingCatalog_ExplainsHowToRepairContent()
+        {
+            const string catalog = "Content/catalog.xml";
+            LoadingScreenController.ShowStartupFailure(
+                new FileNotFoundException("Content definition not found: " + catalog, catalog)
+            );
+
+            LoadingScreenView view = Object.FindAnyObjectByType<LoadingScreenView>();
+            Assert.IsNotNull(view);
+            string details = view
+                .transform.Find("Canvas/Background/FailureDetailTextField")
+                .GetComponent<TMP_Text>()
+                .text;
+            StringAssert.Contains("Base game content is missing", details);
+            StringAssert.Contains("Open the launcher to repair it", details);
+        }
+
+        [Test]
         public void ShowStartupFailure_WithoutBootstrap_OffersQuit()
         {
             LoadingScreenController.ShowStartupFailure(new IOException("Content is unavailable."));

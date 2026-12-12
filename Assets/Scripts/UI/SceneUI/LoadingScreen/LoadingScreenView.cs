@@ -394,10 +394,13 @@ public sealed class LoadingScreenView : MonoBehaviour
     /// Presents a startup failure with an explicit exit action.
     /// </summary>
     /// <param name="details">The startup error and recovery instructions.</param>
-    internal void ShowStartupFailure(string details)
+    /// <param name="canOpenLauncher">Whether the launcher can be opened from this installation.</param>
+    internal void ShowStartupFailure(string details, bool canOpenLauncher = false)
     {
         ShowTerminalFailure(details);
         statusText.text = "GAME STARTUP FAILED";
+        if (canOpenLauncher)
+            continueLabel.text = "OPEN LAUNCHER";
     }
 
     /// <summary>
