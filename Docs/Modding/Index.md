@@ -55,7 +55,7 @@ Create a new folder directly inside `Mods`. For this example, create `ModExample
   <Version>1.0.0</Version>
   <DisplayName>Mod Example</DisplayName>
   <BasePackID>classic-galactic-civil-war</BasePackID>
-  <BasePackVersion>1.0.0</BasePackVersion>
+  <BasePackVersion>2.0.0</BasePackVersion>
 </ContentPackage>
 ```
 
