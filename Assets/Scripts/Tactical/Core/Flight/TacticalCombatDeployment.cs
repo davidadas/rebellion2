@@ -34,23 +34,27 @@ namespace Rebellion.Tactical
                 bool armed = false;
                 bool laser = false;
                 float maximum = 0;
-                for (int arc = 0; arc < 4; arc++)
-                for (int profile = 0; profile < 3; profile++)
-                {
-                    HardpointWeaponType weapon = profile switch
+                if (unit.Unit is CapitalShip ship)
+                    foreach (
+                        var (_, bank) in ship.Components.EnumerateWeaponBanks(
+                            operationalOnly: false
+                        )
+                    )
                     {
-                        0 => HardpointWeaponType.IonCannon,
-                        1 => HardpointWeaponType.LaserCannon,
-                        _ => HardpointWeaponType.Turbolaser,
-                    };
-                    if (unit.GetWeaponStrength((TacticalWeaponArc)arc, weapon) == 0)
-                        continue;
-                    armed = true;
-                    laser |= weapon == HardpointWeaponType.LaserCannon;
-                    float range = unit.GetWeaponRange((TacticalWeaponArc)arc, weapon);
-                    if (maximum < range)
-                        maximum = range;
-                }
+                        if (
+                            bank.VolleyDamage == 0
+                            || bank.WeaponType
+                                is not (
+                                    HardpointWeaponType.IonCannon
+                                    or HardpointWeaponType.LaserCannon
+                                    or HardpointWeaponType.Turbolaser
+                                )
+                        )
+                            continue;
+                        armed = true;
+                        laser |= bank.WeaponType == HardpointWeaponType.LaserCannon;
+                        maximum = Math.Max(maximum, (float)bank.Range);
+                    }
                 Category =
                     laser ? 1
                     : armed ? 0

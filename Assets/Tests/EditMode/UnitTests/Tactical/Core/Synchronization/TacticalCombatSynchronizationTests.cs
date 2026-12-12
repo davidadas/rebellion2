@@ -203,27 +203,39 @@ namespace Rebellion.Tests.Tactical
             TacticalCombatSnapshot damaged = authority.CaptureSnapshot(1);
             ApplyCapturedProjection(replica, damaged);
             long localDraws = replicaRandom.CallCount;
-            Assert.AreEqual(2, projected.GetDamage(TacticalShipSystem.Engines));
+            Assert.AreEqual(
+                2,
+                TacticalCombatDamage.GetDamage(projected, TacticalShipSystem.Engines)
+            );
 
             authority.Damage.AdvanceSystems(source, 1, new SystemRandomProvider(12));
 
             Assert.AreEqual(1, requests);
             Assert.AreEqual(0, applications);
-            Assert.AreEqual(2, source.GetDamage(TacticalShipSystem.Engines));
+            Assert.AreEqual(2, TacticalCombatDamage.GetDamage(source, TacticalShipSystem.Engines));
             for (int frame = 0; frame < 6 * 60 && !authority.IsComplete; frame++)
                 authority.Advance(1000f / 60);
             Assert.AreEqual(1, applications);
-            Assert.AreEqual(1, source.GetDamage(TacticalShipSystem.Engines));
+            Assert.AreEqual(1, TacticalCombatDamage.GetDamage(source, TacticalShipSystem.Engines));
             ApplyCapturedProjection(replica, authority.CaptureSnapshot(2));
 
-            Assert.AreEqual(1, projected.GetDamage(TacticalShipSystem.Engines));
+            Assert.AreEqual(
+                1,
+                TacticalCombatDamage.GetDamage(projected, TacticalShipSystem.Engines)
+            );
             Assert.AreEqual(localDraws, replicaRandom.CallCount);
             Assert.AreEqual(0, localRequests);
             Assert.AreEqual(0, localApplications);
             Assert.Throws<ArgumentException>(() => replica.ApplySnapshot(damaged));
-            Assert.AreEqual(1, projected.GetDamage(TacticalShipSystem.Engines));
+            Assert.AreEqual(
+                1,
+                TacticalCombatDamage.GetDamage(projected, TacticalShipSystem.Engines)
+            );
             ApplyCapturedProjection(replica, authority.CaptureSnapshot(3));
-            Assert.AreEqual(1, projected.GetDamage(TacticalShipSystem.Engines));
+            Assert.AreEqual(
+                1,
+                TacticalCombatDamage.GetDamage(projected, TacticalShipSystem.Engines)
+            );
             Assert.AreEqual(localDraws, replicaRandom.CallCount);
             Assert.AreEqual(0, localRequests);
             Assert.AreEqual(0, localApplications);
@@ -1079,6 +1091,8 @@ namespace Rebellion.Tests.Tactical
                 DamageControl = damageControl,
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
+            ship.Components.Items.Add(new SublightEngine { ComponentID = "engine-port" });
+            ship.Components.Items.Add(new SublightEngine { ComponentID = "engine-starboard" });
             ship.SetPrimaryWeapon(HardpointWeaponType.LaserCannon, new[] { 20, 20, 20, 20, 100 });
             CombatUnit unit = TacticalCombatDeployment.CreateUnit(ship, side, index);
             unit.Heading = heading;

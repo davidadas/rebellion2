@@ -110,7 +110,7 @@ namespace Rebellion.Tests.Tactical
 
             Assert.IsFalse(weapons.IsBatteryReady(TacticalWeaponArc.Forward));
             Assert.AreEqual(0, weapons.GetBatteryCharge(TacticalWeaponArc.Forward));
-            Assert.AreEqual(60, weapons.GetBatteryCapacity(TacticalWeaponArc.Forward));
+            Assert.AreEqual(0, weapons.GetBatteryCapacity(TacticalWeaponArc.Forward));
         }
 
         [Test]

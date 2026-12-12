@@ -27,6 +27,11 @@ namespace Rebellion.Tests.Tactical
             TacticalCombatEvent fire = NetworkShot();
             fire.FiringArc = TacticalWeaponArc.Forward;
             fire.HardpointIndex = 0;
+            fire.BankID = replica
+                .GetUnit("empire")
+                .GetHardpointsFacing(TacticalWeaponArc.Forward)[0]
+                .Banks[0]
+                .BankID;
 
             replica.ApplySnapshot(state);
 
@@ -39,7 +44,7 @@ namespace Rebellion.Tests.Tactical
             WeaponBank weapon = replica
                 .GetUnit("empire")
                 .GetHardpointsFacing(TacticalWeaponArc.Forward)[0]
-                .Weapon;
+                .Banks[0];
             Assert.AreSame(weapon, shots.Single().MountedWeapon);
             Assert.AreEqual(
                 authority.GetUnit("empire").Position,
@@ -66,7 +71,8 @@ namespace Rebellion.Tests.Tactical
                 session
                     .GetUnit("empire")
                     .GetHardpointsFacing(TacticalWeaponArc.Forward)[0]
-                    .Weapon.FiringSoundPaths = new() { "test/forward-battery" };
+                    .Banks[0]
+                    .FiringSoundPaths = new() { "test/forward-battery" };
             List<string> played = new();
             replica.Audio.Playback = (clip, _) =>
             {

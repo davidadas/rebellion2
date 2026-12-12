@@ -563,7 +563,7 @@ namespace Rebellion.Tests.Game.Combat
         }
 
         [Test]
-        public void GameRootSerialization_AuthoredMounts_SharesArcChargeAcrossReload()
+        public void GameRootSerialization_AuthoredMounts_RestoreIndependentCharge()
         {
             GameRoot game = new() { ActiveBattle = CreateBattle() };
             CapitalShip source = new()
@@ -639,7 +639,12 @@ namespace Rebellion.Tests.Game.Combat
                     HardpointWeaponType.LaserCannon
                 )
             );
-            Assert.AreEqual(6, restored.GetBatteryCharge(TacticalWeaponArc.Starboard));
+            Assert.AreEqual(
+                unit.GetBatteryCharge(TacticalWeaponArc.Starboard),
+                restored.GetBatteryCharge(TacticalWeaponArc.Starboard)
+            );
+            for (int index = 0; index < unit.BatteryCount; index++)
+                Assert.AreEqual(unit.GetBatteryCharge(index), restored.GetBatteryCharge(index));
             Assert.AreEqual(10, ((CapitalShip)restored.Unit).SublightSpeed);
             TacticalCombatFireControl.RechargeBatteries(restored, 1, 12);
             Assert.IsTrue(restored.IsBatteryReady(TacticalWeaponArc.Starboard));

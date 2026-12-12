@@ -101,30 +101,36 @@ namespace Rebellion.Tests.Tactical.Rendering
                 HardpointWeaponType.LaserCannon,
                 new Hardpoint
                 {
-                    GroupID = "forward",
-                    Weapon = new()
+                    Banks = new()
                     {
-                        WeaponType = HardpointWeaponType.LaserCannon,
-                        ShotsPerVolley = 3,
-                        FireIntervalSeconds = 0.25f,
-                        Projectile = new()
+                        new()
                         {
-                            Speed = 8,
-                            ColorHex = "#FF00FF",
-                            Length = 0.9f,
-                            Width = 0.01f,
-                            LifetimeSeconds = 1.6f,
+                            BankID = "laser",
+                            WeaponType = HardpointWeaponType.LaserCannon,
+                            ShotsPerVolley = 3,
+                            FireIntervalSeconds = 0.25f,
+                            Projectile = new()
+                            {
+                                Speed = 8,
+                                ColorHex = "#FF00FF",
+                                Length = 0.9f,
+                                Width = 0.01f,
+                                LifetimeSeconds = 1.6f,
+                            },
                         },
                     },
                 },
                 new Hardpoint
                 {
-                    GroupID = "forward",
-                    Weapon = new()
+                    Banks = new()
                     {
-                        WeaponType = HardpointWeaponType.LaserCannon,
-                        ShotsPerVolley = 2,
-                        FireIntervalSeconds = 0.5f,
+                        new()
+                        {
+                            BankID = "laser",
+                            WeaponType = HardpointWeaponType.LaserCannon,
+                            ShotsPerVolley = 2,
+                            FireIntervalSeconds = 0.5f,
+                        },
                     },
                 }
             );
@@ -167,12 +173,16 @@ namespace Rebellion.Tests.Tactical.Rendering
                 HardpointWeaponType.LaserCannon,
                 new Hardpoint
                 {
-                    Weapon = new()
+                    Banks = new()
                     {
-                        WeaponType = HardpointWeaponType.LaserCannon,
-                        MinCooldownSeconds = 1,
-                        ShotsPerVolley = 3,
-                        FireIntervalSeconds = 0.25f,
+                        new()
+                        {
+                            BankID = "laser",
+                            WeaponType = HardpointWeaponType.LaserCannon,
+                            MinCooldownSeconds = 1,
+                            ShotsPerVolley = 3,
+                            FireIntervalSeconds = 0.25f,
+                        },
                     },
                 }
             );
@@ -316,7 +326,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 MaxHullStrength = 100,
                 CurrentHullStrength = 100,
             };
-            attacker.GetHardpoints().AddRange(mounts);
+            attacker.Components.Hardpoints.AddRange(mounts);
             CombatUnit source = TacticalCombatDeployment.CreateUnit(
                 attacker,
                 CombatSide.Attacker,
