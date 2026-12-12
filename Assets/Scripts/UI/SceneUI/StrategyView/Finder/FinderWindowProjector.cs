@@ -178,7 +178,7 @@ public static class FinderWindowProjector
             FinderMode.Systems => "System Name",
             FinderMode.Fleets => panel ? "Ship Name" : "Fleet Name",
             FinderMode.Troops => "Troop Location",
-            FinderMode.Personnel => panel ? "Special Forces Location" : "Personnel Name",
+            FinderMode.Personnel => panel ? "System Name" : "Personnel Name",
             _ => string.Empty,
         };
     }
