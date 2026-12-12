@@ -80,6 +80,23 @@ namespace Rebellion.Tactical
             };
 
         /// <summary>
+        /// Resolves the bank on a mount referenced by an authoritative battle event.
+        /// </summary>
+        /// <param name="source">The firing combatant.</param>
+        /// <param name="arc">The mount's recorded facing.</param>
+        /// <param name="index">The recorded mount index for that facing.</param>
+        /// <param name="weapon">The expected weapon type when known.</param>
+        /// <param name="bankID">The authored bank identity when supplied.</param>
+        /// <returns>The matching bank, if present.</returns>
+        internal static WeaponBank ResolveMountedWeapon(
+            CombatUnit source,
+            TacticalWeaponArc? arc,
+            int index,
+            HardpointWeaponType? weapon,
+            string bankID
+        ) => FindWeapon(ResolveHardpoint(source, arc, index), weapon, bankID);
+
+        /// <summary>
         /// Finds the matching bank on a mounted hardpoint.
         /// </summary>
         /// <param name="mount">The installed hardpoint.</param>
@@ -89,12 +106,12 @@ namespace Rebellion.Tactical
         /// <returns>The matching bank, if present.</returns>
         private static WeaponBank FindWeapon(
             Hardpoint mount,
-            HardpointWeaponType weapon,
+            HardpointWeaponType? weapon,
             string bankID = null,
             bool batteryOnly = false
         ) =>
             mount?.Banks?.Find(bank =>
-                bank.WeaponType == weapon
+                (weapon == null || bank.WeaponType == weapon)
                 && (bankID == null || bank.BankID == bankID)
                 && (!batteryOnly || !bank.UsesTimedFire)
             );

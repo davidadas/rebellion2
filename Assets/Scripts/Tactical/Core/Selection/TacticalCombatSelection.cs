@@ -4,6 +4,8 @@ using System.Linq;
 using System.Numerics;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Results;
+using Rebellion.Game.Units;
+using Rebellion.Tactical.Synchronization;
 
 namespace Rebellion.Tactical
 {
@@ -36,7 +38,8 @@ namespace Rebellion.Tactical
         public CombatUnit PrimaryUnit =>
             Kind switch
             {
-                TacticalCombatSelectionKind.ObjectGroup => _inspected,
+                TacticalCombatSelectionKind.ObjectGroup
+                or TacticalCombatSelectionKind.CapitalShips => _inspected,
                 TacticalCombatSelectionKind.FighterGroup => Group?.Members.FirstOrDefault(),
                 _ => _primary,
             };
@@ -44,11 +47,16 @@ namespace Rebellion.Tactical
         public IReadOnlyList<CombatUnit> Targets { get; }
         public IReadOnlyList<Vector3> Waypoints { get; }
         public IReadOnlyList<TacticalCombatGroup> Groups { get; }
+        internal bool IsMultiSelection =>
+            Kind
+                is TacticalCombatSelectionKind.MultipleObjects
+                    or TacticalCombatSelectionKind.CapitalShips;
         public bool CanIssueCommands =>
             _session.IsSideDirectControlEnabled(_side)
             && Kind
                 is TacticalCombatSelectionKind.SingleObject
                     or TacticalCombatSelectionKind.MultipleObjects
+                    or TacticalCombatSelectionKind.CapitalShips
                     or TacticalCombatSelectionKind.ObjectGroup
                     or TacticalCombatSelectionKind.FighterGroup;
 
@@ -56,10 +64,13 @@ namespace Rebellion.Tactical
         /// Attaches selection ownership to one captured tactical encounter.
         /// </summary>
         /// <param name="session">The encounter whose command and audio boundaries are used.</param>
-        public TacticalCombatSelection(TacticalCombatSession session)
+        /// <param name="side">The faction owning this independent selection, or the local view's side.</param>
+        public TacticalCombatSelection(TacticalCombatSession session, CombatSide? side = null)
         {
             _session = session ?? throw new ArgumentNullException(nameof(session));
-            _side = session.PlayerSide;
+            _side = side ?? session.PlayerSide;
+            if (_side is not CombatSide.Attacker and not CombatSide.Defender)
+                throw new ArgumentOutOfRangeException(nameof(side));
             Members = _members.AsReadOnly();
             Targets = _targets.AsReadOnly();
             Waypoints = _waypoints.AsReadOnly();
@@ -74,6 +85,17 @@ namespace Rebellion.Tactical
         public void QueueObject(CombatUnit unit, bool extend = false)
         {
             ValidateUnit(unit);
+            if (
+                RequestSynchronization(
+                    new()
+                    {
+                        Kind = TacticalCombatCommandKind.Object,
+                        UnitID = unit.InstanceID,
+                        Extend = extend,
+                    }
+                )
+            )
+                return;
             _pointers.Enqueue(new PointerCommand(unit, null, extend));
         }
 
@@ -89,6 +111,17 @@ namespace Rebellion.Tactical
                     "The navigation marker is outside this encounter.",
                     nameof(point)
                 );
+            if (
+                RequestSynchronization(
+                    new()
+                    {
+                        Kind = TacticalCombatCommandKind.Waypoint,
+                        Waypoint = new(point),
+                        Extend = extend,
+                    }
+                )
+            )
+                return;
             _pointers.Enqueue(new PointerCommand(null, point, extend));
         }
 
@@ -97,8 +130,46 @@ namespace Rebellion.Tactical
         /// </summary>
         public void QueueClear()
         {
-            _pointers.Enqueue(new PointerCommand(null, null, false));
+            if (!RequestSynchronization(new() { Kind = TacticalCombatCommandKind.Clear }))
+                _pointers.Enqueue(new PointerCommand(null, null, false));
         }
+
+        /// <summary>
+        /// Queues replacement of the current selection with eligible capital ships.
+        /// </summary>
+        /// <param name="ships">Capital ships within the selection gesture.</param>
+        internal void QueueCapitalShipSelection(CombatUnit[] ships)
+        {
+            if (!_session.IsSideDirectControlEnabled(_side))
+                return;
+            if (
+                RequestSynchronization(
+                    new()
+                    {
+                        Kind = TacticalCombatCommandKind.SelectCapitalShips,
+                        UnitIndices = ships.Select(unit => unit.Index).ToArray(),
+                    }
+                )
+            )
+                return;
+            _pointers.Enqueue(new PointerCommand(null, null, false, ships));
+        }
+
+        /// <summary>
+        /// Checks that the combat unit is a capital ship controlled by this side.
+        /// </summary>
+        /// <param name="unit">Unit to check.</param>
+        /// <returns>Whether it is a capital ship owned by this selection.</returns>
+        internal bool OwnsCapitalShip(CombatUnit unit) =>
+            unit?.Side == _side && unit.Unit is CapitalShip && !unit.IsBattleStation;
+
+        /// <summary>
+        /// Checks that a controlled capital ship is still eligible for selection.
+        /// </summary>
+        /// <param name="unit">Unit to check.</param>
+        /// <returns>Whether the unit can be included in the selection.</returns>
+        internal bool CanSelectCapitalShip(CombatUnit unit) =>
+            OwnsCapitalShip(unit) && unit.Status == CombatUnitStatus.Active && unit.IsAlive;
 
         /// <summary>
         /// Queues traversal from the inspection panel's addressed capital before semantic and pointer input.
@@ -107,6 +178,12 @@ namespace Rebellion.Tactical
         public void QueueDisplayMode(bool next)
         {
             ThrowIfDisposed();
+            if (
+                RequestSynchronization(
+                    new() { Kind = TacticalCombatCommandKind.DisplayMode, Next = next }
+                )
+            )
+                return;
             if (PrimaryUnit != null)
                 _displayCommands.Enqueue(new DisplayModeCommand(PrimaryUnit, next));
         }
@@ -119,6 +196,12 @@ namespace Rebellion.Tactical
         {
             if ((uint)category >= 8)
                 throw new ArgumentOutOfRangeException(nameof(category));
+            if (
+                RequestSynchronization(
+                    new() { Kind = TacticalCombatCommandKind.ObjectCategory, Category = category }
+                )
+            )
+                return;
             _commands.Enqueue(() => SelectObjectCategory(category));
         }
 
@@ -130,6 +213,12 @@ namespace Rebellion.Tactical
         {
             if ((uint)category >= 4)
                 throw new ArgumentOutOfRangeException(nameof(category));
+            if (
+                RequestSynchronization(
+                    new() { Kind = TacticalCombatCommandKind.FighterCategory, Category = category }
+                )
+            )
+                return;
             _commands.Enqueue(() => SelectFighterCategory(category));
         }
 
@@ -138,7 +227,8 @@ namespace Rebellion.Tactical
         /// </summary>
         public void QueueNearestTarget()
         {
-            _commands.Enqueue(SelectNearestTarget);
+            if (!RequestSynchronization(new() { Kind = TacticalCombatCommandKind.NearestTarget }))
+                _commands.Enqueue(SelectNearestTarget);
         }
 
         /// <summary>
@@ -146,7 +236,8 @@ namespace Rebellion.Tactical
         /// </summary>
         public void QueueImmediateResult()
         {
-            _commands.Enqueue(_session.ApplyImmediateResult);
+            if (!RequestSynchronization(new() { Kind = TacticalCombatCommandKind.ImmediateResult }))
+                _commands.Enqueue(_session.ApplyImmediateResult);
         }
 
         /// <summary>
@@ -154,6 +245,8 @@ namespace Rebellion.Tactical
         /// </summary>
         public void QueueToggleAutomation()
         {
+            if (RequestSynchronization(new() { Kind = TacticalCombatCommandKind.ToggleAutomation }))
+                return;
             _commands.Enqueue(() =>
                 _session.SetAutomated(_side, !_session.GetSide(_side).IsAutomated)
             );
@@ -164,6 +257,8 @@ namespace Rebellion.Tactical
         /// </summary>
         public void QueueWithdrawal()
         {
+            if (RequestSynchronization(new() { Kind = TacticalCombatCommandKind.Withdrawal }))
+                return;
             _commands.Enqueue(() =>
             {
                 if (
@@ -174,7 +269,7 @@ namespace Rebellion.Tactical
                     return;
                 WithdrawalStarting?.Invoke();
                 StationControlsClosed?.Invoke();
-                _session.SuspendDirectCommands();
+                _session.SuspendDirectCommands(_side);
                 _session.ApplyWithdrawal(_side);
                 WithdrawalDispatched?.Invoke();
             });
@@ -185,6 +280,8 @@ namespace Rebellion.Tactical
         /// </summary>
         public void QueueStationTarget()
         {
+            if (RequestSynchronization(new() { Kind = TacticalCombatCommandKind.StationTarget }))
+                return;
             _commands.Enqueue(() =>
             {
                 if (!_session.IsSideDirectControlEnabled(_side))
@@ -205,13 +302,19 @@ namespace Rebellion.Tactical
             ThrowIfDisposed();
             if (!CanIssueCommands)
                 return;
+            if (
+                RequestSynchronization(
+                    new() { Kind = TacticalCombatCommandKind.Order, Order = order }
+                )
+            )
+                return;
             if (Kind == TacticalCombatSelectionKind.SingleObject)
             {
                 TacticalCombatGroup group = _session.CreateGroup(new[] { _primary });
                 Notify("MissionAcknowledged");
                 _session.SetOrder(group, order);
             }
-            else if (Kind == TacticalCombatSelectionKind.MultipleObjects)
+            else if (IsMultiSelection)
                 ApplyMultiple(group => _session.SetOrder(group, order), "MissionAcknowledged");
             else
             {
@@ -238,9 +341,25 @@ namespace Rebellion.Tactical
             ThrowIfDisposed();
             if (!CanIssueCommands)
                 return;
-            if (Kind == TacticalCombatSelectionKind.SingleObject)
+            if (
+                RequestSynchronization(
+                    new() { Kind = TacticalCombatCommandKind.AttackMode, CloseAttack = close }
+                )
+            )
+                return;
+            if (
+                Kind == TacticalCombatSelectionKind.CapitalShips
+                || Kind == TacticalCombatSelectionKind.SingleObject
+                    && CanSelectCapitalShip(_primary)
+            )
+            {
+                if (Kind == TacticalCombatSelectionKind.CapitalShips)
+                    Notify("MissionAcknowledged");
+                _session.SetCapitalShipAttackMode(_members.Where(CanSelectCapitalShip), close);
+            }
+            else if (Kind == TacticalCombatSelectionKind.SingleObject)
                 _session.CreateGroup(new[] { _primary }).SetAttackMode(close);
-            else if (Kind == TacticalCombatSelectionKind.MultipleObjects)
+            else if (IsMultiSelection)
                 ApplyMultiple(group => group.SetAttackMode(close), "AssumingFormation");
             else
             {
@@ -259,18 +378,18 @@ namespace Rebellion.Tactical
             ThrowIfDisposed();
             if (!CanIssueCommands || Kind == TacticalCombatSelectionKind.SingleObject)
                 return;
-            if (Kind == TacticalCombatSelectionKind.MultipleObjects)
+            if (
+                RequestSynchronization(
+                    new() { Kind = TacticalCombatCommandKind.Formation, Formation = formation }
+                )
+            )
+                return;
+            if (IsMultiSelection)
             {
-                if (FindFreeCategory() >= 0)
+                if (FindOrderCategory() >= 0)
                     _session.CreateGroup(_members.ToArray());
                 else
-                {
-                    CombatUnit first = _members[0];
-                    Notify("CommandCapacityFull");
-                    foreach (CombatUnit unit in _members)
-                        _session.SetFormation(_session.CreateGroup(new[] { unit }), formation);
-                    Inspect(first);
-                }
+                    ApplyToSelectedGroups(group => _session.SetFormation(group, formation));
                 return;
             }
             if (Kind == TacticalCombatSelectionKind.ObjectGroup)
@@ -291,7 +410,9 @@ namespace Rebellion.Tactical
             while (_pointers.Count != 0)
             {
                 PointerCommand command = _pointers.Dequeue();
-                if (command.Unit != null)
+                if (command.Ships != null)
+                    SelectCapitalShips(command.Ships);
+                else if (command.Unit != null)
                     HandleObject(command.Unit, command.Extend);
                 else if (command.Waypoint.HasValue)
                     HandleWaypoint(command.Waypoint.Value, command.Extend);
@@ -360,6 +481,7 @@ namespace Rebellion.Tactical
             public CombatUnit Unit { get; }
             public Vector3? Waypoint { get; }
             public bool Extend { get; }
+            public CombatUnit[] Ships { get; }
 
             /// <summary>
             /// Captures one pointer-pair request without applying selection or gameplay commands.
@@ -367,11 +489,18 @@ namespace Rebellion.Tactical
             /// <param name="unit">The addressed object, or null.</param>
             /// <param name="waypoint">The addressed navigation marker, or null.</param>
             /// <param name="extend">The contextual append or toggle modifier.</param>
-            public PointerCommand(CombatUnit unit, Vector3? waypoint, bool extend)
+            /// <param name="ships">The ships in a completed box selection, or null for a click.</param>
+            public PointerCommand(
+                CombatUnit unit,
+                Vector3? waypoint,
+                bool extend,
+                CombatUnit[] ships = null
+            )
             {
                 Unit = unit;
                 Waypoint = waypoint;
                 Extend = extend;
+                Ships = ships;
             }
         }
     }

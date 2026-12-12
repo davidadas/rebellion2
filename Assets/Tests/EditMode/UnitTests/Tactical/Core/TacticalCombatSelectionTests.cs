@@ -330,6 +330,95 @@ namespace Rebellion.Tests.Tactical
         }
 
         [Test]
+        public void RequestAttackMode_PartialCapitalFormation_KeepsOrdersForBothGroups()
+        {
+            Encounter encounter = Create(11);
+            CombatUnit[] selected = { encounter.Friendly[0], encounter.Friendly[8] };
+            CombatUnit unselected = encounter.Friendly[9];
+            TacticalCombatGroup source = encounter.Session.GetRequestedGroup(selected[0]);
+            encounter.Session.AddGroupMember(source, selected[1]);
+            encounter.Session.AddGroupMember(source, unselected);
+            encounter.Session.SetOrder(source, TacticalCombatOrder.LeftHook);
+            encounter.Session.SetTarget(source, encounter.Enemy);
+            Vector3 waypoint = new(10, 0, 10);
+            encounter.Session.SetWaypoint(source, waypoint);
+            encounter.Selection.QueueCapitalShipSelection(selected);
+            encounter.Selection.ProcessPendingCommands();
+
+            encounter.Selection.RequestAttackMode(true);
+
+            TacticalCombatGroup split = encounter.Session.GetRequestedGroup(selected[0]);
+            Assert.AreSame(split, encounter.Session.GetRequestedGroup(selected[1]));
+            Assert.AreSame(source, encounter.Session.GetRequestedGroup(unselected));
+            CollectionAssert.AreEqual(selected, split.RequestedMembers);
+            CollectionAssert.AreEqual(new[] { unselected }, source.RequestedMembers);
+            Assert.IsTrue(split.CloseAttack);
+            Assert.IsFalse(source.CloseAttack);
+            foreach (TacticalCombatGroup group in new[] { source, split })
+            {
+                Assert.AreEqual(TacticalCombatOrder.LeftHook, group.Order);
+                CollectionAssert.AreEqual(new[] { encounter.Enemy }, group.RequestedTargets);
+                CollectionAssert.AreEqual(new[] { waypoint }, group.RequestedWaypoints);
+            }
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void CapitalShipSelection_IssueOrders_PreservesFullySelectedFormations(
+            bool fullCategories
+        )
+        {
+            Encounter encounter = Create(11);
+            CombatUnit firstShip = encounter.Friendly[0];
+            CombatUnit wing = encounter.Friendly[8];
+            CombatUnit secondShip = encounter.Friendly[9];
+            CombatUnit unselected = encounter.Friendly[10];
+            TacticalCombatGroup formation = encounter.Session.GetRequestedGroup(firstShip);
+            TacticalCombatGroup unselectedGroup = encounter.Session.GetRequestedGroup(unselected);
+            encounter.Session.AddGroupMember(formation, wing);
+            encounter.Session.AddGroupMember(unselectedGroup, secondShip);
+            if (!fullCategories)
+                encounter.Session.SetObjectGroup(CombatSide.Attacker, 7, null);
+            TacticalCombatGroup slot = encounter.Session.GetObjectGroup(CombatSide.Attacker, 7);
+            CombatUnit[] selected = { firstShip, wing, secondShip };
+            encounter.Selection.QueueCapitalShipSelection(selected);
+            encounter.Selection.QueueObject(encounter.Enemy);
+
+            encounter.Selection.ProcessPendingCommands();
+
+            TacticalCombatGroup first = encounter.Session.GetRequestedGroup(firstShip);
+            TacticalCombatGroup second = encounter.Session.GetRequestedGroup(secondShip);
+            Assert.AreSame(formation, first);
+            Assert.AreSame(first, encounter.Session.GetRequestedGroup(wing));
+            Assert.AreNotSame(unselectedGroup, second);
+            CollectionAssert.AreEqual(new[] { firstShip, wing }, first.RequestedMembers);
+            CollectionAssert.AreEqual(new[] { secondShip }, second.RequestedMembers);
+            CollectionAssert.AreEqual(new[] { encounter.Enemy }, first.RequestedTargets);
+            CollectionAssert.AreEqual(new[] { encounter.Enemy }, second.RequestedTargets);
+            CollectionAssert.AreEqual(new[] { unselected }, unselectedGroup.RequestedMembers);
+            Assert.IsEmpty(unselectedGroup.RequestedTargets);
+
+            Vector3 waypoint = encounter.Session.Navigation.Waypoints[0];
+            encounter.Selection.QueueDisplayMode(true);
+            encounter.Selection.QueueWaypoint(waypoint);
+            encounter.Selection.ProcessPendingCommands();
+            encounter.Selection.RequestAttackMode(true);
+
+            Assert.AreSame(first, encounter.Session.GetRequestedGroup(firstShip));
+            Assert.AreSame(second, encounter.Session.GetRequestedGroup(secondShip));
+            CollectionAssert.AreEqual(new[] { waypoint }, first.RequestedWaypoints);
+            CollectionAssert.AreEqual(new[] { waypoint }, second.RequestedWaypoints);
+            Assert.IsTrue(first.CloseAttack);
+            Assert.IsTrue(second.CloseAttack);
+            Assert.IsEmpty(unselectedGroup.RequestedWaypoints);
+            Assert.IsFalse(unselectedGroup.CloseAttack);
+            Assert.AreEqual(TacticalCombatSelectionKind.CapitalShips, encounter.Selection.Kind);
+            Assert.AreSame(wing, encounter.Selection.PrimaryUnit);
+            Assert.AreSame(slot, encounter.Session.GetObjectGroup(CombatSide.Attacker, 7));
+            CollectionAssert.AreEqual(selected, encounter.Selection.Members);
+        }
+
+        [Test]
         public void QueueWaypoint_ExtendedRoute_TogglesRequestedPointWithoutApplyingIt()
         {
             Encounter encounter = Create();

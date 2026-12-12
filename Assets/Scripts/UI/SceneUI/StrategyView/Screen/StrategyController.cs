@@ -15,6 +15,9 @@ using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.Multiplayer;
 using Rebellion.SceneGraph;
+using Rebellion.Tactical;
+using Rebellion.Tactical.Rendering;
+using Rebellion.UI.SceneUI.TacticalCombat;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
@@ -97,6 +100,20 @@ public sealed class StrategyController
     [SerializeField]
     private ConfirmationDialogView briefingSkipConfirmation;
 
+    [SerializeField]
+    private TacticalCombatView tacticalCombatPrefab;
+
+    private TacticalCombatController tacticalCombatController;
+    private TacticalCombatOptionsHost tacticalOptionsHost;
+    private MultiplayerCoordinator tacticalCoordinator;
+    private ITacticalCombatPresentationDriver pendingTacticalDriver;
+    private ITacticalCombatPresentationDriver presentedTacticalDriver;
+    private ITacticalCombatPresentationDriver activeTacticalDriver;
+    private bool tacticalCombatStarting;
+    private TacticalCombatFactory.EncounterRoster tacticalArtworkRoster;
+    private Task<bool> tacticalArtworkCheck;
+    private TacticalCombatSession attemptedRestoredBattle;
+    private IDisposable tacticalShortcutSuppression;
     private CancelStack cancelStack;
     private GameManager gameManager;
     private GameSession session;
@@ -214,8 +231,14 @@ public sealed class StrategyController
         runtime.GameStateChanged += RefreshStrategyState;
         runtime.SaveStateChanged += HandleSaveStateChanged;
         if (MultiplayerCoordinator.Instance != null)
-            MultiplayerCoordinator.Instance.StateChanged += MarkDirty;
-        session.Tick.CombatDecisionRequired += RefreshStrategyState;
+        {
+            tacticalCoordinator = MultiplayerCoordinator.Instance;
+            tacticalCoordinator.StateChanged += HandleMultiplayerStateChanged;
+            tacticalCoordinator.TacticalCombatAvailable += HandleNetworkTacticalCombat;
+            if (tacticalCoordinator.ActiveTacticalCombatDriver?.CompletionReady == false)
+                pendingTacticalDriver = tacticalCoordinator.ActiveTacticalCombatDriver;
+        }
+        session.Tick.CombatDecisionRequired += HandleCombatDecisionRequired;
         session.Tick.TickCompleted += RefreshStrategyState;
         session.Tick.TickProgressed += HandleManufacturingProgress;
         session.Pipeline.MessageDelivered += HandleMessageDelivered;
@@ -805,7 +828,9 @@ public sealed class StrategyController
             strategyWindowManager,
             windowPlacementController.GetBattleAlertWindowPosition,
             CloseWindow,
-            MarkDirty
+            MarkDirty,
+            CanTakeTacticalCommand,
+            BeginTacticalCombatAsync
         );
         confirmDialogWindowController = new ConfirmDialogWindowController(
             () => uiContext,
@@ -1038,7 +1063,8 @@ public sealed class StrategyController
     /// </summary>
     internal void ResumeMusic()
     {
-        strategyMusicController.Resume();
+        if (tacticalCombatController == null)
+            strategyMusicController.Resume();
     }
 
     /// <summary>
@@ -1073,6 +1099,7 @@ public sealed class StrategyController
     /// <returns>A task that completes when the initial presentation is rendered.</returns>
     private async Task RenderInitialContentAsync()
     {
+        dirty = false;
         idleBarController.Render();
         await Task.Yield();
         presentationCancellationToken.ThrowIfCancellationRequested();
@@ -1088,7 +1115,6 @@ public sealed class StrategyController
         presentationCancellationToken.ThrowIfCancellationRequested();
         RenderContextMenu();
         RenderOverlay();
-        dirty = false;
     }
 
     /// <summary>
@@ -1118,6 +1144,19 @@ public sealed class StrategyController
     /// </summary>
     private void OnDestroy()
     {
+        DisposeTacticalOptions();
+        tacticalShortcutSuppression?.Dispose();
+        tacticalShortcutSuppression = null;
+        tacticalCombatController?.Dispose();
+        tacticalCombatController = null;
+        pendingTacticalDriver?.Dispose();
+        pendingTacticalDriver = null;
+        if (tacticalCoordinator != null)
+        {
+            tacticalCoordinator.TacticalCombatAvailable -= HandleNetworkTacticalCombat;
+            tacticalCoordinator.StateChanged -= HandleMultiplayerStateChanged;
+        }
+        tacticalCoordinator = null;
         briefingController?.Dispose();
         if (_appBootstrap != null)
         {
@@ -1144,9 +1183,7 @@ public sealed class StrategyController
             runtime.GameReplaced -= HandleGameReplaced;
             runtime.GameStateChanged -= RefreshStrategyState;
             runtime.SaveStateChanged -= HandleSaveStateChanged;
-            if (MultiplayerCoordinator.Instance != null)
-                MultiplayerCoordinator.Instance.StateChanged -= MarkDirty;
-            session.Tick.CombatDecisionRequired -= RefreshStrategyState;
+            session.Tick.CombatDecisionRequired -= HandleCombatDecisionRequired;
             session.Tick.TickCompleted -= RefreshStrategyState;
             session.Tick.TickProgressed -= HandleManufacturingProgress;
             session.Pipeline.MessageDelivered -= HandleMessageDelivered;
@@ -1164,6 +1201,26 @@ public sealed class StrategyController
         if (gameManager == null || !contentReady || runtime?.GetActiveGameSession() != session)
             return;
 
+        TryPresentNetworkTacticalCombat();
+        if (tacticalCombatController == null && !tacticalCombatStarting)
+        {
+            TacticalCombatSession battle = session
+                .GetService<SpaceCombatCommands>()
+                .ActiveTacticalCombat;
+            if (battle?.WasRestored == true && !ReferenceEquals(battle, attemptedRestoredBattle))
+            {
+                attemptedRestoredBattle = battle;
+                BeginTacticalCombatAsync(battleAlertWindowController.FindWindow());
+            }
+        }
+        if (tacticalCombatController != null)
+        {
+            tacticalOptionsHost?.Render();
+            tacticalCombatController.Advance(Time.unscaledDeltaTime);
+            return;
+        }
+        if (tacticalCombatStarting)
+            return;
         CaptureChangedWindows();
         if (_saveIndicator.Refresh(runtime.ActiveSaveKind, Time.unscaledTime))
             dirty = true;
@@ -1279,7 +1336,7 @@ public sealed class StrategyController
                 briefingSkipConfirmationOpen = false;
                 SetBriefingInteractionEnabled(true);
                 briefingEventSystem = null;
-                strategyMusicController.Resume();
+                ResumeMusic();
                 if (!skipped)
                     messagesWindowController.Open(MessagesTab.Advice);
                 completed?.Invoke();
@@ -2194,12 +2251,18 @@ public sealed class StrategyController
     /// <param name="option">The option.</param>
     private void PauseForGameplayOption(UserGameplayOption option)
     {
-        UserGameplaySettings settings = AppBootstrap
-            .Instance?.GetUserSettingsManager()
-            ?.Settings?.Gameplay;
-        if (settings?.IsEnabled(option) == true)
+        if (IsGameplayOptionEnabled(option))
             gameManager?.SetGameSpeed(TickSpeed.Paused);
     }
+
+    /// <summary>
+    /// Checks the local player's gameplay preference.
+    /// </summary>
+    /// <param name="option">The preference controlling the strategy action.</param>
+    /// <returns>True when the player enabled the option.</returns>
+    private static bool IsGameplayOptionEnabled(UserGameplayOption option) =>
+        AppBootstrap.Instance?.GetUserSettingsManager()?.Settings?.Gameplay?.IsEnabled(option)
+        == true;
 
     /// <summary>
     /// Returns the saved mission-odds visibility, defaulting to visible before settings initialize.
@@ -2244,6 +2307,14 @@ public sealed class StrategyController
     /// <param name="game">The replacement active game.</param>
     private void HandleGameReplaced(GameRoot game)
     {
+        attemptedRestoredBattle = null;
+        if (tacticalCombatController != null && activeTacticalDriver == null)
+        {
+            DisposeTacticalOptions();
+            tacticalCombatController.Dispose();
+            tacticalCombatController = null;
+            SetTacticalInteraction(false);
+        }
         UIStateSection uiState = GetStrategyUIState();
         idleBarController.ResetSession(uiState.IgnoredItems);
         bookmarkController.ResetSession(uiState.BookmarkedItems);
@@ -2255,7 +2326,7 @@ public sealed class StrategyController
         windowPlacementController.RefreshMovementBounds();
         PreloadStrategySfx();
         RefreshStrategyState();
-        strategyMusicController.Resume();
+        ResumeMusic();
         RestoreWindows();
         if (!LoadingScreenController.IsLoadInProgress)
             PlayStrategyReadySound();
@@ -2277,6 +2348,8 @@ public sealed class StrategyController
         strategyMusicController.Reset();
         strategyHudController.ResetSession();
         battleAlertWindowController.ResetSession();
+        tacticalArtworkRoster = null;
+        tacticalArtworkCheck = null;
         targetingController?.Cancel();
         contextMenuController?.Cancel();
         strategyContextMenu?.Reset();
@@ -3412,6 +3485,16 @@ public sealed class StrategyController
     }
 
     /// <summary>
+    /// Refreshes the battle prompt and its artwork check for a new encounter.
+    /// </summary>
+    private void HandleCombatDecisionRequired()
+    {
+        tacticalArtworkRoster = null;
+        tacticalArtworkCheck = null;
+        RefreshStrategyState();
+    }
+
+    /// <summary>
     /// Rebuilds authoritative strategy state and invalidates presentation.
     /// </summary>
     private void RefreshStrategyState()
@@ -3577,7 +3660,7 @@ public sealed class StrategyController
 
         strategyWindowManager.DestroyWindow(window);
         if (resumeMusic)
-            strategyMusicController.Resume();
+            ResumeMusic();
 
         MarkDirty();
     }
@@ -4147,11 +4230,402 @@ public sealed class StrategyController
     }
 
     /// <summary>
+    /// Checks whether the player opted in and the pending battle supports manual command.
+    /// </summary>
+    /// <returns>Whether the current participant can request manual combat.</returns>
+    private bool CanTakeTacticalCommand()
+    {
+        if (
+            !IsGameplayOptionEnabled(UserGameplayOption.EnableTacticalCombat)
+            || tacticalCoordinator?.IsMultiplayerGame == true
+                && (
+                    !tacticalCoordinator.IsSynchronized
+                    || tacticalCoordinator.ActiveTacticalCombatDriver?.CompletionReady == false
+                )
+        )
+            return false;
+
+        SpaceCombatCommands commands = session.GetService<SpaceCombatCommands>();
+        if (!commands.TryGetPendingTacticalRoster(out var roster))
+        {
+            tacticalArtworkRoster = null;
+            tacticalArtworkCheck = null;
+            return false;
+        }
+
+        if (
+            tacticalArtworkRoster == null
+            || !ReferenceEquals(tacticalArtworkRoster.Planet, roster.Planet)
+            || !tacticalArtworkRoster.Units.SequenceEqual(roster.Units)
+        )
+        {
+            tacticalArtworkRoster = roster;
+            tacticalArtworkCheck = CheckTacticalArtworkAsync(roster);
+        }
+
+        return tacticalArtworkCheck.IsCompletedSuccessfully && tacticalArtworkCheck.Result;
+    }
+
+    /// <summary>
+    /// Checks the encounter's artwork before making manual control available.
+    /// </summary>
+    /// <param name="roster">The participants that will enter the battle.</param>
+    /// <returns>Whether the tactical view can draw all of the participants.</returns>
+    private async Task<bool> CheckTacticalArtworkAsync(TacticalCombatFactory.EncounterRoster roster)
+    {
+        CancellationToken cancellation = presentationCancellationToken;
+        try
+        {
+            return await TacticalCombatRenderer.HasParticipantArtworkAsync(
+                roster.Units.Select(unit => unit.Source),
+                _appBootstrap.GetContentModelCache(),
+                _appBootstrap.GetContentAssets(),
+                cancellation
+            );
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+        finally
+        {
+            if (
+                this != null
+                && !cancellation.IsCancellationRequested
+                && ReferenceEquals(tacticalArtworkRoster, roster)
+            )
+                MarkDirty();
+        }
+    }
+
+    /// <summary>
+    /// Prepares an interactive encounter while preserving its pending campaign decision.
+    /// </summary>
+    /// <param name="origin">The report window that will display the completed result.</param>
+    private async void BeginTacticalCombatAsync(BattleAlertWindowView origin)
+    {
+        if (tacticalCombatController != null || tacticalCombatStarting)
+            return;
+
+        SpaceCombatCommands commands = session.GetService<SpaceCombatCommands>();
+        TacticalCombatSession battle = commands.ActiveTacticalCombat;
+        if (battle?.WasRestored != true && !CanTakeTacticalCommand())
+            return;
+
+        tacticalCombatStarting = true;
+        try
+        {
+            if (tacticalCoordinator?.IsMultiplayerGame == true)
+            {
+                if (!commands.TryGetPendingCombat(out PendingCombatResult pending))
+                    return;
+                PlayerRequestOutcome outcome = await runtime.PlayerRequests.ExecuteAsync(
+                    new BeginTacticalCombatRequest
+                    {
+                        PlanetID = pending.PlanetInstanceID,
+                        Tick = pending.Tick,
+                    }
+                );
+                if (outcome.Accepted && outcome.SpaceCombatResult != null)
+                    battleAlertWindowController.ShowTacticalResult(
+                        origin,
+                        outcome.SpaceCombatResult
+                    );
+                return;
+            }
+            if (tacticalCombatPrefab == null)
+                throw new MissingReferenceException(
+                    "The strategy screen is missing its tactical combat prefab."
+                );
+            battle ??= commands.BeginTacticalCombat();
+            await PrepareTacticalPresentationAsync(origin, battle, null);
+        }
+        catch (Exception exception)
+        {
+            if (battle is { WasRestored: false })
+                commands.CancelTacticalPreparation(battle);
+            if (exception is not OperationCanceledException)
+                Debug.LogException(exception);
+        }
+        finally
+        {
+            tacticalCombatStarting = false;
+            TryPresentNetworkTacticalCombat();
+        }
+    }
+
+    /// <summary>
+    /// Retains an ordered battle announcement until this peer's strategy media is ready.
+    /// </summary>
+    /// <param name="driver">The admitted shared encounter and its local presentation contract.</param>
+    private void HandleNetworkTacticalCombat(ITacticalCombatPresentationDriver driver)
+    {
+        if (driver == null || ReferenceEquals(driver, presentedTacticalDriver))
+            return;
+        pendingTacticalDriver = driver;
+        TryPresentNetworkTacticalCombat();
+    }
+
+    /// <summary>
+    /// Releases a stopped shared battle's overlay so strategy can present the connection failure or exit notice.
+    /// </summary>
+    private void HandleMultiplayerStateChanged()
+    {
+        MarkDirty();
+        if (
+            tacticalCoordinator == null
+            || activeTacticalDriver == null && pendingTacticalDriver == null
+        )
+            return;
+        if (
+            tacticalCoordinator.IsMultiplayerGame
+            && tacticalCoordinator.IsSynchronized
+            && tacticalCoordinator.Failure == null
+            && !tacticalCoordinator.SessionEndNotice.IsPending
+        )
+            return;
+        TacticalCombatController controller = tacticalCombatController;
+        ITacticalCombatPresentationDriver pending = pendingTacticalDriver;
+        ITacticalCombatPresentationDriver active = activeTacticalDriver;
+        tacticalCombatController = null;
+        pendingTacticalDriver = null;
+        activeTacticalDriver = null;
+        DisposeTacticalOptions();
+        controller?.Dispose();
+        if (controller == null)
+            active?.Dispose();
+        pending?.Dispose();
+        if (this != null)
+        {
+            SetTacticalInteraction(false);
+            if (controller != null)
+                ResumeMusic();
+        }
+    }
+
+    /// <summary>
+    /// Opens the local view for an admitted shared encounter without submitting another entry request.
+    /// </summary>
+    private async void TryPresentNetworkTacticalCombat()
+    {
+        if (
+            pendingTacticalDriver == null
+            || !contentReady
+            || tacticalCombatStarting
+            || tacticalCombatController != null
+            || runtime?.GetActiveGameSession() != session
+        )
+            return;
+        ITacticalCombatPresentationDriver driver = pendingTacticalDriver;
+        pendingTacticalDriver = null;
+        presentedTacticalDriver = driver;
+        tacticalCombatStarting = true;
+        try
+        {
+            await PrepareTacticalPresentationAsync(
+                battleAlertWindowController.FindWindow(),
+                driver.Session,
+                driver
+            );
+        }
+        catch (Exception exception)
+        {
+            if (exception is not OperationCanceledException)
+                Debug.LogException(exception);
+        }
+        finally
+        {
+            tacticalCombatStarting = false;
+        }
+    }
+
+    /// <summary>
+    /// Loads the same authored battle view for local and coordinated encounters before releasing its ready barrier.
+    /// </summary>
+    /// <param name="origin">The existing battle alert, or null when the remote request opened the encounter.</param>
+    /// <param name="battle">The local encounter or passive projection to present.</param>
+    /// <param name="driver">The shared encounter driver, or null for local simulation ownership.</param>
+    /// <returns>The asynchronous presentation preparation.</returns>
+    private async Task PrepareTacticalPresentationAsync(
+        BattleAlertWindowView origin,
+        TacticalCombatSession battle,
+        ITacticalCombatPresentationDriver driver
+    )
+    {
+        TacticalCombatController controller = null;
+        TacticalCombatView view = null;
+        activeTacticalDriver = driver;
+        try
+        {
+            if (tacticalCombatPrefab == null)
+                throw new MissingReferenceException(
+                    "The strategy screen is missing its tactical combat prefab."
+                );
+            SetTacticalInteraction(true);
+            view = Instantiate(tacticalCombatPrefab);
+            controller = new TacticalCombatController(
+                battle,
+                view,
+                completed => CompleteTacticalCombat(origin, completed, driver),
+                presentationCancellationToken,
+                AppBootstrap.Instance.GetUserSettingsManager().Settings.Video,
+                driver,
+                AppBootstrap.Instance.GetInputManager(),
+                AppBootstrap.Instance.GetUserSettingsManager().Settings.Input
+            );
+            tacticalCombatController = controller;
+            StopMusic();
+            AppBootstrap bootstrap = AppBootstrap.Instance;
+            tacticalOptionsHost = new TacticalCombatOptionsHost(
+                controller,
+                battle,
+                view,
+                (RectTransform)strategyWindowManager.transform,
+                bootstrap.GetContentAssets(),
+                strategyWindowLayerView.ModalBackgroundDimColor,
+                (parent, windows, invalidate) =>
+                    new OptionsMenuController(
+                        strategyWindowLayerView.OptionsMenuWindowPrefab,
+                        parent,
+                        windows,
+                        windowPlacementController.GetOptionsWindowPosition,
+                        windows.DestroyWindow,
+                        bootstrap,
+                        bootstrap.GetGameSessionManager().SaveGameAsync,
+                        bootstrap.LoadSaveAsync,
+                        invalidate,
+                        saveGameManager,
+                        showModsTab: false,
+                        allowSaveLoad: !battle.IsSynchronized,
+                        inTacticalCombat: true
+                    )
+            );
+            tacticalOptionsHost.VisibilityChanged += HandleTacticalOptionsVisibility;
+            Planet planet = session.Game.GetSceneNodeByInstanceID<Planet>(battle.PlanetInstanceID);
+            await controller.PrepareAsync(
+                bootstrap.GetContentModelCache(),
+                bootstrap.GetContentAssets(),
+                uiContext.GetTheme,
+                planet?.SpaceCombatImagePath
+            );
+        }
+        catch
+        {
+            DisposeTacticalOptions();
+            controller?.Dispose();
+            if (controller == null)
+            {
+                driver?.Dispose();
+                if (view != null)
+                    Destroy(view.gameObject);
+            }
+            tacticalCombatController = null;
+            activeTacticalDriver = null;
+            if (this != null)
+            {
+                SetTacticalInteraction(false);
+                if (controller != null && !presentationCancellationToken.IsCancellationRequested)
+                    ResumeMusic();
+            }
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Commits a local encounter or displays the shared encounter's agreed result before restoring strategy input.
+    /// </summary>
+    /// <param name="origin">The originating report view.</param>
+    /// <param name="battle">The completed tactical encounter.</param>
+    /// <param name="driver">The shared result owner, or null when this screen commits a local encounter.</param>
+    private void CompleteTacticalCombat(
+        BattleAlertWindowView origin,
+        TacticalCombatSession battle,
+        ITacticalCombatPresentationDriver driver
+    )
+    {
+        SpaceCombatResult result =
+            driver == null
+                ? session.Tick.CompleteTacticalCombat(battle)
+                : driver.CommittedResult
+                    ?? throw new InvalidOperationException(
+                        "The shared battle has no agreed campaign result."
+                    );
+        DisposeTacticalOptions();
+        tacticalCombatController.Dispose();
+        tacticalCombatController = null;
+        activeTacticalDriver = null;
+        SetTacticalInteraction(false);
+        battleAlertWindowController.ShowTacticalResult(origin, result);
+        MarkDirty();
+    }
+
+    /// <summary>
+    /// Transfers application shortcuts to Options while preserving battle ownership of campaign input.
+    /// </summary>
+    /// <param name="visible">Whether the application Options menu owns modal input.</param>
+    private void HandleTacticalOptionsVisibility(bool visible)
+    {
+        if (visible)
+        {
+            tacticalShortcutSuppression?.Dispose();
+            tacticalShortcutSuppression = null;
+        }
+        else if (tacticalCombatController != null)
+            SetTacticalInteraction(true);
+    }
+
+    /// <summary>
+    /// Releases the battle's application-menu surface before its input owner is destroyed.
+    /// </summary>
+    private void DisposeTacticalOptions()
+    {
+        if (tacticalOptionsHost == null)
+            return;
+        tacticalOptionsHost.VisibilityChanged -= HandleTacticalOptionsVisibility;
+        tacticalOptionsHost.Dispose();
+        tacticalOptionsHost = null;
+    }
+
+    /// <summary>
+    /// Suspends strategy-specific input while the independently authored battle canvas owns focus.
+    /// </summary>
+    /// <param name="active">Whether tactical presentation owns input.</param>
+    private void SetTacticalInteraction(bool active)
+    {
+        contentGroup.interactable = !active;
+        contentGroup.blocksRaycasts = !active;
+        if (active)
+        {
+            tacticalShortcutSuppression ??= AppBootstrap
+                .Instance.GetInputManager()
+                .SuppressApplicationShortcuts();
+            _strategyInputActionMap?.Disable();
+            UnregisterCancelHandlers();
+            targetingController?.Cancel();
+            contextMenuController?.Cancel();
+        }
+        else
+        {
+            tacticalShortcutSuppression?.Dispose();
+            tacticalShortcutSuppression = null;
+            if (presentationActive)
+            {
+                _strategyInputActionMap?.Enable();
+                RegisterCancelHandlers();
+            }
+        }
+    }
+
+    /// <summary>
     /// Toggles the Options menu.
     /// </summary>
     private void HandleToggleOptions()
     {
-        if (_optionsMenuController == null)
+        if (
+            _optionsMenuController == null
+            || tacticalCombatController != null
+            || tacticalCombatStarting
+        )
             return;
 
         // The tutorial uses Escape to open its confirmation dialog.

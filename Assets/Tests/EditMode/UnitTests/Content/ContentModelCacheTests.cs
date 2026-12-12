@@ -65,13 +65,31 @@ namespace Rebellion.Tests.Content
             }
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task HasGeometryAsync_SelectedScene_ReportsWhetherItHasGeometryAsync(
+            bool meshInScene
+        )
+        {
+            WriteTriangle(meshInScene);
+            using ContentAssets assets = new ContentAssets(new ContentFileResolver(root, root));
+            using ContentModelCache models = new ContentModelCache(assets);
+
+            bool hasGeometry = await models.HasGeometryAsync("Pack/triangle", 0, default);
+
+            Assert.AreEqual(meshInScene, hasGeometry);
+        }
+
         /// <summary>
         /// Writes one opaque triangle with an authored material as a self-contained GLB.
         /// </summary>
-        private void WriteTriangle()
+        /// <param name="meshInScene">Whether the scene's node uses the mesh.</param>
+        private void WriteTriangle(bool meshInScene = true)
         {
-            const string description =
+            string description =
                 "{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0,\"NORMAL\":1},\"material\":0}]}],\"materials\":[{\"pbrMetallicRoughness\":{\"baseColorFactor\":[1,1,1,1],\"metallicFactor\":0}}],\"buffers\":[{\"byteLength\":72}],\"bufferViews\":[{\"buffer\":0,\"byteLength\":36},{\"buffer\":0,\"byteOffset\":36,\"byteLength\":36}],\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\",\"min\":[-0.5,-0.5,0],\"max\":[0.5,0.5,0]},{\"bufferView\":1,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"}]}";
+            if (!meshInScene)
+                description = description.Replace("\"mesh\":0", "\"name\":\"Empty\"");
             byte[] json = Encoding.UTF8.GetBytes(
                 description.PadRight((description.Length + 3) & ~3)
             );

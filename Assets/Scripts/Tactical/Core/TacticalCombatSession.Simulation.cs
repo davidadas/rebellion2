@@ -332,8 +332,10 @@ namespace Rebellion.Tactical
             )
                 return;
 
-            if (side.Side == PlayerSide)
-                Selection.ProcessStationDeparture();
+            if (side.Side == PlayerSide || _synchronizationAuthority)
+                (
+                    _synchronizationAuthority ? GetSynchronizedSelection(side.Side) : Selection
+                ).ProcessStationDeparture();
             QueueCommand(new Command(CommandKind.Withdraw, BattleStation.Unit));
         }
 
@@ -551,7 +553,11 @@ namespace Rebellion.Tactical
         /// </summary>
         private void NotifyStationCharged()
         {
-            if (GetSide(PlayerSide).FactionIndex == 1)
+            if (_synchronizationAuthority)
+                foreach (TacticalCombatSide side in _sides)
+                    if (side.FactionIndex == 1)
+                        EnqueueFactionVoice(side.Side, "DeathStarSuperlaserReady");
+            if (!_synchronizationAuthority && GetSide(PlayerSide).FactionIndex == 1)
                 EnqueueFactionVoice(PlayerSide, "DeathStarSuperlaserReady");
         }
 
@@ -625,7 +631,11 @@ namespace Rebellion.Tactical
                     if (target.IsTargetable)
                     {
                         Audio.Enqueue(TacticalCombatSound.Superlaser);
-                        if (GetSide(PlayerSide).FactionIndex == 0)
+                        if (_synchronizationAuthority)
+                            foreach (TacticalCombatSide side in _sides)
+                                if (side.FactionIndex == 0)
+                                    EnqueueFactionVoice(side.Side, "DeathStarFiringAtFleet");
+                        if (!_synchronizationAuthority && GetSide(PlayerSide).FactionIndex == 0)
                             EnqueueFactionVoice(PlayerSide, "DeathStarFiringAtFleet");
                     }
                     SuperlaserFired?.Invoke(source, target);

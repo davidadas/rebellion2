@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Results;
@@ -35,6 +36,7 @@ namespace Rebellion.Tactical
         /// <param name="group">The new owner, or null to clear the category.</param>
         public void SetObjectGroup(CombatSide side, int category, TacticalCombatGroup group)
         {
+            RequireSimulationAuthority();
             if (group != null)
             {
                 ValidateGroup(group);
@@ -55,7 +57,11 @@ namespace Rebellion.Tactical
         /// <param name="automated">Whether tactical automation should issue its orders.</param>
         public void SetAutomated(CombatSide side, bool automated)
         {
-            GetSide(side).IsAutomated = automated;
+            RequireSimulationAuthority();
+            TacticalCombatSide state = GetSide(side);
+            state.IsAutomated = automated;
+            if (automated)
+                state.CapitalGroupsPartitioned = false;
             foreach (TacticalCombatGroup group in _groupsByID.Values)
                 if (group.Side == side)
                     group.IsAutomated = automated;
@@ -123,6 +129,7 @@ namespace Rebellion.Tactical
         /// <returns>The newly registered tactical group.</returns>
         public TacticalCombatGroup CreateGroup(IReadOnlyList<CombatUnit> members)
         {
+            RequireSimulationAuthority();
             if (members == null || members.Count == 0)
                 throw new ArgumentException(
                     "A tactical group requires at least one member.",
@@ -156,6 +163,42 @@ namespace Rebellion.Tactical
             for (int index = 1; index < members.Count; index++)
                 AddGroupMember(group, members[index]);
             return group;
+        }
+
+        /// <summary>
+        /// Changes selected capital ships' engagement mode while preserving their current orders.
+        /// </summary>
+        /// <param name="ships">The controlled capital ships receiving the order.</param>
+        /// <param name="close">Whether the ships should close with their targets.</param>
+        internal void SetCapitalShipAttackMode(IEnumerable<CombatUnit> ships, bool close)
+        {
+            foreach (
+                IGrouping<TacticalCombatGroup, CombatUnit> selection in ships.GroupBy(
+                    GetRequestedGroup
+                )
+            )
+            {
+                TacticalCombatGroup source = selection.Key;
+                if (source?.CloseAttack == close)
+                    continue;
+                if (source?.RequestedMembers.Count == selection.Count())
+                {
+                    source.SetAttackMode(close);
+                    continue;
+                }
+
+                TacticalCombatGroup selected = CreateGroup(selection.ToArray());
+                if (source != null)
+                {
+                    if (source.Order != TacticalCombatOrder.None)
+                        SetOrder(selected, source.Order);
+                    foreach (CombatUnit target in source.RequestedTargets)
+                        SetTarget(selected, target, append: true);
+                    foreach (Vector3 waypoint in source.RequestedWaypoints)
+                        SetWaypoint(selected, waypoint, append: true);
+                }
+                selected.SetAttackMode(close);
+            }
         }
 
         /// <summary>
@@ -234,7 +277,22 @@ namespace Rebellion.Tactical
         /// <param name="group">The attacking group.</param>
         /// <param name="target">The designated encounter unit.</param>
         /// <param name="append">Whether to append to the existing target list.</param>
-        public void SetTarget(TacticalCombatGroup group, CombatUnit target, bool append = false)
+        public void SetTarget(TacticalCombatGroup group, CombatUnit target, bool append = false) =>
+            SetTarget(group, target, append, Vector3.Zero);
+
+        /// <summary>
+        /// Queues a target with an optional target-relative firing position.
+        /// </summary>
+        /// <param name="group">Group receiving the order.</param>
+        /// <param name="target">Combat unit to target.</param>
+        /// <param name="append">Whether to append to the existing target list.</param>
+        /// <param name="relativeFiringPosition">Approach position relative to the target, or zero for the normal approach.</param>
+        private void SetTarget(
+            TacticalCombatGroup group,
+            CombatUnit target,
+            bool append,
+            Vector3 relativeFiringPosition
+        )
         {
             ValidateGroup(group);
             if (
@@ -248,7 +306,14 @@ namespace Rebellion.Tactical
                 );
             group.RequestTarget(target, append);
             QueueCommand(
-                new Command(CommandKind.Target, null, target, group: group, append: append)
+                new Command(
+                    CommandKind.Target,
+                    null,
+                    target,
+                    group: group,
+                    append: append,
+                    position: relativeFiringPosition
+                )
             );
         }
 
@@ -429,7 +494,7 @@ namespace Rebellion.Tactical
         /// <param name="target">Unit that is no longer available.</param>
         private void RemoveLostTarget(TacticalCombatGroup group, CombatUnit target)
         {
-            if (group.Side == PlayerSide)
+            if (group.Side == PlayerSide || _synchronizationAuthority)
                 RemoveTarget(group, target);
         }
 
@@ -465,6 +530,7 @@ namespace Rebellion.Tactical
         /// <param name="group">The commanded group.</param>
         private void ValidateGroup(TacticalCombatGroup group)
         {
+            RequireSimulationAuthority();
             if (
                 group == null
                 || !_groupsByID.TryGetValue(group.ID, out TacticalCombatGroup registered)

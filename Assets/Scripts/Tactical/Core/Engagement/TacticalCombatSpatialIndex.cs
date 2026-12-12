@@ -14,10 +14,10 @@ namespace Rebellion.Tactical
         private readonly List<CombatUnit> _fighters = new();
         private readonly Dictionary<CombatUnit, float> _indexedPositions = new();
         private static readonly Comparison<CombatUnit> _compareBattleOrder = CompareIndices;
-        private float _maximumCapitalProximity;
+        private double _maximumCapitalProximity;
 
         /// <summary>
-        /// Builds the spatial indexes from the battle's active units.
+        /// Builds the spatial indexes from the captured battle roster.
         /// </summary>
         /// <param name="units">The captured battle roster.</param>
         public TacticalCombatSpatialIndex(IReadOnlyList<CombatUnit> units)
@@ -37,7 +37,7 @@ namespace Rebellion.Tactical
         }
 
         /// <summary>
-        /// Removes a unit from its previous position and inserts its current active position.
+        /// Updates a unit's indexed position as its participation changes.
         /// </summary>
         /// <param name="unit">The unit whose position or participation changed.</param>
         public void Update(CombatUnit unit)
@@ -50,14 +50,20 @@ namespace Rebellion.Tactical
                     index.RemoveAt(previous);
                 _indexedPositions.Remove(unit);
             }
-            if (!unit.IsTargetable)
+            bool departingCapital =
+                !unit.IsFighter
+                && !unit.IsBattleStation
+                && unit.Status
+                    is CombatUnitStatus.EnteringHyperspace
+                        or CombatUnitStatus.AwaitingWithdrawal;
+            if (!unit.IsTargetable && !departingCapital)
                 return;
             index.Insert(Find(index, unit.Position.X, unit.Index), unit);
             _indexedPositions.Add(unit, unit.Position.X);
             // Retain a conservative bound as indexed ships move or leave the encounter.
             if (!unit.IsFighter)
             {
-                float proximity = GetProximity(unit);
+                double proximity = GetProximity(unit);
                 if (proximity > _maximumCapitalProximity)
                     _maximumCapitalProximity = proximity;
             }
@@ -78,15 +84,15 @@ namespace Rebellion.Tactical
             results.Clear();
             int center = Find(_capitalShips, unit.Position.X, unit.Index);
             float verticalRange = (float)((double)movementDistance * 0.4f + unit.HalfHeight);
-            float proximity = GetProximity(unit);
-            float maximumRange = (float)((double)_maximumCapitalProximity + proximity);
+            float proximity = (float)GetProximity(unit);
+            float maximumRange = (float)(_maximumCapitalProximity + proximity);
             for (int index = center - 1; index >= 0; index--)
             {
                 CombatUnit candidate = _capitalShips[index];
                 double separation = (double)unit.Position.X - candidate.Position.X;
                 if (separation > maximumRange)
                     break;
-                float horizontalRange = (float)((double)GetProximity(candidate) + proximity);
+                float horizontalRange = (float)(GetProximity(candidate) + proximity);
                 if (separation > horizontalRange)
                     continue;
                 AddCollisionCandidate(unit, candidate, horizontalRange, verticalRange, results);
@@ -99,7 +105,7 @@ namespace Rebellion.Tactical
                 double separation = (double)candidate.Position.X - unit.Position.X;
                 if (separation > maximumRange)
                     break;
-                float horizontalRange = (float)((double)GetProximity(candidate) + proximity);
+                float horizontalRange = (float)(GetProximity(candidate) + proximity);
                 if (separation > horizontalRange)
                     continue;
                 AddCollisionCandidate(unit, candidate, horizontalRange, verticalRange, results);
@@ -251,10 +257,8 @@ namespace Rebellion.Tactical
         /// </summary>
         /// <param name="unit">The unit whose collision candidates are being queried.</param>
         /// <returns>The range to check around the unit.</returns>
-        internal static float GetProximity(CombatUnit unit) =>
-            (float)(
-                (double)TacticalCombatGeometry.GetMovementLength(unit.Velocity) * 0.5
-                + (double)unit.CollisionRadius * 0.5555555820465088f
-            );
+        internal static double GetProximity(CombatUnit unit) =>
+            (double)TacticalCombatGeometry.GetMovementLength(unit.Velocity) * 0.5
+            + (double)unit.CollisionRadius * 0.5555555820465088f;
     }
 }

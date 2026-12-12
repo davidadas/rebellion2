@@ -32,10 +32,21 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             );
             if (session.RestoredBriefing is { } restored)
                 local.RestoreState(restored);
+            CombatSide other =
+                player == CombatSide.Attacker ? CombatSide.Defender : CombatSide.Attacker;
+            TacticalCombatBriefingSequence remote = null;
 
             void AdvanceFrame(float elapsed, TacticalCombatBattleStation.AttackReadiness readiness)
             {
                 local.Advance(elapsed, readiness, session.IsArriving);
+                if (session.IsSynchronized && !session.IsReplica)
+                {
+                    remote ??= new(
+                        session.GetSide(other).FactionIndex,
+                        message => session.EnqueueFactionVoice(other, message)
+                    );
+                    remote.Advance(elapsed, readiness, session.IsArriving);
+                }
             }
 
             session.BriefingFrameAdvanced += AdvanceFrame;

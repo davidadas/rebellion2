@@ -1,8 +1,10 @@
 using System.IO;
 using System.Text;
 using NUnit.Framework;
+using Rebellion.Content;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.PlayerRequests;
+using Rebellion.Game.Results;
 using Rebellion.Game.Units;
 using Rebellion.Multiplayer;
 
@@ -69,6 +71,89 @@ namespace Rebellion.Tests.Multiplayer
             Assert.That(restored.MainParticipantIDs, Is.EqualTo(action.MainParticipantIDs));
             Assert.That(restored.DecoyParticipantIDs, Is.EqualTo(action.DecoyParticipantIDs));
             Assert.That(restored.IsRepeating, Is.True);
+        }
+
+        [Test]
+        public void Deserialize_TacticalBegin_PreservesHostEncounterIdentityAndSeeds()
+        {
+            BeginTacticalCombatRequest request = new()
+            {
+                PlanetID = "battle-planet",
+                Tick = 17,
+                BattleID = "0123456789abcdef0123456789abcdef",
+                Seed = uint.MaxValue,
+                ScenerySeed = 12345,
+            };
+
+            BeginTacticalCombatRequest restored = (BeginTacticalCombatRequest)
+                MultiplayerPlayerRequestCodec.Deserialize(
+                    request.Kind,
+                    MultiplayerPlayerRequestCodec.Serialize(request)
+                );
+
+            Assert.AreEqual(request.PlanetID, restored.PlanetID);
+            Assert.AreEqual(request.Tick, restored.Tick);
+            Assert.AreEqual(request.BattleID, restored.BattleID);
+            Assert.AreEqual(request.Seed, restored.Seed);
+            Assert.AreEqual(request.ScenerySeed, restored.ScenerySeed);
+        }
+
+        [Test]
+        public void Deserialize_TacticalCompletion_PreservesTypedLossesAndSideOutcomes()
+        {
+            CompleteTacticalCombatRequest request = new()
+            {
+                PlanetID = "battle-planet",
+                Tick = 17,
+                BattleID = "0123456789abcdef0123456789abcdef",
+                Result = new SpaceCombatResult
+                {
+                    Winner = SpaceCombatResult.BattleOutcome.Attacker,
+                    AttackerOutcome = SpaceCombatResult.SideOutcome.Active,
+                    DefenderOutcome = SpaceCombatResult.SideOutcome.Withdrawn,
+                    ShipDamage = new()
+                    {
+                        new()
+                        {
+                            ShipInstanceID = "ship",
+                            HullAfter = 37,
+                            ComponentDamage = new[]
+                            {
+                                new ComponentDamageResult
+                                {
+                                    ComponentID = "engine",
+                                    CurrentHealth = 50,
+                                },
+                            },
+                        },
+                    },
+                    FighterLosses = new()
+                    {
+                        new() { FighterInstanceID = "fighter", SquadsAfter = 5 },
+                    },
+                    FighterRecovery = new()
+                    {
+                        new() { FighterInstanceID = "fighter", CarrierInstanceID = "ship" },
+                    },
+                    WithdrawnUnitInstanceIDs = new() { "ship" },
+                },
+            };
+
+            CompleteTacticalCombatRequest restored = (CompleteTacticalCombatRequest)
+                MultiplayerPlayerRequestCodec.Deserialize(
+                    request.Kind,
+                    MultiplayerPlayerRequestCodec.Serialize(request)
+                );
+
+            Assert.AreEqual(request.BattleID, restored.BattleID);
+            Assert.AreEqual(37, restored.Result.ShipDamage[0].HullAfter);
+            Assert.AreEqual(50, restored.Result.ShipDamage[0].ComponentDamage[0].CurrentHealth);
+            CollectionAssert.AreEqual(new[] { "ship" }, restored.Result.WithdrawnUnitInstanceIDs);
+            Assert.AreEqual(5, restored.Result.FighterLosses[0].SquadsAfter);
+            Assert.AreEqual("ship", restored.Result.FighterRecovery[0].CarrierInstanceID);
+            Assert.AreEqual(request.Result.Winner, restored.Result.Winner);
+            Assert.AreEqual(request.Result.AttackerOutcome, restored.Result.AttackerOutcome);
+            Assert.AreEqual(request.Result.DefenderOutcome, restored.Result.DefenderOutcome);
         }
 
         [Test]

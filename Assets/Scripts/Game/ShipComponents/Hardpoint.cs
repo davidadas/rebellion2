@@ -552,4 +552,23 @@ namespace Rebellion.Game.ShipComponents
         Aft,
         Port,
     }
+
+    [PersistableObject]
+    internal interface IHardpointEntry { }
+
+    /// <summary>
+    /// Mounts authored together as a firing group.
+    /// </summary>
+    [PersistableObject]
+    internal sealed class HardpointGroup : IHardpointEntry
+    {
+        /// <summary>
+        /// The stable key for this hardpoint group within its ship.
+        /// </summary>
+        [PersistableAttribute]
+        public string GroupID { get; set; }
+
+        [PersistableInlineCollection]
+        public List<Hardpoint> Hardpoints { get; set; } = new();
+    }
 }
