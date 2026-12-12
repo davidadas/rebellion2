@@ -34,6 +34,13 @@ namespace Rebellion.Gameplay
         private readonly IReadOnlyList<Starfighter> _starfighterTypes;
 
         /// <summary>
+        /// Measures the battlefield from the deployment lines of the two sides.
+        /// </summary>
+        /// <param name="largestSide">The larger side's deployed unit count.</param>
+        /// <returns>The distance across the battlefield in combat units.</returns>
+        public static float GetBattleDepth(int largestSide) => 100 + 3 * largestSide;
+
+        /// <summary>
         /// Creates the battle-entry boundary for the active campaign and combat audio banks.
         /// </summary>
         /// <param name="game">The active campaign graph.</param>
@@ -425,7 +432,7 @@ namespace Rebellion.Gameplay
                 );
                 maxDeployedCount = Math.Max(maxDeployedCount, deployedCount);
             }
-            float depth = 100 + 3 * maxDeployedCount;
+            float depth = GetBattleDepth(maxDeployedCount);
             List<TacticalCombatGroup> groups = new();
             TacticalCombatSide[] sides = new TacticalCombatSide[2];
             CombatSide playerSide =

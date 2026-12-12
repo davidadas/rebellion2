@@ -70,6 +70,7 @@ public sealed class ContentEditorFieldView : MonoBehaviour
     public event Action<ContentPackEditorField> SelectionRequested;
     internal event Action<ContentPackEditorField> MediaReplacementRequested;
     internal event Action<ContentPackEditorField, int> AudioClipRemovalRequested;
+    internal event Action<ContentPackEditorField, string> TextDraftChanged;
 
     public int Height =>
         presentation?.MediaChoices != null || IsAudioList(this.field)
@@ -296,8 +297,15 @@ public sealed class ContentEditorFieldView : MonoBehaviour
         {
             value.anchorMin = value.anchorMax = value.pivot = Vector2.up;
             value.anchoredPosition = new Vector2(valueLeft, -valueTop);
+            float maximumWidth = 120;
+            if (field.Record.Kind == "CapitalShip")
+            {
+                float textWidth = input.textComponent.GetPreferredValues(input.text).x;
+                float padding = input.textViewport.offsetMin.x - input.textViewport.offsetMax.x;
+                maximumWidth = Mathf.Max(maximumWidth, Mathf.Ceil(textWidth + padding + 4));
+            }
             value.sizeDelta = new Vector2(
-                Mathf.Min(120, Mathf.Max(1, bounds.width - valueLeft - valueRight)),
+                Mathf.Min(maximumWidth, Mathf.Max(1, bounds.width - valueLeft - valueRight)),
                 valueHeight
             );
         }
@@ -655,6 +663,7 @@ public sealed class ContentEditorFieldView : MonoBehaviour
         if (field == null)
             return;
         input.SetTextWithoutNotify(GetEditorText(field));
+        PublishTextDraft(null);
         input.GetComponent<TextInputHistory>()?.ClearHistory();
         error.text = string.Empty;
         canRevertError = false;
@@ -738,6 +747,7 @@ public sealed class ContentEditorFieldView : MonoBehaviour
         selectItemsButton.onClick.AddListener(RequestSelection);
         bound = true;
         input.onEndEdit.AddListener(ApplyText);
+        input.onValueChanged.AddListener(PublishTextDraft);
         importButton.onClick.AddListener(InvokePrimaryMediaAction);
         choiceDropdown.onValueChanged.AddListener(SelectDropdownValue);
         previewButton.onClick.AddListener(PreviewSelectedMedia);
@@ -875,7 +885,12 @@ public sealed class ContentEditorFieldView : MonoBehaviour
             bool isChecklist =
                 !isPicker && field.IsList && (choiceValues.Count > 0 || referenceLabels != null);
             bool booleanValue = false;
-            bool showBoolean = field.IsBoolean && bool.TryParse(field.Value, out booleanValue);
+            bool hardpointChoice =
+                isChoice
+                && field.Record.Kind == "CapitalShip"
+                && field.Group == ContentEditorContentSections.HardpointsSection;
+            bool showBoolean =
+                !hardpointChoice && field.IsBoolean && bool.TryParse(field.Value, out booleanValue);
             bool emptyReference = referenceLabels != null && choiceValues.Count == 0;
             choiceDropdown.gameObject.SetActive(
                 isChoice || field.IsMediaDirectory || emptyReference
@@ -1061,6 +1076,20 @@ public sealed class ContentEditorFieldView : MonoBehaviour
     }
 
     /// <summary>
+    /// Keeps a direct-edit gesture in sync with its existing validated field.
+    /// </summary>
+    /// <param name="text">The value shown by the input.</param>
+    /// <param name="complete">Whether to apply the complete gesture.</param>
+    internal void EditFromPreview(string text, bool complete)
+    {
+        input.SetTextWithoutNotify(text);
+        if (complete)
+            ApplyText(text);
+        else
+            PublishTextDraft(text);
+    }
+
+    /// <summary>
     /// Validates the accepted value for an explicit validation or save operation.
     /// </summary>
     public void ValidateCurrent()
@@ -1077,6 +1106,16 @@ public sealed class ContentEditorFieldView : MonoBehaviour
         {
             ShowError(exception, false);
         }
+    }
+
+    /// <summary>
+    /// Offers the current text to inspectors that can preview it before a commit.
+    /// </summary>
+    /// <param name="text">The proposed text, or null when the draft ends.</param>
+    private void PublishTextDraft(string text)
+    {
+        if (!rendering && field != null)
+            TextDraftChanged?.Invoke(field, text);
     }
 
     /// <summary>
@@ -1118,6 +1157,10 @@ public sealed class ContentEditorFieldView : MonoBehaviour
         catch (ArgumentException exception)
         {
             ShowError(exception, input.gameObject.activeSelf);
+        }
+        finally
+        {
+            PublishTextDraft(null);
         }
     }
 

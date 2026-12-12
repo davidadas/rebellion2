@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Xml.Linq;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Util.Serialization;
 
@@ -54,6 +55,8 @@ public sealed class ContentPackEditorRecord
             .Select(element => new ContentPackEditorRecord(Catalog, element))
             .ToArray();
 
+    internal XElement ShipHardpoints => Element.Element("Components")?.Element("Hardpoints");
+
     /// <summary>
     /// Wraps an existing record in its owning working catalog.
     /// </summary>
@@ -63,6 +66,87 @@ public sealed class ContentPackEditorRecord
     {
         Catalog = catalog;
         Element = element;
+    }
+
+    /// <summary>
+    /// Reads the ship's mounts in the same order as the combat loader.
+    /// </summary>
+    /// <returns>The ship's hardpoints in authored order.</returns>
+    internal IEnumerable<XElement> GetShipHardpoints() =>
+        ShipHardpoints?.Elements(nameof(Hardpoint)) ?? Enumerable.Empty<XElement>();
+
+    /// <summary>
+    /// Gets the ship's GLB address and creates its XML parent when edited.
+    /// </summary>
+    /// <returns>The editable model path.</returns>
+    internal ContentPackEditorField GetShipModelPath()
+    {
+        XElement model =
+            Element.Element(nameof(CapitalShip.Model)) ?? new XElement(nameof(CapitalShip.Model));
+        XElement path =
+            model.Element(nameof(ShipModel.ModelPath)) ?? new XElement(nameof(ShipModel.ModelPath));
+        return new ContentPackEditorField(
+            this,
+            path,
+            "Ship model",
+            attach: () =>
+            {
+                if (model.Parent == null)
+                    Element.Add(model);
+                if (path.Parent == null)
+                    model.AddFirst(path);
+            },
+            valueTypeOverride: typeof(string),
+            groupOverride: nameof(CapitalShip.Model),
+            parentOverride: model,
+            containerTypeOverride: typeof(ShipModel)
+        );
+    }
+
+    /// <summary>
+    /// Gets the ordered fighter images for an explicit detail level.
+    /// </summary>
+    /// <param name="level">The serialized detail level.</param>
+    /// <returns>The editable list of sprite paths.</returns>
+    internal ContentPackEditorField GetShipSpritePaths(string level)
+    {
+        XElement model =
+            Element.Element(nameof(CapitalShip.Model)) ?? new XElement(nameof(CapitalShip.Model));
+        XElement paths = model.Element(level) ?? new XElement(level);
+        return new ContentPackEditorField(
+            this,
+            paths,
+            "Squadron sprites",
+            attach: () =>
+            {
+                if (model.Parent == null)
+                    Element.Add(model);
+                if (paths.Parent == null)
+                    model.Add(paths);
+            },
+            valueTypeOverride: typeof(List<string>),
+            itemNameOverride: "Path",
+            groupOverride: nameof(CapitalShip.Model),
+            parentOverride: model,
+            containerTypeOverride: typeof(ShipModel)
+        );
+    }
+
+    /// <summary>
+    /// Reads the ship model settings used to preview the current record.
+    /// </summary>
+    /// <returns>The authored model, or null when the record has no artwork.</returns>
+    internal ShipModel ReadShipModel()
+    {
+        XElement model = Element.Element(nameof(CapitalShip.Model));
+        if (model == null)
+            return null;
+        using var reader = model.CreateReader();
+        return (ShipModel)
+            new GameSerializer(
+                typeof(ShipModel),
+                new GameSerializerSettings { RootName = nameof(CapitalShip.Model) }
+            ).Deserialize(reader);
     }
 
     /// <summary>

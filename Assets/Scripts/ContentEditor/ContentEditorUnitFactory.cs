@@ -238,7 +238,11 @@ internal static class ContentEditorUnitFactory
                 "CapturedOverlayImagePath",
                 "Description",
                 "EncyclopediaDescription",
-            }.Select(name => new XElement(name))
+            }
+                .Where(name =>
+                    kind != nameof(CapitalShip) || name != nameof(CapitalShip.Description)
+                )
+                .Select(name => new XElement(name))
         );
         if (kind == "Officer")
         {
@@ -417,4 +421,36 @@ internal static class ContentEditorUnitFactory
         ).Serialize(writer, value);
         return XElement.Parse(writer.ToString());
     }
+
+    /// <summary>
+    /// Creates an editable weapon mount with one active bank.
+    /// </summary>
+    /// <param name="componentID">The new ship-local component identity.</param>
+    /// <param name="facing">The mount's ship-relative bearing in degrees.</param>
+    /// <param name="position">The mount's position in authored ship coordinates.</param>
+    /// <returns>The serialized hardpoint with its initial laser bank.</returns>
+    internal static XElement CreateHardpoint(
+        string componentID,
+        float facing,
+        System.Numerics.Vector3? position = null
+    ) =>
+        Serialize(
+            nameof(Hardpoint),
+            new Hardpoint
+            {
+                ComponentID = componentID,
+                Position = position ?? System.Numerics.Vector3.Zero,
+                FacingDegrees = facing,
+                Banks = new()
+                {
+                    new WeaponBank
+                    {
+                        BankID = "main",
+                        WeaponType = HardpointWeaponType.LaserCannon,
+                        Range = 1,
+                        Projectile = new ProjectileData { Damage = 1 },
+                    },
+                },
+            }
+        );
 }

@@ -9,6 +9,7 @@ using System.Xml.Schema;
 using Rebellion.Game;
 using Rebellion.Game.GameEvents;
 using Rebellion.Game.Messages;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay.GameEvents;
 using Rebellion.Util.Logging;
@@ -781,6 +782,20 @@ public sealed class ContentPackEditorProject : IDisposable
             return GetTraitOptions();
         if (field.IsIdentity)
             return null;
+        if (field.Record.Kind == nameof(CapitalShip) && field.Group == "Hardpoints")
+        {
+            if (field.MemberName == nameof(ProjectileData.DeliveryMode))
+                return field
+                    .Choices.Prepend(string.Empty)
+                    .ToDictionary(
+                        name => name,
+                        name =>
+                            name.Length == 0
+                                ? "Automatic"
+                                : ContentPackEditorField.FormatName(name),
+                        StringComparer.Ordinal
+                    );
+        }
         if (field.MemberName == "GalaxySize" && field.Record.Kind == "GameGenerationConfig")
             return Enum.GetValues(typeof(GameSize))
                 .Cast<GameSize>()
@@ -894,7 +909,7 @@ public sealed class ContentPackEditorProject : IDisposable
     }
 
     /// <summary>
-    /// Resolves a typed setup collection without creating an override until it is edited.
+    /// Resolves a typed collection without creating an override until it is edited.
     /// </summary>
     /// <param name="record">The owning setup definition.</param>
     /// <param name="owner">The attached containing object.</param>
@@ -913,10 +928,11 @@ public sealed class ContentPackEditorProject : IDisposable
     }
 
     /// <summary>
-    /// Adds a blank setup entry as one reversible authoring operation.
+    /// Adds a collection entry as one reversible authoring operation.
     /// </summary>
     /// <param name="collection">The destination collection.</param>
-    internal void AddCollectionEntry(ContentPackEditorCollection collection)
+    /// <param name="entry">An optional initialized entry for the selected collection.</param>
+    internal void AddCollectionEntry(ContentPackEditorCollection collection, XElement entry = null)
     {
         RequireOwnedRecord(collection.Record);
         if (
@@ -924,13 +940,181 @@ public sealed class ContentPackEditorProject : IDisposable
             && !collection.Owner.Ancestors().Contains(collection.Record.Element)
         )
             throw new ArgumentException("Choose a current setup entry.", nameof(collection));
-        XElement entry = ContentEditorGenerationFactory.Create(collection.ItemType);
+        if (
+            entry != null
+            && (
+                entry.Parent != null
+                || entry.Name != SerializationMetadata.GetElementName(collection.ItemType)
+            )
+        )
+            throw new ArgumentException("Choose an entry for this collection.", nameof(entry));
+        entry ??= ContentEditorGenerationFactory.Create(collection.ItemType);
         using (BeginEdit("Add starting setup entry"))
         {
             collection.Attach();
             collection.Element.Add(entry);
             collection.Record.Catalog.Commit();
         }
+    }
+
+    /// <summary>
+    /// Stores one completed hardpoint move in the pack and its undo history.
+    /// </summary>
+    /// <param name="record">The record being edited.</param>
+    /// <param name="mount">The hardpoint being edited.</param>
+    /// <param name="position">The mount's position in authored ship coordinates.</param>
+    internal void MoveHardpoint(
+        ContentPackEditorRecord record,
+        XElement mount,
+        System.Numerics.Vector3 position
+    )
+    {
+        RequireHardpoint(record, mount);
+        if (
+            !float.IsFinite(position.X)
+            || !float.IsFinite(position.Y)
+            || !float.IsFinite(position.Z)
+        )
+            throw new ArgumentException("The hardpoint needs a finite position.", nameof(position));
+
+        XElement authored = mount.Element(nameof(Hardpoint.Position));
+        XElement placement =
+            authored == null ? new XElement(nameof(Hardpoint.Position)) : new XElement(authored);
+        placement.SetAttributeValue("X", XmlConvert.ToString(position.X));
+        placement.SetAttributeValue("Y", XmlConvert.ToString(position.Y));
+        placement.SetAttributeValue("Z", XmlConvert.ToString(position.Z));
+        if (XNode.DeepEquals(authored, placement))
+            return;
+
+        using (BeginEdit("Move hardpoint"))
+        {
+            if (authored == null)
+                mount.AddFirst(placement);
+            else
+                authored.ReplaceWith(placement);
+            record.Catalog.Commit();
+        }
+    }
+
+    /// <summary>
+    /// Commits the coverage painted by one complete gesture to the pack and undo history.
+    /// </summary>
+    /// <param name="record">The ship that owns the mount.</param>
+    /// <param name="mount">The hardpoint being edited.</param>
+    /// <param name="sectors">The new coverage, or null to use standard coverage.</param>
+    internal void SetHardpointFiringArc(
+        ContentPackEditorRecord record,
+        XElement mount,
+        IReadOnlyList<FiringArcSector> sectors
+    )
+    {
+        RequireHardpoint(record, mount);
+        XElement previous = mount.Element(nameof(Hardpoint.FiringArcs));
+        XElement coverage = null;
+        if (sectors?.Count > 0)
+        {
+            using StringWriter text = new(CultureInfo.InvariantCulture);
+            new GameSerializer(typeof(Hardpoint)).Serialize(
+                text,
+                new Hardpoint { FiringArcs = sectors.ToList() }
+            );
+            coverage = XElement.Parse(text.ToString()).Element(nameof(Hardpoint.FiringArcs));
+        }
+        if (XNode.DeepEquals(previous, coverage))
+            return;
+        using (BeginEdit(coverage == null ? "Reset firing arc" : "Edit firing arc"))
+        {
+            if (coverage == null)
+                previous.Remove();
+            else if (previous != null)
+                previous.ReplaceWith(coverage);
+            else
+                mount.Add(coverage);
+            record.Catalog.Commit();
+        }
+    }
+
+    /// <summary>
+    /// Adds an installed mount to the ship as one undoable edit.
+    /// </summary>
+    /// <param name="ship">The ship being edited.</param>
+    /// <param name="facing">The mount's ship-relative bearing in degrees.</param>
+    /// <param name="position">The mount's position in authored ship coordinates.</param>
+    /// <returns>The newly attached hardpoint.</returns>
+    internal XElement AddHardpoint(
+        ContentPackEditorRecord ship,
+        float facing,
+        System.Numerics.Vector3? position
+    )
+    {
+        RequireOwnedRecord(ship);
+        if (ship.Kind != nameof(CapitalShip))
+            throw new ArgumentException("Choose a capital ship.", nameof(ship));
+
+        var usedIDs = new HashSet<string>(
+            ship.Element.Descendants()
+                .Select(node => (string)node.Attribute(nameof(ShipComponent.ComponentID))),
+            StringComparer.Ordinal
+        );
+        int number = 1;
+        while (usedIDs.Contains($"hardpoint-{number}"))
+            number++;
+        XElement mount = ContentEditorUnitFactory.CreateHardpoint(
+            $"hardpoint-{number}",
+            facing,
+            position
+        );
+        using (BeginEdit("Add hardpoint"))
+        {
+            (ship.ShipHardpoints ?? CreateHardpoints(ship.Element)).Add(mount);
+            ship.Catalog.Commit();
+        }
+        return mount;
+    }
+
+    /// <summary>
+    /// Removes the selected mount as one undoable edit.
+    /// </summary>
+    /// <param name="ship">The ship being edited.</param>
+    /// <param name="mount">The hardpoint being edited.</param>
+    internal void RemoveHardpoint(ContentPackEditorRecord ship, XElement mount)
+    {
+        RequireHardpoint(ship, mount);
+        using (BeginEdit("Remove hardpoint"))
+        {
+            mount.Remove();
+            ship.Catalog.Commit();
+        }
+    }
+
+    /// <summary>
+    /// Validates that the mount still belongs to the selected ship.
+    /// </summary>
+    /// <param name="ship">The ship being edited.</param>
+    /// <param name="mount">The hardpoint being edited.</param>
+    private void RequireHardpoint(ContentPackEditorRecord ship, XElement mount)
+    {
+        RequireOwnedRecord(ship);
+        if (ship.Kind != nameof(CapitalShip) || !ship.GetShipHardpoints().Contains(mount))
+            throw new ArgumentException("Choose a hardpoint on this ship.", nameof(mount));
+    }
+
+    /// <summary>
+    /// Attaches a hardpoint list inside the ship's components.
+    /// </summary>
+    /// <param name="ship">The XML element for the capital ship.</param>
+    /// <returns>The attached hardpoint list.</returns>
+    private static XElement CreateHardpoints(XElement ship)
+    {
+        XElement components = ship.Element("Components");
+        if (components == null)
+        {
+            components = new XElement("Components");
+            ship.Add(components);
+        }
+        var layout = new XElement("Hardpoints");
+        components.Add(layout);
+        return layout;
     }
 
     /// <summary>

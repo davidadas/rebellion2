@@ -8,6 +8,8 @@ using System.Threading.Tasks;
 using System.Xml.Linq;
 using Rebellion.Game;
 using Rebellion.Game.Messages;
+using Rebellion.Game.ShipComponents;
+using Rebellion.Game.Units;
 using UnityEngine;
 
 /// <summary>
@@ -20,6 +22,7 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
     private ContentAssets assets;
 
     public ContentPackEditorProject Project => session.Project;
+    internal bool IsEditingCapitalShip => session.Selection.Record?.Kind == nameof(CapitalShip);
 
     /// <summary>
     /// Connects the workspace's semantic editing requests to their application owner.
@@ -50,6 +53,10 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
         view.FieldValidationRequested += ValidateField;
         view.SectionInheritanceResetRequested += ResetSectionInheritance;
         view.CollectionAddRequested += AddCollectionEntry;
+        view.HardpointAddRequested += AddHardpoint;
+        view.HardpointRemoveRequested += RemoveHardpoint;
+        view.HardpointMoved += MoveHardpoint;
+        view.HardpointArcSubmitted += SetHardpointFiringArc;
         view.CollectionRemoveRequested += RemoveCollectionEntry;
         view.CollectionQuantitiesSubmitted += ApplyCollectionQuantities;
         view.MapEditStarted += session.BeginMapEdit;
@@ -230,9 +237,63 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
     /// Adds an independent setup entry through project history.
     /// </summary>
     /// <param name="collection">The destination collection.</param>
-    private void AddCollectionEntry(ContentPackEditorCollection collection)
+    /// <param name="entry">The new collection entry.</param>
+    private void AddCollectionEntry(ContentPackEditorCollection collection, XElement entry)
     {
-        Project.AddCollectionEntry(collection);
+        Project.AddCollectionEntry(collection, entry);
+        view.RefreshInspector();
+    }
+
+    /// <summary>
+    /// Adds a mount through project history before the form selects it.
+    /// </summary>
+    /// <param name="record">The ship being edited.</param>
+    /// <param name="facing">The mount's ship-relative bearing.</param>
+    /// <param name="position">The selected position on the hull, when available.</param>
+    /// <returns>The installed mount.</returns>
+    private XElement AddHardpoint(
+        ContentPackEditorRecord record,
+        float facing,
+        System.Numerics.Vector3? position
+    ) => Project.AddHardpoint(record, facing, position);
+
+    /// <summary>
+    /// Removes a mount through project history.
+    /// </summary>
+    /// <param name="record">The ship being edited.</param>
+    /// <param name="mount">The mount to remove.</param>
+    private void RemoveHardpoint(ContentPackEditorRecord record, XElement mount) =>
+        Project.RemoveHardpoint(record, mount);
+
+    /// <summary>
+    /// Commits the authored hardpoint position through project history.
+    /// </summary>
+    /// <param name="record">The record being edited.</param>
+    /// <param name="mount">The hardpoint being edited.</param>
+    /// <param name="position">The mount's position in authored ship coordinates.</param>
+    private void MoveHardpoint(
+        ContentPackEditorRecord record,
+        XElement mount,
+        System.Numerics.Vector3 position
+    )
+    {
+        Project.MoveHardpoint(record, mount, position);
+        view.RefreshInspector();
+    }
+
+    /// <summary>
+    /// Writes an arc edit through project history and refreshes the tools.
+    /// </summary>
+    /// <param name="record">The ship being edited.</param>
+    /// <param name="mount">The edited hardpoint.</param>
+    /// <param name="coverage">The new coverage, or null to restore the default.</param>
+    private void SetHardpointFiringArc(
+        ContentPackEditorRecord record,
+        XElement mount,
+        IReadOnlyList<FiringArcSector> coverage
+    )
+    {
+        Project.SetHardpointFiringArc(record, mount, coverage);
         view.RefreshInspector();
     }
 
@@ -444,8 +505,20 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
     /// <param name="install">Whether to install or remove the component.</param>
     private void ChangeShipEquipment(ContentPackEditorRecord ship, string kind, bool install)
     {
-        Project.ChangeShipEquipment(ship, kind, install);
+        ContentPackEditorRecord edited = Project.ChangeShipEquipment(ship, kind, install);
         view.RenderProject(Project, assets);
+        if (install && kind == nameof(Hardpoint) && edited.Kind == nameof(CapitalShip))
+        {
+            XElement mount = edited.GetShipHardpoints().Last();
+            ContentPackEditorField damage = edited
+                .GetFields()
+                .FirstOrDefault(field =>
+                    field.MemberName == nameof(ProjectileData.Damage)
+                    && ContentEditorContentSections.GetHardpoint(field) == mount
+                );
+            if (damage != null)
+                view.ShowField(damage, null);
+        }
     }
 
     /// <summary>
@@ -630,6 +703,10 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
         view.FieldValidationRequested -= ValidateField;
         view.SectionInheritanceResetRequested -= ResetSectionInheritance;
         view.CollectionAddRequested -= AddCollectionEntry;
+        view.HardpointAddRequested -= AddHardpoint;
+        view.HardpointRemoveRequested -= RemoveHardpoint;
+        view.HardpointMoved -= MoveHardpoint;
+        view.HardpointArcSubmitted -= SetHardpointFiringArc;
         view.CollectionRemoveRequested -= RemoveCollectionEntry;
         view.CollectionQuantitiesSubmitted -= ApplyCollectionQuantities;
         view.MapEditStarted -= session.BeginMapEdit;

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Xml.Linq;
+using Rebellion.Game.Galaxy;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 
@@ -47,13 +48,13 @@ internal static class ContentEditorInspectorLayout
     {
         List<ContentPackEditorField> fields = record.GetFields().ToList();
         if (record.Kind is nameof(CapitalShip) or nameof(Starfighter))
-            fields.RemoveAll(field => !IsUsedShipField(field));
+            fields.RemoveAll(field => !IsUsedShipField(field) || !IsGeneralShipField(field));
         if (record.Kind == nameof(Officer))
         {
             fields.RemoveAll(field => field.Group == nameof(Officer.VoiceSet));
             fields.AddRange(ContentEditorUnitAudio.GetFields(record));
         }
-        if (record.Kind == "Planet")
+        if (record.Kind == nameof(Planet))
             foreach (string member in ContentEditorPlanetArtwork.Members)
                 if (!fields.Any(field => field.MemberName == member))
                     fields.Add(record.GetField(member));
@@ -142,6 +143,30 @@ internal static class ContentEditorInspectorLayout
                 if (!fields.Any(field => field.MemberName == member))
                     fields.Add(record.GetField(member));
         return fields;
+    }
+
+    /// <summary>
+    /// Keeps settings with a dedicated ship tab out of the General form.
+    /// </summary>
+    /// <param name="field">The authored ship field.</param>
+    /// <returns>Whether the General tab displays this field.</returns>
+    private static bool IsGeneralShipField(ContentPackEditorField field)
+    {
+        if (field.Group is nameof(CapitalShip.Model) or nameof(CapitalShip.Bounds))
+            return false;
+
+        bool isMountField =
+            field.Group == "Components"
+            && field
+                .XmlElement.AncestorsAndSelf()
+                .Any(node => node.Name == "Hardpoints" && node.Parent?.Name == "Components");
+        return !isMountField
+            || field.Record.Kind == nameof(Starfighter)
+                && field.MemberName
+                    is nameof(WeaponBank.WeaponType)
+                        or nameof(WeaponBank.Range)
+                        or nameof(ProjectileData.Damage)
+                        or nameof(WeaponBank.ShotsPerVolley);
     }
 
     /// <summary>

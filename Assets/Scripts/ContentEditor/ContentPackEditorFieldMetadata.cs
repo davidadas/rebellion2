@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Xml.Linq;
+using Rebellion.Content;
 using Rebellion.Game;
 using Rebellion.Game.Missions;
 using Rebellion.Game.ShipComponents;
@@ -414,7 +415,12 @@ internal static class ContentPackEditorFieldMetadata
     internal static string GetCaption(ContentPackEditorField field, string fallback)
     {
         if (ContentEditorPlanetArtwork.IsImageField(field))
-            return field.MemberName == "PlanetIconPath" ? "Map image" : "Encyclopedia image";
+            return field.MemberName switch
+            {
+                "PlanetIconPath" => "Map image",
+                "SpaceCombatImagePath" => "Space combat image",
+                _ => "Encyclopedia image",
+            };
         if (IsAIDecisionInterval(field))
             return "Decision interval (ticks)";
         if (
@@ -664,9 +670,42 @@ internal static class ContentPackEditorFieldMetadata
     /// </summary>
     /// <param name="field">The authored member.</param>
     /// <returns>The supported media category.</returns>
+    internal static bool IsShipModelPath(ContentPackEditorField field) =>
+        field.Record.Kind is "CapitalShip" or "Starfighter"
+        && field.ContainerType == typeof(ShipModel)
+        && field.MemberName == nameof(ShipModel.ModelPath);
+
+    /// <summary>
+    /// Identifies the asset picker appropriate for an authored value.
+    /// </summary>
+    /// <param name="field">The authoring field.</param>
+    /// <returns>The editor media type, or None for ordinary values.</returns>
     internal static ContentPackEditorMediaType GetMediaType(ContentPackEditorField field)
     {
-        if (IsMapMarker(field))
+        if (
+            IsShipModelPath(field)
+            || field.ContainerType == typeof(CombatEffect)
+                && field.MemberName == nameof(CombatEffect.ModelPath)
+        )
+            return ContentPackEditorMediaType.Model;
+        if (
+            field.MemberName
+            is nameof(WeaponBank.FiringSoundPaths)
+                or nameof(ProjectileData.ShieldImpactSoundPaths)
+                or nameof(ProjectileData.HullImpactSoundPaths)
+        )
+            return ContentPackEditorMediaType.Audio;
+        if (
+            field.ContainerType is { } type
+            && typeof(CombatEffect).IsAssignableFrom(type)
+            && field.MemberName == nameof(CombatEffect.FramePaths)
+        )
+            return ContentPackEditorMediaType.Image;
+        if (
+            IsMapMarker(field)
+            || field.ContainerType == typeof(ShipModel)
+                && ShipModelArtwork.SpriteDetailNames.Contains(field.MemberName)
+        )
             return ContentPackEditorMediaType.Image;
 
         string ancestry = string.Join(
@@ -836,6 +875,7 @@ internal static class ContentPackEditorFieldMetadata
                 or "IsMain"
                 or "IsRecruitable"
                 or "RecruitingFactionInstanceIDs"
+                or "ShipNamePoolID"
         )
             return "Identity";
         if (
@@ -885,6 +925,7 @@ internal static class ContentPackEditorFieldMetadata
             member.Contains("Hull", StringComparison.Ordinal)
             || member.Contains("Shield", StringComparison.Ordinal)
             || member.Contains("Defense", StringComparison.Ordinal)
+            || member == "DamageControl"
         )
             return "Durability";
         if (

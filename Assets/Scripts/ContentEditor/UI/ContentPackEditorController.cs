@@ -715,9 +715,12 @@ public sealed class ContentPackEditorController : MonoBehaviour
             if (project == null || !view.CommitFields())
                 return;
             string source = ContentEditorFileDialog.OpenFile(
-                field.MediaType == ContentPackEditorMediaType.Image
-                    ? GetImageImportDirectory()
-                    : GetAssetPickerDirectory(field),
+                field.MediaType switch
+                {
+                    ContentPackEditorMediaType.Image => GetImageImportDirectory(),
+                    ContentPackEditorMediaType.Model => project.PackRootPath,
+                    _ => GetAssetPickerDirectory(field),
+                },
                 field.MediaExtensions
             );
             if (!string.IsNullOrEmpty(source))
@@ -860,6 +863,22 @@ public sealed class ContentPackEditorController : MonoBehaviour
     {
         if (project == null)
             return;
+        bool shipModel = ContentPackEditorFieldMetadata.IsShipModelPath(field);
+        if (shipModel)
+        {
+            using (project.BeginEdit("Change ship model"))
+            {
+                string address = field.Value;
+                if (replace)
+                    ContentPackEditorStorage.ReplaceAsset(project, source, field);
+                else
+                    address = ContentPackEditorStorage.ImportAsset(project, source, field);
+                project.SetField(field, address);
+            }
+            OpenProject(project);
+            return;
+        }
+
         if (replace)
         {
             ContentPackEditorStorage.ReplaceAsset(project, source, field);
@@ -2357,26 +2376,31 @@ public sealed class ContentPackEditorController : MonoBehaviour
     }
 
     /// <summary>
-    /// Creates a replacement asset store before releasing the previous project.
+    /// Creates replacement assets and rebinds the current records if reloading fails.
     /// </summary>
     /// <param name="value">The project to open.</param>
     /// <param name="selectFirstEvent">Whether to open the project's first event.</param>
     private void OpenProject(ContentPackEditorProject value, bool selectFirstEvent = false)
     {
         bool differentProject = project?.ProjectRootPath != value.ProjectRootPath;
-        ContentAssets replacement = ContentPackEditorStorage.CreateAssets(value);
         ContentAssets previous = assets;
+        ContentAssets replacement = null;
         try
         {
+            replacement = ContentPackEditorStorage.CreateAssets(value);
             workspace.RenderProject(value, replacement, selectFirstEvent);
         }
         catch
         {
             try
             {
-                if (project != null)
+                // Discard can replace a ship and its mounts before the asset store is ready.
+                if (
+                    project != null
+                    && (replacement != null || (value == project && workspace.IsEditingCapitalShip))
+                )
                     workspace.RenderProject(project, previous);
-                else
+                else if (replacement != null)
                 {
                     workspace.ClearProject();
                     ContentBindings.Apply(view.gameObject, applicationAssets);
@@ -2384,7 +2408,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
             }
             finally
             {
-                replacement.Dispose();
+                replacement?.Dispose();
             }
             throw;
         }

@@ -368,6 +368,8 @@ public static class ContentPackEditorPrefabBuilder
             "Colors",
             "Mission presentation",
             "Cutscenes",
+            ContentEditorContentSections.ModelSection,
+            ContentEditorContentSections.HardpointsSection,
         };
         Button[] tabButtons = new Button[sections.Length];
         for (int i = 0; i < sections.Length; i++)
@@ -415,6 +417,12 @@ public static class ContentPackEditorPrefabBuilder
         Assign(view, "missionPresentationTab", tabButtons[11]);
         tabButtons[12].name = "CutscenesTab";
         Assign(view, "cutscenesTab", tabButtons[12]);
+        tabButtons[13].name = "ModelTab";
+        Assign(view, "modelTab", tabButtons[13]);
+        tabButtons[13].gameObject.SetActive(false);
+        tabButtons[14].name = "HardpointsTab";
+        Assign(view, "hardpointsTab", tabButtons[14]);
+        tabButtons[14].gameObject.SetActive(false);
         Button[] generationTabs = ContentPackEditorView
             .GenerationSections.Select(
                 (caption, index) =>
@@ -443,6 +451,8 @@ public static class ContentPackEditorPrefabBuilder
         Assign(view, "form", form);
         Assign(form, "previewPane", preview.gameObject);
         Assign(form, "previewImage", image);
+        BuildModelWorkspace(form, fields.ScrollArea.ContentRoot, root.transform);
+        BuildFiringArcWorkspace(form, fields.ScrollArea.ContentRoot);
         Stretch((RectTransform)fields.transform, 0, 136, 0, 0);
         preview.SetParent(fields.ScrollArea.ContentRoot, false);
         Rect(preview, 0, 0, 280, 160);
@@ -454,14 +464,10 @@ public static class ContentPackEditorPrefabBuilder
         );
         colorPickerTemplate.gameObject.SetActive(false);
         Assign(form, "colorPickerTemplate", colorPickerTemplate);
-        RawImage artworkPanelTemplate = Layer("ArtworkPanelTemplate", fields.ScrollArea.ContentRoot)
-            .gameObject.AddComponent<RawImage>();
-        artworkPanelTemplate.raycastTarget = false;
-        BindColor(artworkPanelTemplate, ContentEditorColorRole.Panel);
-        Outline artworkPanelOutline = artworkPanelTemplate.gameObject.AddComponent<Outline>();
-        artworkPanelOutline.effectColor = new Color32(88, 88, 90, 255);
-        artworkPanelOutline.effectDistance = new Vector2(1, -1);
-        artworkPanelTemplate.gameObject.AddComponent<ContentEditorCardView>();
+        RawImage artworkPanelTemplate = BuildInspectorCard(
+            "ArtworkPanelTemplate",
+            fields.ScrollArea.ContentRoot
+        );
         artworkPanelTemplate.gameObject.SetActive(false);
         Assign(form, "artworkPanelTemplate", artworkPanelTemplate);
         UICheckboxView outputBackgroundToggle = Checkbox(fields.ScrollArea.ContentRoot);
@@ -802,6 +808,245 @@ public static class ContentPackEditorPrefabBuilder
         projectWorkspace.gameObject.SetActive(false);
         project.gameObject.SetActive(false);
         publish.gameObject.SetActive(false);
+    }
+
+    /// <summary>
+    /// Builds the model viewer toolbar, status line, and file editing controls.
+    /// </summary>
+    /// <param name="form">The inspector that binds the selected model.</param>
+    /// <param name="parent">The scroll content owning the model controls.</param>
+    /// <param name="root">The editor root owning the renderer.</param>
+    private static void BuildModelWorkspace(
+        ContentEditorFormView form,
+        Transform parent,
+        Transform root
+    )
+    {
+        RawImage panel = BuildInspectorCard("ModelCard", parent);
+        ContentEditorCardView card = panel.GetComponent<ContentEditorCardView>();
+        Assign(form, "modelCard", card);
+
+        TextMeshProUGUI fileName = Label("ModelFilename", card.transform, string.Empty, 18);
+        fileName.fontStyle = FontStyles.Bold;
+        fileName.textWrappingMode = TextWrappingModes.NoWrap;
+        fileName.raycastTarget = true;
+        fileName.gameObject.AddComponent<OverflowTextTooltip>().Configure(fileName);
+        Assign(form, "modelFileName", fileName);
+
+        Image viewport = Surface("ModelViewport", card.transform, ContentEditorColorRole.Input);
+        viewport.gameObject.AddComponent<RectMask2D>();
+        Assign(form, "modelViewport", viewport.rectTransform);
+        RawImage starfield = Layer("CombatStarfield", viewport.transform)
+            .gameObject.AddComponent<RawImage>();
+        starfield.raycastTarget = false;
+        Stretch(starfield.rectTransform);
+        starfield.gameObject.SetActive(false);
+
+        RawImage image = Layer("ModelImage", viewport.transform)
+            .gameObject.AddComponent<RawImage>();
+        Stretch(image.rectTransform);
+        image.raycastTarget = true;
+        ContentEditorShipModelPreview modelPreview =
+            image.gameObject.AddComponent<ContentEditorShipModelPreview>();
+        Camera previewCamera = BuildModelPreviewCamera(root);
+        Assign(modelPreview, "camera", previewCamera);
+        Assign(modelPreview, "combatMapBackground", starfield);
+        TextMeshProUGUI range = Label(
+            "PreviewRange",
+            viewport.transform,
+            string.Empty,
+            bindColor: false
+        );
+        range.color = new Color32(184, 247, 216, 255);
+        range.raycastTarget = false;
+        Rect(range.rectTransform, 12, 8, 278, 24);
+        range.gameObject.SetActive(false);
+        Assign(modelPreview, "rangeReadout", range);
+        Assign(modelPreview, "previewShader", Shader.Find("Shader Graphs/glTF-unlit"));
+        Assign(form, "modelPreview", modelPreview);
+        Assign(form, "modelImage", image);
+
+        TextMeshProUGUI status = Label(
+            "ModelStatus",
+            viewport.transform,
+            string.Empty,
+            15,
+            muted: true
+        );
+        status.raycastTarget = false;
+        status.alignment = TextAlignmentOptions.Center;
+        Stretch(status.rectTransform, 12, 8, 12, 8);
+        Assign(form, "modelStatus", status);
+
+        TextMeshProUGUI help = Label(
+            "ModelHelp",
+            card.transform,
+            "Drag to rotate. Scroll to zoom.",
+            15,
+            muted: true
+        );
+        help.raycastTarget = false;
+        help.textWrappingMode = TextWrappingModes.NoWrap;
+        Assign(form, "modelHelp", help);
+
+        TextMeshProUGUI zoom = Label("ModelZoom", card.transform, string.Empty, 15, muted: true);
+        zoom.alignment = TextAlignmentOptions.MidlineRight;
+        zoom.raycastTarget = false;
+        Assign(form, "modelZoomLabel", zoom);
+
+        RectTransform actions = ActionRow(card.transform, 0, 32);
+        actions.name = "ModelActions";
+        Assign(form, "modelActions", actions);
+        Button resetView = Button("ResetModelView", actions, "Reset view");
+        Assign(form, "resetModelViewButton", resetView);
+        Assign(form, "resetModelViewLabel", resetView.GetComponentInChildren<TMP_Text>());
+        Button change = Button("ChangeModel", actions, "Change model...");
+        Assign(form, "changeModelButton", change);
+        Assign(form, "changeModelLabel", change.GetComponentInChildren<TMP_Text>());
+        Button fitMap = Button("FitCombatMap", actions, "Range view");
+        Assign(form, "fitCombatMapButton", fitMap);
+        Assign(form, "fitCombatMapLabel", fitMap.GetComponentInChildren<TMP_Text>());
+
+        Button draw = Button("DrawArc", card.transform, "Draw arc");
+        Assign(form, "drawArcButton", draw);
+        Assign(form, "drawArcLabel", draw.GetComponentInChildren<TMP_Text>());
+        panel.gameObject.SetActive(false);
+    }
+
+    /// <summary>
+    /// Builds the region picker and exact angles beside the ship preview.
+    /// </summary>
+    /// <param name="form">The form receiving the arc editor.</param>
+    /// <param name="parent">The transform that owns the overlay.</param>
+    private static void BuildFiringArcWorkspace(ContentEditorFormView form, Transform parent)
+    {
+        RectTransform panel = Layer("FiringArcPanel", parent);
+        ContentEditorFiringArc editor = panel.gameObject.AddComponent<ContentEditorFiringArc>();
+        TextMeshProUGUI heading = Label("FiringArcHeading", panel, "Firing arcs", 17);
+        heading.fontStyle = FontStyles.Bold;
+        Row(heading.rectTransform, 0, 28, right: 180);
+
+        Button options = PlainButton("FiringArcOptions", panel, "Details");
+        RectTransform optionsRect = (RectTransform)options.transform;
+        optionsRect.anchorMin = optionsRect.anchorMax = optionsRect.pivot = Vector2.one;
+        optionsRect.anchoredPosition = Vector2.zero;
+        optionsRect.sizeDelta = new Vector2(92, 28);
+
+        Button reset = PlainButton("ResetFiringArc", panel, "Reset arc");
+        RectTransform resetRect = (RectTransform)reset.transform;
+        resetRect.anchorMin = resetRect.anchorMax = resetRect.pivot = Vector2.one;
+        resetRect.anchoredPosition = new Vector2(-100, 0);
+        resetRect.sizeDelta = new Vector2(72, 28);
+
+        TMP_Dropdown region = Dropdown("FiringArcRegion", panel);
+        Row(region.GetComponent<RectTransform>(), 34, 32);
+        TMP_Text summary = Label("FiringArcSummary", panel, string.Empty, 16);
+        summary.enableAutoSizing = true;
+        summary.fontSizeMin = 13;
+        summary.fontSizeMax = 16;
+        summary.textWrappingMode = TextWrappingModes.NoWrap;
+        Row(summary.rectTransform, 33, 22);
+
+        Button full = PlainButton("FullElevation", panel, "Full elevation");
+        RectTransform fullRect = (RectTransform)full.transform;
+        fullRect.anchorMin = fullRect.anchorMax = fullRect.pivot = Vector2.one;
+        fullRect.anchoredPosition = new Vector2(0, -31);
+        fullRect.sizeDelta = new Vector2(120, 27);
+
+        RectTransform details = Layer("FiringArcOptionsContent", panel);
+        Row(details, 59, 110);
+        RectTransform angles = Layer("FiringArcAngles", details);
+        Row(angles, 0, 54);
+        AddAngle("bearing", "Aim offset", 0);
+        AddAngle("width", "Sweep", 1);
+        AddAngle("bottom", "Bottom", 2);
+        AddAngle("top", "Top", 3);
+
+        RectTransform actions = ActionRow(details, 62, 32);
+        HorizontalLayoutGroup layout = actions.GetComponent<HorizontalLayoutGroup>();
+        layout.spacing = 8;
+        layout.childControlWidth = layout.childForceExpandWidth = true;
+        layout.childControlHeight = layout.childForceExpandHeight = true;
+
+        Assign(editor, "options", options);
+        Assign(editor, "optionsLabel", options.GetComponentInChildren<TMP_Text>());
+        Assign(editor, "details", details);
+        Assign(editor, "summary", summary);
+        Assign(editor, "region", region);
+        Assign(editor, "addFire", Button("AddFireArc", actions, "Add fire"));
+        Assign(editor, "addBlock", Button("AddBlockedArc", actions, "Add block"));
+        Assign(editor, "remove", Button("RemoveFiringArc", actions, "Remove"));
+        Assign(editor, "reset", reset);
+        Assign(editor, "fullElevation", full);
+        Assign(form, "firingArcPanel", panel);
+        Assign(form, "firingArcEditor", editor);
+        panel.gameObject.SetActive(false);
+
+        void AddAngle(string field, string label, int column)
+        {
+            RectTransform cell = Layer(label, angles);
+            cell.anchorMin = new Vector2(column / 4f, 0);
+            cell.anchorMax = new Vector2((column + 1) / 4f, 1);
+            cell.offsetMin = Vector2.zero;
+            cell.offsetMax = new Vector2(column == 3 ? 0 : -8, 0);
+            TMP_Text caption = Label("Label", cell, label + " \u00b0", 14, muted: true);
+            Row(caption.rectTransform, 0, 18);
+            TMP_InputField input = Input("Angle", cell, string.Empty);
+            input.contentType = TMP_InputField.ContentType.DecimalNumber;
+            Row(input.GetComponent<RectTransform>(), 22, 32);
+            Assign(editor, field, input);
+        }
+
+        static void Row(RectTransform rect, int top, int height, int left = 0, int right = 0)
+        {
+            rect.anchorMin = Vector2.up;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = new Vector2(left, -top - height);
+            rect.offsetMax = new Vector2(-right, -top);
+        }
+    }
+
+    /// <summary>
+    /// Builds the shared card surface for inspector media.
+    /// </summary>
+    /// <param name="name">The card object name.</param>
+    /// <param name="parent">The inspector content root.</param>
+    /// <returns>The authored card surface.</returns>
+    private static RawImage BuildInspectorCard(string name, Transform parent)
+    {
+        RawImage panel = Layer(name, parent).gameObject.AddComponent<RawImage>();
+        panel.raycastTarget = false;
+        BindColor(panel, ContentEditorColorRole.Panel);
+        Outline outline = panel.gameObject.AddComponent<Outline>();
+        outline.effectColor = new Color32(88, 88, 90, 255);
+        outline.effectDistance = new Vector2(1, -1);
+        panel.gameObject.AddComponent<ContentEditorCardView>();
+        return panel;
+    }
+
+    /// <summary>
+    /// Configures an isolated camera and lighting for the optional ship preview.
+    /// </summary>
+    /// <param name="parent">The standalone editor root.</param>
+    /// <returns>The inactive preview camera.</returns>
+    private static Camera BuildModelPreviewCamera(Transform parent)
+    {
+        GameObject rig = new GameObject("ModelPreview");
+        rig.transform.SetParent(parent, false);
+        rig.transform.localPosition = new Vector3(0, -2000, 0);
+        int layer = LayerMask.NameToLayer("LoadingPresentation");
+        GameObject cameraObject = new GameObject("ModelPreviewCamera");
+        cameraObject.layer = layer;
+        cameraObject.transform.SetParent(rig.transform, false);
+        Camera camera = cameraObject.AddComponent<Camera>();
+        camera.enabled = false;
+        camera.orthographic = true;
+        camera.cullingMask = 1 << layer;
+        camera.backgroundColor = Color.clear;
+        camera.clearFlags = CameraClearFlags.SolidColor;
+        camera.nearClipPlane = 0.01f;
+        UrpRenderTargetBuilder.ConfigureCamera(camera);
+        return camera;
     }
 
     /// <summary>
