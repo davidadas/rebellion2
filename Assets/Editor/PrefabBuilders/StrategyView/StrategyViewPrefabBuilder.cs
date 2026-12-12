@@ -4640,7 +4640,26 @@ public static class StrategyViewPrefabBuilder
             17
         );
 
-        RectTransform tabs = CreateSourceRectLayer("Tabs", window.transform, 470, 331);
+        int tabViewportWidth = UILayout.GetSourceRect(strip.rectTransform).x;
+        RectTransform tabsViewport = CreateSourceRectLayer(
+            "TabsViewport",
+            window.transform,
+            tabViewportWidth,
+            331
+        );
+        RectMask2D tabsMask = tabsViewport.gameObject.AddComponent<RectMask2D>();
+        tabsMask.enabled = false;
+        ScrollRect tabScroll = tabsViewport.gameObject.AddComponent<ScrollRect>();
+        tabScroll.enabled = false;
+        tabScroll.horizontal = true;
+        tabScroll.vertical = false;
+        tabScroll.movementType = ScrollRect.MovementType.Clamped;
+        tabScroll.inertia = false;
+        tabScroll.scrollSensitivity = 52;
+        tabScroll.viewport = tabsViewport;
+        RectTransform tabs = CreateSourceRectLayer("Tabs", tabsViewport, tabViewportWidth, 331);
+        tabScroll.content = tabs;
+        tabScroll.horizontalScrollbar = CreateFinderTabScrollbar(tabsViewport);
         string[] finderTabPreviewPaths =
         {
             PreviewTheme?.StrategyWindows?.Finder?.AllSystemsButton?.UpImagePath,
@@ -4817,6 +4836,8 @@ public static class StrategyViewPrefabBuilder
         AssignReference(view, "titleTextField", title);
         AssignReference(view, "labelTextField", label);
         AssignReference(view, "labelInputField", labelInput);
+        AssignReference(view, "tabScroll", tabScroll);
+        AssignReference(view, "tabMask", tabsMask);
         AssignReferenceArray(view, "tabImageSlots", tabSlots);
         AssignReferenceArray(view, "tabPressVisuals", tabPressVisuals);
         AssignReferenceArray(view, "tabButtons", tabButtons);
@@ -4848,7 +4869,31 @@ public static class StrategyViewPrefabBuilder
     }
 
     /// <summary>
-    /// Authors the fixed Finder faction-tab slots.
+    /// Authors the horizontal scrollbar shown when Finder tabs overflow.
+    /// </summary>
+    /// <param name="parent">The viewport that owns the scrollbar.</param>
+    /// <returns>The configured scrollbar.</returns>
+    private static Scrollbar CreateFinderTabScrollbar(RectTransform parent)
+    {
+        RectTransform track = CreateChildLayer("TabScrollbar", parent);
+        SetSourceRect(track, 36, 64, (int)parent.rect.width - 72, 6);
+        Image trackImage = track.gameObject.AddComponent<Image>();
+        trackImage.color = new Color(0f, 0f, 0f, 0.75f);
+        RectTransform handle = CreateChildLayer("Handle", track);
+        Image handleImage = handle.gameObject.AddComponent<Image>();
+        handleImage.color = new Color(0.72f, 0.72f, 0.72f);
+        FillParent(handle);
+        Scrollbar scrollbar = track.gameObject.AddComponent<Scrollbar>();
+        scrollbar.direction = Scrollbar.Direction.LeftToRight;
+        scrollbar.transition = Selectable.Transition.None;
+        scrollbar.targetGraphic = handleImage;
+        scrollbar.handleRect = handle;
+        track.gameObject.SetActive(false);
+        return scrollbar;
+    }
+
+    /// <summary>
+    /// Authors the first two positions used to lay out a row of Finder tabs.
     /// </summary>
     /// <param name="parent">The Finder window transform.</param>
     /// <param name="layoutName">The tab layout name.</param>

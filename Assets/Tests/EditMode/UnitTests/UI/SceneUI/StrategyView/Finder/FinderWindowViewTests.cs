@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
 using TMPro;
@@ -220,17 +221,97 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Finder
         }
 
         [Test]
-        public void Render_TooManyTabs_ThrowsMissingReferenceException()
+        public void Render_SevenPersonnelTabs_SelectsTheLastTabOnce()
         {
             FinderWindowRenderData data = CreateRenderData(
-                FinderMode.Systems,
+                FinderMode.Personnel,
                 false,
                 CreateFrame(false, CreateDialogButtons(2)),
-                CreateTabs(6),
+                CreateTabs(7),
                 Array.Empty<FinderWindowRowRenderData>()
             );
+            List<int> selectedTabs = new List<int>();
+            _view.TabSelected += (_, index) => selectedTabs.Add(index);
 
-            Assert.Throws<MissingReferenceException>(() => _view.Render(data));
+            _view.Render(data);
+            Button lastTab = FindComponent<Button>("TabSlot6ButtonImage");
+            _view.Render(data);
+            ExecuteEvents.Execute(
+                lastTab.gameObject,
+                new PointerEventData(null) { button = PointerEventData.InputButton.Left },
+                ExecuteEvents.pointerClickHandler
+            );
+
+            Assert.That(lastTab, Is.SameAs(FindComponent<Button>("TabSlot6ButtonImage")));
+            Assert.That(_view.GetTabIndex(lastTab.GetComponent<RawImage>()), Is.EqualTo(6));
+            Assert.That(selectedTabs, Is.EqualTo(new[] { 6 }));
+        }
+
+        [TestCase(0)]
+        [TestCase(14)]
+        public void Render_TabsExtendPastViewport_ScrollsToLastTab(int lastTabOffsetX)
+        {
+            FinderWindowTabRenderData[] tabs = CreateTabs(10);
+            tabs[^1] = new FinderWindowTabRenderData(
+                _texture,
+                _texture,
+                new Vector2Int(lastTabOffsetX, 0)
+            );
+            _view.Render(
+                CreateRenderData(
+                    FinderMode.Systems,
+                    false,
+                    CreateFrame(false, CreateDialogButtons(2)),
+                    tabs,
+                    Array.Empty<FinderWindowRowRenderData>()
+                )
+            );
+            ScrollRect scroll = FindComponent<ScrollRect>("TabsViewport");
+            RectTransform lastTab = FindRect("TabSlot9ButtonImage");
+            RectInt viewport = UILayout.GetSourceRect(scroll.viewport);
+            Assert.That(scroll.horizontalScrollbar.gameObject.activeInHierarchy, Is.True);
+            Assert.That(
+                UILayout.GetSourceRect(lastTab, _view.transform).xMax,
+                Is.GreaterThan(viewport.xMax)
+            );
+
+            scroll.horizontalScrollbar.value = 1f;
+
+            Assert.That(
+                UILayout.GetSourceRect(lastTab, _view.transform).xMax,
+                Is.EqualTo(viewport.xMax)
+            );
+        }
+
+        [Test]
+        public void Render_TabCountShrinks_HidesUnusedTabsAndRestoresTheLeftEdge()
+        {
+            FinderWindowFrameRenderData frame = CreateFrame(false, CreateDialogButtons(2));
+            _view.Render(
+                CreateRenderData(
+                    FinderMode.Systems,
+                    false,
+                    frame,
+                    CreateTabs(10),
+                    Array.Empty<FinderWindowRowRenderData>()
+                )
+            );
+            ScrollRect scroll = FindComponent<ScrollRect>("TabsViewport");
+            scroll.horizontalScrollbar.value = 1f;
+
+            _view.Render(
+                CreateRenderData(
+                    FinderMode.Systems,
+                    false,
+                    frame,
+                    CreateTabs(2),
+                    Array.Empty<FinderWindowRowRenderData>()
+                )
+            );
+
+            Assert.That(scroll.content.anchoredPosition.x, Is.Zero);
+            Assert.That(scroll.horizontalScrollbar.gameObject.activeSelf, Is.False);
+            Assert.That(FindObject("TabSlot9ButtonImage").activeSelf, Is.False);
         }
 
         [Test]

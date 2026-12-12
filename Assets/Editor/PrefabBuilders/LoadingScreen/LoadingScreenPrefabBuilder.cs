@@ -108,9 +108,11 @@ public static class LoadingScreenPrefabBuilder
             FontStyles.Normal
         );
         failureDetail.color = new Color(0.72f, 0.86f, 0.94f, 1f);
+        failureDetail.richText = false;
+        failureDetail.parseCtrlCharacters = false;
         failureDetail.textWrappingMode = TextWrappingModes.Normal;
         failureDetail.overflowMode = TextOverflowModes.Ellipsis;
-        SetSourceRect(failureDetail.rectTransform, 460, 952, 1000, 92);
+        SetSourceRect(failureDetail.rectTransform, 230, 824, 1460, 106);
         failureDetail.gameObject.SetActive(false);
 
         Button continueButton = CreateContinueButton(backgroundObject.transform);

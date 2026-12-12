@@ -21,6 +21,7 @@ public sealed class LoadingScreenView : MonoBehaviour
         Ready,
         Continuing,
         Failed,
+        RecoveryReady,
         TerminalFailure,
     }
 
@@ -88,6 +89,7 @@ public sealed class LoadingScreenView : MonoBehaviour
     private Transform[] shuttleExhaustPlumes;
     private Vector3[] shuttleExhaustScales;
     private RenderTexture shuttleRenderTexture;
+    private Vector2? loadingStatusPosition;
     private Vector2 flightOffset;
     private Vector2 flightOffsetVelocity;
     private Vector2 flightSteering;
@@ -99,6 +101,15 @@ public sealed class LoadingScreenView : MonoBehaviour
     private bool modelReady;
     private bool presentationVisible;
     private PresentationState presentationState;
+
+    /// <summary>
+    /// Gets whether the presentation can accept the player's acknowledgment.
+    /// </summary>
+    private bool CanContinue =>
+        presentationState
+            is PresentationState.Ready
+                or PresentationState.RecoveryReady
+                or PresentationState.TerminalFailure;
 
     /// <summary>
     /// Raised when the player accepts a fully prepared saved game.
@@ -185,12 +196,7 @@ public sealed class LoadingScreenView : MonoBehaviour
             statusText.text = $"LOADING, PLEASE WAIT{new string('.', dotCount)}";
             statusText.alpha = Mathf.Lerp(0.72f, 1f, (Mathf.Sin(time * 3.2f) + 1f) * 0.5f);
         }
-        if (
-            (
-                presentationState == PresentationState.Ready
-                || presentationState == PresentationState.TerminalFailure
-            ) && IsKeyboardContinuePressed()
-        )
+        if (CanContinue && IsKeyboardContinuePressed())
             RequestContinue();
 
         Vector2 targetInput = GetPointerFlightInput();
@@ -315,6 +321,8 @@ public sealed class LoadingScreenView : MonoBehaviour
     {
         presentationState = PresentationState.Loading;
         statusText.text = _loadingText;
+        if (loadingStatusPosition is Vector2 position)
+            statusText.rectTransform.anchoredPosition = position;
         statusText.alpha = 1f;
         failureDetailText.gameObject.SetActive(false);
         continueLabel.text = "CONTINUE";
@@ -361,12 +369,18 @@ public sealed class LoadingScreenView : MonoBehaviour
     internal void ShowLoadFailure(string details = null)
     {
         presentationState = PresentationState.Failed;
-        statusText.text = "LOAD FAILED\nRETURNING TO MENU...";
-        statusText.alpha = 1f;
-        failureDetailText.text = FormatFailureDetail(details);
-        failureDetailText.gameObject.SetActive(true);
+        ShowFailureText("LOAD FAILED\nRESTORING MAIN MENU...", details);
         continueButton.gameObject.SetActive(false);
-        StopFlightAudio();
+    }
+
+    /// <summary>
+    /// Keeps the load error visible and lets the player reveal the recovered menu.
+    /// </summary>
+    internal void ShowRecoveryReady()
+    {
+        presentationState = PresentationState.RecoveryReady;
+        statusText.text = "LOAD FAILED";
+        ShowContinueButton("RETURN TO MENU");
     }
 
     /// <summary>
@@ -376,18 +390,8 @@ public sealed class LoadingScreenView : MonoBehaviour
     internal void ShowTerminalFailure(string details = null)
     {
         presentationState = PresentationState.TerminalFailure;
-        statusText.text = "APPLICATION RECOVERY FAILED";
-        statusText.alpha = 1f;
-        failureDetailText.text = FormatFailureDetail(details);
-        failureDetailText.gameObject.SetActive(true);
-        continueLabel.text = "QUIT";
-        continueKeyboardHint.text = "PRESS ENTER";
-        continueButton.onClick.RemoveListener(RequestContinue);
-        continueButton.onClick.AddListener(RequestContinue);
-        continueButton.interactable = true;
-        continueButton.gameObject.SetActive(true);
-        SetBlackOpacity(0f);
-        StopFlightAudio();
+        ShowFailureText("APPLICATION RECOVERY FAILED", details);
+        ShowContinueButton("QUIT");
     }
 
     /// <summary>
@@ -409,7 +413,37 @@ public sealed class LoadingScreenView : MonoBehaviour
         statusText.text = string.Empty;
         statusText.alpha = 1f;
         failureDetailText.gameObject.SetActive(false);
-        continueLabel.text = "CONTINUE";
+        ShowContinueButton("CONTINUE");
+    }
+
+    /// <summary>
+    /// Shows the failure title and detail above the action button.
+    /// </summary>
+    /// <param name="title">The failure heading.</param>
+    /// <param name="details">The reason the load failed.</param>
+    private void ShowFailureText(string title, string details)
+    {
+        RectTransform heading = statusText.rectTransform;
+        Vector2 loadingPosition = loadingStatusPosition ??= heading.anchoredPosition;
+        heading.anchoredPosition = new Vector2(
+            loadingPosition.x,
+            failureDetailText.rectTransform.anchoredPosition.y + heading.rect.height
+        );
+        statusText.text = title;
+        statusText.alpha = 1f;
+        failureDetailText.text = FormatFailureDetail(details);
+        failureDetailText.gameObject.SetActive(true);
+        SetBlackOpacity(0f);
+        StopFlightAudio();
+    }
+
+    /// <summary>
+    /// Makes the current presentation action available to mouse and keyboard input.
+    /// </summary>
+    /// <param name="label">The text shown on the action button.</param>
+    private void ShowContinueButton(string label)
+    {
+        continueLabel.text = label;
         continueKeyboardHint.text = "PRESS ENTER";
         continueButton.onClick.RemoveListener(RequestContinue);
         continueButton.onClick.AddListener(RequestContinue);
@@ -423,10 +457,7 @@ public sealed class LoadingScreenView : MonoBehaviour
     /// </summary>
     private void RequestContinue()
     {
-        if (
-            presentationState != PresentationState.Ready
-            && presentationState != PresentationState.TerminalFailure
-        )
+        if (!CanContinue)
             return;
 
         presentationState = PresentationState.Continuing;
@@ -451,16 +482,16 @@ public sealed class LoadingScreenView : MonoBehaviour
     }
 
     /// <summary>
-    /// Produces a bounded single-message explanation suitable for the loading presentation.
+    /// Produces a bounded explanation suitable for the loading presentation.
     /// </summary>
     /// <param name="details">The raw loading error message.</param>
     /// <returns>The normalized user-facing explanation.</returns>
     private static string FormatFailureDetail(string details)
     {
-        const int maximumLength = 240;
+        const int maximumLength = 360;
         string normalized = string.IsNullOrWhiteSpace(details)
-            ? "The saved game could not be loaded."
-            : details.Replace('\r', ' ').Replace('\n', ' ').Trim();
+            ? "The game could not finish loading. See Player.log for details."
+            : details.Trim();
         return normalized.Length <= maximumLength
             ? normalized
             : normalized.Substring(0, maximumLength - 3) + "...";
@@ -718,6 +749,7 @@ public sealed class LoadingScreenView : MonoBehaviour
             !presentationVisible
             || presentationState == PresentationState.Continuing
             || presentationState == PresentationState.Failed
+            || presentationState == PresentationState.RecoveryReady
             || presentationState == PresentationState.TerminalFailure
             || shuttleFlightAudio.clip == null
             || shuttleFlightAudio.isPlaying
