@@ -207,7 +207,7 @@ public sealed class ContentEventCanvasViewport : MonoBehaviour, IScrollHandler
             fitButton.transform.parent
         );
         frame.yMin = Mathf.Max(frame.yMin, footer.max.y);
-        if (compactPaletteButton != null && compactPaletteButton.gameObject.activeInHierarchy)
+        if (compactPaletteButton && compactPaletteButton.gameObject.activeInHierarchy)
         {
             Bounds header = RectTransformUtility.CalculateRelativeRectTransformBounds(
                 Viewport,
