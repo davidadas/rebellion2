@@ -163,17 +163,19 @@ internal static class ContentEditorContentSections
     /// <param name="record">The record being edited.</param>
     /// <param name="mount">The hardpoint being edited.</param>
     /// <param name="data">The current mount settings resolved from XML.</param>
+    /// <param name="bankIndex">The selected bank in authored order.</param>
     /// <returns>The editable settings for the selected hardpoint.</returns>
     internal static IReadOnlyList<ContentPackEditorField> HardpointFields(
         ContentPackEditorRecord record,
         XElement mount,
-        Hardpoint data
+        Hardpoint data,
+        int bankIndex = 0
     )
     {
         XElement banks =
             mount.Element(nameof(Hardpoint.Banks)) ?? new XElement(nameof(Hardpoint.Banks));
         XElement bank =
-            banks.Element("Bank")
+            banks.Elements("Bank").ElementAtOrDefault(bankIndex)
             ?? new XElement("Bank", new XAttribute(nameof(WeaponBank.BankID), "main"));
         XElement projectile =
             bank.Element(nameof(WeaponBank.Projectile))
@@ -237,7 +239,7 @@ internal static class ContentEditorContentSections
             "Damage per shot"
         );
         if (
-            data.Banks?.FirstOrDefault()?.RandomCooldownSeconds
+            data.Banks?.ElementAtOrDefault(bankIndex)?.RandomCooldownSeconds
             is { Min: not null }
                 or { Max: not null }
         )

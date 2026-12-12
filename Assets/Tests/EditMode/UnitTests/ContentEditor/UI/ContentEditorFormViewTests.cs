@@ -160,7 +160,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void Render_ShipGeneral_ExposesEachBanksDamageRangeAndCooldown()
+        public void Render_Hardpoints_ExposesEachBanksDamageRangeAndCooldown()
         {
             ContentPackEditorRecord ship = project
                 .GetCatalogs()
@@ -182,24 +182,34 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
 
             SelectRecord(ship);
-            Canvas.ForceUpdateCanvases();
-            ContentPackEditorField[] fields = view.GetComponentsInChildren<ContentEditorFieldView>()
-                .Select(control => control.Field)
-                .ToArray();
+            RenderSection(ContentEditorContentSections.HardpointsSection);
+            TMP_Dropdown banks = view.GetComponentsInChildren<CollectionEditorView>()[1]
+                .GetComponentInChildren<TMP_Dropdown>();
 
-            foreach (string bankID in new[] { "laser", "ion" })
-                Assert.That(
-                    fields
+            string[] bankIDs = { "laser", "ion" };
+            for (int index = 0; index < bankIDs.Length; index++)
+            {
+                banks.value = index;
+                ContentPackEditorField[] fields =
+                    view.GetComponentsInChildren<ContentEditorFieldView>()
+                        .Select(control => control.Field)
                         .Where(field =>
                             (string)
                                 field
                                     .XmlElement.Ancestors("Bank")
                                     .FirstOrDefault()
-                                    ?.Attribute("BankID") == bankID
+                                    ?.Attribute("BankID") == bankIDs[index]
                         )
-                        .Select(field => field.MemberName),
+                        .ToArray();
+                Assert.That(
+                    fields.Select(field => field.MemberName),
                     Is.SupersetOf(new[] { "WeaponType", "Damage", "Range", "Min", "Max" })
                 );
+                Assert.AreEqual(
+                    (index + 1) * 100,
+                    (int)fields.Single(field => field.MemberName == "Range").XmlElement
+                );
+            }
         }
 
         [TestCase("Officer")]
@@ -3062,7 +3072,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(arcEditor.GetComponentsInChildren<TMP_InputField>(), Has.Length.EqualTo(4));
             Assert.That(
                 view.GetComponentsInChildren<CollectionEditorView>(),
-                Has.Length.EqualTo(2)
+                Has.Length.EqualTo(1)
             );
         }
 

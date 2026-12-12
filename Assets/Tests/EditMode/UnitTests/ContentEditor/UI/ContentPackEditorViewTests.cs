@@ -1027,7 +1027,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             host.SetActive(false);
             ContentPackEditorController controller =
                 host.AddComponent<ContentPackEditorController>();
-            FieldInfo[] fields = new[] { "project", "workspace", "assets" }
+            FieldInfo[] fields = new[] { "project", "workspace", "assets", "view" }
                 .Select(name =>
                     typeof(ContentPackEditorController).GetField(
                         name,
@@ -1040,6 +1040,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 fields[0].SetValue(controller, project);
                 fields[1].SetValue(controller, workspace);
                 fields[2].SetValue(controller, assets);
+                fields[3].SetValue(controller, view);
                 MethodInfo method = typeof(ContentPackEditorController).GetMethod(
                     "DiscardCurrentProject",
                     BindingFlags.Instance | BindingFlags.NonPublic
@@ -1047,7 +1048,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 var discard =
                     (Action<Action, bool>)
                         method.CreateDelegate(typeof(Action<Action, bool>), controller);
-                Assert.Throws<InvalidDataException>(() => discard(() => { }, false));
+                Assert.Throws<ContentPackNotFoundException>(() => discard(() => { }, false));
                 view.GetComponentsInChildren<Button>()
                     .Single(button => button.name == "HardpointsTab")
                     .onClick.Invoke();

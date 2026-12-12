@@ -544,6 +544,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         if (record != selectedRecord)
         {
             selectedHardpoint = null;
+            selectedWeaponBank = 0;
             hardpointViewToRestore = null;
             showOutputArtworkBackground = true;
             showIllustrationBackground = true;
@@ -750,11 +751,21 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         if (
             section == ContentEditorContentSections.HardpointsSection
             && ContentEditorContentSections.GetHardpoint(field) is XElement mount
-            && selectedHardpoint != mount
         )
         {
-            selectedHardpoint = mount;
-            RenderFields(true);
+            int bank =
+                field
+                    .XmlElement.AncestorsAndSelf("Bank")
+                    .FirstOrDefault()
+                    ?.ElementsBeforeSelf("Bank")
+                    .Count()
+                ?? 0;
+            if (selectedHardpoint != mount || selectedWeaponBank != bank)
+            {
+                selectedHardpoint = mount;
+                selectedWeaponBank = bank;
+                RenderFields(true);
+            }
         }
         XElement item = field
             .XmlElement.AncestorsAndSelf()
@@ -6524,6 +6535,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         setupTasks.Clear();
         setupEntries.Clear();
         selectedHardpoint = null;
+        selectedWeaponBank = 0;
     }
 
     /// <summary>

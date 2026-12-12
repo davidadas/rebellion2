@@ -74,6 +74,7 @@ public sealed class ContentEditorShipModelPreview
     private int selectedArc = -1;
     private IReadOnlyList<ShipComponent> components = Array.Empty<ShipComponent>();
     private int selectedHardpoint = -1;
+    private int selectedWeaponBank;
     private int draggedHardpoint = -1;
     private int dragPointer;
     private int? cancelledPointer;
@@ -146,7 +147,10 @@ public sealed class ContentEditorShipModelPreview
 
     private double AuthoredWeaponRange =>
         (uint)selectedHardpoint < (uint)components.Count
-        && (components[selectedHardpoint] as Hardpoint)?.Banks?.FirstOrDefault() is { } weapon
+        && (components[selectedHardpoint] as Hardpoint)?.Banks?.ElementAtOrDefault(
+            selectedWeaponBank
+        )
+            is { } weapon
             ? Math.Max(0, weaponRangeDraft ?? weapon.Range)
             : 0;
 
@@ -679,15 +683,18 @@ public sealed class ContentEditorShipModelPreview
     /// <param name="selected">The active selection index, or minus one.</param>
     /// <param name="select">The action that selects a component.</param>
     /// <param name="move">The action that commits a component move.</param>
+    /// <param name="bankIndex">The weapon bank whose range is displayed.</param>
     internal void ShowComponents(
         IReadOnlyList<ShipComponent> installed,
         int selected,
         Action<int> select,
-        Action<int, ShipPosition> move
+        Action<int, ShipPosition> move,
+        int bankIndex = 0
     )
     {
         if (
             selectedHardpoint != selected
+            || selectedWeaponBank != bankIndex
             || installed.Count != components.Count
             || !installed
                 .Zip(
@@ -705,10 +712,12 @@ public sealed class ContentEditorShipModelPreview
             draggedHardpoint = -1;
             arcDrag = null;
             rangeDrag = null;
+            weaponRangeDraft = null;
             SetHullPlacement(false);
         }
         components = installed;
         selectedHardpoint = selected;
+        selectedWeaponBank = bankIndex;
         selectHardpoint = select;
         moveHardpoint = move;
         UpdateMarkers();
@@ -728,6 +737,7 @@ public sealed class ContentEditorShipModelPreview
         draggedHardpoint = -1;
         arcDrag = null;
         selectedHardpoint = -1;
+        selectedWeaponBank = 0;
         components = Array.Empty<ShipComponent>();
         selectHardpoint = null;
         moveHardpoint = null;

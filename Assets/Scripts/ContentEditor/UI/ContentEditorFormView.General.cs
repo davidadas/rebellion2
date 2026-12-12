@@ -14,12 +14,18 @@ public sealed partial class ContentEditorFormView
     private ContentEditorFiringArc firingArcEditor;
 
     private XElement selectedHardpoint;
+    private int selectedWeaponBank;
     private XElement firingArcMount;
     private bool refreshHardpointPreview;
 
-    internal (int Index, ContentEditorShipModelPreview.ViewState? View) HardpointSelection =>
+    internal (
+        int Index,
+        int BankIndex,
+        ContentEditorShipModelPreview.ViewState? View
+    ) HardpointSelection =>
         (
             selectedRecord?.GetShipHardpoints().ToList().IndexOf(selectedHardpoint) ?? -1,
+            selectedWeaponBank,
             hardpointViewToRestore ?? modelPreview?.CurrentView
         );
 
@@ -100,7 +106,10 @@ public sealed partial class ContentEditorFormView
             selection = 0;
         selectedHardpoint = selection < 0 ? null : mounts[selection].Element;
         Hardpoint selectedMount = selection < 0 ? null : mounts[selection].Component;
-        WeaponBank selectedBank = selectedMount?.Banks?.FirstOrDefault();
+        var banks = selectedMount?.Banks;
+        if (selectedWeaponBank >= (banks?.Count ?? 0))
+            selectedWeaponBank = 0;
+        WeaponBank selectedBank = banks?.ElementAtOrDefault(selectedWeaponBank);
 
         (RectInt modelBounds, Vector2 settingsInset) = MeasureHardpointViewer();
         bool docked = settingsInset != Vector2.zero;
@@ -174,6 +183,7 @@ public sealed partial class ContentEditorFormView
                 return;
             HardpointRemoveRequested?.Invoke(record, mounts[selection].Element);
             selectedHardpoint = null;
+            selectedWeaponBank = 0;
             Refresh();
             PresentationChanged?.Invoke();
         };
@@ -184,9 +194,36 @@ public sealed partial class ContentEditorFormView
             mounts.Select(mount => mount.Component).ToArray(),
             selection,
             SelectPreviewMount,
-            MovePreviewMount
+            MovePreviewMount,
+            selectedWeaponBank
         );
         int pickerBottom = controlsTop + 78;
+        if (banks is { Count: > 1 })
+        {
+            CollectionEditorView bankView = PlaceCollectionEditor(
+                1,
+                pickerBottom,
+                pickerWidth,
+                "Weapon bank",
+                banks
+                    .Select(bank =>
+                        ContentPackEditorField.FormatName(bank.WeaponType.ToString())
+                        + $" ({bank.BankID})"
+                    )
+                    .ToArray(),
+                selectedWeaponBank,
+                left: pickerLeft,
+                compact: true
+            );
+            bankView.Selected += index =>
+            {
+                if (!Commit())
+                    return;
+                selectedWeaponBank = index;
+                Refresh();
+            };
+            pickerBottom += 42;
+        }
         XElement arcMount = selectedHardpoint;
         int top = CompleteInspectorCard(titleTop, pickerBottom);
         if (arcMount != null && selectedBank is { WeaponType: not HardpointWeaponType.None })
@@ -231,7 +268,8 @@ public sealed partial class ContentEditorFormView
                 ContentEditorContentSections.HardpointFields(
                     selectedRecord,
                     selectedHardpoint,
-                    selectedMount
+                    selectedMount,
+                    selectedWeaponBank
                 ),
                 left,
                 y,
@@ -251,6 +289,7 @@ public sealed partial class ContentEditorFormView
         {
             if (record != selectedRecord)
                 return;
+            selectedWeaponBank = 0;
             selectedHardpoint = HardpointAddRequested?.Invoke(
                 record,
                 selectedMount?.FacingDegrees ?? 0,
@@ -264,6 +303,8 @@ public sealed partial class ContentEditorFormView
         {
             if (record != selectedRecord || !Commit())
                 return false;
+            if (selectedHardpoint != mounts[marker].Element)
+                selectedWeaponBank = 0;
             selectedHardpoint = mounts[marker].Element;
             if (refresh)
                 Refresh();
@@ -274,14 +315,15 @@ public sealed partial class ContentEditorFormView
     /// <summary>
     /// Restores the selection from the corresponding mount in the rebuilt document.
     /// </summary>
-    /// <param name="selection">The mount index and preview view to restore.</param>
+    /// <param name="selection">The mount, bank, and preview view to restore.</param>
     internal void RestoreHardpointSelection(
-        (int Index, ContentEditorShipModelPreview.ViewState? View) selection
+        (int Index, int BankIndex, ContentEditorShipModelPreview.ViewState? View) selection
     )
     {
         if (selectedRecord == null)
             return;
         selectedHardpoint = selectedRecord.GetShipHardpoints().ElementAtOrDefault(selection.Index);
+        selectedWeaponBank = selection.BankIndex;
         hardpointViewToRestore = selection.View;
     }
 }

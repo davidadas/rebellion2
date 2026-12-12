@@ -505,8 +505,20 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
     /// <param name="install">Whether to install or remove the component.</param>
     private void ChangeShipEquipment(ContentPackEditorRecord ship, string kind, bool install)
     {
-        Project.ChangeShipEquipment(ship, kind, install);
+        ContentPackEditorRecord edited = Project.ChangeShipEquipment(ship, kind, install);
         view.RenderProject(Project, assets);
+        if (install && kind == nameof(Hardpoint) && edited.Kind == nameof(CapitalShip))
+        {
+            XElement mount = edited.GetShipHardpoints().Last();
+            ContentPackEditorField damage = edited
+                .GetFields()
+                .FirstOrDefault(field =>
+                    field.MemberName == nameof(ProjectileData.Damage)
+                    && ContentEditorContentSections.GetHardpoint(field) == mount
+                );
+            if (damage != null)
+                view.ShowField(damage, null);
+        }
     }
 
     /// <summary>
