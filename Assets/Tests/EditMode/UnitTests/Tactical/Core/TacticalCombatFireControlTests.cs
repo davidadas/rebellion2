@@ -89,28 +89,32 @@ namespace Rebellion.Tests.Tactical
             };
             Hardpoint shortRange = new()
             {
-                GroupID = "forward",
-                Weapon = new()
+                Banks = new()
                 {
-                    WeaponType = HardpointWeaponType.LaserCannon,
-                    Range = 25,
-                    Projectile = new() { Damage = 5 },
+                    new()
+                    {
+                        WeaponType = HardpointWeaponType.LaserCannon,
+                        Range = 25,
+                        Projectile = new() { Damage = 5 },
+                    },
                 },
             };
             Hardpoint longRange = new()
             {
-                GroupID = "forward",
-                Weapon = new()
+                Banks = new()
                 {
-                    WeaponType = HardpointWeaponType.LaserCannon,
-                    Range = 100,
-                    Projectile = new() { Damage = 13 },
+                    new()
+                    {
+                        WeaponType = HardpointWeaponType.LaserCannon,
+                        Range = 100,
+                        Projectile = new() { Damage = 13 },
+                    },
                 },
             };
             if (customArc)
                 longRange.FiringArcs = new() { new FiringArcSector() };
-            ship.GetHardpoints().Add(shortRange);
-            ship.GetHardpoints().Add(longRange);
+            ship.Components.Hardpoints.Add(shortRange);
+            ship.Components.Hardpoints.Add(longRange);
 
             CombatUnit source = TacticalCombatDeployment.CreateUnit(ship, CombatSide.Attacker, 1);
             CombatUnit target = CreateFighter(1000001, new Vector3(0, 0, 50));
@@ -422,7 +426,7 @@ namespace Rebellion.Tests.Tactical
                 CurrentHullStrength = 1000,
                 MaxShieldStrength = shieldLimit,
             };
-            ship.SystemDamage.Weapons = weaponDamage;
+            TacticalTestData.DamageComponents(ship, TacticalShipSystem.Weapons, weaponDamage);
             ship.SetPrimaryWeapon(
                 HardpointWeaponType.LaserCannon,
                 new[] { lasers, lasers, lasers, lasers, 100 }

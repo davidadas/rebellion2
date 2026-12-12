@@ -118,7 +118,7 @@ namespace Rebellion.Multiplayer
         }
 
         /// <summary>
-        /// Visits a value through the same scalar, point, dictionary, collection, and persistable boundaries as XML.
+        /// Visits a value through the same scalar, point, vector, dictionary, collection, and persistable boundaries as XML.
         /// </summary>
         /// <param name="value">The current persisted value.</param>
         /// <param name="hash">The current local accumulator.</param>
@@ -162,9 +162,9 @@ namespace Rebellion.Multiplayer
             }
             else if (value is Vector3 vector)
             {
-                hash.Add(unchecked((ulong)BitConverter.SingleToInt32Bits(vector.X)));
-                hash.Add(unchecked((ulong)BitConverter.SingleToInt32Bits(vector.Y)));
-                hash.Add(unchecked((ulong)BitConverter.SingleToInt32Bits(vector.Z)));
+                hash.AddSingle(vector.X);
+                hash.AddSingle(vector.Y);
+                hash.AddSingle(vector.Z);
             }
             else if (value is IDictionary dictionary)
             {
@@ -373,7 +373,7 @@ namespace Rebellion.Multiplayer
                     hash.Add(Convert.ToUInt64(value));
                     break;
                 case TypeCode.Single:
-                    hash.Add(unchecked((ulong)BitConverter.SingleToInt32Bits((float)value)));
+                    hash.AddSingle((float)value);
                     break;
                 case TypeCode.Double:
                     hash.Add(unchecked((ulong)BitConverter.DoubleToInt64Bits((double)value)));
@@ -549,6 +549,13 @@ namespace Rebellion.Multiplayer
                     Second ^= value + 0x9E3779B97F4A7C15UL + (Second << 6) + (Second >> 2);
                 }
             }
+
+            /// <summary>
+            /// Mixes the exact bits of a persisted single-precision value.
+            /// </summary>
+            /// <param name="value">The persisted value.</param>
+            public void AddSingle(float value) =>
+                Add(unchecked((ulong)BitConverter.SingleToInt32Bits(value)));
 
             /// <summary>
             /// Mixes an exact persisted string through its directly computed digest.

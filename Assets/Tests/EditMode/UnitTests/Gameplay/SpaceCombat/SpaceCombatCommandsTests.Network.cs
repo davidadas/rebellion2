@@ -147,7 +147,7 @@ namespace Rebellion.Tests.Gameplay
             TacticalCombatDamage.ApplyComponentEvent(combatant, TacticalShipSystem.Engines, false);
             SpaceCombatResult outcome = FinishNetworkBattle(game, battle);
             Assert.AreEqual(1000, attacker.CurrentHullStrength);
-            Assert.Zero(attacker.SystemDamage.Engines);
+            Assert.Zero(TacticalTestData.ComponentDamage(attacker, TacticalShipSystem.Engines));
 
             Assert.IsTrue(
                 commands.TryCompleteNetworkTacticalCombat(
@@ -167,8 +167,10 @@ namespace Rebellion.Tests.Gameplay
                 damage.HullAfter
             );
             Assert.AreEqual(damage.HullAfter, attacker.CurrentHullStrength);
-            Assert.AreEqual(1, attacker.SystemDamage.Engines);
-            Assert.AreNotSame(damage.SystemDamage, attacker.SystemDamage);
+            Assert.AreEqual(
+                1,
+                TacticalTestData.ComponentDamage(attacker, TacticalShipSystem.Engines)
+            );
             Assert.IsFalse(commands.HasPendingDecision);
             Assert.IsNull(commands.ActiveTacticalCombat);
             Assert.IsNull(commands.ActiveTacticalBattleID);
@@ -220,7 +222,7 @@ namespace Rebellion.Tests.Gameplay
                     outcome.ShipDamage[0].HullAfter = int.MaxValue;
                     break;
                 case "components":
-                    outcome.ShipDamage[0].SystemDamage.Engines = 5;
+                    outcome.ShipDamage[0].ComponentDamage[0].CurrentHealth = -1;
                     break;
                 case "squadron":
                     outcome.FighterLosses[0].SquadsAfter = int.MaxValue;

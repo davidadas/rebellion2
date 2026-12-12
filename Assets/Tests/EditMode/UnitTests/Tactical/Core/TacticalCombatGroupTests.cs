@@ -321,16 +321,18 @@ namespace Rebellion.Tests.Tactical
             CapitalShip ship = new() { InstanceID = "rear-weapon", MaxHullStrength = 1000 };
             Hardpoint hardpoint = new()
             {
-                GroupID = independentlyFired ? null : "forward",
                 FiringArcs = new()
                 {
                     new() { StartDegrees = 135, SweepDegrees = 90 },
                 },
-                Weapon = new()
+                Banks = new()
                 {
-                    WeaponType = HardpointWeaponType.Turbolaser,
-                    Range = 100,
-                    Projectile = new() { Damage = 100 },
+                    new()
+                    {
+                        WeaponType = HardpointWeaponType.Turbolaser,
+                        Range = 100,
+                        Projectile = new() { Damage = 100 },
+                    },
                 },
             };
             if (blockedCenter)
@@ -342,7 +344,7 @@ namespace Rebellion.Tests.Tactical
                         Mode = FiringArcMode.Blocked,
                     }
                 );
-            ship.GetHardpoints().Add(hardpoint);
+            ship.Components.Hardpoints.Add(hardpoint);
             CombatUnit member = TacticalCombatDeployment.CreateUnit(ship, CombatSide.Attacker, 1);
             member.Position = Vector3.Zero;
             member.Heading = Vector3.UnitZ;

@@ -48,6 +48,7 @@ namespace Rebellion.Tactical
                         Strength = shot.Strength,
                         FiringArc = shot.Arc,
                         HardpointIndex = shot.HardpointIndex,
+                        BankID = shot.BankID,
                     }
                 );
             DestructionEffectRequested += unit =>
@@ -453,15 +454,17 @@ namespace Rebellion.Tactical
                 CarrierID = unit.CarrierID,
                 Hull = unit.Hull,
                 Shields = unit.Shields,
-                DirectionalShieldCharge = unit.CaptureDirectionalShieldCharge(),
                 ShieldLimit = unit.MaximumShields,
                 AttackDelay = unit.AttackDelay,
                 MovementDelay = unit.MovementDelay,
-                ComponentDamage = Enumerable
-                    .Range(0, 5)
-                    .Select(index => unit.GetDamage((TacticalShipSystem)index))
+                ComponentDamage = GetSnapshotComponents(unit)
+                    .Where(part => part.NeedsRepair && !string.IsNullOrEmpty(part.ComponentID))
+                    .Select(part => new ComponentDamageResult
+                    {
+                        ComponentID = part.ComponentID,
+                        CurrentHealth = part.CurrentHealth.Value,
+                    })
                     .ToArray(),
-                HyperdriveDamage = unit.CaptureDriveDamage(),
                 Charge = Enumerable
                     .Range(0, unit.BatteryCount)
                     .Select(unit.GetBatteryCharge)
@@ -535,6 +538,7 @@ namespace Rebellion.Tactical
                     SourceID = mount.HasValue ? shot.Source.InstanceID : null,
                     FiringArc = mount.HasValue ? shot.Arc : null,
                     HardpointIndex = mount,
+                    BankID = shot.BankID,
                 }
             );
 
@@ -556,6 +560,7 @@ namespace Rebellion.Tactical
                     SourceID = shot.Source.InstanceID,
                     FiringArc = shot.Arc,
                     HardpointIndex = mount,
+                    BankID = shot.BankID,
                     Impact = impact,
                 }
             );

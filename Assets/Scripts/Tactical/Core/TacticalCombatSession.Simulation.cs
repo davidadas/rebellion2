@@ -65,13 +65,7 @@ namespace Rebellion.Tactical
                 shot.FiringDelay
             );
             QueueCommand(
-                new Command(
-                    CommandKind.Hit,
-                    shot.Source,
-                    shot.Target,
-                    shot,
-                    position: shot.Target.HasDirectionalShields ? shot.Source.Position : default
-                ),
+                new Command(CommandKind.Hit, shot.Source, shot.Target, shot),
                 shot.ImpactDelay
             );
         }
@@ -87,39 +81,44 @@ namespace Rebellion.Tactical
                 ShotFired?.Invoke(shot);
                 return;
             }
-
-            double total = shot.Source.GetBatteryWeaponStrength(arc, shot.Weapon);
-            if (shot.BatteryMountIndices != null)
+            if (shot.HardpointIndex.HasValue)
             {
-                total = 0;
-                foreach (int index in shot.BatteryMountIndices)
-                    total += shot.GetParticipatingWeapon(index)?.VolleyDamage ?? 0;
-            }
-            if (!(total > 0))
-            {
-                ShotFired?.Invoke(shot);
+                WeaponBank bank = shot.MountedWeapon;
+                ShotFired?.Invoke(
+                    new TacticalCombatShot(
+                        shot.Source,
+                        shot.Target,
+                        shot.Weapon,
+                        shot.Strength / (bank?.VolleyShots ?? 1),
+                        arc,
+                        shot.HardpointIndex,
+                        shot.BankID
+                    )
+                );
                 return;
             }
 
             IReadOnlyList<Hardpoint> hardpoints = shot.BatteryHardpoints;
             for (int index = 0; index < hardpoints.Count; index++)
             {
-                WeaponData weapon = shot.GetParticipatingWeapon(index);
+                WeaponBank weapon = shot.GetParticipatingWeapon(index);
                 if (weapon == null)
                     continue;
 
-                float strength = (float)(shot.Strength * (weapon.Projectile.Damage / total));
                 ShotFired?.Invoke(
                     new TacticalCombatShot(
                         shot.Source,
                         shot.Target,
                         shot.Weapon,
-                        strength,
+                        shot.Strength,
                         arc,
-                        index
+                        index,
+                        weapon.BankID
                     )
                 );
+                return;
             }
+            ShotFired?.Invoke(shot);
         }
 
         /// <summary>
@@ -705,12 +704,6 @@ namespace Rebellion.Tactical
                                 else
                                     Audio.EnqueueWeaponSounds(command.Shot, surface);
                             },
-                            target.HasDirectionalShields
-                                ? TacticalCombatGeometry.GetWeaponArc(
-                                    target.Heading,
-                                    command.Position - target.Position
-                                )
-                                : TacticalWeaponArc.Forward,
                             useAuthoredDamage: command.Shot.IsTimedFire,
                             shot: command.Shot
                         );

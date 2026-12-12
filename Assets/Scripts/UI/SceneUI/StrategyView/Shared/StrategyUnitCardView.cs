@@ -56,6 +56,7 @@ public sealed class StrategyUnitCardView : MonoBehaviour, IStrategyStatusDoubleC
     private RectInt entityFrameRect;
     private bool layoutCaptured;
     private UIPointerGestureRelay pointerGestures;
+    private Dictionary<RectTransform, Vector2> artworkPositions;
     private Color32[] statsOverlayPixels;
     private Texture2D statsOverlayTexture;
 
@@ -192,6 +193,18 @@ public sealed class StrategyUnitCardView : MonoBehaviour, IStrategyStatusDoubleC
         SetOptionalImageTexture(personnelBadgeImage, data.PersonnelBadgeTexture);
         RenderName(data);
         gameObject.SetActive(true);
+    }
+
+    /// <summary>
+    /// Positions the card background and selection frame while keeping its other layers in place.
+    /// </summary>
+    /// <param name="background">The optional background displacement.</param>
+    /// <param name="selection">The optional selection-frame displacement.</param>
+    internal void ApplyArtworkOffsets(SourcePointLayout background, SourcePointLayout selection)
+    {
+        artworkPositions ??= new Dictionary<RectTransform, Vector2>();
+        UILayout.ApplyImageOffset(backgroundImage, background, artworkPositions);
+        UILayout.ApplyImageOffset(selectionImage, selection, artworkPositions);
     }
 
     /// <summary>

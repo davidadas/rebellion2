@@ -123,31 +123,33 @@ namespace Rebellion.Tactical
             foreach (CombatUnit unit in _units)
             {
                 if (HasDeparted(unit))
+                {
+                    result.WithdrawnUnits.Add(unit.Unit);
                     result.WithdrawnUnitInstanceIDs.Add(unit.InstanceID);
+                }
+
                 if (unit.Unit is CapitalShip ship)
                 {
                     ComponentDamageResult[] components = ship.GetInstalledComponents()
-                        .Where(component =>
-                            component.Health > 0 || component.CurrentHealth.HasValue
-                        )
-                        .Select(component => new ComponentDamageResult
+                        .Where(part => part.Health > 0 || part.CurrentHealth.HasValue)
+                        .Select(part => new ComponentDamageResult
                         {
-                            ComponentID = component.ComponentID,
-                            CurrentHealth = component.CurrentHealth ?? component.Health,
+                            ComponentID = part.ComponentID,
+                            CurrentHealth = part.CurrentHealth ?? part.Health,
                         })
                         .ToArray();
                     result.ShipDamage.Add(
                         new ShipDamageResult
                         {
+                            Ship = ship,
                             ShipInstanceID = unit.InstanceID,
                             HullBefore = (int)unit.InitialHull,
                             HullAfter = GetCapitalResultHull(unit),
-                            SystemDamage = unit.CaptureDamage(),
                             ComponentDamage = components.Length == 0 ? null : components,
                         }
                     );
                 }
-                else
+                else if (unit.Unit is Starfighter fighter)
                 {
                     CombatUnit carrier = unit.Status
                         is CombatUnitStatus.Docked
@@ -157,6 +159,7 @@ namespace Rebellion.Tactical
                     result.FighterLosses.Add(
                         new FighterLossResult
                         {
+                            Fighter = fighter,
                             FighterInstanceID = unit.InstanceID,
                             SquadsBefore = unit.InitialSquadronSize,
                             SquadsAfter = GetFighterResultCount(unit),
@@ -165,9 +168,11 @@ namespace Rebellion.Tactical
                     result.FighterRecovery.Add(
                         new FighterRecoveryResult
                         {
+                            Fighter = fighter,
                             FighterInstanceID = unit.InstanceID,
+                            Carrier = carrier?.Unit as CapitalShip,
                             CarrierInstanceID =
-                                carrier?.IsFighter == false ? carrier.InstanceID : null,
+                                carrier?.Unit is CapitalShip ? carrier.InstanceID : null,
                         }
                     );
                 }

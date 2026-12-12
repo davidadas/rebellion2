@@ -187,12 +187,12 @@ internal static class ContentPackEditorFieldSchema
         {
             if (element.Name.LocalName.StartsWith("ArrayOf", StringComparison.Ordinal))
                 return parentType;
-            if (itemType.IsInterface || itemType.IsAbstract)
-                return SerializationMetadata
-                        .GetTypes(element.Name.LocalName)
-                        .SingleOrDefault(type => itemType.IsAssignableFrom(type))
-                    ?? itemType;
-            return itemType;
+            return itemType.IsAbstract || itemType.IsInterface
+                ? SerializationMetadata
+                    .GetTypes(element.Name.LocalName)
+                    .SingleOrDefault(itemType.IsAssignableFrom)
+                    ?? itemType
+                : itemType;
         }
         Type memberType = SerializationMetadata.GetElementType(parentType, element.Name.LocalName);
         if (memberType != null)

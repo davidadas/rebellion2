@@ -36,7 +36,7 @@ namespace Rebellion.Tests.Tactical
                     MultiplayerTacticalSnapshotCodec.EncodeEffects(new[] { fire })
                 )
             );
-            WeaponData weapon = replica
+            WeaponBank weapon = replica
                 .GetUnit("empire")
                 .GetHardpointsFacing(TacticalWeaponArc.Forward)[0]
                 .Weapon;

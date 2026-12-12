@@ -10,6 +10,9 @@ using UnityEngine.UI;
 /// </summary>
 public sealed class ContentEditorXmlView : MonoBehaviour
 {
+    internal const float DraftFooterHeight = 50;
+    internal const float XmlDiscardWidth = 172;
+
     [SerializeField]
     private TMP_InputField input;
 
@@ -22,17 +25,22 @@ public sealed class ContentEditorXmlView : MonoBehaviour
     [SerializeField]
     private Button discardButton;
 
+    [SerializeField]
+    private TextMeshProUGUI eventDraftStatus;
+
     private IReadOnlyList<ContentEditorXmlScope> scopes = Array.Empty<ContentEditorXmlScope>();
     private bool bound;
+    private Func<bool> eventDraftChanged;
     private float headerOffset = 136;
     public event Action ApplyRequested;
     public event Action DiscardRequested;
     public event Action<int> ScopeRequested;
+    internal event Action DraftChanged;
     public int ScopeIndex { get; private set; }
     public int ScopeCount => scopes.Count;
     public ContentEditorXmlScope Scope => scopes.ElementAtOrDefault(ScopeIndex);
     public string Text => input.text;
-    public bool HasDraft => gameObject.activeSelf && input.text != (Scope?.Text ?? string.Empty);
+    public bool HasDraft => gameObject.activeSelf && DraftDiffers(input.text);
     public bool HasOpenChoice => scopeDropdown.IsExpanded;
     public TextInputHistory PendingTextHistory =>
         HasDraft ? input.GetComponent<TextInputHistory>() : null;
@@ -59,7 +67,13 @@ public sealed class ContentEditorXmlView : MonoBehaviour
     {
         if (bound)
             return;
-        if (input == null || scopeDropdown == null || applyButton == null || discardButton == null)
+        if (
+            input == null
+            || scopeDropdown == null
+            || applyButton == null
+            || discardButton == null
+            || eventDraftStatus == null
+        )
             throw new MissingReferenceException(name + " has incomplete XML editor references.");
         bound = true;
         applyButton.onClick.AddListener(RequestApply);
@@ -98,6 +112,7 @@ public sealed class ContentEditorXmlView : MonoBehaviour
     internal void BindScopes(IReadOnlyList<ContentEditorXmlScope> blocks)
     {
         BindControls();
+        eventDraftChanged = null;
         scopes = blocks;
         ScopeIndex = 0;
         scopeDropdown.ClearOptions();
@@ -110,18 +125,17 @@ public sealed class ContentEditorXmlView : MonoBehaviour
     /// <summary>
     /// Shows the draft with a toolbar only when several blocks are available.
     /// </summary>
-    /// <param name="eventConfiguration">Whether XML is the object's primary editor.</param>
-    public void Show(bool eventConfiguration = false)
+    public void Show()
     {
-        scopeDropdown.gameObject.SetActive(!eventConfiguration && scopes.Count > 1);
+        eventDraftChanged = null;
+        scopeDropdown.gameObject.SetActive(scopes.Count > 1);
         ((RectTransform)input.transform).offsetMax = new Vector2(
             0,
-            eventConfiguration ? -88 : -(headerOffset + (scopes.Count > 1 ? 42 : 0))
+            -(headerOffset + (scopes.Count > 1 ? 42 : 0))
         );
         input.gameObject.SetActive(true);
-        applyButton.gameObject.SetActive(true);
-        discardButton.gameObject.SetActive(true);
         gameObject.SetActive(true);
+        ShowDraftCommands(eventDraft: false);
         ResetDraft();
     }
 
@@ -148,9 +162,84 @@ public sealed class ContentEditorXmlView : MonoBehaviour
     /// <param name="text">The current XML draft.</param>
     private void HandleDraftChanged(string text)
     {
-        bool changed = text != (Scope?.Text ?? string.Empty);
+        UpdateDraftCommands(text);
+        DraftChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// Refreshes draft commands without publishing a change to the editor surface.
+    /// </summary>
+    /// <param name="text">The current draft text.</param>
+    private void UpdateDraftCommands(string text)
+    {
+        bool changed = DraftDiffers(text);
         applyButton.interactable = changed;
         discardButton.interactable = changed;
+        eventDraftStatus.text = changed ? "Unapplied changes" : string.Empty;
+    }
+
+    /// <summary>
+    /// Checks for changes to the authored XML or to the loose blocks in the same draft.
+    /// </summary>
+    /// <param name="text">The proposed XML.</param>
+    /// <returns>Whether an edit remains unapplied.</returns>
+    private bool DraftDiffers(string text) =>
+        text != (Scope?.Text ?? string.Empty) || eventDraftChanged?.Invoke() == true;
+
+    /// <summary>
+    /// Replaces the draft text from an external authoring surface, routing through the normal
+    /// change path so apply and discard stay in sync.
+    /// </summary>
+    /// <param name="text">The new XML draft text.</param>
+    /// <param name="undoEdit">Restores local canvas state when undoing this replacement.</param>
+    /// <param name="redoEdit">Restores local canvas state when redoing this replacement.</param>
+    internal void SetDraftText(string text, Action undoEdit = null, Action redoEdit = null) =>
+        input.GetComponent<TextInputHistory>().Replace(text, undoEdit, redoEdit);
+
+    /// <summary>
+    /// Shows draft commands for the event and optionally opens its source without resetting edits.
+    /// </summary>
+    /// <param name="showSource">Whether to show the editable event source.</param>
+    /// <param name="hasLayoutChanges">Whether the event has pending loose block changes.</param>
+    internal void ShowEventDraft(bool showSource, Func<bool> hasLayoutChanges)
+    {
+        eventDraftChanged = hasLayoutChanges;
+        scopeDropdown.gameObject.SetActive(false);
+        ((RectTransform)input.transform).offsetMax = new Vector2(0, -headerOffset);
+        input.gameObject.SetActive(showSource);
+        gameObject.SetActive(true);
+        ShowDraftCommands(eventDraft: true);
+        UpdateDraftCommands(input.text);
+    }
+
+    /// <summary>
+    /// Labels and displays the shared draft actions for the current editing surface.
+    /// </summary>
+    /// <param name="eventDraft">Whether the actions apply to the whole event.</param>
+    private void ShowDraftCommands(bool eventDraft)
+    {
+        applyButton.gameObject.SetActive(true);
+        discardButton.gameObject.SetActive(true);
+        applyButton.GetComponentInChildren<TMP_Text>(true).text = eventDraft
+            ? "Apply event"
+            : "Apply XML";
+        discardButton.GetComponentInChildren<TMP_Text>(true).text = eventDraft
+            ? "Discard"
+            : "Discard XML edits";
+        ((RectTransform)discardButton.transform).SetSizeWithCurrentAnchors(
+            RectTransform.Axis.Horizontal,
+            eventDraft ? 84 : XmlDiscardWidth
+        );
+        eventDraftStatus.gameObject.SetActive(eventDraft);
+    }
+
+    /// <summary>
+    /// Reverts local canvas transfers along with the confirmed XML draft discard.
+    /// </summary>
+    internal void DiscardChanges()
+    {
+        input.GetComponent<TextInputHistory>().RevertCompanionEdits();
+        ResetDraft();
     }
 
     /// <summary>
@@ -163,6 +252,7 @@ public sealed class ContentEditorXmlView : MonoBehaviour
     /// </summary>
     public void Clear()
     {
+        eventDraftChanged = null;
         scopes = Array.Empty<ContentEditorXmlScope>();
         ScopeIndex = 0;
         scopeDropdown.ClearOptions();

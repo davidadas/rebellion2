@@ -683,7 +683,10 @@ internal sealed class StrategyStatusInfoBuilder
             )
         );
         info.Rows.Add(
-            new StrategyStatusRow("Tractor Beam Power:", capitalShip.TractorPower.ToString())
+            new StrategyStatusRow(
+                "Tractor Beam Power:",
+                capitalShip.Components.GetTractorPower().ToString()
+            )
         );
         info.Rows.Add(
             new StrategyStatusRow("Sub-Light Engine Rating:", capitalShip.SublightSpeed.ToString())

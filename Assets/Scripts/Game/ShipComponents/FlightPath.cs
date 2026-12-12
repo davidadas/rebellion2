@@ -4,7 +4,7 @@ using Rebellion.Util.Serialization;
 namespace Rebellion.Game.ShipComponents
 {
     /// <summary>
-    /// A named route expressed in ship-local coordinates.
+    /// A route in ship-local coordinates. Its name identifies it within its owning collection.
     /// </summary>
     [PersistableObject]
     public sealed class FlightPath
@@ -49,35 +49,12 @@ namespace Rebellion.Game.ShipComponents
     }
 
     /// <summary>
-    /// Selects a route by its name in the ship's flight paths.
-    /// </summary>
-    [PersistableObject]
-    public sealed class FlightPathReference
-    {
-        [PersistableAttribute]
-        public string PathName { get; set; }
-
-        [PersistableAttribute]
-        public bool? Reverse { get; set; }
-
-        /// <summary>
-        /// Copies the route reference.
-        /// </summary>
-        /// <returns>The independent copy.</returns>
-        internal FlightPathReference CreateCopy() => (FlightPathReference)MemberwiseClone();
-    }
-
-    /// <summary>
-    /// A hull-mounted port or a port housed within a fighter bay.
+    /// A docking point built into the ship's hull.
     /// </summary>
     [PersistableObject]
     public sealed class DockingPort : ShipComponent
     {
-        [PersistableCollectionItem(Name = "Slot")]
-        public List<DockingSlot> Slots { get; set; }
-
-        [PersistableCollectionItem(Name = "ApproachPath")]
-        public List<FlightPathReference> ApproachPaths { get; set; }
+        public List<FlightPath> ApproachPaths { get; set; }
 
         /// <summary>
         /// Copies the docking port and its routes.
@@ -87,27 +64,10 @@ namespace Rebellion.Game.ShipComponents
         {
             var copy = new DockingPort
             {
-                Slots = Slots?.ConvertAll(slot => slot.CreateCopy()),
                 ApproachPaths = ApproachPaths?.ConvertAll(path => path.CreateCopy()),
             };
             CopyComponentStateTo(copy);
             return copy;
         }
-    }
-
-    /// <summary>
-    /// The model node holding the docking slot's position and orientation.
-    /// </summary>
-    [PersistableObject]
-    public sealed class DockingSlot
-    {
-        [PersistableAttribute]
-        public string ModelNodePath { get; set; }
-
-        /// <summary>
-        /// Copies the docking slot.
-        /// </summary>
-        /// <returns>The independent copy.</returns>
-        internal DockingSlot CreateCopy() => (DockingSlot)MemberwiseClone();
     }
 }

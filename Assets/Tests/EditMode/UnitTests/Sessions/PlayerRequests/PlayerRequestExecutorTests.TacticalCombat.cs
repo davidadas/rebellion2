@@ -358,7 +358,7 @@ namespace Rebellion.Tests.PlayerRequests
             host.SublightSpeed = 4;
             host.WeaponRecharge = 1;
             host.ShieldRechargeRate = 5;
-            host.SystemDamage.Weapons = 1;
+            TacticalTestData.DamageComponents(host, TacticalShipSystem.Weapons, 1);
             host.SetPrimaryWeapon(HardpointWeaponType.Turbolaser, new[] { 100000, 0, 0, 0, 100 });
             guest.TypeID = "ALCS008";
             guest.MaxHullStrength = guest.CurrentHullStrength = 10;

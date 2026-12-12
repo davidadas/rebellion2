@@ -36,7 +36,6 @@ namespace Rebellion.Tests.Game.Results
                         ShipInstanceID = capital.InstanceID,
                         HullBefore = 90,
                         HullAfter = 57,
-                        SystemDamage = new() { Engines = 4 },
                         ComponentDamage = new[]
                         {
                             new ComponentDamageResult
@@ -95,7 +94,6 @@ namespace Rebellion.Tests.Game.Results
             Assert.AreEqual("capital", damage.ShipInstanceID);
             Assert.AreEqual(90, damage.HullBefore);
             Assert.AreEqual(57, damage.HullAfter);
-            Assert.AreEqual(4, damage.SystemDamage.Engines);
             Assert.AreEqual("turret-instance", damage.ComponentDamage.Single().ComponentID);
             Assert.AreEqual(0.25, damage.ComponentDamage.Single().CurrentHealth);
             Assert.AreEqual("fighter", restored.FighterLosses.Single().FighterInstanceID);

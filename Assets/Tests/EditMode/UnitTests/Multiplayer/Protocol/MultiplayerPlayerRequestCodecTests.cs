@@ -117,7 +117,14 @@ namespace Rebellion.Tests.Multiplayer
                         {
                             ShipInstanceID = "ship",
                             HullAfter = 37,
-                            SystemDamage = new CapitalShipSystemDamage { Engines = 2 },
+                            ComponentDamage = new[]
+                            {
+                                new ComponentDamageResult
+                                {
+                                    ComponentID = "engine",
+                                    CurrentHealth = 50,
+                                },
+                            },
                         },
                     },
                     FighterLosses = new()
@@ -140,7 +147,7 @@ namespace Rebellion.Tests.Multiplayer
 
             Assert.AreEqual(request.BattleID, restored.BattleID);
             Assert.AreEqual(37, restored.Result.ShipDamage[0].HullAfter);
-            Assert.AreEqual(2, restored.Result.ShipDamage[0].SystemDamage.Engines);
+            Assert.AreEqual(50, restored.Result.ShipDamage[0].ComponentDamage[0].CurrentHealth);
             CollectionAssert.AreEqual(new[] { "ship" }, restored.Result.WithdrawnUnitInstanceIDs);
             Assert.AreEqual(5, restored.Result.FighterLosses[0].SquadsAfter);
             Assert.AreEqual("ship", restored.Result.FighterRecovery[0].CarrierInstanceID);

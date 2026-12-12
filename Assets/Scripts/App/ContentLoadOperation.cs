@@ -108,11 +108,13 @@ internal sealed class ContentLoadOperation
     /// <param name="packID">The installed pack to select.</param>
     /// <param name="disabledModIDs">The complete pending disabled-mod preference list.</param>
     /// <param name="preferredModOrder">The staged load order for the selected pack.</param>
+    /// <param name="packVersion">The selected pack release, or null for the remembered release.</param>
     /// <returns>A task that completes when replacement content is ready for reconstruction.</returns>
     internal async Task PrepareContentReloadAsync(
         string packID,
         IEnumerable<string> disabledModIDs,
-        IReadOnlyList<string> preferredModOrder = null
+        IReadOnlyList<string> preferredModOrder = null,
+        string packVersion = null
     )
     {
         if (string.IsNullOrWhiteSpace(packID))
@@ -121,21 +123,22 @@ internal sealed class ContentLoadOperation
         BeginPreparation();
         _isContentReload = true;
         _rememberModOrder = true;
+        packVersion ??= _previousSettings.GetPackVersion(packID);
         string[] disabled = (disabledModIDs ?? Array.Empty<string>()).ToArray();
         string[] order = (
-            preferredModOrder ?? _previousSettings.GetModLoadOrder(packID)
+            preferredModOrder ?? _previousSettings.GetModLoadOrder(packID, packVersion)
         )?.ToArray();
         ContentPack candidate = await Task.Run(() =>
             {
-                ContentPackDefinition definition = ContentPackLoader
-                    .DiscoverPacks(_previousPack.ContentRootPath)
-                    .FirstOrDefault(pack =>
-                        string.Equals(pack.ID, packID, StringComparison.Ordinal)
-                    );
-                if (definition == null)
+                if (
+                    string.IsNullOrEmpty(packVersion)
+                    && !ContentPackLoader
+                        .DiscoverPackReleases(_previousPack.ContentRootPath)
+                        .Any(pack => string.Equals(pack.ID, packID, StringComparison.Ordinal))
+                )
                     throw new InvalidOperationException($"Game pack '{packID}' is not installed.");
 
-                return OpenValidatedPack(packID, disabled, order);
+                return OpenValidatedPack(packID, disabled, order, packVersion);
             })
             .ConfigureAwait(false);
         AcceptPreparation(candidate, disabled);
@@ -158,7 +161,7 @@ internal sealed class ContentLoadOperation
         _saveFileName = fileName;
         SaveContentSelection selection = await Task.Run(() =>
             {
-                GameMetadata metadata = saves.GetSaveMetadata(fileName);
+                GameMetadata metadata = saves.GetSaveMetadataForLoad(fileName);
                 if (_previousPack.MatchesContentIdentity(metadata))
                     return null;
 
@@ -278,8 +281,11 @@ internal sealed class ContentLoadOperation
             if (_candidate != null && _disabledModIDs != null)
             {
                 UserContentSettings content = settings.Settings.Content;
-                content.ActivePackID = _candidate.Definition.ID;
-                content.ActiveScenarioID = _candidate.Scenario.ID;
+                content.SetActivePack(
+                    _candidate.Definition.ID,
+                    _candidate.Definition.Version,
+                    _candidate.Scenario.ID
+                );
                 content.DisabledModIDs = _disabledModIDs
                     .Where(id => !string.IsNullOrWhiteSpace(id))
                     .Distinct(StringComparer.Ordinal)
@@ -289,7 +295,8 @@ internal sealed class ContentLoadOperation
                     content.SetModLoadOrder(
                         _candidate.Definition.ID,
                         _candidate.FileResolver.Mods.Select(mod => mod.ID),
-                        _candidate.FileResolver.Mods.Select(mod => mod.Version)
+                        _candidate.FileResolver.Mods.Select(mod => mod.Version),
+                        _candidate.Definition.Version
                     );
                 try
                 {
@@ -352,15 +359,36 @@ internal sealed class ContentLoadOperation
     /// <param name="packID">The required installed pack.</param>
     /// <param name="disabledModIDs">The mods excluded from this selection.</param>
     /// <param name="order">The requested priority of mod IDs.</param>
+    /// <param name="packVersion">The exact pack release, if specified.</param>
     /// <returns>The verified pack.</returns>
-    private ContentPack OpenValidatedPack(string packID, string[] disabledModIDs, string[] order)
+    private ContentPack OpenValidatedPack(
+        string packID,
+        string[] disabledModIDs,
+        string[] order,
+        string packVersion
+    )
     {
-        ContentPack pack = ContentPackLoader.OpenDefaultScenario(
+        ContentFileResolver selection = ContentPackLoader.DiscoverModResolver(
             _previousPack.ContentRootPath,
             packID,
             disabledModIDs,
             order,
-            requireValidSelection: true
+            packVersion: packVersion,
+            preferredModVersions: _previousSettings.GetModVersions(packID, packVersion, order)
+        );
+        ContentModIssue blocked = selection.ModIssues.FirstOrDefault(issue =>
+            issue.BlocksSelection
+        );
+        if (blocked != null)
+            throw new InvalidOperationException(blocked.DisplayName + ": " + blocked.Message);
+        ContentPack pack = ContentPackLoader.OpenDefaultScenario(
+            _previousPack.ContentRootPath,
+            packID,
+            disabledModIDs,
+            selection.Mods.Select(mod => mod.ID).ToArray(),
+            requireValidSelection: true,
+            appliedModVersions: selection.Mods.Select(mod => mod.Version).ToArray(),
+            packVersion: packVersion
         );
         ValidateApplicationPreloads(pack);
         CampaignContentValidator.ValidateCampaigns(pack);
@@ -384,7 +412,9 @@ internal sealed class ContentLoadOperation
     private void RestoreSettings(UserContentSettings content)
     {
         content.ActivePackID = _previousSettings.ActivePackID;
+        content.ActivePackVersion = _previousSettings.ActivePackVersion;
         content.ActiveScenarioID = _previousSettings.ActiveScenarioID;
+        content.PackVersions = _previousSettings.PackVersions.ToArray();
         content.DisabledModIDs = _previousSettings.DisabledModIDs.ToArray();
         content.HasModLoadOrderPreferences = _previousSettings.HasModLoadOrderPreferences;
         content.ModLoadOrders = _previousSettings.ModLoadOrders.ToArray();
@@ -402,7 +432,16 @@ internal sealed class ContentLoadOperation
         return new UserContentSettings
         {
             ActivePackID = settings.ActivePackID,
+            ActivePackVersion = settings.ActivePackVersion,
             ActiveScenarioID = settings.ActiveScenarioID,
+            PackVersions = (settings.PackVersions ?? Array.Empty<ContentPackVersionPreference>())
+                .Where(selection => selection != null)
+                .Select(selection => new ContentPackVersionPreference
+                {
+                    PackID = selection.PackID,
+                    PackVersion = selection.PackVersion,
+                })
+                .ToArray(),
             DisabledModIDs = (settings.DisabledModIDs ?? Array.Empty<string>()).ToArray(),
             HasModLoadOrderPreferences = settings.HasModLoadOrderPreferences,
             ModLoadOrders = (settings.ModLoadOrders ?? Array.Empty<ContentModOrderPreference>())
@@ -410,6 +449,7 @@ internal sealed class ContentLoadOperation
                 .Select(order => new ContentModOrderPreference
                 {
                     PackID = order.PackID,
+                    PackVersion = order.PackVersion,
                     ModIDs = order.ModIDs?.ToArray() ?? Array.Empty<string>(),
                     ModVersions = order.ModVersions?.ToArray(),
                 })

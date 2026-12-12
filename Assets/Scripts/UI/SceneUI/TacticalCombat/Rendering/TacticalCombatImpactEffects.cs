@@ -135,7 +135,8 @@ namespace Rebellion.Tactical.Rendering
             }
             if (
                 effect == null
-                || effect.CapitalShipsOnly && (unit.IsFighter || unit.IsBattleStation)
+                || effect is ProjectileImpactEffect { CapitalShipsOnly: true }
+                    && (unit.IsFighter || unit.IsBattleStation)
             )
                 return;
             if (_impactAnimations.TryGetValue(effect, out Animation animation))
@@ -160,15 +161,20 @@ namespace Rebellion.Tactical.Rendering
         /// <param name="unit">The destroyed encounter participant.</param>
         public void ShowDestruction(CombatUnit unit)
         {
-            string effectID = unit.Unit switch
+            CombatEffect effect = GetDestructionEffect(unit);
+            if (effect != null && _impactAnimations.TryGetValue(effect, out Animation animation))
+                Show(unit, animation, 128);
+            else if (!unit.IsFighter && !unit.IsBattleStation)
+                Show(unit, nameof(TacticalCombatEffectKind.Destruction), 128);
+        }
+
+        internal static CombatEffect GetDestructionEffect(CombatUnit unit) =>
+            unit.Unit switch
             {
                 CapitalShip ship => ship.Model?.DestructionEffect,
                 Starfighter fighter => fighter.Model?.DestructionEffect,
                 _ => null,
             };
-            if (effectID != null || !unit.IsFighter && !unit.IsBattleStation)
-                Show(unit, effectID ?? nameof(TacticalCombatEffectKind.Destruction), 128);
-        }
 
         /// <summary>
         /// Applies a tractor or gravity lock transition without restarting an unchanged selector.

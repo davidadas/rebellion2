@@ -115,7 +115,8 @@ namespace Rebellion.Tactical
             if (unit.MovementDelay != 0 && !float.IsNaN(unit.MovementDelay))
                 return 0;
             double total = commandBudget + unit.MovementBudget;
-            double consumed = total * 0.25f * unit.GetDamage(TacticalShipSystem.Engines);
+            double consumed =
+                total * 0.25f * TacticalCombatDamage.GetDamage(unit, TacticalShipSystem.Engines);
             double remaining = total - (consumed + tractorRestraint);
             return remaining > 0 ? remaining : 0;
         }
@@ -171,11 +172,14 @@ namespace Rebellion.Tactical
                         power += beam.Power;
                 // Keep the native restraint until the queued release is applied.
                 if (retained && power == 0)
-                    power = ship.TractorPower;
+                    power = ship.Components.GetTractorPower();
             }
             float scaled = unit.ScaleByHull(power);
             double remaining =
-                scaled - (double)power * 0.25f * unit.GetDamage(TacticalShipSystem.TractorBeam);
+                scaled
+                - (double)power
+                    * 0.25f
+                    * TacticalCombatDamage.GetDamage(unit, TacticalShipSystem.TractorBeam);
             return remaining < 0 || double.IsNaN(remaining) ? 0 : remaining;
         }
 

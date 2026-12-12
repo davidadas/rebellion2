@@ -220,7 +220,7 @@ namespace Rebellion.Tests.MultiplayerIntegration
             for (int index = 0; index < 5; index++)
                 writer.WriteField(
                     "Systems.ComponentDamage." + index,
-                    unit.GetDamage((TacticalShipSystem)index)
+                    TacticalCombatDamage.GetDamage(unit, (TacticalShipSystem)index)
                 );
             for (int index = 0; index < 4; index++)
             {

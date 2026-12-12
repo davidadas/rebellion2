@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Numerics;
 using Rebellion.Game.Encyclopedia;
@@ -84,32 +83,11 @@ namespace Rebellion.Game.Units
         [PersistableMember(Name = nameof(DamageControl))]
         private int _damageControl;
 
-        private ShipComponentCollection _components = new();
-        private CapitalShipSystemDamage _systemDamage = new();
-        private Hyperdrive[] _driveSlots;
-
         internal bool HasDamagedComponents =>
-            _components.Items.Exists(component => component.NeedsRepair)
-            || _components.Hardpoints.Exists(component => component.NeedsRepair);
-
-        public CapitalShipSystemDamage SystemDamage
-        {
-            get
-            {
-                _systemDamage?.BindDrives(GetDriveSlots());
-                return _systemDamage;
-            }
-            set => _systemDamage = value;
-        }
+            Components.EnumerateComponents().Any(component => component.NeedsRepair);
 
         [PersistableIgnore]
         public ShipModel Model { get; set; }
-
-        /// <summary>
-        /// Offsets which hyperspace animation variant plays for this design.
-        /// </summary>
-        [PersistableIgnore]
-        public int? HyperspaceStagger { get; set; }
 
         public ComponentBounds Bounds { get; set; }
 
@@ -128,24 +106,8 @@ namespace Rebellion.Game.Units
         public float? RotationDampingSeconds { get; set; }
         public float? BankingConstant { get; set; }
 
-        [PersistableMember]
-        [SuppressMessage("Roslynator", "RCS1213", Justification = "Used by the game serializer.")]
-        private ShipComponentCollection Components
-        {
-            get
-            {
-                GetDriveSlots();
-                return _components;
-            }
-            set
-            {
-                _components = value ?? new();
-                _driveSlots = null;
-            }
-        }
-
-        [PersistableCollectionItem(Name = "Path")]
-        public List<FlightPath> FlightPaths { get; set; }
+        [PersistableMember(Name = nameof(Components))]
+        internal ShipComponentCollection Components { get; private set; } = new();
 
         internal SublightEngine SublightEngine
         {
@@ -173,20 +135,18 @@ namespace Rebellion.Game.Units
 
         internal IReadOnlyList<Hyperdrive> Hyperdrives
         {
-            get => Array.AsReadOnly(GetDriveSlots());
+            get => Array.AsReadOnly(Components.GetDriveSlots());
             set
             {
                 Hyperdrive[] drives = value?.ToArray();
-                _ = SystemDamage;
-                _components.Items.RemoveAll(component => component is Hyperdrive);
+                Components.Items.RemoveAll(component => component is Hyperdrive);
                 if (drives != null)
                     foreach (Hyperdrive drive in drives)
-                        _components.Items.Add(drive ?? new Hyperdrive());
-                _driveSlots = null;
+                        Components.Items.Add(drive ?? new Hyperdrive());
             }
         }
 
-        internal int HyperdriveSlotCount => GetDriveSlots().Length;
+        internal int HyperdriveSlotCount => Components.Items.Count(part => part is Hyperdrive);
 
         private int? _maneuverability;
 
@@ -305,10 +265,10 @@ namespace Rebellion.Game.Units
         public int MaxShieldStrength
         {
             get =>
-                _components
+                Components
                     .Items.OfType<ShieldGenerator>()
                     .Where(generator => generator.IsOperational)
-                    .Sum(generator => generator.TotalCapacity);
+                    .Sum(generator => generator.Capacity.GetValueOrDefault());
             set
             {
                 if (ShieldGenerator is { } generator)
@@ -322,10 +282,10 @@ namespace Rebellion.Game.Units
         public int ShieldRechargeRate
         {
             get =>
-                _components
+                Components
                     .Items.OfType<ShieldGenerator>()
                     .Where(generator => generator.IsOperational)
-                    .Sum(generator => generator.TotalRechargeRate);
+                    .Sum(generator => generator.RechargeRate.GetValueOrDefault());
             set
             {
                 if (ShieldGenerator is { } generator)
@@ -334,11 +294,6 @@ namespace Rebellion.Game.Units
                     ShieldGenerator = new ShieldGenerator { RechargeRate = value };
             }
         }
-
-        internal bool HasDirectionalShields =>
-            _components.Items.Any(component =>
-                component is ShieldGenerator { IsOperational: true, HasDirectionalCoverage: true }
-            );
 
         [PersistableIgnore(OnRead = true)]
         public int Hyperdrive
@@ -354,7 +309,7 @@ namespace Rebellion.Game.Units
         }
 
         internal float EffectiveSublightSpeed =>
-            _components.GetSublightSpeed(MaximumVelocity?.Z ?? 0);
+            Components.GetSublightSpeed(MaximumVelocity?.Z ?? 0);
 
         [PersistableIgnore(OnRead = true)]
         public int SublightSpeed
@@ -378,7 +333,7 @@ namespace Rebellion.Game.Units
         public int StarfighterCapacity
         {
             get =>
-                _components
+                Components
                     .Items.OfType<StarfighterBay>()
                     .Where(bay => bay.IsOperational)
                     .Sum(bay => bay.Capacity);
@@ -422,7 +377,10 @@ namespace Rebellion.Game.Units
         [PersistableIgnore(OnRead = true)]
         public bool HasGravityWell
         {
-            get => GravityWellGenerator != null;
+            get =>
+                Components.Items.Exists(component =>
+                    component is GravityWellGenerator { IsOperational: true }
+                );
             set
             {
                 if (!value)
@@ -447,34 +405,20 @@ namespace Rebellion.Game.Units
         /// </summary>
         /// <param name="index">The drive index.</param>
         /// <returns>The rating, or zero when the slot is empty.</returns>
-        internal int GetHyperdriveRating(int index)
-        {
-            Hyperdrive[] drives = GetDriveSlots();
-            return (uint)index < (uint)drives.Length ? drives[index].Rating : 0;
-        }
-
-        /// <summary>
-        /// Reads the installed drive slots in their saved equipment order.
-        /// </summary>
-        /// <returns>The stable drive slots for this ship.</returns>
-        internal Hyperdrive[] GetDriveSlots() => _driveSlots ??= _components.GetDriveSlots();
+        internal int GetHyperdriveRating(int index) => Components.GetDrive(index)?.Rating ?? 0;
 
         /// <summary>
         /// Gets installed non-weapon equipment in its authored order.
         /// </summary>
         /// <returns>The installed non-weapon components.</returns>
-        public IReadOnlyList<ShipComponent> GetComponents() => _components.Items;
-
-        internal int TractorPower => _components.GetTractorPower();
-
-        internal void AssignMissingHardpointIDs() => _components.AssignMissingHardpointIDs();
+        public IReadOnlyList<ShipComponent> GetComponents() => Components.Items;
 
         /// <summary>
         /// Enumerates installed systems and hardpoints in their authored order.
         /// </summary>
         /// <returns>The components that belong to this ship.</returns>
         internal IEnumerable<ShipComponent> GetInstalledComponents() =>
-            _components.Items.Concat(_components.Hardpoints);
+            Components.EnumerateComponents();
 
         /// <summary>
         /// Finds the first installed component of a given type.
@@ -484,7 +428,7 @@ namespace Rebellion.Game.Units
         private T GetFirstComponent<T>()
             where T : ShipComponent
         {
-            foreach (ShipComponent component in _components.Items)
+            foreach (ShipComponent component in Components.Items)
                 if (component is T match)
                     return match;
             return null;
@@ -500,42 +444,15 @@ namespace Rebellion.Game.Units
         {
             if (replacement == null)
             {
-                _components.Items.RemoveAll(component => component is T);
+                Components.Items.RemoveAll(component => component is T);
                 return;
             }
 
-            int index = _components.Items.FindIndex(component => component is T);
+            int index = Components.Items.FindIndex(component => component is T);
             if (index >= 0)
-                _components.Items[index] = replacement;
+                Components.Items[index] = replacement;
             else
-                _components.Items.Add(replacement);
-        }
-
-        /// <summary>
-        /// Totals working generators supplying one facing, or the shared shield when no facing is supplied.
-        /// </summary>
-        /// <param name="facing">The incoming direction, or null for the shared shield.</param>
-        /// <returns>The combined capacity and recharge for that pool.</returns>
-        internal (int Capacity, int RechargeRate) GetShieldPool(TacticalWeaponArc? facing)
-        {
-            int capacity = 0;
-            int recharge = 0;
-            foreach (ShipComponent component in _components.Items)
-            {
-                if (component is not ShieldGenerator { IsOperational: true } generator)
-                    continue;
-                if (facing is not { } arc)
-                {
-                    capacity += generator.Capacity.GetValueOrDefault();
-                    recharge += generator.RechargeRate.GetValueOrDefault();
-                }
-                else if (generator.Arcs?.Find(shield => shield.Facing == arc) is { } shield)
-                {
-                    capacity += shield.Capacity;
-                    recharge += shield.RechargeRate;
-                }
-            }
-            return (capacity, recharge);
+                Components.Items.Add(replacement);
         }
 
         /// <summary>
@@ -545,18 +462,17 @@ namespace Rebellion.Game.Units
         /// <param name="drive">The installed drive.</param>
         private void SetHyperdrive(int index, Hyperdrive drive)
         {
-            _driveSlots = null;
             int slot = 0;
-            for (int componentIndex = 0; componentIndex < _components.Items.Count; componentIndex++)
-                if (_components.Items[componentIndex] is Hyperdrive && slot++ == index)
+            for (int componentIndex = 0; componentIndex < Components.Items.Count; componentIndex++)
+                if (Components.Items[componentIndex] is Hyperdrive && slot++ == index)
                 {
-                    _components.Items[componentIndex] = drive;
+                    Components.Items[componentIndex] = drive;
                     return;
                 }
 
             for (; slot < index; slot++)
-                _components.Items.Add(new Hyperdrive());
-            _components.Items.Add(drive);
+                Components.Items.Add(new Hyperdrive());
+            Components.Items.Add(drive);
         }
 
         /// <summary>
@@ -568,12 +484,8 @@ namespace Rebellion.Game.Units
         public int GetWeaponStrength(HardpointWeaponType weapon, TacticalWeaponArc arc)
         {
             double strength = 0;
-            foreach (Hardpoint mount in _components.Hardpoints)
-                if (
-                    mount is { IsOperational: true, Weapon: { } bank }
-                    && mount.BatteryArc == arc
-                    && bank.WeaponType == weapon
-                )
+            foreach (var (_, bank) in Components.EnumerateWeaponBanks(arc))
+                if (bank.WeaponType == weapon)
                     strength += bank.VolleyDamage;
             return (int)strength;
         }
@@ -586,8 +498,8 @@ namespace Rebellion.Game.Units
         internal int GetWeaponRange(HardpointWeaponType weapon)
         {
             int range = 0;
-            foreach (Hardpoint mount in _components.Hardpoints)
-                if (mount is { IsOperational: true, Weapon: { } bank } && bank.WeaponType == weapon)
+            foreach (var (_, bank) in Components.EnumerateWeaponBanks())
+                if (bank.WeaponType == weapon)
                     range = Math.Max(range, (int)bank.Range);
             return range;
         }
@@ -596,41 +508,8 @@ namespace Rebellion.Game.Units
         /// Returns the ship's surviving installed hyperdrive rating.
         /// </summary>
         /// <returns>The rating of the first usable drive, or zero when all drives are unavailable.</returns>
-        public int GetOperationalHyperdrive()
-        {
-            int index = 0;
-            foreach (ShipComponent component in _components.Items)
-            {
-                if (component is not Hyperdrive drive)
-                    continue;
-                if (drive.Rating > 0 && (SystemDamage?.GetHyperdriveDamage(index) ?? 0) == 0)
-                    return drive.Rating;
-                index++;
-            }
-            return 0;
-        }
-
-        /// <summary>
-        /// Counts the drives that can still support automatic combat withdrawal.
-        /// </summary>
-        /// <param name="damage">The damage to check when evaluating detached battle state.</param>
-        /// <returns>The number of functioning installed drives.</returns>
-        internal int GetOperationalHyperdriveCount(CapitalShipSystemDamage damage = null)
-        {
-            damage ??= SystemDamage;
-            int working = 0;
-            int index = 0;
-            foreach (ShipComponent component in _components.Items)
-            {
-                if (component is not Hyperdrive drive)
-                    continue;
-                if (drive.Rating > 0 && (damage?.GetHyperdriveDamage(index) ?? 0) == 0)
-                    working++;
-                index++;
-            }
-
-            return working;
-        }
+        public int GetOperationalHyperdrive() =>
+            Components.GetHyperdriveRating(operationalOnly: true);
 
         /// <summary>
         /// Default constructor used for deserialization.
@@ -709,7 +588,6 @@ namespace Rebellion.Game.Units
             copy.RepairIntervalTicks = RepairIntervalTicks;
             copy.DamageControl = DamageControl;
             copy.Model = Model?.CreateCopy();
-            copy.HyperspaceStagger = HyperspaceStagger;
             copy.Bounds = Bounds?.CreateCopy();
             copy.MovementCollision = MovementCollision?.CreateCopy();
             copy.MaximumVelocity = MaximumVelocity;
@@ -722,8 +600,6 @@ namespace Rebellion.Game.Units
             copy.SideSlipDampingSeconds = SideSlipDampingSeconds;
             copy.RotationDampingSeconds = RotationDampingSeconds;
             copy.BankingConstant = BankingConstant;
-            copy.FlightPaths = FlightPaths?.ConvertAll(path => path.CreateCopy());
-            copy.SystemDamage = SystemDamage?.CreateCopy() ?? new CapitalShipSystemDamage();
             copy.Maneuverability = Maneuverability;
             copy.RegimentCapacity = RegimentCapacity;
             copy.Roles = new List<CapitalShipRole>(Roles);
@@ -740,7 +616,7 @@ namespace Rebellion.Game.Units
             copy.CanDestroyPlanets = CanDestroyPlanets;
             copy.SectorSuppression = SectorSuppression;
             copy.DetectionRating = DetectionRating;
-            copy._components = _components.CreateCopy();
+            copy.Components = Components.CreateCopy();
             copy.InitialParentInstanceID = InitialParentInstanceID;
         }
 
@@ -808,7 +684,7 @@ namespace Rebellion.Game.Units
         /// Returns the ship's installed weapon mounts in saved order.
         /// </summary>
         /// <returns>The ship's hardpoints.</returns>
-        public List<Hardpoint> GetHardpoints() => _components.Hardpoints;
+        public IReadOnlyList<Hardpoint> GetHardpoints() => Components.Hardpoints.ToArray();
 
         /// <summary>
         /// Returns the ship roles used by fleet and production planning.
@@ -833,23 +709,43 @@ namespace Rebellion.Game.Units
         /// Returns the ship's combined laser, ion, and turbolaser ratings.
         /// </summary>
         /// <returns>The combined strength used for strategic ship valuation.</returns>
-        public int GetWeaponStrength() =>
-            GetWeaponStrength(HardpointWeaponType.Turbolaser)
-            + GetWeaponStrength(HardpointWeaponType.IonCannon)
-            + GetWeaponStrength(HardpointWeaponType.LaserCannon);
+        public int GetWeaponStrength() => GetWeaponStrength(operationalOnly: false);
+
+        /// <summary>
+        /// Totals the three primary weapon ratings for the selected readiness calculation.
+        /// </summary>
+        /// <param name="operationalOnly">Whether to exclude disabled mounts.</param>
+        /// <returns>The combined weapon ratings.</returns>
+        private int GetWeaponStrength(bool operationalOnly) =>
+            GetWeaponStrength(HardpointWeaponType.Turbolaser, operationalOnly)
+            + GetWeaponStrength(HardpointWeaponType.IonCannon, operationalOnly)
+            + GetWeaponStrength(HardpointWeaponType.LaserCannon, operationalOnly);
 
         /// <summary>
         /// Returns the mounted weapon rating across all directions.
         /// </summary>
         /// <param name="weapon">The installed weapon type.</param>
         /// <returns>The sum of the rounded directional strength values.</returns>
-        public int GetWeaponStrength(HardpointWeaponType weapon)
+        public int GetWeaponStrength(HardpointWeaponType weapon) =>
+            GetWeaponStrength(weapon, operationalOnly: false);
+
+        /// <summary>
+        /// Totals the ship's weapon ratings by their derived arcs.
+        /// </summary>
+        /// <param name="weapon">The installed weapon type.</param>
+        /// <param name="operationalOnly">Whether to exclude disabled mounts.</param>
+        /// <returns>The sum of the rounded directional strength values.</returns>
+        internal int GetWeaponStrength(HardpointWeaponType weapon, bool operationalOnly)
         {
             Span<double> strengths = stackalloc double[4];
             strengths.Clear();
-            foreach (Hardpoint mount in _components.Hardpoints)
-                if (mount.Weapon?.WeaponType == weapon)
-                    strengths[(int)mount.BatteryArc] += mount.Weapon.VolleyDamage;
+            foreach (
+                (Hardpoint mount, WeaponBank bank) in Components.EnumerateWeaponBanks(
+                    operationalOnly: operationalOnly
+                )
+            )
+                if (bank.WeaponType == weapon)
+                    strengths[(int)mount.BatteryArc] += bank.VolleyDamage;
 
             int total = 0;
             foreach (double strength in strengths)
@@ -869,7 +765,7 @@ namespace Rebellion.Game.Units
             if (MaxHullStrength > 0 && CurrentHullStrength <= 0)
                 return 0;
 
-            return CalculateCombatValue(CurrentHullStrength);
+            return CalculateCombatValue(CurrentHullStrength, operationalOnly: true);
         }
 
         /// <summary>
@@ -897,12 +793,21 @@ namespace Rebellion.Game.Units
         /// </summary>
         /// <param name="hullStrength">The remaining hull strength used for the estimate.</param>
         /// <returns>The calculated value.</returns>
-        public int CalculateCombatValue(int hullStrength)
+        public int CalculateCombatValue(int hullStrength) =>
+            CalculateCombatValue(hullStrength, operationalOnly: false);
+
+        /// <summary>
+        /// Calculates ship value from durability and the weapon ratings for the requested readiness.
+        /// </summary>
+        /// <param name="hullStrength">The remaining hull strength used for the estimate.</param>
+        /// <param name="operationalOnly">Whether to exclude disabled mounts.</param>
+        /// <returns>The calculated value.</returns>
+        private int CalculateCombatValue(int hullStrength, bool operationalOnly)
         {
             if (MaxHullStrength > 0 && hullStrength <= 0)
                 return 0;
 
-            int attackStrength = GetWeaponStrength();
+            int attackStrength = GetWeaponStrength(operationalOnly);
             long durability = Math.Max(0L, hullStrength) + Math.Max(0L, MaxShieldStrength);
             if (attackStrength <= 0 || durability <= 0)
                 return attackStrength;

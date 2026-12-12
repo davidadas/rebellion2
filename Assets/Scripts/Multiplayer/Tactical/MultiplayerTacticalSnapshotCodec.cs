@@ -374,11 +374,14 @@ namespace Rebellion.Multiplayer.Tactical
                 _writer.Write(value.MovementDelay);
                 _writer.Write(value.WeaponRechargeSample);
                 _writer.Write(value.ShieldRechargeSample);
-                Array(value.ComponentDamage, item => _writer.Write(item), 5);
                 Array(
-                    value.HyperdriveDamage,
-                    item => _writer.Write(item),
-                    _maximumExpandedBytes / sizeof(int)
+                    value.ComponentDamage,
+                    item =>
+                    {
+                        ID(item.ComponentID);
+                        _writer.Write(item.CurrentHealth);
+                    },
+                    _maximumExpandedBytes / sizeof(double)
                 );
                 Array(
                     value.Charge,
@@ -508,6 +511,7 @@ namespace Rebellion.Multiplayer.Tactical
                 {
                     _writer.Write(value.FiringArc is TacticalWeaponArc arc ? (int)arc : -1);
                     _writer.Write(value.HardpointIndex.GetValueOrDefault(-1));
+                    ID(value.BankID);
                 }
             }
 
@@ -647,10 +651,14 @@ namespace Rebellion.Multiplayer.Tactical
                     MovementDelay = _reader.ReadSingle(),
                     WeaponRechargeSample = _reader.ReadSingle(),
                     ShieldRechargeSample = _reader.ReadSingle(),
-                    ComponentDamage = Array(() => _reader.ReadUInt32(), 5),
-                    HyperdriveDamage = Array(
-                        () => _reader.ReadInt32(),
-                        _maximumExpandedBytes / sizeof(int)
+                    ComponentDamage = Array(
+                        () =>
+                            new ComponentDamageResult
+                            {
+                                ComponentID = ID(),
+                                CurrentHealth = _reader.ReadDouble(),
+                            },
+                        _maximumExpandedBytes / sizeof(double)
                     ),
                     Charge = Array(
                         () => _reader.ReadSingle(),
@@ -780,6 +788,7 @@ namespace Rebellion.Multiplayer.Tactical
                     int hardpoint = _reader.ReadInt32();
                     effect.FiringArc = arc == -1 ? null : (TacticalWeaponArc)arc;
                     effect.HardpointIndex = hardpoint == -1 ? null : hardpoint;
+                    effect.BankID = ID();
                 }
                 return effect;
             }

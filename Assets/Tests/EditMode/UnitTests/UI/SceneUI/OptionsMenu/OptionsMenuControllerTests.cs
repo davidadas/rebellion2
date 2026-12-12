@@ -112,6 +112,319 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             GameLaunchContext.Reset(TestContent.Pack);
         }
 
+        [TestCase(0, false, false, false)]
+        [TestCase(0, false, true, false)]
+        [TestCase(0, true, false, false)]
+        [TestCase(0, true, true, false)]
+        [TestCase(1, false, false, false)]
+        [TestCase(1, false, true, false)]
+        [TestCase(1, true, false, false)]
+        [TestCase(1, true, true, false)]
+        [TestCase(2, false, false, false)]
+        [TestCase(2, false, true, false)]
+        [TestCase(2, true, false, false)]
+        [TestCase(2, true, true, false)]
+        [TestCase(0, true, false, true)]
+        [TestCase(2, false, true, true)]
+        public void HandleModMove_MissingRelease_PreservesItsSelectionAndPriority(
+            int missingIndex,
+            bool pinned,
+            bool earlier,
+            bool newlyEnabled
+        )
+        {
+            PrepareReleaseMembership(true, additionalRelease: false);
+            var pack = _bootstrap.GetContentPack();
+            string modsRoot = ContentFileResolver.ResolveModsRootPath(pack.ContentRootPath);
+            _testPackDirectoryPath = Path.Combine(
+                modsRoot,
+                "ordering-" + Guid.NewGuid().ToString("N")
+            );
+            Directory.CreateDirectory(_testPackDirectoryPath);
+            File.WriteAllText(
+                Path.Combine(_testPackDirectoryPath, "pack.xml"),
+                "<ContentPackage Type='Mod'><ID>healthy-second</ID><DisplayName>Healthy second</DisplayName><Version>1.0.0</Version><BasePackID>"
+                    + pack.Definition.ID
+                    + "</BasePackID><BasePackVersion>"
+                    + pack.Definition.Version
+                    + "</BasePackVersion></ContentPackage>"
+            );
+            var order = new List<string> { "versioned-selection", "healthy-second" };
+            order.Insert(missingIndex, "missing-selection");
+            if (newlyEnabled)
+                order.Remove("healthy-second");
+            int savedMissingIndex = order.IndexOf("missing-selection");
+            var selection = _bootstrap.GetUserSettingsManager().Settings.Content;
+            selection.SetModLoadOrder(
+                pack.Definition.ID,
+                order,
+                order.Select(id =>
+                    id == "missing-selection"
+                        ? pinned
+                            ? "2.0.0"
+                            : null
+                        : "1.0.0"
+                ),
+                pack.Definition.Version
+            );
+            selection.DisabledModIDs = Array.Empty<string>();
+            _controller.Dispose();
+            _controller = CreateController(GetPrefab());
+            var window = OpenAndRender(OptionsMenuTab.Mods);
+            if (newlyEnabled)
+            {
+                window
+                    .GetComponentsInChildren<SortableRowView>()
+                    .Single(row => row.ItemID == "healthy-second")
+                    .Trailing.GetComponentInChildren<Button>()
+                    .onClick.Invoke();
+                _controller.RenderWindows();
+            }
+            var source = window
+                .GetComponentsInChildren<SortableRowView>()
+                .Single(row => row.ItemID == (earlier ? "healthy-second" : "versioned-selection"));
+            source.onClick.Invoke();
+            var move = window
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.name == (earlier ? "Move earlier" : "Move later"));
+            Assert.That(move.interactable, Is.True);
+            move.onClick.Invoke();
+            _controller.RenderWindows();
+            var missing = window
+                .GetComponentsInChildren<SortableRowView>()
+                .Single(row => row.ItemID == "missing-selection");
+            Assert.That(
+                missing.GetComponentsInChildren<TMP_Text>().Select(text => text.text),
+                Has.Some.Contains("not installed")
+            );
+            Assert.That(
+                selection.GetModLoadOrder(pack.Definition.ID, pack.Definition.Version),
+                Is.EqualTo(order)
+            );
+            string restored = Path.Combine(modsRoot, "restored-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Directory.CreateDirectory(restored);
+                File.WriteAllText(
+                    Path.Combine(restored, "pack.xml"),
+                    "<ContentPackage Type='Mod'><ID>missing-selection</ID><DisplayName>Restored selection</DisplayName><Version>"
+                        + (pinned ? "2.0.0" : "1.0.0")
+                        + "</Version><BasePackID>"
+                        + pack.Definition.ID
+                        + "</BasePackID><BasePackVersion>"
+                        + pack.Definition.Version
+                        + "</BasePackVersion></ContentPackage>"
+                );
+                for (int toggle = 0; toggle < 2; toggle++)
+                {
+                    window
+                        .GetComponentsInChildren<SortableRowView>()
+                        .Single(row => row.ItemID == "versioned-selection")
+                        .Trailing.GetComponentInChildren<Button>()
+                        .onClick.Invoke();
+                    _controller.RenderWindows();
+                }
+                string[] expected = savedMissingIndex switch
+                {
+                    0 => new[] { "missing-selection", "healthy-second", "versioned-selection" },
+                    1 => new[] { "healthy-second", "missing-selection", "versioned-selection" },
+                    _ => new[] { "healthy-second", "versioned-selection", "missing-selection" },
+                };
+                Assert.That(
+                    window.GetComponentsInChildren<SortableRowView>().Select(row => row.ItemID),
+                    Is.EqualTo(expected)
+                );
+            }
+            finally
+            {
+                if (Directory.Exists(restored))
+                    Directory.Delete(restored, true);
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Open_MissingRememberedMod_KeepsOtherModsAndAllowsDisablingTheMissingSelection(
+            bool versioned
+        )
+        {
+            PrepareReleaseMembership(true, additionalRelease: false);
+            var pack = _bootstrap.GetContentPack();
+            var selection = _bootstrap.GetUserSettingsManager().Settings.Content;
+            selection.SetModLoadOrder(
+                pack.Definition.ID,
+                new[] { "missing-selection", "versioned-selection" },
+                new string[] { versioned ? "2.0.0" : null, "1.0.0" },
+                pack.Definition.Version
+            );
+            selection.DisabledModIDs = new[] { "missing-selection" };
+            _controller.Dispose();
+            _controller = CreateController(GetPrefab());
+            var window = OpenAndRender(OptionsMenuTab.Mods);
+            var rows = window.GetComponentsInChildren<SortableRowView>();
+            Assert.That(rows.Select(row => row.ItemID), Does.Contain("versioned-selection"));
+            var missing = rows.Single(row => row.ItemID == "missing-selection");
+            var toggle = missing.Trailing.GetComponentInChildren<Button>();
+            Assert.That(toggle.interactable, Is.True);
+            Assert.That(
+                missing.GetComponentsInChildren<TMP_Text>().Select(text => text.text),
+                Has.Some.Contains("ON")
+            );
+            toggle.onClick.Invoke();
+            _controller.RenderWindows();
+            missing = window
+                .GetComponentsInChildren<SortableRowView>()
+                .Single(row => row.ItemID == "missing-selection");
+            Assert.That(
+                missing.GetComponentsInChildren<TMP_Text>().Select(text => text.text),
+                Has.Some.Contains("OFF")
+            );
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Open_ArchivedPackRelease_OffersOnlyReleasesStillRecordedAsInstalled(
+            bool installed
+        )
+        {
+            _controller.Dispose();
+            var pack = _bootstrap.GetContentPack();
+            string registryPath = ContentInstallationRegistry.GetPath(pack.ContentRootPath);
+            string previousRegistry = File.Exists(registryPath)
+                ? File.ReadAllText(registryPath)
+                : null;
+            _testPackDirectoryPath = Path.Combine(
+                ContentInstallationRegistry.GetStateRoot(pack.ContentRootPath),
+                "retained",
+                "options-" + Guid.NewGuid().ToString("N")
+            );
+            Directory.CreateDirectory(_testPackDirectoryPath);
+            var old = ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(
+                Path.Combine(pack.PackRootPath, "pack.xml")
+            );
+            old.Version = "8.0.0";
+            ContentDefinitionSerializer.Serialize(
+                Path.Combine(_testPackDirectoryPath, "pack.xml"),
+                old
+            );
+            try
+            {
+                if (installed)
+                {
+                    var registry = ContentInstallationRegistry.Read(pack.ContentRootPath);
+                    registry.Packages = registry
+                        .Packages.Append(
+                            new InstalledModPackage
+                            {
+                                PackageID = "Fixture-Archived",
+                                Version = "8.0.0",
+                                Content = new[]
+                                {
+                                    new InstalledModContent
+                                    {
+                                        ID = old.ID,
+                                        Version = old.Version,
+                                        IsPack = true,
+                                    },
+                                },
+                            }
+                        )
+                        .ToArray();
+                    registry.Write(pack.ContentRootPath);
+                }
+                _bootstrap
+                    .GetUserSettingsManager()
+                    .Settings.Content.SetActivePack(
+                        pack.Definition.ID,
+                        pack.Definition.Version,
+                        null
+                    );
+                _controller = CreateController(GetPrefab());
+                var window = OpenAndRender(OptionsMenuTab.Mods);
+                bool found = false;
+                for (int index = 0; index < 4; index++)
+                {
+                    found |= GetField<TextMeshProUGUI>(window, "_contentPackValueField")
+                        .text.Contains("8.0.0");
+                    GetField<Button>(window, "_contentPackNextButton").onClick.Invoke();
+                    _controller.RenderWindows();
+                }
+                Assert.That(found, Is.EqualTo(installed));
+            }
+            finally
+            {
+                if (previousRegistry == null)
+                    File.Delete(registryPath);
+                else
+                    File.WriteAllText(registryPath, previousRegistry);
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Open_SelectedPackRetained_ShowsItsMods(bool managed)
+        {
+            _controller.Dispose();
+            ContentPack pack = _bootstrap.GetContentPack();
+            string originalVersion = pack.Definition.Version;
+            string selectedVersion = "8.0.0";
+            string modID = "retained-selection-" + Guid.NewGuid().ToString("N");
+            try
+            {
+                pack.Definition.Version = selectedVersion;
+                _testPackDirectoryPath = managed
+                    ? Path.Combine(
+                        ContentInstallationRegistry.GetStateRoot(pack.ContentRootPath),
+                        "retained",
+                        modID
+                    )
+                    : Path.Combine(
+                        ContentFileResolver.ResolveModsRootPath(pack.ContentRootPath),
+                        ".versions",
+                        modID
+                    );
+                Directory.CreateDirectory(_testPackDirectoryPath);
+                ContentDefinitionSerializer.Serialize(
+                    Path.Combine(_testPackDirectoryPath, "pack.xml"),
+                    pack.Definition
+                );
+                _testModDirectoryPath = Path.Combine(
+                    ContentFileResolver.ResolveModsRootPath(pack.ContentRootPath),
+                    modID
+                );
+                Directory.CreateDirectory(_testModDirectoryPath);
+                File.WriteAllText(
+                    Path.Combine(_testModDirectoryPath, "mod.xml"),
+                    $"<ContentModDefinition><ID>{modID}</ID><DisplayName>Retained selection</DisplayName><Version>1.0.0</Version><BasePackID>{pack.Definition.ID}</BasePackID><BasePackVersion>{selectedVersion}</BasePackVersion></ContentModDefinition>"
+                );
+                var selection = _bootstrap.GetUserSettingsManager().Settings.Content;
+                selection.ActivePackID = pack.Definition.ID;
+                selection.ActivePackVersion = selectedVersion;
+                selection.SetModLoadOrder(
+                    pack.Definition.ID,
+                    new[] { modID },
+                    new[] { "1.0.0" },
+                    selectedVersion
+                );
+                _controller = CreateController(GetPrefab());
+
+                OptionsMenuView view = OpenAndRender(OptionsMenuTab.Mods);
+
+                Assert.That(
+                    GetField<TextMeshProUGUI>(view, "_contentPackValueField").text,
+                    Does.Contain(selectedVersion)
+                );
+                Assert.That(
+                    view.GetComponentsInChildren<SortableRowView>().Select(row => row.ItemID),
+                    Does.Contain(modID)
+                );
+            }
+            finally
+            {
+                pack.Definition.Version = originalVersion;
+            }
+        }
+
         [Test]
         public void RenderWindows_FailedRebind_ShowsRecoveryMessageAndAllowsRetry()
         {
@@ -379,6 +692,164 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             tabs[(int)OptionsMenuTab.SaveLoad].onClick.Invoke();
             _controller.RenderWindows();
             Assert.IsTrue(GetField<GameObject>(view, "_saveLoadPage").activeSelf);
+        }
+
+        [TestCase(true, false, true)]
+        [TestCase(false, false, true)]
+        [TestCase(true, true, true)]
+        [TestCase(true, false, false)]
+        [TestCase(false, false, false)]
+        [TestCase(true, true, false)]
+        public void Open_SavedPackRelease_RestoresSelectedReleaseMembership(
+            bool enabled,
+            bool retained,
+            bool additionalRelease
+        )
+        {
+            const string modID = "versioned-selection";
+            PrepareReleaseMembership(enabled, retained, additionalRelease);
+
+            OptionsMenuView view = OpenAndRender(OptionsMenuTab.Mods);
+
+            SortableRowView row = view.GetComponentsInChildren<SortableRowView>()
+                .Single(candidate => candidate.ItemID == modID);
+            Assert.That(
+                row.Trailing.GetComponentsInChildren<TMP_Text>().Select(label => label.text),
+                Does.Contain(enabled ? "ON" : "OFF")
+            );
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void HandleContentPackStep_PendingModToggle_RequiresExplicitDiscard(bool discard)
+        {
+            PrepareReleaseMembership(true);
+            OptionsMenuView view = OpenAndRender(OptionsMenuTab.Mods);
+            var row = view.GetComponentsInChildren<SortableRowView>()
+                .Single(item => item.ItemID == "versioned-selection");
+            row.Trailing.GetComponentInChildren<Button>().onClick.Invoke();
+            string original = GetField<TextMeshProUGUI>(view, "_contentPackValueField").text;
+
+            GetField<Button>(view, "_contentPackNextButton").onClick.Invoke();
+            _controller.RenderWindows();
+
+            var dialog = view.GetComponentInChildren<ConfirmationDialogView>(true);
+            Assert.That(dialog.gameObject.activeSelf, Is.True);
+            if (discard)
+                dialog
+                    .GetComponentsInChildren<Button>()
+                    .Single(button => button.name == "ConfirmButtonImage")
+                    .onClick.Invoke();
+            else
+                dialog.TryCancel();
+            _controller.RenderWindows();
+            Assert.That(
+                GetField<TextMeshProUGUI>(view, "_contentPackValueField").text,
+                discard ? Is.Not.EqualTo(original) : Is.EqualTo(original)
+            );
+        }
+
+        [Test]
+        public void HandleContentPackStep_BrowsingReleasesAndReturning_DoesNotCreateUnsavedChanges()
+        {
+            PrepareReleaseMembership(true);
+            string secondMod = _testModDirectoryPath + "-new";
+            try
+            {
+                var pack = _bootstrap.GetContentPack();
+                Directory.CreateDirectory(secondMod);
+                File.WriteAllText(
+                    Path.Combine(secondMod, "mod.xml"),
+                    $"<ContentModDefinition><ID>new-release-mod</ID><DisplayName>New release mod</DisplayName><Version>1.0.0</Version><BasePackID>{pack.Definition.ID}</BasePackID><BasePackVersion>9.0.0</BasePackVersion></ContentModDefinition>"
+                );
+                _bootstrap
+                    .GetUserSettingsManager()
+                    .Settings.Content.SetModLoadOrder(
+                        pack.Definition.ID,
+                        Array.Empty<string>(),
+                        Array.Empty<string>(),
+                        "9.0.0"
+                    );
+                _controller.Dispose();
+                _controller = CreateController(GetPrefab());
+                OptionsMenuView view = OpenAndRender(OptionsMenuTab.Mods);
+                TMP_Text caption = GetField<TextMeshProUGUI>(view, "_contentPackValueField");
+                string initial = caption.text;
+                Button next = GetField<Button>(view, "_contentPackNextButton");
+                int count = ContentPackLoader.DiscoverInstalledPacks(pack.ContentRootPath).Count;
+                for (
+                    int index = 0;
+                    index < count
+                        && !caption.text.StartsWith("Newer release", StringComparison.Ordinal);
+                    index++
+                )
+                {
+                    next.onClick.Invoke();
+                    _controller.RenderWindows();
+                }
+                Assert.That(caption.text, Does.StartWith("Newer release"));
+                for (int index = 0; index < count && caption.text != initial; index++)
+                {
+                    next.onClick.Invoke();
+                    _controller.RenderWindows();
+                }
+                Assert.That(caption.text, Is.EqualTo(initial));
+
+                GetField<Button[]>(view, "_tabButtons")[(int)OptionsMenuTab.Audio].onClick.Invoke();
+                _controller.RenderWindows();
+
+                Assert.That(GetField<GameObject>(view, "_audioPage").activeSelf, Is.True);
+                Assert.That(
+                    view.GetComponentInChildren<ConfirmationDialogView>(true).gameObject.activeSelf,
+                    Is.False
+                );
+            }
+            finally
+            {
+                if (Directory.Exists(secondMod))
+                    Directory.Delete(secondMod, true);
+            }
+        }
+
+        [TestCase(true, false)]
+        [TestCase(false, false)]
+        [TestCase(true, true)]
+        [TestCase(false, true)]
+        public void HandleTabSelected_RestoredReleaseMembership_PromptsOnlyAfterAnEdit(
+            bool enabled,
+            bool edited
+        )
+        {
+            PrepareReleaseMembership(enabled);
+            OptionsMenuView view = OpenAndRender(OptionsMenuTab.Mods);
+            if (edited)
+                view.GetComponentsInChildren<SortableRowView>()
+                    .Single(row => row.ItemID == "versioned-selection")
+                    .Trailing.GetComponentInChildren<Button>()
+                    .onClick.Invoke();
+
+            GetField<Button[]>(view, "_tabButtons")[(int)OptionsMenuTab.Audio].onClick.Invoke();
+            _controller.RenderWindows();
+
+            Assert.That(
+                view.GetComponentInChildren<ConfirmationDialogView>(true).gameObject.activeSelf,
+                Is.EqualTo(edited)
+            );
+            Assert.That(GetField<GameObject>(view, "_audioPage").activeSelf, Is.EqualTo(!edited));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void HandleMainMenuRequested_RestoredReleaseMembership_ClosesWithoutConfirmation(
+            bool enabled
+        )
+        {
+            PrepareReleaseMembership(enabled);
+            OptionsMenuView view = OpenAndRender(OptionsMenuTab.Mods);
+
+            GetField<Button>(view, "_mainMenuButton").onClick.Invoke();
+
+            Assert.That(_controller.IsOpen, Is.False);
         }
 
         [Test]
@@ -1756,6 +2227,68 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         private OptionsMenuView GetOpenView()
         {
             return (OptionsMenuView)_windowManager.Windows.Single().Content;
+        }
+
+        /// <summary>
+        /// Sets up a saved pack-release selection that differs from the global disabled list.
+        /// </summary>
+        /// <param name="enabled">Whether this release includes the installed add-on.</param>
+        /// <param name="retained">Whether only an archived installation remains.</param>
+        /// <param name="additionalRelease">Whether another pack release is also installed.</param>
+        private void PrepareReleaseMembership(
+            bool enabled,
+            bool retained = false,
+            bool additionalRelease = true
+        )
+        {
+            ContentPack pack = _bootstrap.GetContentPack();
+            const string modID = "versioned-selection";
+            _testModDirectoryPath = Path.Combine(
+                Directory.GetParent(pack.ContentRootPath).FullName,
+                "Mods",
+                "selection-" + Guid.NewGuid().ToString("N")
+            );
+            Directory.CreateDirectory(_testModDirectoryPath);
+            File.WriteAllText(
+                Path.Combine(_testModDirectoryPath, "pack.xml"),
+                $"<ContentPackage Type='Mod'><ID>{modID}</ID><Version>1.0.0</Version><DisplayName>Versioned selection</DisplayName><BasePackID>{pack.Definition.ID}</BasePackID><BasePackVersion>{pack.Definition.Version}</BasePackVersion></ContentPackage>"
+            );
+            if (additionalRelease)
+            {
+                _testPackDirectoryPath = Path.Combine(
+                    pack.ContentRootPath,
+                    "Packs",
+                    "newer-" + Guid.NewGuid().ToString("N")
+                );
+                Directory.CreateDirectory(_testPackDirectoryPath);
+                File.WriteAllText(
+                    Path.Combine(_testPackDirectoryPath, "pack.xml"),
+                    $"<ContentPack><ID>{pack.Definition.ID}</ID><Version>9.0.0</Version><DisplayName>Newer release</DisplayName></ContentPack>"
+                );
+            }
+            if (retained)
+            {
+                string archive = Path.Combine(
+                    Directory.GetParent(_testModDirectoryPath).FullName,
+                    ".versions"
+                );
+                Directory.CreateDirectory(archive);
+                string target = Path.Combine(archive, Path.GetFileName(_testModDirectoryPath));
+                Directory.Move(_testModDirectoryPath, target);
+                _testModDirectoryPath = target;
+            }
+            UserContentSettings preferences = _bootstrap.GetUserSettingsManager().Settings.Content;
+            preferences.ActivePackID = pack.Definition.ID;
+            preferences.ActivePackVersion = pack.Definition.Version;
+            preferences.SetModLoadOrder(
+                pack.Definition.ID,
+                enabled ? new[] { modID } : Array.Empty<string>(),
+                enabled ? new[] { "1.0.0" } : Array.Empty<string>(),
+                pack.Definition.Version
+            );
+            preferences.DisabledModIDs = enabled ? new[] { modID } : Array.Empty<string>();
+            _controller.Dispose();
+            _controller = CreateController(GetPrefab());
         }
 
         /// <summary>

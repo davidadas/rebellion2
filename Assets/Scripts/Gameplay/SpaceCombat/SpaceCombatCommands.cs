@@ -5,6 +5,7 @@ using Rebellion.Game;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Results;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
 using Rebellion.Tactical;
@@ -144,7 +145,7 @@ namespace Rebellion.Gameplay
                 );
 
             _aftermath?.ValidateBattle(roster);
-            TacticalCombatSession session = _tacticalFactory.Resume(battle);
+            TacticalCombatSession session = _tacticalFactory.Resume(roster, battle);
             PublishTacticalEncounter(roster, battle, session);
             _pendingDecision = decision;
             return true;
@@ -386,7 +387,6 @@ namespace Rebellion.Gameplay
                         && (
                             shipState.HullAfter < 0
                             || shipState.HullAfter > Math.Max(1, (int)unit.MaximumHull)
-                            || !IsValidTacticalSystemDamage(shipState.SystemDamage, unit)
                         )
                     )
                         throw new InvalidDataException("A tactical ship outcome is invalid.");
@@ -399,7 +399,6 @@ namespace Rebellion.Gameplay
                             ShipInstanceID = unit.InstanceID,
                             HullBefore = (int)unit.InitialHull,
                             HullAfter = shipState.HullAfter,
-                            SystemDamage = shipState.SystemDamage,
                             ComponentDamage = shipState.ComponentDamage,
                         }
                     );
@@ -465,10 +464,9 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="unit">The battle participant being evaluated or updated.</param>
         /// <returns>The campaign participant.</returns>
-        /// <exception cref="InvalidDataException">The participant is absent from the campaign.</exception>
         private ISceneNode ResolveTacticalSource(CombatUnit unit)
         {
-            string sourceID = unit?.SourceUnitInstanceID;
+            string sourceID = unit?.InstanceID;
             ISceneNode source = _game.GetSceneNodeByInstanceID<ISceneNode>(
                 sourceID,
                 includeDisabled: true
@@ -477,40 +475,6 @@ namespace Rebellion.Gameplay
                 ?? throw new InvalidDataException(
                     $"Tactical source '{sourceID}' is no longer present in the campaign."
                 );
-        }
-
-        /// <summary>
-        /// Admits only component levels and installed hyperdrives represented by the captured ship.
-        /// </summary>
-        /// <param name="damage">The authoritative component damage.</param>
-        /// <param name="unit">The captured tactical participant.</param>
-        /// <returns>Whether all component fields are within their supported ranges.</returns>
-        private static bool IsValidTacticalSystemDamage(
-            CapitalShipSystemDamage damage,
-            CombatUnit unit
-        )
-        {
-            if (
-                damage?.Shields is not (>= 0 and <= 4)
-                || damage.Weapons is not (>= 0 and <= 4)
-                || damage.TractorBeam is not (>= 0 and <= 4)
-                || damage.Engines is not (>= 0 and <= 4)
-            )
-                return false;
-
-            if (unit.Unit is CapitalShip ship)
-                damage.BindDrives(ship.GetDriveSlots());
-            if (!damage.HasValidDriveIDs())
-                return false;
-
-            int[] drives = damage.HyperdriveDamage;
-            for (int index = 0; index < drives.Length; index++)
-            {
-                int level = drives[index];
-                if (level != 0 && (level != 1 || !unit.HasHyperdriveAt(index)))
-                    return false;
-            }
-            return true;
         }
 
         /// <summary>
@@ -617,9 +581,7 @@ namespace Rebellion.Gameplay
                 .Select(destruction => destruction.DestroyedObject)
                 .OfType<ISceneNode>();
             IEnumerable<ISceneNode> damaged = result
-                .ShipDamage.Where(damage =>
-                    damage.HullAfter < damage.Ship.MaxHullStrength || damage.SystemDamage?.Total > 0
-                )
+                .ShipDamage.Where(damage => ShipRecoveryRules.HasRepairableDamage(damage.Ship))
                 .Select(damage => (ISceneNode)damage.Ship)
                 .Concat(
                     result
@@ -696,7 +658,7 @@ namespace Rebellion.Gameplay
                 if (ships.TryGetValue(previous.Ship, out ShipDamageResult damage))
                 {
                     damage.HullBefore = previous.HullBefore;
-                    damage.SystemDamage ??= previous.SystemDamage;
+                    damage.ComponentDamage ??= previous.ComponentDamage;
                 }
                 else
                     result.ShipDamage.Add(previous);
@@ -1694,7 +1656,7 @@ namespace Rebellion.Gameplay
         )
         {
             Dictionary<string, ISceneNode> battleCopies = session.Units.ToDictionary(
-                unit => unit.SourceUnitInstanceID,
+                unit => unit.InstanceID,
                 unit => (ISceneNode)unit.Unit,
                 StringComparer.Ordinal
             );
@@ -1765,7 +1727,7 @@ namespace Rebellion.Gameplay
                 ))
                 .ToList();
             IEnumerable<ISceneNode> damagedUnits = ships
-                .Where(ship => ship.CurrentHullStrength < ship.MaxHullStrength)
+                .Where(ShipRecoveryRules.HasRepairableDamage)
                 .Cast<ISceneNode>()
                 .Concat(
                     fighters
@@ -1897,14 +1859,17 @@ namespace Rebellion.Gameplay
                 .Select(destruction => destruction.DestroyedObject)
                 .OfType<ISceneNode>()
                 .ToList();
+            IEnumerable<CapitalShip> damagedComponents = result
+                .ShipDamage.Where(damage => damage.ComponentDamage is { Length: > 0 })
+                .Select(damage => damage.Ship);
             CombatUnitSnapshot.RecordOutcomes(
                 result.AttackingUnits,
-                Enumerable.Empty<ISceneNode>(),
+                damagedComponents,
                 destroyedUnits
             );
             CombatUnitSnapshot.RecordOutcomes(
                 result.DefendingUnits,
-                Enumerable.Empty<ISceneNode>(),
+                damagedComponents,
                 destroyedUnits
             );
             return events;
@@ -1988,7 +1953,7 @@ namespace Rebellion.Gameplay
                 .SelectMany(ship => ship.GetChildren<Starfighter>(includeDisabled: true))
                 .Where(SpaceCombatQueries.IsActiveStarfighter)
                 .Distinct()
-                .OrderBy(fighter => fighter.Hyperdrive > 0 ? 1 : 0)
+                .OrderBy(fighter => fighter.GetOperationalHyperdrive() > 0 ? 1 : 0)
                 .ToList();
             if (displacedFighters.Count == 0)
                 return;
@@ -2010,7 +1975,7 @@ namespace Rebellion.Gameplay
                     continue;
 
                 if (
-                    fighter.Hyperdrive > 0
+                    fighter.GetOperationalHyperdrive() > 0
                     && _movement.TryEvacuateToNearestFriendlyPlanet(
                         fighter,
                         events,
@@ -2072,30 +2037,22 @@ namespace Rebellion.Gameplay
                 if (ship == null)
                     continue;
 
-                bool wasDamaged = ship.IsDamaged() || ship.HasDamagedComponents;
-                ship.CurrentHullStrength = damage.HullAfter;
-                if (damage.SystemDamage != null)
-                    ship.SystemDamage = damage.SystemDamage.CreateCopy();
-                if (damage.ComponentDamage is { Length: > 0 } states)
+                bool wasDamaged = ShipRecoveryRules.HasRepairableDamage(ship);
+                if (damage.HullAfter > 0 && damage.ComponentDamage is { Length: > 0 } changes)
                 {
-                    var healthByComponent = states.ToDictionary(
-                        state => state.ComponentID,
-                        state => state.CurrentHealth,
-                        StringComparer.Ordinal
-                    );
-                    foreach (var component in ship.GetInstalledComponents())
-                        if (
-                            !string.IsNullOrEmpty(component.ComponentID)
-                            && healthByComponent.TryGetValue(
-                                component.ComponentID,
-                                out double health
-                            )
-                        )
-                            component.CurrentHealth =
-                                component.Health > 0 && health == component.Health ? null : health;
+                    var installed = ship.GetInstalledComponents()
+                        .Where(part => !string.IsNullOrEmpty(part.ComponentID))
+                        .ToDictionary(part => part.ComponentID, StringComparer.Ordinal);
+                    foreach (ComponentDamageResult change in changes)
+                    {
+                        ShipComponent part = installed[change.ComponentID];
+                        part.CurrentHealth =
+                            change.CurrentHealth == part.Health ? null : change.CurrentHealth;
+                    }
                 }
 
-                if (damage.HullAfter < damage.HullBefore)
+                ship.CurrentHullStrength = damage.HullAfter;
+                if (damage.HullBefore > damage.HullAfter)
                     events.Add(
                         new GameObjectDamagedResult
                         {
@@ -2120,7 +2077,7 @@ namespace Rebellion.Gameplay
                     events.Add(CreateCombatDestructionResult(ship, planet, _game.CurrentTick));
                     GameLogger.Log($"Ship destroyed: {ship.GetDisplayName()}");
                 }
-                else if (!wasDamaged && (ship.IsDamaged() || ship.HasDamagedComponents))
+                else if (!wasDamaged && ShipRecoveryRules.HasRepairableDamage(ship))
                 {
                     shipyardLocations ??= RecoveryLocationRules.BuildShipyardIndex(_game);
                     ship.ScheduleRepair(

@@ -1,14 +1,12 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics.CodeAnalysis;
-using System.IO;
 using System.Linq;
 using Rebellion.Util.Serialization;
 
 namespace Rebellion.Game.ShipComponents
 {
     /// <summary>
-    /// Holds the installed components and weapon mounts of a ship.
+    /// Owns a ship's installed components and hardpoints.
     /// </summary>
     [PersistableObject]
     internal sealed class ShipComponentCollection
@@ -16,16 +14,51 @@ namespace Rebellion.Game.ShipComponents
         [PersistableInlineCollection]
         public List<ShipComponent> Items { get; set; } = new();
 
-        internal List<Hardpoint> Hardpoints { get; private set; } = new();
+        public List<Hardpoint> Hardpoints { get; set; } = new();
 
-        [PersistableMember(Name = "Hardpoints")]
-        [SuppressMessage("Roslynator", "RCS1213", Justification = "Used by the game serializer.")]
-        private List<IHardpointEntry> AuthoredHardpoints
+        /// <summary>
+        /// Enumerates every bank on the matching mounts in authored order.
+        /// </summary>
+        /// <param name="arc">The optional ship-relative facing to include.</param>
+        /// <param name="operationalOnly">Whether to skip disabled mounts.</param>
+        /// <returns>The installed mounts paired with their banks.</returns>
+        internal IEnumerable<(Hardpoint Mount, WeaponBank Bank)> EnumerateWeaponBanks(
+            TacticalWeaponArc? arc = null,
+            bool operationalOnly = true
+        )
         {
-            get => Hardpoints.Count == 0 ? null : GroupHardpoints();
-            set => Hardpoints = ReadHardpoints(value);
+            foreach (Hardpoint mount in Hardpoints)
+            {
+                if (
+                    (operationalOnly && !mount.IsOperational)
+                    || (arc.HasValue && mount.BatteryArc != arc.Value)
+                    || mount.Banks is not { } banks
+                )
+                    continue;
+
+                foreach (WeaponBank bank in banks)
+                    if (bank != null)
+                        yield return (mount, bank);
+            }
         }
 
+        /// <summary>
+        /// Enumerates the ship's individually installed parts.
+        /// </summary>
+        /// <returns>The installed components and hardpoints.</returns>
+        internal IEnumerable<ShipComponent> EnumerateComponents()
+        {
+            foreach (ShipComponent component in Items)
+                yield return component;
+
+            foreach (Hardpoint mount in Hardpoints)
+                yield return mount;
+        }
+
+        /// <summary>
+        /// Copies the installed components and hardpoints.
+        /// </summary>
+        /// <returns>The independent equipment.</returns>
         internal ShipComponentCollection CreateCopy() =>
             new()
             {
@@ -34,50 +67,104 @@ namespace Rebellion.Game.ShipComponents
             };
 
         /// <summary>
-        /// Gets the installed drives and assigns IDs to unnamed drives before recording slot damage.
+        /// Reads the drives in their authored order.
         /// </summary>
-        /// <returns>The drives in authored order.</returns>
-        internal Hyperdrive[] GetDriveSlots()
-        {
-            Hyperdrive[] drives = Items.OfType<Hyperdrive>().ToArray();
-            AssignMissingComponentIDs(drives, "hyperdrive");
-            return drives;
-        }
-
-        internal void AssignMissingHardpointIDs() =>
-            AssignMissingComponentIDs(Hardpoints, "hardpoint");
+        /// <returns>The installed drives.</returns>
+        internal Hyperdrive[] GetDriveSlots() => Items.OfType<Hyperdrive>().ToArray();
 
         /// <summary>
-        /// Assigns IDs to unnamed equipment without colliding with authored component identities.
+        /// Reads the first rated hyperdrive in equipment order.
         /// </summary>
-        /// <param name="items">The components that need stable references.</param>
-        /// <param name="prefix">The component type used to name equipment that lacks an ID.</param>
-        private void AssignMissingComponentIDs(IReadOnlyList<ShipComponent> items, string prefix)
+        /// <param name="operationalOnly">Whether to skip disabled drives.</param>
+        /// <returns>The primary or backup rating, or zero when none qualifies.</returns>
+        internal int GetHyperdriveRating(bool operationalOnly)
         {
-            if (items?.Any(item => string.IsNullOrWhiteSpace(item.ComponentID)) != true)
+            foreach (ShipComponent part in Items)
+                if (
+                    part is Hyperdrive { Rating: > 0 } drive
+                    && (!operationalOnly || drive.IsOperational)
+                )
+                    return drive.Rating;
+            return 0;
+        }
+
+        /// <summary>
+        /// Reads one drive in authored order.
+        /// </summary>
+        /// <param name="index">The zero-based drive slot.</param>
+        /// <returns>The installed drive in that slot, or null.</returns>
+        internal Hyperdrive GetDrive(int index)
+        {
+            foreach (ShipComponent part in Items)
+                if (part is Hyperdrive drive && index-- == 0)
+                    return drive;
+            return null;
+        }
+
+        /// <summary>
+        /// Gives programmatically installed equipment the identities needed by combat.
+        /// </summary>
+        internal void AssignMissingComponentIDs()
+        {
+            if (
+                !EnumerateComponents()
+                    .Any(part =>
+                        string.IsNullOrWhiteSpace(part.ComponentID)
+                        && ShipComponent.RequiresComponentID(part.GetType())
+                    )
+            )
                 return;
 
-            HashSet<string> usedIDs = new(StringComparer.Ordinal);
-            foreach (ShipComponent component in Items)
+            ShipComponent[] parts = EnumerateComponents().ToArray();
+            HashSet<string> usedIDs = parts
+                .Select(part => part.ComponentID)
+                .ToHashSet(StringComparer.Ordinal);
+            for (int index = 0; index < parts.Length; index++)
             {
-                usedIDs.Add(component.ComponentID);
-                if (component is StarfighterBay { DockingPorts: { } ports })
-                    foreach (DockingPort port in ports)
-                        usedIDs.Add(port.ComponentID);
+                ShipComponent part = parts[index];
+                if (
+                    string.IsNullOrWhiteSpace(part.ComponentID)
+                    && ShipComponent.RequiresComponentID(part.GetType())
+                )
+                    part.ComponentID = ReserveID(usedIDs, "component", index + 1);
             }
+        }
+
+        /// <summary>
+        /// Assigns keys to programmatically installed banks within each hardpoint.
+        /// </summary>
+        internal void AssignMissingBankIDs()
+        {
             foreach (Hardpoint mount in Hardpoints)
-                usedIDs.Add(mount.ComponentID);
-            for (int index = 0; index < items.Count; index++)
             {
-                ShipComponent item = items[index];
-                if (!string.IsNullOrWhiteSpace(item.ComponentID))
+                if (
+                    mount.Banks is not { } banks
+                    || !banks.Exists(bank => string.IsNullOrWhiteSpace(bank.BankID))
+                )
                     continue;
-                int suffix = index + 1;
-                string id;
-                do id = FormattableString.Invariant($"{prefix}-{suffix++}");
-                while (!usedIDs.Add(id));
-                item.ComponentID = id;
+
+                HashSet<string> usedIDs = banks
+                    .Select(bank => bank.BankID)
+                    .ToHashSet(StringComparer.Ordinal);
+                for (int index = 0; index < banks.Count; index++)
+                    if (string.IsNullOrWhiteSpace(banks[index].BankID))
+                        banks[index].BankID = ReserveID(usedIDs, "bank", index + 1);
             }
+        }
+
+        /// <summary>
+        /// Reserves an unused key within one ordered collection.
+        /// </summary>
+        /// <param name="usedIDs">The keys already assigned in the collection.</param>
+        /// <param name="prefix">The name used when generating the key.</param>
+        /// <param name="suffix">The initial number to try.</param>
+        /// <returns>The reserved key.</returns>
+        private static string ReserveID(HashSet<string> usedIDs, string prefix, int suffix)
+        {
+            string id;
+            do id = FormattableString.Invariant($"{prefix}-{suffix++}");
+            while (!usedIDs.Add(id));
+            return id;
         }
 
         /// <summary>
@@ -94,90 +181,22 @@ namespace Rebellion.Game.ShipComponents
         }
 
         /// <summary>
-        /// Combines working engine thrust under the hull speed cap.
+        /// Gets the hull's forward speed while an installed engine can run.
         /// </summary>
-        /// <param name="limit">The ship-wide forward speed limit.</param>
+        /// <param name="forwardSpeed">The hull's authored forward speed.</param>
         /// <returns>The current forward sublight rating.</returns>
-        internal float GetSublightSpeed(float limit)
+        internal float GetSublightSpeed(float forwardSpeed)
         {
-            float available = 0;
-            bool hasRatedEngines = false;
             bool hasEngine = false;
-            bool hasWorkingEngine = false;
             foreach (ShipComponent component in Items)
             {
                 if (component is not SublightEngine engine)
                     continue;
-                hasEngine = true;
-                hasWorkingEngine |= engine.IsOperational;
-                if (engine.Thrust is not float thrust)
-                    continue;
-                hasRatedEngines = true;
                 if (engine.IsOperational)
-                    available += thrust;
+                    return forwardSpeed;
+                hasEngine = true;
             }
-            if (hasRatedEngines)
-                return Math.Min(limit, available);
-            return hasEngine && !hasWorkingEngine ? 0 : limit;
-        }
-
-        /// <summary>
-        /// Writes standalone and grouped mounts in equipment order.
-        /// </summary>
-        private List<IHardpointEntry> GroupHardpoints()
-        {
-            List<IHardpointEntry> entries = new();
-            var groups = new Dictionary<string, HardpointGroup>(StringComparer.Ordinal);
-            foreach (Hardpoint mount in Hardpoints)
-            {
-                if (mount.GroupID is not { } groupID)
-                {
-                    entries.Add(mount);
-                    continue;
-                }
-
-                if (!groups.TryGetValue(groupID, out HardpointGroup group))
-                {
-                    group = new HardpointGroup { GroupID = groupID };
-                    groups.Add(groupID, group);
-                    entries.Add(group);
-                }
-                group.Hardpoints.Add(mount);
-            }
-            return entries;
-        }
-
-        /// <summary>
-        /// Reads installed mounts and retains the firing group of each mount.
-        /// </summary>
-        private static List<Hardpoint> ReadHardpoints(List<IHardpointEntry> entries)
-        {
-            var mounts = new List<Hardpoint>();
-            var groupIDs = new HashSet<string>(StringComparer.Ordinal);
-            foreach (IHardpointEntry entry in entries ?? Enumerable.Empty<IHardpointEntry>())
-            {
-                switch (entry)
-                {
-                    case Hardpoint mount:
-                        mount.GroupID = null;
-                        mounts.Add(mount);
-                        break;
-                    case HardpointGroup group:
-                        if (
-                            string.IsNullOrWhiteSpace(group.GroupID) || !groupIDs.Add(group.GroupID)
-                        )
-                            throw new InvalidDataException(
-                                $"Hardpoint group has an empty or repeated GroupID '{group.GroupID}'."
-                            );
-                        foreach (Hardpoint member in group.Hardpoints)
-                        {
-                            member.GroupID = group.GroupID;
-                            mounts.Add(member);
-                        }
-                        break;
-                }
-            }
-            return mounts;
+            return hasEngine ? 0 : forwardSpeed;
         }
     }
 }

@@ -473,6 +473,14 @@ internal static class ContentPackEditorFieldMetadata
             "NamePoolID" => "Pool ID",
             "FallbackNamePoolID" => "Fallback pool",
             "Names" when field.XmlElement.Parent?.Name.LocalName == "NamePool" => "Ship names",
+            "ImagePath" when field.Container?.Name == nameof(FactionTheme.SaveIndicatorAnimation) =>
+                "Autosave indicator animation",
+            "ImagePath" when field.Container?.Name == nameof(FactionTheme.TacticalHUDLayout) =>
+                "Strategy frame",
+            "ImagePath" when field.Record.Kind == "EncyclopediaEntry" => "Encyclopedia image",
+            "Path" when field.Container?.Name == "BackgroundImage" => "Message background image",
+            "Path" when field.Container?.Name == "OverlayImage" => "Message overlay image",
+            "DisplayImagePath" when field.Container?.Name == "Message" => "Message illustration",
             "BackgroundImagePath" => "Background override",
             nameof(ContentFactionDefinition.EditorIconImagePath) => "Faction icon",
             nameof(FactionTheme.SavedGameSlotIconImagePath) => "Save badge fallback",
@@ -497,6 +505,15 @@ internal static class ContentPackEditorFieldMetadata
         {
             if (caption.EndsWith(" path", StringComparison.OrdinalIgnoreCase))
                 caption = caption[..^5];
+            if (caption == "Image")
+            {
+                string owner = field.XmlElement.Parent?.Name.LocalName;
+                if (string.IsNullOrWhiteSpace(owner) || owner == field.Record.Kind)
+                    owner = field.Record.Name;
+                caption = string.IsNullOrWhiteSpace(owner)
+                    ? "Artwork file"
+                    : ContentPackEditorField.FormatName(owner) + " artwork";
+            }
             string expected = GetExpectedImageDimensions(field);
             if (expected != null)
                 caption += " (" + expected + ")";
@@ -743,11 +760,11 @@ internal static class ContentPackEditorFieldMetadata
                         or nameof(CapitalShip.TurnTimeSeconds)
             )
                 return "Movement";
-            if (owner == typeof(ShieldGenerator) || owner == typeof(ShieldArc))
+            if (owner == typeof(ShieldGenerator))
                 return "Durability";
             if (owner == typeof(StarfighterBay))
                 return "Capacity";
-            if (owner == typeof(WeaponData) || owner == typeof(ProjectileData))
+            if (owner == typeof(WeaponBank) || owner == typeof(ProjectileData))
                 return "Weapons";
         }
         if (field.Record.Kind == "Faction")

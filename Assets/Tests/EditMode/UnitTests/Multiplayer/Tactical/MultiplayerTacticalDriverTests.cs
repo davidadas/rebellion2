@@ -706,11 +706,12 @@ namespace Rebellion.Tests.Multiplayer.Tactical
                                 item.Ship.InstanceID,
                                 item.HullBefore,
                                 item.HullAfter,
-                                item.SystemDamage.Shields,
-                                item.SystemDamage.Weapons,
-                                item.SystemDamage.TractorBeam,
-                                item.SystemDamage.Engines,
-                                string.Join(",", item.SystemDamage.HyperdriveDamage)
+                                string.Join(
+                                    ",",
+                                    (item.ComponentDamage ?? Array.Empty<ComponentDamageResult>())
+                                        .OrderBy(part => part.ComponentID)
+                                        .Select(part => (part.ComponentID, part.CurrentHealth))
+                                )
                             )
                         ),
                     guest
@@ -720,11 +721,12 @@ namespace Rebellion.Tests.Multiplayer.Tactical
                                 item.Ship.InstanceID,
                                 item.HullBefore,
                                 item.HullAfter,
-                                item.SystemDamage.Shields,
-                                item.SystemDamage.Weapons,
-                                item.SystemDamage.TractorBeam,
-                                item.SystemDamage.Engines,
-                                string.Join(",", item.SystemDamage.HyperdriveDamage)
+                                string.Join(
+                                    ",",
+                                    (item.ComponentDamage ?? Array.Empty<ComponentDamageResult>())
+                                        .OrderBy(part => part.ComponentID)
+                                        .Select(part => (part.ComponentID, part.CurrentHealth))
+                                )
                             )
                         )
                 );

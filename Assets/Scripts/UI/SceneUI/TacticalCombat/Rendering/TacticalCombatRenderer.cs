@@ -69,8 +69,8 @@ namespace Rebellion.Tactical.Rendering
         internal static int GetHyperspaceStagger(CombatUnit unit) =>
             unit.Unit switch
             {
-                CapitalShip ship => ship.HyperspaceStagger.GetValueOrDefault(),
-                Starfighter fighter => fighter.HyperspaceStagger.GetValueOrDefault(),
+                CapitalShip ship => ship.Model?.HyperspaceVariantOffset ?? 0,
+                Starfighter fighter => fighter.Model?.HyperspaceVariantOffset ?? 0,
                 _ => 0,
             };
 
@@ -174,13 +174,17 @@ namespace Rebellion.Tactical.Rendering
                 GetPresentationPosition,
                 GetCloseUpPrimary,
                 _showPyro
-                    ? session.InstalledWeapons.SelectMany(weapon =>
-                        new[]
-                        {
-                            weapon.Projectile?.ShieldImpactEffect,
-                            weapon.Projectile?.HullImpactEffect,
-                        }
-                    )
+                    ? session
+                        .InstalledWeapons.SelectMany(weapon =>
+                            new[]
+                            {
+                                weapon.Projectile?.ShieldImpactEffect,
+                                weapon.Projectile?.HullImpactEffect,
+                            }
+                        )
+                        .Concat(
+                            session.Units.Select(TacticalCombatImpactEffects.GetDestructionEffect)
+                        )
                     : Enumerable.Empty<CombatEffect>()
             );
             await _impacts.PrepareModelsAsync(models, cancellationToken);

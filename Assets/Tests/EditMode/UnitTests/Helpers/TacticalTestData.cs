@@ -1,6 +1,8 @@
+using System.Linq;
 using System.Numerics;
 using Rebellion.Content;
 using Rebellion.Game;
+using Rebellion.Game.Combat;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
@@ -125,6 +127,7 @@ internal static class TacticalTestData
                 new() { Rating = 1 },
                 new() { Rating = 2 },
             };
+        ship.Components.AssignMissingComponentIDs();
         return ship;
     }
 
@@ -133,8 +136,9 @@ internal static class TacticalTestData
     /// </summary>
     /// <param name="typeID">The test template identifier.</param>
     /// <returns>The defined fighter squadron.</returns>
-    internal static Starfighter CreateFighter(string typeID = "SFAL02") =>
-        new()
+    internal static Starfighter CreateFighter(string typeID = "SFAL02")
+    {
+        Starfighter fighter = new()
         {
             TypeID = typeID,
             FormationOrder = typeID == "SFEM02" ? 2 : 0,
@@ -148,6 +152,9 @@ internal static class TacticalTestData
             LaserRange = 100,
             ManufacturingStatus = ManufacturingStatus.Complete,
         };
+        fighter.Components.AssignMissingComponentIDs();
+        return fighter;
+    }
 
     /// <summary>
     /// Defines the audio cues exercised by tactical campaign tests.
@@ -183,4 +190,58 @@ internal static class TacticalTestData
         {
             new() { FactionInstanceID = factionID, SpaceCombat = theme },
         };
+
+    internal static void DamageComponents(CapitalShip ship, TacticalShipSystem system, int steps)
+    {
+        var parts = ship.Components;
+        switch (system)
+        {
+            case TacticalShipSystem.Engines when !parts.Items.OfType<SublightEngine>().Any():
+                parts.Items.Add(new SublightEngine());
+                break;
+            case TacticalShipSystem.Weapons when parts.Hardpoints.Count == 0:
+                parts.Hardpoints.Add(new Hardpoint());
+                break;
+            case TacticalShipSystem.Shields when !parts.Items.OfType<ShieldGenerator>().Any():
+                parts.Items.Add(new ShieldGenerator());
+                break;
+            case TacticalShipSystem.TractorBeam when !parts.Items.OfType<TractorBeam>().Any():
+                parts.Items.Add(new TractorBeam());
+                break;
+        }
+        foreach (ShipComponent part in parts.EnumerateComponents())
+        {
+            bool matches = system switch
+            {
+                TacticalShipSystem.Engines => part is SublightEngine,
+                TacticalShipSystem.Weapons => part is Hardpoint,
+                TacticalShipSystem.Shields => part is ShieldGenerator,
+                TacticalShipSystem.TractorBeam => part is TractorBeam,
+                _ => false,
+            };
+            if (matches)
+                part.CurrentHealth = steps == 0 ? null : part.Health * (1 - steps / 4d);
+        }
+    }
+
+    internal static int ComponentDamage(CapitalShip ship, TacticalShipSystem system) =>
+        new SpaceCombatComponentDamage(ship.Components, detached: false).GetLevel(system);
+
+    internal static int TotalComponentDamage(CapitalShip ship) =>
+        ComponentDamage(ship, TacticalShipSystem.Engines)
+        + ComponentDamage(ship, TacticalShipSystem.Weapons)
+        + ComponentDamage(ship, TacticalShipSystem.Shields)
+        + ComponentDamage(ship, TacticalShipSystem.TractorBeam)
+        + ship.Components.GetDriveSlots().Count(drive => !drive.IsOperational);
+
+    internal static int[] DisabledDrives(CombatUnit unit)
+    {
+        ShipComponentCollection components = unit.Unit switch
+        {
+            CapitalShip ship => ship.Components,
+            Starfighter fighter => fighter.Components,
+            _ => null,
+        };
+        return components.GetDriveSlots().Select(drive => drive.IsOperational ? 0 : 1).ToArray();
+    }
 }

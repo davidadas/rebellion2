@@ -8200,23 +8200,8 @@ public static class StrategyViewPrefabBuilder
         );
         CollectThemeTexturePaths(PreviewTheme?.WindowTitleTheme, "WindowTitleTheme", themePaths, 0);
         CollectThemeTexturePaths(theme, themePath, themePaths, 0);
-        if (prefabPath == _defenseWindowPrefabPath)
-        {
-            CollectThemeTexturePaths(
-                PreviewTheme?.PlanetWindowTheme?.GarrisonPanel,
-                "PlanetWindowTheme.GarrisonPanel",
-                themePaths,
-                0
-            );
-        }
         if (prefabPath == _fleetWindowPrefabPath)
         {
-            CollectThemeTexturePaths(
-                PreviewTheme?.PlanetWindowTheme?.FleetsPane,
-                "PlanetWindowTheme.FleetsPane",
-                themePaths,
-                0
-            );
             CollectThemeTexturePaths(
                 PreviewTheme?.StrategyWindows?.Status,
                 "StrategyWindows.Status",
@@ -8224,20 +8209,11 @@ public static class StrategyViewPrefabBuilder
                 0
             );
         }
-        if (prefabPath is _missionsWindowPrefabPath or _missionCreateWindowPrefabPath)
+        if (prefabPath == _facilityWindowPrefabPath)
         {
             CollectThemeTexturePaths(
-                PreviewTheme?.PlanetWindowTheme?.MissionsPane,
-                "PlanetWindowTheme.MissionsPane",
-                themePaths,
-                0
-            );
-        }
-        if (prefabPath is _facilityWindowPrefabPath or _constructionWindowPrefabPath)
-        {
-            CollectThemeTexturePaths(
-                PreviewTheme?.PlanetWindowTheme?.BuildingsPane,
-                "PlanetWindowTheme.BuildingsPane",
+                PreviewTheme?.PlanetWindowTheme?.BuildingsPane?.ManufacturingLaneState,
+                "PlanetWindowTheme.BuildingsPane.ManufacturingLaneState",
                 themePaths,
                 0
             );

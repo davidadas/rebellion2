@@ -85,10 +85,10 @@ namespace Rebellion.Gameplay.GameEvents
         }
 
         /// <summary>
-        /// Validates one event's schedule, scope, trigger, and binding contracts without runtime state.
+        /// Validates one event's schedule, scope, trigger, binding, and action contracts.
         /// </summary>
         /// <param name="gameEvent">The authored definition being loaded or edited.</param>
-        /// <exception cref="InvalidOperationException">Thrown when the definition has an invalid activation contract.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the definition has an invalid contract.</exception>
         public static void ValidateDefinition(GameEvent gameEvent)
         {
             if (string.IsNullOrWhiteSpace(gameEvent.InstanceID))
@@ -119,6 +119,7 @@ namespace Rebellion.Gameplay.GameEvents
             Dictionary<string, Type> sharedTriggerBindings = null;
             foreach (GameTrigger trigger in gameEvent.Triggers)
             {
+                ValidateTrigger(gameEvent, trigger);
                 Dictionary<string, Type> triggerBindings =
                     GameBindingResolver.ValidateTriggerBindings(
                         trigger,
@@ -149,6 +150,209 @@ namespace Rebellion.Gameplay.GameEvents
                 aliases,
                 $"Event '{gameEvent.InstanceID}'"
             );
+            ValidateActions(gameEvent, gameEvent.Actions, aliases);
+        }
+
+        /// <summary>
+        /// Validates contracts owned by one authored trigger.
+        /// </summary>
+        /// <param name="gameEvent">The event that owns the trigger.</param>
+        /// <param name="trigger">The trigger to validate.</param>
+        private static void ValidateTrigger(GameEvent gameEvent, GameTrigger trigger)
+        {
+            MissionParticipantFilter participants = trigger switch
+            {
+                MissionCompletedTrigger completed => completed.Participants,
+                MissionStartedTrigger started => started.Participants,
+                _ => null,
+            };
+            ValidateMissionParticipantFilter(gameEvent, participants);
+        }
+
+        /// <summary>
+        /// Requires one supported mission-participant selector collection or one deprecated unit
+        /// collection, with no activation-time bindings.
+        /// </summary>
+        /// <param name="gameEvent">The event that owns the participant filter.</param>
+        /// <param name="participants">The participant filter to validate.</param>
+        private static void ValidateMissionParticipantFilter(
+            GameEvent gameEvent,
+            MissionParticipantFilter participants
+        )
+        {
+            if (participants == null)
+                return;
+
+            bool hasLegacyUnits = participants.LegacyUnits.Count > 0;
+            bool hasSelectors = participants.Selectors?.Count > 0;
+            if (hasLegacyUnits == hasSelectors)
+                throw new InvalidOperationException(
+                    $"Event '{gameEvent.InstanceID}' Participants requires exactly one unit list or selector collection."
+                );
+
+            if (hasLegacyUnits)
+            {
+                if (
+                    participants.LegacyUnits.Any(unit =>
+                        string.IsNullOrWhiteSpace(unit?.UnitInstanceID)
+                    )
+                )
+                    throw new InvalidOperationException(
+                        $"Event '{gameEvent.InstanceID}' Participants contains a missing unit ID."
+                    );
+                return;
+            }
+
+            foreach (GameSelector selector in participants.Selectors)
+            {
+                (string PlanetBinding, bool IncludeInactive)? properties = selector switch
+                {
+                    SelectOfficers officers => (officers.PlanetBinding, officers.IncludeInactive),
+                    SelectSpecialForces specialForces => (
+                        specialForces.PlanetBinding,
+                        specialForces.IncludeInactive
+                    ),
+                    _ => null,
+                };
+                if (!properties.HasValue)
+                    throw new InvalidOperationException(
+                        $"Event '{gameEvent.InstanceID}' Participants supports only SelectOfficers and SelectSpecialForces."
+                    );
+                if (!string.IsNullOrWhiteSpace(properties.Value.PlanetBinding))
+                    throw new InvalidOperationException(
+                        $"Event '{gameEvent.InstanceID}' Participants cannot use PlanetBinding."
+                    );
+                if (properties.Value.IncludeInactive)
+                    throw new InvalidOperationException(
+                        $"Event '{gameEvent.InstanceID}' Participants cannot include inactive units."
+                    );
+            }
+        }
+
+        /// <summary>
+        /// Validates action-specific contracts throughout one authored action tree.
+        /// </summary>
+        /// <param name="gameEvent">The event that owns the actions.</param>
+        /// <param name="actions">The actions at the current nesting level.</param>
+        /// <param name="aliases">The types available to actions after activation.</param>
+        private static void ValidateActions(
+            GameEvent gameEvent,
+            IEnumerable<GameAction> actions,
+            IReadOnlyDictionary<string, Type> aliases
+        )
+        {
+            foreach (GameAction action in actions ?? Enumerable.Empty<GameAction>())
+            {
+                switch (action)
+                {
+                    case SendMessageAction message:
+                        if (
+                            string.IsNullOrWhiteSpace(message.RecipientFactionInstanceID)
+                            && string.IsNullOrWhiteSpace(message.RecipientFactionBinding)
+                        )
+                            throw new InvalidOperationException(
+                                "SendMessage requires a recipient faction instance ID or binding."
+                            );
+                        MessageMediaResolver.ValidateSources(message);
+                        ValidateMessageBinding(
+                            gameEvent,
+                            aliases,
+                            message.RecipientFactionBinding,
+                            "recipient"
+                        );
+                        ValidateMessageBinding(
+                            gameEvent,
+                            aliases,
+                            message.BackgroundImage?.Binding,
+                            "background image"
+                        );
+                        ValidateMessageBinding(
+                            gameEvent,
+                            aliases,
+                            message.BackgroundAudio?.Binding,
+                            "background audio"
+                        );
+                        break;
+                    case TriggerDuelAction duel:
+                        ValidateTriggerDuelAction(gameEvent, duel);
+                        break;
+                    case RollOutcomeAction rollOutcome:
+                        foreach (RandomOutcome outcome in rollOutcome.Outcomes)
+                            ValidateActions(gameEvent, outcome?.Actions, aliases);
+                        break;
+                    case RollChanceAction rollChance:
+                        ValidateActions(gameEvent, rollChance.Actions, aliases);
+                        break;
+                    case IfAction conditional:
+                        ValidateActions(gameEvent, conditional.Actions, aliases);
+                        ValidateActions(gameEvent, conditional.Else, aliases);
+                        break;
+                    case PerformSkillCheckAction skillCheck:
+                        ValidateActions(gameEvent, skillCheck.OnSuccess, aliases);
+                        ValidateActions(gameEvent, skillCheck.OnFailure, aliases);
+                        break;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Validates an optional binding consumed as text by a message action.
+        /// </summary>
+        /// <param name="gameEvent">The event owning the message.</param>
+        /// <param name="aliases">The declared binding result types.</param>
+        /// <param name="binding">The authored alias.</param>
+        /// <param name="field">The message field that consumes the value.</param>
+        private static void ValidateMessageBinding(
+            GameEvent gameEvent,
+            IReadOnlyDictionary<string, Type> aliases,
+            string binding,
+            string field
+        )
+        {
+            if (
+                !string.IsNullOrWhiteSpace(binding)
+                && (
+                    !aliases.TryGetValue(binding, out Type type)
+                    || !GameBindingResolver.IsTextBinding(type)
+                )
+            )
+                throw new InvalidOperationException(
+                    $"Event '{gameEvent.InstanceID}' SendMessage {field} binding '{binding}' must refer to a binding that supplies text."
+                );
+        }
+
+        /// <summary>
+        /// Requires one selected participant collection or one complete fixed officer pair.
+        /// </summary>
+        /// <param name="gameEvent">The event that owns the duel.</param>
+        /// <param name="action">The duel action to validate.</param>
+        private static void ValidateTriggerDuelAction(GameEvent gameEvent, TriggerDuelAction action)
+        {
+            bool hasCombatants = action.Combatants?.Count > 0;
+            bool hasFirstOfficer = !string.IsNullOrWhiteSpace(action.FirstOfficerInstanceID);
+            bool hasSecondOfficer = !string.IsNullOrWhiteSpace(action.SecondOfficerInstanceID);
+
+            if (hasCombatants)
+            {
+                if (hasFirstOfficer || hasSecondOfficer)
+                    throw new InvalidOperationException(
+                        $"Event '{gameEvent.InstanceID}' TriggerDuel cannot combine Combatants with fixed officer IDs."
+                    );
+                if (
+                    action.Combatants.Any(selector =>
+                        selector is not SelectOfficers and not SelectSpecialForces
+                    )
+                )
+                    throw new InvalidOperationException(
+                        $"Event '{gameEvent.InstanceID}' TriggerDuel Combatants supports only SelectOfficers and SelectSpecialForces."
+                    );
+                return;
+            }
+
+            if (!hasFirstOfficer || !hasSecondOfficer)
+                throw new InvalidOperationException(
+                    $"Event '{gameEvent.InstanceID}' TriggerDuel requires Combatants or both fixed officer IDs."
+                );
         }
 
         /// <summary>

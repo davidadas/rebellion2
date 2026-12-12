@@ -190,6 +190,25 @@ internal static class ContentEditorControlBuilder
     }
 
     /// <summary>
+    /// Adds a keyboard-accessible correction link to an existing status caption.
+    /// </summary>
+    /// <param name="message">The authored caption whose layout and theme are retained.</param>
+    /// <returns>The reusable status-and-action presenter.</returns>
+    internal static ActionNoticeView ActionNotice(TMP_Text message)
+    {
+        Button button = message.gameObject.AddComponent<Button>();
+        button.targetGraphic = message;
+        button.transition = Selectable.Transition.None;
+        button.interactable = false;
+        message.raycastTarget = false;
+        message.gameObject.AddComponent<HelpTooltipView>();
+        ActionNoticeView notice = message.gameObject.AddComponent<ActionNoticeView>();
+        Assign(notice, "message", message);
+        Assign(notice, "actionButton", button);
+        return notice;
+    }
+
+    /// <summary>
     /// Creates a menu heading or tab without a permanent filled button surface.
     /// </summary>
     /// <param name="name">The object name.</param>

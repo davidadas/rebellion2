@@ -114,10 +114,10 @@ namespace Rebellion.Tactical
             float weaponRecharge = isFighter ? 0.25f : (float)((double)ship.WeaponRecharge * 3.75f);
             float shieldRecharge = isFighter ? 1 : ship.ShieldRechargeRate;
             float movementBudget = isFighter
-                ? (float)((double)fighter.EffectiveSublightSpeed * 0.4f)
-                : (float)((double)ship.EffectiveSublightSpeed * 0.4f * 0.6f);
+                ? (float)((double)(fighter.MaximumVelocity?.Z ?? 0) * 0.4f)
+                : (float)((double)(ship.MaximumVelocity?.Z ?? 0) * 0.4f * 0.6f);
             float maneuverability = isFighter ? fighter.Agility : ship.Maneuverability;
-            float tractorBeamPower = isFighter ? 0 : ship.TractorPower;
+            float tractorBeamPower = isFighter ? 0 : ship.Components.GetTractorPower();
             float damageControl = isFighter ? 0 : ship.DamageControl;
 
             unit.Side = side;
@@ -133,14 +133,14 @@ namespace Rebellion.Tactical
                 tractorBeamPower,
                 damageControl
             );
-            if (unit.HasComponentDamage)
+            if (!isFighter)
             {
                 // Existing weapon damage does not seed repair work; later weapon hits add events.
                 unit.DamageEventCount =
-                    unit.GetDamage(TacticalShipSystem.Engines)
-                    + unit.GetDamage(TacticalShipSystem.Shields)
-                    + unit.GetDamage(TacticalShipSystem.Hyperdrive)
-                    + unit.GetDamage(TacticalShipSystem.TractorBeam);
+                    TacticalCombatDamage.GetDamage(unit, TacticalShipSystem.Engines)
+                    + TacticalCombatDamage.GetDamage(unit, TacticalShipSystem.Shields)
+                    + TacticalCombatDamage.GetDamage(unit, TacticalShipSystem.Hyperdrive)
+                    + TacticalCombatDamage.GetDamage(unit, TacticalShipSystem.TractorBeam);
             }
             TacticalCombatFireControl.InitializeBatteries(unit);
             MovementCollisionCylinder cylinder = ship?.MovementCollision?.Cylinder;

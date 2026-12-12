@@ -58,7 +58,7 @@ namespace Rebellion.Tests.AI.Fleets
             CapitalShip attackingShip = attacker.GetChildren<CapitalShip>().Single();
             attackingShip.MaxHullStrength = 1000;
             attackingShip.CurrentHullStrength = 1000;
-            attackingShip.GetHardpoints().Clear();
+            attackingShip.Components.Hardpoints.Clear();
             attackingShip.SetPrimaryWeapon(
                 HardpointWeaponType.Turbolaser,
                 new[] { 250, 250, 250, 250, 0 }

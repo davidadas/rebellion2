@@ -698,13 +698,18 @@ namespace Rebellion.UI.SceneUI.MainMenu.Multiplayer
             IReadOnlyList<string> versions = preferences.GetModVersions(definition.ID);
             ContentPack selected = await Task.Run(() =>
                 active.Definition.ID == definition.ID
+                && (
+                    string.IsNullOrEmpty(preferences.GetPackVersion(definition.ID))
+                    || active.Definition.Version == preferences.GetPackVersion(definition.ID)
+                )
                     ? ContentPackLoader.LoadPack(active.FileResolver, active.Definition, null)
                     : ContentPackLoader.OpenDefaultScenario(
                         active.ContentRootPath,
                         definition.ID,
                         disabled,
                         order,
-                        appliedModVersions: versions
+                        appliedModVersions: versions,
+                        packVersion: preferences.GetPackVersion(definition.ID)
                     )
             );
             token.ThrowIfCancellationRequested();

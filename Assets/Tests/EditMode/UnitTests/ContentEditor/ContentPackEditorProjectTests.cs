@@ -28,6 +28,197 @@ namespace Rebellion.Tests.ContentEditor
         };
 
         [Test]
+        public void SetXml_ShipEquipment_ReopensWithUniquePartsAndEditedOrder()
+        {
+            WriteFixtureFile(
+                "Data/capital-ships.xml",
+                "<CapitalShips><CapitalShip><TypeID>SHIP</TypeID><Components>"
+                    + "<Hyperdrive ComponentID='first'><Rating>50</Rating></Hyperdrive>"
+                    + "<Hyperdrive ComponentID='second'><Rating>100</Rating></Hyperdrive>"
+                    + "<SublightEngine ComponentID='engine'><Health>10</Health></SublightEngine>"
+                    + "<StarfighterBay ComponentID='bay'>"
+                    + "<LaunchPaths><FlightPath><Waypoint X='0' Y='0' Z='1'/></FlightPath></LaunchPaths>"
+                    + "<RecoveryPaths><FlightPath><Waypoint X='0' Y='0' Z='2'/></FlightPath></RecoveryPaths>"
+                    + "</StarfighterBay></Components></CapitalShip></CapitalShips>"
+            );
+            UpdateBaseFactionDefinition(faction =>
+                faction.CapitalShipsPath = "Data/capital-ships.xml"
+            );
+            using ContentPackEditorProject project = CreateWorkingProject();
+            ContentPackEditorRecord ship = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .Single(record => record.ID == "SHIP");
+            XElement edited = new(ship.Element);
+            XElement components = edited.Element("Components");
+            XElement first = components.Elements("Hyperdrive").First();
+            first.Remove();
+            components.Element("Hyperdrive").AddAfterSelf(first);
+            components.Add(
+                new XElement(components.Element("SublightEngine")),
+                new XElement("SublightEngine", new XElement("Health", 30))
+            );
+            edited
+                .Descendants("RecoveryPaths")
+                .Single()
+                .Element("FlightPath")
+                .Element("Waypoint")
+                .SetAttributeValue("Z", 7);
+
+            project.SetXml(ContentEditorXmlScope.Create(ship, null).Single(), edited.ToString());
+            ContentPackEditorStorage.Save(project);
+            using ContentPackEditorProject reopened = ContentPackEditorStorage.OpenFolder(
+                contentRoot,
+                project.PackRootPath
+            );
+            XElement saved = reopened
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .Single(record => record.ID == "SHIP")
+                .Element;
+            CapitalShip loaded = SerializationHelper.Deserialize<CapitalShip>(saved.ToString());
+
+            Assert.AreEqual(100, loaded.GetOperationalHyperdrive());
+            Assert.AreEqual(1f, loaded.StarfighterBay.LaunchPaths.Single().Waypoints[0].Z);
+            Assert.AreEqual(7f, loaded.StarfighterBay.RecoveryPaths.Single().Waypoints[0].Z);
+            XElement[] engines = saved.Element("Components").Elements("SublightEngine").ToArray();
+            Assert.That(
+                engines.Select(engine => (int)engine.Element("Health")),
+                Is.EqualTo(new[] { 10, 10, 30 })
+            );
+            string[] ids = engines
+                .Select(engine => (string)engine.Attribute("ComponentID"))
+                .ToArray();
+            Assert.That(ids[0], Is.EqualTo("engine"));
+            Assert.IsTrue(ids.All(id => !string.IsNullOrWhiteSpace(id)));
+            Assert.That(ids, Is.Unique);
+        }
+
+        [Test]
+        public void SetDocumentText_IndependentMountAdditions_ComposeWithUpdatedBaseShip()
+        {
+            const string path = "Data/capital-ships.xml";
+            const string baseline =
+                "<CapitalShips><CapitalShip><TypeID>SHIP</TypeID><Components>"
+                + "<GravityWellGenerator/><DockingPort/>"
+                + "<Hardpoints><Hardpoint ComponentID='base'><Health>7</Health></Hardpoint></Hardpoints>"
+                + "</Components></CapitalShip></CapitalShips>";
+            WriteFixtureFile(path, baseline);
+            UpdateBaseFactionDefinition(faction => faction.CapitalShipsPath = path);
+            XElement updatedBase = XElement.Parse(baseline);
+            updatedBase.Descendants("Health").Single().SetValue(19);
+            string effective = updatedBase.ToString();
+            foreach (string modID in new[] { "first-mount", "second-mount" })
+            {
+                using ContentPackEditorProject project = ContentPackEditorStorage.CreateInFolder(
+                    contentRoot,
+                    "base-pack",
+                    Path.Combine(Directory.GetParent(contentRoot).FullName, modID),
+                    modID,
+                    modID,
+                    "1.0.0",
+                    asMod: true
+                );
+                ContentPackEditorDocument document = project.Documents.Single(doc =>
+                    doc.Address == "Pack/" + path
+                );
+                XElement edited = XElement.Parse(document.Text);
+                edited
+                    .Descendants("Hardpoints")
+                    .Single()
+                    .Add(XElement.Parse("<Hardpoint><Health>11</Health></Hardpoint>"));
+                project.SetDocumentText(document, edited.ToString());
+                ContentPackEditorStorage.Save(project);
+
+                string patch = File.ReadAllText(document.TargetPath);
+                XElement mount = XElement.Parse(patch).Descendants("Hardpoint").Single();
+                Assert.That(
+                    (string)mount.Attribute("ComponentID"),
+                    Is.EqualTo(modID + "-component-1")
+                );
+                Assert.That(XElement.Parse(patch).Descendants("GravityWellGenerator"), Is.Empty);
+                Assert.That(XElement.Parse(patch).Descendants("DockingPort"), Is.Empty);
+                effective = ContentXmlOverrides.Merge(effective, patch);
+            }
+
+            XElement merged = XElement.Parse(effective);
+            Assert.That(
+                merged
+                    .Descendants("Hardpoint")
+                    .Select(mount => (string)mount.Attribute("ComponentID")),
+                Is.EqualTo(new[] { "base", "first-mount-component-1", "second-mount-component-1" })
+            );
+            Assert.That(
+                merged.Descendants("Health").Select(health => (int)health),
+                Is.EqualTo(new[] { 19, 11, 11 })
+            );
+        }
+
+        [Test]
+        public void SetXml_AuthoredShipCatalog_AssignsNewIDWithoutCopyingInheritedEquipment()
+        {
+            const string path = "Data/capital-ships.xml";
+            const string inheritedId = "ship-equipment-component-1";
+            WriteFixtureFile(
+                path,
+                "<CapitalShips><CapitalShip><TypeID>SHIP</TypeID><Components><Hardpoints>"
+                    + $"<Hardpoint ComponentID='{inheritedId}'><Health>19</Health></Hardpoint>"
+                    + "</Hardpoints></Components></CapitalShip></CapitalShips>"
+            );
+            UpdateBaseFactionDefinition(faction => faction.CapitalShipsPath = path);
+            using ContentPackEditorProject project = ContentPackEditorStorage.CreateInFolder(
+                contentRoot,
+                "base-pack",
+                Path.Combine(Directory.GetParent(contentRoot).FullName, "ship-equipment"),
+                "ship-equipment",
+                "Ship equipment",
+                "1.0.0",
+                asMod: true
+            );
+            ContentPackEditorCatalog catalog = project
+                .GetCatalogs()
+                .Single(item => item.Document.Address == "Pack/" + path);
+            ContentEditorXmlScope scope = new(
+                catalog.DocumentRecord,
+                XElement.Parse(catalog.Document.AuthoredText),
+                "Capital ships",
+                isAuthoredDocument: true
+            );
+
+            const string overlayStart =
+                "<CapitalShips Inherit='true'><CapitalShip><TypeID>SHIP</TypeID><Components><Hardpoints>";
+            const string overlayEnd = "</Hardpoints></Components></CapitalShip></CapitalShips>";
+            foreach (string directive in new[] { "Move", "Remove" })
+                Assert.Throws<InvalidDataException>(() =>
+                    project.SetXml(
+                        scope,
+                        overlayStart + $"<Hardpoint {directive}='true'/>" + overlayEnd
+                    )
+                );
+
+            ContentPackEditorRecord edited = project.SetXml(
+                scope,
+                overlayStart + "<Hardpoint><Health>11</Health></Hardpoint>" + overlayEnd
+            );
+            ContentPackEditorStorage.Save(project);
+
+            XElement authored = XElement.Load(catalog.Document.TargetPath);
+            Assert.That((bool)authored.Attribute("Inherit"), Is.True);
+            XElement authoredMount = authored.Descendants("Hardpoint").Single();
+            Assert.That(
+                (string)authoredMount.Attribute("ComponentID"),
+                Is.EqualTo("ship-equipment-component-2")
+            );
+            Assert.That((int)authoredMount.Element("Health"), Is.EqualTo(11));
+            Assert.That(
+                edited
+                    .Element.Descendants("Hardpoint")
+                    .Select(mount => (int)mount.Element("Health")),
+                Is.EqualTo(new[] { 19, 11 })
+            );
+        }
+
+        [Test]
         public void SetField_StarfighterRole_KeepsFormationOrderAcrossHistory()
         {
             WriteFixtureFile(
