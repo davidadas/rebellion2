@@ -1,9 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Xml;
 using System.Xml.Linq;
 using Rebellion.Game.Scripting;
 using Rebellion.Gameplay.Scripting;
+using Rebellion.SceneGraph;
 using Rebellion.Util.Serialization;
 
 /// <summary>
@@ -174,8 +177,13 @@ internal sealed class ContentEventReferences
     /// </summary>
     /// <param name="root">The event draft.</param>
     /// <param name="node">The block that reads a binding.</param>
+    /// <param name="acceptsType">The optional test for the field's expected value type.</param>
     /// <returns>The available aliases in declaration order.</returns>
-    internal IReadOnlyList<Entry> ForBindings(XElement root, XElement node)
+    internal IReadOnlyList<Entry> ForBindings(
+        XElement root,
+        XElement node,
+        Func<Type, bool> acceptsType = null
+    )
     {
         if (
             node.AncestorsAndSelf()
@@ -183,7 +191,10 @@ internal sealed class ContentEventReferences
         )
             return Array.Empty<Entry>();
         List<string> aliases = new();
-        if ((string)root.Element("ForEach")?.Attribute("As") is { Length: > 0 } target)
+        if (
+            (string)root.Element("ForEach")?.Attribute("As") is { Length: > 0 } target
+            && (acceptsType == null || acceptsType(typeof(ISceneNode)))
+        )
             aliases.Add(target);
 
         Dictionary<string, Type> shared = null;
@@ -213,7 +224,11 @@ internal sealed class ContentEventReferences
                         .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
         }
         if (shared != null)
-            aliases.AddRange(shared.Keys);
+            aliases.AddRange(
+                shared
+                    .Where(entry => acceptsType == null || acceptsType(entry.Value))
+                    .Select(entry => entry.Key)
+            );
 
         foreach (
             XElement binding in root.Element("Bindings")?.Elements("Bind")
@@ -222,13 +237,46 @@ internal sealed class ContentEventReferences
         {
             if (node.AncestorsAndSelf().Contains(binding))
                 break;
-            if ((string)binding.Attribute("As") is { Length: > 0 } alias)
+            if (
+                (string)binding.Attribute("As") is { Length: > 0 } alias
+                && (acceptsType == null || acceptsType(DraftBindingType(binding)))
+            )
                 aliases.Add(alias);
         }
         return aliases
             .Distinct(StringComparer.Ordinal)
             .Select(alias => new Entry(alias, alias))
             .ToArray();
+    }
+
+    /// <summary>
+    /// Reads the type exported by an event binding using the game's serialized definition.
+    /// </summary>
+    /// <param name="binding">The authored binding element.</param>
+    /// <returns>The declared type, or null while the binding is incomplete or invalid.</returns>
+    private static Type DraftBindingType(XElement binding)
+    {
+        if (binding.Elements().Count() != 1)
+            return null;
+        try
+        {
+            using XmlReader reader = binding.CreateReader();
+            return GameBindingResolver.GetValueType(
+                (GameBinding)new GameSerializer(typeof(GameBinding)).Deserialize(reader)
+            );
+        }
+        catch (Exception exception)
+            when (exception
+                    is ArgumentException
+                        or FormatException
+                        or OverflowException
+                        or InvalidDataException
+                        or InvalidOperationException
+                        or XmlException
+            )
+        {
+            return null;
+        }
     }
 
     /// <summary>

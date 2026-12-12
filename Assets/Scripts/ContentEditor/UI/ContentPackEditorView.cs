@@ -1144,13 +1144,33 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             ? null
             : new ContentEditorValidationIssue(
                 new InvalidOperationException(
-                    $"Connect or remove the unconnected blocks in {record.Name} before saving."
+                    $"Connect or remove the unconnected blocks in {record.Name}."
                 ),
                 record.Catalog.Document.Address,
                 blocksSave: true,
                 eventRecordKey: record.Key
             );
     }
+
+    /// <summary>
+    /// Surfaces the first loose event card before a project snapshot operation.
+    /// </summary>
+    /// <returns>Whether all event cards are connected.</returns>
+    internal bool CheckEventConnections()
+    {
+        if (FindUnconnectedEvent() is not { } issue)
+            return true;
+        RenderValidationIssue(issue);
+        return false;
+    }
+
+    /// <summary>
+    /// Stores the selected event's canvas state alongside the revision being applied.
+    /// </summary>
+    /// <param name="record">The selected event before the edit.</param>
+    /// <param name="accepted">The validated XML the project will accept.</param>
+    internal void StoreAppliedEventLayout(ContentPackEditorRecord record, XElement accepted) =>
+        eventEditor?.StoreAppliedLayout(record, accepted);
 
     /// <summary>
     /// Opens the event and focuses the card reported by a save error.

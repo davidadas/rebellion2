@@ -464,7 +464,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
     {
         await RunOperationAsync(async cancellationToken =>
         {
-            if (project == null || !view.CommitFields())
+            if (project == null || !view.CheckEventConnections() || !view.CommitFields())
                 return;
             view.RenderStatus("Preparing test game. Press Escape to cancel.", false);
             ContentEditorPlaySession session = await ContentEditorPlaySession.PrepareAsync(
@@ -2365,11 +2365,8 @@ public sealed class ContentPackEditorController : MonoBehaviour
         ContentPackEditorProject source = project;
         if (source == null)
             return;
-        if (view.FindUnconnectedEvent() is { } connectionIssue)
-        {
-            view.RenderValidationIssue(connectionIssue);
+        if (!view.CheckEventConnections())
             return;
-        }
         bool hasUnappliedInput = false;
         IReadOnlyList<ContentEditorValidationIssue> errors = null;
         await RunOperationAsync(async cancellationToken =>
@@ -2544,7 +2541,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
     {
         await RunOperationAsync(async cancellationToken =>
         {
-            if (project == null)
+            if (project == null || !view.CheckEventConnections())
                 return;
             if (!view.CommitFields())
                 throw new ArgumentException("Fix the highlighted fields before validating.");
@@ -2667,7 +2664,11 @@ public sealed class ContentPackEditorController : MonoBehaviour
     {
         RunOperation(() =>
         {
-            if (project?.IsInstalled != false || !view.CommitFields())
+            if (
+                project?.IsInstalled != false
+                || !view.CheckEventConnections()
+                || !view.CommitFields()
+            )
                 return;
             ContentEditorPublishingSettings settings = ContentEditorPublishingStorage.Load(project);
             view.Publishing.Show(project, settings);
@@ -2988,7 +2989,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
         await RunOperationAsync(
             async cancellationToken =>
             {
-                if (!view.CommitFields())
+                if (!view.CheckEventConnections() || !view.CommitFields())
                     return;
                 ContentEditorPublishingSettings settings = view.Publishing.ReadSettings();
                 settings.Validate(project.ID, project.Version);
@@ -3067,6 +3068,8 @@ public sealed class ContentPackEditorController : MonoBehaviour
     {
         await RunOperationAsync(async cancellationToken =>
         {
+            if (!view.CheckEventConnections() || !view.CommitFields())
+                return;
             ContentEditorPublishingSettings settings = view.Publishing.ReadSettings();
             settings.Validate(project.ID, project.Version);
             string destination = ContentEditorFileDialog.SaveFile(
@@ -3096,7 +3099,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
     {
         await RunOperationAsync(async cancellationToken =>
         {
-            if (project == null || !view.CommitFields())
+            if (project == null || !view.CheckEventConnections() || !view.CommitFields())
                 return;
             string filePath = ContentEditorFileDialog.SaveFile(
                 Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),

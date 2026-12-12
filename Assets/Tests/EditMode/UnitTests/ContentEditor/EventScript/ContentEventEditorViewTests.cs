@@ -1778,7 +1778,7 @@ namespace Rebellion.Tests.ContentEditor.EventScript
 
             ContentEditorValidationIssue issue = view.FindUnconnectedEvent();
             Assert.That(issue.BlocksSave, Is.True);
-            view.RenderValidationIssue(issue);
+            Assert.That(view.CheckEventConnections(), Is.False);
             OpenConnectionErrorLink();
 
             Assert.That(
@@ -2076,6 +2076,306 @@ namespace Rebellion.Tests.ContentEditor.EventScript
             Editor.TryCancel();
 
             Assert.That(WireSurface().activeInHierarchy, Is.False);
+        }
+
+        [Test]
+        public void UndoText_MixedCardDeletion_RestoresBothCards()
+        {
+            OpenEvent();
+            DropBlock("RollOutcome");
+            Vector2 loose = ((RectTransform)Card("RollOutcome").transform).anchoredPosition;
+            Editor
+                .GetComponentInChildren<ContentEventCanvasView>()
+                .SetSelection(Card("SetNodeState").Node, Card("RollOutcome").Node);
+
+            Assert.That(PressDelete(), Is.True);
+            ClickConfirmation("Delete");
+
+            Assert.That(view.UndoText(), Is.True);
+            Assert.That(Card("SetNodeState").Node.Parent?.Name.LocalName, Is.EqualTo("Actions"));
+            Assert.That(Card("RollOutcome").Node.Parent, Is.Null);
+            Assert.That(
+                ((RectTransform)Card("RollOutcome").transform).anchoredPosition,
+                Is.EqualTo(loose)
+            );
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void RenderProject_RevertingAnAppliedConnection_RestoresTheLooseCard(bool undo)
+        {
+            ContentPackEditorRecord record = OpenEvent();
+            XElement source = record.Element.Descendants("SetDisplayStatus").Single();
+            SaveParkedMessageSetting(
+                record,
+                "Actions",
+                new XElement("SetDisplayName", source.Attributes(), source.Nodes())
+            );
+            ReopenEvent(record);
+            StartWire("SetDisplayName");
+            ClickWireTarget("SendMessage");
+            Click("ApplyXml");
+            Assert.That(
+                record
+                    .Catalog.Records.Single(item => item.Key == record.Key)
+                    .Element.Descendants("SetDisplayName"),
+                Is.Not.Empty
+            );
+
+            if (undo)
+                Assert.That(project.Undo(), Is.True);
+            else
+                workspace.DiscardChanges();
+            workspace.RenderProject(project, assets);
+            ReopenEvent(FirstEvent());
+
+            Assert.That(Card("SetDisplayName").Node.Parent, Is.Null);
+            Assert.That(view.CheckEventConnections(), Is.False);
+        }
+
+        [Test]
+        public void ApplyEvent_OnlyLooseCardStateChanged_AcceptsTheDraft()
+        {
+            ContentPackEditorRecord record = OpenEvent();
+            DropBlock("RollOutcome");
+            StartWire("RollOutcome");
+            ClickWireTarget("SendMessage");
+            ClickBlock("RollOutcome");
+            Assert.That(PressDelete(), Is.True);
+            Assert.That(view.CanUndoText, Is.True);
+
+            Click("ApplyXml");
+
+            Assert.That(view.CanUndoText, Is.False);
+            ReopenEvent(record);
+            Assert.That(view.CheckEventConnections(), Is.True);
+        }
+
+        [Test]
+        public void Show_MessageSubjectEditedInAdvanced_KeepsTheCardPosition()
+        {
+            OpenEvent();
+            Vector2 moved = DragCard("SendMessage").After;
+            SelectTab("Advanced");
+            XElement xml = XElement.Parse(XmlInput.text);
+            xml.Descendants("Subject").Single().Value = "Edited in Advanced";
+            XmlInput.text = xml.ToString();
+
+            SelectTab("General");
+
+            Assert.That(
+                ((RectTransform)Card("SendMessage").transform).anchoredPosition,
+                Is.EqualTo(moved)
+            );
+        }
+
+        [Test]
+        public void UndoText_InspectorFieldEdited_KeepsTheCardPosition()
+        {
+            OpenEvent();
+            Vector2 moved = DragCard("SendMessage").After;
+            ClickBlock("SendMessage");
+            Field("Subject").onEndEdit.Invoke("Edited from the inspector");
+
+            Assert.That(view.UndoText(), Is.True);
+
+            Assert.That(
+                ((RectTransform)Card("SendMessage").transform).anchoredPosition,
+                Is.EqualTo(moved)
+            );
+        }
+
+        [Test]
+        public void ApplyEvent_RenamingEventFromItsCanvas_KeepsTheCardPosition()
+        {
+            ContentPackEditorRecord record = OpenEvent();
+            Vector2 moved = DragCard("SendMessage").After;
+            var canvas = Editor.GetComponentInChildren<ContentEventCanvasView>();
+            canvas.OnPointerClick(
+                new PointerEventData(EventSystem.current)
+                {
+                    button = PointerEventData.InputButton.Left,
+                    pointerCurrentRaycast = new RaycastResult { gameObject = canvas.gameObject },
+                }
+            );
+            string renamed = record.ID + "-renamed";
+            Field("InstanceID").onEndEdit.Invoke(renamed);
+
+            Click("ApplyXml");
+            ReopenEvent(record.Catalog.Records.Single(item => item.ID == renamed));
+
+            Assert.That(
+                ((RectTransform)Card("SendMessage").transform).anchoredPosition,
+                Is.EqualTo(moved)
+            );
+        }
+
+        [Test]
+        public void Show_MessageRecipientPicker_ListsOnlyTextBindings()
+        {
+            OpenEvent();
+            WriteRecipientBindingDraft("factionId");
+            SelectTab("General");
+            ClickBlock("SendMessage");
+
+            TMP_Dropdown picker = Editor
+                .GetComponentsInChildren<ContentEventFieldRow>()
+                .Single(row => row.name == "EventField-RecipientFactionBinding")
+                .GetComponentInChildren<TMP_Dropdown>();
+
+            Assert.That(
+                picker.options.Skip(1).Select(option => option.text),
+                Is.EqualTo(new[] { "factionId" })
+            );
+        }
+
+        [Test]
+        public void ApplyEvent_NumericRecipientBindingFromAdvanced_RejectsTheDraft()
+        {
+            ContentPackEditorRecord record = OpenEvent();
+            WriteRecipientBindingDraft("number");
+
+            Click("ApplyXml");
+
+            Assert.That(
+                record
+                    .Catalog.Records.Single(item => item.Key == record.Key)
+                    .Element.Descendants("SendMessage")
+                    .Single()
+                    .Attribute("RecipientFactionBinding"),
+                Is.Null
+            );
+            Assert.That(
+                view.GetComponentsInChildren<TMP_Text>()
+                    .Any(label =>
+                        label.text.Contains(
+                            "recipient binding 'number' must refer to a binding that supplies text"
+                        )
+                    ),
+                Is.True
+            );
+        }
+
+        [Test]
+        public void OnDrag_WorkspaceIsNarrow_MovesTheCardOnTheCanvas()
+        {
+            view.ZoomContent(0.75f);
+            OpenEvent();
+
+            var positions = DragCard("SendMessage");
+
+            Assert.That(Card("SendMessage").isActiveAndEnabled, Is.True);
+            Assert.That(positions.After, Is.Not.EqualTo(positions.Before));
+        }
+
+        [Test]
+        public void Show_InvalidMessageArtwork_KeepsTheCardAndItsEditorUsable()
+        {
+            OpenEvent();
+            SetMessageDraft(message =>
+                message
+                    .Element("BackgroundImage")
+                    .ReplaceWith(
+                        new XElement("BackgroundImage", new XAttribute("Path", "/local.png"))
+                    )
+            );
+
+            Choose("+ Background image");
+
+            Assert.That(
+                (string)Card("SendMessage").Node.Element("BackgroundImage").Attribute("Path"),
+                Is.EqualTo("/local.png")
+            );
+            Assert.That(Field("Path").text, Is.EqualTo("/local.png"));
+        }
+
+        [Test]
+        public void OnClick_RemovingTheLastConditionInAnAllGroup_ConfirmsBeforeRemoval()
+        {
+            OpenEvent();
+            SetMessageDraft(message =>
+            {
+                message.Element("BodySections")?.Remove();
+                message.Add(
+                    XElement.Parse(
+                        "<BodySections><Section><Text>Report</Text><Conditionals><All>"
+                            + "<IsCaptured OfficerInstanceID='officer'/>"
+                            + "</All></Conditionals></Section></BodySections>"
+                    )
+                );
+            });
+            Choose("+ Paragraph 1");
+            Choose("+ All of these conditions");
+            Choose("+ Is captured");
+
+            Choose("- Is captured", "Add");
+
+            Assert.That(
+                view.GetComponentInChildren<ActionDialogView>()
+                    .GetComponentsInChildren<TMP_Text>()
+                    .Select(label => label.text),
+                Does.Contain("This paragraph will appear every time the message is sent.")
+            );
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Show_ChangingAScopedSchedule_ResolvesConfirmationBeforeReplacingIt(bool accept)
+        {
+            OpenEvent();
+            SelectActivation("At a fixed interval");
+            Field("Ticks").onEndEdit.Invoke("20");
+            Choose("Run for each", "Add");
+            Choose("Target selector", "Add");
+            Choose("Select planets");
+            Field("As").onEndEdit.Invoke("planet");
+
+            SelectActivation("Gameplay triggers");
+            ClickConfirmation(accept ? "Change" : "Cancel");
+            SelectTab("Advanced");
+
+            XElement xml = XElement.Parse(XmlInput.text);
+            Assert.That(xml.Element("ForEach") != null, Is.EqualTo(!accept));
+            Assert.That(xml.Element("Schedule") != null, Is.EqualTo(!accept));
+            Assert.That(xml.Element("Triggers") != null, Is.EqualTo(accept));
+        }
+
+        [Test]
+        public void HandleKeyboardShortcut_DeletingADetachedMessage_ConfirmsAllItsBlocks()
+        {
+            OpenEvent();
+            StartWire("SendMessage");
+            ClickWireBackground();
+
+            Assert.That(PressDelete(), Is.True);
+
+            Assert.That(view.GetComponentInChildren<ActionDialogView>(), Is.Not.Null);
+            Assert.That(Card("SendMessage").Node.Element("BackgroundImage"), Is.Not.Null);
+        }
+
+        /// <summary>
+        /// Gives a message draft one text result binding and one numeric binding.
+        /// </summary>
+        /// <param name="recipient">The binding used in the message.</param>
+        private void WriteRecipientBindingDraft(string recipient)
+        {
+            SelectTab("Advanced");
+            XElement xml = XElement.Parse(XmlInput.text);
+            xml.Element("Schedule")
+                .ReplaceWith(
+                    XElement.Parse(
+                        "<Triggers><DuelCompleted><Bindings>"
+                            + "<Bind Argument='FirstOfficerOwnerInstanceID' As='factionId'/>"
+                            + "</Bindings></DuelCompleted></Triggers>"
+                    ),
+                    XElement.Parse(
+                        "<Bindings><Bind As='number'><RollDouble Minimum='0' Maximum='1'/></Bind></Bindings>"
+                    )
+                );
+            xml.Descendants("SendMessage")
+                .Single()
+                .SetAttributeValue("RecipientFactionBinding", recipient);
+            XmlInput.text = xml.ToString();
         }
 
         /// <summary>
@@ -2441,7 +2741,11 @@ namespace Rebellion.Tests.ContentEditor.EventScript
             XElement node
         )
         {
-            var layout = new ContentEventCanvasLayout(project.ProjectRootPath, record.Key);
+            var layout = new ContentEventCanvasLayout(
+                project.ProjectRootPath,
+                record.Key,
+                record.Element
+            );
             var catalog = new EventScriptCatalog(
                 EventScriptCatalog.LoadSchemas(project.ContentRootPath)
             );
@@ -2508,15 +2812,15 @@ namespace Rebellion.Tests.ContentEditor.EventScript
         /// Selects an event block through its canvas card.
         /// </summary>
         /// <param name="name">The block's element name.</param>
-        private void ClickBlock(string name) =>
-            Editor
-                .GetComponentsInChildren<ContentEventCard>()
-                .Single(card => card.name == "EventBlock-" + name)
-                .OnPointerDown(
-                    new PointerEventData(EventSystem.current)
-                    {
-                        button = PointerEventData.InputButton.Left,
-                    }
-                );
+        private void ClickBlock(string name)
+        {
+            ContentEventCard card = Card(name);
+            PointerEventData click = new(EventSystem.current)
+            {
+                button = PointerEventData.InputButton.Left,
+            };
+            card.OnPointerDown(click);
+            card.OnPointerClick(click);
+        }
     }
 }

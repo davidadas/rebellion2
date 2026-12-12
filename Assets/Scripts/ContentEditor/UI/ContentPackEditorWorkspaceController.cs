@@ -400,8 +400,18 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
     /// <param name="scope">The block being edited.</param>
     /// <param name="text">The replacement XML.</param>
     /// <param name="scopeIndex">The visible scope to retain.</param>
-    private void ApplyXml(ContentEditorXmlScope scope, string text, int scopeIndex) =>
-        view.ShowAppliedXml(Project.SetXml(scope, text), scopeIndex, scope.IsAuthoredDocument);
+    private void ApplyXml(ContentEditorXmlScope scope, string text, int scopeIndex)
+    {
+        ContentPackEditorRecord updated =
+            scope?.Record.Kind == "GameEvent"
+                ? Project.SetEventXml(
+                    scope.Record,
+                    text,
+                    replacement => view.StoreAppliedEventLayout(scope.Record, replacement)
+                )
+                : Project.SetXml(scope, text);
+        view.ShowAppliedXml(updated, scopeIndex, scope.IsAuthoredDocument);
+    }
 
     /// <summary>
     /// Creates an independent copy through the project identity and history rules.

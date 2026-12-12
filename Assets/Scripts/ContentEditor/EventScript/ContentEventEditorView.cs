@@ -5,6 +5,7 @@ using System.Linq;
 using System.Xml;
 using System.Xml.Linq;
 using System.Xml.Schema;
+using Rebellion.Gameplay.Scripting;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -196,7 +197,6 @@ public sealed partial class ContentEventEditorView : UIBehaviour
             inspectorHistory.Clear();
             messageExpansion.Clear();
             projectRoot = project.ProjectRootPath;
-            layout = new ContentEventCanvasLayout(projectRoot, recordKey);
             selection = null;
             draft = null;
             inspectorChoice = null;
@@ -204,6 +204,8 @@ public sealed partial class ContentEventEditorView : UIBehaviour
             compactPaletteOpen = false;
             defaultExpansion = null;
         }
+        if (!sameEvent || !layout.Matches(projectRoot, recordKey, record.Element))
+            layout = new ContentEventCanvasLayout(projectRoot, recordKey, record.Element);
         gameObject.SetActive(true);
         UpdateLayout();
         ShowSection(showSource, top, reset: !sameEvent);
@@ -301,8 +303,22 @@ public sealed partial class ContentEventEditorView : UIBehaviour
         (
             project.ProjectRootPath == projectRoot && record.Key == recordKey
                 ? layout
-                : new ContentEventCanvasLayout(project.ProjectRootPath, record.Key)
+                : new ContentEventCanvasLayout(project.ProjectRootPath, record.Key, record.Element)
         ).HasUnconnectedCards;
+
+    /// <summary>
+    /// Carries the current placements to the XML revision the workspace is about to accept.
+    /// </summary>
+    /// <param name="record">The previous event record.</param>
+    /// <param name="accepted">The validated replacement XML.</param>
+    internal void StoreAppliedLayout(ContentPackEditorRecord record, XElement accepted)
+    {
+        if (catalog == null || layout == null || record.Key != recordKey)
+            return;
+        string nextKey =
+            record.Catalog.Document.Address + "#" + (string)accepted.Element("InstanceID");
+        layout.StoreApplied(projectRoot, nextKey, new EventScriptAuthoring(catalog, accepted));
+    }
 
     /// <summary>
     /// Goes to the first card that is blocking the event from being saved.
@@ -509,7 +525,7 @@ public sealed partial class ContentEventEditorView : UIBehaviour
         ((RectTransform)transform).offsetMax = new Vector2(0, -top);
         flow.gameObject.SetActive(!showingSource);
         UpdatePanes();
-        xml.ShowEventDraft(showingSource);
+        xml.ShowEventDraft(showingSource, () => layout.HasUnappliedStaging);
         if (!showingSource)
         {
             ReloadFlow(reset);
@@ -588,7 +604,11 @@ public sealed partial class ContentEventEditorView : UIBehaviour
         canvas.Begin(
             draft?.Event,
             layout.Positions,
-            () => layout.Save(),
+            () =>
+            {
+                if (!xml.HasDraft)
+                    layout.Save();
+            },
             (node, open) => Inspect(node, keepGroup: true, openInspector: open),
             draft == null ? "Open Advanced to repair this event." : null
         );
@@ -668,10 +688,7 @@ public sealed partial class ContentEventEditorView : UIBehaviour
             || !catalog.IsSlotWrapper(field)
             || child.Element.HasElements
         )
-            ? Expansion(
-                node,
-                (depth == 0 || node.Parent?.Parent == draft.Event) && name != "SendMessage"
-            )
+            ? Expansion(node, depth == 0 || node.Parent?.Parent == draft.Event)
             : default;
         canvas.Place(
             node,
@@ -735,10 +752,26 @@ public sealed partial class ContentEventEditorView : UIBehaviour
     {
         string background = MessageAssetPath(node.Element("BackgroundImage"));
         string overlay = MessageAssetPath(node.Element("OverlayImage"));
-        Texture texture = string.IsNullOrWhiteSpace(background)
-            ? null
-            : assets?.GetTexture(background);
-        return texture ?? (string.IsNullOrWhiteSpace(overlay) ? null : assets?.GetTexture(overlay));
+        return TryGetArtwork(background) ?? TryGetArtwork(overlay);
+    }
+
+    /// <summary>
+    /// Resolves authored artwork while keeping a draft with an invalid address editable.
+    /// </summary>
+    /// <param name="address">The authored content address.</param>
+    /// <returns>The available texture, or null when its address is incomplete or invalid.</returns>
+    private Texture2D TryGetArtwork(string address)
+    {
+        if (string.IsNullOrWhiteSpace(address))
+            return null;
+        try
+        {
+            return assets?.GetTexture(address);
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
     }
 
     /// <summary>
@@ -746,15 +779,15 @@ public sealed partial class ContentEventEditorView : UIBehaviour
     /// </summary>
     /// <param name="node">The block owning the entries.</param>
     /// <param name="type">The block's schema declaration.</param>
-    /// <param name="includeMessageDetails">Whether to count entries edited in a message inspector.</param>
+    /// <param name="includeInlineDetails">Whether to include entries edited inside the owning card.</param>
     /// <returns>The child blocks and slot wrappers.</returns>
     private IEnumerable<(XElement Element, EventScriptField Field)> BlockChildren(
         XElement node,
         XmlSchemaType type,
-        bool includeMessageDetails = false
+        bool includeInlineDetails = false
     ) =>
         (
-            !includeMessageDetails && node.Name.LocalName == "SendMessage"
+            !includeInlineDetails && EventScriptAuthoring.UsesInlineInspector(node)
                 ? Enumerable.Empty<XElement>()
                 : node.Elements()
         )
@@ -925,10 +958,19 @@ public sealed partial class ContentEventEditorView : UIBehaviour
         CommitFocused();
         if (draft == null)
             return;
+        bool pending = xml.HasDraft;
         XElement block = draft.CreateBlock(field);
         layout.Staged.Add(block, section);
         RevealBlock(block, bringIntoView: false);
         canvas.MoveToDrop(block, point);
+        if (pending)
+            WriteStagedChange(new[] { (block, section, layout.Positions[block]) }, park: true);
+        else if (!layout.Save())
+        {
+            layout.Unstage(block);
+            RevealBlock(draft.Event, bringIntoView: false);
+            ReportLayoutWriteFailure();
+        }
     }
 
     /// <summary>
@@ -983,25 +1025,13 @@ public sealed partial class ContentEventEditorView : UIBehaviour
                 );
         XElement parked = new(block);
         Vector2 position = canvas.PositionOf(block);
-        layout.Staged.Add(parked, slotPath);
-        layout.Positions.Add(parked, position);
-        if (!layout.Save())
-        {
-            layout.Unstage(parked);
-            RenderInspector();
-            confirmation.Show(
-                "Could not save the unconnected block.",
-                "Close",
-                () => { },
-                allowCancel: false
-            );
-            return;
-        }
         canvas.RememberCardPositions();
         ForgetBlockLayout(block);
         draft.Remove(block);
+        layout.Staged.Add(parked, slotPath);
+        layout.Positions.Add(parked, position);
         selection = parked;
-        WriteStagedChange(parked, slotPath, position, parkedInDraft: true);
+        WriteStagedChange(new[] { (parked, slotPath, position) }, park: true);
         RenderFlow(reset: false);
         RenderInspector();
     }
@@ -1070,7 +1100,10 @@ public sealed partial class ContentEventEditorView : UIBehaviour
             .Where(connection =>
                 sideways
                     ? connection.After == null
-                        && (connection.Owner == source || MessageOwner(connection.Owner) == source)
+                        && (
+                            connection.Owner == source
+                            || EventScriptAuthoring.InlineOwner(connection.Owner) == source
+                        )
                     : connection.After == source || connection.Owner == draft.Event
             );
 
@@ -1084,59 +1117,9 @@ public sealed partial class ContentEventEditorView : UIBehaviour
     {
         EventScriptField field = ConnectionField(block);
         XElement moving = block.Parent != null ? block : null;
-        foreach (EventScriptConnection connection in draft.Connections(target, field, moving))
-            yield return connection;
-
-        if (
-            field == null
-            || target?.Name.LocalName != "SendMessage"
-            || !layout.Staged.TryGetValue(block, out string path)
-        )
-            yield break;
-
-        string[] pathParts = path.Split('/');
-        int messageIndex = Array.IndexOf(pathParts, "SendMessage");
-        if (messageIndex < 0 || messageIndex == pathParts.Length - 1)
-            yield break;
-
-        foreach (EventScriptConnection connection in MessageDetailConnections(target, field))
-        {
-            IEnumerable<string> receiving = connection
-                .Owner.AncestorsAndSelf()
-                .TakeWhile(node => node != target)
-                .Reverse()
-                .Select(node => node.Name.LocalName);
-            if (connection.Container != null)
-                receiving = receiving.Append(connection.Container.Name);
-            if (receiving.SequenceEqual(pathParts.Skip(messageIndex + 1)))
-                yield return connection;
-        }
-    }
-
-    /// <summary>
-    /// Finds receiving slots inside a message for settings created as cards by older editors.
-    /// </summary>
-    /// <param name="message">The message receiving the setting.</param>
-    /// <param name="field">The parked card's schema declaration.</param>
-    /// <returns>The matching slots for the setting.</returns>
-    private IEnumerable<EventScriptConnection> MessageDetailConnections(
-        XElement message,
-        EventScriptField field
-    )
-    {
-        foreach (XElement owner in message.Descendants())
-        {
-            if (
-                catalog.Child(draft.TypeOf(owner.Parent), owner.Name.LocalName) is { } detail
-                && catalog.IsSlotWrapper(detail)
-            )
-                continue;
-            foreach (EventScriptConnection connection in draft.Connections(owner, field))
-            {
-                if (connection.After == null && connection.Owner == owner)
-                    yield return connection;
-            }
-        }
+        return draft
+            .Connections(target, field, moving)
+            .Concat(draft.InlineConnections(target, field, layout.Staged.GetValueOrDefault(block)));
     }
 
     /// <summary>
@@ -1221,42 +1204,59 @@ public sealed partial class ContentEventEditorView : UIBehaviour
 
         Vector2 position = layout.Positions[block];
         layout.Unstage(block);
-        if (MessageOwner(attached) is not { } message || message == attached)
+        if (CanvasSelection(attached) == attached)
             layout.Positions[attached] = position;
-        WriteStagedChange(block, slotPath, position, parkedInDraft: false);
+        WriteStagedChange(new[] { (block, slotPath, position) }, park: false);
         RevealBlock(attached);
     }
 
     /// <summary>
     /// Records the local card transfer together with the authored XML change.
     /// </summary>
-    /// <param name="block">The detached copy retained by the local layout.</param>
-    /// <param name="slotPath">Its schema slot path.</param>
-    /// <param name="position">Its displayed canvas position.</param>
-    /// <param name="parkedInDraft">Whether this edit created the unconnected card.</param>
+    /// <param name="cards">The detached blocks, their original slots, and their placements.</param>
+    /// <param name="park">Whether this edit created the unconnected cards.</param>
     private void WriteStagedChange(
-        XElement block,
-        string slotPath,
-        Vector2 position,
-        bool parkedInDraft
+        (XElement Block, string Slot, Vector2 Position)[] cards,
+        bool park
     )
     {
+        if (cards.Length == 0)
+        {
+            WriteDraft();
+            return;
+        }
         ContentEventCanvasLayout editedLayout = layout;
-        Action park = () =>
+        void PutBack()
         {
-            editedLayout.Staged[block] = slotPath;
-            editedLayout.Positions[block] = position;
-            editedLayout.Save();
-        };
-        Action unpark = () =>
+            foreach (var (block, slot, position) in cards)
+            {
+                editedLayout.Staged[block] = slot;
+                editedLayout.Positions[block] = position;
+            }
+        }
+        void TakeOut()
         {
-            if (editedLayout.Positions.TryGetValue(block, out Vector2 current))
-                position = current;
-            editedLayout.Unstage(block);
-            editedLayout.Save();
-        };
-        WriteDraft(parkedInDraft ? unpark : park, parkedInDraft ? park : unpark);
+            for (int index = 0; index < cards.Length; index++)
+            {
+                XElement block = cards[index].Block;
+                if (editedLayout.Positions.TryGetValue(block, out Vector2 current))
+                    cards[index].Position = current;
+                editedLayout.Unstage(block);
+            }
+        }
+        WriteDraft(park ? TakeOut : PutBack, park ? PutBack : TakeOut);
     }
+
+    /// <summary>
+    /// Reports a profile write failure while leaving the event draft available for retry.
+    /// </summary>
+    private void ReportLayoutWriteFailure() =>
+        confirmation.Show(
+            "Could not save the local event layout.",
+            "Close",
+            () => { },
+            allowCancel: false
+        );
 
     /// <summary>
     /// Searches a slot by its block titles, serialized names, and available groups.
@@ -1526,8 +1526,9 @@ public sealed partial class ContentEventEditorView : UIBehaviour
         {
             foreach (EventScriptConnection connection in connectionChoices)
             {
-                XElement message = MessageOwner(connection.Owner);
-                bool inline = message != null && message != connection.Owner;
+                bool inline =
+                    EventScriptAuthoring.InlineOwner(connection.Owner) is { } owner
+                    && owner != connection.Owner;
                 string caption =
                     connection.After != null ? "After " + BlockCaption(connection.After)
                     : inline ? MessageConnectionCaption(connection)
@@ -1664,12 +1665,34 @@ public sealed partial class ContentEventEditorView : UIBehaviour
             if (mode == null || draft?.Event != root)
                 return;
             CommitFocused();
-            XElement activation =
-                mode == triggers?.Container
-                    ? draft.SetActivation(mode, null)
-                    : draft.SetActivation(schedules.Container, mode);
-            if (activation != null)
-                RefreshAfterEdit(root);
+            bool useTriggers = mode == triggers?.Container;
+            EventScriptField container = useTriggers ? mode : schedules.Container;
+            EventScriptField choice = useTriggers ? null : mode;
+            int replaced = draft
+                .ReplacedByActivation(container, choice)
+                .Sum(element =>
+                    element.Name == "ForEach"
+                        ? CountRemovableBlocks(element)
+                        : element.Elements().Sum(CountRemovableBlocks)
+                );
+            void ChangeActivation()
+            {
+                if (draft?.Event == root && draft.SetActivation(container, choice) != null)
+                    RefreshAfterEdit(root);
+            }
+
+            if (replaced > 1)
+            {
+                dropdown.SetValueWithoutNotify(current);
+                confirmation.Show(
+                    $"Change activation and remove {replaced} blocks?",
+                    "Change",
+                    ChangeActivation,
+                    focusCancel: true
+                );
+            }
+            else
+                ChangeActivation();
         });
     }
 
@@ -1798,7 +1821,7 @@ public sealed partial class ContentEventEditorView : UIBehaviour
             var choice = inspectorChoice.Value;
             inspectorChoice = null;
             RenderInspector();
-            if (MessageOwner(choice.Owner) != null)
+            if (EventScriptAuthoring.InlineOwner(choice.Owner) != null)
                 RestoreInspectorOffset(choice.ScrollOffset);
         }
         else if (inspectorHistory.TryPop(out var previous))
@@ -1853,7 +1876,7 @@ public sealed partial class ContentEventEditorView : UIBehaviour
     /// <param name="node">The inspected block.</param>
     /// <returns>The visible card's element.</returns>
     private XElement CanvasSelection(XElement node) =>
-        IsActivationDetail(node) ? draft.Event : MessageOwner(node) ?? node;
+        IsActivationDetail(node) ? draft.Event : EventScriptAuthoring.InlineOwner(node) ?? node;
 
     /// <summary>
     /// Renders a block's controls and its available structural edits.
@@ -1871,7 +1894,7 @@ public sealed partial class ContentEventEditorView : UIBehaviour
                 "This element has no field definition in the event schema.",
                 54
             );
-        else if (node.Name.LocalName == "SendMessage")
+        else if (EventScriptAuthoring.UsesInlineInspector(node))
             RenderMessageInspector(node);
         else if (type.Datatype != null)
             AddTextNodeField(node);
@@ -1933,7 +1956,7 @@ public sealed partial class ContentEventEditorView : UIBehaviour
     /// <param name="image">The preview surface in the inspector.</param>
     private void UpdateImagePreview(XElement node, RawImage image)
     {
-        Texture2D texture = assets?.GetTexture(MessageAssetPath(node));
+        Texture2D texture = TryGetArtwork(MessageAssetPath(node));
         image.texture = texture;
         if (texture != null)
             image.GetComponent<AspectRatioFitter>().aspectRatio =
@@ -1982,7 +2005,15 @@ public sealed partial class ContentEventEditorView : UIBehaviour
                 field.Name == "Argument" && type.Name == "TriggerArgumentBindingType"
                     ? references.ForTriggerArgument(node, field)
                 : field.Type.Name == "BindingNameType" && field.Name != "As"
-                    ? references.ForBindings(draft.Event, node)
+                    ? references.ForBindings(
+                        draft.Event,
+                        node,
+                        field.Name == "RecipientFactionBinding"
+                        || field.Name == "Binding"
+                            && type.Name is "BackgroundImageType" or "MessageAudioType"
+                            ? GameBindingResolver.IsTextBinding
+                            : null
+                    )
                 : field.Options.Count > 0
                     ? field
                         .Options.Select(option => new ContentEventReferences.Entry(
@@ -2017,7 +2048,7 @@ public sealed partial class ContentEventEditorView : UIBehaviour
                     if (!draft.SetValue(node, field, changed))
                         return;
                     WriteDraft();
-                    XElement message = MessageOwner(node);
+                    XElement message = EventScriptAuthoring.InlineOwner(node);
                     if (IsActivationDetail(node))
                         canvas.SetSummary(draft.Event, ActivationSummary());
                     else if (message != null)
@@ -2080,7 +2111,7 @@ public sealed partial class ContentEventEditorView : UIBehaviour
             {
                 node.Value = changed;
                 WriteDraft();
-                if (MessageOwner(node) == null)
+                if (EventScriptAuthoring.InlineOwner(node) == null)
                     canvas.SetSummary(node, changed);
             }
         );
@@ -2382,9 +2413,7 @@ public sealed partial class ContentEventEditorView : UIBehaviour
             .Where(node => !node.Ancestors().Any(selected.Contains))
             .ToArray();
 
-        int count = blocks.Sum(node =>
-            layout.Staged.ContainsKey(node) ? 1 : CountRemovableBlocks(node)
-        );
+        int count = blocks.Sum(CountRemovableBlocks);
         XElement gate = root.Element("Conditionals");
         if (
             gate?.HasElements == true
@@ -2412,12 +2441,28 @@ public sealed partial class ContentEventEditorView : UIBehaviour
     /// <param name="node">The block whose subtree will be removed.</param>
     /// <returns>The number of blocks represented by the subtree.</returns>
     private int CountRemovableBlocks(XElement node) =>
+        CountRemovableBlocks(node, ConnectionField(node)?.Type ?? draft.TypeOf(node));
+
+    /// <summary>
+    /// Counts an authored subtree using its attached or saved declaration.
+    /// </summary>
+    /// <param name="node">The edited block or collection.</param>
+    /// <param name="type">The block's declaration.</param>
+    /// <returns>The number of authored blocks lost by removing this subtree.</returns>
+    private int CountRemovableBlocks(XElement node, XmlSchemaType type) =>
         1
-        + BlockChildren(node, draft.TypeOf(node), includeMessageDetails: true)
+        + BlockChildren(node, type, includeInlineDetails: true)
             .Sum(child =>
                 child.Field != null && catalog.IsSlotWrapper(child.Field)
-                    ? child.Element.Elements().Sum(CountRemovableBlocks)
-                    : CountRemovableBlocks(child.Element)
+                    ? child
+                        .Element.Elements()
+                        .Sum(entry =>
+                            CountRemovableBlocks(
+                                entry,
+                                catalog.Child(child.Field.Type, entry.Name.LocalName)?.Type
+                            )
+                        )
+                    : CountRemovableBlocks(child.Element, child.Field?.Type)
             );
 
     /// <summary>
@@ -2440,6 +2485,11 @@ public sealed partial class ContentEventEditorView : UIBehaviour
                         ?? InspectorParent(node);
         }
 
+        bool pending = xml.HasDraft;
+        var removedStaging = blocks
+            .Where(layout.Staged.ContainsKey)
+            .Select(block => (block, layout.Staged[block], layout.Positions[block]))
+            .ToArray();
         bool changedDraft = false;
         foreach (XElement block in blocks)
         {
@@ -2449,10 +2499,17 @@ public sealed partial class ContentEventEditorView : UIBehaviour
             draft.Remove(block);
             changedDraft = true;
         }
-        if (changedDraft)
-            WriteDraft();
-        else
-            layout.Save();
+        if (changedDraft || pending)
+            WriteStagedChange(removedStaging, park: false);
+        else if (!layout.Save())
+        {
+            foreach (var (block, slot, position) in removedStaging)
+            {
+                layout.Staged[block] = slot;
+                layout.Positions[block] = position;
+            }
+            ReportLayoutWriteFailure();
+        }
 
         if (revealNeighbor)
         {
@@ -2493,11 +2550,15 @@ public sealed partial class ContentEventEditorView : UIBehaviour
         if (node == null)
             return;
         WriteDraft();
-        if (node != selection && MessageOwner(node) is { } message && message == selection)
+        if (
+            node != selection
+            && selection != null
+            && EventScriptAuthoring.InlineOwner(node) == selection
+        )
         {
             float offset = inspectorChoice?.ScrollOffset ?? InspectorOffset();
             inspectorChoice = null;
-            ExpandMessageDetails(node, message);
+            ExpandMessageDetails(node, selection);
             if (IsMessageArtwork(node))
                 RenderFlow(false);
             RefreshMessageInspector(offset);
@@ -2513,7 +2574,7 @@ public sealed partial class ContentEventEditorView : UIBehaviour
     /// <param name="bringIntoView">Whether to pan to the card if it is outside the view.</param>
     private void RevealBlock(XElement node, bool bringIntoView = true)
     {
-        if (MessageOwner(node) is { } message && message != node)
+        if (EventScriptAuthoring.InlineOwner(node) is { } message && message != node)
         {
             ExpandMessageDetails(node, message);
             node = message;
@@ -2542,7 +2603,6 @@ public sealed partial class ContentEventEditorView : UIBehaviour
         try
         {
             xml.SetDraftText(draft.Event.ToString(), undoEdit, redoEdit);
-            layout.Save();
         }
         finally
         {

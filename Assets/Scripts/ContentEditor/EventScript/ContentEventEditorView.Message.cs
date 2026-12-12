@@ -13,14 +13,6 @@ public sealed partial class ContentEventEditorView
     private readonly Dictionary<XElement, bool> messageExpansion = new();
 
     /// <summary>
-    /// Finds the message card responsible for an inline setting.
-    /// </summary>
-    /// <param name="node">The message or a value in its draft.</param>
-    /// <returns>The owning message, when applicable.</returns>
-    private static XElement MessageOwner(XElement node) =>
-        node?.AncestorsAndSelf("SendMessage").FirstOrDefault();
-
-    /// <summary>
     /// Reads the binding that takes precedence over a fixed recipient.
     /// </summary>
     /// <param name="message">The authored message.</param>
@@ -434,7 +426,7 @@ public sealed partial class ContentEventEditorView
     private void RemoveMessageEntry(XElement node)
     {
         CommitFocused();
-        XElement message = MessageOwner(node);
+        XElement message = EventScriptAuthoring.InlineOwner(node);
         if (
             message == null
             || message != selection
@@ -455,11 +447,12 @@ public sealed partial class ContentEventEditorView
             RefreshMessageInspector(offset);
         }
 
+        XElement conditions = node.Ancestors("Conditionals")
+            .FirstOrDefault(group => group.Parent?.Name == "Section");
         if (
-            node.Parent.Name == "Conditionals"
-            && node.Parent.Parent?.Name == "Section"
-            && !node.ElementsBeforeSelf().Any()
-            && !node.ElementsAfterSelf().Any()
+            conditions != null
+            && KnownConditionResult(conditions, null) != true
+            && KnownConditionResult(conditions, node) == true
         )
         {
             confirmation.Show(
@@ -476,6 +469,42 @@ public sealed partial class ContentEventEditorView
             confirmation.Show($"Delete {count} blocks?", "Delete", Remove, focusCancel: true);
         else
             Remove();
+    }
+
+    /// <summary>
+    /// Computes a group's result when its structure alone determines whether it passes.
+    /// </summary>
+    /// <param name="condition">The authored condition or paragraph guard.</param>
+    /// <param name="removed">The condition omitted by the proposed edit.</param>
+    /// <returns>The certain result, or null when it depends on gameplay values.</returns>
+    private static bool? KnownConditionResult(XElement condition, XElement removed)
+    {
+        string kind = condition.Name.LocalName;
+        if (kind is not ("All" or "Any" or "Not" or "Xor" or "Conditionals"))
+            return null;
+        bool?[] children = condition
+            .Elements()
+            .Where(child => child != removed)
+            .Select(child => KnownConditionResult(child, removed))
+            .ToArray();
+        int passing = children.Count(result => result == true);
+        int failing = children.Count(result => result == false);
+        bool uncertain = passing + failing < children.Length;
+        return kind switch
+        {
+            "Any" => passing > 0 ? true
+            : uncertain ? null
+            : false,
+            "Not" => passing > 0 ? false
+            : uncertain ? null
+            : true,
+            "Xor" => passing > 1 ? false
+            : uncertain ? null
+            : passing == 1,
+            _ => failing > 0 ? false
+            : uncertain ? null
+            : true,
+        };
     }
 
     /// <summary>

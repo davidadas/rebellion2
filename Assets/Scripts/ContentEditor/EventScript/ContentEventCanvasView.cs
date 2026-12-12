@@ -346,11 +346,10 @@ public sealed class ContentEventCanvasView
             return;
         }
 
-        bool defer = _selected.Count > 1 && _selected.Contains(node);
-        if (defer != clicked)
+        if (!clicked && _selected.Count > 1 && _selected.Contains(node))
             return;
         SetSelection(node);
-        InspectSelection(true);
+        InspectSelection(clicked);
     }
 
     /// <summary>

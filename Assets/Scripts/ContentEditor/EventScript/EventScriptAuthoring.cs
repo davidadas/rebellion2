@@ -109,6 +109,22 @@ internal sealed class EventScriptAuthoring
         : Catalog.Child(TypeOf(node.Parent), node.Name.LocalName)?.Type;
 
     /// <summary>
+    /// Identifies blocks whose descendants are edited in the owning card's inspector.
+    /// </summary>
+    /// <param name="node">The authored block.</param>
+    /// <returns>Whether the block owns inline details.</returns>
+    internal static bool UsesInlineInspector(XElement node) =>
+        node?.Name.LocalName == "SendMessage";
+
+    /// <summary>
+    /// Resolves the card responsible for presenting an inline entry.
+    /// </summary>
+    /// <param name="node">The owner or one of its authored entries.</param>
+    /// <returns>The enclosing inline editor's card element.</returns>
+    internal static XElement InlineOwner(XElement node) =>
+        node?.AncestorsAndSelf().FirstOrDefault(UsesInlineInspector);
+
+    /// <summary>
     /// Enumerates the block slots that can be filled from the canvas palette.
     /// </summary>
     /// <param name="owner">The selected block or event root.</param>
@@ -433,6 +449,48 @@ internal sealed class EventScriptAuthoring
                     (target == lastBinding && section == "Conditionals")
                     || ((target == gate || gate == null) && section == "Actions")
                 )
+                    yield return connection;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Finds the original kind of slot for a parked entry now edited inside its owner's inspector.
+    /// </summary>
+    /// <param name="target">The card receiving the wire.</param>
+    /// <param name="source">The saved declaration of the detached entry.</param>
+    /// <param name="slotPath">The entry's saved parent schema path.</param>
+    /// <returns>Compatible placements under the visible card.</returns>
+    internal IEnumerable<EventScriptConnection> InlineConnections(
+        XElement target,
+        EventScriptField source,
+        string slotPath
+    )
+    {
+        if (source == null || slotPath == null || !UsesInlineInspector(target))
+            yield break;
+        string[] path = slotPath.Split('/');
+        int inlineOwner = Array.IndexOf(path, target.Name.LocalName);
+        if (inlineOwner < 0 || inlineOwner == path.Length - 1)
+            yield break;
+
+        foreach (XElement owner in target.Descendants())
+        {
+            if (
+                Catalog.Child(TypeOf(owner.Parent), owner.Name.LocalName) is { } detail
+                && Catalog.IsSlotWrapper(detail)
+            )
+                continue;
+            foreach (EventScriptConnection connection in ChildConnections(owner, source, null))
+            {
+                IEnumerable<string> receiving = owner
+                    .AncestorsAndSelf()
+                    .TakeWhile(node => node != target)
+                    .Reverse()
+                    .Select(node => node.Name.LocalName);
+                if (connection.Container != null)
+                    receiving = receiving.Append(connection.Container.Name);
+                if (receiving.SequenceEqual(path.Skip(inlineOwner + 1)))
                     yield return connection;
             }
         }

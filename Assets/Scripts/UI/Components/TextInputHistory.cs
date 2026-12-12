@@ -170,7 +170,7 @@ public sealed class TextInputHistory : MonoBehaviour
     public void Replace(string text, Action undoEdit = null, Action redoEdit = null)
     {
         BindControls();
-        if (text == input.text)
+        if (text == input.text && undoEdit == null && redoEdit == null)
             return;
         undo.Push(Capture(undoEdit, redoEdit));
         redo.Clear();

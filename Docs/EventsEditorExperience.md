@@ -8,6 +8,7 @@ Use **Expand all** and **Collapse all** beside the canvas controls to open or fo
 
 - Shift-click cards to add or remove them from the selection. Shift-drag from empty canvas
   space to select cards with a box. Drag any selected card to move the group together.
+  On narrow windows, press and drag a card to move it, or click it to open the inspector.
 - The left palette offers event bindings, conditions, and actions. Drag a block to preview the
   card at the current zoom and drop it onto the canvas to place it unconnected. Click the dot
   on the card to pick up a wire. The wire follows the pointer. The card beneath it turns green
@@ -39,7 +40,7 @@ Use **Expand all** and **Collapse all** beside the canvas controls to open or fo
   supplied by the game or another event.
 
 **General** shows the canvas and **Advanced** shows the event XML. Both tabs edit the same draft.
-**Apply event** validates the draft and records one undoable project edit. If a card is
-unconnected, use the validation link to find it on the canvas. **Discard** restores the accepted
-configuration after confirmation. Save the project to write the accepted changes to the working
-pack.
+**Apply event** validates the draft and records one undoable project edit. Undo and **Discard**
+restore both the event XML and any cards moved into or out of the draft by that edit.
+Unconnected cards block Save, Validate, Play, Export, and Publish. Use the validation link to
+find the card on the canvas. Save the project to write the accepted changes to the working pack.
