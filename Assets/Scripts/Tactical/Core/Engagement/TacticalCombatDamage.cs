@@ -104,6 +104,12 @@ namespace Rebellion.Tactical
                     );
         }
 
+        /// <summary>
+        /// Gets the component collection to search for a tactical system.
+        /// </summary>
+        /// <param name="unit">The tactical participant.</param>
+        /// <param name="system">The system to assess.</param>
+        /// <returns>The ship's hardpoints or installed parts.</returns>
         private static IReadOnlyList<ShipComponent> GetSystemParts(
             CombatUnit unit,
             TacticalShipSystem system
@@ -120,6 +126,12 @@ namespace Rebellion.Tactical
                 : parts.Items;
         }
 
+        /// <summary>
+        /// Checks whether a component contributes to a tactical system.
+        /// </summary>
+        /// <param name="part">The installed component.</param>
+        /// <param name="system">The system to assess.</param>
+        /// <returns>Whether the component supplies the system.</returns>
         private static bool ProvidesSystem(ShipComponent part, TacticalShipSystem system) =>
             system switch
             {
@@ -130,6 +142,12 @@ namespace Rebellion.Tactical
                 _ => false,
             };
 
+        /// <summary>
+        /// Gets a drive in the unit's registered slot order.
+        /// </summary>
+        /// <param name="unit">The tactical participant.</param>
+        /// <param name="index">The zero-based drive slot.</param>
+        /// <returns>The hyperdrive at that slot.</returns>
         private static Hyperdrive GetDrive(CombatUnit unit, int index) =>
             unit.Unit switch
             {

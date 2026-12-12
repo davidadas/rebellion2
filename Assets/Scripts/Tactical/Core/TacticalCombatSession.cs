@@ -519,6 +519,13 @@ namespace Rebellion.Tactical
             }
         }
 
+        /// <summary>
+        /// Publishes the effect authored for the incoming projectile.
+        /// </summary>
+        /// <param name="target">The combatant that was hit.</param>
+        /// <param name="weapon">The delivered weapon type.</param>
+        /// <param name="impact">The surface that absorbed the hit.</param>
+        /// <param name="shot">The discharge used to find the projectile.</param>
         private void PresentImpact(
             CombatUnit target,
             HardpointWeaponType weapon,

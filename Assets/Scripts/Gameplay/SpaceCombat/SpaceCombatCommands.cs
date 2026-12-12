@@ -231,6 +231,7 @@ namespace Rebellion.Gameplay
         /// <summary>
         /// Finds the campaign unit represented by a detached combatant.
         /// </summary>
+        /// <typeparam name="T">The campaign unit type to resolve.</typeparam>
         /// <param name="unit">The detached unit in the completed battle.</param>
         /// <returns>The campaign participant.</returns>
         private T ResolveTacticalSource<T>(ISceneNode unit)

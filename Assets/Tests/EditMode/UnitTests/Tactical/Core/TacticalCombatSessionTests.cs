@@ -3543,6 +3543,11 @@ namespace Rebellion.Tests.Tactical
             CollectionAssert.AreEqual(new[] { "close", "charge" }, effects);
         }
 
+        /// <summary>
+        /// Builds a fixture theme with the requested notification cues.
+        /// </summary>
+        /// <param name="names">The cue names to make available.</param>
+        /// <returns>The faction themes used by the test.</returns>
         private static FactionThemes NotificationBank(params string[] names)
         {
             SpaceCombatTheme theme = new();
