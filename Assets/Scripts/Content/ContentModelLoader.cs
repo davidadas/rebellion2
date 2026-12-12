@@ -83,6 +83,11 @@ public static class ContentModelLoader
     {
         private readonly Dictionary<string, Shader> shaders = new(StringComparer.Ordinal);
 
+        /// <summary>
+        /// Indexes the shader assets shipped with the editor for glTFast's material generator.
+        /// </summary>
+        /// <param name="pipeline">The active render pipeline asset.</param>
+        /// <param name="references">The shaders referenced by the editor scene.</param>
         internal ReferencedUrpMaterialGenerator(
             UniversalRenderPipelineAsset pipeline,
             IReadOnlyList<Shader> references
@@ -93,6 +98,11 @@ public static class ContentModelLoader
                 shaders.Add(shader.name, shader);
         }
 
+        /// <summary>
+        /// Resolves a shader from the editor's assets or the package's default lookup.
+        /// </summary>
+        /// <param name="shaderName">The name requested by glTFast.</param>
+        /// <returns>The shader used to generate the material.</returns>
         protected override Shader FindShader(string shaderName) =>
             shaders.TryGetValue(shaderName, out Shader shader)
                 ? shader
