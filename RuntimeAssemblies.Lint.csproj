@@ -288,6 +288,7 @@
          the project's compiled Library output, which CI's lint stage may not have built yet. The
          file is auto-generated, so analyzers skip it. -->
     <Compile Include="Assets/Input/**/*.cs" />
+    <Compile Include="Tools/GlTFast.Lint.cs" Condition="!Exists('Library/ScriptAssemblies/glTFast.dll')" />
     <Compile Remove="Assets/Scripts/Core/AppBootstrap.cs" />
     <Compile Remove="Assets/Scripts/Core/GameRuntime.cs" />
   </ItemGroup>
