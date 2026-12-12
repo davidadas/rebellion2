@@ -456,7 +456,29 @@ public sealed class ContentFileResolver
         {
             if (issues.Any(issue => issue.ID == group.Key && issue.IsMissing))
                 continue;
-            var copies = group.ToArray();
+            preferredVersions.TryGetValue(group.Key, out string preferredVersion);
+            if (disabledIDs.Contains(group.Key) || appliedIDs?.Contains(group.Key) == false)
+                preferredVersion = null;
+            var choices = string.IsNullOrEmpty(preferredVersion)
+                ? group.ToArray()
+                : group.Where(copy => copy.Mod.Version == preferredVersion).ToArray();
+            if (choices.Length == 0)
+                throw new ContentModNotFoundException(group.Key, preferredVersion);
+            var entry = choices
+                .OrderByDescending(copy => copy.Mod.Version, ContentPackageManifest.VersionComparer)
+                .First();
+            string selectedVersion = entry.Mod.Version;
+            if (workingMod == null && (saved != null || appliedModVersions != null))
+            {
+                int index = (saved?.ModIDs ?? appliedModIDs)?.ToList().IndexOf(group.Key) ?? -1;
+                selectedVersion =
+                    (saved?.ModVersions ?? appliedModVersions)?.ElementAtOrDefault(index)
+                    ?? selectedVersion;
+            }
+            var copies =
+                workingMod == null
+                    ? choices.Where(copy => copy.Mod.Version == selectedVersion).ToArray()
+                    : choices;
             if (
                 copies
                     .GroupBy(copy => copy.Mod.Version, StringComparer.Ordinal)
@@ -482,17 +504,6 @@ public sealed class ContentFileResolver
                 GameLogger.Warning(message);
                 continue;
             }
-            preferredVersions.TryGetValue(group.Key, out string preferredVersion);
-            if (disabledIDs.Contains(group.Key) || appliedIDs?.Contains(group.Key) == false)
-                preferredVersion = null;
-            var choices = string.IsNullOrEmpty(preferredVersion)
-                ? copies
-                : copies.Where(copy => copy.Mod.Version == preferredVersion).ToArray();
-            if (choices.Length == 0)
-                throw new ContentModNotFoundException(group.Key, preferredVersion);
-            var entry = choices
-                .OrderByDescending(copy => copy.Mod.Version, ContentPackageManifest.VersionComparer)
-                .First();
             availableDefinitions.Add(entry.Mod);
             rootsByID.Add(entry.Mod.ID, Path.Combine(entry.Root, _modContentDirectoryName));
         }

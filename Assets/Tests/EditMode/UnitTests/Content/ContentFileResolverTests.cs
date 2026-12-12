@@ -38,6 +38,72 @@ namespace Rebellion.Tests.Content
                 Directory.Delete(_root, true);
         }
 
+        [Test]
+        public void Discover_AppliedSubset_AlignsVersionsWithPreferredOrder()
+        {
+            WriteMod("first", "unselected", "");
+            WriteMod("second", "selected", "");
+            string path = Path.Combine(_root, "Mods", "second", "mod.xml");
+            File.WriteAllText(
+                path,
+                File.ReadAllText(path)
+                    .Replace("<Version>1.0.0</Version>", "<Version>2.0.0</Version>")
+            );
+            var resolver = ContentFileResolver.Discover(
+                _contentRoot,
+                _packRoot,
+                "base-pack",
+                "1.0.0",
+                preferredModOrder: new[] { "unselected", "selected" },
+                preferredModVersions: new[] { "1.0.0", "2.0.0" },
+                appliedModIDs: new[] { "selected" }
+            );
+            Assert.That(resolver.Mods.Single().ID, Is.EqualTo("selected"));
+            Assert.That(resolver.Mods.Single().Version, Is.EqualTo("2.0.0"));
+            Assert.That(resolver.ModIssues, Is.Empty);
+        }
+
+        [TestCase("1.0.0", false)]
+        [TestCase("1.0.0", true)]
+        [TestCase("2.0.0", false)]
+        [TestCase("2.0.0", true)]
+        [TestCase(null, false)]
+        public void Discover_UnselectedReleaseHasDuplicates_LoadsChosenRelease(
+            string preferred,
+            bool exact
+        )
+        {
+            string selected = preferred ?? "2.0.0";
+            string duplicate = selected == "1.0.0" ? "2.0.0" : "1.0.0";
+            foreach (string folder in new[] { "selected", "duplicate-a", "duplicate-b" })
+            {
+                WriteMod(folder, "example", "");
+                string path = Path.Combine(_root, "Mods", folder, "mod.xml");
+                File.WriteAllText(
+                    path,
+                    File.ReadAllText(path)
+                        .Replace(
+                            "<Version>1.0.0</Version>",
+                            "<Version>"
+                                + (folder == "selected" ? selected : duplicate)
+                                + "</Version>"
+                        )
+                );
+            }
+            var resolver = ContentFileResolver.Discover(
+                _contentRoot,
+                _packRoot,
+                "base-pack",
+                "1.0.0",
+                preferredModOrder: new[] { "example" },
+                appliedModIDs: exact ? new[] { "example" } : null,
+                appliedModVersions: exact ? new[] { selected } : null,
+                preferredModVersions: new[] { preferred }
+            );
+            Assert.That(resolver.Mods.Single().Version, Is.EqualTo(selected));
+            Assert.That(resolver.ModIssues, Is.Empty);
+        }
+
         [TestCase(false, false)]
         [TestCase(true, false)]
         [TestCase(false, true)]

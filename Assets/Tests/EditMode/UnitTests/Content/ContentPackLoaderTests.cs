@@ -79,6 +79,81 @@ namespace Rebellion.Tests.Content
             + "<MaintenanceCapacityPercent>150</MaintenanceCapacityPercent>"
             + "</GameModifier></Value></Entry></DifficultyModifiers></GameConfig>";
 
+        [TestCase("campaign")]
+        [TestCase("discovery")]
+        [TestCase("resolver")]
+        [TestCase("saved")]
+        public void OpenDefaultScenario_ForgottenVersion_LoadsWithoutRestoringOldPins(
+            string boundary
+        )
+        {
+            WithEmptyInstallation(root =>
+            {
+                var pack = TestPackFixture.Install(root);
+                var preferences = new UserContentSettings();
+                preferences.SetModLoadOrder(
+                    pack.Definition.ID,
+                    new[] { "missing-old-mod" },
+                    new[] { "1.0.0" },
+                    pack.Definition.Version
+                );
+                preferences.SetPackVersion(pack.Definition.ID, "");
+                string version = preferences.GetPackVersion(pack.Definition.ID);
+                if (boundary == "saved")
+                {
+                    Assert.That(
+                        () =>
+                            ContentPackLoader.OpenSaved(
+                                root,
+                                new Rebellion.Game.GameMetadata
+                                {
+                                    PackID = pack.Definition.ID,
+                                    PackVersion = version,
+                                    ScenarioID = pack.Scenario.ID,
+                                    ModIDs = Array.Empty<string>(),
+                                    ModVersions = Array.Empty<string>(),
+                                }
+                            ),
+                        Throws.Exception
+                    );
+                }
+                else if (boundary == "campaign")
+                {
+                    var opened = ContentPackLoader.OpenDefaultScenario(
+                        root,
+                        pack.Definition.ID,
+                        preferences.DisabledModIDs,
+                        preferences.GetModLoadOrder(pack.Definition.ID),
+                        appliedModVersions: preferences.GetModVersions(pack.Definition.ID),
+                        packVersion: version
+                    );
+                    Assert.That(opened.Definition.Version, Is.EqualTo(pack.Definition.Version));
+                    Assert.That(opened.FileResolver.Mods, Is.Empty);
+                }
+                else if (boundary == "discovery")
+                {
+                    var resolver = ContentPackLoader.DiscoverModResolver(
+                        root,
+                        pack.Definition.ID,
+                        preferences.DisabledModIDs,
+                        preferences.GetModLoadOrder(pack.Definition.ID),
+                        packVersion: version
+                    );
+                    Assert.That(resolver.PackRootPath, Is.EqualTo(pack.PackRootPath));
+                    Assert.That(resolver.Mods, Is.Empty);
+                }
+                else
+                    Assert.That(
+                        ContentPackLoader
+                            .CreatePackResolver(root, pack.Definition.ID, version)
+                            .PackRootPath,
+                        Is.EqualTo(pack.PackRootPath)
+                    );
+                Assert.That(preferences.GetPackVersion(pack.Definition.ID), Is.EqualTo(""));
+                Assert.That(preferences.GetModLoadOrder(pack.Definition.ID), Is.Empty);
+            });
+        }
+
         /// <summary>
         /// Verifies that stock ship suppression is loaded independently from destruction capability.
         /// </summary>

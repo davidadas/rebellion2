@@ -768,9 +768,6 @@ internal sealed class ContentEditorModManagerController : IDisposable
                         ),
                     token
                 );
-                ReadInstalled();
-                contentChanged();
-                view.SetStatus(listing.name + " " + version.version_number + " installed.");
             },
             succeeded: () =>
                 CompleteInstallation(
@@ -780,7 +777,11 @@ internal sealed class ContentEditorModManagerController : IDisposable
                     continued,
                     packageReference
                 ),
-            retry: () => InstallRelease(listing, version, required, continued, packageReference)
+            retry: () => InstallRelease(listing, version, required, continued, packageReference),
+            refreshAfterSuccess: () =>
+                RefreshAfterInstallation(
+                    listing.name + " " + version.version_number + " installed."
+                )
         );
     }
 
@@ -846,7 +847,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
     }
 
     /// <summary>
-    /// Preserves selections around installation and refreshes missing distribution references once.
+    /// Preserves selections before installation and refreshes missing distribution references once.
     /// </summary>
     /// <param name="install">The transactional install or import to attempt.</param>
     /// <param name="token">The operation's cancellation lifetime.</param>
@@ -868,7 +869,6 @@ internal sealed class ContentEditorModManagerController : IDisposable
             catalog = store.GetAvailablePackages().ToArray();
             await install(token);
         }
-        UserSettingsManager.PreserveContentSelection(contentRoot);
     }
 
     /// <summary>
@@ -970,9 +970,6 @@ internal sealed class ContentEditorModManagerController : IDisposable
                     },
                     token
                 );
-                installedTab = true;
-                contentChanged();
-                view.SetStatus("Mod installed from file.");
             },
             succeeded: () =>
                 CompleteInstallation(
@@ -982,8 +979,25 @@ internal sealed class ContentEditorModManagerController : IDisposable
                     continued,
                     packageReference
                 ),
-            retry: () => InstallArchive(path, required, continued, packageReference)
+            retry: () => InstallArchive(path, required, continued, packageReference),
+            refreshAfterSuccess: () =>
+            {
+                installedTab = true;
+                RefreshAfterInstallation("Mod installed from file.");
+            }
         );
+    }
+
+    /// <summary>
+    /// Publishes selection updates and refreshes the library after installation, without repeating file changes on retry.
+    /// </summary>
+    /// <param name="message">The completed installation status.</param>
+    private void RefreshAfterInstallation(string message)
+    {
+        UserSettingsManager.PreserveContentSelection(contentRoot);
+        contentChanged();
+        RefreshLibrary();
+        view.SetStatus(message);
     }
 
     /// <summary>

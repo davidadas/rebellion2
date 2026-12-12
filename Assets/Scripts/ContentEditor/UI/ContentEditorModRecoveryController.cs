@@ -474,11 +474,13 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
     /// <param name="changesFiles">Whether package files are being changed and browsing must pause.</param>
     /// <param name="succeeded">Resumes the caller after a successful operation and UI cleanup.</param>
     /// <param name="retry">Retries the exact original operation after the user requests it.</param>
+    /// <param name="refreshAfterSuccess">Refreshes settings and presentation after successful work, before resuming the caller.</param>
     internal async void Run(
         Func<CancellationToken, Task> action,
         bool changesFiles = true,
         Action succeeded = null,
-        Action retry = null
+        Action retry = null,
+        Action refreshAfterSuccess = null
     )
     {
         if (IsBusy || disposed)
@@ -488,6 +490,7 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
         ModPackageStore.InstallationConflict installConflict = null;
         ModPackageStore.DependencyConflict dependencyConflict = null;
         bool successful = false;
+        bool retryRefresh = false;
         Exception failure = null;
         await operation.RunAsync(
             async token =>
@@ -521,10 +524,14 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
                     OperationChanged?.Invoke(operationResult, 1, false);
                 try
                 {
-                    refresh();
+                    if (successful && refreshAfterSuccess != null)
+                        refreshAfterSuccess();
+                    else
+                        refresh();
                 }
                 catch (Exception exception)
                 {
+                    retryRefresh = successful;
                     successful = false;
                     failure = exception;
                     installConflict = null;
@@ -535,6 +542,33 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
             },
             lifetime.Token
         );
+        if (retryRefresh)
+        {
+            if (!disposed && generation == recoveryGeneration)
+                ShowError(
+                    failure,
+                    "Retry operation",
+                    () =>
+                    {
+                        if (disposed || generation != recoveryGeneration)
+                            return;
+                        Begin(
+                            recoveryPack,
+                            recoveryCompleted,
+                            sourcePackageID,
+                            requiredPackageReference
+                        );
+                        Run(
+                            _ => Task.CompletedTask,
+                            changesFiles: false,
+                            succeeded: succeeded,
+                            refreshAfterSuccess: refreshAfterSuccess
+                        );
+                    },
+                    "Retry to update the library and continue."
+                );
+            return;
+        }
         if (successful && !disposed && generation == recoveryGeneration)
         {
             try

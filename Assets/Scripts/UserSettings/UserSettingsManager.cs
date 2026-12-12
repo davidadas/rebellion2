@@ -355,13 +355,16 @@ public sealed class UserSettingsManager
         foreach (ContentPackDefinition definition in definitions)
         {
             string rememberedVersion = selected.GetPackVersion(definition.ID);
-            string version = rememberedVersion ?? definition.Version;
+            string version = string.IsNullOrEmpty(rememberedVersion)
+                ? definition.Version
+                : rememberedVersion;
+            string preferenceVersion = rememberedVersion ?? version;
             IReadOnlyList<string> order = legacy
                 ? null
-                : selected.GetModLoadOrder(definition.ID, version);
+                : selected.GetModLoadOrder(definition.ID, preferenceVersion);
             IReadOnlyList<string> versions = legacy
                 ? null
-                : selected.GetModVersions(definition.ID, version);
+                : selected.GetModVersions(definition.ID, preferenceVersion);
             if (
                 !legacy
                 && !string.IsNullOrEmpty(rememberedVersion)
@@ -376,6 +379,8 @@ public sealed class UserSettingsManager
                 && !selected.ModLoadOrders.Any(order => order?.PackID == definition.ID)
             )
                 continue;
+            if (!legacy && rememberedVersion == null)
+                selected.SetPackVersion(definition.ID, version);
             try
             {
                 ContentFileResolver resolver = ContentPackLoader.DiscoverModResolver(

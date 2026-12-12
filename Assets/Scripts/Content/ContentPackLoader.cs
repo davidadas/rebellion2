@@ -264,7 +264,11 @@ public static class ContentPackLoader
         bool reportMissingMods = false
     )
     {
-        IReadOnlyList<string> packRoots = ResolvePackRoots(contentRootPath, packID, packVersion);
+        IReadOnlyList<string> packRoots = ResolvePackRoots(
+            contentRootPath,
+            packID,
+            string.IsNullOrEmpty(packVersion) ? null : packVersion
+        );
         ContentPackDefinition pack = ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(
             Path.Combine(packRoots[0], _packFileName)
         );
@@ -321,7 +325,7 @@ public static class ContentPackLoader
         IReadOnlyList<string> packRoots = ResolvePackRoots(
             absoluteContentRoot,
             packID,
-            packVersion
+            string.IsNullOrEmpty(packVersion) ? null : packVersion
         );
         return new ContentFileResolver(
             absoluteContentRoot,
@@ -816,7 +820,7 @@ public static class ContentPackLoader
         IReadOnlyList<string> packRoots = ResolvePackRoots(
             absoluteContentRoot,
             packID,
-            saved?.PackVersion ?? packVersion
+            saved?.PackVersion ?? (string.IsNullOrEmpty(packVersion) ? null : packVersion)
         );
         string packRoot = packRoots[0];
         ContentPackDefinition pack = ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(

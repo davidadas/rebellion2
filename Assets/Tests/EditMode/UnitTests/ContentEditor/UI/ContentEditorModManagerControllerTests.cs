@@ -56,6 +56,66 @@ namespace Rebellion.Tests.ContentEditor.UI
                 File.WriteAllText(settingsPath, previousSettings);
         }
 
+        [TestCase(1, false, false)]
+        [TestCase(2, false, false)]
+        [TestCase(1, true, false)]
+        [TestCase(1, false, true)]
+        [TestCase(2, false, true)]
+        public async Task Install_CompletionRefreshFails_RetriesWithoutInstallingAgainAsync(
+            int failures,
+            bool cancel,
+            bool hostRefresh
+        )
+        {
+            int remaining = failures;
+            var (store, transport) = await OpenDownloadFixtureAsync(() =>
+            {
+                if (hostRefresh && remaining-- > 0)
+                    throw new IOException("The library view could not be refreshed.");
+            });
+            string root = Path.Combine(folder, "downloads", "Content");
+            string catalogPath = Path.Combine(root, "catalog.xml");
+            string backup = catalogPath + ".refresh-test";
+            bool interrupted = false;
+            controller.OperationChanged += (_, _, running) =>
+            {
+                if (hostRefresh || running || interrupted || store.GetInstalled().Count == 0)
+                    return;
+                interrupted = true;
+                File.Move(catalogPath, backup);
+            };
+            int resumed = 0;
+            controller.RecoverMissingPack(
+                new ContentPackNotFoundException("duplicate", "1.0.0", "Fixture"),
+                () => resumed++
+            );
+            await WaitForIdleAsync();
+            ChooseRecoveryRelease("1.0.0");
+            await WaitForIdleAsync();
+            Assert.That(interrupted, Is.EqualTo(!hostRefresh));
+            Assert.That(store.GetInstalled().Count, Is.EqualTo(1));
+            Assert.That(resumed, Is.Zero);
+            string registry = File.ReadAllText(ContentInstallationRegistry.GetPath(root));
+            for (int attempt = 1; attempt < failures; attempt++)
+            {
+                ClickDialog("Retry operation");
+                await WaitForIdleAsync();
+                Assert.That(resumed, Is.Zero);
+            }
+            if (!hostRefresh)
+                File.Move(backup, catalogPath);
+            if (cancel)
+                controller.Cancel();
+            ClickDialog("Retry operation");
+            await WaitForIdleAsync();
+            Assert.That(resumed, Is.EqualTo(cancel ? 0 : 1));
+            Assert.That(transport.Downloads, Has.Count.EqualTo(1));
+            Assert.That(
+                File.ReadAllText(ContentInstallationRegistry.GetPath(root)),
+                Is.EqualTo(registry)
+            );
+        }
+
         [TestCase("correct")]
         [TestCase("wrong-name")]
         [TestCase("wrong-version")]
@@ -1941,11 +2001,12 @@ namespace Rebellion.Tests.ContentEditor.UI
         /// <summary>
         /// Opens a deterministic download source whose failures do not involve an external network.
         /// </summary>
+        /// <param name="contentChanged">Refreshes host presentation after installation.</param>
         /// <returns>The isolated store and its scripted network source.</returns>
         private async Task<(
             ModPackageStore Store,
             ScriptedClient Transport
-        )> OpenDownloadFixtureAsync()
+        )> OpenDownloadFixtureAsync(Action contentChanged = null)
         {
             string root = Path.Combine(folder, "downloads", "Content");
             TestPackFixture.Install(root);
@@ -1956,7 +2017,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             string archive = GetCachedArchivePath(store, "Fixture-Duplicate", "1.0.0");
             transport.Archive = File.ReadAllBytes(archive);
             File.Delete(archive);
-            IEnumerator open = OpenCachedBrowse(root, store, cacheRelease: false);
+            IEnumerator open = OpenCachedBrowse(root, store, contentChanged, cacheRelease: false);
             while (open.MoveNext())
                 await Task.Yield();
             return (store, transport);

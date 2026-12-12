@@ -16,6 +16,57 @@ namespace Rebellion.Tests.Managers
     [TestFixture]
     public sealed class UserSettingsManagerTests
     {
+        [Test]
+        public void PreserveContentSelection_ForgottenPackVersion_DoesNotRestoreHistoricalMods()
+        {
+            WithInstalledSelection(
+                (path, pack) =>
+                {
+                    string target = Path.Combine(pack.ContentRootPath, "Packs", "target");
+                    Directory.CreateDirectory(target);
+                    ContentDefinitionSerializer.Serialize(
+                        Path.Combine(target, "pack.xml"),
+                        new ContentPackDefinition
+                        {
+                            ID = "target",
+                            Version = "1.0.0",
+                            DisplayName = "Target",
+                            BasePackID = pack.Definition.ID,
+                        }
+                    );
+                    var selection = new UserContentSettings();
+                    selection.SetActivePack(pack.Definition.ID, pack.Definition.Version, null);
+                    selection.SetModLoadOrder(
+                        "target",
+                        new[] { "historical-mod" },
+                        new[] { "1.0.0" },
+                        "1.0.0"
+                    );
+                    selection.SetPackVersion("target", "");
+                    File.WriteAllText(
+                        path,
+                        JsonUtility.ToJson(new UserSettingsModel { Content = selection })
+                    );
+                    UserSettingsManager.PreserveContentSelection(pack.ContentRootPath);
+                    var saved = UserSettingsManager.ReadContentSelection();
+                    Assert.That(saved.GetPackVersion("target"), Is.EqualTo(""));
+                    Assert.That(saved.GetModLoadOrder("target", "1.0.0"), Is.Empty);
+                    UserSettingsManager.UpdateContentSelection(
+                        pack.ContentRootPath,
+                        "target",
+                        null,
+                        Array.Empty<InstalledModContent>(),
+                        true,
+                        packVersion: "1.0.0"
+                    );
+                    Assert.That(
+                        UserSettingsManager.ReadContentSelection().GetModLoadOrder("target"),
+                        Is.Empty
+                    );
+                }
+            );
+        }
+
         [TestCase("pinned")]
         [TestCase("blank")]
         [TestCase("partial")]
@@ -753,10 +804,35 @@ namespace Rebellion.Tests.Managers
 
                     var saved = UserSettingsManager.ReadContentSelection();
                     Assert.That(
+                        saved.GetPackVersion(pack.Definition.ID),
+                        Is.EqualTo(pack.Definition.Version)
+                    );
+                    Assert.That(
                         saved.GetModLoadOrder(pack.Definition.ID),
                         Is.EqualTo(new[] { "missing" })
                     );
                     Assert.That(saved.GetModVersions(pack.Definition.ID), Is.EqualTo(before));
+                    string newer = Path.Combine(pack.ContentRootPath, "Packs", "newer");
+                    Directory.CreateDirectory(newer);
+                    ContentDefinitionSerializer.Serialize(
+                        Path.Combine(newer, "pack.xml"),
+                        new ContentPackDefinition
+                        {
+                            ID = pack.Definition.ID,
+                            Version = "2.0.0",
+                            DisplayName = "Newer release",
+                        }
+                    );
+                    UserSettingsManager.PreserveContentSelection(pack.ContentRootPath);
+                    saved = UserSettingsManager.ReadContentSelection();
+                    Assert.That(
+                        saved.GetPackVersion(pack.Definition.ID),
+                        Is.EqualTo(pack.Definition.Version)
+                    );
+                    Assert.That(
+                        saved.GetModLoadOrder(pack.Definition.ID),
+                        Is.EqualTo(new[] { "missing" })
+                    );
                 }
             );
         }
