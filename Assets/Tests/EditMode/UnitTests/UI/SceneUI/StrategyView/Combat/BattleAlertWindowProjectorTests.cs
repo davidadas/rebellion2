@@ -91,7 +91,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
             Assert.AreEqual(3, data.Pending.CommandButtons.Count);
             Assert.IsTrue(data.Pending.CommandButtons[0].Interactable);
             Assert.IsTrue(data.Pending.CommandButtons[1].Interactable);
-            Assert.IsFalse(data.Pending.CommandButtons[2].Interactable);
+            Assert.IsNull(data.Pending.CommandButtons[2]);
             Assert.IsNotNull(data.BackgroundTexture);
             Assert.IsNotNull(data.FrameTexture);
         }

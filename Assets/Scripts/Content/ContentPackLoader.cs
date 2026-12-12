@@ -1435,7 +1435,6 @@ public static class ContentPackLoader
             .ToArray();
         var remaining = factions
             .Select(faction => (faction.ID, Path: faction.ThemePath))
-            .Prepend((null, pack.LegacyNeutralThemePath))
             .Where(theme => !string.IsNullOrWhiteSpace(theme.Path))
             .Select(theme => (theme.ID, Path: theme.Path.Replace('\\', '/')))
             .Where(theme => !paths.Contains(theme.Path, StringComparer.Ordinal))
@@ -1445,13 +1444,10 @@ public static class ContentPackLoader
         HashSet<string> registeredIDs = paths
             .SelectMany(path => FactionThemes.ReadFactionIDs(readTheme(path)))
             .ToHashSet(StringComparer.Ordinal);
-        bool hasNeutral = registeredIDs.Any(FactionThemes.IsNeutral);
         return paths
             .Concat(
                 remaining
-                    .Where(theme =>
-                        theme.ID == null ? !hasNeutral : !registeredIDs.Contains(theme.ID)
-                    )
+                    .Where(theme => !registeredIDs.Contains(theme.ID))
                     .Select(theme => theme.Path)
             )
             .Distinct(StringComparer.Ordinal);

@@ -14,23 +14,11 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
     private static readonly Color _activeTabColor = new Color(0.875f, 0.910f, 0.941f);
     private static readonly Color _inactiveTabColor = new Color(0.573f, 0.635f, 0.706f);
     private static readonly Color _accentColor = new Color(0.373f, 0.659f, 0.925f);
-    private static readonly Color _metaColor = new Color(0.573f, 0.635f, 0.706f);
     private static readonly Color _textColor = new Color(0.875f, 0.910f, 0.941f);
-    private static readonly Color _badgeColor = new Color(0.204f, 0.243f, 0.302f);
-    private static readonly Color _badgeListeningColor = new Color(0.373f, 0.659f, 0.925f);
     private static readonly Color _errorColor = new Color(0.95f, 0.30f, 0.26f);
 
-    private readonly List<TextMeshProUGUI> _bindingHeaderFields = new List<TextMeshProUGUI>();
-    private readonly List<TextMeshProUGUI> _bindingActionFields = new List<TextMeshProUGUI>();
-    private readonly List<TextMeshProUGUI> _bindingKeyFields = new List<TextMeshProUGUI>();
-    private readonly List<TextMeshProUGUI> _bindingSecondaryKeyFields = new List<TextMeshProUGUI>();
-    private readonly List<Image> _bindingRowImages = new List<Image>();
-    private readonly List<Image> _bindingBadgeImages = new List<Image>();
-    private readonly List<Image> _bindingSecondaryBadgeImages = new List<Image>();
-    private readonly List<Image> _bindingRestoreImages = new List<Image>();
     private readonly List<OptionsToggleRowView> _modRows = new List<OptionsToggleRowView>();
     private readonly List<SortableRowView> _modCards = new List<SortableRowView>();
-    private readonly HashSet<Button> _wiredBadges = new HashSet<Button>();
 
     [Header("Frame")]
     [SerializeField]
@@ -80,7 +68,7 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
     private GameObject _saveLoadPage;
 
     [SerializeField]
-    private GameObject _controlsPage;
+    private OptionsControlsView _controlsPage;
 
     [SerializeField]
     private GameObject _modsPage;
@@ -155,9 +143,15 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
     private int _graphicsContentHeight;
 
     [SerializeField]
-    private int _graphicsScrollStep;
+    private int _settingsScrollStep;
 
     [Header("Gameplay page")]
+    [SerializeField]
+    private ScrollAreaView _gameplayScrollArea;
+
+    [SerializeField]
+    private int _gameplayContentHeight;
+
     [SerializeField]
     private OptionsToggleRowView[] _gameplayRows = Array.Empty<OptionsToggleRowView>();
 
@@ -200,28 +194,6 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
     [SerializeField]
     private OptionsSaveListView _saveListView;
 
-    [Header("Controls page")]
-    [SerializeField]
-    private ScrollAreaView _controlsScrollArea;
-
-    [SerializeField]
-    private Image _bindingRowTemplate;
-
-    [SerializeField]
-    private TextMeshProUGUI _bindingHeaderTemplate;
-
-    [SerializeField]
-    private TextMeshProUGUI _bindingActionTemplate;
-
-    [SerializeField]
-    private Image _bindingKeyBadgeTemplate;
-
-    [SerializeField]
-    private TextMeshProUGUI _bindingKeyTemplate;
-
-    [SerializeField]
-    private Image _bindingRestoreTemplate;
-
     [Header("Mods page")]
     [SerializeField]
     private ScrollAreaView _modsScrollArea;
@@ -261,8 +233,6 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
     public event Action DefaultsRequested;
     public event Action ConfirmAccepted;
     public event Action ConfirmDeclined;
-    public event Action<int, bool> RebindRequested;
-    public event Action<int> BindingRestoreRequested;
     public event Action MainMenuRequested;
     public event Action QuitRequested;
     public event Action<UserTacticalOption> TacticalToggleRequested;
@@ -283,6 +253,8 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
     public event Action<UserGraphicsSetting, int> GraphicsStepRequested;
     public event Action<int, float> VolumeChanged;
     public event Action<OptionsMenuView> Destroyed;
+
+    internal OptionsControlsView Controls => _controlsPage;
 
     /// <summary>
     /// Restores the state-swapped navigation sprites from installation content.
@@ -338,6 +310,8 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
             data.ActiveTab == OptionsMenuTab.SaveLoad && _previousTab != OptionsMenuTab.SaveLoad;
         bool resetGraphicsScroll =
             data.ActiveTab == OptionsMenuTab.Graphics && _previousTab != OptionsMenuTab.Graphics;
+        bool resetGameplayScroll =
+            data.ActiveTab == OptionsMenuTab.Gameplay && _previousTab != OptionsMenuTab.Gameplay;
         bool resetControlsScroll =
             data.ActiveTab == OptionsMenuTab.Controls && _previousTab != OptionsMenuTab.Controls;
         bool resetModsScroll =
@@ -356,7 +330,7 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
         switch (data.ActiveTab)
         {
             case OptionsMenuTab.Gameplay:
-                RenderGameplayPage(data);
+                RenderGameplayPage(data, resetGameplayScroll);
                 break;
             case OptionsMenuTab.UserInterface:
                 RenderUserInterfacePage(data);
@@ -371,7 +345,7 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
                 RenderSaveLoadPage(data, resetSaveLoadScroll);
                 break;
             case OptionsMenuTab.Controls:
-                RenderControlsPage(data, resetControlsScroll);
+                _controlsPage.Render(data, _rowIdleSprite, _rowActiveSprite, resetControlsScroll);
                 break;
             case OptionsMenuTab.Mods:
                 RenderModsPage(data, resetModsScroll);
@@ -429,7 +403,7 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
         SetPageActive(_graphicsPage, activeTab == OptionsMenuTab.Graphics);
         SetPageActive(_audioPage, activeTab == OptionsMenuTab.Audio);
         SetPageActive(_saveLoadPage, activeTab == OptionsMenuTab.SaveLoad);
-        SetPageActive(_controlsPage, activeTab == OptionsMenuTab.Controls);
+        SetPageActive(_controlsPage.gameObject, activeTab == OptionsMenuTab.Controls);
         SetPageActive(_modsPage, showModsTab && activeTab == OptionsMenuTab.Mods);
         _settingsActions?.SetActive(activeTab != OptionsMenuTab.SaveLoad);
         _defaultsButton?.gameObject.SetActive(activeTab != OptionsMenuTab.SaveLoad);
@@ -450,8 +424,15 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
     /// Applies behavior-toggle values to the Gameplay page.
     /// </summary>
     /// <param name="data">The data.</param>
-    private void RenderGameplayPage(OptionsMenuRenderData data)
+    /// <param name="resetScroll">Whether the page was just entered.</param>
+    private void RenderGameplayPage(OptionsMenuRenderData data, bool resetScroll)
     {
+        _gameplayScrollArea.SetContentHeight(
+            _gameplayContentHeight,
+            _settingsScrollStep,
+            resetScroll,
+            preserveScrollOffset: true
+        );
         _gameLaunchSpeedDropdown.SetValueWithoutNotify((int)data.GameLaunchSpeed);
         _gameLaunchSpeedDropdown.RefreshShownValue();
         foreach (OptionsToggleRowView row in _gameplayRows)
@@ -520,17 +501,20 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
     }
 
     /// <summary>
-    /// Applies footer action availability.
+    /// Updates footer actions and feedback.
     /// </summary>
     /// <param name="data">The Options menu data.</param>
     private void RenderFooter(OptionsMenuRenderData data)
     {
-        UILayout.SetTextContent(_settingsStatusTextField, data.StatusMessage);
-        _settingsStatusTextField.color = data.StatusIsError ? _errorColor : _accentColor;
         bool layoutChanged = _backToGameButton.gameObject.activeSelf != data.HasActiveGame;
         _backToGameButton.gameObject.SetActive(data.HasActiveGame);
         if (layoutChanged && _backToGameButton.transform.parent is RectTransform navigationRoot)
             LayoutRebuilder.ForceRebuildLayoutImmediate(navigationRoot);
+
+        bool hasStatus = _settingsActions.activeSelf && !string.IsNullOrEmpty(data.StatusMessage);
+        _settingsStatusTextField.text = data.StatusMessage;
+        _settingsStatusTextField.color = data.StatusIsError ? _errorColor : _accentColor;
+        _settingsStatusTextField.gameObject.SetActive(hasStatus);
     }
 
     /// <summary>
@@ -542,8 +526,9 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
     {
         _graphicsScrollArea.SetContentHeight(
             _graphicsContentHeight,
-            _graphicsScrollStep,
-            resetScroll
+            _settingsScrollStep,
+            resetScroll,
+            preserveScrollOffset: true
         );
         foreach (OptionsToggleRowView row in _tacticalRows)
         {
@@ -706,332 +691,6 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
     }
 
     /// <summary>
-    /// Rebuilds the read-only key-binding list: accent group headers followed by
-    /// backed rows with badged key captions.
-    /// </summary>
-    /// <param name="data">The Options menu data.</param>
-    /// <param name="resetScroll">Whether the page was just entered.</param>
-    private void RenderControlsPage(OptionsMenuRenderData data, bool resetScroll)
-    {
-        RectInt rowTemplate = UILayout.GetSourceRect(_bindingRowTemplate.rectTransform);
-        RectInt headerTemplate = UILayout.GetSourceRect(_bindingHeaderTemplate.rectTransform);
-        RectInt actionTemplate = UILayout.GetSourceRect(_bindingActionTemplate.rectTransform);
-        RectInt badgeTemplate = UILayout.GetSourceRect(_bindingKeyBadgeTemplate.rectTransform);
-        RectInt keyTemplate = UILayout.GetSourceRect(_bindingKeyTemplate.rectTransform);
-        RectInt restoreTemplate = UILayout.GetSourceRect(_bindingRestoreTemplate.rectTransform);
-        int secondaryX = badgeTemplate.x;
-        int primaryX = secondaryX - badgeTemplate.width - 4;
-        int contentHeight = 0;
-        int headerCount = 0;
-        int rowCount = 0;
-        for (int i = 0; i < data.Bindings.Count; i++)
-        {
-            OptionsBindingRow binding = data.Bindings[i];
-            if (binding.IsHeader)
-            {
-                if (i > 0)
-                    contentHeight += 6;
-                UILayout.SetTemplateText(
-                    GetBindingField(
-                        _bindingHeaderFields,
-                        _bindingHeaderTemplate,
-                        "BindingHeader",
-                        headerCount++
-                    ),
-                    _bindingHeaderTemplate,
-                    binding.Action,
-                    _accentColor,
-                    new RectInt(
-                        headerTemplate.x,
-                        contentHeight,
-                        headerTemplate.width,
-                        headerTemplate.height
-                    )
-                );
-                contentHeight += headerTemplate.height + 4;
-                continue;
-            }
-
-            Image rowImage = GetBindingImage(
-                _bindingRowImages,
-                _bindingRowTemplate,
-                "BindingRow",
-                rowCount
-            );
-            UILayout.SetSourceRect(
-                rowImage.rectTransform,
-                rowTemplate.x,
-                contentHeight,
-                rowTemplate.width,
-                rowTemplate.height
-            );
-            UILayout.SetTemplateText(
-                GetBindingField(
-                    _bindingActionFields,
-                    _bindingActionTemplate,
-                    "BindingAction",
-                    rowCount
-                ),
-                _bindingActionTemplate,
-                binding.Action,
-                _metaColor,
-                new RectInt(
-                    actionTemplate.x,
-                    contentHeight + actionTemplate.y,
-                    actionTemplate.width,
-                    actionTemplate.height
-                )
-            );
-            RenderBindingKey(
-                _bindingBadgeImages,
-                _bindingKeyFields,
-                "BindingPrimary",
-                rowCount,
-                i,
-                primaryX,
-                contentHeight,
-                binding.Primary,
-                badgeTemplate,
-                keyTemplate,
-                false,
-                i == data.ListeningRow && !data.ListeningSecondary,
-                binding.PrimaryEditable
-            );
-            RenderBindingKey(
-                _bindingSecondaryBadgeImages,
-                _bindingSecondaryKeyFields,
-                "BindingSecondary",
-                rowCount,
-                i,
-                secondaryX,
-                contentHeight,
-                binding.Secondary,
-                badgeTemplate,
-                keyTemplate,
-                true,
-                i == data.ListeningRow && data.ListeningSecondary,
-                true
-            );
-            RenderBindingRestore(rowCount, i, contentHeight, restoreTemplate);
-            rowCount++;
-            contentHeight += rowTemplate.height + 5;
-        }
-
-        _controlsScrollArea.SetContentHeight(contentHeight, rowTemplate.height + 5, resetScroll);
-        HideFieldsFrom(_bindingHeaderFields, headerCount);
-        HideFieldsFrom(_bindingActionFields, rowCount);
-        HideFieldsFrom(_bindingKeyFields, rowCount);
-        HideFieldsFrom(_bindingSecondaryKeyFields, rowCount);
-        HideImagesFrom(_bindingRowImages, rowCount);
-        HideImagesFrom(_bindingBadgeImages, rowCount);
-        HideImagesFrom(_bindingSecondaryBadgeImages, rowCount);
-        HideImagesFrom(_bindingRestoreImages, rowCount);
-    }
-
-    /// <summary>
-    /// Displays a key binding.
-    /// </summary>
-    /// <param name="badges">The badge cache for this column.</param>
-    /// <param name="keys">The key-field cache for this column.</param>
-    /// <param name="prefix">The instance-name prefix.</param>
-    /// <param name="index">The row index.</param>
-    /// <param name="bindingIndex">The source binding index, including group headers.</param>
-    /// <param name="x">The left position.</param>
-    /// <param name="top">The top position.</param>
-    /// <param name="text">The key caption.</param>
-    /// <param name="badgeTemplate">The badge template rect.</param>
-    /// <param name="keyTemplate">The key template rect.</param>
-    /// <param name="isSecondary">Whether this is the secondary column.</param>
-    /// <param name="listening">Whether this cell is awaiting a key press.</param>
-    /// <param name="editable">Whether this cell accepts rebinding requests.</param>
-    private void RenderBindingKey(
-        List<Image> badges,
-        List<TextMeshProUGUI> keys,
-        string prefix,
-        int index,
-        int bindingIndex,
-        int x,
-        int top,
-        string text,
-        RectInt badgeTemplate,
-        RectInt keyTemplate,
-        bool isSecondary,
-        bool listening,
-        bool editable
-    )
-    {
-        Image badge = GetBindingImage(badges, _bindingKeyBadgeTemplate, prefix + "Badge", index);
-        if (badge.TryGetComponent(out Button badgeButton) && _wiredBadges.Add(badgeButton))
-        {
-            badgeButton.onClick.AddListener(() => HandleBadgeClick(bindingIndex, isSecondary));
-        }
-
-        badge.gameObject.SetActive(true);
-        if (badgeButton != null)
-            badgeButton.interactable = editable;
-        if (badgeButton != null)
-            ApplyBindingButtonColors(badgeButton, listening ? _badgeListeningColor : _badgeColor);
-        UILayout.SetSourceRect(
-            badge.rectTransform,
-            x,
-            top + badgeTemplate.y,
-            badgeTemplate.width,
-            badgeTemplate.height
-        );
-        TextMeshProUGUI key = GetBindingField(keys, _bindingKeyTemplate, prefix + "Key", index);
-        ConfigureBindingTooltip(badge, key);
-        UILayout.SetTemplateText(
-            key,
-            _bindingKeyTemplate,
-            listening ? "..." : text,
-            editable ? _textColor : _metaColor,
-            new RectInt(x, top + keyTemplate.y, keyTemplate.width, keyTemplate.height)
-        );
-    }
-
-    /// <summary>
-    /// Connects a binding badge to the complete value of its truncated key label.
-    /// </summary>
-    /// <param name="badge">The binding badge used as the hover surface.</param>
-    /// <param name="key">The bounded key label.</param>
-    private static void ConfigureBindingTooltip(Image badge, TextMeshProUGUI key)
-    {
-        OverflowTextTooltip tooltip = key.GetComponent<OverflowTextTooltip>();
-        if (tooltip == null)
-            tooltip = key.gameObject.AddComponent<OverflowTextTooltip>();
-        tooltip.Configure(key, TextOverflowModes.Truncate);
-
-        OverflowTextTooltipTrigger trigger = badge.GetComponent<OverflowTextTooltipTrigger>();
-        if (trigger == null)
-            trigger = badge.gameObject.AddComponent<OverflowTextTooltipTrigger>();
-        trigger.Configure(tooltip);
-    }
-
-    /// <summary>
-    /// Displays the per-action restore-default control.
-    /// </summary>
-    /// <param name="index">The pooled row index.</param>
-    /// <param name="bindingIndex">The source binding index, including headers.</param>
-    /// <param name="top">The row's source-space top.</param>
-    /// <param name="templateRect">The authored restore-control rectangle.</param>
-    private void RenderBindingRestore(int index, int bindingIndex, int top, RectInt templateRect)
-    {
-        Image restore = GetBindingImage(
-            _bindingRestoreImages,
-            _bindingRestoreTemplate,
-            "BindingRestore",
-            index
-        );
-        if (restore.TryGetComponent(out Button button) && _wiredBadges.Add(button))
-            button.onClick.AddListener(() => BindingRestoreRequested?.Invoke(bindingIndex));
-
-        restore.gameObject.SetActive(true);
-        if (button != null)
-            ApplyBindingButtonColors(button, _badgeColor);
-        UILayout.SetSourceRect(
-            restore.rectTransform,
-            templateRect.x,
-            top + templateRect.y,
-            templateRect.width,
-            templateRect.height
-        );
-    }
-
-    /// <summary>
-    /// Applies the binding button's base tint without suppressing its hover and pressed feedback.
-    /// </summary>
-    /// <param name="button">The binding button to style.</param>
-    /// <param name="normalColor">The button's resting tint.</param>
-    private static void ApplyBindingButtonColors(Button button, Color normalColor)
-    {
-        ColorBlock colors = button.colors;
-        colors.normalColor = normalColor;
-        colors.selectedColor = normalColor;
-        colors.highlightedColor = Color.Lerp(normalColor, Color.white, 0.35f);
-        colors.pressedColor = Color.Lerp(normalColor, Color.white, 0.6f);
-        button.colors = colors;
-    }
-
-    /// <summary>
-    /// Raises a rebind request when a binding badge is clicked.
-    /// </summary>
-    /// <param name="row">The binding row index.</param>
-    /// <param name="secondary">Whether the secondary column was clicked.</param>
-    private void HandleBadgeClick(int row, bool secondary)
-    {
-        RebindRequested?.Invoke(row, secondary);
-    }
-
-    /// <summary>
-    /// Gets or creates a reusable controls-page image cloned from a template.
-    /// </summary>
-    /// <param name="images">The image cache.</param>
-    /// <param name="template">The template image.</param>
-    /// <param name="namePrefix">The instance-name prefix.</param>
-    /// <param name="index">The required row index.</param>
-    /// <returns>The reusable image.</returns>
-    private Image GetBindingImage(List<Image> images, Image template, string namePrefix, int index)
-    {
-        while (images.Count <= index)
-        {
-            Image image = Instantiate(template, _controlsScrollArea.ContentRoot);
-            image.name = $"{namePrefix}{images.Count}";
-            image.gameObject.SetActive(true);
-            images.Add(image);
-        }
-
-        return images[index];
-    }
-
-    /// <summary>
-    /// Gets or creates a reusable binding field cloned from a template.
-    /// </summary>
-    /// <param name="fields">The field cache.</param>
-    /// <param name="template">The template field.</param>
-    /// <param name="namePrefix">The instance-name prefix.</param>
-    /// <param name="index">The required row index.</param>
-    /// <returns>The reusable binding field.</returns>
-    private TextMeshProUGUI GetBindingField(
-        List<TextMeshProUGUI> fields,
-        TextMeshProUGUI template,
-        string namePrefix,
-        int index
-    )
-    {
-        while (fields.Count <= index)
-        {
-            TextMeshProUGUI field = Instantiate(template, _controlsScrollArea.ContentRoot);
-            field.name = $"{namePrefix}{fields.Count}";
-            field.gameObject.SetActive(true);
-            fields.Add(field);
-        }
-
-        return fields[index];
-    }
-
-    /// <summary>
-    /// Hides cached images beginning at the supplied index.
-    /// </summary>
-    /// <param name="images">The image cache.</param>
-    /// <param name="firstHiddenIndex">The first image to hide.</param>
-    private static void HideImagesFrom(List<Image> images, int firstHiddenIndex)
-    {
-        for (int i = firstHiddenIndex; i < images.Count; i++)
-            images[i].gameObject.SetActive(false);
-    }
-
-    /// <summary>
-    /// Hides cached text fields beginning at the supplied index.
-    /// </summary>
-    /// <param name="fields">The field cache to update.</param>
-    /// <param name="firstHiddenIndex">The first field to hide.</param>
-    private static void HideFieldsFrom(List<TextMeshProUGUI> fields, int firstHiddenIndex)
-    {
-        for (int i = firstHiddenIndex; i < fields.Count; i++)
-            fields[i].gameObject.SetActive(false);
-    }
-
-    /// <summary>
     /// Shows or hides a menu page.
     /// </summary>
     /// <param name="page">The menu page.</param>
@@ -1177,7 +836,6 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
                     VolumeChanged?.Invoke(channel, value);
                 };
         }
-
         _bound = true;
     }
 
@@ -1607,9 +1265,11 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
             throw new MissingReferenceException($"{name} is missing the confirm dialog.");
         if (_resolutionValueField == null || _fullScreenValueField == null)
             throw new MissingReferenceException($"{name} is missing a Graphics value field.");
+        if (_gameplayScrollArea == null || _gameplayContentHeight <= 0)
+            throw new MissingReferenceException($"{name} is missing its Gameplay scroll content.");
         if (_graphicsScrollArea == null)
             throw new MissingReferenceException($"{name} is missing its Graphics scroll area.");
-        if (_graphicsContentHeight <= 0 || _graphicsScrollStep <= 0)
+        if (_graphicsContentHeight <= 0 || _settingsScrollStep <= 0)
             throw new MissingReferenceException($"{name} has invalid Graphics layout metrics.");
         int graphicsSettingCount = Enum.GetValues(typeof(UserGraphicsSetting)).Length;
         if (
@@ -1632,22 +1292,6 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
             throw new MissingReferenceException($"{name} is missing a Graphics step button.");
         if (_saveListView == null)
             throw new MissingReferenceException($"{name} is missing its save-list view.");
-        if (
-            _controlsScrollArea == null
-            || _bindingRowTemplate == null
-            || _bindingHeaderTemplate == null
-            || _bindingActionTemplate == null
-            || _bindingKeyBadgeTemplate == null
-            || _bindingKeyTemplate == null
-            || _bindingRestoreTemplate == null
-        )
-            throw new MissingReferenceException($"{name} is missing a binding template.");
-        _bindingRowTemplate.gameObject.SetActive(false);
-        _bindingHeaderTemplate.gameObject.SetActive(false);
-        _bindingActionTemplate.gameObject.SetActive(false);
-        _bindingKeyBadgeTemplate.gameObject.SetActive(false);
-        _bindingKeyTemplate.gameObject.SetActive(false);
-        _bindingRestoreTemplate.gameObject.SetActive(false);
         _modRowTemplate.gameObject.SetActive(false);
     }
 

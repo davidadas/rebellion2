@@ -92,7 +92,7 @@ namespace Rebellion.Tests.Game.GameEvents
         }
 
         [Test]
-        public void Validate_DeprecatedMissionParticipantFields_AcceptsDocument()
+        public void Validate_DeprecatedMissionParticipantFields_RejectsDocument()
         {
             const string xml =
                 @"
@@ -112,7 +112,7 @@ namespace Rebellion.Tests.Game.GameEvents
   </GameEvent>
 </GameEvents>";
 
-            Assert.DoesNotThrow(() => Validate(xml));
+            Assert.Throws<XmlSchemaValidationException>(() => Validate(xml));
         }
 
         [Test]
@@ -126,9 +126,7 @@ namespace Rebellion.Tests.Game.GameEvents
     <Triggers>
       <MissionStarted>
         <Participants Match=""Any"">
-          <Units>
-            <Unit UnitInstanceID=""FIRST""/>
-          </Units>
+          <SelectOfficers InstanceID=""FIRST""/>
         </Participants>
       </MissionStarted>
     </Triggers>

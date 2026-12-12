@@ -233,6 +233,31 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Places surviving fighters in reserved bays after releasing their previous berths.
+        /// </summary>
+        /// <param name="assignments">The reserved fighter-to-carrier assignments.</param>
+        internal void ApplyStarfighterCarrierAssignments(
+            IReadOnlyDictionary<Starfighter, CapitalShip> assignments
+        )
+        {
+            if (assignments == null)
+                return;
+
+            List<KeyValuePair<Starfighter, CapitalShip>> transfers = assignments
+                .Where(assignment =>
+                    !ReferenceEquals(
+                        assignment.Key.GetParentOfType<CapitalShip>(),
+                        assignment.Value
+                    )
+                )
+                .ToList();
+            foreach (KeyValuePair<Starfighter, CapitalShip> assignment in transfers)
+                _game.DetachNode(assignment.Key);
+            foreach (KeyValuePair<Starfighter, CapitalShip> assignment in transfers)
+                _game.AttachNode(assignment.Key, assignment.Value);
+        }
+
+        /// <summary>
         /// Sends a group of officers on a one-day leg to or from an off-map location.
         /// </summary>
         /// <param name="units">The officers traveling together.</param>
@@ -1518,7 +1543,7 @@ namespace Rebellion.Gameplay
                 IMovable unit = units[index];
                 ContainerNode resolvedDestination = destinations[index];
                 if (MovementQueries.IsManufacturingDestinationChange(unit))
-                    ApplyManufacturingDestination(unit, resolvedDestination);
+                    ApplyManufacturingDestination(unit, destination, resolvedDestination);
                 else if (
                     !ExecuteAcceptedMove(
                         unit,
@@ -3453,7 +3478,7 @@ namespace Rebellion.Gameplay
             )
                 return false;
 
-            ApplyManufacturingDestination(unit, resolvedDestination);
+            ApplyManufacturingDestination(unit, destination, resolvedDestination);
             return true;
         }
 
@@ -3461,10 +3486,17 @@ namespace Rebellion.Gameplay
         /// Reparents an under-construction unit to its accepted delivery destination.
         /// </summary>
         /// <param name="unit">The unit being manufactured.</param>
+        /// <param name="destination">The selected delivery destination.</param>
         /// <param name="resolvedDestination">The accepted delivery destination.</param>
-        private void ApplyManufacturingDestination(IMovable unit, ContainerNode resolvedDestination)
+        private void ApplyManufacturingDestination(
+            IMovable unit,
+            ContainerNode destination,
+            ContainerNode resolvedDestination
+        )
         {
             MoveNode(unit, resolvedDestination, _pendingResults);
+            if (unit is IManufacturable item)
+                item.RecordManufacturingDestination(destination);
         }
 
         /// <summary>

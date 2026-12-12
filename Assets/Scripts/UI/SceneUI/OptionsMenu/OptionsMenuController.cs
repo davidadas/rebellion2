@@ -9,7 +9,7 @@ using UnityEngine;
 /// <summary>
 /// Manages the Options menu.
 /// </summary>
-public sealed class OptionsMenuController : ICancelable, IDisposable
+public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
 {
     private readonly OptionsMenuView _prefab;
     private readonly Transform _windowParent;
@@ -26,6 +26,8 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     private readonly ContentPack _contentPack;
     private readonly IReadOnlyList<InstalledContentPack> _availablePacks;
     private readonly bool _showModsTab;
+    private readonly bool _allowSaveLoad;
+    private readonly bool _inTacticalCombat;
 
     private readonly OptionsSettingsSession _settingsSession;
     private readonly OptionsBindingSession _bindingSession;
@@ -75,6 +77,8 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     /// <param name="saveGameManager">The save-game persistence service.</param>
     /// <param name="showModsTab">Whether the owning scene exposes content management.</param>
     /// <param name="getSavedGames">Lists saves through the active persistence owner's role visibility policy.</param>
+    /// <param name="allowSaveLoad">Whether the owning interaction permits saved-game operations.</param>
+    /// <param name="inTacticalCombat">Whether this menu belongs to a space battle.</param>
     public OptionsMenuController(
         OptionsMenuView prefab,
         Transform windowParent,
@@ -87,7 +91,9 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
         Action markDirty,
         SaveGameManager saveGameManager,
         bool showModsTab = true,
-        Func<IReadOnlyList<SaveGameEntry>> getSavedGames = null
+        Func<IReadOnlyList<SaveGameEntry>> getSavedGames = null,
+        bool allowSaveLoad = true,
+        bool inTacticalCombat = false
     )
     {
         _prefab = prefab;
@@ -103,6 +109,8 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
         _saveGameManager =
             saveGameManager ?? throw new ArgumentNullException(nameof(saveGameManager));
         _showModsTab = showModsTab;
+        _allowSaveLoad = allowSaveLoad;
+        _inTacticalCombat = inTacticalCombat;
         _getSavedGames = getSavedGames ?? (() => _saveGameManager.GetSavedGames());
         _contentAssets = _bootstrap.GetContentAssets();
         ContentPack contentPack = _bootstrap.GetContentPack();
@@ -259,6 +267,10 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
         if (_window == null || _view == null)
             return;
 
+        string recoveryMessage =
+            _activeTab == OptionsMenuTab.Mods && string.IsNullOrEmpty(_statusMessage)
+                ? _bootstrap.ContentRecoveryMessage
+                : null;
         _view.Render(
             new OptionsMenuRenderData(
                 _window.X,
@@ -286,15 +298,11 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
                 _showModsTab,
                 _settingsSession.GetGraphicsValues(),
                 _settingsSession.Analytics.IsEnabled,
-                string.IsNullOrEmpty(_statusMessage) && _activeTab == OptionsMenuTab.Mods
-                    ? _bootstrap.ContentRecoveryMessage
-                    : _statusMessage,
-                _statusIsError
-                    || (
-                        string.IsNullOrEmpty(_statusMessage)
-                        && _activeTab == OptionsMenuTab.Mods
-                        && _bootstrap.ContentRecoveryMessage != null
-                    ),
+                recoveryMessage ?? _statusMessage,
+                _statusIsError || recoveryMessage != null,
+                canLoad: _allowSaveLoad,
+                inputSettings: _settingsSession.Input,
+                inTacticalCombat: _inTacticalCombat,
                 chatSoundsEnabled: _settingsSession.Audio.ChatSoundsEnabled
             )
         );
@@ -754,8 +762,8 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
         target.DefaultsRequested += HandleDefaults;
         target.ConfirmAccepted += HandleConfirmAccepted;
         target.ConfirmDeclined += HandleConfirmDeclined;
-        target.RebindRequested += HandleRebindRequested;
-        target.BindingRestoreRequested += HandleBindingRestoreRequested;
+        target.Controls.RebindRequested += HandleRebindRequested;
+        target.Controls.BindingRestoreRequested += HandleBindingRestoreRequested;
         target.MainMenuRequested += HandleMainMenuRequested;
         target.QuitRequested += HandleQuitRequested;
         target.TacticalToggleRequested += HandleTacticalToggle;
@@ -775,6 +783,8 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
         target.FullScreenStepRequested += HandleFullScreenStep;
         target.GraphicsStepRequested += HandleGraphicsStep;
         target.VolumeChanged += HandleVolumeChanged;
+        target.Controls.CameraSpeedChanged += HandleTacticalCameraSpeedChanged;
+        target.Controls.CameraInversionRequested += HandleTacticalCameraInversionRequested;
         target.Destroyed += HandleViewDestroyed;
     }
 
@@ -840,6 +850,8 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     /// <param name="slot">The clicked row index.</param>
     private void HandleSlotSelected(int slot)
     {
+        if (!_allowSaveLoad)
+            return;
         if (slot < 0 || slot >= _saveSlots.Count)
             return;
 
@@ -856,7 +868,8 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     private async void HandleSlotRenamed(int slot, string newName, bool submitted)
     {
         if (
-            _persistencePending
+            !_allowSaveLoad
+            || _persistencePending
             || slot < 0
             || slot >= _saveSlots.Count
             || string.IsNullOrWhiteSpace(newName)
@@ -907,7 +920,8 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     private void HandleSlotDeleteRequested(int slot)
     {
         if (
-            _persistencePending
+            !_allowSaveLoad
+            || _persistencePending
             || slot < 0
             || slot >= _saveSlots.Count
             || _saveSlots[slot].IsCreateNew
@@ -985,7 +999,7 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     /// </summary>
     private void HandleLoadRequested()
     {
-        if (_persistencePending || !IsSelectedExistingSave())
+        if (!_allowSaveLoad || _persistencePending || !IsSelectedExistingSave())
             return;
 
         string fileName = _saveSlots[_selectedSlot].FileName;
@@ -1177,7 +1191,20 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
                 RequestConfirm("Reset volume to defaults?", ApplyActiveDefaults);
                 break;
             case OptionsMenuTab.Controls:
-                RequestConfirm("Reset all key bindings to their defaults?", ApplyActiveDefaults);
+                string bindingMap = _view.Controls.ActiveMap;
+                bool spaceCombat = bindingMap == "Tactical";
+                RequestConfirm(
+                    spaceCombat
+                        ? "Reset space combat camera settings and shortcuts?"
+                        : "Reset the shortcuts on this page?",
+                    () =>
+                    {
+                        _bindingSession.RestoreMapDefaults(bindingMap);
+                        if (spaceCombat)
+                            _settingsSession.RestoreDefaults(OptionsMenuTab.Controls);
+                        MarkDirty();
+                    }
+                );
                 break;
             case OptionsMenuTab.Mods:
                 RequestConfirm(
@@ -1193,12 +1220,6 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     /// </summary>
     private void ApplyActiveDefaults()
     {
-        if (_activeTab == OptionsMenuTab.Controls)
-        {
-            _bindingSession.RestoreAllDefaults();
-            return;
-        }
-
         if (_activeTab == OptionsMenuTab.Mods)
         {
             RestoreContentDefaults();
@@ -1526,6 +1547,27 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     }
 
     /// <summary>
+    /// Applies a staged camera sensitivity change to the shared input settings.
+    /// </summary>
+    /// <param name="setting">The camera speed control being adjusted.</param>
+    /// <param name="value">The normalized slider value.</param>
+    private void HandleTacticalCameraSpeedChanged(CameraSpeedSetting setting, float value)
+    {
+        _settingsSession.SetTacticalCameraSpeed(setting, value);
+        MarkDirty();
+    }
+
+    /// <summary>
+    /// Toggles one battle camera mouse direction.
+    /// </summary>
+    /// <param name="setting">The mouse axis to invert.</param>
+    private void HandleTacticalCameraInversionRequested(CameraInversionSetting setting)
+    {
+        _settingsSession.ToggleTacticalCameraInversion(setting);
+        MarkDirty();
+    }
+
+    /// <summary>
     /// Clears the destroyed Options menu view.
     /// </summary>
     /// <param name="destroyed">The destroyed view.</param>
@@ -1546,8 +1588,8 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
         destroyed.DefaultsRequested -= HandleDefaults;
         destroyed.ConfirmAccepted -= HandleConfirmAccepted;
         destroyed.ConfirmDeclined -= HandleConfirmDeclined;
-        destroyed.RebindRequested -= HandleRebindRequested;
-        destroyed.BindingRestoreRequested -= HandleBindingRestoreRequested;
+        destroyed.Controls.RebindRequested -= HandleRebindRequested;
+        destroyed.Controls.BindingRestoreRequested -= HandleBindingRestoreRequested;
         destroyed.MainMenuRequested -= HandleMainMenuRequested;
         destroyed.QuitRequested -= HandleQuitRequested;
         destroyed.TacticalToggleRequested -= HandleTacticalToggle;
@@ -1567,6 +1609,8 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
         destroyed.FullScreenStepRequested -= HandleFullScreenStep;
         destroyed.GraphicsStepRequested -= HandleGraphicsStep;
         destroyed.VolumeChanged -= HandleVolumeChanged;
+        destroyed.Controls.CameraSpeedChanged -= HandleTacticalCameraSpeedChanged;
+        destroyed.Controls.CameraInversionRequested -= HandleTacticalCameraInversionRequested;
         destroyed.Destroyed -= HandleViewDestroyed;
         if (ReferenceEquals(destroyed, _view))
         {
@@ -1602,7 +1646,7 @@ public sealed class OptionsMenuController : ICancelable, IDisposable
     /// <returns>True when the runtime can accept a save request.</returns>
     private bool CanSaveGame()
     {
-        return _bootstrap.GetGameSessionManager()?.CanRequestSave == true;
+        return _allowSaveLoad && _bootstrap.GetGameSessionManager()?.CanRequestSave == true;
     }
 
     /// <summary>

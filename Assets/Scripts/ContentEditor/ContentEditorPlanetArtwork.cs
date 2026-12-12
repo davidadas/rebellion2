@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using Rebellion.Game.Galaxy;
 
 /// <summary>
 /// Offers reusable planet artwork from the pack's shared folder and existing map references.
@@ -10,25 +11,30 @@ internal static class ContentEditorPlanetArtwork
 {
     internal const string PoolAddress = "Pack/Shared/Planets";
     internal static IReadOnlyList<string> Members { get; } =
-        new[] { "PlanetIconPath", "EncyclopediaImagePath" };
+        new[]
+        {
+            nameof(Planet.PlanetIconPath),
+            nameof(Planet.EncyclopediaImagePath),
+            nameof(Planet.SpaceCombatImagePath),
+        };
 
     /// <summary>
-    /// Identifies the two independently authored planet image slots.
+    /// Identifies independently authored planet image slots.
     /// </summary>
     /// <param name="field">The selected editor field.</param>
-    /// <returns>Whether the field selects a planet icon or encyclopedia image.</returns>
+    /// <returns>Whether the field selects one of the planet's images.</returns>
     internal static bool IsImageField(ContentPackEditorField field) =>
         field?.Record.Kind == "Planet"
         && Members.Contains(field.MemberName)
         && (field.Container == null || field.Container == field.Record.Element);
 
     /// <summary>
-    /// Keeps map icons with map properties and article artwork with its encyclopedia entry.
+    /// Keeps planet images with the settings for the screen where they appear.
     /// </summary>
     /// <param name="field">The planet image field being placed.</param>
     /// <returns>The inspector section owning this image role.</returns>
     internal static string GetSection(ContentPackEditorField field) =>
-        field.MemberName == "PlanetIconPath" ? "General" : "Encyclopedia";
+        field.MemberName == nameof(Planet.EncyclopediaImagePath) ? "Encyclopedia" : "General";
 
     /// <summary>
     /// Finds the pack-local destination that overrides the selected shared image's resolved file.

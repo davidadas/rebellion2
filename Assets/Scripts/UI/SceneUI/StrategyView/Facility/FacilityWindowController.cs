@@ -979,7 +979,7 @@ public sealed class FacilityWindowController
     }
 
     /// <summary>
-    /// Gets the authoritative delivery target of the active item in one production lane.
+    /// Gets the selected delivery destination when editing an active production order.
     /// </summary>
     /// <param name="session">The facility session that identifies the producer.</param>
     /// <param name="type">The production lane.</param>
@@ -999,12 +999,23 @@ public sealed class FacilityWindowController
             !TryGetActiveManufacturingItemNode(
                 session,
                 type,
-                out ISceneNode current,
+                out IManufacturable current,
                 out Planet destinationPlanet
             ) || current.GetParent() is not ContainerNode destination
         )
         {
             return false;
+        }
+
+        if (
+            current.ManufacturingDestinationID is string selectedId
+            && findVisibleNode(selectedId) is ContainerNode selected
+            && selected.GetOwnerInstanceID() == current.GetOwnerInstanceID()
+            && (selected as Planet ?? selected.GetParentOfType<Planet>()) is Planet selectedPlanet
+        )
+        {
+            destination = selected;
+            destinationPlanet = selectedPlanet;
         }
 
         destinationPlanetId = destinationPlanet.InstanceID;
@@ -1033,7 +1044,7 @@ public sealed class FacilityWindowController
             !TryGetActiveManufacturingItemNode(
                 session,
                 type,
-                out ISceneNode current,
+                out IManufacturable current,
                 out Planet destinationPlanet
             )
         )
@@ -1057,7 +1068,7 @@ public sealed class FacilityWindowController
     private bool TryGetActiveManufacturingItemNode(
         FacilityWindowSession session,
         ManufacturingType type,
-        out ISceneNode current,
+        out IManufacturable current,
         out Planet destinationPlanet
     )
     {
@@ -1066,16 +1077,15 @@ public sealed class FacilityWindowController
         Planet producer = session?.Planet?.Planet;
         if (
             producer?.GetManufacturingQueue().TryGetValue(type, out List<IManufacturable> queue)
-                != true
-            || queue.FirstOrDefault(item =>
-                item.GetManufacturingStatus() == ManufacturingStatus.Building
-            )
-                is not ISceneNode activeItem
-            || activeItem.GetParent() is not ContainerNode destination
+            != true
         )
-        {
             return false;
-        }
+
+        IManufacturable activeItem = queue.FirstOrDefault(item =>
+            item.GetManufacturingStatus() == ManufacturingStatus.Building
+        );
+        if (activeItem?.GetParent() is not ContainerNode destination)
+            return false;
 
         destinationPlanet = destination as Planet ?? destination.GetParentOfType<Planet>();
         if (destinationPlanet == null)

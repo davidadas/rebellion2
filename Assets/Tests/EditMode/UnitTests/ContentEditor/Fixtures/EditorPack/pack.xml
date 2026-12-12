@@ -11,7 +11,9 @@
   <GameEventsPath>Shared/Data/game-events.xml</GameEventsPath>
   <MessageDefinitionsPath>Shared/Data/message-definitions.xml</MessageDefinitionsPath>
   <EncyclopediaEntriesPath>Shared/Data/encyclopedia-entries.xml</EncyclopediaEntriesPath>
-  <NeutralThemePath>Shared/Strategy/UI/Neutral/theme.xml</NeutralThemePath>
+  <ThemePaths>
+    <Path>Shared/Strategy/UI/Neutral/theme.xml</Path>
+  </ThemePaths>
   <FactionPaths>
     <Path>Factions/Alliance/faction.xml</Path>
     <Path>Factions/Empire/faction.xml</Path>
