@@ -1393,7 +1393,8 @@ public sealed class ContentEditorTreeNode
     public string CreationFactionInstanceID { get; }
     public string MissionID { get; }
     internal bool HasMissionRules =>
-        MissionID != null && Fields?.Any(field => field.Record.Kind == "GameConfig") == true;
+        MissionID != null
+        && Fields?.Any(candidate => candidate.Record.Kind == "GameConfig") == true;
     internal string InterfaceCategory { get; }
     internal string InterfacePanel { get; }
     internal IReadOnlyList<ContentEditorMissionPresentation> MissionPresentations { get; set; } =
