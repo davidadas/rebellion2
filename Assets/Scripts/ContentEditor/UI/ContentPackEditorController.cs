@@ -199,14 +199,14 @@ public sealed class ContentPackEditorController : MonoBehaviour
     }
 
     /// <summary>
-    /// Opens the startup project at its first event and leaves project navigation available after an error.
+    /// Opens the startup project and leaves project navigation available after an error.
     /// </summary>
     /// <param name="folder">The working project chosen at startup.</param>
     private void OpenStartupFolder(string folder)
     {
         try
         {
-            OpenWorkingFolder(folder, selectFirstEvent: true);
+            OpenWorkingFolder(folder);
         }
         catch
         {
@@ -559,12 +559,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
     /// </summary>
     /// <param name="folder">The folder containing the package manifest.</param>
     /// <param name="afterOpen">An optional action to perform after a successful open.</param>
-    /// <param name="selectFirstEvent">Whether to open the project's first event.</param>
-    private void OpenWorkingFolder(
-        string folder,
-        Action afterOpen = null,
-        bool selectFirstEvent = false
-    )
+    private void OpenWorkingFolder(string folder, Action afterOpen = null)
     {
         ContentEditorPaths.VerifyWritableLocation(contentRootPath, folder);
         string manifest = ContentPackageManifest.Find(folder, ContentPackageType.GamePack);
@@ -574,17 +569,14 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 RunOperation(() =>
                 {
                     ContentPackEditorStorage.SetPackageType(contentRootPath, folder, type);
-                    OpenWorkingFolder(folder, afterOpen, selectFirstEvent);
+                    OpenWorkingFolder(folder, afterOpen);
                 })
             );
             return;
         }
         try
         {
-            OpenProject(
-                ContentPackEditorStorage.OpenFolder(contentRootPath, folder),
-                selectFirstEvent
-            );
+            OpenProject(ContentPackEditorStorage.OpenFolder(contentRootPath, folder));
         }
         catch (Exception exception)
             when (!modManager.IsBusy
@@ -594,10 +586,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
             GameLogger.Warning(exception.ToString());
             modManager.RecoverMissingPack(
                 ContentPackNotFoundException.FromException(exception),
-                () =>
-                    ContinueAfterChanges(() =>
-                        OpenWorkingFolder(folder, afterOpen, selectFirstEvent)
-                    )
+                () => ContinueAfterChanges(() => OpenWorkingFolder(folder, afterOpen))
             );
             return;
         }
@@ -2360,15 +2349,14 @@ public sealed class ContentPackEditorController : MonoBehaviour
     /// Creates a replacement asset store before releasing the previous project.
     /// </summary>
     /// <param name="value">The project to open.</param>
-    /// <param name="selectFirstEvent">Whether to open the project's first event.</param>
-    private void OpenProject(ContentPackEditorProject value, bool selectFirstEvent = false)
+    private void OpenProject(ContentPackEditorProject value)
     {
         bool differentProject = project?.ProjectRootPath != value.ProjectRootPath;
         ContentAssets replacement = ContentPackEditorStorage.CreateAssets(value);
         ContentAssets previous = assets;
         try
         {
-            workspace.RenderProject(value, replacement, selectFirstEvent);
+            workspace.RenderProject(value, replacement);
         }
         catch
         {

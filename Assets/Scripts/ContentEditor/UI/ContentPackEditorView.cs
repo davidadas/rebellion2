@@ -937,12 +937,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// </summary>
     /// <param name="value">The opened project.</param>
     /// <param name="contentAssets">The owned asset store.</param>
-    /// <param name="selectFirstEvent">Whether to open the project's first event.</param>
-    public void RenderProject(
-        ContentPackEditorProject value,
-        ContentAssets contentAssets,
-        bool selectFirstEvent = false
-    )
+    public void RenderProject(ContentPackEditorProject value, ContentAssets contentAssets)
     {
         InitializeControls();
         if (value.IsInstalled)
@@ -1001,11 +996,6 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         navigation.Render(catalogs);
         UpdateCreationActions();
         RefreshProjectState();
-        if (selectFirstEvent && navigation.FirstEventPage() is { } firstEvent)
-        {
-            SelectRecord(firstEvent.Record, firstEvent, "General");
-            return;
-        }
         ContentEditorTreeNode restoredPage = navigation.Find(pageKey);
         if (restoredPage?.Fields != null)
         {

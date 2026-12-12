@@ -17,6 +17,19 @@ namespace Rebellion.Tests.ContentEditor.UI
     [Category("RequiresMedia")]
     public sealed class ContentPackEditorViewTests : ContentEditorViewTestBase
     {
+        [Test]
+        public void RenderProject_ProjectContainsEvents_SelectsFirstOfficer()
+        {
+            ContentPackEditorRecord firstOfficer = project
+                .GetCatalogs()
+                .First(catalog => catalog.Name == "Officers")
+                .Records.First();
+            TMP_Text recordName = view.GetComponentsInChildren<TMP_Text>()
+                .Single(label => label.name == "RecordName");
+
+            Assert.That(recordName.text, Is.EqualTo(firstOfficer.Name));
+        }
+
         [TestCase("publishing", "PublishingStatus")]
         [TestCase("connection", "ConnectionStatus")]
         [TestCase("creation", "Error")]
